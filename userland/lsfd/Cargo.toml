@@ -1,0 +1,16 @@
+[package]
+name = "lsfd"
+version = "0.1.1"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../crates/bu-diag" }
+bu-mount = { path = "../crates/bu-mount" }
+bu-holds = { path = "../crates/bu-holds" }
+bu-proc = { path = "../crates/bu-proc" }
+bu-regex = { path = "../crates/bu-regex" }
+
+[lints]
+workspace = true

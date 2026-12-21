@@ -1,0 +1,14 @@
+[package]
+name = "zdiff"
+version = "0.1.5"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bu-diag = { path = "../crates/bu-diag" }
+gzip = { path = "../gzip" }
+bu-sys = { path = "../crates/bu-sys" }

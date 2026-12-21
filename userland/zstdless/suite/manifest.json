@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "program": "zstdless",
+  "binary": "zstdless",
+  "cases": [
+    {
+      "id": "page",
+      "argv": [
+        "text.zst"
+      ],
+      "source": "gnu",
+      "fixture": "page"
+    },
+    {
+      "id": "flags",
+      "argv": [
+        "-S",
+        "text.zst"
+      ],
+      "source": "gnu",
+      "fixture": "flags"
+    },
+    {"id": "missing", "argv": ["absent.zst"], "source": "gnu"},
+    {"id": "multi", "argv": ["text.zst", "two.zst"], "source": "gnu", "fixture": "multi"},
+    {"id": "multi-missing", "argv": ["text.zst", "absent.zst", "two.zst"], "source": "gnu", "fixture": "multi"},
+    {"id": "stdin", "argv": [], "source": "gnu"}
+  ]
+}

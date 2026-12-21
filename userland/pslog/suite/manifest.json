@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "program": "pslog",
+  "binary": "pslog",
+  "cases": [
+    {
+      "id": "missing",
+      "argv": [
+        "99999999"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

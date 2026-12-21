@@ -1,0 +1,33 @@
+.TH OBJDUMP 1 "December 2026" "Breenix Wonderland" "User Commands"
+.SH NAME
+objdump \- display ELF headers, tables, and bytes
+.SH SYNOPSIS
+.B objdump [OPTIONS] [FILE ...]
+.SH DESCRIPTION
+Use one or more report options. With no file, read a.out.
+Report archive members in order under their archive name.
+Private headers include version definitions and the requirements of each dependency.
+The GNU property segment appears under its numeric type, 0x6474e553.
+Use readelf \-n to inspect its AArch64 feature flags.
+Dynamic symbol rows put required and hidden versions in parentheses.
+.SH OPTIONS
+.TP
+.B \-a, \-\-archive\-headers
+Include member permissions, ownership, size, and modification time.
+.TP
+.B \-f, \-h, \-p, \-x
+Display the file summary, section list, private headers, or combined header reports.
+.TP
+.B \-t, \-T, \-C
+Show ordinary or dynamic symbols. Add \-C to decode Itanium C++ names.
+.TP
+.B \-r, \-R
+List section or dynamic relocations.
+.TP
+.B \-s, \-j NAME
+Print section bytes. Repeat \-j to restrict output to named sections.
+.TP
+.B \-\-start-address=N, \-\-stop-address=N
+Limit dumps and relocations to addresses from the first bound up to, but excluding, the second.
+.SH LIMITS
+Disassembly is unavailable. Requests with \-d, \-D, or \-S print a diagnostic and fail.

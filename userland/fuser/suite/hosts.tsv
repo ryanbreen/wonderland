@@ -1,0 +1,8 @@
+executable	freebsd-unsupported	host lacks the facility
+verbose	freebsd-unsupported	host lacks the facility
+tcp	macos-unsupported	host lacks the facility
+udp	macos-unsupported	host lacks the facility
+mount	freebsd-unsupported	host lacks the facility
+namespace-file	freebsd-unsupported	host lacks the facility
+closed-stdout	macos-unsupported	host lacks the facility
+closed-stdout	linux-unsupported	host lacks the facility
