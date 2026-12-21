@@ -255,8 +255,11 @@ def ar(*members):
 
 
 def zipped(data):
-    """Plain gzip output with no name or time."""
+    """Plain gzip output with no name or time.
+
+    The level is named because Python's default changed from 9 to 6 in 3.14, and the
+    header's XFL byte records it, so an unnamed level makes the bytes depend on the Python."""
     out = io.BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as stream:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0, compresslevel=6) as stream:
         stream.write(data)
     return out.getvalue()
