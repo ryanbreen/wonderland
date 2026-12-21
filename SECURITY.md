@@ -1,6 +1,6 @@
 # Security
 
-Breenix Wonderland is pre-release, so fixes go to `main` only.
+Wonderland is pre-release, so fixes go to `main` only.
 
 Please report a vulnerability privately, through GitHub's private vulnerability
 reporting: open this repository's **Security** tab and choose **Report a

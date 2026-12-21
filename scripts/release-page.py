@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Breenix Wonderland release page from recorded runs.
+"""Build the Wonderland release page from recorded runs.
 
     python3 scripts/release-page.py MANIFEST [--out DIR] [--userland DIR]
 
@@ -808,7 +808,7 @@ def tables(data, core):
                 "For these inputs we refuse or escape something that the reference program accepts. The reference "
                 "is the GNU program in the pinned image, or Info-ZIP's for unzip. Each row has a case that "
                 "replays the advisory and expects our behavior.",
-                ["Command", "Advisory", "Breenix Wonderland", "Reference"], safer_rows(), summary=True)
+                ["Command", "Advisory", "Wonderland", "Reference"], safer_rows(), summary=True)
 
     if data.get("acid"):
         yield Table("Shell acid battery",
@@ -949,8 +949,8 @@ def headline(sections):
 def render_html(data, sections):
     out = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-           f"<title>Breenix Wonderland release evidence</title><style>{STYLE}</style></head><body>",
-           f"<h1>Breenix Wonderland release evidence</h1><p><strong>{headline(sections)}</strong></p>",
+           f"<title>Wonderland release evidence</title><style>{STYLE}</style></head><body>",
+           f"<h1>Wonderland release evidence</h1><p><strong>{headline(sections)}</strong></p>",
            f'<p>Breenix commit <span class="hash">{data["commit"]}</span><br>Public repository commit '
            f'<span class="hash">{data["mirror"] or "not recorded"}</span></p>']
     for table in sections:
@@ -970,7 +970,7 @@ def render_html(data, sections):
 
 
 def render_markdown(data, sections):
-    out = ["# Breenix Wonderland release evidence", f"**{headline(sections)}**",
+    out = ["# Wonderland release evidence", f"**{headline(sections)}**",
            f"Breenix commit `{data['commit']}`. Public repository commit "
            + (f"`{data['mirror']}`." if data["mirror"] else "not recorded.")]
     for table in sections:

@@ -1,4 +1,4 @@
-# Contributing to Breenix Wonderland
+# Contributing to Wonderland
 
 Pull requests merge here, with merge commits. Before you open one, run
 
@@ -12,7 +12,7 @@ which runs the policy checks and the Python tests that CI runs.
 
 Each command follows the conventions checklist:
 
-- the first line of `--version` is `NAME (Breenix Wonderland) VERSION`;
+- the first line of `--version` is `NAME (Wonderland) VERSION`;
 - `--help`, and a manual page in `userland/man/pages`;
 - a row in `tools/breplay/options.tsv`, and `userland/core.tsv` membership where it
   belongs;
