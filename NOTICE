@@ -1,0 +1,41 @@
+Breenix Wonderland
+Copyright (c) 2026 Ryan Breen
+
+The contents of this repository are licensed under the MIT License (LICENSE-MIT) or
+the Apache License, Version 2.0 (LICENSE-APACHE), at your option, except the
+third-party data listed below, which keeps its own terms. Each package's
+Cargo.toml declares
+
+    license = "MIT OR Apache-2.0"
+
+This notice covers the whole repository. Two directories also carry their own
+notice: userland/NOTICE covers the packages listed in userland/core.tsv and the
+Unicode data in userland, and libs/libvt/NOTICE covers libvt and its Unicode
+table. Each of the two holds the full text of the Unicode License V3.
+
+The license texts are the SPDX License List 3.27.0 texts of MIT and Apache-2.0
+(https://spdx.org/licenses/), with the copyright line of MIT filled in. The
+root LICENSE-MIT and LICENSE-APACHE are copies of userland/LICENSE-MIT and
+userland/LICENSE-APACHE, and scripts/check.py keeps them equal.
+
+Unicode data
+------------
+
+The text files in userland/data/unicode come from the Unicode Character
+Database 17.0.0 (https://www.unicode.org/Public/17.0.0/ucd/).
+userland/crates/bu-locale/src/width.rs and
+userland/crates/bu-pcre/src/categories.rs are generated from that database.
+userland/crates/bu-locale/src/tables.rs comes from the Unicode Consortium's
+mapping files at https://www.unicode.org/Public/MAPPINGS/. The COMBINING table
+in libs/libvt/src/lib.rs lists the Mn and Me ranges of that database's
+UnicodeData.txt. The Unicode License V3, in userland/NOTICE and in
+userland/data/unicode/LICENSE.txt, applies to that data.
+
+DejaVu fonts
+------------
+
+The console fonts userland/setfont/fonts/breen-8x12.psf and
+userland/setfont/fonts/breen-8x16.psf are rasterized from DejaVu Sans Mono by
+userland/setfont/fonts/generate.py. The DejaVu fonts license, which includes
+the Bitstream Vera and Arev fonts terms, is in
+userland/setfont/fonts/LICENSE-DejaVu and applies to those two files.
