@@ -1,9 +1,6 @@
 # Breenix Wonderland
 
-Wonderland was me asking myself just how far that rabbit hole goes, the rabbit hole
-being the ability of AI to tackle clean-room, drop-in Rust replacements for this
-ecosystem: the GNU command-line tools. AI coding agents wrote the code here. The
-result is a wonderland (I hope).
+Wonderland began with a question: how deep does the rabbit hole go? How far can AI coding agents get rebuilding the GNU command-line tools in Rust, clean-room, as drop-in replacements? AI coding agents wrote the code here. What waits at the bottom is, I hope, a wonderland.
 
 Breenix Wonderland is a portable, clean-room, GNU-compatible userland written in
 Rust, licensed under MIT OR Apache-2.0. It is pre-release: there is no release yet.
