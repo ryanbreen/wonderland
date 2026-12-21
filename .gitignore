@@ -1,0 +1,9 @@
+# Cargo build output, in the default target directories and the tests' own.
+target/
+
+# Python bytecode.
+__pycache__/
+*.pyc
+
+# macOS Finder metadata.
+.DS_Store
