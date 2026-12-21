@@ -1,0 +1,56 @@
+# Contributing to Breenix Wonderland
+
+Pull requests merge here, with merge commits. Before you open one, run
+
+```sh
+python3 scripts/check.py
+```
+
+which runs the policy checks and the Python tests that CI runs.
+
+## Conventions
+
+Each command follows the conventions checklist:
+
+- the first line of `--version` is `NAME (Breenix Wonderland) VERSION`;
+- `--help`, and a manual page in `userland/man/pages`;
+- a row in `tools/breplay/options.tsv`, and `userland/core.tsv` membership where it
+  belongs;
+- a suite with cases for the options in daily use, captured from the reference
+  with bcapture;
+- `cmd: message` diagnostics and the documented exit statuses;
+- unsafe code only in `bu-sys`, each block with a `// SAFETY:` comment;
+- `license = "MIT OR Apache-2.0"` in the package's `Cargo.toml`;
+- the portable backend in `bu-sys` for anything the host provides.
+
+Versions are raised by the maintainers' bump (`scripts/bump-versions.py`), not by
+hand.
+
+## Developer Certificate of Origin
+
+Each commit carries a `Signed-off-by:` line (`git commit -s`), which certifies the
+Developer Certificate of Origin 1.1 (https://developercertificate.org/). Inbound
+contributions are licensed under the same terms as the repository, as section 5 of the
+Apache License, Version 2.0, provides.
+
+## Clean room
+
+Read [CLEAN-ROOM.md](CLEAN-ROOM.md) before you start. It summarizes the clean-room rule
+Breenix publishes in `.claude/skills/os-research/SKILL.md` and links it. Each pull
+request attests, in the pull request template, that its author:
+
+- did not read, fetch, quote, copy, or adapt implementation source from another
+  operating system, a copyleft emulator, or another C library (the rule names Linux,
+  BSD, illumos, QEMU, glibc, musl, newlib, and bionic), including mirrors, vendored
+  copies, and source excerpts in secondary material;
+- treated BusyBox and the reference programs as black boxes, observed through their
+  public interfaces;
+- worked from the sources the rule allows, which CLEAN-ROOM.md lists;
+- added no third-party crate to any command.
+
+## Breenix build check
+
+A change to `bu-sys` or to any code behind `cfg(target_os = "breenix")` also carries a
+Breenix build check before merge: the change is imported into a Breenix tree and the
+userland is built for x86-64 and ARM64 Breenix. CI here cannot compile that code,
+because the real `libs/libbreenix` lives in the Breenix tree.
