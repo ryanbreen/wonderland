@@ -179,7 +179,7 @@ def render(breenix, s):
     out = [
         "# Provenance",
         "",
-        *textwrap.wrap(f"Breenix Wonderland was developed in the Breenix repository, "
+        *textwrap.wrap(f"Wonderland was developed in the Breenix repository, "
                        f"{BREENIX_URL}, up to commit `{s}`, made on {date}. This repository "
                        "starts from that commit, with no earlier history.", 80),
         "",

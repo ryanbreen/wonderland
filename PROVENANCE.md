@@ -1,6 +1,6 @@
 # Provenance
 
-Breenix Wonderland was developed in the Breenix repository,
+Wonderland was developed in the Breenix repository,
 https://github.com/ryanbreen/breenix, up to commit
 `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21. This repository
 starts from that commit, with no earlier history.

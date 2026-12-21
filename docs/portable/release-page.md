@@ -1,6 +1,6 @@
 # Release page
 
-`scripts/release-page.py` builds the evidence page for a Breenix Wonderland
+`scripts/release-page.py` builds the evidence page for a Wonderland
 release from recorded runs. It writes `index.html` and `summary.md` under
 `target/release-page`, which git ignores. Regenerate the page after a record
 changes. Do not edit or commit it.

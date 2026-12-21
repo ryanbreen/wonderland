@@ -1,8 +1,10 @@
-# Breenix Wonderland
+# Wonderland
 
 Wonderland began with a question: how deep does the rabbit hole go? How far can AI coding agents get rebuilding the GNU command-line tools in Rust, clean-room, as drop-in replacements? AI coding agents wrote the code here. What waits at the bottom is, I hope, a wonderland.
 
-Breenix Wonderland is a portable, clean-room, GNU-compatible userland written in
+Wonderland is an offshoot of Breenix, my project to build a brand-new POSIX operating system from scratch. I wanted Breenix to have a userland of its own rather than BusyBox or something like it, and Wonderland grew out of that.
+
+Wonderland is a portable, clean-room, GNU-compatible userland written in
 Rust, licensed under MIT OR Apache-2.0. It is pre-release: there is no release yet.
 
 Development happened in the Breenix repository, https://github.com/ryanbreen/breenix,
@@ -82,8 +84,7 @@ ORACLE row (570 of the 869 marked `manual`).
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
 
 `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-CI (`.github/workflows/ci.yml`) builds the 544 workspace members for macOS on ARM64 and
-for Linux on x86-64 and ARM64, and runs `scripts/check.py`.
+Run it locally before a merge.
 
 ## Breenix
 

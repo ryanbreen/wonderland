@@ -1,4 +1,4 @@
-"""What breplay and bcapture, the standalone tools, reach outside Breenix Wonderland.
+"""What breplay and bcapture, the standalone tools, reach outside Wonderland.
 
 Each tool moves to Wonderland whole and builds and runs on macOS, Linux, and FreeBSD from
 Wonderland's packages and files alone. Before the cut, in Breenix's tree, the rules in
