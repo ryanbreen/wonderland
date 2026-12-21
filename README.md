@@ -84,8 +84,7 @@ ORACLE row (570 of the 869 marked `manual`).
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
 
 `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-CI (`.github/workflows/ci.yml`) builds the 544 workspace members for macOS on ARM64 and
-for Linux on x86-64 and ARM64, and runs `scripts/check.py`.
+Run it locally before a merge.
 
 ## Breenix
 

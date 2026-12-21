@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The repository's one check runner. CI runs it, and so should a contributor.
+"""The repository's one check runner. Run it before a merge.
 
     python3 scripts/check.py                  # the policy checks, then the Python tests
     python3 scripts/check.py policy           # the policy checks only

@@ -6,7 +6,7 @@ Pull requests merge here, with merge commits. Before you open one, run
 python3 scripts/check.py
 ```
 
-which runs the policy checks and the Python tests that CI runs.
+which runs the policy checks and the Python tests.
 
 ## Conventions
 
@@ -52,5 +52,5 @@ request attests, in the pull request template, that its author:
 
 A change to `bu-sys` or to any code behind `cfg(target_os = "breenix")` also carries a
 Breenix build check before merge: the change is imported into a Breenix tree and the
-userland is built for x86-64 and ARM64 Breenix. CI here cannot compile that code,
+userland is built for x86-64 and ARM64 Breenix. A build here cannot compile that code,
 because the real `libs/libbreenix` lives in the Breenix tree.
