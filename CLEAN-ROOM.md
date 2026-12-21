@@ -36,7 +36,7 @@ What it allows, summarized from its "Research sources" section:
   version, inputs, and conditions of each observation.
 
 It also keeps available, in its own words, "the permissive references allowed under
-CLAUDE.md", which "include nouveau's MIT-licensed files, permissively licensed
+CLAUDE.md and DEV-35(3)", which "include nouveau's MIT-licensed files, permissively licensed
 material from Mesa, envytools, LLVM, virglrenderer, libepoxy, and ANGLE, NVIDIA's
 open headers, and the rust-lang libc crate's ABI bindings", and asks that the license
 of the specific material be checked. NVIDIA's proprietary driver and firmware dumps
