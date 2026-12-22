@@ -165,7 +165,10 @@ runuser, sudo, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
 name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
-which acct(2) needs. Root cases of other commands keep the dropped set.
+which acct(2) needs. A `BTEST_ROOT` case of fsfreeze gets SYS_ADMIN back,
+which FIFREEZE and FITHAW need. Root cases of other commands keep the
+dropped set. setarch's cases run without Docker's default seccomp profile,
+which refuses most personality(2) values.
 A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
