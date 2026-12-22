@@ -16,6 +16,12 @@ and lines that do not parse.
 and runs unprivileged on a host (`hosts.tsv`); the others need the fixture
 and are declared privileged there.
 
+Every failure, an absent user included, prints the reference's bare
+`Error fetching ranges` with no `getsubids:` prefix. That is the one
+exception to the `cmd: message` convention in this command, and
+CONTRIBUTING.md allows it: a drop-in getsubids keeps the reference's bytes,
+which the failure cases' goldens record.
+
 The reference prints its usage on standard error for `-h` or no argument,
 which bcapture does not record, and it takes `--help` and `--version` for
 user names. This getsubids keeps its usage for `-h` and adds `--help` and

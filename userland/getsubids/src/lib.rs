@@ -24,6 +24,9 @@ List the subordinate user ID ranges of a user, from /etc/subuid.
 
 Each range prints as its number, the user, its first ID, and its count.
 ";
+/// The reference's one diagnostic, which has no `getsubids:` prefix. It is
+/// kept byte for byte, as the suite records it: the exception to the
+/// `cmd: message` convention that CONTRIBUTING.md allows.
 const FAILED: &str = "Error fetching ranges";
 
 /// Where the ranges and the accounts come from.

@@ -125,6 +125,59 @@ fn trees_change_contents_first() {
 }
 
 #[test]
+fn h_with_a_followed_walk_is_refused_before_any_change() {
+    let t = Tree::new("walk-h");
+    std::os::unix::fs::symlink("../f", t.at("d/sibling")).unwrap();
+    for mode in ["-L", "-H"] {
+        let mut fake = Fake::default();
+        let (status, out, err) = call(&mut fake, &[os("-R"), os(mode), os("-h"), os("-v"), os("x:y:z"), t.at("d").as_os_str()]);
+        assert_eq!((status, out.as_str(), err.as_str()), (1, "", "chcon: -R -h requires -P\n"));
+        assert!(fake.labels.is_empty());
+    }
+}
+
+#[test]
+fn preserve_root_holds_below_the_operands() {
+    let t = Tree::new("root-below");
+    std::os::unix::fs::symlink("/", t.at("d/root")).unwrap();
+    let mut fake = Fake::default();
+    let (status, _, err) = call(&mut fake, &[os("--preserve-root"), os("-RL"), os("a:b:c:d"), t.at("d").as_os_str()]);
+    assert_eq!(status, 1);
+    let below = t.at("d/root");
+    assert_eq!(
+        err,
+        format!(
+            "chcon: it is dangerous to operate recursively on '{}' (same as '/')\n\
+             chcon: use --no-preserve-root to override this failsafe\n",
+            below.display()
+        )
+    );
+    let mut changed: Vec<_> = fake.labels.into_keys().collect();
+    changed.sort();
+    assert_eq!(changed, [t.at("d"), t.at("d/h")]);
+}
+
+#[test]
+fn a_link_back_up_the_tree_is_changed_but_not_entered() {
+    let t = Tree::new("cycle");
+    std::os::unix::fs::symlink(".", t.at("d/loop")).unwrap();
+    let mut fake = Fake::default();
+    let (status, out, err) = call(&mut fake, &[os("-RL"), os("-v"), os("a:b:c:d"), t.at("d").as_os_str()]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    let mut lines: Vec<_> = out.lines().collect();
+    lines.sort();
+    let d = t.at("d").display().to_string();
+    assert_eq!(
+        lines,
+        [
+            format!("changing security context of '{d}'"),
+            format!("changing security context of '{d}/h'"),
+            format!("changing security context of '{d}/loop'"),
+        ]
+    );
+}
+
+#[test]
 fn help_and_version() {
     let mut fake = Fake::default();
     let (status, out, _) = call(&mut fake, &[os("--help")]);

@@ -14,7 +14,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -114,6 +114,11 @@ struct Job<'a> {
     /// Without -R: whether to affect what a symbolic link names.
     follow: bool,
     recursive: bool,
+    /// With --preserve-root, the device and inode of '/'.
+    root: Option<(u64, u64)>,
+    /// The directories the walk is inside, so that a link back to one
+    /// is not entered again.
+    ancestors: Vec<(u64, u64)>,
     labels: &'a mut dyn Labels,
     failed: bool,
 }
@@ -194,7 +199,15 @@ impl Job<'_> {
             Ok(meta) => meta,
             Err(e) => return self.fail(err, format_args!("cannot access {}: {}", shown(access), bu_diag::file_error(&e))),
         };
-        if meta.is_dir() {
+        let id = (meta.dev(), meta.ino());
+        if meta.is_dir() && self.root == Some(id) {
+            // Below the operands, a link with -L or a mount can reach '/'.
+            return self.refuse_root(path, access, err);
+        }
+        // A directory the walk is already inside is changed but not
+        // entered again.
+        if meta.is_dir() && !self.ancestors.contains(&id) {
+            self.ancestors.push(id);
             match fs::read_dir(path) {
                 Ok(entries) => {
                     for entry in entries {
@@ -213,17 +226,23 @@ impl Job<'_> {
                 }
                 Err(e) => self.fail(err, format_args!("cannot read directory {}: {}", shown(access), bu_diag::file_error(&e))),
             }
+            self.ancestors.pop();
         }
         // -H and -L affect what a link names; -P affects the link.
         self.change(path, access, self.traverse != Traverse::None, out, err);
     }
 
+    /// Refuse '/' under --preserve-root: it is neither entered nor changed.
+    fn refuse_root(&mut self, path: &Path, access: &Path, err: &mut dyn Write) {
+        let same = if path == Path::new("/") { String::new() } else { " (same as '/')".into() };
+        self.fail(err, format_args!("it is dangerous to operate recursively on {}{same}", shown(access)));
+        self.fail(err, "use --no-preserve-root to override this failsafe");
+    }
+
     fn file(&mut self, path: &Path, preserve_root: bool, out: &mut dyn Write, err: &mut dyn Write) {
         if self.recursive {
             if preserve_root && fs::canonicalize(path).is_ok_and(|p| p == Path::new("/")) {
-                let same = if path == Path::new("/") { String::new() } else { " (same as '/')".into() };
-                self.fail(err, format_args!("it is dangerous to operate recursively on {}{same}", shown(path)));
-                return self.fail(err, "use --no-preserve-root to override this failsafe");
+                return self.refuse_root(path, path, err);
             }
             return self.walk(path, path, true, out, err);
         }
@@ -292,6 +311,11 @@ pub fn run(args: &[OsString], labels: &mut dyn Labels, out: &mut dyn Write, err:
         let _ = writeln!(err, "{NAME}: -R --dereference requires either -H or -L");
         return 1;
     }
+    // -h with -H or -L would change links that the walk follows.
+    if recursive && traverse != Traverse::None && dereference == Some(false) {
+        let _ = writeln!(err, "{NAME}: -R -h requires -P");
+        return 1;
+    }
     let parts = user.is_some() || role.is_some() || kind.is_some() || range.is_some();
     if parts && reference.is_some() {
         return usage(err, "conflicting security context specifiers given");
@@ -323,7 +347,18 @@ pub fn run(args: &[OsString], labels: &mut dyn Labels, out: &mut dyn Write, err:
     } else {
         Change::Parts { user, role, kind, range }
     };
-    let mut job = Job { change, verbose, traverse, follow: dereference.unwrap_or(true), recursive, labels, failed: false };
+    let root = if preserve_root { fs::metadata("/").ok().map(|m| (m.dev(), m.ino())) } else { None };
+    let mut job = Job {
+        change,
+        verbose,
+        traverse,
+        follow: dereference.unwrap_or(true),
+        recursive,
+        root,
+        ancestors: Vec::new(),
+        labels,
+        failed: false,
+    };
     for file in files {
         job.file(Path::new(file), preserve_root, out, err);
     }

@@ -18,7 +18,10 @@ Each command follows the conventions checklist:
   belongs;
 - a suite with cases for the options in daily use, captured from the reference
   with bcapture;
-- `cmd: message` diagnostics and the documented exit statuses;
+- `cmd: message` diagnostics and the documented exit statuses; where the reference
+  writes a diagnostic in another form, the command keeps the reference's bytes, as
+  its suite's goldens record them, and the suite's README names the exception (for
+  example, getsubids's bare `Error fetching ranges`);
 - unsafe code only in `bu-sys`, each block with a `// SAFETY:` comment;
 - `license = "MIT OR Apache-2.0"` in the package's `Cargo.toml`;
 - the portable backend in `bu-sys` for anything the host provides.

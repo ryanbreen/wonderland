@@ -33,8 +33,15 @@ fn the_refusal_names_the_command_as_invoked() {
 
 #[test]
 fn options_end_at_the_first_operand() {
-    // -t after the command belongs to the command, so this is a context run.
-    assert_eq!(call(&mut plain(), &["a:b:c:d", "true", "-t", "x"]).2, "runcon: /usr/bin/runcon may be used only on a SELinux kernel\n");
+    // Options after the command belong to the command. Read as runcon's,
+    // --help would print the usage and succeed, and -x would be refused
+    // as an invalid option.
+    let refusal = (125, String::new(), "runcon: /usr/bin/runcon may be used only on a SELinux kernel\n".to_string());
+    assert_eq!(call(&mut plain(), &["a:b:c:d", "true", "--help"]), refusal);
+    assert_eq!(call(&mut plain(), &["a:b:c:d", "true", "-x"]), refusal);
+    // The same options before the context are runcon's.
+    assert_eq!(call(&mut plain(), &["--help", "a:b:c:d", "true"]).0, 0);
+    assert_eq!(call(&mut plain(), &["-x", "a:b:c:d", "true"]).2, "runcon: invalid option -- 'x'\nTry 'runcon --help' for more information.\n");
     assert_eq!(call(&mut plain(), &["-t"]).0, 125);
 }
 

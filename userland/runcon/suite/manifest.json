@@ -20,6 +20,7 @@
     {"id":"missing-command","argv":["a:b:c:d","/nonexistent"],"source":"gnu"},
     {"id":"double-dash","argv":["--","a:b:c:d","true"],"source":"gnu"},
     {"id":"options-after-context","argv":["a:b:c:d","true","-t","x"],"source":"gnu"},
+    {"id":"bad-option-after-command","argv":["a:b:c:d","true","-x"],"source":"gnu"},
     {"id":"bad-option","argv":["-x","true"],"source":"gnu"},
     {"id":"no-value","argv":["-t"],"source":"gnu"}
   ]

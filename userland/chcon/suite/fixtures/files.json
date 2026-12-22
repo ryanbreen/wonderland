@@ -23,6 +23,24 @@
    "kind": "symlink",
    "path": "link",
    "target": "f"
+  },
+  {
+   "kind": "directory",
+   "path": "r"
+  },
+  {
+   "kind": "symlink",
+   "path": "r/root",
+   "target": "/"
+  },
+  {
+   "kind": "directory",
+   "path": "c"
+  },
+  {
+   "kind": "symlink",
+   "path": "c/loop",
+   "target": "."
   }
  ]
 }

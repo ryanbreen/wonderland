@@ -298,31 +298,41 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         },
     };
     let shown = device.display();
-    if o.create {
-        if let Some(size) = o.size {
-            if let Err(e) = create(device, size) {
-                if e.kind() == io::ErrorKind::AlreadyExists {
-                    // The reference reports an existing file this way,
-                    // with ENOENT's text, and leaves the file alone.
-                    fail!(err, "cannot set permissions on swap file {shown}: No such file or directory");
-                }
-                fail!(err, "cannot create swap file {shown}: {}", bu_diag::file_error(&e));
-            }
-        }
-    }
-    let kind = match fs::metadata(device) {
-        Ok(meta) => meta.file_type(),
-        Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
+    // The reference reports an existing file under -F this way, with
+    // ENOENT's text, and leaves the file alone.
+    let existing = |err: &mut dyn Write| {
+        let _ = writeln!(err, "{NAME}: cannot set permissions on swap file {shown}: No such file or directory");
+        1
     };
-    let block = kind.is_block_device();
-    if !block && !kind.is_file() {
-        fail!(err, "cannot determine size of {shown}: Block device required");
-    }
-    // O_EXCL without O_CREAT refuses a block device that is in use.
-    let flags = if block { bu_sys::OpenFlags::EXCL as i32 } else { 0 };
-    let mut file = match OpenOptions::new().read(true).write(true).custom_flags(flags).open(device) {
-        Ok(file) => file,
-        Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
+    let (mut file, block) = if o.create {
+        // -F only ever formats the file it creates, and without -s it
+        // creates none: an existing file is refused, a missing one is
+        // not opened.
+        let Some(size) = o.size else {
+            if fs::symlink_metadata(device).is_ok() {
+                return existing(err);
+            }
+            fail!(err, "cannot open {shown}: No such file or directory");
+        };
+        match create(device, size) {
+            Ok(file) => (file, false),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return existing(err),
+            Err(e) => fail!(err, "cannot create swap file {shown}: {}", bu_diag::file_error(&e)),
+        }
+    } else {
+        let before = match fs::metadata(device) {
+            Ok(meta) => meta,
+            Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
+        };
+        let kind = before.file_type();
+        let block = kind.is_block_device();
+        if !block && !kind.is_file() {
+            fail!(err, "cannot determine size of {shown}: Block device required");
+        }
+        match open_checked(device, &before) {
+            Ok(file) => (file, block),
+            Err(e) => fail!(err, "cannot open {shown}: {}", bu_diag::file_error(&e)),
+        }
     };
     if o.lock != Lock::No {
         if let Err(e) = lock(&file, o.lock) {
@@ -401,6 +411,15 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
     }
     let (label, truncated) = bu_swap::label(o.label.map(OsStr::as_bytes).unwrap_or_default());
     let result = (|| -> io::Result<()> {
+        // Find a disk label before anything is written, so that no write
+        // reaches it unless -f asks.
+        let mut sector = [0; 512];
+        file.seek(SeekFrom::Start(0))?;
+        let sun = match file.read_exact(&mut sector) {
+            Ok(()) => sun_label(&sector),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => false,
+            Err(e) => return Err(e),
+        };
         // Old signatures go first, so that the new area alone identifies
         // the device.
         for found in bu_swap::scan(&mut file, o.offset)? {
@@ -411,7 +430,7 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             }
         }
         let signatures = bu_probe::probe(&mut file)?;
-        let table = signatures.iter().find(|s| s.partition).map(|s| s.kind);
+        let table = signatures.iter().find(|s| s.partition).map(|s| s.kind).or(sun.then_some("sun"));
         let keep_boot = table.is_some() && !o.force;
         let mut wiped = BTreeSet::new();
         for signature in signatures.iter().filter(|s| !s.partition) {
@@ -460,9 +479,11 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
 }
 
 /// Create a swap file of `size` zero bytes, written out so that it has no
-/// holes, readable and writable by its owner alone.
-fn create(path: &Path, size: u64) -> io::Result<()> {
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+/// holes, readable and writable by its owner alone. The caller formats
+/// through the handle returned, so whatever takes the name meanwhile is
+/// never touched.
+fn create(path: &Path, size: u64) -> io::Result<File> {
+    let mut file = OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(path)?;
     let zeros = vec![0; 65536];
     let mut left = size;
     while left > 0 {
@@ -470,7 +491,34 @@ fn create(path: &Path, size: u64) -> io::Result<()> {
         file.write_all(&zeros[..n])?;
         left -= n as u64;
     }
-    file.sync_all()
+    file.sync_all()?;
+    Ok(file)
+}
+
+/// Open an existing device or file for writing, and refuse it unless it
+/// is still the object `before` describes, of the same type: the open
+/// flags were chosen from that type.
+fn open_checked(path: &Path, before: &fs::Metadata) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    // O_EXCL without O_CREAT refuses a block device that is in use.
+    let flags = if before.file_type().is_block_device() { bu_sys::OpenFlags::EXCL as i32 } else { 0 };
+    let file = OpenOptions::new().read(true).write(true).custom_flags(flags).open(path)?;
+    let after = file.metadata()?;
+    if (after.dev(), after.ino()) != (before.dev(), before.ino()) || after.file_type() != before.file_type() {
+        return Err(io::Error::other("the file changed while it was being opened"));
+    }
+    Ok(file)
+}
+
+/// The partition table that a Sun (SMI, VTOC) disk label in sector 0
+/// holds. The mkswap(8) WARNING section names SPARC labels among those
+/// whose first block is kept. The layout is Solaris's published
+/// `struct dk_label` (dkio(4I) and `<sys/dklabel.h>`): 512 bytes,
+/// big-endian, the magic 0xDABE in the 16-bit word at byte 508, and at
+/// byte 510 the checksum that makes the XOR of all 256 words zero.
+fn sun_label(sector: &[u8; 512]) -> bool {
+    let word = |i: usize| u16::from_be_bytes([sector[i], sector[i + 1]]);
+    word(508) == 0xDABE && (0..512).step_by(2).fold(0, |x, i| x ^ word(i)) == 0
 }
 
 #[cfg(any(target_os = "breenix", target_os = "linux"))]

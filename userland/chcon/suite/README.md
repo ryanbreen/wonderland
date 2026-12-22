@@ -13,7 +13,11 @@ refused with EPERM. bcapture records that refusal for chcon alone, since
 any other EPERM would mean the sandbox got in the way. The fixture's files
 have no context, so the partial cases record the refusal to change part of
 an unlabeled file, and the recursive cases record the order of the walk
-and the names it reports.
+and the names it reports. With `-L`, `preserve-root-below` reaches '/'
+through `r/root` and records that it is neither entered nor changed, and
+`recursive-follow-cycle` records that `c/loop`, a link to its own
+directory, is changed but not entered. `-h` with `-RL` or `-RH` is refused
+before the walk starts.
 
 macOS and FreeBSD have no such attribute. There a set is refused with
 ENOTSUP, so three cases have host stderr (`hosts.tsv`).

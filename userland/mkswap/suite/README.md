@@ -13,6 +13,15 @@ cleared boot sectors, and the wiped old signatures are all checked. Every
 case passes `-U` with a fixed UUID except `uuid-clear` and the refusals,
 because the default UUID is random.
 
+A disk label keeps the first 1,024 bytes unless `-f` is given: `mbr` holds
+a DOS partition table and `sun` a Sun (SMI) label, and each has a case with
+and without `-f`. `bsd` and `bsd64` hold a BSD disklabel in sector 1 and at
+byte 64 of sector 0, on the whole image; the reference does not keep those
+sectors for them, and neither does this mkswap. `-F` formats only the file
+it creates: without `-s` it creates none, so `create-no-size-existing`
+leaves an existing file whole and `create-blocks` does not take the block
+count for a size.
+
 The captures ran with 4 KiB pages, the page size of Breenix on both
 architectures. macOS on Apple silicon uses 16 KiB pages, which changes
 every size the reference prints and where the signature lands, so the

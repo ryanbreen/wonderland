@@ -147,6 +147,78 @@ fn a_new_file_is_written_out_with_mode_0600() {
 }
 
 #[test]
+fn file_without_a_size_never_formats_an_existing_file() {
+    let s = Scratch::new();
+    let image = vec![0x5a; 65536];
+    let path = s.file("swap", &image, 0o600);
+    let (status, out, err) = call(4096, &[os("-F"), os("-U"), os(UUID), path.as_os_str()]);
+    let shown = path.display();
+    assert_eq!((status, out.as_str()), (1, ""));
+    assert_eq!(err, format!("mkswap: cannot set permissions on swap file {shown}: No such file or directory\n"));
+    assert_eq!(fs::read(&path).unwrap(), image);
+    // A block count is not a size: nothing is created.
+    let new = s.0.join("new");
+    let (status, _, err) = call(4096, &[os("-F"), os("-U"), os(UUID), new.as_os_str(), os("64")]);
+    assert_eq!(status, 1);
+    assert_eq!(err, format!("mkswap: cannot open {}: No such file or directory\n", new.display()));
+    assert!(fs::symlink_metadata(&new).is_err());
+}
+
+#[test]
+fn a_created_file_is_formatted_through_its_own_handle() {
+    let s = Scratch::new();
+    let path = s.0.join("new");
+    let mut file = create(&path, 8192).unwrap();
+    // Another process puts a different file under the name.
+    let moved = s.0.join("moved");
+    fs::rename(&path, &moved).unwrap();
+    let other = s.file("new", &[0x5a; 8192], 0o600);
+    file.seek(SeekFrom::Start(0)).unwrap();
+    file.write_all(b"header").unwrap();
+    assert_eq!(fs::read(&other).unwrap(), vec![0x5a; 8192]);
+    assert_eq!(&fs::read(&moved).unwrap()[..6], b"header");
+}
+
+#[test]
+fn an_existing_file_replaced_before_its_open_is_refused() {
+    let s = Scratch::new();
+    let first = s.file("first", &[1; 8192], 0o600);
+    let second = s.file("second", &[2; 8192], 0o600);
+    let before = fs::metadata(&first).unwrap();
+    assert!(open_checked(&first, &before).is_ok());
+    let e = open_checked(&second, &before).unwrap_err();
+    assert_eq!(bu_diag::file_error(&e), "the file changed while it was being opened");
+    assert_eq!(fs::read(&second).unwrap(), vec![2; 8192]);
+}
+
+#[test]
+fn a_sun_label_keeps_its_sector_without_f() {
+    let s = Scratch::new();
+    // The sun case's label: text, VTOC sanity, the magic, and its checksum.
+    let mut sector = [0u8; 512];
+    sector[..4].copy_from_slice(b"disk");
+    sector[188..192].copy_from_slice(&0x600D_DEEEu32.to_be_bytes());
+    sector[508..510].copy_from_slice(&[0xda, 0xbe]);
+    let sum = (0..510).step_by(2).fold(0, |x, i| x ^ u16::from_be_bytes([sector[i], sector[i + 1]]));
+    sector[510..].copy_from_slice(&sum.to_be_bytes());
+    assert!(sun_label(&sector));
+    let mut image = sector.to_vec();
+    image.resize(65536, 0);
+    let path = s.file("sun", &image, 0o600);
+    let (status, _, err) = call(4096, &[os("-U"), os(UUID), path.as_os_str()]);
+    assert_eq!(status, 0);
+    assert!(err.ends_with("don't erase bootbits sectors\n        (sun partition table detected). Use -f to force.\n"));
+    assert_eq!(&fs::read(&path).unwrap()[..1024], &image[..1024]);
+    // A bad checksum is no label.
+    sector[0] ^= 1;
+    assert!(!sun_label(&sector));
+    let path = s.file("forced", &image, 0o600);
+    let (status, _, err) = call(4096, &[os("-f"), os("-U"), os(UUID), path.as_os_str()]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert_eq!(&fs::read(&path).unwrap()[..1024], &[0; 1024]);
+}
+
+#[test]
 fn a_partition_table_keeps_its_sectors_without_f() {
     let s = Scratch::new();
     let mut sector = vec![0; 512];
