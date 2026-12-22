@@ -60,7 +60,8 @@ Each stage has a finish line that someone else can check.
    our code generator in place of LLVM and passes its suites on both architectures.
    *Today:* not started. This is the largest piece.
 5. **The compiler builds itself.** `rustc` with our code generator and linker compiles
-   its own source, and the result passes the bootstrap rule below.
+   its own source, and the result passes the bootstrap rule below,
+   including the check with an outside compiler.
    *Today:* not started.
 
 Even at stage 5, not everything is ours. The front end of `rustc` and the crates it
@@ -120,11 +121,20 @@ with a compiler obtained independently, then use the result to build the source 
 cmp published other2 && echo identical
 ```
 
+The outside compiler's own output, `other1`, is never what is compared. It is our
+compiler with different bytes but the same behavior, so when it runs, it applies our code
+generator's rules to the same source and should write the same bytes. That needs a
+deterministic compiler. A mismatch calls for an investigation: the cause can be a bug or
+something that varies between runs, not only tampering.
+
 A match here shows that the binary corresponds to its source, unless the independent
 compiler carries the same tampering, or the machine running the comparison is itself
 tampered with. The more independent that compiler is, the stronger
 the result. The official `rustc` is only partly independent, because ours would share its
-front end.
+front end. The check therefore requires a compiler that this project has never contributed
+to and that shares no code with ours. One candidate to investigate is
+[mrustc](https://github.com/thepowersgang/mrustc), which describes itself as an
+alternative Rust compiler, written in C++. Whether it can build our compiler is untested.
 
 ## Also under way
 
