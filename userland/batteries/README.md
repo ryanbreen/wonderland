@@ -113,6 +113,10 @@ path that picks it, with the package or command that ties the two.
     $ python3 userland/batteries/selector.py --base origin/main
 
 `coverage.tsv` lists each (command, option group) the steps use, counted
-against `tools/breplay/options.tsv`. Regenerate it after changing a battery:
+against `tools/breplay/options.tsv`. An option that requires an argument
+takes the next word as that argument when the word itself gives none, so
+`head -c -200` counts `-c` and not `head -NUM`, and a negative number that
+no option starts with (`seq 10 -2 1`) is an operand. Regenerate it after
+changing a battery:
 
     battery --coverage=tools/breplay/options.tsv userland/batteries/*/ > userland/batteries/coverage.tsv

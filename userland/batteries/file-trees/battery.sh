@@ -86,6 +86,7 @@ ls -go --time-style=+%F -h site/data/big.txt site/data/small.csv
 ls --format=commas -r site/js
 # Copies.
 cp -r site backup
+touch -d '2026-07-01 09:00:00' backup/notes/2026-01.txt
 cp -a site archive
 stat -c '%n %y' archive/notes/2026-01.txt
 find backup/notes archive/notes -name '2026-01.txt' -newermt '2026-06-01'
@@ -201,4 +202,6 @@ mktemp -u -p . XXXXXX | wc -c
 mktemp -u --suffix=.txt -p . notes.XXXXXX | cut -c 1-8
 mktemp -q -u bad
 mktemp -d -p . | xargs rmdir
+touch -d '2026-03-01 09:00:00' . site public
+touch -d '2025-12-01 09:00:00' backup pictures out
 find . -maxdepth 1 -type d -newer site/README | sort

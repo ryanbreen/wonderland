@@ -699,6 +699,15 @@ dir 0755 backup/tools
 file 0755 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b backup/tools/build.sh
 end
 step 51
+line 55
+touch -d '2026-07-01 09:00:00' backup/notes/2026-01.txt
+status 0
+stdout 0
+
+stderr 0
+
+end
+step 52
 line 18
 cp -a site archive
 status 0
@@ -732,7 +741,7 @@ file 0644 ef74fb330de9985464940157c134286c71a252a4f5f469424524e4e16138d373 archi
 dir 0755 archive/tools
 file 0755 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b archive/tools/build.sh
 end
-step 52
+step 53
 line 41
 stat -c '%n %y' archive/notes/2026-01.txt
 status 0
@@ -742,7 +751,7 @@ archive/notes/2026-01.txt 2026-02-01 08:00:00.000000000 +0000
 stderr 0
 
 end
-step 53
+step 54
 line 73
 find backup/notes archive/notes -name '2026-01.txt' -newermt '2026-06-01'
 status 0
@@ -752,7 +761,7 @@ backup/notes/2026-01.txt
 stderr 0
 
 end
-step 54
+step 55
 line 34
 cp -p site/README notes-readme.txt
 status 0
@@ -762,7 +771,7 @@ stderr 0
 
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 notes-readme.txt
 end
-step 55
+step 56
 line 35
 stat -c '%n %a %Y' notes-readme.txt
 status 0
@@ -772,7 +781,7 @@ notes-readme.txt 644 1767225600
 stderr 0
 
 end
-step 56
+step 57
 line 34
 cp -v site/css/print.css print.css
 status 0
@@ -783,7 +792,7 @@ stderr 0
 
 file 0644 494f4abfd7ce18ad9e8dd56cf78eb438cb5806119c8d52e2da7bc00d8b456562 print.css
 end
-step 57
+step 58
 line 33
 cp -n site/css/main.css print.css
 status 0
@@ -792,7 +801,7 @@ stdout 0
 stderr 0
 
 end
-step 58
+step 59
 line 42
 cp -b -S .orig site/css/main.css print.css
 status 0
@@ -803,7 +812,7 @@ stderr 0
 file 0644 286651b479490c4b3a93f9ac27d453a44ffaf9fe2bd62852ecb9b3d5bc3b9df8 print.css
 file 0644 494f4abfd7ce18ad9e8dd56cf78eb438cb5806119c8d52e2da7bc00d8b456562 print.css.orig
 end
-step 59
+step 60
 line 42
 cp --backup=numbered site/README print.css
 status 0
@@ -814,7 +823,7 @@ stderr 0
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 print.css
 file 0644 286651b479490c4b3a93f9ac27d453a44ffaf9fe2bd62852ecb9b3d5bc3b9df8 print.css.~1~
 end
-step 60
+step 61
 line 42
 cp --backup=numbered site/README print.css
 status 0
@@ -824,7 +833,7 @@ stderr 0
 
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 print.css.~2~
 end
-step 61
+step 62
 line 13
 ls print.css*
 status 0
@@ -837,7 +846,7 @@ print.css.~2~
 stderr 0
 
 end
-step 62
+step 63
 line 53
 cp -t backup/css site/js/app.js site/js/vendor.min.js
 status 0
@@ -848,7 +857,7 @@ stderr 0
 file 0644 1b0d305110b8eb831a9016025fc80c78692629686eab816106cd8411d22f3b3a backup/css/app.js
 file 0644 278fc9f9b32b72c16e94de7289ece0a2355b25f1087cf5d98186b8e33dbe96af backup/css/vendor.min.js
 end
-step 63
+step 64
 line 24
 cp -rT site/img pictures
 status 0
@@ -859,7 +868,7 @@ stderr 0
 dir 0755 pictures
 file 0644 96686f02fad442a118ca1665c7cca0c8984904eb1842fe5dd3df807d17d10fdf pictures/logo.svg
 end
-step 64
+step 65
 line 40
 cp --parents site/notes/file2.txt backup
 status 0
@@ -871,7 +880,7 @@ dir 0755 backup/site
 dir 0755 backup/site/notes
 file 0644 480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4 backup/site/notes/file2.txt
 end
-step 65
+step 66
 line 36
 cp -l site/data/big.txt big-hard.txt
 status 0
@@ -881,7 +890,7 @@ stderr 0
 
 file 0644 ec1eb8a4ac9beb6a3687caf34073f931c5b00215a8d08f2faf19c19d6300db18 big-hard.txt
 end
-step 66
+step 67
 line 46
 stat -c '%h %n' big-hard.txt site/data/big.txt
 status 0
@@ -892,7 +901,7 @@ stdout 35
 stderr 0
 
 end
-step 67
+step 68
 line 29
 cp -s site/README readme-link
 status 0
@@ -902,7 +911,7 @@ stderr 0
 
 link site/README readme-link
 end
-step 68
+step 69
 line 54
 cp -R --preserve=mode,timestamps site/tools tools-copy
 status 0
@@ -913,7 +922,7 @@ stderr 0
 dir 0755 tools-copy
 file 0755 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b tools-copy/build.sh
 end
-step 69
+step 70
 line 55
 find backup archive pictures tools-copy -type f | wc -l
 status 0
@@ -923,7 +932,7 @@ stdout 3
 stderr 0
 
 end
-step 70
+step 71
 line 33
 ln -s ../README site/notes/readme
 status 0
@@ -933,7 +942,7 @@ stderr 0
 
 link ../README site/notes/readme
 end
-step 71
+step 72
 line 32
 ln -sf index.html site/home.html
 status 0
@@ -943,7 +952,7 @@ stderr 0
 
 link index.html site/home.html
 end
-step 72
+step 73
 line 39
 ln -sr site/data/big.txt site/notes/big
 status 0
@@ -953,7 +962,7 @@ stderr 0
 
 link ../data/big.txt site/notes/big
 end
-step 73
+step 74
 line 33
 ln -sv site/about.html about-link
 status 0
@@ -964,7 +973,7 @@ stderr 0
 
 link site/about.html about-link
 end
-step 74
+step 75
 line 31
 ln -s missing.txt site/dangling
 status 0
@@ -974,7 +983,7 @@ stderr 0
 
 link missing.txt site/dangling
 end
-step 75
+step 76
 line 34
 ln site/about.html about-hard.html
 status 0
@@ -984,7 +993,7 @@ stderr 0
 
 file 0644 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 about-hard.html
 end
-step 76
+step 77
 line 37
 ln -b about-hard.html about-copy.html
 status 0
@@ -994,7 +1003,7 @@ stderr 0
 
 file 0644 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 about-copy.html
 end
-step 77
+step 78
 line 28
 ln -n -sf site/css stylelink
 status 0
@@ -1004,7 +1013,7 @@ stderr 0
 
 link site/css stylelink
 end
-step 78
+step 79
 line 24
 ln -T -s site/js scripts
 status 0
@@ -1014,7 +1023,7 @@ stderr 0
 
 link site/js scripts
 end
-step 79
+step 80
 line 47
 ln -s -t backup/notes ../../site/data/small.csv
 status 0
@@ -1024,7 +1033,7 @@ stderr 0
 
 link ../../site/data/small.csv backup/notes/small.csv
 end
-step 80
+step 81
 line 52
 find site backup -type l -printf '%p -> %l\n' | sort
 status 0
@@ -1038,7 +1047,7 @@ site/notes/readme -> ../README
 stderr 0
 
 end
-step 81
+step 82
 line 41
 find -L site -type f -name '*.txt' | sort
 status 0
@@ -1054,7 +1063,7 @@ site/notes/my notes.txt
 stderr 0
 
 end
-step 82
+step 83
 line 27
 find site -lname '*README*'
 status 0
@@ -1064,7 +1073,7 @@ site/notes/readme
 stderr 0
 
 end
-step 83
+step 84
 line 35
 find site -samefile site/about.html
 status 0
@@ -1074,7 +1083,7 @@ site/about.html
 stderr 0
 
 end
-step 84
+step 85
 line 18
 find site -xtype l
 status 0
@@ -1084,7 +1093,7 @@ site/dangling
 stderr 0
 
 end
-step 85
+step 86
 line 45
 stat -c '%N' site/notes/readme site/home.html
 status 0
@@ -1095,7 +1104,7 @@ stdout 68
 stderr 0
 
 end
-step 86
+step 87
 line 36
 stat -L -c '%n %F %s' site/notes/big
 status 0
@@ -1105,7 +1114,7 @@ site/notes/big regular file 5040
 stderr 0
 
 end
-step 87
+step 88
 line 34
 find site -type f -links +1 | sort
 status 0
@@ -1116,7 +1125,7 @@ site/data/big.txt
 stderr 0
 
 end
-step 88
+step 89
 line 45
 realpath --relative-to=site site/css/main.css
 status 0
@@ -1126,7 +1135,7 @@ css/main.css
 stderr 0
 
 end
-step 89
+step 90
 line 42
 realpath -s --relative-to=. site/notes/big
 status 0
@@ -1136,7 +1145,7 @@ site/notes/big
 stderr 0
 
 end
-step 90
+step 91
 line 39
 realpath --relative-to=. site/notes/big
 status 0
@@ -1146,7 +1155,7 @@ site/data/big.txt
 stderr 0
 
 end
-step 91
+step 92
 line 45
 realpath -m --relative-to=. site/nowhere/../x
 status 0
@@ -1156,7 +1165,7 @@ site/x
 stderr 0
 
 end
-step 92
+step 93
 line 28
 realpath -e site/missing.txt
 status 1
@@ -1166,7 +1175,7 @@ stderr 54
 realpath: site/missing.txt: No such file or directory
 
 end
-step 93
+step 94
 line 22
 realpath -q site/a/b/c
 status 1
@@ -1175,7 +1184,7 @@ stdout 0
 stderr 0
 
 end
-step 94
+step 95
 line 50
 realpath --relative-base=. site/css site/home.html
 status 0
@@ -1186,7 +1195,7 @@ site/index.html
 stderr 0
 
 end
-step 95
+step 96
 line 26
 readlink -n site/home.html
 status 0
@@ -1195,7 +1204,7 @@ index.html
 stderr 0
 
 end
-step 96
+step 97
 line 47
 readlink -f site/notes/big | sed 's|.*/work/||'
 status 0
@@ -1205,7 +1214,7 @@ site/data/big.txt
 stderr 0
 
 end
-step 97
+step 98
 line 25
 readlink -e site/dangling
 status 1
@@ -1214,7 +1223,7 @@ stdout 0
 stderr 0
 
 end
-step 98
+step 99
 line 48
 readlink -m site/dangling/x | sed 's|.*/work/||'
 status 0
@@ -1224,7 +1233,7 @@ site/missing.txt/x
 stderr 0
 
 end
-step 99
+step 100
 line 23
 readlink -v site/README
 status 1
@@ -1234,7 +1243,7 @@ stderr 40
 readlink: site/README: Invalid argument
 
 end
-step 100
+step 101
 line 59
 readlink -z site/notes/readme site/home.html | tr '\0' '\n'
 status 0
@@ -1245,7 +1254,7 @@ index.html
 stderr 0
 
 end
-step 101
+step 102
 line 38
 mv -v about-copy.html about-moved.html
 status 0
@@ -1257,7 +1266,7 @@ stderr 0
 gone about-copy.html
 file 0644 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 about-moved.html
 end
-step 102
+step 103
 line 34
 mv -n notes-readme.txt site/README
 status 0
@@ -1266,7 +1275,7 @@ stdout 0
 stderr 0
 
 end
-step 103
+step 104
 line 48
 mv -b --suffix=.prev print.css site/css/main.css
 status 0
@@ -1278,7 +1287,7 @@ gone print.css
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 site/css/main.css
 file 0644 286651b479490c4b3a93f9ac27d453a44ffaf9fe2bd62852ecb9b3d5bc3b9df8 site/css/main.css.prev
 end
-step 104
+step 105
 line 53
 mv --backup=numbered about-moved.html site/about.html
 status 0
@@ -1289,7 +1298,7 @@ stderr 0
 gone about-moved.html
 file 0644 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 site/about.html.~1~
 end
-step 105
+step 106
 line 33
 mv -t pictures site/css/print.css
 status 0
@@ -1300,7 +1309,7 @@ stderr 0
 file 0644 494f4abfd7ce18ad9e8dd56cf78eb438cb5806119c8d52e2da7bc00d8b456562 pictures/print.css
 gone site/css/print.css
 end
-step 106
+step 107
 line 28
 mv -T tools-copy tools-moved
 status 0
@@ -1313,7 +1322,7 @@ gone tools-copy/build.sh
 dir 0755 tools-moved
 file 0755 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b tools-moved/build.sh
 end
-step 107
+step 108
 line 36
 mv -u big-hard.txt site/data/big.txt
 status 1
@@ -1323,7 +1332,7 @@ stderr 61
 mv: 'big-hard.txt' and 'site/data/big.txt' are the same file
 
 end
-step 108
+step 109
 line 25
 ls site site/css pictures
 status 0
@@ -1353,7 +1362,7 @@ main.css.prev
 stderr 0
 
 end
-step 109
+step 110
 line 38
 install -d -m 755 public/css public/js
 status 0
@@ -1365,7 +1374,7 @@ dir 0755 public
 dir 0755 public/css
 dir 0755 public/js
 end
-step 110
+step 111
 line 49
 install -m 644 site/index.html site/README public
 status 0
@@ -1376,7 +1385,7 @@ stderr 0
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 public/README
 file 0644 36ab29b8879a93353298bcbaed102edb1bdf9cbffe4bff6a4e64664e36ac4b97 public/index.html
 end
-step 111
+step 112
 line 62
 install -D -m 600 site/data/small.csv public/private/plots.csv
 status 0
@@ -1387,7 +1396,7 @@ stderr 0
 dir 0755 public/private
 file 0600 c9fa9603692d0b71a2c6fa1e9e99bca4898f706f47e89c393563593be3cd6517 public/private/plots.csv
 end
-step 112
+step 113
 line 42
 install -t public/js -m 444 site/js/app.js
 status 0
@@ -1397,7 +1406,7 @@ stderr 0
 
 file 0444 1b0d305110b8eb831a9016025fc80c78692629686eab816106cd8411d22f3b3a public/js/app.js
 end
-step 113
+step 114
 line 50
 install -v -m 755 site/tools/build.sh public/build
 status 0
@@ -1408,7 +1417,7 @@ stderr 0
 
 file 0755 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b public/build
 end
-step 114
+step 115
 line 59
 install -p -m 640 site/notes/2026-01.txt public/january.txt
 status 0
@@ -1418,7 +1427,7 @@ stderr 0
 
 file 0640 da8574908d8ce9b9554af682b154881d54f47fb224bbdd96aca456b07a1672bc public/january.txt
 end
-step 115
+step 116
 line 37
 stat -c '%n %a %Y' public/january.txt
 status 0
@@ -1428,7 +1437,7 @@ public/january.txt 640 1769932800
 stderr 0
 
 end
-step 116
+step 117
 line 70
 stat -c '%n %a' public/build public/private/plots.csv public/js/app.js
 status 0
@@ -1440,7 +1449,7 @@ public/js/app.js 444
 stderr 0
 
 end
-step 117
+step 118
 line 51
 install -b -m 644 site/about.html public/index.html
 status 0
@@ -1451,7 +1460,7 @@ stderr 0
 file 0644 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 public/index.html
 file 0644 36ab29b8879a93353298bcbaed102edb1bdf9cbffe4bff6a4e64664e36ac4b97 public/index.html~
 end
-step 118
+step 119
 line 43
 install -C -m 644 site/README public/README
 status 0
@@ -1460,7 +1469,7 @@ stdout 0
 stderr 0
 
 end
-step 119
+step 120
 line 9
 ls public
 status 0
@@ -1477,7 +1486,7 @@ private
 stderr 0
 
 end
-step 120
+step 121
 line 22
 chmod 750 public/build
 status 0
@@ -1487,7 +1496,7 @@ stderr 0
 
 file 0750 5599f4c81655356bad6f8110d81d95cf55cf9a43446918d7c57c045de73d606b public/build
 end
-step 121
+step 122
 line 31
 chmod u+x,g-w public/index.html
 status 0
@@ -1497,7 +1506,7 @@ stderr 0
 
 file 0744 a06e1ebcad2a89a97703685c82c207dbd81ba6bbf837f33620daf7f2f8818067 public/index.html
 end
-step 122
+step 123
 line 30
 chmod -R go-rwx public/private
 status 0
@@ -1507,7 +1516,7 @@ stderr 0
 
 dir 0700 public/private
 end
-step 123
+step 124
 line 26
 chmod -v a=r public/README
 status 0
@@ -1518,7 +1527,7 @@ stderr 0
 
 file 0444 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 public/README
 end
-step 124
+step 125
 line 25
 chmod -c 750 public/build
 status 0
@@ -1527,7 +1536,7 @@ stdout 0
 stderr 0
 
 end
-step 125
+step 126
 line 26
 chmod -c u+w public/README
 status 0
@@ -1538,7 +1547,7 @@ stderr 0
 
 file 0644 77802a01585e927ce05ee8452f027e2882529ef053c3c2e03a7f232fe8117192 public/README
 end
-step 126
+step 127
 line 49
 chmod --reference=public/build public/january.txt
 status 0
@@ -1548,7 +1557,7 @@ stderr 0
 
 file 0750 da8574908d8ce9b9554af682b154881d54f47fb224bbdd96aca456b07a1672bc public/january.txt
 end
-step 127
+step 128
 line 31
 chmod -f 600 public/nothing.txt
 status 1
@@ -1557,7 +1566,7 @@ stdout 0
 stderr 0
 
 end
-step 128
+step 129
 line 19
 chmod +t public/css
 status 0
@@ -1567,7 +1576,7 @@ stderr 0
 
 dir 1755 public/css
 end
-step 129
+step 130
 line 118
 stat -c '%n %a %A' public/build public/index.html public/README public/january.txt public/css public/private/plots.csv
 status 0
@@ -1582,7 +1591,7 @@ public/private/plots.csv 600 -rw-------
 stderr 0
 
 end
-step 130
+step 131
 line 37
 find public -type f -perm /u+x | sort
 status 0
@@ -1594,7 +1603,7 @@ public/january.txt
 stderr 0
 
 end
-step 131
+step 132
 line 50
 chown -c --reference=site/README public/index.html
 status 0
@@ -1603,7 +1612,7 @@ stdout 0
 stderr 0
 
 end
-step 132
+step 133
 line 38
 chown -R -c --reference=site public/js
 status 0
@@ -1612,7 +1621,7 @@ stdout 0
 stderr 0
 
 end
-step 133
+step 134
 line 43
 du -b site/data/big.txt site/data/small.csv
 status 0
@@ -1623,7 +1632,7 @@ stdout 46
 stderr 0
 
 end
-step 134
+step 135
 line 39
 du --apparent-size -k site/data/big.txt
 status 0
@@ -1633,7 +1642,7 @@ stdout 20
 stderr 0
 
 end
-step 135
+step 136
 line 60
 du --apparent-size -h site/data/big.txt site/data/medium.log
 status 0
@@ -1644,7 +1653,7 @@ stdout 48
 stderr 0
 
 end
-step 136
+step 137
 line 41
 du -c -b site/css/main.css site/js/app.js
 status 0
@@ -1656,7 +1665,7 @@ stdout 50
 stderr 0
 
 end
-step 137
+step 138
 line 72
 du -b -t 1000 site/data/big.txt site/data/medium.log site/data/small.csv
 status 0
@@ -1666,7 +1675,7 @@ stdout 23
 stderr 0
 
 end
-step 138
+step 139
 line 41
 du -0 -b site/css/main.css | tr '\0' '\n'
 status 0
@@ -1676,7 +1685,7 @@ stdout 22
 stderr 0
 
 end
-step 139
+step 140
 line 33
 du --inodes -d 1 site | sort -k 2
 status 0
@@ -1692,7 +1701,7 @@ stdout 78
 stderr 0
 
 end
-step 140
+step 141
 line 51
 du -ab site/notes | awk '$2 ~ /\.txt$/' | sort -k 2
 status 0
@@ -1706,7 +1715,7 @@ stdout 122
 stderr 0
 
 end
-step 141
+step 142
 line 75
 du -b --time --time-style=+%F site/notes/2025-12.txt site/notes/2026-01.txt
 status 0
@@ -1717,7 +1726,7 @@ stdout 74
 stderr 0
 
 end
-step 142
+step 143
 line 29
 xargs -a lists/names.txt -n 3
 status 0
@@ -1729,7 +1738,7 @@ gage hazel
 stderr 0
 
 end
-step 143
+step 144
 line 39
 xargs -n 2 echo plant < lists/names.txt
 status 0
@@ -1742,7 +1751,7 @@ plant gage hazel
 stderr 0
 
 end
-step 144
+step 145
 line 44
 xargs -I {} -a lists/names.txt echo tree: {}
 status 0
@@ -1759,7 +1768,7 @@ tree: hazel
 stderr 0
 
 end
-step 145
+step 146
 line 31
 xargs -E END -a lists/plots.txt
 status 0
@@ -1769,7 +1778,7 @@ plot 1 alder plot 2 birch plot 3 cedar
 stderr 0
 
 end
-step 146
+step 147
 line 29
 xargs -L 2 -a lists/plots.txt
 status 0
@@ -1781,7 +1790,7 @@ plot 4 damson
 stderr 0
 
 end
-step 147
+step 148
 line 32
 xargs -a lists/dirs.txt mkdir -p
 status 0
@@ -1795,7 +1804,7 @@ dir 0755 out/b
 dir 0755 out/c
 dir 0755 out/c/d
 end
-step 148
+step 149
 line 23
 find out -type d | sort
 status 0
@@ -1809,7 +1818,7 @@ out/c/d
 stderr 0
 
 end
-step 149
+step 150
 line 46
 tr '\n' '\0' < lists/names.txt | xargs -0 -n 4
 status 0
@@ -1820,7 +1829,7 @@ elder fig gage hazel
 stderr 0
 
 end
-step 150
+step 151
 line 49
 xargs -d '\n' -a lists/plots.txt -n 1 | tail -n 2
 status 0
@@ -1831,7 +1840,7 @@ plot 4 damson
 stderr 0
 
 end
-step 151
+step 152
 line 45
 xargs -r -a site/notes/empty.txt echo nothing
 status 0
@@ -1840,7 +1849,7 @@ stdout 0
 stderr 0
 
 end
-step 152
+step 153
 line 37
 xargs -t -n 4 -a lists/names.txt echo
 status 0
@@ -1853,7 +1862,7 @@ echo alder birch cedar damson
 echo elder fig gage hazel
 
 end
-step 153
+step 154
 line 30
 xargs -s 24 -a lists/names.txt
 status 0
@@ -1865,7 +1874,7 @@ gage hazel
 stderr 0
 
 end
-step 154
+step 155
 line 29
 mktemp -u -p . XXXXXX | wc -c
 status 0
@@ -1875,7 +1884,7 @@ stdout 2
 stderr 0
 
 end
-step 155
+step 156
 line 54
 mktemp -u --suffix=.txt -p . notes.XXXXXX | cut -c 1-8
 status 0
@@ -1885,7 +1894,7 @@ stdout 9
 stderr 0
 
 end
-step 156
+step 157
 line 16
 mktemp -q -u bad
 status 1
@@ -1895,7 +1904,7 @@ stderr 38
 mktemp: too few X's in template 'bad'
 
 end
-step 157
+step 158
 line 28
 mktemp -d -p . | xargs rmdir
 status 0
@@ -1904,15 +1913,30 @@ stdout 0
 stderr 0
 
 end
-step 158
+step 159
+line 44
+touch -d '2026-03-01 09:00:00' . site public
+status 0
+stdout 0
+
+stderr 0
+
+end
+step 160
+line 50
+touch -d '2025-12-01 09:00:00' backup pictures out
+status 0
+stdout 0
+
+stderr 0
+
+end
+step 161
 line 52
 find . -maxdepth 1 -type d -newer site/README | sort
 status 0
-stdout 44
+stdout 18
 .
-./backup
-./out
-./pictures
 ./public
 ./site
 

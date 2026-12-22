@@ -24,6 +24,7 @@
 #   tail
 #   tar
 #   tee
+#   touch
 #   tr
 #   truncate
 #   wc
@@ -101,7 +102,9 @@ cat index.txt
 tar -tf proj.tar --checkpoint=2 --checkpoint-action=echo='at %u'
 mkdir links
 ln -s ../proj/README links/readme
+touch -h -d '2026-07-01 12:00:00' links/readme
 ln proj/doc/guide.txt links/guide
+touch -d '2026-05-01 12:00:00' links
 tar -cf links.tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 links proj/doc/guide.txt
 tar -tvf links.tar --numeric-owner
 tar -cf deref.tar -h --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 links/readme

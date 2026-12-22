@@ -17,6 +17,7 @@ tac	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr
 tail	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/tail	coreutils 9.7-3
 tar	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/tar	tar 1.35+dfsg-3.1
 tee	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/tee	coreutils 9.7-3
+touch	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/touch	coreutils 9.7-3
 tr	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/tr	coreutils 9.7-3
 truncate	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/truncate	coreutils 9.7-3
 wc	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 /usr/bin/wc	coreutils 9.7-3

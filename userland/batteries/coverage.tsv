@@ -305,7 +305,6 @@ find	-size	file-trees
 find	-type	archive-roundtrip,bytes-tar,file-trees
 find	-xtype	file-trees
 find	?-n	file-trees
-find	?-u	file-trees
 fmt	-	report-generator,text-pipeline
 fmt	-c	report-generator
 fmt	-g	report-generator
@@ -365,7 +364,7 @@ head	-n	archive-roundtrip,bytes-tar,compare-merge,net-edit,numbers-dates,report-
 head	-q	bytes-tar
 head	-v	bytes-tar
 head	-z	bytes-tar
-head	@-NUM	bytes-tar,text-pipeline
+head	@-NUM	text-pipeline
 host	-	net-edit
 host	-p	net-edit
 host	-t	net-edit
@@ -585,7 +584,6 @@ seq	-	archive-roundtrip,numbers-dates,text-pipeline
 seq	-f	numbers-dates
 seq	-s	numbers-dates,text-pipeline
 seq	-w	numbers-dates,text-pipeline
-seq	?-2	numbers-dates
 sha1sum	-	numbers-dates
 sha1sum	--strict	numbers-dates
 sha1sum	-c	numbers-dates
@@ -740,10 +738,10 @@ telnet	-	net-edit
 tftp	-	net-edit
 tftp	-m	net-edit
 tftp	?-c	net-edit
-touch	-	archive-roundtrip,file-trees
+touch	-	archive-roundtrip,bytes-tar,file-trees
 touch	-c	file-trees
-touch	-d	archive-roundtrip,file-trees
-touch	-h	archive-roundtrip
+touch	-d	archive-roundtrip,bytes-tar,file-trees
+touch	-h	archive-roundtrip,bytes-tar
 touch	-m	file-trees
 touch	-r	file-trees
 touch	-t	file-trees
@@ -756,7 +754,6 @@ truncate	-	bytes-tar
 truncate	-c	bytes-tar
 truncate	-r	bytes-tar
 truncate	-s	bytes-tar
-truncate	?-8	bytes-tar
 tsort	-	compare-merge,text-pipeline
 unexpand	-	text-pipeline
 unexpand	-a	text-pipeline
