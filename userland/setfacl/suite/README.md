@@ -26,6 +26,7 @@ keeps them: the mask recalculated after a change or a removal, `-b`, `-k`,
 `X`, the default ACL's base entries, and a removed mask. They also cover
 the modes that `set-minimal` and `modify-minimal` write, which their
 goldens (a silent success) cannot show; `--restore` passing over a link
-under `-P`, decoding an escaped name, and leaving the mode of a file whose
-ACL is refused; the usage errors, which bcapture leaves to be written by
+under `-P`, whether it is the file or a directory on the way, decoding an
+escaped name, and leaving the mode of a file whose access or default ACL
+is refused; the usage errors, which bcapture leaves to be written by
 hand; and the help and version output.

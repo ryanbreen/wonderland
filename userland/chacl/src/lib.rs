@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 use bu_acl::{from_text, short_text, Acl};
 use std::ffi::{OsStr, OsString};
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
@@ -157,8 +157,8 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
                 run.remove(path, false);
                 run.remove(path, true);
             }
-            _ if recursive => run.recurse(path, access, default, true),
-            _ => run.set(path, access, default, true),
+            _ if recursive => run.recurse(path, access, default),
+            _ => run.set(path, access, default),
         }
     }
     run.failures.min(255) as u8
@@ -172,44 +172,89 @@ impl Run<'_> {
         self.failures += 1;
     }
 
-    fn set(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>, follow: bool) {
+    fn set(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
         if let Some(acl) = access {
-            if let Err(e) = bu_sys::acl::set(path, false, follow, &acl.encode()) {
+            if let Err(e) = bu_sys::acl::set(path, false, true, &acl.encode()) {
                 self.fail("cannot set access acl on \"", path, "\"", &e);
             }
         }
         if let Some(acl) = default {
-            if let Err(e) = bu_sys::acl::set(path, true, follow, &acl.encode()) {
+            if let Err(e) = bu_sys::acl::set(path, true, true, &acl.encode()) {
+                self.fail("cannot set default acl on \"", path, "\"", &e);
+            }
+        }
+    }
+
+    /// Write the ACLs through a file the walk opened.
+    fn set_open(&mut self, file: &File, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
+        if let Some(acl) = access {
+            if let Err(e) = bu_sys::acl::set_open(file, false, &acl.encode()) {
+                self.fail("cannot set access acl on \"", path, "\"", &e);
+            }
+        }
+        if let Some(acl) = default {
+            if let Err(e) = bu_sys::acl::set_open(file, true, &acl.encode()) {
                 self.fail("cannot set default acl on \"", path, "\"", &e);
             }
         }
     }
 
     /// -r: the entries of a directory first, depth first, then the file
-    /// itself. A link below the first level is passed over: neither entered
-    /// nor written through, so the walk never changes a file outside the
-    /// tree.
-    fn recurse(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>, top: bool) {
-        let own = if top { None } else { fs::symlink_metadata(path).ok() };
-        if own.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
-            return;
-        }
-        let directory = top || own.is_some_and(|m| m.is_dir());
-        if directory {
-            match fs::read_dir(path) {
-                Ok(entries) => {
-                    for entry in entries.flatten() {
-                        self.recurse(&child(path, &entry.file_name()), access, default, false);
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotADirectory => {}
-                Err(e) => {
-                    let _ = writeln!(self.err, "{NAME}: opendir failed: {}", bu_diag::file_error(&e));
-                    self.failures += 1;
-                }
+    /// itself. The named file is followed if it is a link. Below it, each
+    /// entry is looked up in the directory the walk opened and opened
+    /// without following a link, and every write goes to the file opened,
+    /// so a link, even one put in the place of a directory during the walk,
+    /// is neither entered nor written through, and the walk never changes a
+    /// file outside the tree.
+    fn recurse(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
+        let top = bu_sys::Entry { parent: None, name: path };
+        match top.open_component(true) {
+            Ok(dir) => {
+                self.walk(&dir, path, access, default);
+                self.set_open(&dir, path, access, default);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.set(path, access, default),
+            Err(e) => {
+                self.opendir_failed(&e);
+                self.set(path, access, default);
             }
         }
-        self.set(path, access, default, top);
+    }
+
+    fn walk(&mut self, dir: &File, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
+        let names = match bu_sys::directory_names(dir) {
+            Ok(names) => names,
+            Err(e) => return self.opendir_failed(&e),
+        };
+        for name in names {
+            let shown = child(path, &name);
+            let entry = bu_sys::Entry { parent: Some(dir), name: Path::new(&name) };
+            let opened = match entry.status() {
+                Ok(status) if status.is_symlink() => continue,
+                Ok(status) if status.is_dir() => match entry.open_directory() {
+                    Ok(sub) => {
+                        self.walk(&sub, &shown, access, default);
+                        Ok(sub)
+                    }
+                    Err(e) => {
+                        self.opendir_failed(&e);
+                        continue;
+                    }
+                },
+                Ok(_) => entry.open_read_nofollow(),
+                Err(e) => Err(e),
+            };
+            match opened {
+                Ok(file) => self.set_open(&file, &shown, access, default),
+                Err(e) if access.is_some() => self.fail("cannot set access acl on \"", &shown, "\"", &e),
+                Err(e) => self.fail("cannot set default acl on \"", &shown, "\"", &e),
+            }
+        }
+    }
+
+    fn opendir_failed(&mut self, e: &io::Error) {
+        let _ = writeln!(self.err, "{NAME}: opendir failed: {}", bu_diag::file_error(e));
+        self.failures += 1;
     }
 
     fn remove(&mut self, path: &Path, default: bool) {

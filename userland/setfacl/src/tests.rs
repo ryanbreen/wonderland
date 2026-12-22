@@ -133,6 +133,9 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("setfacl-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
+        // -P follows no link anywhere in a path, and macOS keeps its
+        // temporary directory under one.
+        let dir = fs::canonicalize(&dir).unwrap();
         // The backups below name files by this path unescaped.
         assert!(dir.as_os_str().as_bytes().iter().all(|&b| b > b' ' && b != b'\\'), "{dir:?}");
         Scratch(dir)
@@ -183,6 +186,67 @@ fn a_physical_restore_passes_over_links() {
     // Without -P the link is followed, as for an operand.
     assert_eq!(call(&[&format!("--restore={}", s.path("backup"))]), (0, String::new(), String::new()));
     assert_eq!(mode(&target), 0o644);
+}
+
+#[test]
+fn a_physical_restore_follows_no_link_in_a_path() {
+    // The backup's saved/ was replaced by a link to other/: with -P, its
+    // block for saved/report must not change other/report.
+    let s = Scratch::new("parent");
+    fs::create_dir(s.0.join("other")).unwrap();
+    let report = s.file("other/report", 0o600);
+    std::os::unix::fs::symlink(s.0.join("other"), s.0.join("saved")).unwrap();
+    let backup = format!("# file: {}\nuser::rw-\ngroup::r--\nother::---\n", s.path("saved/report"));
+    fs::write(s.0.join("backup"), backup).unwrap();
+    for test in [true, false] {
+        let mut args = vec!["-P".to_owned(), format!("--restore={}", s.path("backup"))];
+        if test {
+            args.insert(0, "--test".to_owned());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        assert_eq!(call(&args), (0, String::new(), String::new()), "{args:?}");
+        assert_eq!(mode(&report), 0o600);
+    }
+    // A path with no link in it is restored.
+    let backup = format!("# file: {}\nuser::rw-\ngroup::r--\nother::---\n", s.path("other/report"));
+    fs::write(s.0.join("backup"), backup).unwrap();
+    assert_eq!(call(&["-P", &format!("--restore={}", s.path("backup"))]), (0, String::new(), String::new()));
+    assert_eq!(mode(&report), 0o640);
+}
+
+#[test]
+fn a_refused_default_acl_leaves_the_mode() {
+    // The access ACL is one the mode can hold, so it is written first, with
+    // chmod; where the filesystem then refuses the default ACL, the
+    // directory gets its mode back.
+    let s = Scratch::new("default");
+    let d = s.0.join("d");
+    fs::create_dir(&d).unwrap();
+    fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
+    let backup = format!(
+        "# file: {}\nuser::rwx\ngroup::r-x\nother::---\ndefault:user::rwx\ndefault:user:4321:r-x\ndefault:group::r-x\ndefault:mask::r-x\ndefault:other::---\n",
+        s.path("d")
+    );
+    fs::write(s.0.join("backup"), backup).unwrap();
+    for physical in [false, true] {
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut args = vec![format!("--restore={}", s.path("backup"))];
+        if physical {
+            args.push("-P".to_owned());
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (status, out, err) = call(&args);
+        assert_eq!(out, "");
+        if status == 0 {
+            // A filesystem that keeps ACLs: both are written.
+            assert!(matches!(bu_sys::acl::get(&d, true, true), Ok(Some(_))), "{err}");
+            assert_eq!(mode(&d), 0o750);
+        } else {
+            assert_eq!(status, 1);
+            assert!(err.starts_with(&format!("setfacl: {}: ", s.path("d"))), "{err}");
+            assert_eq!(mode(&d), 0o700, "{args:?}");
+        }
+    }
 }
 
 #[test]

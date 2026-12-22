@@ -22,7 +22,9 @@ leave nothing able to run it.
 .BR \-f ", " \-\-freeze
 Freeze the filesystem.
 .I mountpoint
-must be the root of a mount: its parent is on another device, or it is
+must be the root of a mount: its parent, the
+.B ..
+of the directory fsfreeze opened, is on another device, or it is
 .BR / .
 A directory left where a volume is not mounted is refused, rather than
 freezing the filesystem that holds it (a Wonderland check; the thaw makes

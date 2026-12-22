@@ -2,13 +2,15 @@
 //! attributes `system.posix_acl_access` and `system.posix_acl_default`, whose
 //! value is the published layout (version 2, then one `{u16 tag, u16 perm,
 //! u32 id}` record per entry; Breenix PR #4422 takes the same layout). bu-acl
-//! encodes and decodes the value; this module moves it.
+//! encodes and decodes the value; this module moves it, by name or, with
+//! `get_open`, `set_open`, and `remove_open`, through an open file, which a
+//! link put in the place of one of its names cannot redirect.
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
 //! other ACL models) answer EOPNOTSUPP for every call, as Linux does on a
 //! filesystem without ACLs.
-use std::{io, path::Path};
+use std::{fs::File, io, path::Path};
 
 pub const ACCESS: &[u8] = b"system.posix_acl_access";
 pub const DEFAULT: &[u8] = b"system.posix_acl_default";
@@ -35,7 +37,7 @@ use crate::xattr::path as attr;
 #[cfg(target_os = "breenix")]
 mod attr {
     use libbreenix::{error::Error, fs};
-    use std::{io, os::unix::ffi::OsStrExt, path::Path};
+    use std::{fs::File, io, os::fd::AsRawFd, os::unix::ffi::OsStrExt, path::Path};
 
     fn error(Error::Os(errno): Error) -> io::Error {
         io::Error::from_raw_os_error(errno as i32)
@@ -67,17 +69,46 @@ mod attr {
         }
         .map_err(error)
     }
+    fn fd(file: &File) -> libbreenix::types::Fd {
+        libbreenix::types::Fd::from_raw(file.as_raw_fd() as u64)
+    }
+    pub fn file_get(file: &File, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
+        fs::fgetxattr(fd(file), name, buf).map_err(error)
+    }
+    pub fn file_set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
+        fs::fsetxattr(fd(file), name, value, 0).map_err(error)
+    }
+    pub fn file_remove(file: &File, name: &[u8]) -> io::Result<()> {
+        fs::fremovexattr(fd(file), name).map_err(error)
+    }
 }
+
+#[cfg(target_os = "linux")]
+use crate::xattr::{get as file_get, remove as file_remove, set as file_set};
+#[cfg(target_os = "breenix")]
+use attr::{file_get, file_remove, file_set};
 
 /// The stored value of the access or default ACL, or `None` when the file
 /// has none.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn get(path: &Path, default: bool, follow: bool) -> io::Result<Option<Vec<u8>>> {
+    value(|buf| attr::get(path, !follow, name(default), buf))
+}
+
+/// `get` through an open file, which a link put in the place of one of its
+/// names cannot redirect.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn get_open(file: &File, default: bool) -> io::Result<Option<Vec<u8>>> {
+    value(|buf| file_get(file, name(default), buf))
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn value(mut get: impl FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<Option<Vec<u8>>> {
     // One record per entry: 4 bytes of header and 8 per entry. Breenix keeps
     // at most 511 entries; grow once if a Linux filesystem keeps more.
     let mut buf = vec![0; 4 + 8 * 512];
     loop {
-        match attr::get(path, !follow, name(default), &mut buf) {
+        match get(&mut buf) {
             Ok(len) => {
                 buf.truncate(len);
                 return Ok(Some(buf));
@@ -96,10 +127,40 @@ pub fn set(path: &Path, default: bool, follow: bool, value: &[u8]) -> io::Result
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn remove(path: &Path, default: bool, follow: bool) -> io::Result<()> {
-    match attr::remove(path, !follow, name(default)) {
+    absent_is_removed(attr::remove(path, !follow, name(default)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn set_open(file: &File, default: bool, value: &[u8]) -> io::Result<()> {
+    file_set(file, name(default), value)
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn remove_open(file: &File, default: bool) -> io::Result<()> {
+    absent_is_removed(file_remove(file, name(default)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn absent_is_removed(result: io::Result<()>) -> io::Result<()> {
+    match result {
         Err(e) if e.raw_os_error() == Some(ENODATA) => Ok(()),
         other => other,
     }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn get_open(_: &File, _: bool) -> io::Result<Option<Vec<u8>>> {
+    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn set_open(_: &File, _: bool, _: &[u8]) -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn remove_open(_: &File, _: bool) -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]

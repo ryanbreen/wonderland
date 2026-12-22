@@ -2,6 +2,7 @@
 //! kernel gets. The capture's kernel cannot freeze its tmpfs or procfs, and
 //! the cases never freeze a filesystem a guest is using.
 use super::*;
+use std::fs;
 
 #[derive(Default)]
 struct Fake {
@@ -16,9 +17,9 @@ impl Kernel for Fake {
     fn open(&mut self, path: &OsStr) -> io::Result<File> {
         File::open(path)
     }
-    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)> {
+    fn parent(&mut self, directory: &File) -> io::Result<(u64, u64)> {
         if self.unmounted {
-            System.parent(path)
+            System.parent(directory)
         } else {
             Ok((u64::MAX, 0))
         }
@@ -93,11 +94,34 @@ fn mount_roots() {
         (meta.dev(), meta.ino())
     };
     let root = OsStr::new("/");
-    assert!(mount_root(id("/"), System.parent(root).unwrap()));
+    assert!(mount_root(id("/"), System.parent(&File::open(root).unwrap()).unwrap()));
     let package = directory();
-    assert!(!mount_root(id(&package), System.parent(OsStr::new(&package)).unwrap()));
+    assert!(!mount_root(id(&package), System.parent(&File::open(&package).unwrap()).unwrap()));
     assert!(mount_root((5, 2), (3, 7)));
     assert!(!mount_root((5, 9), (5, 7)));
+}
+
+#[test]
+fn the_parent_is_the_open_directorys() {
+    // After the open, a mount over the parent, here a rename, puts another
+    // directory above the name. The check must see the one above the
+    // directory that will be frozen.
+    let root = std::env::temp_dir().join(format!("fsfreeze-parent-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for dir in ["one/d", "two/d"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let path = root.join("one/d");
+    let directory = File::open(&path).unwrap();
+    fs::rename(root.join("one"), root.join("gone")).unwrap();
+    fs::rename(root.join("two"), root.join("one")).unwrap();
+    let id = |name: &str| {
+        let meta = fs::metadata(root.join(name)).unwrap();
+        (meta.dev(), meta.ino())
+    };
+    let (parent, gone) = (System.parent(&directory), id("gone"));
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(parent.unwrap(), gone);
 }
 
 #[test]

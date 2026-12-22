@@ -6,10 +6,11 @@
 use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File},
+    fs::File,
     io::{self, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::ffi::OsStrExt,
     os::unix::fs::MetadataExt,
+    path::Path,
     process::ExitCode,
 };
 
@@ -35,9 +36,10 @@ See fsfreeze(8).
 pub trait Kernel {
     /// Open the named file for reading, following links.
     fn open(&mut self, path: &OsStr) -> io::Result<File>;
-    /// The device and inode numbers of the directory above the named one,
-    /// `path/..`.
-    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)>;
+    /// The device and inode numbers of the directory above the open one,
+    /// its `..`, looked up in it and not by name, so a mount or rename
+    /// since the open cannot put another directory there.
+    fn parent(&mut self, directory: &File) -> io::Result<(u64, u64)>;
     /// FIFREEZE (`freeze`) or FITHAW on the open directory.
     fn freeze(&mut self, directory: &File, freeze: bool) -> io::Result<()>;
 }
@@ -47,11 +49,9 @@ impl Kernel for System {
     fn open(&mut self, path: &OsStr) -> io::Result<File> {
         File::open(path)
     }
-    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)> {
-        let mut above = path.as_bytes().to_vec();
-        above.extend_from_slice(b"/..");
-        let meta = fs::metadata(OsString::from_vec(above))?;
-        Ok((meta.dev(), meta.ino()))
+    fn parent(&mut self, directory: &File) -> io::Result<(u64, u64)> {
+        let above = bu_sys::Entry { parent: Some(directory), name: Path::new("..") }.status()?;
+        Ok((above.st_dev, above.st_ino))
     }
     fn freeze(&mut self, directory: &File, freeze: bool) -> io::Result<()> {
         bu_sys::persona::freeze(directory, freeze)
@@ -122,7 +122,7 @@ pub fn run(args: &[OsString], kernel: &mut dyn Kernel, out: &mut dyn Write, err:
     // perhaps the root. A freeze needs the root of a mount; a thaw goes
     // ahead, as the reference's does.
     if freeze {
-        match kernel.parent(path) {
+        match kernel.parent(&directory) {
             Ok(parent) if mount_root(here, parent) => {}
             Ok(_) => return fail(err, format!("{shown}: is not a mount point")),
             Err(e) => return fail(err, format!("stat of {shown}/.. failed: {}", bu_diag::file_error(&e))),

@@ -121,11 +121,14 @@ Set the ACLs, owners, groups, and special bits that
 gives in the form
 .B getfacl \-R
 writes, its names' octal escapes decoded. Each file's owner and group are
-set first, then its ACLs, and its special bits last; a file whose ACL
-cannot be written keeps its mode. Special bits a block does not name are
-cleared. With
+set first, then its ACLs, and its special bits last; a file whose access
+or default ACL cannot be written keeps its ACLs and mode. Special bits a
+block does not name are cleared. With
 .BR \-P ,
-a block that names a symbolic link is passed over.
+a block whose path has a symbolic link in it, as its last name or as a
+directory on the way, is passed over; each name is looked up in the
+directory opened before it, and every change goes to the file opened, so
+it must be one setfacl can open for reading.
 .TP
 .B \-\-test
 Change nothing; for each file print its name and the access and default

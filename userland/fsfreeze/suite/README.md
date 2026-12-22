@@ -26,6 +26,8 @@ and version output, which bcapture does not record.
 One check is Wonderland's own: `-f` refuses a directory that is not the
 root of a mount (`fsfreeze: DIR: is not a mount point`, status 1), so a
 mount point whose volume is absent does not freeze the filesystem below
-it. The reference makes no such check, and no case freezes such a
+it. The parent is looked up as `..` of the directory already open, not by
+name, so a volume mounted above it after the open cannot pass the check
+for it. The reference makes no such check, and no case freezes such a
 directory; the host tests cover it, and the thaw cases, which make no
 check, still record the reference's answer.
