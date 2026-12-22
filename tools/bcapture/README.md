@@ -171,7 +171,10 @@ runuser, sudo, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
 name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
-which acct(2) needs. Root cases of other commands keep the dropped set.
+which acct(2) needs. A `BTEST_ROOT` case of fsfreeze gets SYS_ADMIN back,
+which FIFREEZE and FITHAW need. Root cases of other commands keep the
+dropped set. setarch's cases run without Docker's default seccomp profile,
+which refuses most personality(2) values.
 A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
@@ -235,6 +238,14 @@ capture with `--linux`, its image ID in `BCAPTURE_LINUX_IMAGE`, and
 out of the goldens on an arm64 host.
 
     docker build -t breenix-bcapture-resizecons -f resizecons.Dockerfile .
+
+Debian, Alpine, and Fedora build procps without hugetop, so its reference runs
+in openSUSE Tumbleweed, whose procps installs it. Build the image, then
+capture with `--linux` and its image ID in `BCAPTURE_LINUX_IMAGE`. The wrapper
+names the package that owns the program with rpm when the image has no
+dpkg.
+
+    docker build -t breenix-bcapture-hugetop -f hugetop.Dockerfile .
 
 Capture od, basenc, base32, and base64 on Linux. For cases that seek,
 supply a named fixture file because Docker pipes standard input. For wc,

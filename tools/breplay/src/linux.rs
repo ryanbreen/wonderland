@@ -493,6 +493,8 @@ pub fn command(
         // choom sets its own proc_pid_oom_score_adj(5) before the exec, and
         // its suite reads the value back with cat.
         ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
+        // setarch's cases read the persona back, proc_pid_personality(5).
+        ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
         // umount reads its own mount table, proc_pid_mountinfo(5), first.
         ("umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {

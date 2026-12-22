@@ -366,6 +366,23 @@ impl Oracle {
                 {
                     cmd.arg("--cap-add=SYS_PACCT");
                 }
+                // Docker's default seccomp profile admits personality(2) for
+                // only a few values and answers the rest with EPERM, which
+                // the guest's kernel never does. setarch's cases run without
+                // that filter, still with no capabilities.
+                if self.name() == "setarch" {
+                    cmd.arg("--security-opt=seccomp=unconfined");
+                }
+                // FIFREEZE and FITHAW need CAP_SYS_ADMIN, which root holds on
+                // the guest. A BTEST_ROOT case of fsfreeze gets it back; its
+                // cases name only the container's tmpfs and procfs, which
+                // cannot be frozen.
+                if self.name() == "fsfreeze"
+                    && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+                    && !unprivileged
+                {
+                    cmd.arg("--cap-add=SYS_ADMIN");
+                }
                 // ISC cron creates its validation temporary even for -n.
                 if path == "/usr/bin/crontab" {
                     cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");

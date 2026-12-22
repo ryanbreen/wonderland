@@ -30,6 +30,12 @@ case "$1" in
     sa1|sa2|sadc) path=/usr/libexec/sysstat/$1 ;;
 esac
 test -f "$path" && test -x "$path" || exit 125
+# hugetop's image (hugetop.Dockerfile) is openSUSE, which keeps packages in rpm.
+if ! command -v dpkg-query > /dev/null; then
+    printf '%s\t' "$path"
+    rpm -qf --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' "$path"
+    exit
+fi
 # Debian alternatives (vi, ex, view) are owned at their destination.
 # Invoke the original path below so the program still sees its alias.
 owner=$(dpkg-query -S "$path" 2>/dev/null) || owner=$(dpkg-query -S "$(readlink -f "$path")")
