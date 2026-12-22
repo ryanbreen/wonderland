@@ -39,8 +39,9 @@ On macOS and FreeBSD only d, i, and a map to st_flags (chflags(2)); other
 letters are refused as unsupported, whether added, removed, or set with
 =, and there is no version or project number.
 .PP
-Breenix keeps i, a, and d and refuses the others as unsupported; i and a
-need root. It does not yet serve version or project numbers, so \-v
+Breenix keeps i, a, and d; chattr refuses the other letters there as
+unsupported before changing anything, whether added, removed, or set
+with =, and i and a need root. It does not yet serve version or project numbers, so \-v
 and \-p report what the kernel answers.
 .SH SEE ALSO
 lsattr(1), ioctl_iflags(2)

@@ -157,25 +157,36 @@ pub fn apply(r: &Request, old: u32) -> u32 {
     }
 }
 
+/// The host this build runs on, as host_keeps names it.
+const HOST: &str = if cfg!(target_os = "macos") {
+    "macos"
+} else if cfg!(target_os = "freebsd") {
+    "freebsd"
+} else if cfg!(target_os = "breenix") {
+    "breenix"
+} else {
+    "linux"
+};
+
 /// Refuse a request naming a letter the host cannot keep, whether it adds,
-/// removes, or sets it: macOS and FreeBSD map only d, i, and a to st_flags
-/// (chattr(1), HOSTS), so `-A` there would otherwise succeed without the
-/// host knowing the flag. Linux and Breenix take any letter and leave the
-/// refusal to the filesystem. EOPNOTSUPP is 102 on macOS and 45 on FreeBSD
-/// (the libc crate's apple and freebsdlike bindings).
-fn host_keeps(r: &Request) -> io::Result<()> {
-    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-    {
-        const KEPT_BY_HOST: u32 = flag::NODUMP | flag::IMMUTABLE | flag::APPEND;
-        #[cfg(target_os = "macos")]
-        const EOPNOTSUPP: i32 = 102;
-        #[cfg(target_os = "freebsd")]
-        const EOPNOTSUPP: i32 = 45;
-        if (r.add | r.remove | r.set.unwrap_or(0)) & !KEPT_BY_HOST != 0 {
-            return Err(io::Error::from_raw_os_error(EOPNOTSUPP));
-        }
+/// removes, or sets it: macOS and FreeBSD map only d, i, and a to st_flags,
+/// and Breenix keeps only those three (chattr(1), HOSTS). A removal reaches
+/// no kernel check on its own: `-A +d` on a file without A asks for the
+/// same flags as `+d`, so it would otherwise succeed. Linux takes any
+/// letter and leaves the refusal to the filesystem. EOPNOTSUPP is 102 on
+/// macOS, 45 on FreeBSD (the libc crate's apple and freebsdlike bindings),
+/// and 95 on Breenix, which uses Linux's numbers.
+fn host_keeps(r: &Request, host: &str) -> io::Result<()> {
+    const KEPT_BY_HOST: u32 = flag::NODUMP | flag::IMMUTABLE | flag::APPEND;
+    let unsupported = match host {
+        "macos" => 102,
+        "freebsd" => 45,
+        "breenix" => 95,
+        _ => return Ok(()),
+    };
+    if (r.add | r.remove | r.set.unwrap_or(0)) & !KEPT_BY_HOST != 0 {
+        return Err(io::Error::from_raw_os_error(unsupported));
     }
-    let _ = r;
     Ok(())
 }
 
@@ -251,7 +262,7 @@ impl Changer {
     fn change(&mut self, file: &File, path: &OsStr) -> io::Result<()> {
         let r = &self.request;
         if r.set.is_some() || r.add | r.remove != 0 {
-            if let Err(e) = host_keeps(r) {
+            if let Err(e) = host_keeps(r, HOST) {
                 self.fail(&e, "while setting flags on", path);
                 return Ok(());
             }
@@ -392,5 +403,23 @@ mod tests {
         );
         let r = parse(&args(&["+a", "-d", "f"])).unwrap();
         assert_eq!(apply(&r, flag::NODUMP), flag::APPEND);
+    }
+
+    // Breenix keeps only d, i, and a. A removal of another letter, even
+    // beside a kept one, leaves the kernel nothing to refuse (-A on a file
+    // without A sets the flags +d alone would), so chattr refuses it first.
+    #[test]
+    fn hosts_refuse_letters_they_cannot_keep() {
+        let refused = |words: &[&str], host| {
+            host_keeps(&parse(&args(words)).unwrap(), host).map_err(|e| e.raw_os_error())
+        };
+        assert_eq!(refused(&["-A", "+d", "f"], "breenix"), Err(Some(95)));
+        assert_eq!(refused(&["-A", "f"], "breenix"), Err(Some(95)));
+        assert_eq!(refused(&["=dA", "f"], "breenix"), Err(Some(95)));
+        assert_eq!(refused(&["-a", "+d", "f"], "breenix"), Ok(()));
+        assert_eq!(refused(&["=di", "f"], "breenix"), Ok(()));
+        assert_eq!(refused(&["-A", "f"], "macos"), Err(Some(102)));
+        assert_eq!(refused(&["-A", "f"], "freebsd"), Err(Some(45)));
+        assert_eq!(refused(&["-A", "f"], "linux"), Ok(()));
     }
 }

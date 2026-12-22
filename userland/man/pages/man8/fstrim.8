@@ -13,8 +13,12 @@ mounted read-write from a device, and pass over the ones that cannot
 discard.
 .PP
 \-A and \-I trim a table entry only when its device is the one mounted
-at its target: the same device node by device number, or the source the
-mount table lists there. An entry that names another device, such as a
+at its target: the same device node by device number, or the source
+/proc/self/mountinfo lists, once the target is open, for the mount there
+with the open directory's device number. A source name alone never
+counts, so a disk mounted over the target after the tables were read is
+passed over, and without mountinfo only the device node can match. An
+entry that names another device, such as a
 stale line left after a disk was replaced, is passed over in silence;
 util-linux's fstrim trims whatever is mounted at the target. A UUID=,
 LABEL=, PARTUUID=, or PARTLABEL= entry counts only where its

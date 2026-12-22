@@ -2793,6 +2793,7 @@ name = "fstrim"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-mount",
  "bu-opt",
  "bu-part",
  "bu-sys",

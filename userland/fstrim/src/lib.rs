@@ -239,20 +239,22 @@ fn passed_over(entry: &Entry, mounted_kind: &[u8], types: Option<&[u8]>) -> bool
             .any(|o| o == b"X-fstrim.notrim" || o == b"ro")
 }
 
-/// A table entry to trim, with the type and the source of the mount at its
-/// target. The source is None where there is no mount table to read.
+/// A table entry to trim, with the type of the mount at its target.
 struct Candidate {
     entry: Entry,
     kind: Vec<u8>,
-    mounted: Option<Vec<u8>>,
 }
 
 /// Whether the device a table names is the one mounted where the open
 /// directory lies (`dev`, its st_dev): the same device node by number, or
-/// the same source the mount table lists there, with links resolved. A
-/// table entry that names another device (a stale fstab line after a disk
-/// swap, say) must not trim whatever is mounted at its target.
-fn matches_mount(source: &[u8], mounted: Option<&[u8]>, dev: u64) -> bool {
+/// the source, with links resolved, of the `mounts` row at `target` that
+/// carries that device number (mountinfo, read after the open). A row
+/// without the descriptor's number describes some other mount, perhaps
+/// the one a later mount at the target replaced, so a source name alone
+/// never counts, and with no mountinfo only the device node does. A table
+/// entry that names another device (a stale fstab line after a disk swap,
+/// say) must not trim whatever is mounted at its target.
+fn matches_mount(source: &[u8], target: &[u8], dev: u64, mounts: &[bu_mount::Mount]) -> bool {
     use std::os::unix::{
         ffi::OsStringExt,
         fs::{FileTypeExt, MetadataExt},
@@ -264,7 +266,12 @@ fn matches_mount(source: &[u8], mounted: Option<&[u8]>, dev: u64) -> bool {
     let resolved = |p: &[u8]| {
         std::fs::canonicalize(OsStr::from_bytes(p)).map_or_else(|_| p.to_vec(), |r| r.into_os_string().into_vec())
     };
-    mounted.is_some_and(|m| resolved(source) == resolved(m))
+    let device = Some(bu_mount::device(dev));
+    mounts
+        .iter()
+        .rev()
+        .find(|m| m.target.as_bytes() == target && m.device == device)
+        .is_some_and(|m| resolved(source) == resolved(m.source.as_bytes()))
 }
 
 /// Trim each candidate whose device is the one mounted at its target,
@@ -274,14 +281,17 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, s: &Settings) -> ExitCode
     use std::os::unix::fs::MetadataExt;
     let mut seen: Vec<u64> = Vec::new();
     let (mut good, mut bad) = (0, 0);
-    for Candidate { entry, kind: mounted_kind, mounted } in entries {
+    for Candidate { entry, kind: mounted_kind } in entries {
         if passed_over(&entry, &mounted_kind, types) {
             continue;
         }
         let target = OsStr::from_bytes(&entry.target);
         let Ok(handle) = File::open(target) else { continue };
         let Ok(meta) = handle.metadata() else { continue };
-        if !meta.is_dir() || !matches_mount(&entry.source, mounted.as_deref(), meta.dev()) {
+        // Read after the open, so a mount that replaced the one the tables
+        // showed is the one these rows describe.
+        let mounts = bu_mount::mounts().unwrap_or_default();
+        if !meta.is_dir() || !matches_mount(&entry.source, &entry.target, meta.dev(), &mounts) {
             continue;
         }
         match bu_sys::fstatfs(handle.as_fd()) {
@@ -390,12 +400,9 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
     let chosen = entries
         .into_iter()
         .filter_map(|mut e| {
-            let (source, kind) = match &mounted {
-                Some(list) => {
-                    let m = list.iter().rev().find(|m| m.target == e.target)?;
-                    (Some(m.source.clone()), m.kind.clone())
-                }
-                None if mount_point(&e.target) => (None, e.kind.clone()),
+            let kind = match &mounted {
+                Some(list) => list.iter().rev().find(|m| m.target == e.target)?.kind.clone(),
+                None if mount_point(&e.target) => e.kind.clone(),
                 None => return None,
             };
             // A tag no /dev/disk link resolves stays as written; it names
@@ -404,7 +411,7 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
             if let Some(device) = tagged_device(&e.source) {
                 e.source = device;
             }
-            Some(Candidate { entry: e, kind, mounted: source })
+            Some(Candidate { entry: e, kind })
         })
         .collect();
     many(chosen, types, s)
@@ -512,7 +519,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
         let entries = mounted
             .into_iter()
-            .map(|e| Candidate { kind: e.kind.clone(), mounted: Some(e.source.clone()), entry: e })
+            .map(|e| Candidate { kind: e.kind.clone(), entry: e })
             .collect();
         return many(entries, types, &settings);
     }
@@ -599,16 +606,40 @@ mod tests {
     // the mount table's source, or by device number where it is a node.
     #[test]
     fn listed_devices_must_be_the_mounted_ones() {
-        assert!(matches_mount(b"/dev/vda1", Some(b"/dev/vda1"), 0));
-        assert!(!matches_mount(b"/dev/example", Some(b"tmpfs"), 0));
-        assert!(!matches_mount(b"/dev/example", Some(b"/dev/vda1"), 0));
-        assert!(!matches_mount(b"UUID=no-such-uuid-w1", Some(b"/dev/vda1"), 0));
+        // Two device numbers, written into mountinfo rows as this host
+        // splits them into major and minor.
+        let (old, new) = (0x0801, 0x0811);
+        let row = |dev: u64, source: &str| {
+            let (major, minor) = bu_mount::device(dev);
+            format!("36 25 {major}:{minor} / /srv rw,relatime shared:1 - ext4 {source} rw\n")
+        };
+        let info = |text: String| bu_mount::parse(text.as_bytes(), true).unwrap();
+        let at = |source: &[u8], dev, mounts: &[bu_mount::Mount]| matches_mount(source, b"/srv", dev, mounts);
+
+        let here = info(row(old, "/dev/vda1"));
+        assert!(at(b"/dev/vda1", old, &here));
+        assert!(!at(b"/dev/example", old, &info(row(old, "tmpfs"))));
+        assert!(!at(b"/dev/example", old, &here));
+        assert!(!at(b"UUID=no-such-uuid-w1", old, &here));
+        // The row names the listed device, but the open directory is on
+        // another file system: a disk mounted at /srv after the table was
+        // read. Equal names do not make it the listed device.
+        assert!(!at(b"/dev/vda1", new, &here));
+        // Stacked mounts: only the row carrying the descriptor's device
+        // number describes what the descriptor is on.
+        let stacked = info(row(old, "/dev/vda1") + &row(new, "/dev/vdb1"));
+        assert!(!at(b"/dev/vda1", new, &stacked));
+        assert!(at(b"/dev/vdb1", new, &stacked));
+        // /proc/mounts rows carry no device number, so a name there cannot
+        // be tied to the descriptor.
+        let plain = bu_mount::parse(b"/dev/vda1 /srv ext4 rw 0 0\n", false).unwrap();
+        assert!(!at(b"/dev/vda1", old, &plain));
         // With no mount table, only a device node of the same number counts;
         // /dev/null is a character device, never a mounted disk.
-        assert!(!matches_mount(b"/dev/example", None, 0));
+        assert!(!at(b"/dev/example", 0, &[]));
         use std::os::unix::fs::MetadataExt;
         let null = std::fs::metadata("/dev/null").unwrap().rdev();
-        assert!(!matches_mount(b"/dev/null", None, null));
+        assert!(!at(b"/dev/null", null, &[]));
     }
 
     // -I trims only what its tables list; the root filesystem from the

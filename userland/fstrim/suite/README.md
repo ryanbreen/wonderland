@@ -9,8 +9,10 @@ is not mounted, and a memory filesystem. Host tests cover the table parser,
 also cover where this command departs from the reference: `-I` and `-A`
 trim an entry only when its device is the one mounted at its target (the
 reference trims whatever is mounted there, so a stale line names the
-wrong disk), and only `-A` adds the root filesystem from the kernel
-command line. The test of a stale line bites where a mount table lists
+wrong disk), a source name counts only on the mountinfo row with the open
+directory's device number (so a disk mounted over the target after the
+tables were read is not trimmed), and only `-A` adds the root filesystem
+from the kernel command line. The test of a stale line bites where a mount table lists
 the mounts (Linux); macOS reports one device number for its APFS
 volumes, so there no mount point but the read-only root is found.
 
