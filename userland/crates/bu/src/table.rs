@@ -183,6 +183,7 @@ const COMMANDS: &[Command] = &[
     ("host", "host", Pipe::Ignore, host::main),
     ("hostid", "hostid", Pipe::Default, hostid::main),
     ("hostname", "hostname", Pipe::Ignore, hostname::main),
+    ("hugetop", "hugetop", Pipe::Ignore, hugetop::main),
     ("hwclock", "hwclock", Pipe::Inherit, hwclock::main),
     ("i386", "setarch", Pipe::Inherit, setarch::main),
     ("iconv", "iconv", Pipe::Default, iconv::main),

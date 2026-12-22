@@ -417,6 +417,7 @@ dependencies = [
  "host",
  "hostid",
  "hostname",
+ "hugetop",
  "hwclock",
  "iconv",
  "id",
@@ -3239,6 +3240,17 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "libbreenix",
+]
+
+[[package]]
+name = "hugetop"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

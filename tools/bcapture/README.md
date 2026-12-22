@@ -233,6 +233,14 @@ out of the goldens on an arm64 host.
 
     docker build -t breenix-bcapture-resizecons -f resizecons.Dockerfile .
 
+Debian, Alpine, and Fedora build procps without hugetop, so its reference runs
+in openSUSE Tumbleweed, whose procps installs it. Build the image, then
+capture with `--linux` and its image ID in `BCAPTURE_LINUX_IMAGE`. The wrapper
+names the package that owns the program with rpm when the image has no
+dpkg.
+
+    docker build -t breenix-bcapture-hugetop -f hugetop.Dockerfile .
+
 Capture od, basenc, base32, and base64 on Linux. For cases that seek,
 supply a named fixture file because Docker pipes standard input. For wc,
 the wrapper restores regular-file stdin so column widths match replay. It

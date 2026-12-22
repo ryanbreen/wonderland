@@ -578,3 +578,4 @@ lsmem	-a -b -o -J -S --summary	-a,--all -b,--bytes -J,--json -n,--noheadings -o:
 getfacl	-c -R -a -d -n -t	-a,--access -d,--default -c,--omit-header -e,--all-effective -E,--no-effective -s,--skip-base -R,--recursive -L,--logical -P,--physical -t,--tabular -n,--numeric --one-file-system -p,--absolute-names -v,--version -h,--help
 setfacl	-m -x -b -k -R -d -M --set	-m:,--modify: -M:,--modify-file: -x:,--remove: -X:,--remove-file: -b,--remove-all -k,--remove-default --set: --set-file: --mask -n,--no-mask -d,--default -R,--recursive -L,--logical -P,--physical --restore: --test -v,--version -h,--help
 chacl	-l -b -d -B -R -D	-b -d -R -D -B -l -r --help --version
+hugetop	-o -n -H -d	-d:,--delay: -n,--numa -o,--once -H,--human -h,--help -V,--version

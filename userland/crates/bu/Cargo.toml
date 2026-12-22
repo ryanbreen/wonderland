@@ -515,6 +515,7 @@ lsmem = { path = "../../lsmem" }
 getfacl = { path = "../../getfacl" }
 setfacl = { path = "../../setfacl" }
 chacl = { path = "../../chacl" }
+hugetop = { path = "../../hugetop" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 fadvise = { path = "../../fadvise" }
 ipcmk = { path = "../../ipcmk" }

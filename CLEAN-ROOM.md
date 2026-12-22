@@ -49,12 +49,14 @@ A reference program is used as a black box: it is run, and its output is recorde
 - **bcapture** (`tools/bcapture/`) runs the reference program on a command's cases and
   records what it wrote and how it exited. A reference comes from a Homebrew package
   or runs in a container built from one of the Dockerfiles in `tools/bcapture/`
-  (`linux.Dockerfile`, `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, and
-  `resizecons.Dockerfile`), which install distribution packages. `linux.Dockerfile`,
-  `patch.Dockerfile`, `dump.Dockerfile`, and `resizecons.Dockerfile` pin their base
-  images by digest; `cal.Dockerfile` names `fedora:43` by tag.
+  (`linux.Dockerfile`, `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`,
+  `resizecons.Dockerfile`, and `hugetop.Dockerfile`), which install distribution
+  packages. `linux.Dockerfile`, `patch.Dockerfile`, `dump.Dockerfile`,
+  `resizecons.Dockerfile`, and `hugetop.Dockerfile` pin their base images by digest;
+  `cal.Dockerfile` names `fedora:43` by tag.
   `tools/bcapture/README.md` builds the local image tags that some rows name from
-  `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, and `resizecons.Dockerfile`.
+  `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, `resizecons.Dockerfile`,
+  and `hugetop.Dockerfile`.
   `userland/COREUTILS-REFERENCE` names the coreutils release the coreutils captures
   use.
 - **The suites** are each command's cases, in `userland/COMMAND/suite/manifest.json`,
