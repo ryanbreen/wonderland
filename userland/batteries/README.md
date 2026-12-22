@@ -14,10 +14,22 @@ input tree, and compares each step with goldens recorded from the reference
 | `golden/final.out` | the last step's standard output |
 | `golden/ORACLE` | the reference image and each command's path and package version |
 
-The batteries are `text-pipeline` (text processing in a pipeline),
-`archive-roundtrip` (archives and compressors, packed and unpacked again),
-and `net-edit` (curl, wget, ftp, tftp, telnet, nc, dig, host, nslookup, and
-whois against the fixture server, with the results edited by ed and ex).
+The batteries are:
+
+- `text-pipeline`: text processing in a pipeline;
+- `archive-roundtrip`: archives and compressors, packed and unpacked again;
+- `net-edit`: curl, wget, ftp, tftp, telnet, nc, dig, host, nslookup, and
+  whois against the fixture server, with the results edited by ed and ex;
+- `file-trees`: a tree surveyed with find, stat, du, and ls, then copied,
+  moved, linked, installed, and its modes changed;
+- `report-generator`: a report built with sort, awk, grep, sed, join, uniq,
+  paste, column, fmt, fold, and pr;
+- `numbers-dates`: date, numfmt, printf, seq, expr, factor, bc, od, the
+  base encoders, iconv, and the checksum commands, in C.UTF-8;
+- `compare-merge`: diff in each format and over trees, cmp, diff3, sdiff,
+  comm, split, csplit, tsort, and shuf with a random source;
+- `bytes-tar`: tar's selection, transform, and update options, then dd,
+  truncate, strings, sum, head, tail, cat, tac, nl, cut, wc, and tee.
 
 ## The script
 
