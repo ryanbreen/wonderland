@@ -81,6 +81,10 @@ fn sizes_and_the_width() {
 fn nodes_need_their_pools() {
     let t = tree("missing");
     assert_eq!(nodes(&t.0.join("sys")), None);
+    // A readable node directory that lists no node.
+    fs::create_dir_all(t.0.join("sys/devices/system/node/power")).unwrap();
+    fs::write(t.0.join("sys/devices/system/node/possible"), "0\n").unwrap();
+    assert_eq!(nodes(&t.0.join("sys")), None);
     fs::create_dir_all(t.0.join("sys/devices/system/node/node0")).unwrap();
     assert_eq!(nodes(&t.0.join("sys")), None);
     // Breenix's layout: the system pool directory and no nodes.

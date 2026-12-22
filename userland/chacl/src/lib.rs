@@ -158,7 +158,7 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
                 run.remove(path, true);
             }
             _ if recursive => run.recurse(path, access, default, true),
-            _ => run.set(path, access, default),
+            _ => run.set(path, access, default, true),
         }
     }
     run.failures.min(255) as u8
@@ -172,23 +172,29 @@ impl Run<'_> {
         self.failures += 1;
     }
 
-    fn set(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
+    fn set(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>, follow: bool) {
         if let Some(acl) = access {
-            if let Err(e) = bu_sys::acl::set(path, false, true, &acl.encode()) {
+            if let Err(e) = bu_sys::acl::set(path, false, follow, &acl.encode()) {
                 self.fail("cannot set access acl on \"", path, "\"", &e);
             }
         }
         if let Some(acl) = default {
-            if let Err(e) = bu_sys::acl::set(path, true, true, &acl.encode()) {
+            if let Err(e) = bu_sys::acl::set(path, true, follow, &acl.encode()) {
                 self.fail("cannot set default acl on \"", path, "\"", &e);
             }
         }
     }
 
     /// -r: the entries of a directory first, depth first, then the file
-    /// itself. A link is not followed below the first level.
+    /// itself. A link below the first level is passed over: neither entered
+    /// nor written through, so the walk never changes a file outside the
+    /// tree.
     fn recurse(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>, top: bool) {
-        let directory = top || fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+        let own = if top { None } else { fs::symlink_metadata(path).ok() };
+        if own.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
+            return;
+        }
+        let directory = top || own.is_some_and(|m| m.is_dir());
         if directory {
             match fs::read_dir(path) {
                 Ok(entries) => {
@@ -203,7 +209,7 @@ impl Run<'_> {
                 }
             }
         }
-        self.set(path, access, default);
+        self.set(path, access, default, top);
     }
 
     fn remove(&mut self, path: &Path, default: bool) {

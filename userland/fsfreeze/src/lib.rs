@@ -6,9 +6,10 @@
 use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{self, File},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::fs::MetadataExt,
     process::ExitCode,
 };
 
@@ -34,6 +35,9 @@ See fsfreeze(8).
 pub trait Kernel {
     /// Open the named file for reading, following links.
     fn open(&mut self, path: &OsStr) -> io::Result<File>;
+    /// The device and inode numbers of the directory above the named one,
+    /// `path/..`.
+    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)>;
     /// FIFREEZE (`freeze`) or FITHAW on the open directory.
     fn freeze(&mut self, directory: &File, freeze: bool) -> io::Result<()>;
 }
@@ -42,6 +46,12 @@ struct System;
 impl Kernel for System {
     fn open(&mut self, path: &OsStr) -> io::Result<File> {
         File::open(path)
+    }
+    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)> {
+        let mut above = path.as_bytes().to_vec();
+        above.extend_from_slice(b"/..");
+        let meta = fs::metadata(OsString::from_vec(above))?;
+        Ok((meta.dev(), meta.ino()))
     }
     fn freeze(&mut self, directory: &File, freeze: bool) -> io::Result<()> {
         bu_sys::persona::freeze(directory, freeze)
@@ -102,10 +112,21 @@ pub fn run(args: &[OsString], kernel: &mut dyn Kernel, out: &mut dyn Write, err:
         Ok(file) => file,
         Err(e) => return fail(err, format!("cannot open {shown}: {}", bu_diag::file_error(&e))),
     };
-    match directory.metadata() {
-        Ok(meta) if meta.is_dir() => {}
+    let here = match directory.metadata() {
+        Ok(meta) if meta.is_dir() => (meta.dev(), meta.ino()),
         Ok(_) => return fail(err, format!("{shown}: is not a directory")),
         Err(e) => return fail(err, format!("stat of {shown} failed: {}", bu_diag::file_error(&e))),
+    };
+    // FIFREEZE freezes whichever filesystem holds the directory, so a
+    // mount point whose volume is absent would freeze the one below it,
+    // perhaps the root. A freeze needs the root of a mount; a thaw goes
+    // ahead, as the reference's does.
+    if freeze {
+        match kernel.parent(path) {
+            Ok(parent) if mount_root(here, parent) => {}
+            Ok(_) => return fail(err, format!("{shown}: is not a mount point")),
+            Err(e) => return fail(err, format!("stat of {shown}/.. failed: {}", bu_diag::file_error(&e))),
+        }
     }
     match kernel.freeze(&directory, freeze) {
         Ok(()) => 0,
@@ -114,6 +135,13 @@ pub fn run(args: &[OsString], kernel: &mut dyn Kernel, out: &mut dyn Write, err:
             fail(err, format!("{shown}: {what} failed: {}", bu_diag::file_error(&e)))
         }
     }
+}
+
+/// Whether a directory, by its device and inode numbers and those of the
+/// directory above it, is the root of a mount: the one above is on another
+/// device, or is itself, as at `/`.
+fn mount_root(here: (u64, u64), parent: (u64, u64)) -> bool {
+    parent.0 != here.0 || parent == here
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {

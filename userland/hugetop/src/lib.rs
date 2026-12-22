@@ -262,6 +262,9 @@ fn nodes(sys: &Path) -> Option<Vec<Node>> {
         pools.sort_by_key(|p| p.size);
         nodes.push(Node { name, pools });
     }
+    if nodes.is_empty() {
+        return None;
+    }
     Some(nodes)
 }
 

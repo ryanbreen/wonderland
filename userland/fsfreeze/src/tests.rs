@@ -7,11 +7,21 @@ use super::*;
 struct Fake {
     calls: Vec<bool>,
     answer: Option<i32>,
+    /// The directories keep their real parents, so the package's own
+    /// directory is not a mount root; otherwise each is one.
+    unmounted: bool,
 }
 
 impl Kernel for Fake {
     fn open(&mut self, path: &OsStr) -> io::Result<File> {
         File::open(path)
+    }
+    fn parent(&mut self, path: &OsStr) -> io::Result<(u64, u64)> {
+        if self.unmounted {
+            System.parent(path)
+        } else {
+            Ok((u64::MAX, 0))
+        }
     }
     fn freeze(&mut self, _: &File, freeze: bool) -> io::Result<()> {
         self.calls.push(freeze);
@@ -61,6 +71,33 @@ fn nothing_reaches_the_kernel_before_the_checks_pass() {
     assert_eq!(call(&mut fake, &["-f", "-u", &directory()]).0, 1);
     assert_eq!(call(&mut fake, &[&directory()]).0, 1);
     assert!(fake.calls.is_empty());
+}
+
+#[test]
+fn a_freeze_needs_the_root_of_a_mount() {
+    // /mnt/data whose volume is absent: a plain directory on the filesystem
+    // below. The freeze is refused before the request; a thaw goes ahead.
+    let mut fake = Fake { unmounted: true, ..Fake::default() };
+    let (status, out, err) = call(&mut fake, &["-f", &directory()]);
+    assert_eq!((status, out.as_str()), (1, ""));
+    assert_eq!(err, format!("fsfreeze: {}: is not a mount point\n", directory()));
+    assert!(fake.calls.is_empty());
+    assert_eq!(call(&mut fake, &["-u", &directory()]).0, 0);
+    assert_eq!(fake.calls, [false]);
+}
+
+#[test]
+fn mount_roots() {
+    let id = |path: &str| {
+        let meta = fs::metadata(path).unwrap();
+        (meta.dev(), meta.ino())
+    };
+    let root = OsStr::new("/");
+    assert!(mount_root(id("/"), System.parent(root).unwrap()));
+    let package = directory();
+    assert!(!mount_root(id(&package), System.parent(OsStr::new(&package)).unwrap()));
+    assert!(mount_root((5, 2), (3, 7)));
+    assert!(!mount_root((5, 9), (5, 7)));
 }
 
 #[test]

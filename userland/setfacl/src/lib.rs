@@ -389,7 +389,8 @@ impl Run<'_, '_> {
     /// The file's ACLs as they stand: the access ACL its mode gives when it
     /// keeps none, and whether it keeps one.
     fn current(&mut self, path: &Path, meta: &Metadata) -> Option<(Acl, bool, Acl)> {
-        let (access, stored) = match read(path, false) {
+        let follow = self.follow();
+        let (access, stored) = match read(path, false, follow) {
             Ok(Some(acl)) => (acl, true),
             Ok(None) => (Acl::from_mode(meta.mode()), false),
             Err(e) => {
@@ -398,7 +399,7 @@ impl Run<'_, '_> {
             }
         };
         let default = if meta.is_dir() {
-            match read(path, true) {
+            match read(path, true, follow) {
                 Ok(acl) => acl.unwrap_or_default(),
                 Err(e) => {
                     self.report(path, &e);
@@ -427,37 +428,58 @@ impl Run<'_, '_> {
         self.write(path, meta, (&access, stored, &default), (&new_access, &new_default));
     }
 
+    /// The metadata of a name: its own under -P, its target's otherwise.
+    fn stat(&self, path: &Path) -> io::Result<Metadata> {
+        if self.flags.physical {
+            fs::symlink_metadata(path)
+        } else {
+            fs::metadata(path)
+        }
+    }
+
+    /// Whether the ACL calls follow a link: not under -P, which never
+    /// touches one, so a name that became a link is not written through.
+    fn follow(&self) -> bool {
+        !self.flags.physical
+    }
+
     /// --test prints the result; otherwise the ACLs that changed are written.
-    fn write(&mut self, path: &Path, meta: &Metadata, old: (&Acl, bool, &Acl), new: (&Acl, &Acl)) {
+    /// False when a write failed or was refused.
+    fn write(&mut self, path: &Path, meta: &Metadata, old: (&Acl, bool, &Acl), new: (&Acl, &Acl)) -> bool {
         let (access, stored, default) = old;
         let (new_access, new_default) = new;
         let access_changed = new_access != access;
         let default_changed = new_default != default;
+        let follow = self.follow();
         if self.flags.test {
             let text = |changed: bool, acl: &Acl, prefix| if changed { short_text(acl, prefix, false) } else { "*".to_owned() };
             let mut line = path.as_os_str().as_bytes().to_vec();
             line.extend_from_slice(format!(": {},{}\n", text(access_changed, new_access, ""), text(default_changed, new_default, "d:")).as_bytes());
             let _ = self.io.out.write_all(&line);
-            return;
+            return true;
         }
         if default_changed && !new_default.0.is_empty() && !meta.is_dir() {
-            return self.fail(path, "Only directories can have default ACLs");
+            self.fail(path, "Only directories can have default ACLs");
+            return false;
         }
         if access_changed {
-            if let Err(e) = store(path, meta, new_access, stored) {
-                return self.report(path, &e);
+            if let Err(e) = store(path, meta, new_access, stored, follow) {
+                self.report(path, &e);
+                return false;
             }
         }
         if default_changed {
             let result = if new_default.0.is_empty() {
-                bu_sys::acl::remove(path, true, true)
+                bu_sys::acl::remove(path, true, follow)
             } else {
-                bu_sys::acl::set(path, true, true, &new_default.encode())
+                bu_sys::acl::set(path, true, follow, &new_default.encode())
             };
             if let Err(e) = result {
                 self.report(path, &e);
+                return false;
             }
         }
+        true
     }
 
     /// --restore: the blocks `getfacl -R` writes, each a `# file:` line, the
@@ -523,12 +545,21 @@ impl Run<'_, '_> {
         Ok(())
     }
 
+    /// One file's block. Under -P a link is passed over, as a link operand
+    /// is. The owner and group are restored first, then the ACLs, and the
+    /// special bits last, only once the ACLs are in place: the mode's group
+    /// bits hold an extended ACL's mask, so writing them before an ACL the
+    /// filesystem then refuses would leave the owning group the mask's
+    /// rights.
     fn restore_block(&mut self, block: Block) {
         let path = block.path.as_path();
-        let meta = match if self.flags.physical { fs::symlink_metadata(path) } else { fs::metadata(path) } {
+        let meta = match self.stat(path) {
             Ok(meta) => meta,
             Err(e) => return self.report(path, &e),
         };
+        if meta.file_type().is_symlink() {
+            return;
+        }
         let Some((access, stored, default)) = self.current(path, &meta) else { return };
         let (mut new_access, mut new_default) = (Acl::default(), Acl::default());
         for e in &block.entries {
@@ -548,23 +579,40 @@ impl Run<'_, '_> {
                 return self.fail(path, &message);
             }
         }
-        if !self.flags.test {
-            let uid = block.owner.as_deref().and_then(|o| bu_acl::lookup(bu_acl::USER, o));
-            let gid = block.group.as_deref().and_then(|g| bu_acl::lookup(bu_acl::GROUP, g));
-            if uid.is_some_and(|u| u != meta.uid()) || gid.is_some_and(|g| g != meta.gid()) {
-                if let Err(e) = std::os::unix::fs::chown(path, uid, gid) {
-                    return self.report(path, &e);
-                }
-            }
-            let mode = block.flags | new_access.mode_bits();
-            if meta.mode() & 0o7777 != mode {
-                if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) {
-                    return self.report(path, &e);
-                }
+        let old = (&access, stored, &default);
+        let new = (&new_access, &new_default);
+        if self.flags.test {
+            self.write(path, &meta, old, new);
+            return;
+        }
+        let uid = block.owner.as_deref().and_then(|o| bu_acl::lookup(bu_acl::USER, o));
+        let gid = block.group.as_deref().and_then(|g| bu_acl::lookup(bu_acl::GROUP, g));
+        if uid.is_some_and(|u| u != meta.uid()) || gid.is_some_and(|g| g != meta.gid()) {
+            let changed = if self.flags.physical {
+                std::os::unix::fs::lchown(path, uid, gid)
+            } else {
+                std::os::unix::fs::chown(path, uid, gid)
+            };
+            if let Err(e) = changed {
+                return self.report(path, &e);
             }
         }
-        let meta = fs::metadata(path).unwrap_or(meta);
-        self.write(path, &meta, (&access, stored, &default), (&new_access, &new_default));
+        // A change of owner can clear the special bits; store keeps those
+        // the file has now.
+        let meta = self.stat(path).unwrap_or(meta);
+        if !self.write(path, &meta, old, new) {
+            return;
+        }
+        let meta = self.stat(path).unwrap_or(meta);
+        if meta.file_type().is_symlink() {
+            return;
+        }
+        let mode = block.flags | (meta.mode() & 0o777);
+        if meta.mode() & 0o7777 != mode {
+            if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(mode)) {
+                self.report(path, &e);
+            }
+        }
     }
 }
 
@@ -675,8 +723,8 @@ fn unescape_path(text: &[u8]) -> Vec<u8> {
 }
 
 /// The stored ACL, `None` where there is none or the filesystem keeps none.
-fn read(path: &Path, default: bool) -> io::Result<Option<Acl>> {
-    match bu_sys::acl::get(path, default, true) {
+fn read(path: &Path, default: bool, follow: bool) -> io::Result<Option<Acl>> {
+    match bu_sys::acl::get(path, default, follow) {
         Ok(Some(bytes)) => Acl::decode(&bytes).map(Some).ok_or_else(|| io::Error::from_raw_os_error(22)),
         Ok(None) => Ok(None),
         Err(e) if unsupported(&e) => Ok(None),
@@ -686,15 +734,15 @@ fn read(path: &Path, default: bool) -> io::Result<Option<Acl>> {
 
 /// Write an access ACL: one the mode can hold with chmod, keeping the
 /// special bits, after dropping any stored ACL; any other as the attribute.
-fn store(path: &Path, meta: &Metadata, acl: &Acl, stored: bool) -> io::Result<()> {
+fn store(path: &Path, meta: &Metadata, acl: &Acl, stored: bool, follow: bool) -> io::Result<()> {
     if acl.is_minimal() {
         if stored {
-            bu_sys::acl::remove(path, false, true)?;
+            bu_sys::acl::remove(path, false, follow)?;
         }
         let mode = (meta.mode() & 0o7000) | acl.mode_bits();
         fs::set_permissions(path, fs::Permissions::from_mode(mode))
     } else {
-        bu_sys::acl::set(path, false, true, &acl.encode())
+        bu_sys::acl::set(path, false, follow, &acl.encode())
     }
 }
 

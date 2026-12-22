@@ -13,7 +13,8 @@ the other options. Every case is unprivileged.
 
 The host tests (`cargo test -p hugetop`) cover the display over trees they
 build: one node with one pool, the all-node summary added up by page size,
-the size format and the line widths, the nodes without their pools, the
+the size format and the line widths, a node directory that lists no
+node, the nodes without their pools, the
 processes that hold huge pages (as counts and with `-H`), the usage errors,
 and the help and version output. The summary and widths were checked against
 the reference over sysfs trees bound in its container. Docker refuses a bind

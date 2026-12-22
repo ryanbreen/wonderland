@@ -53,6 +53,27 @@ fn usage_errors() {
 }
 
 #[test]
+fn a_walk_passes_over_links_below_the_top() {
+    // tree/link points at a file outside the tree; -r must not write it.
+    let root = std::env::temp_dir().join(format!("chacl-walk-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("tree")).unwrap();
+    fs::write(root.join("tree/f"), b"").unwrap();
+    fs::write(root.join("outside"), b"").unwrap();
+    std::os::unix::fs::symlink(root.join("outside"), root.join("tree/link")).unwrap();
+    let tree = root.join("tree");
+    let (status, out, err) = call(&["-r", "u::rwx,g::r-x,o::r--", tree.to_str().unwrap()]);
+    let outside = bu_sys::acl::get(&root.join("outside"), false, true);
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(out, "");
+    // Where files keep no ACL each write fails and is counted; none of them
+    // is the link's.
+    assert!(!err.contains("link"), "{err}");
+    assert_eq!(usize::from(status), err.lines().count(), "{err}");
+    assert!(!matches!(outside, Ok(Some(_))), "{outside:?}");
+}
+
+#[test]
 fn help_and_version() {
     let (status, out, _) = call(&["--help"]);
     assert_eq!(status, 0);

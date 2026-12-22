@@ -120,7 +120,12 @@ Set the ACLs, owners, groups, and special bits that
 .I file
 gives in the form
 .B getfacl \-R
-writes. Special bits a block does not name are cleared.
+writes, its names' octal escapes decoded. Each file's owner and group are
+set first, then its ACLs, and its special bits last; a file whose ACL
+cannot be written keeps its mode. Special bits a block does not name are
+cleared. With
+.BR \-P ,
+a block that names a symbolic link is passed over.
 .TP
 .B \-\-test
 Change nothing; for each file print its name and the access and default

@@ -124,3 +124,98 @@ fn help_and_version() {
         assert!(out.starts_with("setfacl (Wonderland) "), "{spelling}");
     }
 }
+
+/// A scratch directory, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("setfacl-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        // The backups below name files by this path unescaped.
+        assert!(dir.as_os_str().as_bytes().iter().all(|&b| b > b' ' && b != b'\\'), "{dir:?}");
+        Scratch(dir)
+    }
+    fn file(&self, name: &str, mode: u32) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, b"").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        path
+    }
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path).unwrap().mode() & 0o7777
+}
+
+#[test]
+fn writes_the_bits_can_hold_change_the_mode() {
+    // The suite's set-minimal and modify-minimal cases record only a silent
+    // success; these check what they write.
+    let s = Scratch::new("write");
+    let g = s.file("g", 0o755);
+    let f = s.file("f", 0o640);
+    assert_eq!(call(&["--set", "u::r,g::-,o::-", &s.path("g")]), (0, String::new(), String::new()));
+    assert_eq!(mode(&g), 0o400);
+    assert_eq!(call(&["-m", "u::rwx,g::rwx,o::rwx", &s.path("f")]), (0, String::new(), String::new()));
+    assert_eq!(mode(&f), 0o777);
+}
+
+#[test]
+fn a_physical_restore_passes_over_links() {
+    let s = Scratch::new("physical");
+    let target = s.file("target", 0o600);
+    std::os::unix::fs::symlink(&target, s.0.join("link")).unwrap();
+    let backup = format!("# file: {}\nuser::rw-\ngroup::r--\nother::r--\n", s.path("link"));
+    fs::write(s.0.join("backup"), backup).unwrap();
+    assert_eq!(call(&["-P", &format!("--restore={}", s.path("backup"))]), (0, String::new(), String::new()));
+    assert_eq!(mode(&target), 0o600);
+    // Without -P the link is followed, as for an operand.
+    assert_eq!(call(&[&format!("--restore={}", s.path("backup"))]), (0, String::new(), String::new()));
+    assert_eq!(mode(&target), 0o644);
+}
+
+#[test]
+fn a_restore_decodes_escaped_names() {
+    // getfacl writes `report ` as `report\040`; the block is that file's,
+    // not its sibling's.
+    let s = Scratch::new("escaped");
+    let spaced = s.file("report ", 0o600);
+    let plain = s.file("report", 0o600);
+    let backup = format!("# file: {}\\040\nuser::rw-\ngroup::r--\nother::---\n", s.path("report"));
+    fs::write(s.0.join("backup"), backup).unwrap();
+    assert_eq!(call(&[&format!("--restore={}", s.path("backup"))]), (0, String::new(), String::new()));
+    assert_eq!((mode(&spaced), mode(&plain)), (0o640, 0o600));
+}
+
+#[test]
+fn a_refused_acl_leaves_the_mode() {
+    // An extended ACL whose mask grants more than the owning group: the
+    // mode's group bits would show the mask. Where the filesystem refuses
+    // the ACL, the file keeps its mode, and its special bits are not set.
+    let s = Scratch::new("refused");
+    let f = s.file("f", 0o600);
+    let backup = format!("# file: {}\n# flags: s--\nuser::rw-\nuser:4321:r--\ngroup::---\nmask::r--\nother::---\n", s.path("f"));
+    fs::write(s.0.join("backup"), backup).unwrap();
+    let (status, out, err) = call(&[&format!("--restore={}", s.path("backup"))]);
+    assert_eq!(out, "");
+    if status == 0 {
+        // A filesystem that keeps ACLs: the ACL is stored, then the bits.
+        assert!(matches!(bu_sys::acl::get(&f, false, true), Ok(Some(_))), "{err}");
+        assert_eq!(mode(&f), 0o4640);
+    } else {
+        assert_eq!(status, 1);
+        assert!(err.starts_with(&format!("setfacl: {}: ", s.path("f"))), "{err}");
+        assert_eq!(mode(&f), 0o600);
+    }
+}

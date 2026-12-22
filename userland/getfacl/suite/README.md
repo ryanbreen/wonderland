@@ -21,6 +21,7 @@ everywhere: `-n` shows 0 for both, and the named case shows the group
 The host tests (`cargo test -p getfacl`) cover output with ACLs, as the
 reference printed it on a filesystem that keeps them (effective rights,
 `-e`, `-E`, the terminal alignment, default entries, and the `-t` table
-with masked permissions in capitals), the flags line, the usage errors,
+with masked permissions in capitals), the flags line, the octal escapes
+in a name that `setfacl --restore` reads back, the usage errors,
 which bcapture leaves to be written by hand, and the help and version
 output.

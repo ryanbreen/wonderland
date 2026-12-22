@@ -22,3 +22,10 @@ request run there (`hosts.tsv`), and the others need root.
 The host tests (`cargo test -p fsfreeze`) cover a freeze and a thaw that
 succeed, a refused second freeze, the request the kernel gets, and the help
 and version output, which bcapture does not record.
+
+One check is Wonderland's own: `-f` refuses a directory that is not the
+root of a mount (`fsfreeze: DIR: is not a mount point`, status 1), so a
+mount point whose volume is absent does not freeze the filesystem below
+it. The reference makes no such check, and no case freezes such a
+directory; the host tests cover it, and the thaw cases, which make no
+check, still record the reference's answer.

@@ -21,6 +21,12 @@ leave nothing able to run it.
 .TP
 .BR \-f ", " \-\-freeze
 Freeze the filesystem.
+.I mountpoint
+must be the root of a mount: its parent is on another device, or it is
+.BR / .
+A directory left where a volume is not mounted is refused, rather than
+freezing the filesystem that holds it (a Wonderland check; the thaw makes
+none).
 .TP
 .BR \-u ", " \-\-unfreeze
 Unfreeze the filesystem.
@@ -32,7 +38,8 @@ Show the help and exit.
 Show the version and exit.
 .SH EXIT STATUS
 0 on success, and 1 when an argument is refused, the mount point cannot be
-opened or is not a directory, or the kernel refuses the request.
+opened, is not a directory, or for \-f is not the root of a mount, or the
+kernel refuses the request.
 .SH NOTES
 Linux and Breenix answer a freeze of a frozen filesystem with EBUSY and a
 thaw of one that is not frozen with EINVAL. Breenix freezes BreenFS and

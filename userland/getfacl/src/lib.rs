@@ -339,8 +339,24 @@ impl Run<'_> {
             let rest = name.iter().position(|&b| b != b'/').map_or(&b""[..], |at| &name[at..]);
             name = if rest.is_empty() { b"." } else { rest };
         }
-        name.to_vec()
+        escape(name)
     }
+}
+
+/// A name as the header writes it, so `setfacl --restore` reads back the
+/// same bytes: a backslash, a space, and every other control or blank
+/// byte become `\` and three octal digits, which setfacl decodes. Unescaped,
+/// a trailing space would be trimmed and a newline would end the line.
+fn escape(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len());
+    for &b in name {
+        if b == b'\\' || b <= b' ' || b == 0x7f {
+            out.extend_from_slice(format!("\\{b:03o}").as_bytes());
+        } else {
+            out.push(b);
+        }
+    }
+    out
 }
 
 /// The long text form, one entry a line, with the effective rights of the

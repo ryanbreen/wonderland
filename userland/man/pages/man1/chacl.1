@@ -72,7 +72,9 @@ or, for a directory with a default ACL,
 .IB name " [" access / default ].
 .TP
 .B \-r
-Set the ACLs of each directory's files too, the files first.
+Set the ACLs of each directory's files too, the files first. A symbolic
+link named on the command line is followed; one found below it is passed
+over, neither entered nor changed.
 .TP
 .B \-\-help
 Show the help and exit (a Wonderland addition).
@@ -80,8 +82,11 @@ Show the help and exit (a Wonderland addition).
 .B \-\-version
 Show the version and exit (a Wonderland addition).
 .SH EXIT STATUS
-The number of files chacl could not change or list, and 1 for a usage
-error or an ACL that is not valid.
+The number of failures: one for each ACL chacl could not set or remove,
+each file it could not list, and each directory it could not read, so
+.B \-B
+on a missing file returns 2. A usage error or an ACL that is not valid
+returns 1.
 .SH NOTES
 Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
 BreenFS (Breenix PR #4422) and answers EOPNOTSUPP on its other
