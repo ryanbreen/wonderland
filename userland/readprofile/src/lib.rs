@@ -316,9 +316,9 @@ fn report(o: &Options, words: &[u32], mut map: impl BufRead, shown: &str, out: &
         } else if (this > 0 || o.all) && length > 0 {
             summary(out, o.verbose, last_address, &last_name, this, length)?;
             if o.counters {
-                for i in first..index {
+                for (i, &count) in words.iter().enumerate().take(index).skip(first) {
                     let bin = start.wrapping_add((i as u64 - 1).wrapping_mul(step));
-                    if bin.wrapping_add(step) <= last_address || (words[i] == 0 && !o.all) {
+                    if bin.wrapping_add(step) <= last_address || (count == 0 && !o.all) {
                         continue;
                     }
                     let offset = bin.wrapping_sub(last_address);
@@ -327,7 +327,7 @@ fn report(o: &Options, words: &[u32], mut map: impl BufRead, shown: &str, out: &
                         out,
                         "\t{bin:#x}\t{}+{offset}\t{}",
                         String::from_utf8_lossy(&last_name),
-                        words[i]
+                        count
                     )?;
                 }
             }
