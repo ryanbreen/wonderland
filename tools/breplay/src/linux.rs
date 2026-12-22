@@ -420,6 +420,12 @@ pub fn command(
         // lscpu reads the system before it checks columns, as the reference does.
         allow(&rules, Path::new("/proc/cpuinfo"), READ_FILE)?;
     }
+    if matches!(program, "nameif" | "ipmaddr") {
+        // nameif lists interfaces from /proc/net/dev, and ipmaddr reads the
+        // multicast tables beside it. /proc/net is a link through
+        // /proc/self, so the grant covers /proc, read-only.
+        allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
+    }
     if process_table(program) {
         // proc(5): read the container's process table without write access.
         allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
@@ -487,6 +493,8 @@ pub fn command(
         // choom sets its own proc_pid_oom_score_adj(5) before the exec, and
         // its suite reads the value back with cat.
         ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
+        // setarch's cases read the persona back, proc_pid_personality(5).
+        ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
         // umount reads its own mount table, proc_pid_mountinfo(5), first.
         ("umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {

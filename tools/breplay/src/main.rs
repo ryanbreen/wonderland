@@ -118,6 +118,7 @@ fn needs_echo(program: &str, case: &Case) -> bool {
                 | "pipesz"
                 | "prlimit"
                 | "setpgid"
+                | "setarch"
                 | "setsid"
                 | "stdbuf"
                 | "taskset"
@@ -141,6 +142,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "chroot" => &["id", "touch"],
         // choom runs a command that reads its own adjustment back.
         "choom" => &["cat"],
+        // setarch runs a command that reads its own persona back.
+        "setarch" => &["cat", "true"],
         "stdbuf" => &["printenv"],
         _ => &[],
     };
@@ -342,6 +345,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
                     "run" | "run-long" | "run-zero" | "out-of-range",
                     b"/proc/self/oom_score_adj"
                 )
+                | ("setarch", _, b"/proc/self/personality")
         ) {
             return false;
         }

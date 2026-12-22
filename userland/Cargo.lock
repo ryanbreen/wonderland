@@ -91,6 +91,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arping"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-inet",
+ "bu-sys",
+]
+
+[[package]]
 name = "attr"
 version = "0.1.1"
 dependencies = [
@@ -252,6 +261,7 @@ dependencies = [
  "ar",
  "arch",
  "arp",
+ "arping",
  "attr",
  "awk",
  "b2sum",
@@ -286,6 +296,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "cfdisk",
+ "chacl",
  "chage",
  "chattr",
  "chcon",
@@ -387,6 +398,7 @@ dependencies = [
  "fsck-minix",
  "fsck-msdos",
  "fsck-vfat",
+ "fsfreeze",
  "fstrim",
  "ftp",
  "ftpd",
@@ -395,6 +407,7 @@ dependencies = [
  "gawk",
  "getconf",
  "getent",
+ "getfacl",
  "getfattr",
  "getopt",
  "getsubids",
@@ -422,6 +435,7 @@ dependencies = [
  "host",
  "hostid",
  "hostname",
+ "hugetop",
  "hwclock",
  "iconv",
  "id",
@@ -439,6 +453,7 @@ dependencies = [
  "ipcmk",
  "ipcrm",
  "ipcs",
+ "ipmaddr",
  "irqtop",
  "isosize",
  "join",
@@ -479,6 +494,7 @@ dependencies = [
  "lsirq",
  "lslocks",
  "lslogins",
+ "lsmem",
  "lsof",
  "lspci",
  "lsusb",
@@ -521,6 +537,7 @@ dependencies = [
  "mpstat",
  "mv",
  "namei",
+ "nameif",
  "nano",
  "nc",
  "netstat",
@@ -593,6 +610,7 @@ dependencies = [
  "rmdir",
  "rnano",
  "route",
+ "rtcwake",
  "run-parts",
  "runcon",
  "runlevel",
@@ -610,6 +628,8 @@ dependencies = [
  "sed",
  "sendmail",
  "seq",
+ "setarch",
+ "setfacl",
  "setfattr",
  "setfont",
  "setkeycodes",
@@ -723,6 +743,7 @@ dependencies = [
  "watch",
  "watchdog",
  "wc",
+ "wdctl",
  "wget",
  "whereis",
  "which",
@@ -781,6 +802,13 @@ dependencies = [
  "bu-diag",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "bu-acl"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
 ]
 
 [[package]]
@@ -1990,6 +2018,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-diag",
+ "bu-sys",
+]
+
+[[package]]
 name = "chage"
 version = "0.1.1"
 dependencies = [
@@ -2965,6 +3002,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fsfreeze"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "fstrim"
 version = "0.1.0"
 dependencies = [
@@ -3054,6 +3100,16 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-opt",
+]
+
+[[package]]
+name = "getfacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3296,6 +3352,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hugetop"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "hwclock"
 version = "0.1.5"
 dependencies = [
@@ -3455,6 +3522,14 @@ dependencies = [
  "bu-proc",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "ipmaddr"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3840,6 +3915,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lsmem"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "lsof"
 version = "0.1.5"
 dependencies = [
@@ -4206,6 +4290,15 @@ dependencies = [
  "bu-io",
  "bu-opt",
  "bu-sys",
+]
+
+[[package]]
+name = "nameif"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+ "bu-syslog",
 ]
 
 [[package]]
@@ -4890,6 +4983,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtcwake"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "run-parts"
 version = "0.1.1"
 dependencies = [
@@ -5040,6 +5143,25 @@ dependencies = [
  "bu-num",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "setarch"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "setfacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -6117,6 +6239,15 @@ dependencies = [
  "bu-locale",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "wdctl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 

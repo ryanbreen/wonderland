@@ -116,7 +116,10 @@ files to name users and groups.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
-read `/proc/sys/fs/pipe-max-size`, its default size.
+read `/proc/sys/fs/pipe-max-size`, its default size. The `nameif` and
+`ipmaddr` suites can read `/proc`, read-only, for the interface list in
+`/proc/net/dev` and the multicast tables beside it; `/proc/net` is a link
+through `/proc/self`, so the grant names `/proc`.
 
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,

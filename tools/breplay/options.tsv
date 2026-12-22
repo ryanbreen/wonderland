@@ -570,6 +570,22 @@ readprofile	-p -m -v -a -i -b -s	-a,--all -b,--histbin -i,--info -m:,--mapfile: 
 getsubids	-g	-g -h --help --version
 chcon	-R -t -u -r -v -h --reference	-h,--no-dereference --dereference -u:,--user: -r:,--role: -t:,--type: -l:,--range: --reference: --no-preserve-root --preserve-root -R,--recursive -H -L -P -v,--verbose --help --version
 runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --help --version
+# Wave 5 (execution domains, filesystem freezes, POSIX ACLs, memory blocks, and huge pages).
+# setarch also answers as linux32, linux64, uname26, i386, and x86_64.
+setarch	-R -v --list --show --uname-2.6 -L -3	-B,--32bit -F,--fdpic-funcptrs -I,--short-inode -L,--addr-compat-layout -R,--addr-no-randomize -S,--whole-seconds -T,--sticky-timeouts -X,--read-implies-exec -Z,--mmap-page-zero -3,--3gb --4gb --uname-2.6 -v,--verbose --list --show? -h,--help -V,--version
+fsfreeze	-f -u	-f,--freeze -u,--unfreeze -h,--help -V,--version
+lsmem	-a -b -o -J -S --summary	-a,--all -b,--bytes -J,--json -n,--noheadings -o:,--output: --output-all -P,--pairs -r,--raw -S:,--split: -s:,--sysroot: --summary? -h,--help -V,--version
+getfacl	-c -R -a -d -n -t	-a,--access -d,--default -c,--omit-header -e,--all-effective -E,--no-effective -s,--skip-base -R,--recursive -L,--logical -P,--physical -t,--tabular -n,--numeric --one-file-system -p,--absolute-names -v,--version -h,--help
+setfacl	-m -x -b -k -R -d -M --set	-m:,--modify: -M:,--modify-file: -x:,--remove: -X:,--remove-file: -b,--remove-all -k,--remove-default --set: --set-file: --mask -n,--no-mask -d,--default -R,--recursive -L,--logical -P,--physical --restore: --test -v,--version -h,--help
+chacl	-l -b -d -B -R -D	-b -d -R -D -B -l -r --help --version
+hugetop	-o -n -H -d	-d:,--delay: -n,--numa -o,--once -H,--human -h,--help -V,--version
+# Wave 6 (interface names, multicast groups, ARP probes, watchdogs, and wake alarms). wdctl
+# never opens a watchdog, so it refuses -s and -p; no case suspends or powers off a machine.
+wdctl	-x -O -r -n -o -f	-f:,--flags: -F,--noflags -I,--noident -n,--noheadings -O,--oneline -o:,--output: -p:,--setpretimeout: -g:,--setpregovernor: -r,--raw -T,--notimeouts -s:,--settimeout: -x,--flags-only -h,--help -V,--version
+rtcwake	-m -s -t -d -n -u -l	-a,--auto -A:,--adjfile: --date: -d:,--device: -n,--dry-run -l,--local --list-modes -m:,--mode: -s:,--seconds: -t:,--time: -u,--utc -v,--verbose -h,--help -V,--version
+nameif	-c -s	-c: -s --help --version
+ipmaddr	@show @add @del	@show @add @del -V,--version -h,--help -s,-stats
+arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V,--version -h --help -c: -w: -i: -I: -s:
 # Wave 7 (the bzip2 and XZ Utils helpers). The search, comparison, and pager commands pass
 # their options to grep, diff, cmp, or less. bzless, bzmore, lzmore, and xzmore take none.
 bzegrep,bzfgrep,bzgrep,lzegrep,lzfgrep,lzgrep,xzegrep,xzfgrep,xzgrep	-i -n -c -l -v -q	-E,--extended-regexp -F,--fixed-strings -G,--basic-regexp -P,--perl-regexp -e:,--regexp: -f:,--file: -i,--ignore-case,-y,--y --no-ignore-case -v,--invert-match -w,--word-regexp -x,--line-regexp -c,--count --color?,--colour? -L,--files-without-match -l,--files-with-matches -m:,--max-count: -o,--only-matching -q,--quiet,--silent -s,--no-messages -b,--byte-offset -H,--with-filename -h,--no-filename --label: -n,--line-number -T,--initial-tab -Z,--null -z,--null-data -A:,--after-context: -B:,--before-context: -C:,--context: --group-separator: --no-group-separator -a,--text --binary-files: -I,--I -D:,--devices: -d:,--directories: -r,--recursive -R,--dereference-recursive --include: --exclude: --exclude-dir: --exclude-from: --line-buffered -U,--binary

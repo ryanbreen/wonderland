@@ -63,7 +63,7 @@ impl Kind {
         match self {
             Self::Gzip | Self::Zstd => "compressed or plain files",
             Self::Bzip2 => "bzip2 or plain files",
-            Self::Xz => "files compressed by xz, gzip, bzip2, lzop, zstd, or lz4, or plain files",
+            Self::Xz => "files compressed by xz, gzip, bzip2, lzop, zstd, or lz4,\nor plain files",
         }
     }
 }
