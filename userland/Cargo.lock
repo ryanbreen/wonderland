@@ -2314,6 +2314,7 @@ dependencies = [
 name = "diff3"
 version = "0.1.1"
 dependencies = [
+ "bu-case",
  "bu-diag",
  "bu-diff",
  "bu-opt",
