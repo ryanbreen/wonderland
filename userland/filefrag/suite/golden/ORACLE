@@ -1,0 +1,10 @@
+unsupported	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+verbose	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+bmap	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+missing	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+missing-first	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+missing-last	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+bare-block	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12
+huge-block	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag -b2G f	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed '{prog}: blocksize 2147483648 over 1GB' and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)
+none	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed no diagnostic line and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)
+bad-option	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 filefrag -q f	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed '{prog}: invalid option -- 'q'' and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)

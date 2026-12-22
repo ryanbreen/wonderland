@@ -37,8 +37,18 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
             result => result?,
         };
         if meta.is_dir() {
+            // The walk polls while the case runs, so a directory can be
+            // renamed away or exchanged with a file (exch) between the stat
+            // and the open. The next poll, or the check after exit, sees it.
             let entries = match fs::read_dir(path) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    continue
+                }
                 result => result?,
             };
             for entry in entries {

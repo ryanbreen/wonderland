@@ -1,0 +1,55 @@
+.TH FSTRIM 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+fstrim \- discard a mounted filesystem's unused blocks
+.SH SYNOPSIS
+.B fstrim [OPTION] ... DIRECTORY
+.br
+.B fstrim [OPTION] ... \-a | \-A | \-I FILES
+.SH DESCRIPTION
+Ask the filesystem mounted at DIRECTORY to discard the blocks it is not
+using, with FITRIM. The filesystem decides which blocks; nothing in use
+is touched. With \-a, \-A, or \-I, trim each listed filesystem that is
+mounted read-write from a device, and pass over the ones that cannot
+discard.
+.SH OPTIONS
+.TP
+.B \-a, \-\-all
+Every mounted filesystem whose source is a device.
+.TP
+.B \-A, \-\-fstab
+The filesystems /etc/fstab names, and the root filesystem.
+.TP
+.B \-I, \-\-listed\-in FILES
+The first of these colon-separated tables that has entries.
+.TP
+.B \-t, \-\-types LIST
+With \-a, \-A, or \-I, only these filesystem types; a leading no
+excludes them instead.
+.TP
+.B \-o, \-\-offset BYTES
+Start this far into the filesystem.
+.TP
+.B \-l, \-\-length BYTES
+Search this many bytes for free blocks.
+.TP
+.B \-m, \-\-minimum BYTES
+Leave free runs shorter than this.
+.TP
+.B \-n, \-\-dry\-run
+Do everything except the discard.
+.TP
+.B \-v, \-\-verbose
+Print how many bytes were discarded.
+.TP
+.B \-\-quiet\-unsupported
+Say nothing about a filesystem that cannot discard.
+.SH EXIT STATUS
+0 on success, 1 on failure. With \-a, \-A, or \-I: 32 when every
+filesystem failed, 64 when some did, and 0 when there was nothing to
+trim.
+.SH HOSTS
+Linux and Breenix serve FITRIM; Breenix needs root and reports its
+filesystems as unable to discard. macOS and FreeBSD have no FITRIM, so
+fstrim reports the filesystem as unsupported.
+.SH SEE ALSO
+blkdiscard(8), fstab(5)

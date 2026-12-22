@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "program": "filefrag",
+  "binary": "filefrag",
+  "cases": [
+    {"id":"unsupported","argv":["f"],"source":"gnu","fixture":"files"},
+    {"id":"verbose","argv":["-v","f"],"source":"gnu","fixture":"files"},
+    {"id":"bmap","argv":["-B","f"],"source":"gnu","fixture":"files"},
+    {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"},
+    {"id":"missing-first","argv":["missing","f"],"source":"gnu","fixture":"files"},
+    {"id":"missing-last","argv":["f","missing"],"source":"gnu","fixture":"files"},
+    {"id":"bare-block","argv":["-b","f"],"source":"gnu","fixture":"files"},
+    {"id":"huge-block","argv":["-b2G","f"],"source":"manual","fixture":"files"},
+    {"id":"none","argv":[],"source":"manual"},
+    {"id":"bad-option","argv":["-q","f"],"source":"manual","fixture":"files"}
+  ]
+}
