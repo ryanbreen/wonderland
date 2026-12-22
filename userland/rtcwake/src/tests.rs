@@ -386,16 +386,41 @@ fn a_link_changed_after_the_check_is_not_followed() {
     assert!(f.opens.is_empty(), "{:?}", f.opens);
 }
 
+/// A directory this run creates and removes. An existing one is another
+/// run's, whatever its name, so the next name is tried.
+#[cfg(target_os = "linux")]
+struct Scratch(std::path::PathBuf);
+
+#[cfg(target_os = "linux")]
+impl Scratch {
+    fn new() -> Self {
+        for n in 0..10_000 {
+            let dir = std::env::temp_dir().join(format!("rtcwake-pin-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Scratch(dir),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("{}: {e}", dir.display()),
+            }
+        }
+        panic!("no free scratch directory name");
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The host holds a device through a link and opens that device, after
 /// the link has moved to another one.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_host_opens_the_device_it_held() {
     use std::os::unix::fs::{symlink, MetadataExt};
-    let dir = std::env::temp_dir().join(format!("rtcwake-pin-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir).unwrap();
-    let link = dir.join("dev");
+    let dir = Scratch::new();
+    let link = dir.0.join("dev");
     symlink("/dev/null", &link).unwrap();
     let mut host = Host::default();
     let null = std::fs::metadata("/dev/null").unwrap().rdev();
@@ -404,8 +429,7 @@ fn the_host_opens_the_device_it_held() {
     symlink("/dev/zero", &link).unwrap();
     host.open().unwrap();
     assert_eq!(host.rtc.as_ref().unwrap().metadata().unwrap().rdev(), null);
-    assert_eq!(host.pin(&dir).unwrap(), None);
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(host.pin(&dir.0).unwrap(), None);
 }
 
 #[test]

@@ -81,9 +81,13 @@ pub trait Network {
     /// An IPv4 address for a host name, or the resolver's reason.
     fn resolve(&mut self, host: &OsStr) -> Result<Ipv4Addr, String>;
     fn device(&mut self, name: &[u8]) -> io::Result<Device>;
-    /// The source address and output interface of the route the kernel
-    /// resolves for `to`.
-    fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)>;
+    /// The source address the kernel picks for `to`. It needs no route
+    /// lookup of its own, so it works where `link` does not.
+    fn source(&mut self, to: Ipv4Addr) -> io::Result<Ipv4Addr>;
+    /// The output interface of the route the kernel resolves for `to`, from
+    /// `source` when one is given, and the source address the route prefers
+    /// when the kernel names one.
+    fn link(&mut self, to: Ipv4Addr, source: Option<Ipv4Addr>) -> io::Result<(Vec<u8>, Option<Ipv4Addr>)>;
     /// Whether this host holds `source` (bind(2) on it).
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()>;
     fn bind(&mut self, device: &Device) -> io::Result<()>;
@@ -131,24 +135,25 @@ fn inet_aton(text: &[u8]) -> Option<Ipv4Addr> {
     Some(Ipv4Addr::from(word))
 }
 
-/// rtnetlink(7) RTM_GETROUTE: ask the kernel to resolve the route from
-/// `source` to `to`, as a socket sending there resolves it (local and
-/// policy rules included), and to answer with that one route. netlink(7)'s
-/// header is the length, the type, NLM_F_REQUEST (1), a sequence number,
-/// and a port; rtmsg follows (family AF_INET, both prefixes /32), then the
-/// RTA_DST (1) and RTA_SRC (2) attributes. The numbers are the rust-lang
-/// libc crate's.
+/// rtnetlink(7) RTM_GETROUTE: ask the kernel to resolve the route to `to`,
+/// from `source` when one is given, as a socket sending there resolves it
+/// (local and policy rules included), and to answer with that one route.
+/// netlink(7)'s header is the length, the type, NLM_F_REQUEST (1), a
+/// sequence number, and a port; rtmsg follows (family AF_INET, and a /32
+/// prefix for each address given), then the RTA_DST (1) attribute and, with
+/// a source, RTA_SRC (2). The numbers are the rust-lang libc crate's.
 #[cfg_attr(not(any(target_os = "linux", target_os = "breenix", test)), allow(dead_code))]
-fn route_request(to: Ipv4Addr, source: Ipv4Addr) -> Vec<u8> {
+fn route_request(to: Ipv4Addr, source: Option<Ipv4Addr>) -> Vec<u8> {
     const RTM_GETROUTE: u16 = 26;
+    let (length, source_prefix) = if source.is_some() { (44u32, 32) } else { (36, 0) };
     let mut b = Vec::with_capacity(44);
-    b.extend(44u32.to_ne_bytes());
+    b.extend(length.to_ne_bytes());
     b.extend(RTM_GETROUTE.to_ne_bytes());
     b.extend(1u16.to_ne_bytes());
     b.extend(1u32.to_ne_bytes());
     b.extend(0u32.to_ne_bytes());
-    b.extend([2, 32, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    for (kind, address) in [(1u16, to), (2, source)] {
+    b.extend([2, 32, source_prefix, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for (kind, address) in [(1u16, to)].into_iter().chain(source.map(|s| (2, s))) {
         b.extend(8u16.to_ne_bytes());
         b.extend(kind.to_ne_bytes());
         b.extend(address.octets());
@@ -156,15 +161,17 @@ fn route_request(to: Ipv4Addr, source: Ipv4Addr) -> Vec<u8> {
     b
 }
 
-/// The output interface's index in the kernel's answer to `route_request`:
-/// an RTM_NEWROUTE (24) message's RTA_OIF (4) attribute. An NLMSG_ERROR (2)
-/// answer is its errno; an answer without an output interface means the
-/// link cannot be told, which is an error, never a guess.
+/// The output interface's index and the preferred source address in the
+/// kernel's answer to `route_request`: an RTM_NEWROUTE (24) message's
+/// RTA_OIF (4) and RTA_PREFSRC (7) attributes. An NLMSG_ERROR (2) answer is
+/// its errno; an answer without an output interface means the link cannot
+/// be told, which is an error, never a guess.
 #[cfg_attr(not(any(target_os = "linux", target_os = "breenix", test)), allow(dead_code))]
-fn route_interface(reply: &[u8]) -> io::Result<u32> {
+fn route_answer(reply: &[u8]) -> io::Result<(u32, Option<Ipv4Addr>)> {
     const NLMSG_ERROR: u16 = 2;
     const RTM_NEWROUTE: u16 = 24;
     const RTA_OIF: u16 = 4;
+    const RTA_PREFSRC: u16 = 7;
     let word = |at: usize| reply.get(at..at + 4).map(|b| u32::from_ne_bytes(b.try_into().expect("four bytes")));
     let half = |at: usize| reply.get(at..at + 2).map(|b| u16::from_ne_bytes([b[0], b[1]]));
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
@@ -183,17 +190,22 @@ fn route_interface(reply: &[u8]) -> io::Result<u32> {
     // The attributes follow the 16-byte header and the 12-byte rtmsg, each
     // its length, its type, and its data, padded to four bytes.
     let mut at = 28;
+    let (mut interface, mut source) = (None, None);
     while at + 4 <= length {
         let size = half(at).ok_or_else(bad)? as usize;
         if size < 4 || at + size > length {
             return Err(bad());
         }
-        if half(at + 2) == Some(RTA_OIF) && size == 8 {
-            return word(at + 4).ok_or_else(bad);
+        match half(at + 2) {
+            Some(RTA_OIF) if size == 8 => interface = word(at + 4),
+            // An address is in network order, so its bytes are its octets.
+            Some(RTA_PREFSRC) if size == 8 => source = word(at + 4).map(|w| Ipv4Addr::from(w.to_ne_bytes())),
+            _ => (),
         }
         at += (size + 3) & !3;
     }
-    Err(io::ErrorKind::NetworkUnreachable.into())
+    let interface = interface.ok_or_else(|| io::Error::from(io::ErrorKind::NetworkUnreachable))?;
+    Ok((interface, source))
 }
 
 #[derive(Default)]
@@ -359,6 +371,13 @@ fn address(net: &mut dyn Network, host: &OsStr) -> Result<Ipv4Addr, Stop> {
     net.resolve(host).map_err(|why| Stop::Message(format!("{}: {why}", host.to_string_lossy())))
 }
 
+/// The address -s names, which must be this host's.
+fn own_address(net: &mut dyn Network, text: &OsStr) -> Result<Ipv4Addr, Stop> {
+    let source = address(net, text)?;
+    net.claim(source).map_err(|e| Stop::Message(format!("bind: {}", reason(&e))))?;
+    Ok(source)
+}
+
 struct Session {
     device: Device,
     source: Ipv4Addr,
@@ -368,14 +387,15 @@ struct Session {
 fn setup(o: &Options, target: &OsStr, net: &mut dyn Network, out: &mut dyn Write) -> Result<Session, Stop> {
     net.open().map_err(|e| Stop::Message(format!("socket: {}", reason(&e))))?;
     let target = address(net, target)?;
-    let mut route = None;
-    let name = match &o.device {
-        Some(name) => name.clone(),
+    let unroutable = |e: io::Error| Stop::Message(format!("connect: {}", reason(&e)));
+    // With -I, the link is known and no route is looked up. Without it, a
+    // source rule can decide the link, so -s goes into the lookup.
+    let (name, given, preferred) = match &o.device {
+        Some(name) => (name.clone(), None, None),
         None => {
-            let found = net.route(target).map_err(|e| Stop::Message(format!("connect: {}", reason(&e))))?;
-            let name = found.1.clone();
-            route = Some(found);
-            name
+            let given = o.source.as_ref().map(|text| own_address(net, text)).transpose()?;
+            let (name, preferred) = net.link(target, given).map_err(unroutable)?;
+            (name, given, preferred)
         }
     };
     let device = net.device(&name).map_err(|_| {
@@ -391,18 +411,18 @@ fn setup(o: &Options, target: &OsStr, net: &mut dyn Network, out: &mut dyn Write
         // Duplicate address detection succeeds where no neighbour can answer.
         return Err(Stop::Status(if o.dad { 0 } else { FAILURE }));
     }
-    let source = if let Some(text) = &o.source {
-        let source = address(net, text)?;
-        net.claim(source).map_err(|e| Stop::Message(format!("bind: {}", reason(&e))))?;
+    let source = if let Some(source) = given {
         source
+    } else if let Some(text) = &o.source {
+        own_address(net, text)?
     } else if o.dad {
         Ipv4Addr::UNSPECIFIED
     } else if o.unsolicited {
         target
     } else {
-        match route {
-            Some((source, _)) => source,
-            None => net.route(target).map_err(|e| Stop::Message(format!("connect: {}", reason(&e))))?.0,
+        match preferred {
+            Some(source) => source,
+            None => net.source(target).map_err(unroutable)?,
         }
     };
     net.bind(&device).map_err(|e| Stop::Message(format!("bind: {}", reason(&e))))?;
@@ -615,7 +635,10 @@ impl Network for Host {
     fn device(&mut self, _: &[u8]) -> io::Result<Device> {
         Err(io::ErrorKind::Unsupported.into())
     }
-    fn route(&mut self, _: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)> {
+    fn source(&mut self, _: Ipv4Addr) -> io::Result<Ipv4Addr> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn link(&mut self, _: Ipv4Addr, _: Option<Ipv4Addr>) -> io::Result<(Vec<u8>, Option<Ipv4Addr>)> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn claim(&mut self, _: Ipv4Addr) -> io::Result<()> {

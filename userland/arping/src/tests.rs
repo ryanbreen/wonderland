@@ -4,6 +4,8 @@ const OURS: [u8; 6] = [2, 0, 0, 0, 0, 0x0a];
 const THEIRS: [u8; 6] = [2, 0, 0, 0, 0, 0x0b];
 const SOURCE: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 10);
 const NEIGHBOUR: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 11);
+/// Another address of ours, whose traffic a source rule routes through wb.
+const SECOND: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 12);
 const LATENCY: Duration = Duration::from_micros(521);
 
 /// A simulated link with one neighbour, on a clock that advances only as
@@ -18,6 +20,10 @@ struct Fake {
     sent: Vec<(Vec<u8>, Vec<u8>)>,
     interrupt_at: Option<Duration>,
     claimed: Vec<Ipv4Addr>,
+    /// Whether the kernel answers route lookups; Breenix has no rtnetlink.
+    rtnetlink: bool,
+    /// Each route lookup's target and source.
+    lookups: Vec<(Ipv4Addr, Option<Ipv4Addr>)>,
     /// How long after the time asked for a wait with nothing to receive
     /// ends, as poll(2) may overrun its timeout.
     late: Duration,
@@ -33,6 +39,7 @@ fn fake() -> Fake {
         privileged: true,
         devices: vec![
             device("wa", IFF_UP),
+            device("wb", IFF_UP),
             Device { name: b"lo".to_vec(), index: 1, flags: IFF_UP | IFF_LOOPBACK, hatype: 772, address: vec![0; 6] },
             device("wd", IFF_UP | IFF_NOARP),
             device("wx", IFF_NOARP),
@@ -42,6 +49,8 @@ fn fake() -> Fake {
         sent: Vec::new(),
         interrupt_at: None,
         claimed: Vec::new(),
+        rtnetlink: true,
+        lookups: Vec::new(),
         late: Duration::ZERO,
     }
 }
@@ -60,15 +69,26 @@ impl Network for Fake {
     fn device(&mut self, name: &[u8]) -> io::Result<Device> {
         self.devices.iter().find(|d| d.name == name).cloned().ok_or_else(|| io::Error::from_raw_os_error(19))
     }
-    fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)> {
-        if to == Ipv4Addr::LOCALHOST {
-            return Ok((to, b"lo".to_vec()));
+    fn source(&mut self, to: Ipv4Addr) -> io::Result<Ipv4Addr> {
+        Ok(if to == Ipv4Addr::LOCALHOST { to } else { SOURCE })
+    }
+    fn link(&mut self, to: Ipv4Addr, source: Option<Ipv4Addr>) -> io::Result<(Vec<u8>, Option<Ipv4Addr>)> {
+        self.lookups.push((to, source));
+        if !self.rtnetlink {
+            return Err(io::ErrorKind::Unsupported.into());
         }
-        Ok((SOURCE, b"wa".to_vec()))
+        // The kernel names the source it prefers when it was given none.
+        let name = match source {
+            _ if to == Ipv4Addr::LOCALHOST => "lo",
+            Some(SECOND) => "wb",
+            _ => "wa",
+        };
+        let preferred = if to == Ipv4Addr::LOCALHOST { to } else { SOURCE };
+        Ok((name.into(), source.is_none().then_some(preferred)))
     }
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()> {
         self.claimed.push(source);
-        if source == SOURCE {
+        if source == SOURCE || source == SECOND {
             Ok(())
         } else {
             // EADDRNOTAVAIL, which the hosts number differently.
@@ -218,7 +238,7 @@ fn no_probe_goes_out_after_the_deadline_however_late_the_wait_ends() {
 
 #[test]
 fn the_link_is_the_output_interface_of_the_resolved_route() {
-    let request = route_request(NEIGHBOUR, SOURCE);
+    let request = route_request(NEIGHBOUR, Some(SOURCE));
     let attr = |kind: u16, data: &[u8]| {
         let mut a = (4 + data.len() as u16).to_ne_bytes().to_vec();
         a.extend(kind.to_ne_bytes());
@@ -233,6 +253,11 @@ fn the_link_is_the_output_interface_of_the_resolved_route() {
     expected.extend(attr(1, &NEIGHBOUR.octets()));
     expected.extend(attr(2, &SOURCE.octets()));
     assert_eq!(request, expected);
+    // Without a source, the request has neither its prefix nor its attribute.
+    let mut expected = expected[..36].to_vec();
+    expected[0..4].copy_from_slice(&36u32.to_ne_bytes());
+    expected[18] = 0;
+    assert_eq!(route_request(NEIGHBOUR, None), expected);
     // Answers as the kernel writes them: a header, then the body.
     let message = |kind: u16, body: &[u8]| {
         let mut m = (16 + body.len() as u32).to_ne_bytes().to_vec();
@@ -249,19 +274,21 @@ fn the_link_is_the_output_interface_of_the_resolved_route() {
         attr(4, &1u32.to_ne_bytes()),
         attr(7, &SOURCE.octets()),
     ]);
-    assert_eq!(route_interface(&local).unwrap(), 1);
+    assert_eq!(route_answer(&local).unwrap(), (1, Some(SOURCE)));
+    let sourced = route(&[attr(4, &1u32.to_ne_bytes()), attr(2, &SOURCE.octets())]);
+    assert_eq!(route_answer(&sourced).unwrap(), (1, None));
     // An answer naming no output interface leaves the link unknown.
     let none = route(&[attr(1, &NEIGHBOUR.octets())]);
-    assert_eq!(route_interface(&none).unwrap_err().kind(), io::ErrorKind::NetworkUnreachable);
+    assert_eq!(route_answer(&none).unwrap_err().kind(), io::ErrorKind::NetworkUnreachable);
     // An error answer is its errno (ENETUNREACH here).
     let error = message(2, &[&(-101i32).to_ne_bytes()[..], &request[..16]].concat());
-    assert_eq!(route_interface(&error).unwrap_err().raw_os_error(), Some(101));
+    assert_eq!(route_answer(&error).unwrap_err().raw_os_error(), Some(101));
     // A message longer than what arrived, or an attribute running past its
     // message, is refused.
-    assert_eq!(route_interface(&local[..40]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    assert_eq!(route_answer(&local[..40]).unwrap_err().kind(), io::ErrorKind::InvalidData);
     let mut overrun = local.clone();
     overrun[28..30].copy_from_slice(&200u16.to_ne_bytes());
-    assert_eq!(route_interface(&overrun).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    assert_eq!(route_answer(&overrun).unwrap_err().kind(), io::ErrorKind::InvalidData);
 }
 
 /// The host's link is the one the kernel's own route lookup names. A
@@ -271,8 +298,11 @@ fn the_link_is_the_output_interface_of_the_resolved_route() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_host_takes_the_link_from_the_resolved_route() {
-    let (source, name) = Host::new().route(Ipv4Addr::LOCALHOST).unwrap();
-    assert_eq!((source, String::from_utf8(name).unwrap().as_str()), (Ipv4Addr::LOCALHOST, "lo"));
+    let to = Ipv4Addr::LOCALHOST;
+    let mut host = Host::new();
+    assert_eq!(host.link(to, None).unwrap(), (b"lo".to_vec(), Some(to)));
+    assert_eq!(host.link(to, Some(to)).unwrap().0, b"lo");
+    assert_eq!(host.source(to).unwrap(), to);
 }
 
 #[test]
@@ -323,6 +353,49 @@ fn the_route_picks_the_device() {
     let (status, out, _) = call(&mut fake(), &["-c", "1", "127.0.0.11"]);
     assert_eq!((status, out), (0, format!("{HEAD}{}Sent 1 probes (1 broadcast(s))\nReceived 1 response(s)\n", replies(1))));
     assert_eq!(call(&mut fake(), &["-c", "1", "127.0.0.1"]), (2, "Interface \"lo\" is not ARPable\n".into(), String::new()));
+}
+
+#[test]
+fn an_explicit_interface_needs_no_route_lookup() {
+    // Breenix has no rtnetlink, and a sandbox can refuse it on Linux.
+    for args in [
+        &["-c", "3", "-I", "wa", "127.0.0.11"][..],
+        &["-c", "1", "-s", "127.0.0.10", "-I", "wa", "127.0.0.11"],
+        &["-c", "1", "-D", "-I", "wa", "127.0.0.99"],
+        &["-c", "1", "-U", "-I", "wa", "127.0.0.10"],
+    ] {
+        let mut f = fake();
+        f.rtnetlink = false;
+        let (status, _, err) = call(&mut f, args);
+        assert_eq!((status, err.as_str()), (0, ""), "{args:?}");
+        assert!(f.lookups.is_empty() && !f.sent.is_empty(), "{args:?}: {:?}", f.lookups);
+    }
+    // Without -I, no lookup means no link, and nothing is sent.
+    let mut f = fake();
+    f.rtnetlink = false;
+    let (status, out, err) = call(&mut f, &["-c", "1", "127.0.0.11"]);
+    assert_eq!((status, out.as_str()), (2, ""));
+    assert!(err.starts_with("arping: connect: "), "{err}");
+    assert!(f.sent.is_empty());
+}
+
+#[test]
+fn an_explicit_source_is_checked_and_then_routed() {
+    // A source rule sends SECOND's traffic through wb, so -s decides the link.
+    let mut f = fake();
+    let (status, out, _) = call(&mut f, &["-c", "1", "-s", "127.0.0.12", "127.0.0.11"]);
+    assert_eq!(status, 0);
+    assert!(out.starts_with("ARPING 127.0.0.11 from 127.0.0.12 wb\n"), "{out}");
+    assert_eq!((&f.lookups[..], &f.claimed[..]), (&[(NEIGHBOUR, Some(SECOND))][..], &[SECOND][..]));
+    // Without -s, the kernel is given no source to route from.
+    let mut f = fake();
+    assert_eq!(call(&mut f, &["-c", "1", "127.0.0.11"]).0, 0);
+    assert_eq!(f.lookups, [(NEIGHBOUR, None)]);
+    // A source that is not ours is refused before the lookup.
+    let mut f = fake();
+    let expected = (2, String::new(), "arping: bind: Cannot assign requested address\n".into());
+    assert_eq!(call(&mut f, &["-c", "1", "-s", "127.0.0.77", "127.0.0.11"]), expected);
+    assert!(f.lookups.is_empty() && f.sent.is_empty(), "{:?}", f.lookups);
 }
 
 #[test]

@@ -29,7 +29,8 @@ reply, the ARP request's fields, `-b`, `-q`, `-f`, `-w` with and without
 `-c`, a deadline shorter than the interval, a wait that ends after the
 deadline (no probe goes out then), no reply, `-D` (from 0.0.0.0, succeeding
 on silence), `-U` and `-A`, a source that is not ours, the device the route
-picks, the route request and the kernel's answers (an output interface, none,
+picks, `-I` with no rtnetlink to ask, `-s` choosing the link through a source
+rule, the route request and the kernel's answers (an output interface, none,
 an error, and malformed messages), devices that are down or cannot do ARP,
 name resolution before the device check, an interrupt, the option values,
 the usage mistakes, `--help` and `--version`, and inet_aton's address forms.
@@ -39,9 +40,12 @@ whose main table has only a subnet and a default route through another link.
 
 Without `-I`, arping takes its link from the route the kernel resolves for
 the target, asked for with rtnetlink(7)'s RTM_GETROUTE as `ip route get`
-asks, so local and policy routes count as they do for the probes. Where the
-kernel cannot say which interface, arping stops rather than guess; Breenix
-has no rtnetlink yet, so there arping needs `-I`.
+asks, so local and policy routes count. An address given with `-s` is
+resolved and checked first and goes into the request, so a source rule counts
+too. Where the kernel cannot say which interface, arping stops rather than
+guess; Breenix has no rtnetlink yet, so there arping needs `-I`. With `-I`,
+arping never asks rtnetlink: a datagram socket's own address gives the source
+when `-s` does not.
 
 The reference has no `--help` or `--version`. This arping adds them, as the
 conventions ask: each writes to standard output and exits with 0. Its `-h`

@@ -1,5 +1,5 @@
 //! The network arping uses on Linux and Breenix.
-use super::{route_interface, route_request, Device, Frame, Network, ETH_P_ARP};
+use super::{route_answer, route_request, Device, Frame, Network, ETH_P_ARP};
 use bu_sys::{
     handlers::caught,
     netcfg::{
@@ -85,18 +85,19 @@ impl Network for Host {
             address: hardware[18..18 + ETH_ALEN].to_vec(),
         })
     }
-    fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)> {
+    fn source(&mut self, to: Ipv4Addr) -> io::Result<Ipv4Addr> {
         // A connected datagram socket learns the source the kernel picks.
         let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         probe.connect((to, 1025))?;
         let SocketAddr::V4(local) = probe.local_addr()? else {
             return Err(io::ErrorKind::NetworkUnreachable.into());
         };
-        let source = *local.ip();
-        // The kernel resolves the same route again and names its output
-        // interface, so local and policy routes count as they do for the
-        // probes; where it cannot say, arping stops rather than guess.
-        let index = route_interface(&bu_sys::netcfg::rtnetlink(&route_request(to, source))?)?;
+        Ok(*local.ip())
+    }
+    fn link(&mut self, to: Ipv4Addr, source: Option<Ipv4Addr>) -> io::Result<(Vec<u8>, Option<Ipv4Addr>)> {
+        // The kernel resolves the route, so local and policy routes count;
+        // where it cannot name the interface, arping stops rather than guess.
+        let (index, preferred) = route_answer(&bu_sys::netcfg::rtnetlink(&route_request(to, source))?)?;
         let mut buffer = [0; IFREQ];
         buffer[16..20].copy_from_slice(&index.to_ne_bytes());
         interface(SIOCGIFNAME, &mut buffer)?;
@@ -104,7 +105,7 @@ impl Network for Host {
         if name.is_empty() {
             return Err(io::ErrorKind::NetworkUnreachable.into());
         }
-        Ok((source, name.to_vec()))
+        Ok((name.to_vec(), preferred))
     }
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()> {
         UdpSocket::bind((source, 0)).map(drop)
