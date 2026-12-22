@@ -9,10 +9,6 @@
     {"id": "missing", "argv": ["missing.map"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "save", "argv": ["-o", "out.map", "text.map"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "fixture": "maps"},
     {"id": "extra", "argv": ["text.map", "extra"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "fixture": "maps"},
-    {"id": "not-console", "argv": ["-C", "/dev/null", "text.map"], "source": "gnu", "env": {"BTEST_ROOT": "1"}, "fixture": "maps"},
-    {"id": "verbose", "argv": ["-v", "text.map"], "source": "manual", "fixture": "maps"},
-    {"id": "unrecognized", "argv": ["--bogus"], "source": "manual"},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "not-console", "argv": ["-C", "/dev/null", "text.map"], "source": "gnu", "env": {"BTEST_ROOT": "1"}, "fixture": "maps"}
   ]
 }

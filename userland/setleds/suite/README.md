@@ -25,3 +25,7 @@ host tests only.
 Breenix serves KDGETLED and KDSETLED (K56) but not KDGKBLED or KDSKBLED.
 There, -L works and the other forms report "Breenix does not provide
 KDGKBLED yet"; bu-sys lifts that once the kernel answers the request.
+
+Usage text, which bcapture does not record, and the version line, which is
+Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
+the reference answers with its usage (an unrecognized argument).

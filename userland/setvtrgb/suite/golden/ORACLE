@@ -19,6 +19,3 @@ hex-letters	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3e
 hex-gap	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb	kbd 2.7.1-2
 hex-no-hash	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb	kbd 2.7.1-2
 hex-fifteen	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb	kbd 2.7.1-2
-no-operand	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb	kbd 2.7.1-2; manual: the reference writes only its usage text on stderr and exits 64; ours writes its own help there
-help	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb --help	kbd 2.7.1-2; manual: the reference writes its own usage text on stderr and exits 0; ours writes its help on stdout and exits 0
-version	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setvtrgb --version	kbd 2.7.1-2; manual: the reference prints `setvtrgb from kbd 2.7.1`; ours prints the Wonderland version line

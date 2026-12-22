@@ -10,9 +10,6 @@
     {"id": "letters", "argv": ["axb"], "source": "gnu"},
     {"id": "negative", "argv": ["-80x25"], "source": "gnu"},
     {"id": "extra", "argv": ["80x25", "extra"], "source": "gnu"},
-    {"id": "no-size", "argv": ["80"], "source": "manual"},
-    {"id": "lines-unlisted", "argv": ["-lines", "99"], "source": "manual"},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "lines-unlisted", "argv": ["-lines", "99"], "source": "gnu"}
   ]
 }

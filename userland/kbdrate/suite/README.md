@@ -6,7 +6,9 @@ and exits 1 instead. The captured cases cover those two ends for the
 default setting, -r, -d, -s, the long options, and -p.
 
 A Linux host that has /dev/port refuses it to an unprivileged account with
-a different reason, so hosts.tsv declares those cases unsupported on Linux.
+a different reason, so hosts.tsv declares the cases that reach /dev/port
+unsupported on Linux. The -p case does not: it reports "Not supported"
+before any fallback, so it runs on every host.
 
 What kbdrate does on a console was observed by running the reference in the
 same image with KDKBDREP answered by a stand-in console, a preloaded library
@@ -25,3 +27,7 @@ Breenix's docs/console/requests-capture.txt describes. The host tests in
 The stand-in console cannot run under btest or breplay, so those cases are
 host tests only. kbdrate does not program the keyboard controller: when
 /dev/port opens it says so and exits 1.
+
+Usage text, which bcapture does not record, and the version line, which is
+Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
+the reference answers with its usage (an unrecognized option and -r without its rate).

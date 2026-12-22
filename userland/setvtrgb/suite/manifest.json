@@ -24,9 +24,6 @@
     {"id": "hex-letters", "argv": ["hexzz.rgb"], "source": "gnu", "fixture": "refused"},
     {"id": "hex-gap", "argv": ["hexgap.rgb"], "source": "gnu", "fixture": "refused"},
     {"id": "hex-no-hash", "argv": ["hexnohash.rgb"], "source": "gnu", "fixture": "refused"},
-    {"id": "hex-fifteen", "argv": ["hex15.rgb"], "source": "gnu", "fixture": "refused"},
-    {"id": "no-operand", "argv": [], "source": "manual"},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "hex-fifteen", "argv": ["hex15.rgb"], "source": "gnu", "fixture": "refused"}
   ]
 }

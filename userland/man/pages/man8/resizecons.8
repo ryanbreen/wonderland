@@ -12,7 +12,10 @@ resizecons \- change the size of the virtual consoles
 .I rows
 .SH DESCRIPTION
 resizecons gives the virtual consoles \fIcols\fR columns and \fIrows\fR
-rows, or with \-lines, \fIrows\fR rows and the columns they have now.
+rows, or with \-lines, \fIrows\fR rows and the columns they have now,
+which it asks the console that is standard input for.
+Without a console to ask, the columns are 0, and resizecons reports
+"invalid columns number 0" as kbd's resizecons does.
 After \-lines, \fIrows\fR is one of 25, 28, 30, 34, 36, 40, 44, 50, and 60.
 Each number is read as atoi(3) reads it, and the size is split at the
 first x.
@@ -26,8 +29,9 @@ video card has to be programmed to match from a videomode file named
 \fIcols\fRx\fIrows\fR, written earlier by restoretextmode(8).
 Given a size, resizecons looks for that file in the current directory, as
 kbd's resizecons does, and reports "cannot find videomode file" when it is
-missing. It does not program video cards, so when the file is there, and
-for \-lines, it reports that it cannot and leaves the consoles unchanged.
+missing; with \-lines the size is the columns the console has and
+\fIrows\fR. It does not program video cards, so when the file is there it
+reports that it cannot and leaves the consoles unchanged.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -41,6 +45,8 @@ line resizecons cannot read, which it reports with its usage.
 .SH NOTES
 kbd's resizecons names itself twice in its messages, as in
 "resizecons: resizecons: invalid columns number 0"; resizecons here keeps
-those words. kbd 2.7.1's \-lines always reports an invalid column count.
+those words. kbd 2.7.1's \-lines reported an invalid column count of 0
+whenever it was observed, which resizecons matches only when it finds no
+console.
 .SH SEE ALSO
 .BR setfont (8), " " stty (1)

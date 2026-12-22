@@ -1,9 +1,0 @@
-Usage: setvtrgb [-C DEVICE] vga|FILE|-
-Load the 16 colours of the virtual consoles: the VGA colours, or those in
-FILE or on standard input (-). A decimal FILE has 3 lines, red, green, and
-blue, of 16 comma-separated values from 0 to 255; a hexadecimal FILE has 16
-colours written #RRGGBB.
-
-  -C, --console=DEVICE  use this console
-  -h, --help            show this help
-  -V, --version         show the version

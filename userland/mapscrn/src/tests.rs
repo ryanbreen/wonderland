@@ -79,6 +79,11 @@ fn unicode_values_make_a_unicode_map() {
     );
     assert_eq!(ok("0x41 0x1ff\n"), unicode(&[(0x41, 0x1ff)]));
     assert_eq!(ok("0x41 '€'\n"), unicode(&[(0x41, 0x20ac)]));
+    // mapscrn(8) allows U+ in either column: an index written U+ names its
+    // byte and selects the Unicode map too.
+    assert_eq!(ok("U+0041 66\n"), unicode(&[(0x41, 66)]));
+    assert_eq!(ok("u+41 0x42\n"), unicode(&[(0x41, 0x42)]));
+    assert_eq!(parse(b"U+0100 66\n"), Err(Unreadable(1)));
 }
 
 #[test]

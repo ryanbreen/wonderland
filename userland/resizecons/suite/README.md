@@ -19,7 +19,13 @@ VT_RESIZE request and its refusal, and -lines.
 With a videomode file present, the reference in the image opened standard
 input, made the KDGKBTYPE, TIOCGWINSZ, and VT_GETSTATE requests, and stopped
 at "cannot get I/O permissions." It never accepted -lines: kbd 2.7.1
-reports "invalid columns number 0" for every -lines. resizecons follows
-resizecons(8) instead and keeps the columns the consoles have; the
-lines-unlisted case records its refusal of a row count the usage does not
-list.
+reported "invalid columns number 0" for every -lines it was given.
+resizecons follows resizecons(8) instead and keeps the columns the console
+has. It asks the console that is standard input for them, and without one
+the columns are 0, so the captured lines-unlisted case (`-lines 99` with no
+console) gets the reference's words. On a console, -lines and its refusal
+of a row count the usage does not list are host tests in `src/tests.rs`.
+
+Usage text, which bcapture does not record, and the version line, which is
+Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
+the reference answers with its usage (`80`).

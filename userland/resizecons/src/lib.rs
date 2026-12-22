@@ -118,9 +118,12 @@ impl Consoles for File {
 /// How a run ended: its status and what it printed on standard error.
 pub type Outcome = (u8, String);
 
-/// Resize to `columns` and `rows` (None keeps the columns). `redraws` says
-/// whether VT_RESIZE alone resizes the consoles; when it does not, the
-/// videomode file has to exist, and the console is left as it is.
+/// Resize to `columns` and `rows` (None keeps the columns, for -lines).
+/// `redraws` says whether VT_RESIZE alone resizes the consoles; when it does
+/// not, the videomode file has to exist, and the console is left as it is.
+///
+/// -lines asks the console for its columns first. Without a console to ask
+/// they are 0, which the size check refuses, as the reference does.
 pub fn resize<C: Consoles>(
     columns: Option<i32>,
     rows: i32,
@@ -129,16 +132,35 @@ pub fn resize<C: Consoles>(
     open: impl FnOnce() -> io::Result<C>,
 ) -> Outcome {
     let failed = |message: String| (1, message + "\n");
-    if let Some(columns) = columns {
-        if let Err(message) = size(columns, rows) {
-            return failed(message);
+    let mut open = Some(open);
+    let mut opened = None;
+    let lines = columns.is_none();
+    let columns = match columns {
+        Some(columns) => columns,
+        None => {
+            let console = open.take().map(|open| open()).and_then(Result::ok);
+            let columns = console
+                .as_ref()
+                .and_then(|console| console.columns().ok())
+                .map_or(0, i32::from);
+            opened = console;
+            columns
         }
-        let mode = format!("{columns}x{rows}");
-        if !redraws && !has_mode_file(&mode) {
-            return failed(format!(
-                "resizecons: resizecons: cannot find videomode file {mode}"
-            ));
-        }
+    };
+    let (sent_columns, sent_rows) = match size(columns, rows) {
+        Ok(size) => size,
+        Err(message) => return failed(message),
+    };
+    if lines && !LINES.contains(&rows) {
+        return failed(format!(
+            "resizecons: invalid number of lines {rows}\n{HELP}"
+        ));
+    }
+    let mode = format!("{columns}x{rows}");
+    if !redraws && !has_mode_file(&mode) {
+        return failed(format!(
+            "resizecons: resizecons: cannot find videomode file {mode}"
+        ));
     }
     if !redraws {
         return failed(
@@ -146,28 +168,17 @@ pub fn resize<C: Consoles>(
                 .into(),
         );
     }
-    let consoles = match open() {
-        Ok(consoles) => consoles,
-        // The console lookup's own words carry no command name.
-        Err(e) => return failed(e.to_string()),
-    };
-    let columns = match columns {
-        Some(columns) => columns,
-        None => match consoles.columns() {
-            Ok(columns) => i32::from(columns),
-            Err(e) => {
-                return failed(format!(
-                    "resizecons: TIOCGWINSZ: {}",
-                    bu_diag::file_error(&e)
-                ))
-            }
+    let consoles = match (opened, open) {
+        (Some(consoles), _) => consoles,
+        (None, Some(open)) => match open() {
+            Ok(consoles) => consoles,
+            // The console lookup's own words carry no command name.
+            Err(e) => return failed(e.to_string()),
         },
+        // -lines found no console, so its columns were 0 and refused above.
+        (None, None) => unreachable!("-lines without a console has no columns"),
     };
-    let (columns, rows) = match size(columns, rows) {
-        Ok(size) => size,
-        Err(message) => return failed(message),
-    };
-    match consoles.resize(rows, columns) {
+    match consoles.resize(sent_rows, sent_columns) {
         Ok(()) => (0, String::new()),
         Err(e) => failed(format!(
             "resizecons: VT_RESIZE: {}",
@@ -200,13 +211,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         // command line it cannot read.
         Request::Usage => {
             let _ = writeln!(io::stderr(), "{HELP}");
-            return ExitCode::FAILURE;
-        }
-        Request::Lines(rows) if !LINES.contains(&rows) => {
-            let _ = writeln!(
-                io::stderr(),
-                "resizecons: invalid number of lines {rows}\n{HELP}"
-            );
             return ExitCode::FAILURE;
         }
         Request::Lines(rows) => (None, rows),

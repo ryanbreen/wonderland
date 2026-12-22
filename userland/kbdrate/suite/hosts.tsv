@@ -3,4 +3,3 @@ rate	linux-unsupported	console
 rate-delay	linux-unsupported	console
 silent	linux-unsupported	console
 long	linux-unsupported	console
-print	linux-unsupported	console

@@ -15,8 +15,12 @@ colours, each a list of 16 numbers from 0 to 255 separated by commas.
 A file whose first character is # is hexadecimal instead: 16 colours, each
 written #RRGGBB, one to a line.
 .PP
-The file is read before the console is looked up, so a file setvtrgb cannot
-read is reported first, as "Error:" with the file name and what is wrong.
+The file is read before the console is looked up, so a problem with it is
+reported first. A file setvtrgb cannot open is reported as "fopen:" with the
+reason, and a decimal file that ends before a value as "fscanf", neither
+with the file name.
+Contents setvtrgb cannot use are reported as "Error:" with the file name, or
+stdin, and what is wrong.
 .SH OPTIONS
 .TP
 .BR \-C ", " \-\-console= \fIdevice\fR

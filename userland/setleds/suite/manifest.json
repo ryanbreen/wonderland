@@ -8,9 +8,6 @@
     {"id": "set", "argv": ["+num"], "source": "gnu"},
     {"id": "lights", "argv": ["-L", "+caps"], "source": "gnu"},
     {"id": "defaults", "argv": ["-D", "-num", "-caps"], "source": "gnu"},
-    {"id": "verbose", "argv": ["-v", "+scroll"], "source": "gnu"},
-    {"id": "unrecognized", "argv": ["bogus"], "source": "manual"},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "verbose", "argv": ["-v", "+scroll"], "source": "gnu"}
   ]
 }

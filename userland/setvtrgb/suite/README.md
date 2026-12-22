@@ -18,3 +18,7 @@ each colour in turn) for decimal and hexadecimal files and for vga, how a
 decimal value keeps its low byte, and how the hexadecimal form reads its
 pairs. Loading the colours needs a console and root, so those cases are host
 tests only.
+
+Usage text, which bcapture does not record, and the version line, which is
+Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
+the reference answers with its usage (no operand).

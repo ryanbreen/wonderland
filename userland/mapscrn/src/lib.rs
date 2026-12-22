@@ -120,7 +120,7 @@ fn columns(line: &[u8]) -> Vec<&[u8]> {
 
 /// Read a text map. A line of fewer than two columns is skipped and columns
 /// after the second are ignored, as the reference does; a value over 255 or
-/// written as U+ makes the whole map a map to Unicode.
+/// written as U+, in either column, makes the whole map a map to Unicode.
 pub fn text(input: &[u8]) -> Result<Map, Unreadable> {
     let mut pairs = Vec::new();
     let mut unicode = false;
@@ -130,9 +130,9 @@ pub fn text(input: &[u8]) -> Result<Map, Unreadable> {
             continue;
         };
         let fault = Unreadable(n + 1);
-        let index = value(index).filter(|&(v, u)| v < 256 && !u).ok_or(fault)?.0;
-        let (target, written_unicode) = value(target).filter(|&(v, _)| v <= 0xffff).ok_or(fault)?;
-        unicode |= written_unicode || target > 0xff;
+        let (index, index_unicode) = value(index).filter(|&(v, _)| v < 256).ok_or(fault)?;
+        let (target, target_unicode) = value(target).filter(|&(v, _)| v <= 0xffff).ok_or(fault)?;
+        unicode |= index_unicode || target_unicode || target > 0xff;
         pairs.push((index as usize, target as u16));
     }
     Ok(if unicode {

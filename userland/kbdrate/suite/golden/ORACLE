@@ -4,7 +4,3 @@ rate-delay	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb
 silent	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate	kbd 2.7.1-2
 long	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate	kbd 2.7.1-2
 print	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate	kbd 2.7.1-2
-unrecognized	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate --bogus	kbd 2.7.1-2; manual: the reference follows its diagnostic with its usage text on stderr, which ours writes fresh; in the image the reference printed `kbdrate: unrecognized option '--bogus'` and its usage text on stderr, nothing on stdout, and exited 64
-missing-rate	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate -r	kbd 2.7.1-2; manual: the reference follows its diagnostic with its usage text on stderr, which ours writes fresh; in the image the reference printed `kbdrate: option requires an argument -- 'r'` and its usage text on stderr, nothing on stdout, and exited 64
-help	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate --help	kbd 2.7.1-2; manual: the reference writes its own usage text on stderr and exits 0; ours writes its help on stdout and exits 0
-version	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 kbdrate --version	kbd 2.7.1-2; manual: the reference prints `kbdrate from kbd 2.7.1`; ours prints the Wonderland version line

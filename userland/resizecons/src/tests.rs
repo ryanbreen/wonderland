@@ -153,3 +153,36 @@ fn elsewhere_the_videomode_file_is_needed_and_nothing_changes() {
     );
     assert_eq!(console.resized.get(), None);
 }
+
+/// -lines keeps the columns the console has. With no console to ask, the
+/// columns are 0 and the size check refuses them, as the lines-unlisted
+/// capture shows the reference doing, before the row count is looked at.
+#[test]
+fn lines_without_a_console_have_no_columns() {
+    let never = |_: &str| -> bool { panic!("the size is refused first") };
+    for redraws in [true, false] {
+        let unreachable = || {
+            Err::<&Fake, _>(io::Error::other(
+                "Couldn't get a file descriptor referring to the console.",
+            ))
+        };
+        assert_eq!(
+            resize(None, 99, redraws, never, unreachable),
+            (
+                1,
+                "resizecons: resizecons: invalid columns number 0\n".into()
+            ),
+            "redraws {redraws}"
+        );
+    }
+    // With a console, a row count the usage does not list is refused with
+    // the help, and nothing is resized.
+    let console = fake(false);
+    let (status, message) = resize(None, 99, true, never, || Ok(&console));
+    assert_eq!(status, 1);
+    assert!(
+        message.starts_with("resizecons: invalid number of lines 99\nUsage: resizecons"),
+        "{message}"
+    );
+    assert_eq!(console.resized.get(), None);
+}

@@ -5,7 +5,7 @@ with "Couldn't get a file descriptor referring to the console." or, for -C
 for no operand, a map, a missing map, -o, and an extra operand.
 
 The reference lists -v in its usage and manual page but refuses it as an
-invalid option; the verbose case records that mapscrn refuses it too.
+invalid option, and mapscrn refuses it too.
 
 What mapscrn does on a console was observed by running the reference in the
 same image with its console requests answered by a stand-in console, a
@@ -21,7 +21,9 @@ docs/console/requests-capture.txt describes. The host tests in
   characters, UTF-8 ones included, and U+ values), with comments, tabs, a line
   of one column (skipped, even "0x41,0x42"), and a third column (ignored);
 - the switch to a Unicode map for a U+ value or one over 255, with the
-  other bytes at U+F000 plus the byte;
+  other bytes at U+F000 plus the byte. mapscrn(8) allows U+ in either
+  column, so an index written U+ (below U+0100) names its byte and selects
+  the Unicode map too; that form was not among the observations;
 - -o saving the direct map, or the Unicode map when it holds values outside
   U+F000 to U+F0FF, and the direct map with a message when GIO_UNISCRNMAP is
   refused (status 0);
@@ -36,3 +38,7 @@ only.
 Breenix serves GIO_SCRNMAP and PIO_SCRNMAP (K59) but not the Unicode map
 requests, which bu-sys reports as not provided yet until the kernel answers
 them.
+
+Usage text, which bcapture does not record, and the version line, which is
+Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
+the reference answers with its usage (-v and an unrecognized option).
