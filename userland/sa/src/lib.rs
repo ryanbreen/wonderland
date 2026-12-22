@@ -10,7 +10,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, BufRead, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -435,42 +435,73 @@ fn read_usracct(data: &[u8], table: &mut Table) {
 }
 
 /// Replace each file with its new bytes. Every replacement is written and
-/// synced beside its file first, and only then renamed over it, so a failed
-/// write leaves all the old totals in place.
+/// synced beside its file first, beside a copy of the old file kept until
+/// every replacement has been renamed into place. When a rename
+/// fails, the files already replaced get their old files back (or are
+/// removed, if there were none), so a failed merge leaves all the old totals.
 fn replace(files: &[(&OsStr, Vec<u8>)]) -> Result<(), (OsString, io::Error)> {
+    replace_by(files, &mut |from, to| fs::rename(from, to))
+}
+
+/// `replace`, renaming through `rename`.
+fn replace_by(files: &[(&OsStr, Vec<u8>)], rename: &mut dyn FnMut(&Path, &Path) -> io::Result<()>) -> Result<(), (OsString, io::Error)> {
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let discard = |staged: &[(PathBuf, PathBuf)]| {
-        for (temporary, _) in staged {
-            let _ = fs::remove_file(temporary);
+    let mut kept: Vec<Option<PathBuf>> = Vec::new();
+    let discard = |staged: &[(PathBuf, PathBuf)], kept: &[Option<PathBuf>]| {
+        for path in staged.iter().map(|(temporary, _)| temporary).chain(kept.iter().flatten()) {
+            let _ = fs::remove_file(path);
         }
     };
     for (i, (path, bytes)) in files.iter().enumerate() {
-        match stage(path, bytes, i) {
-            Ok(pair) => staged.push(pair),
+        match stage(path, bytes, &i.to_string()).and_then(|pair| {
+            staged.push(pair);
+            keep(path, i)
+        }) {
+            Ok(old) => kept.push(old),
             Err(e) => {
-                discard(&staged);
+                discard(&staged, &kept);
                 return Err((path.to_os_string(), e));
             }
         }
     }
     for (i, (temporary, target)) in staged.iter().enumerate() {
-        if let Err(e) = fs::rename(temporary, target) {
-            discard(&staged[i..]);
+        if let Err(e) = rename(temporary, target) {
+            for ((_, replaced), old) in staged[..i].iter().zip(&kept) {
+                // A copy that does not go back stays under its second name.
+                let _ = match old {
+                    Some(old) => rename(old, replaced),
+                    None => fs::remove_file(replaced),
+                };
+            }
+            discard(&staged[i..], &kept[i..]);
             return Err((target.as_os_str().to_os_string(), e));
         }
     }
+    discard(&[], &kept);
     Ok(())
 }
 
+/// A copy of the old file at `path`, the `index`th replaced, written beside
+/// it as its replacement is: a new file, so it takes none of the old one's
+/// flags (an immutable file's copy can still be removed). `None` when there
+/// is no old file.
+fn keep(path: &OsStr, index: usize) -> io::Result<Option<PathBuf>> {
+    match fs::read(path) {
+        Ok(bytes) => stage(path, &bytes, &format!("{index}.old")).map(|(old, _)| Some(old)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Write `bytes` to a new file beside `path` (beside the file a symbolic
-/// link names), with the old file's permissions; the new file and the
-/// file it replaces.
-fn stage(path: &OsStr, bytes: &[u8], index: usize) -> io::Result<(PathBuf, PathBuf)> {
+/// link names), named for `tag`, with the old file's permissions; the new
+/// file and the file it replaces.
+fn stage(path: &OsStr, bytes: &[u8], tag: &str) -> io::Result<(PathBuf, PathBuf)> {
     let target = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
     let name = target.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut staged_name = OsString::from(".");
     staged_name.push(name);
-    staged_name.push(format!(".sa-{}-{index}", std::process::id()));
+    staged_name.push(format!(".sa-{}-{tag}", std::process::id()));
     let temporary = target.with_file_name(staged_name);
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
     let written = fs::metadata(&target)

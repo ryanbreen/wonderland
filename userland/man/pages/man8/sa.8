@@ -23,7 +23,8 @@ One line per record: user, cpu seconds, memory, I/O, and command.
 Add the records to the summary files and print nothing. A missing summary
 file starts empty; one that cannot be read stops sa with status 1 before
 anything is written. The new files are written beside the old ones and
-then renamed over them, so a failed write leaves the old totals.
+then renamed over them, the old ones kept until both renames succeed, so a
+failed write or rename leaves both files with their old totals.
 .TP
 .B \-a, \-\-list\-all\-names
 List rare and unprintable commands instead of grouping them.

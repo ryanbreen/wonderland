@@ -202,6 +202,42 @@ fn a_merge_that_cannot_write_one_summary_changes_neither() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// Both replacements are staged, but the user summary will not rename into
+/// place (an immutable file, as the review found): the command summary goes
+/// back to its old totals, or is missing again if it was missing, so a
+/// retried merge never counts the same records twice.
+#[test]
+fn a_merge_whose_second_rename_fails_restores_the_first() {
+    let dir = scratch("rename");
+    let (sav, usr) = (dir.join("sav"), dir.join("usr"));
+    for before in [Some(cc_row()), None] {
+        match &before {
+            Some(bytes) => fs::write(&sav, bytes).unwrap(),
+            None => {
+                let _ = fs::remove_file(&sav);
+            }
+        }
+        fs::write(&usr, b"old users").unwrap();
+        let files = [(sav.as_os_str(), b"new commands".to_vec()), (usr.as_os_str(), b"new users".to_vec())];
+        let mut refuse_users = |from: &Path, to: &Path| {
+            if to.file_name() == Some(OsStr::new("usr")) {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            fs::rename(from, to)
+        };
+        let (path, e) = replace_by(&files, &mut refuse_users).unwrap_err();
+        assert!(Path::new(&path).ends_with("usr"), "{path:?}");
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&sav).ok(), before, "the command totals are as they were");
+        assert_eq!(fs::read(&usr).unwrap(), b"old users");
+        let mut left: Vec<OsString> = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.sort();
+        let expected: &[&str] = if before.is_some() { &["sav", "usr"] } else { &["usr"] };
+        assert_eq!(left, expected, "no staged or saved copies are left");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn only_the_first_byte_after_the_name_is_the_fork_flag() {
     let dir = scratch("padding");
