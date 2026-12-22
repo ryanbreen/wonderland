@@ -9,8 +9,12 @@ struct Fake {
     files: BTreeMap<PathBuf, Vec<u8>>,
     /// Character devices by path, aliases included, and their numbers.
     devices: BTreeMap<PathBuf, (u64, u64)>,
-    /// Every device opened, in order.
-    opens: Vec<PathBuf>,
+    /// The number of the device the last pin held.
+    pinned: Option<(u64, u64)>,
+    /// A link another process changes just after the next pin.
+    relink: Option<(PathBuf, (u64, u64))>,
+    /// The number of every device opened, in order.
+    opens: Vec<(u64, u64)>,
     rtc: io::Result<RtcTime>,
     alarm: RtcAlarm,
     alarm_error: Option<i32>,
@@ -34,12 +38,15 @@ impl System for Fake {
         self.calls.push(format!("write {} {}", path.display(), String::from_utf8_lossy(data)));
         Ok(())
     }
-    fn device(&self, path: &Path) -> io::Result<Option<(u64, u64)>> {
-        match self.devices.get(path) {
-            Some(&number) => Ok(Some(number)),
-            None if self.files.contains_key(path) => Ok(None),
-            None => Err(io::Error::from_raw_os_error(2)),
+    fn pin(&mut self, path: &Path) -> io::Result<Option<(u64, u64)>> {
+        self.pinned = self.devices.get(path).copied();
+        if self.pinned.is_none() && !self.files.contains_key(path) {
+            return Err(io::Error::from_raw_os_error(2));
         }
+        if let Some((link, number)) = self.relink.take() {
+            self.devices.insert(link, number);
+        }
+        Ok(self.pinned)
     }
     fn list(&self, dir: &Path) -> io::Result<Vec<String>> {
         let mut names: Vec<String> = self
@@ -53,11 +60,9 @@ impl System for Fake {
         }
         Ok(names)
     }
-    fn open(&mut self, path: &Path) -> io::Result<()> {
-        self.opens.push(path.to_owned());
-        if !self.devices.contains_key(path) {
-            return Err(io::Error::from_raw_os_error(2));
-        }
+    fn open(&mut self) -> io::Result<()> {
+        let number = self.pinned.ok_or_else(|| io::Error::from_raw_os_error(9))?;
+        self.opens.push(number);
         Ok(())
     }
     fn time(&mut self) -> io::Result<RtcTime> {
@@ -122,6 +127,8 @@ fn fake() -> Fake {
             .into_iter()
             .map(|(p, n)| (PathBuf::from(p), n))
             .collect(),
+        pinned: None,
+        relink: None,
         opens: Vec::new(),
         rtc: Ok([0, 0, 20, 22, 11, 126, 2, 355, 0]),
         alarm: RtcAlarm { enabled: true, pending: false, time: [0, 10, 20, 22, 11, 126, 2, 355, 0] },
@@ -322,7 +329,7 @@ fn devices_are_named_under_dev() {
     let mut f = fake();
     let (status, out, _) = call(&mut f, &["-m", "no", "-s", "60", "-d", "rtc1"]);
     assert_eq!((status, out.as_str()), (0, "rtcwake: wakeup using rtc1 at Tue Dec 22 20:01:01 2026\n"));
-    assert_eq!(f.opens, [Path::new("/dev/rtc1")]);
+    assert_eq!(f.opens, [(253, 1)]);
     let expected = (1, String::new(), "rtcwake: /dev/nosuch: unable to find device: No such file or directory\n".into());
     assert_eq!(call(&mut fake(), &["-d", "nosuch", "-m", "show", "-u"]), expected);
 }
@@ -351,13 +358,54 @@ fn only_a_real_time_clock_is_opened() {
     // An alias of a clock is that clock.
     f.devices.insert("/dev/rtc".into(), (253, 0));
     assert_eq!(call(&mut f, &["-d", "rtc", "-m", "no", "-s", "60"]).0, 0);
-    assert_eq!(f.opens, [Path::new("/dev/rtc")]);
+    assert_eq!(f.opens, [(253, 0)]);
     // With no RTC class to check against, nothing is a clock.
     let mut f = fake();
     f.files.retain(|p, _| !p.starts_with(RTC_CLASS));
     let expected = (1, String::new(), "rtcwake: /dev/rtc0: not a real-time clock\n".into());
     assert_eq!(call(&mut f, &["-m", "no", "-s", "60"]), expected);
     assert!(f.opens.is_empty());
+}
+
+#[test]
+fn a_link_changed_after_the_check_is_not_followed() {
+    // The device is held when it is checked, and only the held device is
+    // opened, so moving the name to a watchdog in between opens the clock.
+    let mut f = fake();
+    f.devices.insert("/dev/rtc".into(), (253, 0));
+    f.relink = Some(("/dev/rtc".into(), (10, 130)));
+    assert_eq!(call(&mut f, &["-d", "rtc", "-m", "no", "-s", "60", "-u"]).0, 0);
+    assert_eq!(f.devices[Path::new("/dev/rtc")], (10, 130));
+    assert_eq!(f.opens, [(253, 0)]);
+    // Moving a watchdog's name to a clock after the check opens nothing.
+    let mut f = fake();
+    f.devices.insert("/dev/rtc".into(), (10, 130));
+    f.relink = Some(("/dev/rtc".into(), (253, 0)));
+    let expected = (1, String::new(), "rtcwake: /dev/rtc: not a real-time clock\n".into());
+    assert_eq!(call(&mut f, &["-d", "rtc", "-n", "-s", "60", "-u"]), expected);
+    assert!(f.opens.is_empty(), "{:?}", f.opens);
+}
+
+/// The host holds a device through a link and opens that device, after
+/// the link has moved to another one.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_host_opens_the_device_it_held() {
+    use std::os::unix::fs::{symlink, MetadataExt};
+    let dir = std::env::temp_dir().join(format!("rtcwake-pin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    let link = dir.join("dev");
+    symlink("/dev/null", &link).unwrap();
+    let mut host = Host::default();
+    let null = std::fs::metadata("/dev/null").unwrap().rdev();
+    assert_eq!(host.pin(&link).unwrap(), Some(split(null)));
+    std::fs::remove_file(&link).unwrap();
+    symlink("/dev/zero", &link).unwrap();
+    host.open().unwrap();
+    assert_eq!(host.rtc.as_ref().unwrap().metadata().unwrap().rdev(), null);
+    assert_eq!(host.pin(&dir).unwrap(), None);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

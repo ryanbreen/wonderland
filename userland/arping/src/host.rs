@@ -1,5 +1,5 @@
 //! The network arping uses on Linux and Breenix.
-use super::{routed, Device, Frame, Network, ETH_P_ARP};
+use super::{route_interface, route_request, Device, Frame, Network, ETH_P_ARP};
 use bu_sys::{
     handlers::caught,
     netcfg::{
@@ -19,9 +19,9 @@ use std::{
 
 /// netdevice(7)'s requests.
 const SIOCGIFFLAGS: u32 = 0x8913;
-const SIOCGIFADDR: u32 = 0x8915;
 const SIOCGIFHWADDR: u32 = 0x8927;
 const SIOCGIFINDEX: u32 = 0x8933;
+const SIOCGIFNAME: u32 = 0x8910;
 /// An Ethernet address's length; the only hardware arping speaks to.
 const ETH_ALEN: usize = 6;
 
@@ -45,19 +45,6 @@ fn request(name: &[u8], code: u32) -> io::Result<[u8; IFREQ]> {
     buffer[..name.len()].copy_from_slice(name);
     interface(code, &mut buffer)?;
     Ok(buffer)
-}
-
-/// The interfaces /proc/net/dev lists.
-fn names() -> Vec<Vec<u8>> {
-    let text = std::fs::read("/proc/net/dev").unwrap_or_default();
-    text.split(|&b| b == b'\n')
-        .skip(2)
-        .filter_map(|line| {
-            let colon = line.iter().position(|&b| b == b':')?;
-            Some(line[..colon].trim_ascii().to_vec())
-        })
-        .filter(|name| !name.is_empty())
-        .collect()
 }
 
 impl Host {
@@ -99,28 +86,25 @@ impl Network for Host {
         })
     }
     fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)> {
-        // A connected datagram socket learns the source the routing table
-        // picks, and the table names the interface the route uses.
+        // A connected datagram socket learns the source the kernel picks.
         let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         probe.connect((to, 1025))?;
         let SocketAddr::V4(local) = probe.local_addr()? else {
             return Err(io::ErrorKind::NetworkUnreachable.into());
         };
         let source = *local.ip();
-        if let Some(name) = std::fs::read("/proc/net/route").ok().and_then(|t| routed(&t, to)) {
-            return Ok((source, name));
+        // The kernel resolves the same route again and names its output
+        // interface, so local and policy routes count as they do for the
+        // probes; where it cannot say, arping stops rather than guess.
+        let index = route_interface(&bu_sys::netcfg::rtnetlink(&route_request(to, source))?)?;
+        let mut buffer = [0; IFREQ];
+        buffer[16..20].copy_from_slice(&index.to_ne_bytes());
+        interface(SIOCGIFNAME, &mut buffer)?;
+        let name = buffer[..16].split(|&b| b == 0).next().unwrap_or_default();
+        if name.is_empty() {
+            return Err(io::ErrorKind::NetworkUnreachable.into());
         }
-        // Without the table, the interface whose address is the source; a
-        // link that cannot be told is an error, never a guess.
-        for name in names() {
-            if let Ok(reply) = request(&name, SIOCGIFADDR) {
-                // The sockaddr_in's address is at 20.
-                if reply[20..24] == source.octets() {
-                    return Ok((source, name));
-                }
-            }
-        }
-        Err(io::ErrorKind::NetworkUnreachable.into())
+        Ok((source, name.to_vec()))
     }
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()> {
         UdpSocket::bind((source, 0)).map(drop)

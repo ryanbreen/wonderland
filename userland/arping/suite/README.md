@@ -26,13 +26,22 @@ so `hosts.tsv` declares the `refused` cases unsupported there.
 The host tests (`cargo test -p arping`) run arping over a fake network to
 cover what the container cannot: probes switching to unicast after the first
 reply, the ARP request's fields, `-b`, `-q`, `-f`, `-w` with and without
-`-c`, a deadline shorter than the interval, no reply, `-D` (from 0.0.0.0,
-succeeding on silence), `-U` and `-A`, a source that is not ours, the device
-the route picks, the routing table's choice of link (a subnet reached
-through a second interface's secondary address, the longest prefix, the
-metric, and a route that is down), devices that are down or cannot do ARP,
+`-c`, a deadline shorter than the interval, a wait that ends after the
+deadline (no probe goes out then), no reply, `-D` (from 0.0.0.0, succeeding
+on silence), `-U` and `-A`, a source that is not ours, the device the route
+picks, the route request and the kernel's answers (an output interface, none,
+an error, and malformed messages), devices that are down or cannot do ARP,
 name resolution before the device check, an interrupt, the option values,
 the usage mistakes, `--help` and `--version`, and inet_aton's address forms.
+On Linux, `the_host_takes_the_link_from_the_resolved_route` checks that a
+loopback address, which the local table routes, gets `lo` in a container
+whose main table has only a subnet and a default route through another link.
+
+Without `-I`, arping takes its link from the route the kernel resolves for
+the target, asked for with rtnetlink(7)'s RTM_GETROUTE as `ip route get`
+asks, so local and policy routes count as they do for the probes. Where the
+kernel cannot say which interface, arping stops rather than guess; Breenix
+has no rtnetlink yet, so there arping needs `-I`.
 
 The reference has no `--help` or `--version`. This arping adds them, as the
 conventions ask: each writes to standard output and exits with 0. Its `-h`

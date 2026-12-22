@@ -22,7 +22,10 @@ Before it opens the device, in every mode and in a dry run, rtcwake checks
 that the device's number, through any link, is one that a clock under
 /sys/class/rtc lists in its dev file, and otherwise stops with "not a
 real-time clock": opening some other devices has effects of its own, and
-opening a watchdog starts its timer.
+opening a watchdog starts its timer. rtcwake holds the device without
+opening it (open(2)'s O_PATH) while it checks, then opens only the device
+it held, so a link changed in between is not followed. Where O_PATH is
+missing, no device is taken for a clock.
 .PP
 Before it
 sets an alarm to wake the system, rtcwake checks

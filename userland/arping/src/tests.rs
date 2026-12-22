@@ -18,6 +18,9 @@ struct Fake {
     sent: Vec<(Vec<u8>, Vec<u8>)>,
     interrupt_at: Option<Duration>,
     claimed: Vec<Ipv4Addr>,
+    /// How long after the time asked for a wait with nothing to receive
+    /// ends, as poll(2) may overrun its timeout.
+    late: Duration,
 }
 
 fn device(name: &str, flags: u16) -> Device {
@@ -39,6 +42,7 @@ fn fake() -> Fake {
         sent: Vec::new(),
         interrupt_at: None,
         claimed: Vec::new(),
+        late: Duration::ZERO,
     }
 }
 
@@ -100,7 +104,9 @@ impl Network for Fake {
             self.now = self.now.max(frame.at);
             return Ok(Some(frame));
         }
-        self.now = self.now.max(until);
+        if until > self.now {
+            self.now = until + self.late;
+        }
         Ok(None)
     }
     fn now(&self) -> Duration {
@@ -200,27 +206,73 @@ fn a_deadline_cuts_a_long_interval_short() {
 }
 
 #[test]
-fn the_routing_table_names_the_link() {
-    // A word as /proc/net/route prints it: the address's bytes read as a
-    // host-order word.
-    let word = |a: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(a));
-    let row = |name: &str, dest: [u8; 4], flags: u32, metric: u32, mask: [u8; 4]| {
-        format!("{name}\t{}\t00000000\t{flags:04X}\t0\t0\t{metric}\t{}\t0\t0\t0\n", word(dest), word(mask))
+fn no_probe_goes_out_after_the_deadline_however_late_the_wait_ends() {
+    // The probe due at one second is woken for at 2.1 seconds, past the
+    // two-second deadline, so it is not sent.
+    let mut f = fake();
+    f.late = Duration::from_millis(1100);
+    let silent = "ARPING 127.0.0.99 from 127.0.0.10 wa\nSent 1 probes (1 broadcast(s))\nReceived 0 response(s)\n";
+    assert_eq!(call(&mut f, &["-i", "1", "-w", "2", "-I", "wa", "127.0.0.99"]), (1, silent.into(), String::new()));
+    assert_eq!((f.sent.len(), f.now), (1, Duration::from_millis(2100)));
+}
+
+#[test]
+fn the_link_is_the_output_interface_of_the_resolved_route() {
+    let request = route_request(NEIGHBOUR, SOURCE);
+    let attr = |kind: u16, data: &[u8]| {
+        let mut a = (4 + data.len() as u16).to_ne_bytes().to_vec();
+        a.extend(kind.to_ne_bytes());
+        a.extend(data);
+        a
     };
-    let mut table = String::from("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n");
-    table += &row("first", [0, 0, 0, 0], 3, 100, [0, 0, 0, 0]);
-    table += &row("first", [10, 1, 0, 0], 1, 0, [255, 255, 0, 0]);
-    // The second link's subnet, reached through a secondary address.
-    table += &row("second", [10, 2, 0, 0], 1, 0, [255, 255, 255, 0]);
-    table += &row("backup", [10, 2, 0, 0], 1, 50, [255, 255, 255, 0]);
-    table += &row("down", [10, 3, 0, 0], 0, 0, [255, 255, 255, 0]);
-    let routed = |to: [u8; 4]| routed(table.as_bytes(), Ipv4Addr::from(to)).map(|n| String::from_utf8(n).unwrap());
-    assert_eq!(routed([10, 2, 0, 9]).as_deref(), Some("second"));
-    assert_eq!(routed([10, 1, 4, 4]).as_deref(), Some("first"));
-    assert_eq!(routed([10, 3, 0, 1]).as_deref(), Some("first"), "a route that is not up is passed over");
-    assert_eq!(routed([192, 0, 2, 1]).as_deref(), Some("first"));
-    let header_only = table.lines().next().unwrap();
-    assert_eq!(super::routed(header_only.as_bytes(), Ipv4Addr::new(10, 2, 0, 9)), None);
+    let mut expected = 44u32.to_ne_bytes().to_vec();
+    expected.extend(26u16.to_ne_bytes());
+    expected.extend(1u16.to_ne_bytes());
+    expected.extend(1u32.to_ne_bytes());
+    expected.extend([0, 0, 0, 0, 2, 32, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expected.extend(attr(1, &NEIGHBOUR.octets()));
+    expected.extend(attr(2, &SOURCE.octets()));
+    assert_eq!(request, expected);
+    // Answers as the kernel writes them: a header, then the body.
+    let message = |kind: u16, body: &[u8]| {
+        let mut m = (16 + body.len() as u32).to_ne_bytes().to_vec();
+        m.extend(kind.to_ne_bytes());
+        m.extend([0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        m.extend(body);
+        m
+    };
+    let rtmsg = [2, 32, 0, 0, 255, 2, 254, 2, 0, 0, 0, 0];
+    let route = |attrs: &[Vec<u8>]| message(24, &[&rtmsg[..], &attrs.concat()].concat());
+    let local = route(&[
+        attr(15, &255u32.to_ne_bytes()),
+        attr(1, &NEIGHBOUR.octets()),
+        attr(4, &1u32.to_ne_bytes()),
+        attr(7, &SOURCE.octets()),
+    ]);
+    assert_eq!(route_interface(&local).unwrap(), 1);
+    // An answer naming no output interface leaves the link unknown.
+    let none = route(&[attr(1, &NEIGHBOUR.octets())]);
+    assert_eq!(route_interface(&none).unwrap_err().kind(), io::ErrorKind::NetworkUnreachable);
+    // An error answer is its errno (ENETUNREACH here).
+    let error = message(2, &[&(-101i32).to_ne_bytes()[..], &request[..16]].concat());
+    assert_eq!(route_interface(&error).unwrap_err().raw_os_error(), Some(101));
+    // A message longer than what arrived, or an attribute running past its
+    // message, is refused.
+    assert_eq!(route_interface(&local[..40]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    let mut overrun = local.clone();
+    overrun[28..30].copy_from_slice(&200u16.to_ne_bytes());
+    assert_eq!(route_interface(&overrun).unwrap_err().kind(), io::ErrorKind::InvalidData);
+}
+
+/// The host's link is the one the kernel's own route lookup names. A
+/// loopback address is routed by the local table, which /proc/net/route
+/// does not list, so in a container whose main table has only a subnet and
+/// a default route it must still come out as `lo`.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_host_takes_the_link_from_the_resolved_route() {
+    let (source, name) = Host::new().route(Ipv4Addr::LOCALHOST).unwrap();
+    assert_eq!((source, String::from_utf8(name).unwrap().as_str()), (Ipv4Addr::LOCALHOST, "lo"));
 }
 
 #[test]

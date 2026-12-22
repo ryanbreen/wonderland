@@ -17,10 +17,10 @@ it, and then prints how many it sent and how many replies came.
 arping uses a packet socket (packet(7)), which needs CAP_NET_RAW. The
 interface is the one \-I names, or else the one the route to
 .I destination
-uses, from the routing table in /proc/net/route; without that table, the
-interface whose address is the route's source. When neither names an
-interface, arping stops rather than guess. The interface must be up and
-able to do ARP.
+uses: the output interface of the route the kernel resolves, asked for
+with rtnetlink(7)'s RTM_GETROUTE, so local and policy routes count. When
+the kernel cannot name one, arping stops rather than guess. The interface
+must be up and able to do ARP.
 .SH OPTIONS
 .TP
 .BI \-c " count"

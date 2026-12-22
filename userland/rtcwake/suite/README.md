@@ -39,11 +39,19 @@ that the device's number, following links, is the `dev` number of a clock
 under `/sys/class/rtc`, and otherwise stops with `/dev/NAME: not a real-time
 clock` (status 1). This is our own check, which the reference does not make:
 opening another device can have effects of its own, and opening a watchdog
-starts its timer (see the kernel's watchdog API documentation). A device that
-does not exist fails as the reference fails, so the missing-device cases'
-goldens stand. The host test `only_a_real_time_clock_is_opened` drives a
-watchdog, an alias of one, and a plain file through every mode, and checks
-that nothing is opened.
+starts its timer (see the kernel's watchdog API documentation). rtcwake
+holds the device with open(2)'s O_PATH, which does not open the device
+itself, checks the held device's number, and then opens only the held
+device, through its `/proc/self/fd` name, so a link changed after the check
+changes nothing. Where O_PATH is missing, no device is taken for a clock. A
+device that does not exist fails as the reference fails, so the
+missing-device cases' goldens stand. The host test
+`only_a_real_time_clock_is_opened` tries a watchdog with `show` and a dry
+run, an alias of one with `disable`, and a plain file with `no`, and checks
+that nothing is opened; `a_link_changed_after_the_check_is_not_followed`
+moves a link between the check and the open, both ways; and, on Linux,
+`the_host_opens_the_device_it_held` moves a real link from `/dev/null` to
+`/dev/zero` after the hold and checks that `/dev/null` is the device opened.
 
 The default mode, `suspend`, is written to `/sys/power/state` as given, as
 the reference writes it. On Breenix, rtcwake needs the clock's wake alarm

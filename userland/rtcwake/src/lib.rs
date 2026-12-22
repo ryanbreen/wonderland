@@ -67,13 +67,15 @@ pub trait System {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     /// Write a sysfs file; for /sys/power/state this sleeps until a wakeup.
     fn write(&mut self, path: &Path, data: &[u8]) -> io::Result<()>;
-    /// The major and minor numbers of the character device `path` names,
-    /// following links, without opening it; `None` for any other file.
-    fn device(&self, path: &Path) -> io::Result<Option<(u64, u64)>>;
+    /// Hold the file `path` names, following links, without opening it, and
+    /// give the major and minor numbers of the character device held;
+    /// `None` for any other file.
+    fn pin(&mut self, path: &Path) -> io::Result<Option<(u64, u64)>>;
     /// The names in a directory.
     fn list(&self, dir: &Path) -> io::Result<Vec<String>>;
-    /// Open the clock device the calls below use.
-    fn open(&mut self, path: &Path) -> io::Result<()>;
+    /// Open the file `pin` holds, whatever its path names by now, as the
+    /// clock device the calls below use.
+    fn open(&mut self) -> io::Result<()>;
     fn time(&mut self) -> io::Result<RtcTime>;
     fn alarm(&mut self) -> io::Result<RtcAlarm>;
     fn set_alarm(&mut self, alarm: &RtcAlarm) -> io::Result<()>;
@@ -86,6 +88,7 @@ pub trait System {
 
 #[derive(Default)]
 pub struct Host {
+    pinned: Option<File>,
     rtc: Option<File>,
 }
 
@@ -113,18 +116,36 @@ impl System for Host {
     fn write(&mut self, path: &Path, data: &[u8]) -> io::Result<()> {
         std::fs::OpenOptions::new().write(true).open(path)?.write_all(data)
     }
-    fn device(&self, path: &Path) -> io::Result<Option<(u64, u64)>> {
-        use std::os::unix::fs::{FileTypeExt, MetadataExt};
-        let meta = std::fs::metadata(path)?;
+    /// open(2): O_PATH resolves the path and holds the file without opening
+    /// the file itself, so no driver sees an open; fstat(2) works on the
+    /// descriptor. Without O_PATH there is no way to hold the device
+    /// unopened, so no file is taken for a clock.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    fn pin(&mut self, path: &Path) -> io::Result<Option<(u64, u64)>> {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+        self.pinned = None;
+        let held = File::options().read(true).custom_flags(bu_sys::OpenFlags::PATH as i32).open(path)?;
+        let meta = held.metadata()?;
+        self.pinned = Some(held);
         Ok(meta.file_type().is_char_device().then(|| split(meta.rdev())))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    fn pin(&mut self, path: &Path) -> io::Result<Option<(u64, u64)>> {
+        std::fs::metadata(path).map(|_| None)
     }
     fn list(&self, dir: &Path) -> io::Result<Vec<String>> {
         std::fs::read_dir(dir)?
             .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect()
     }
-    fn open(&mut self, path: &Path) -> io::Result<()> {
-        self.rtc = Some(File::open(path)?);
+    /// proc(5): /proc/self/fd/N names the file descriptor N holds, not the
+    /// path that was resolved, so opening it opens the pinned file, with the
+    /// permission checks of a new open. Where that name is missing, the
+    /// open fails and nothing else is opened.
+    fn open(&mut self) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let held = self.pinned.as_ref().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        self.rtc = Some(File::open(format!("/proc/self/fd/{}", held.as_raw_fd()))?);
         Ok(())
     }
     fn time(&mut self) -> io::Result<RtcTime> {
@@ -158,14 +179,9 @@ impl System for Host {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
-fn split(dev: u64) -> (u64, u64) {
-    (bu_sys::device::major(dev), bu_sys::device::minor(dev))
-}
-
 /// major(3) and minor(3) of a Linux dev_t, as the rust-lang libc crate's
 /// bindings define them (the same split as userland/stat).
-#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn split(dev: u64) -> (u64, u64) {
     (((dev >> 8) & 0xfff) | ((dev >> 32) & 0xffff_f000), (dev & 0xff) | ((dev >> 12) & 0xffff_ff00))
 }
@@ -174,12 +190,13 @@ fn split(dev: u64) -> (u64, u64) {
 /// its `MAJOR:MINOR`.
 const RTC_CLASS: &str = "/sys/class/rtc";
 
-/// Whether `path` names a real-time clock, decided without opening it:
-/// opening another device can have effects of its own (opening a watchdog
-/// starts its timer), so the device's number, through any link, must be
-/// one the RTC class lists.
-fn is_clock(system: &dyn System, path: &Path) -> io::Result<bool> {
-    let Some((major, minor)) = system.device(path)? else { return Ok(false) };
+/// Hold the file `path` names and say whether it is a real-time clock,
+/// decided without opening it: opening another device can have effects of
+/// its own (opening a watchdog starts its timer), so the held device's
+/// number, through any link, must be one the RTC class lists. Only the held
+/// file is opened later, so a link changed after this check changes nothing.
+fn pin_clock(system: &mut dyn System, path: &Path) -> io::Result<bool> {
+    let Some((major, minor)) = system.pin(path)? else { return Ok(false) };
     let number = format!("{major}:{minor}");
     let Ok(names) = system.list(Path::new(RTC_CLASS)) else { return Ok(false) };
     Ok(names.iter().any(|name| {
@@ -488,12 +505,12 @@ fn wake(o: &Options, zone: &Zone, now: i64, system: &mut dyn System, out: &mut d
     let given = Path::new(&o.device);
     let path = if given.is_absolute() { given.to_owned() } else { Path::new("/dev").join(given) };
     let shown = path.display();
-    match is_clock(system, &path) {
+    match pin_clock(system, &path) {
         Ok(true) => (),
         Ok(false) => return fail(err, format_args!("{shown}: not a real-time clock")),
         Err(e) => return fail(err, format_args!("{shown}: unable to find device: {}", error_text(&e))),
     }
-    if let Err(e) = system.open(&path) {
+    if let Err(e) = system.open() {
         return fail(err, format_args!("{shown}: unable to find device: {}", error_text(&e)));
     }
     if !matches!(mode, "no" | "on") {

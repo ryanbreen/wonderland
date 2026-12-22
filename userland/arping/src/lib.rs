@@ -81,7 +81,8 @@ pub trait Network {
     /// An IPv4 address for a host name, or the resolver's reason.
     fn resolve(&mut self, host: &OsStr) -> Result<Ipv4Addr, String>;
     fn device(&mut self, name: &[u8]) -> io::Result<Device>;
-    /// The source address and interface the routing table picks for `to`.
+    /// The source address and output interface of the route the kernel
+    /// resolves for `to`.
     fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)>;
     /// Whether this host holds `source` (bind(2) on it).
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()>;
@@ -130,36 +131,69 @@ fn inet_aton(text: &[u8]) -> Option<Ipv4Addr> {
     Some(Ipv4Addr::from(word))
 }
 
-/// The interface the main routing table sends `to` through, from the table
-/// /proc/net/route lists: of the routes that are up and cover `to`, the
-/// longest prefix, then the lowest metric. route(8) names the columns
-/// (Iface, Destination, Gateway, Flags, RefCnt, Use, Metric, Mask); the
-/// addresses and masks are hexadecimal words in host byte order, and the
-/// up flag is RTF_UP (0x1) in the rust-lang libc crate's bindings.
+/// rtnetlink(7) RTM_GETROUTE: ask the kernel to resolve the route from
+/// `source` to `to`, as a socket sending there resolves it (local and
+/// policy rules included), and to answer with that one route. netlink(7)'s
+/// header is the length, the type, NLM_F_REQUEST (1), a sequence number,
+/// and a port; rtmsg follows (family AF_INET, both prefixes /32), then the
+/// RTA_DST (1) and RTA_SRC (2) attributes. The numbers are the rust-lang
+/// libc crate's.
 #[cfg_attr(not(any(target_os = "linux", target_os = "breenix", test)), allow(dead_code))]
-fn routed(table: &[u8], to: Ipv4Addr) -> Option<Vec<u8>> {
-    const RTF_UP: u32 = 0x1;
-    let hex = |f: &[u8]| u32::from_str_radix(std::str::from_utf8(f).ok()?, 16).ok();
-    let target = u32::from_ne_bytes(to.octets());
-    let mut best: Option<(u32, u32, &[u8])> = None;
-    for line in table.split(|&b| b == b'\n').skip(1) {
-        let f: Vec<&[u8]> = line.split(u8::is_ascii_whitespace).filter(|f| !f.is_empty()).collect();
-        let [name, dest, _, flags, _, _, metric, mask, ..] = f[..] else { continue };
-        let (Some(dest), Some(flags), Some(mask)) = (hex(dest), hex(flags), hex(mask)) else { continue };
-        let Some(metric) = std::str::from_utf8(metric).ok().and_then(|m| m.parse::<u32>().ok()) else { continue };
-        if flags & RTF_UP == 0 || target & mask != dest {
-            continue;
-        }
-        let length = mask.count_ones();
-        let better = match best {
-            None => true,
-            Some((l, m, _)) => length > l || (length == l && metric < m),
-        };
-        if better {
-            best = Some((length, metric, name));
-        }
+fn route_request(to: Ipv4Addr, source: Ipv4Addr) -> Vec<u8> {
+    const RTM_GETROUTE: u16 = 26;
+    let mut b = Vec::with_capacity(44);
+    b.extend(44u32.to_ne_bytes());
+    b.extend(RTM_GETROUTE.to_ne_bytes());
+    b.extend(1u16.to_ne_bytes());
+    b.extend(1u32.to_ne_bytes());
+    b.extend(0u32.to_ne_bytes());
+    b.extend([2, 32, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for (kind, address) in [(1u16, to), (2, source)] {
+        b.extend(8u16.to_ne_bytes());
+        b.extend(kind.to_ne_bytes());
+        b.extend(address.octets());
     }
-    best.map(|(_, _, name)| name.to_vec())
+    b
+}
+
+/// The output interface's index in the kernel's answer to `route_request`:
+/// an RTM_NEWROUTE (24) message's RTA_OIF (4) attribute. An NLMSG_ERROR (2)
+/// answer is its errno; an answer without an output interface means the
+/// link cannot be told, which is an error, never a guess.
+#[cfg_attr(not(any(target_os = "linux", target_os = "breenix", test)), allow(dead_code))]
+fn route_interface(reply: &[u8]) -> io::Result<u32> {
+    const NLMSG_ERROR: u16 = 2;
+    const RTM_NEWROUTE: u16 = 24;
+    const RTA_OIF: u16 = 4;
+    let word = |at: usize| reply.get(at..at + 4).map(|b| u32::from_ne_bytes(b.try_into().expect("four bytes")));
+    let half = |at: usize| reply.get(at..at + 2).map(|b| u16::from_ne_bytes([b[0], b[1]]));
+    let bad = || io::Error::from(io::ErrorKind::InvalidData);
+    let length = word(0).ok_or_else(bad)? as usize;
+    if length < 16 || length > reply.len() {
+        return Err(bad());
+    }
+    match half(4) {
+        Some(NLMSG_ERROR) => {
+            let code = word(16).ok_or_else(bad)? as i32;
+            return Err(if code < 0 { io::Error::from_raw_os_error(-code) } else { bad() });
+        }
+        Some(RTM_NEWROUTE) => (),
+        _ => return Err(bad()),
+    }
+    // The attributes follow the 16-byte header and the 12-byte rtmsg, each
+    // its length, its type, and its data, padded to four bytes.
+    let mut at = 28;
+    while at + 4 <= length {
+        let size = half(at).ok_or_else(bad)? as usize;
+        if size < 4 || at + size > length {
+            return Err(bad());
+        }
+        if half(at + 2) == Some(RTA_OIF) && size == 8 {
+            return word(at + 4).ok_or_else(bad);
+        }
+        at += (size + 3) & !3;
+    }
+    Err(io::ErrorKind::NetworkUnreachable.into())
 }
 
 #[derive(Default)]
@@ -443,8 +477,8 @@ impl Session {
         'run: while !net.interrupted() {
             let now = net.now();
             // At the deadline, a probe falls due no later than it or none
-            // is sent.
-            if deadline.is_some_and(|d| now >= d && next > d) {
+            // is sent; after it, none is sent, however late a wait ended.
+            if deadline.is_some_and(|d| now > d || (now == d && next > d)) {
                 break;
             }
             if now >= next {
