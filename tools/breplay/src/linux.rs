@@ -412,6 +412,10 @@ pub fn command(
     if program == "find" && case.id == "proc-status" {
         allow(&rules, Path::new("/proc"), READ_DIR)?;
     }
+    if program == "pipesz" {
+        // Without --set, pipesz uses the unprivileged limit, pipe(7).
+        allow(&rules, Path::new("/proc/sys/fs/pipe-max-size"), READ_FILE)?;
+    }
     if program == "lscpu" {
         // lscpu reads the system before it checks columns, as the reference does.
         allow(&rules, Path::new("/proc/cpuinfo"), READ_FILE)?;
@@ -421,7 +425,11 @@ pub fn command(
         allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
     }
     // namei -o and -l name the owner and group of each component.
-    if crate::identity(program) || process_table(program) || program == "namei" {
+    // lastcomm and sa name the user (and sa the group) of each record.
+    if crate::identity(program)
+        || process_table(program)
+        || matches!(program, "namei" | "lastcomm" | "sa")
+    {
         for path in ["/etc/passwd", "/etc/group"] {
             allow(&rules, Path::new(path), READ_FILE)?;
         }
@@ -476,6 +484,9 @@ pub fn command(
     }
     let proc_entry = match (program, case.id.as_str()) {
         ("df", _) => Some((c"/proc/self/mounts", READ_FILE)),
+        // choom sets its own proc_pid_oom_score_adj(5) before the exec, and
+        // its suite reads the value back with cat.
+        ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
         // umount reads its own mount table, proc_pid_mountinfo(5), first.
         ("umount", _) => Some((c"/proc/self/mountinfo", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
