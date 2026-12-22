@@ -123,3 +123,28 @@ fn reading_forward_takes_records_as_they_come() {
     assert!(out.starts_with(b"cc   "));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// An input shared with the next reader, as `dump-acct -n 1 - <&4; cat <&4`
+/// shares standard input: -n 1 takes the first record and leaves the second
+/// for whoever reads next.
+#[test]
+fn num_leaves_the_records_past_the_last_for_the_next_reader() {
+    let dir = scratch("shared");
+    let path = dir.join("two");
+    let mut data = record(b"cc", 0, 0, 0, 1700000000).to_vec();
+    data.extend_from_slice(&record(b"ls", 0, 0, 0, 1700000000));
+    std::fs::write(&path, &data).unwrap();
+    let shared = File::open(&path).unwrap();
+    let next_reader = shared.try_clone().unwrap();
+    let settings = Settings { limit: Some(1), ..Settings::default() };
+    let mut left = settings.limit;
+    let mut out = Vec::new();
+    let status = dump(shared, &settings, &mut left, &mut Terminals::without_dev(), &Clock::utc(), &mut out);
+    assert_eq!(status, Some(0));
+    assert!(out.starts_with(b"cc   "));
+    let mut rest = Vec::new();
+    (&next_reader).read_to_end(&mut rest).unwrap();
+    assert_eq!(rest.len(), bu_acct::RECORD, "the next reader gets the second record");
+    assert_eq!(rest, data[bu_acct::RECORD..]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

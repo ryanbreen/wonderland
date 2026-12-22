@@ -7,7 +7,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
-    os::unix::ffi::OsStrExt,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     process::ExitCode,
 };
 
@@ -97,15 +97,14 @@ fn usage_error(err: &mut dyn Write, message: &str) -> u8 {
 }
 
 /// Open one input, `-` meaning standard input; `None` after reporting a
-/// file that does not open.
-fn open(path: &OsStr, err: &mut dyn Write) -> Option<Box<dyn Read>> {
+/// file that does not open. Standard input is its descriptor, unbuffered:
+/// a closed one holds no records, as std reads it.
+fn open(path: &OsStr, err: &mut dyn Write) -> Option<File> {
     if path == "-" {
-        return Some(Box::new(io::stdin()));
+        return io::stdin().as_fd().try_clone_to_owned().ok().map(File::from);
     }
     match File::open(path) {
-        // A buffered read takes what the file has ready, so a FIFO's
-        // records still arrive one at a time.
-        Ok(file) => Some(Box::new(io::BufReader::new(file))),
+        Ok(file) => Some(file),
         Err(e) => {
             let _ = writeln!(err, "{}", bu_acct::open_message(path, &e));
             None
@@ -130,8 +129,21 @@ fn next_record(input: &mut dyn Read) -> Option<Record> {
     Some(Record::parse(&raw))
 }
 
+/// The reader for one input's records in order. With a limit it is the
+/// descriptor itself, so each read asks for no more than the rest of the
+/// record in hand and the records past the last are left for the next
+/// reader of a shared descriptor or FIFO; without one, a buffer takes what
+/// the input has ready. Either way a FIFO's records arrive as they come.
+fn forward(input: File, limited: bool) -> Box<dyn Read> {
+    if limited {
+        Box::new(input)
+    } else {
+        Box::new(io::BufReader::new(input))
+    }
+}
+
 /// One input's records, last first, for --reverse.
-fn reversed(mut input: Box<dyn Read>) -> Vec<Record> {
+fn reversed(mut input: File) -> Vec<Record> {
     let mut data = Vec::new();
     let _ = input.read_to_end(&mut data);
     let mut records = bu_acct::records(&data).0;
@@ -209,30 +221,40 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let clock = Clock::new();
     let mut left = settings.limit;
     for path in &parsed.operands {
-        let Some(mut input) = open(path, err) else { continue };
-        // Forward, each record is read as it is printed; backward needs the
-        // whole input first.
-        let records: Box<dyn Iterator<Item = Record>> = if settings.reverse {
-            Box::new(reversed(input).into_iter())
-        } else {
-            Box::new(std::iter::from_fn(move || next_record(&mut *input)))
-        };
-        for r in records {
-            let bytes = match (settings.raw, settings.byteswap) {
-                (true, true) => r.foreign().to_vec(),
-                (true, false) => r.native().to_vec(),
-                (false, _) => line(&r, &mut terminals, &clock),
-            };
-            if out.write_all(&bytes).is_err() {
-                return 1;
-            }
-            left = left.map(|n| n - 1);
-            if left == Some(0) {
-                return 0;
-            }
+        let Some(input) = open(path, err) else { continue };
+        if let Some(status) = dump(input, &settings, &mut left, &mut terminals, &clock, out) {
+            return status;
         }
     }
     0
+}
+
+/// Print or copy one input's records, counting `left` down; the status to
+/// end the run with once the count runs out or the output fails.
+fn dump(input: File, s: &Settings, left: &mut Option<u64>, terminals: &mut Terminals, clock: &Clock, out: &mut dyn Write) -> Option<u8> {
+    // Forward, each record is read as it is printed; backward needs the
+    // whole input first.
+    let records: Box<dyn Iterator<Item = Record>> = if s.reverse {
+        Box::new(reversed(input).into_iter())
+    } else {
+        let mut input = forward(input, left.is_some());
+        Box::new(std::iter::from_fn(move || next_record(&mut *input)))
+    };
+    for r in records {
+        let bytes = match (s.raw, s.byteswap) {
+            (true, true) => r.foreign().to_vec(),
+            (true, false) => r.native().to_vec(),
+            (false, _) => line(&r, terminals, clock),
+        };
+        if out.write_all(&bytes).is_err() {
+            return Some(1);
+        }
+        *left = left.map(|n| n - 1);
+        if *left == Some(0) {
+            return Some(0);
+        }
+    }
+    None
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
