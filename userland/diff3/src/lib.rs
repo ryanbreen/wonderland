@@ -326,6 +326,9 @@ fn run(p: Parsed) -> io::Result<u8> {
     let Some(mut files) = read_inputs(&p.operands, text)? else {
         return Ok(2);
     };
+    // A merge copies MINE's unchanged lines as they are, CRs included; the
+    // comparison, and the text it supplies, use the stripped lines.
+    let mine = (strip && merge).then(|| files[0].clone());
     if strip {
         for data in &mut files {
             let mut used = 0;
@@ -342,6 +345,11 @@ fn run(p: Parsed) -> io::Result<u8> {
     let lines: [Lines; 3] = files
         .each_ref()
         .map(|d| d.split_inclusive(|&c| c == b'\n').collect());
+    // Stripping a CR before LF keeps the line count, so indexes agree.
+    let mine: Lines = match &mine {
+        Some(data) => data.split_inclusive(|&c| c == b'\n').collect(),
+        None => lines[0].clone(),
+    };
     let mut changes = hunks(&files, if mode == "report" { 2 } else { 1 });
     let script = !merge && mode != "report";
     if script {
@@ -374,7 +382,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
         let r = &h[0];
         if merge {
-            copy(&mut out, &lines[0][cursor..r.start])?;
+            copy(&mut out, &mine[cursor..r.start])?;
             cursor = r.end
         }
         if odd == 3 || !matches!(mode, "show-all" | "show-overlap") {
@@ -427,7 +435,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
     }
     if merge {
-        copy(&mut out, &lines[0][cursor..])?
+        copy(&mut out, &mine[cursor..])?
     }
     if script && quit {
         out.write_all(b"w\nq\n")?;
