@@ -562,3 +562,11 @@ ctrlaltdel	@hard @soft	@no-args @hard @soft -h,--help -V,--version
 dump-acct	-r -R -n	-r,--reverse -R,--raw -n:,--num: --byteswap --format: --ahz: --debug -h,--help --version
 lastcomm	-f --user --command --tty -p --pid	-f:,--file: --forwards --command: --user: --tty: --strict-match --print-controls -p,--show-paging --pid --ahz: --debug -h,--help -V,--version
 sa	-a -c -m -u -n -r -s -i -l	-a,--list-all-names -b,--sort-sys-user-div-calls -c,--percentages -d,--sort-avio -D,--sort-tio -f,--not-interactive -i,--dont-read-summary-files -j,--print-seconds -k,--sort-cpu-avmem -K,--sort-ksec -l,--separate-times -m,--user-summary --group-summary -n,--sort-num-calls -p,--show-paging -P,--show-paging-avg -r,--reverse-sort -s,--merge -t,--print-ratio -u,--print-users -v:,--threshold: --separate-forks --sort-real-time --ahz: --other-acct-file: --other-savacct-file: --other-usracct-file: --debug -h,--help -V,--version
+# Wave 4 (swap areas, subordinate IDs, the kernel profile, and SELinux contexts). mkswap's
+# -c reads a block device's pages; chcon and runcon run as on a kernel without SELinux.
+mkswap	-L -U -f -p -c -q	-c,--check -f,--force -p:,--pagesize: -L:,--label: -v:,--swapversion: -U:,--uuid: -e:,--endianness: -o:,--offset: -s:,--size: -F,--file -q,--quiet --verbose --lock? -h,--help -V,--version
+swaplabel	-L -U	-L:,--label: -U:,--uuid: -h,--help -V,--version
+readprofile	-p -m -v -a -i -b -s	-a,--all -b,--histbin -i,--info -m:,--mapfile: -n,--no-auto -p:,--profile: -M:,--multiplier: -r,--reset -s,--counters -v,--verbose -h,--help -V,--version
+getsubids	-g	-g -h --help --version
+chcon	-R -t -u -r -v -h --reference	-h,--no-dereference --dereference -u:,--user: -r:,--role: -t:,--type: -l:,--range: --reference: --no-preserve-root --preserve-root -R,--recursive -H -L -P -v,--verbose --help --version
+runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --help --version

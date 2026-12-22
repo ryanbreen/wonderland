@@ -150,7 +150,11 @@ fixture mount and networking disabled. Each command works on a writable
 tmpfs copy with a private `/tmp`. Both backends reject diagnostics
 reporting operation denials, read-only filesystems or failed command
 launches. Write such expectations manually. Exit codes above 123 are
-reserved for execution errors and signals. The Linux prefix reader
+reserved for execution errors and signals. Two references give such
+answers on a kernel without SELinux, and bcapture records them: chcon's
+refusal to write a context (`failed to change context of ...: Operation
+not permitted`), since that attribute needs CAP_SYS_ADMIN, and runcon's
+exit status 125 after its own diagnostic. The Linux prefix reader
 closes the pipe inside the container and reports SIGPIPE separately.
 For a closed-stdout case the container wrapper reopens stdout read-only,
 as btest and breplay do, so the reference's writes fail with EBADF.
@@ -165,7 +169,9 @@ A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
 `etc/shadow` read-only over the image's, as btest's root directory for the
-case supplies them on the guest (see `userland/btest/README.md`).
+case supplies them on the guest (see `userland/btest/README.md`). It mounts
+the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
+has them, for getsubids.
 
 Use `--debian` for util-linux rev and column. For column, build a local
 image from the pinned Debian base with the bsdextrautils binary package

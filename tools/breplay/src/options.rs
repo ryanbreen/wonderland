@@ -314,6 +314,7 @@ impl Inventory {
                     | "psh"
                     | "choom"
                     | "pipesz"
+                    | "runcon"
             );
         let mut operand = None;
         let mut args = case.argv.iter().map(|s| s.as_bytes());

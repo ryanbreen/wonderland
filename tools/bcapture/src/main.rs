@@ -400,6 +400,17 @@ impl Oracle {
                         }
                         mount(&file, &format!("/{file_name}"));
                     }
+                    // getsubids reads the subordinate ID files, subuid(5) and
+                    // subgid(5), which a fixture may supply beside the three.
+                    for file_name in ["etc/subuid", "etc/subgid"] {
+                        let Ok(file) = scratch.join(file_name).canonicalize() else {
+                            continue;
+                        };
+                        if fixture || !file.starts_with(scratch.canonicalize()?) || !file.is_file() {
+                            return Err("invalid account fixture".into());
+                        }
+                        mount(&file, &format!("/{file_name}"));
+                    }
                 }
                 if account_root {
                     let driver = scratch.with_file_name("account-root.sh");
@@ -854,7 +865,17 @@ fn capture(
     };
     accounts::restore(&mut out, &prefixes);
     let diagnostic = String::from_utf8_lossy(&raw);
-    if diagnostic.contains("Operation not permitted")
+    // Without SELinux, writing security.selinux needs CAP_SYS_ADMIN, which
+    // the container drops as the guest's unprivileged account lacks it
+    // (xattr(7)). That refusal is chcon's answer, not the sandbox's.
+    let label_refusal = |line: &str| {
+        oracle.name() == "chcon"
+            && line.starts_with("chcon: failed to change context of ")
+            && line.ends_with(": Operation not permitted")
+    };
+    if diagnostic.lines().any(|line| {
+        line.contains("Operation not permitted") && !label_refusal(line)
+    })
         || diagnostic.contains("Read-only file system")
         || diagnostic.contains("failed to run command")
     {
@@ -870,7 +891,18 @@ fn capture(
     let sigpipe = !matches!(oracle, Oracle::Brew(_))
         && matches!(case.stdout, Stdout::Prefix(_))
         && status.code() == Some(141);
-    if !matches!(oracle, Oracle::Brew(_)) && !sigpipe && !matches!(status.code(), Some(0..=123)) {
+    // runcon(1) exits 125 when it fails itself, which on a kernel without
+    // SELinux is every run. Its own diagnostic, named as it was invoked,
+    // starts the output.
+    let runcon_failure = oracle.name() == "runcon"
+        && status.code() == Some(125)
+        && (raw.starts_with(b"runcon: ")
+            || raw.starts_with(format!("{}: ", oracle.path()).as_bytes()));
+    if !matches!(oracle, Oracle::Brew(_))
+        && !sigpipe
+        && !runcon_failure
+        && !matches!(status.code(), Some(0..=123))
+    {
         return Err(format!(
             "container or command failed ({status}): {}",
             String::from_utf8_lossy(&raw)
