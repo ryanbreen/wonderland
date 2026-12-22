@@ -26,10 +26,17 @@ so `hosts.tsv` declares the `refused` cases unsupported there.
 The host tests (`cargo test -p arping`) run arping over a fake network to
 cover what the container cannot: probes switching to unicast after the first
 reply, the ARP request's fields, `-b`, `-q`, `-f`, `-w` with and without
-`-c`, no reply, `-D` (from 0.0.0.0, succeeding on silence), `-U` and `-A`, a
-source that is not ours, the device the route picks, devices that are down
-or cannot do ARP, name resolution before the device check, an interrupt, the
-option values, the usage mistakes, and inet_aton's address forms.
+`-c`, a deadline shorter than the interval, no reply, `-D` (from 0.0.0.0,
+succeeding on silence), `-U` and `-A`, a source that is not ours, the device
+the route picks, the routing table's choice of link (a subnet reached
+through a second interface's secondary address, the longest prefix, the
+metric, and a route that is down), devices that are down or cannot do ARP,
+name resolution before the device check, an interrupt, the option values,
+the usage mistakes, `--help` and `--version`, and inet_aton's address forms.
+
+The reference has no `--help` or `--version`. This arping adds them, as the
+conventions ask: each writes to standard output and exits with 0. Its `-h`
+keeps the reference's usage on standard error and status 2.
 
 When the route to the target cannot be read, this arping says so in its own
 words; the reference reports its netlink request's failure. On Breenix,

@@ -29,6 +29,12 @@ The reference's diagnostics carry no program name (`interface 'n' not
 found`), and its usage mistakes print the usage and exit with 0. This nameif
 keeps those bytes, as the goldens record them. Its line numbers count entry
 lines only, as the reference's do: comments and blank lines are not counted.
+A file that `-c` names is read even with pairs on the command line, and a
+missing one is an error, as the reference behaves.
+
+The reference has no `--help` or `--version`. This nameif adds them, as the
+conventions ask: each writes to standard output and exits with 0. As `-c`'s
+file, or after `--`, they are not options.
 
 ## Host tests
 

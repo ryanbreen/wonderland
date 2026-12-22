@@ -123,6 +123,9 @@ fn chosen_columns_keep_their_order_and_alignment() {
     assert_eq!(out, format!("{HEAD}DESCRIPTION FLAG\nFan failed  FANFAULT\n"));
     let (_, out, _) = call(&mut fanfault(), &["-o", "FLAG,DEVICE", "-r"]);
     assert_eq!(out, format!("{HEAD}FLAG DEVICE\nFANFAULT /dev/watchdog0\n"));
+    // A list does not add to the defaults: + is no column, as the
+    // reference refuses it.
+    assert_eq!(call(&mut fanfault(), &["-o", "+DEVICE"]), (1, String::new(), "wdctl: unknown column: +DEVICE\n".into()));
 }
 
 #[test]
@@ -231,6 +234,20 @@ fn a_device_that_is_no_watchdog_is_reported_as_the_reference_does() {
     let (status, out, err) = call(&mut fake, &["/dev/null"]);
     assert_eq!((status, out.as_str()), (0, "Device:        /dev/null\nIdentity:       [version 0]\n"));
     assert_eq!(err, "wdctl: /dev/null: failed to get information about watchdog: Inappropriate ioctl for device\n");
+    // A governor that cannot be set there fails the run.
+    let (status, _, err) = call(&mut fake, &["-g", "noop", "/dev/null"]);
+    assert_eq!(status, 1);
+    assert!(err.starts_with("wdctl: cannot set pre-timeout governor: No such file or directory\n"), "{err}");
+}
+
+#[test]
+fn flags_only_output_is_the_flags_rows_alone() {
+    let mut fake = fanfault()
+        .file(DIR, "pretimeout_governor", "noop\n")
+        .file(DIR, "pretimeout_available_governors", "noop\npanic\n");
+    assert_eq!(call(&mut fake, &["-x", "-n", "-r"]), (0, "FANFAULT Fan\\x20failed 1 1\n".into(), String::new()));
+    let (_, out, _) = call(&mut fake, &["-I", "-F"]);
+    assert_eq!(out, "Timeout:        5 seconds\nTimeleft:      613 seconds\nPre-timeout:   1000 seconds\n");
 }
 
 #[test]

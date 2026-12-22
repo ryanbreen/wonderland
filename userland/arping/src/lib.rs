@@ -130,6 +130,38 @@ fn inet_aton(text: &[u8]) -> Option<Ipv4Addr> {
     Some(Ipv4Addr::from(word))
 }
 
+/// The interface the main routing table sends `to` through, from the table
+/// /proc/net/route lists: of the routes that are up and cover `to`, the
+/// longest prefix, then the lowest metric. route(8) names the columns
+/// (Iface, Destination, Gateway, Flags, RefCnt, Use, Metric, Mask); the
+/// addresses and masks are hexadecimal words in host byte order, and the
+/// up flag is RTF_UP (0x1) in the rust-lang libc crate's bindings.
+#[cfg_attr(not(any(target_os = "linux", target_os = "breenix", test)), allow(dead_code))]
+fn routed(table: &[u8], to: Ipv4Addr) -> Option<Vec<u8>> {
+    const RTF_UP: u32 = 0x1;
+    let hex = |f: &[u8]| u32::from_str_radix(std::str::from_utf8(f).ok()?, 16).ok();
+    let target = u32::from_ne_bytes(to.octets());
+    let mut best: Option<(u32, u32, &[u8])> = None;
+    for line in table.split(|&b| b == b'\n').skip(1) {
+        let f: Vec<&[u8]> = line.split(u8::is_ascii_whitespace).filter(|f| !f.is_empty()).collect();
+        let [name, dest, _, flags, _, _, metric, mask, ..] = f[..] else { continue };
+        let (Some(dest), Some(flags), Some(mask)) = (hex(dest), hex(flags), hex(mask)) else { continue };
+        let Some(metric) = std::str::from_utf8(metric).ok().and_then(|m| m.parse::<u32>().ok()) else { continue };
+        if flags & RTF_UP == 0 || target & mask != dest {
+            continue;
+        }
+        let length = mask.count_ones();
+        let better = match best {
+            None => true,
+            Some((l, m, _)) => length > l || (length == l && metric < m),
+        };
+        if better {
+            best = Some((length, metric, name));
+        }
+    }
+    best.map(|(_, _, name)| name.to_vec())
+}
+
 #[derive(Default)]
 struct Options {
     count: Option<u32>,
@@ -187,6 +219,16 @@ pub fn run(args: &[OsString], net: &mut dyn Network, out: &mut dyn Write, err: &
         if bytes == b"--" {
             options = false;
             continue;
+        }
+        // The conventions' long forms, which the reference lacks: help on
+        // standard output, and the version, each with status 0.
+        if bytes == b"--help" {
+            let _ = out.write_all(USAGE.as_bytes());
+            return 0;
+        }
+        if bytes == b"--version" {
+            let _ = writeln!(out, "{}", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
+            return 0;
         }
         let mut at = 1;
         while at < bytes.len() {
@@ -400,6 +442,11 @@ impl Session {
         let mut last_sent = None;
         'run: while !net.interrupted() {
             let now = net.now();
+            // At the deadline, a probe falls due no later than it or none
+            // is sent.
+            if deadline.is_some_and(|d| now >= d && next > d) {
+                break;
+            }
             if now >= next {
                 // Without a deadline, the count is of probes, and arping
                 // waits one interval after the last.
@@ -427,7 +474,9 @@ impl Session {
                     break;
                 }
             }
-            let frame = match net.receive(next) {
+            // No wait runs past the deadline, whatever the interval.
+            let until = deadline.map_or(next, |d| next.min(d));
+            let frame = match net.receive(until) {
                 Ok(Some(frame)) => frame,
                 Ok(None) => continue,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,

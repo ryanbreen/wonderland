@@ -160,9 +160,10 @@ fn usage_mistakes_exit_with_status_three() {
         &["-version"],
         &["-help"],
     ] {
-        assert_eq!(call(&mut fake(), args), (3, String::new(), USAGE.into()), "{args:?}");
+        let mut f = fake();
+        assert_eq!(call(&mut f, args), (3, String::new(), USAGE.into()), "{args:?}");
+        assert!(f.requests.is_empty(), "{args:?}: {:?}", f.requests);
     }
-    assert!(fake().requests.is_empty());
 }
 
 #[test]

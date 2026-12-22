@@ -1,5 +1,5 @@
 //! The network arping uses on Linux and Breenix.
-use super::{Device, Frame, Network, ETH_P_ARP, IFF_LOOPBACK, IFF_NOARP, IFF_UP};
+use super::{routed, Device, Frame, Network, ETH_P_ARP};
 use bu_sys::{
     handlers::caught,
     netcfg::{
@@ -100,14 +100,18 @@ impl Network for Host {
     }
     fn route(&mut self, to: Ipv4Addr) -> io::Result<(Ipv4Addr, Vec<u8>)> {
         // A connected datagram socket learns the source the routing table
-        // picks; the interface holding that address is the one to use.
+        // picks, and the table names the interface the route uses.
         let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         probe.connect((to, 1025))?;
         let SocketAddr::V4(local) = probe.local_addr()? else {
             return Err(io::ErrorKind::NetworkUnreachable.into());
         };
         let source = *local.ip();
-        let mut usable = None;
+        if let Some(name) = std::fs::read("/proc/net/route").ok().and_then(|t| routed(&t, to)) {
+            return Ok((source, name));
+        }
+        // Without the table, the interface whose address is the source; a
+        // link that cannot be told is an error, never a guess.
         for name in names() {
             if let Ok(reply) = request(&name, SIOCGIFADDR) {
                 // The sockaddr_in's address is at 20.
@@ -115,12 +119,8 @@ impl Network for Host {
                     return Ok((source, name));
                 }
             }
-            let up = request(&name, SIOCGIFFLAGS).map(|r| u16::from_ne_bytes([r[16], r[17]]));
-            if usable.is_none() && up.is_ok_and(|f| f & IFF_UP != 0 && f & (IFF_LOOPBACK | IFF_NOARP) == 0) {
-                usable = Some(name);
-            }
         }
-        usable.map(|name| (source, name)).ok_or_else(|| io::ErrorKind::NetworkUnreachable.into())
+        Err(io::ErrorKind::NetworkUnreachable.into())
     }
     fn claim(&mut self, source: Ipv4Addr) -> io::Result<()> {
         UdpSocket::bind((source, 0)).map(drop)

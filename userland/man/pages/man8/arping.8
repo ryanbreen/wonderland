@@ -17,7 +17,10 @@ it, and then prints how many it sent and how many replies came.
 arping uses a packet socket (packet(7)), which needs CAP_NET_RAW. The
 interface is the one \-I names, or else the one the route to
 .I destination
-uses; it must be up and able to do ARP.
+uses, from the routing table in /proc/net/route; without that table, the
+interface whose address is the route's source. When neither names an
+interface, arping stops rather than guess. The interface must be up and
+able to do ARP.
 .SH OPTIONS
 .TP
 .BI \-c " count"
@@ -30,7 +33,8 @@ replies.
 .BI \-w " seconds"
 Stop after
 .I seconds
-seconds.
+seconds, whatever the interval: no wait runs past them, and no request
+goes out after them.
 .TP
 .BI \-i " seconds"
 The time between requests, one second by default.
@@ -63,11 +67,14 @@ as this host's address, to update the neighbours' caches.
 .B \-A
 As \-U, with ARP replies rather than requests.
 .TP
-.B \-V
-Show the version and exit.
+.BR \-V ", " \-\-version
+Show the version and exit with 0.
 .TP
 .B \-h
-Show the usage and exit.
+Show the usage on standard error and exit with 2, as the reference does.
+.TP
+.B \-\-help
+Show the usage on standard output and exit with 0.
 .SH EXIT STATUS
 0 when a reply came, and 1 when none did; with \-c and \-w, 0 only when
 .I count

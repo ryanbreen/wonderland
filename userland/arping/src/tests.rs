@@ -186,6 +186,54 @@ fn a_deadline_counts_replies() {
 }
 
 #[test]
+fn a_deadline_cuts_a_long_interval_short() {
+    // With a minute between probes, a two-second deadline ends the wait at
+    // two seconds, and no probe goes out after it.
+    let mut f = fake();
+    let silent = "ARPING 127.0.0.99 from 127.0.0.10 wa\nSent 1 probes (1 broadcast(s))\nReceived 0 response(s)\n";
+    assert_eq!(call(&mut f, &["-i", "60", "-w", "2", "-I", "wa", "127.0.0.99"]), (1, silent.into(), String::new()));
+    assert_eq!((f.sent.len(), f.now), (1, Duration::from_secs(2)));
+    let mut f = fake();
+    let (status, out, _) = call(&mut f, &["-i", "60", "-w", "2", "-c", "3", "-I", "wa", "127.0.0.11"]);
+    assert_eq!((status, out), (1, format!("{HEAD}{}Sent 1 probes (1 broadcast(s))\nReceived 1 response(s)\n", replies(1))));
+    assert_eq!((f.sent.len(), f.now), (1, Duration::from_secs(2)));
+}
+
+#[test]
+fn the_routing_table_names_the_link() {
+    // A word as /proc/net/route prints it: the address's bytes read as a
+    // host-order word.
+    let word = |a: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(a));
+    let row = |name: &str, dest: [u8; 4], flags: u32, metric: u32, mask: [u8; 4]| {
+        format!("{name}\t{}\t00000000\t{flags:04X}\t0\t0\t{metric}\t{}\t0\t0\t0\n", word(dest), word(mask))
+    };
+    let mut table = String::from("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n");
+    table += &row("first", [0, 0, 0, 0], 3, 100, [0, 0, 0, 0]);
+    table += &row("first", [10, 1, 0, 0], 1, 0, [255, 255, 0, 0]);
+    // The second link's subnet, reached through a secondary address.
+    table += &row("second", [10, 2, 0, 0], 1, 0, [255, 255, 255, 0]);
+    table += &row("backup", [10, 2, 0, 0], 1, 50, [255, 255, 255, 0]);
+    table += &row("down", [10, 3, 0, 0], 0, 0, [255, 255, 255, 0]);
+    let routed = |to: [u8; 4]| routed(table.as_bytes(), Ipv4Addr::from(to)).map(|n| String::from_utf8(n).unwrap());
+    assert_eq!(routed([10, 2, 0, 9]).as_deref(), Some("second"));
+    assert_eq!(routed([10, 1, 4, 4]).as_deref(), Some("first"));
+    assert_eq!(routed([10, 3, 0, 1]).as_deref(), Some("first"), "a route that is not up is passed over");
+    assert_eq!(routed([192, 0, 2, 1]).as_deref(), Some("first"));
+    let header_only = table.lines().next().unwrap();
+    assert_eq!(super::routed(header_only.as_bytes(), Ipv4Addr::new(10, 2, 0, 9)), None);
+}
+
+#[test]
+fn the_long_help_and_version_forms_succeed() {
+    assert_eq!(call(&mut fake(), &["--help"]), (0, USAGE.into(), String::new()));
+    let (status, out, err) = call(&mut fake(), &["--version"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(out.starts_with("arping (Wonderland) "), "{out}");
+    // After --, they are operands.
+    assert_eq!(call(&mut fake(), &["--", "--help", "x"]).0, 2);
+}
+
+#[test]
 fn no_reply_fails() {
     let expected = "ARPING 127.0.0.99 from 127.0.0.10 wa\nSent 1 probes (1 broadcast(s))\nReceived 0 response(s)\n";
     assert_eq!(call(&mut fake(), &["-c", "1", "-I", "wa", "127.0.0.99"]), (1, expected.into(), String::new()));

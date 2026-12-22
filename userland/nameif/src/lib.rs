@@ -166,7 +166,31 @@ fn interfaces(text: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-pub fn run(args: &[OsString], system: &mut dyn System, err: &mut dyn Write) -> u8 {
+pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    // The conventions' long forms, which the reference lacks, come before
+    // getopt(3)'s reading of the rest: help on standard output, and the
+    // version, each with status 0.
+    let mut words = args.iter().map(|a| a.as_bytes());
+    while let Some(arg) = words.next() {
+        if arg == b"--" {
+            break;
+        }
+        // A word that ends with -c's letter takes the next as the file.
+        if arg.len() > 1 && arg[0] == b'-' && arg[1] != b'-' {
+            if arg[1..].iter().position(|&b| b == b'c') == Some(arg.len() - 2) {
+                words.next();
+            }
+            continue;
+        }
+        if arg == b"--help" {
+            let _ = out.write_all(USAGE.as_bytes());
+            return 0;
+        }
+        if arg == b"--version" {
+            let _ = writeln!(out, "{}", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
+            return 0;
+        }
+    }
     // getopt(3) with "c:s": options may follow operands, and -- ends them.
     let (mut file, mut syslog, mut operands) = (None::<PathBuf>, false, Vec::new());
     let mut iter = args.iter();
@@ -278,7 +302,11 @@ pub fn run(args: &[OsString], system: &mut dyn System, err: &mut dyn Write) -> u
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    run(&args, &mut Host, &mut io::stderr().lock()).into()
+    let status = run(&args, &mut Host, &mut io::stdout().lock(), &mut io::stderr().lock());
+    if io::stdout().flush().is_err() {
+        return ExitCode::FAILURE;
+    }
+    status.into()
 }
 
 #[cfg(test)]

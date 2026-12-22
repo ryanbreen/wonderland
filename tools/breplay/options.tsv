@@ -574,6 +574,6 @@ runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --hel
 # never opens a watchdog, so it refuses -s and -p; no case suspends or powers off a machine.
 wdctl	-x -O -r -n -o -f	-f:,--flags: -F,--noflags -I,--noident -n,--noheadings -O,--oneline -o:,--output: -p:,--setpretimeout: -g:,--setpregovernor: -r,--raw -T,--notimeouts -s:,--settimeout: -x,--flags-only -h,--help -V,--version
 rtcwake	-m -s -t -d -n -u -l	-a,--auto -A:,--adjfile: --date: -d:,--device: -n,--dry-run -l,--local --list-modes -m:,--mode: -s:,--seconds: -t:,--time: -u,--utc -v,--verbose -h,--help -V,--version
-nameif	-c -s	-c: -s
-ipmaddr	@show @add @del	@show @add @del -V,-version -h,-help -s,-stats
-arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V -h -c: -w: -i: -I: -s:
+nameif	-c -s	-c: -s --help --version
+ipmaddr	@show @add @del	@show @add @del -V,--version -h,--help -s,-stats
+arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V,--version -h --help -c: -w: -i: -I: -s:

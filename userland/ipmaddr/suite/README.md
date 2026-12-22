@@ -26,6 +26,10 @@ unsupported there.
 The reference's errors carry no program name (`ioctl: Operation not
 permitted`), and a usage mistake exits with status 3. This ipmaddr keeps
 those bytes and that status. Its `-V` prints Wonderland's version line.
+The reference's usage text names `-version`, which it refuses as a usage
+mistake, as it refuses `-help`; the forms that work are `-V`, `--version`,
+`-h`, `--help`, and their prefixes. This ipmaddr keeps that text and those
+refusals, and its manual names the working forms.
 
 ## Host tests
 

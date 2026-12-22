@@ -53,11 +53,36 @@ fn fake() -> Fake {
     }
 }
 
+/// The status and standard error; nameif writes nothing else unless asked
+/// for its help or version.
 fn call(fake: &mut Fake, args: &[&str]) -> (u8, String) {
+    let (status, out, err) = call_out(fake, args);
+    assert_eq!(out, "", "{args:?}");
+    (status, err)
+}
+
+fn call_out(fake: &mut Fake, args: &[&str]) -> (u8, String, String) {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let mut err = Vec::new();
-    let status = run(&args, fake, &mut err);
-    (status, String::from_utf8(err).unwrap())
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = run(&args, fake, &mut out, &mut err);
+    (status, String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
+}
+
+#[test]
+fn the_long_help_and_version_forms_succeed() {
+    assert_eq!(call_out(&mut fake(), &["--help"]), (0, USAGE.into(), String::new()));
+    let mut f = fake();
+    let (status, out, err) = call_out(&mut f, &["-s", "--version"]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(out.starts_with("nameif (Wonderland) "), "{out}");
+    assert!(f.renames.is_empty());
+    // As -c's file or after --, --help is no option.
+    let expected = (1, "opening configuration file --help: No such file or directory\n".into());
+    assert_eq!(call(&mut fake(), &["-c", "--help"]), expected);
+    let mut f = fake();
+    assert_eq!(call(&mut f, &["-sc", "--help"]), (1, String::new()));
+    assert_eq!(f.logged, ["opening configuration file --help: No such file or directory"]);
+    assert_eq!(call(&mut fake(), &["--", "--help"]), (0, USAGE.into()));
 }
 
 #[test]

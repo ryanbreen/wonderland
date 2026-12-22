@@ -34,8 +34,19 @@ shutdown command, and never sleep or power off: they cover `no`, `on`, `off`,
 adjust file (which means UTC), a local clock, clock errors, and the argument
 checks.
 
+Before it opens the device, in every mode and in a dry run, rtcwake checks
+that the device's number, following links, is the `dev` number of a clock
+under `/sys/class/rtc`, and otherwise stops with `/dev/NAME: not a real-time
+clock` (status 1). This is our own check, which the reference does not make:
+opening another device can have effects of its own, and opening a watchdog
+starts its timer (see the kernel's watchdog API documentation). A device that
+does not exist fails as the reference fails, so the missing-device cases'
+goldens stand. The host test `only_a_real_time_clock_is_opened` drives a
+watchdog, an alias of one, and a plain file through every mode, and checks
+that nothing is opened.
+
 The default mode, `suspend`, is written to `/sys/power/state` as given, as
 the reference writes it. On Breenix, rtcwake needs the clock's wake alarm
-(RTC_WKALM_SET and RTC_WKALM_RD), its wakeup file in sysfs, and
+(RTC_WKALM_SET and RTC_WKALM_RD), its `dev` and wakeup files in sysfs, and
 `/sys/power/state`. Where a kernel lacks one, rtcwake reports the error the
 call returned, as rtcwake(8) documents.

@@ -7,7 +7,10 @@ struct Fake {
     now: i64,
     zone: Zone,
     files: BTreeMap<PathBuf, Vec<u8>>,
-    opened: Option<PathBuf>,
+    /// Character devices by path, aliases included, and their numbers.
+    devices: BTreeMap<PathBuf, (u64, u64)>,
+    /// Every device opened, in order.
+    opens: Vec<PathBuf>,
     rtc: io::Result<RtcTime>,
     alarm: RtcAlarm,
     alarm_error: Option<i32>,
@@ -31,11 +34,30 @@ impl System for Fake {
         self.calls.push(format!("write {} {}", path.display(), String::from_utf8_lossy(data)));
         Ok(())
     }
-    fn open(&mut self, path: &Path) -> io::Result<()> {
-        if !self.files.contains_key(path) {
+    fn device(&self, path: &Path) -> io::Result<Option<(u64, u64)>> {
+        match self.devices.get(path) {
+            Some(&number) => Ok(Some(number)),
+            None if self.files.contains_key(path) => Ok(None),
+            None => Err(io::Error::from_raw_os_error(2)),
+        }
+    }
+    fn list(&self, dir: &Path) -> io::Result<Vec<String>> {
+        let mut names: Vec<String> = self
+            .files
+            .keys()
+            .filter_map(|p| p.strip_prefix(dir).ok()?.iter().next().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        names.dedup();
+        if names.is_empty() {
             return Err(io::Error::from_raw_os_error(2));
         }
-        self.opened = Some(path.to_owned());
+        Ok(names)
+    }
+    fn open(&mut self, path: &Path) -> io::Result<()> {
+        self.opens.push(path.to_owned());
+        if !self.devices.contains_key(path) {
+            return Err(io::Error::from_raw_os_error(2));
+        }
         Ok(())
     }
     fn time(&mut self) -> io::Result<RtcTime> {
@@ -84,9 +106,9 @@ impl System for Fake {
 fn fake() -> Fake {
     let mut files = BTreeMap::new();
     for (path, text) in [
-        ("/dev/rtc0", ""),
-        ("/dev/rtc1", ""),
         ("/etc/adjtime", "0.0 0 0.0\n0\nUTC\n"),
+        ("/sys/class/rtc/rtc0/dev", "253:0\n"),
+        ("/sys/class/rtc/rtc1/dev", "253:1\n"),
         ("/sys/class/rtc/rtc0/device/power/wakeup", "enabled\n"),
         ("/sys/power/state", "freeze mem disk\n"),
     ] {
@@ -96,7 +118,11 @@ fn fake() -> Fake {
         now: 1_797_972_096,
         zone: Zone::utc(),
         files,
-        opened: None,
+        devices: [("/dev/rtc0", (253, 0)), ("/dev/rtc1", (253, 1)), ("/dev/watchdog", (10, 130))]
+            .into_iter()
+            .map(|(p, n)| (PathBuf::from(p), n))
+            .collect(),
+        opens: Vec::new(),
         rtc: Ok([0, 0, 20, 22, 11, 126, 2, 355, 0]),
         alarm: RtcAlarm { enabled: true, pending: false, time: [0, 10, 20, 22, 11, 126, 2, 355, 0] },
         alarm_error: None,
@@ -296,9 +322,42 @@ fn devices_are_named_under_dev() {
     let mut f = fake();
     let (status, out, _) = call(&mut f, &["-m", "no", "-s", "60", "-d", "rtc1"]);
     assert_eq!((status, out.as_str()), (0, "rtcwake: wakeup using rtc1 at Tue Dec 22 20:01:01 2026\n"));
-    assert_eq!(f.opened.as_deref(), Some(Path::new("/dev/rtc1")));
+    assert_eq!(f.opens, [Path::new("/dev/rtc1")]);
     let expected = (1, String::new(), "rtcwake: /dev/nosuch: unable to find device: No such file or directory\n".into());
     assert_eq!(call(&mut fake(), &["-d", "nosuch", "-m", "show", "-u"]), expected);
+}
+
+#[test]
+fn only_a_real_time_clock_is_opened() {
+    // Opening a watchdog starts it, so a device that is not one of the RTC
+    // class's clocks, by any name, is refused before it is opened, in every
+    // mode, dry runs included.
+    let mut f = fake();
+    f.devices.insert("/dev/misc-alias".into(), (10, 130));
+    f.files.insert("/dev/notes".into(), Vec::new());
+    for args in [
+        &["-d", "watchdog", "-m", "show", "-u"][..],
+        &["-d", "/dev/watchdog", "-n", "-s", "60", "-u"],
+        &["-d", "misc-alias", "-m", "disable", "-u"],
+        &["-d", "notes", "-m", "no", "-s", "60", "-u"],
+    ] {
+        let (status, out, err) = call(&mut f, args);
+        let name = if args[1].starts_with('/') { args[1].to_owned() } else { format!("/dev/{}", args[1]) };
+        assert_eq!((status, out.as_str()), (1, ""), "{args:?}");
+        assert_eq!(err, format!("rtcwake: {name}: not a real-time clock\n"));
+    }
+    assert!(f.opens.is_empty(), "{:?}", f.opens);
+    assert!(f.calls.is_empty(), "{:?}", f.calls);
+    // An alias of a clock is that clock.
+    f.devices.insert("/dev/rtc".into(), (253, 0));
+    assert_eq!(call(&mut f, &["-d", "rtc", "-m", "no", "-s", "60"]).0, 0);
+    assert_eq!(f.opens, [Path::new("/dev/rtc")]);
+    // With no RTC class to check against, nothing is a clock.
+    let mut f = fake();
+    f.files.retain(|p, _| !p.starts_with(RTC_CLASS));
+    let expected = (1, String::new(), "rtcwake: /dev/rtc0: not a real-time clock\n".into());
+    assert_eq!(call(&mut f, &["-m", "no", "-s", "60"]), expected);
+    assert!(f.opens.is_empty());
 }
 
 #[test]

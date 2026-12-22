@@ -362,15 +362,19 @@ fn report(out: &mut dyn Write, o: &Options, device: &Path, w: &Watchdog) -> io::
             }
         }
     }
-    if let Some(governor) = &w.governor {
-        out.write_all(b"Pre-timeout governor: ")?;
-        out.write_all(governor)?;
-        out.write_all(b"\n")?;
-    }
-    if let Some(governors) = &w.governors {
-        out.write_all(b"Available pre-timeout governors: ")?;
-        out.write_all(governors)?;
-        out.write_all(b"\n")?;
+    // The governors belong to the identity block: -I and -x leave them out,
+    // so flags-only output is the flags rows alone.
+    if !o.no_ident {
+        if let Some(governor) = &w.governor {
+            out.write_all(b"Pre-timeout governor: ")?;
+            out.write_all(governor)?;
+            out.write_all(b"\n")?;
+        }
+        if let Some(governors) = &w.governors {
+            out.write_all(b"Available pre-timeout governors: ")?;
+            out.write_all(governors)?;
+            out.write_all(b"\n")?;
+        }
     }
     if !shown.is_empty() {
         table(out, o, device_bytes, w, &shown)?;
@@ -564,6 +568,11 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
         let (dir, known) = locate(system, device, number);
         let Some(dir) = dir else {
             no_governor(err);
+            // A governor that could not be set fails the run, whatever
+            // else is reported.
+            if o.governor.is_some() {
+                status = 1;
+            }
             if known {
                 // sysfs knows the device and it is no watchdog: the request
                 // the reference makes there fails with ENOTTY.

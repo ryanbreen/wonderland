@@ -29,14 +29,17 @@ join and leave a link-layer group, given as hex bytes that colons may
 separate, with SIOCADDMULTI and SIOCDELMULTI (netdevice(7)). They need
 CAP_NET_ADMIN.
 .PP
-Commands may be shortened to a prefix, and so may the options. The
+Commands may be shortened to a prefix, and so may the options, of the
+spellings below. The usage text names \-version, as the reference's does,
+but \-version and \-help are usage mistakes (status 3): the long forms of
+\-V and \-h take two dashes. The
 diagnostics carry no program name.
 .SH OPTIONS
 .TP
-.BR \-V ", " \-version
+.BR \-V ", " \-\-version
 Show the version and exit.
 .TP
-.BR \-h ", " \-help
+.BR \-h ", " \-\-help
 Show the usage on standard output and exit.
 .TP
 .BR \-s ", " \-stats

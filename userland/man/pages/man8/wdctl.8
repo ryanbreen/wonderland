@@ -40,7 +40,8 @@ Show everything about a device on one line, as NAME="value" pairs.
 .TP
 .BR \-o ", " \-\-output " \fIlist\fR"
 The table's columns: FLAG, DESCRIPTION, STATUS, BOOT-STATUS, and DEVICE.
-A list starting with + adds to the default columns.
+The list replaces the default columns. A list starting with + is refused
+as an unknown column (status 1), as the reference refuses it.
 .TP
 .BR \-r ", " \-\-raw
 Separate the table's columns with single spaces.
@@ -53,7 +54,9 @@ Show only the flags table, as \-I \-T do.
 .TP
 .BR \-g ", " \-\-setpregovernor " \fIname\fR"
 Choose the pre-timeout governor, by writing its name to the watchdog's
-pretimeout_governor file, before showing the status.
+pretimeout_governor file, before showing the status. When the governor
+cannot be set, on a watchdog or on a device that is none, wdctl exits
+with 1.
 .TP
 .BR \-s ", " \-\-settimeout " \fIseconds\fR"
 .TQ

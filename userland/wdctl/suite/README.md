@@ -29,7 +29,10 @@ files when it cannot open a device. Setting a timeout or a pre-timeout needs
 the device open, so `-s` and `-p` are refused with `wdctl: DEVICE: cannot set
 the timeout: that needs the device open, and opening it starts the watchdog`
 (or `the pre-timeout`); the status is still shown, and the exit status is 1.
-`-g` writes the governor's sysfs file, as the reference does.
+`-g` writes the governor's sysfs file, as the reference does, and a governor
+that cannot be set, on any device, makes the exit status 1. `-I` and `-x`
+leave out the governor lines with the identity, so `-x` shows the flags
+rows alone.
 
 ## Observed output and host tests
 

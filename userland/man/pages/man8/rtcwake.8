@@ -16,7 +16,15 @@ rtcwake \- sleep until a real-time clock's alarm wakes the system
 Set the wake alarm of a real-time clock, /dev/rtc0 unless \-d names
 another, and put the system to sleep until it fires. The alarm is set with
 rtc(4)'s RTC_WKALM_SET request, after the clock's own time is read with
-RTC_RD_TIME, and sleeping writes the mode to /sys/power/state. Before it
+RTC_RD_TIME, and sleeping writes the mode to /sys/power/state.
+.PP
+Before it opens the device, in every mode and in a dry run, rtcwake checks
+that the device's number, through any link, is one that a clock under
+/sys/class/rtc lists in its dev file, and otherwise stops with "not a
+real-time clock": opening some other devices has effects of its own, and
+opening a watchdog starts its timer.
+.PP
+Before it
 sets an alarm to wake the system, rtcwake checks
 /sys/class/rtc/NAME/device/power/wakeup, and stops when the clock may not
 wake it. When the system is awake again, the spent alarm is turned off.
