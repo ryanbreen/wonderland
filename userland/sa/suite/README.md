@@ -13,11 +13,13 @@ uninitialized, so the suite does not compare that file; a host test checks
 its merged counts and doubles bit for bit against the reference's. `junk-yes` and `junk-no` answer the `-v`
 prompts from standard input.
 
-Five cases are written by hand: `extra`, `bad-ahz`, `bad-threshold`,
-`merge-users`, and `print-users-users`. The reference prints these fatal
-errors to standard output, prefixed with its full path, which bcapture
-does not normalize; the goldens keep the wording and status, with the
-message on standard error as `sa: ...`. `--debug` prints the reference's
-internal state and is not implemented. Host tests cover merging into the
-summary rows, the prompt order, the cpu-storage integral, and the report
-conflicts.
+The suite has no case for sa's fatal argument errors (extra operands, a
+bad `--ahz` or `-v`, and the report conflicts). The reference writes them
+to standard output after its own path (`/usr/sbin/sa:` in the pinned
+image), which bcapture records as it is and no other install can match;
+sa writes them to standard output too, as `sa: ...`, and a host test
+covers each. `--debug` prints the reference's internal state and is not
+implemented. Host tests also cover merging into the summary rows, a merge
+that cannot read or replace a summary file (it exits 1 and changes
+neither), the forked flag byte, the prompt order, and the cpu-storage
+integral.

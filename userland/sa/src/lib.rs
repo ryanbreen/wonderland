@@ -10,6 +10,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, BufRead, Read, Write},
+    path::PathBuf,
     process::ExitCode,
 };
 
@@ -246,8 +247,16 @@ fn usage_error(err: &mut dyn Write, message: &str) -> u8 {
     1
 }
 
-fn fail(err: &mut dyn Write, message: &str) -> u8 {
-    let _ = writeln!(err, "{NAME}: {message}");
+/// A fatal error. The reference writes these to standard output, so they go
+/// there too, with this command's prefix.
+fn fail(out: &mut dyn Write, message: &str) -> u8 {
+    let _ = writeln!(out, "{NAME}: {message}");
+    1
+}
+
+/// A summary file that cannot be read or written during a merge.
+fn cannot(err: &mut dyn Write, verb: &str, path: &OsStr, e: &io::Error) -> u8 {
+    let _ = writeln!(err, "{NAME}: cannot {verb} {}: {}", path.to_string_lossy(), bu_diag::file_error(e));
     1
 }
 
@@ -345,11 +354,11 @@ fn settings(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resu
             }
             "threshold" => match bu_acct::atoi(value) {
                 n if n >= 1 => s.threshold = Some(n as u64),
-                _ => return Err(fail(err, "threshold must be one or greater")),
+                _ => return Err(fail(out, "threshold must be one or greater")),
             },
             "ahz" => {
                 if bu_acct::atoi(value) < 1 {
-                    return Err(fail(err, "AHZ must be one or greater"));
+                    return Err(fail(out, "AHZ must be one or greater"));
                 }
             }
             "other-acct-file" => s.acct = value.to_os_string(),
@@ -363,14 +372,14 @@ fn settings(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resu
         [file] => s.acct = file.to_os_string(),
         many => {
             let list: Vec<String> = many.iter().map(|w| format!("`{}'", w.to_string_lossy())).collect();
-            return Err(fail(err, &format!("extra arguments {} -- aborting", list.join(", "))));
+            return Err(fail(out, &format!("extra arguments {} -- aborting", list.join(", "))));
         }
     }
     if records && (merge || users || groups) {
-        return Err(fail(err, "can't specify `--merge' or `--user-summary' or `--group-summary' with `--print-users'"));
+        return Err(fail(out, "can't specify `--merge' or `--user-summary' or `--group-summary' with `--print-users'"));
     }
     if merge && (users || groups) {
-        return Err(fail(err, "can't specify `--user-summary' or `--group-summary' with `--merge'"));
+        return Err(fail(out, "can't specify `--user-summary' or `--group-summary' with `--merge'"));
     }
     s.report = match (records, merge, users, groups) {
         (true, ..) => Report::Records,
@@ -394,21 +403,86 @@ fn name_field(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]
 }
 
-/// Command rows from a savacct file; a missing or short file adds nothing.
-fn read_savacct(path: &OsStr, table: &mut Table) {
-    let Ok(data) = read_all(path) else { return };
+/// A summary file's bytes. A missing file is an empty summary. For a merge,
+/// which replaces the file, any other failure to open or read it is an
+/// error, so its totals are never lost; a report goes on with what it read.
+fn read_summary(path: &OsStr, merging: bool) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    match File::open(path).and_then(|mut file| file.read_to_end(&mut data)) {
+        Ok(_) => Ok(data),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if merging => Err(e),
+        Err(_) => Ok(data),
+    }
+}
+
+/// Command rows from a savacct file; a short file adds nothing. The byte
+/// after the name is the forked flag, and the seven after it are padding
+/// the reference leaves as they were in memory.
+fn read_savacct(data: &[u8], table: &mut Table) {
     for row in data.chunks_exact(SAV_ROW) {
-        let word = |at: usize| u64::from_ne_bytes(row[at..at + 8].try_into().expect("eight bytes"));
-        table.add(name_field(&row[..16]), word(16) != 0, &Sums::from_doubles(word(24), &row[32..]));
+        let count = u64::from_ne_bytes(row[24..32].try_into().expect("eight bytes"));
+        table.add(name_field(&row[..16]), row[16] != 0, &Sums::from_doubles(count, &row[32..]));
     }
 }
 
 /// User rows from a usracct file.
-fn read_usracct(path: &OsStr, table: &mut Table) {
-    let Ok(data) = read_all(path) else { return };
+fn read_usracct(data: &[u8], table: &mut Table) {
     for row in data.chunks_exact(USR_ROW) {
         let count = u64::from_ne_bytes(row[32..40].try_into().expect("eight bytes"));
         table.add(name_field(&row[..32]), false, &Sums::from_doubles(count, &row[40..]));
+    }
+}
+
+/// Replace each file with its new bytes. Every replacement is written and
+/// synced beside its file first, and only then renamed over it, so a failed
+/// write leaves all the old totals in place.
+fn replace(files: &[(&OsStr, Vec<u8>)]) -> Result<(), (OsString, io::Error)> {
+    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let discard = |staged: &[(PathBuf, PathBuf)]| {
+        for (temporary, _) in staged {
+            let _ = fs::remove_file(temporary);
+        }
+    };
+    for (i, (path, bytes)) in files.iter().enumerate() {
+        match stage(path, bytes, i) {
+            Ok(pair) => staged.push(pair),
+            Err(e) => {
+                discard(&staged);
+                return Err((path.to_os_string(), e));
+            }
+        }
+    }
+    for (i, (temporary, target)) in staged.iter().enumerate() {
+        if let Err(e) = fs::rename(temporary, target) {
+            discard(&staged[i..]);
+            return Err((target.as_os_str().to_os_string(), e));
+        }
+    }
+    Ok(())
+}
+
+/// Write `bytes` to a new file beside `path` (beside the file a symbolic
+/// link names), with the old file's permissions; the new file and the
+/// file it replaces.
+fn stage(path: &OsStr, bytes: &[u8], index: usize) -> io::Result<(PathBuf, PathBuf)> {
+    let target = fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+    let name = target.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let mut staged_name = OsString::from(".");
+    staged_name.push(name);
+    staged_name.push(format!(".sa-{}-{index}", std::process::id()));
+    let temporary = target.with_file_name(staged_name);
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+    let written = fs::metadata(&target)
+        .map_or(Ok(()), |old| file.set_permissions(old.permissions()))
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| file.sync_all());
+    match written {
+        Ok(()) => Ok((temporary, target)),
+        Err(e) => {
+            let _ = fs::remove_file(&temporary);
+            Err(e)
+        }
     }
 }
 
@@ -418,7 +492,7 @@ fn savacct_bytes(table: &Table) -> Vec<u8> {
         let mut name = row.name.clone();
         name.resize(16, 0);
         out.extend_from_slice(&name);
-        out.extend_from_slice(&u64::from(row.forked).to_ne_bytes());
+        out.extend_from_slice(&[u8::from(row.forked), 0, 0, 0, 0, 0, 0, 0]);
         out.extend_from_slice(&row.sums.count.to_ne_bytes());
         for d in row.sums.doubles() {
             out.extend_from_slice(&d.to_ne_bytes());
@@ -644,30 +718,33 @@ pub fn run(args: &[OsString], input: &mut dyn BufRead, out: &mut dyn Write, err:
     let written = match s.report {
         Report::Records => print_records(&records, out),
         Report::Commands | Report::Merge => {
+            let merging = s.report == Report::Merge;
             let mut table = Table::default();
             if s.summaries {
-                read_savacct(&s.savacct, &mut table);
+                match read_summary(&s.savacct, merging) {
+                    Ok(data) => read_savacct(&data, &mut table),
+                    Err(e) => return cannot(err, "read", &s.savacct, &e),
+                }
             }
             for r in &records {
                 table.add(&r.comm, r.forked(), &Sums::record(r));
             }
-            if s.report == Report::Merge {
+            if merging {
                 let mut users = Table::default();
                 if s.summaries {
-                    read_usracct(&s.usracct, &mut users);
+                    match read_summary(&s.usracct, merging) {
+                        Ok(data) => read_usracct(&data, &mut users),
+                        Err(e) => return cannot(err, "read", &s.usracct, &e),
+                    }
                 }
                 for r in &records {
                     users.add(&bu_acct::user_name(r.uid), false, &Sums::record(r));
                 }
-                for (path, bytes) in [(&s.savacct, savacct_bytes(&table)), (&s.usracct, usracct_bytes(&users))] {
-                    if let Err(e) = fs::write(path, bytes) {
-                        return fail(
-                            err,
-                            &format!("cannot write {}: {}", path.to_string_lossy(), bu_diag::file_error(&e)),
-                        );
-                    }
-                }
-                return 0;
+                let files = [(s.savacct.as_os_str(), savacct_bytes(&table)), (s.usracct.as_os_str(), usracct_bytes(&users))];
+                return match replace(&files) {
+                    Ok(()) => 0,
+                    Err((path, e)) => cannot(err, "write", &path, &e),
+                };
             }
             if !s.all {
                 table = other(junk(&s, table, input, out));
@@ -682,7 +759,9 @@ pub fn run(args: &[OsString], input: &mut dyn BufRead, out: &mut dyn Write, err:
             let mut table = Table::default();
             let users = s.report == Report::Users;
             if users && s.summaries {
-                read_usracct(&s.usracct, &mut table);
+                if let Ok(data) = read_summary(&s.usracct, false) {
+                    read_usracct(&data, &mut table);
+                }
             }
             let mut names: HashMap<u32, Vec<u8>> = HashMap::new();
             for r in &records {

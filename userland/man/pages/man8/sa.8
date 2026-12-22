@@ -20,7 +20,10 @@ One row per user or per group.
 One line per record: user, cpu seconds, memory, I/O, and command.
 .TP
 .B \-s, \-\-merge
-Add the records to the summary files and print nothing.
+Add the records to the summary files and print nothing. A missing summary
+file starts empty; one that cannot be read stops sa with status 1 before
+anything is written. The new files are written beside the old ones and
+then renamed over them, so a failed write leaves the old totals.
 .TP
 .B \-a, \-\-list\-all\-names
 List rare and unprintable commands instead of grouping them.
@@ -45,6 +48,10 @@ Leave the summary files out.
 .TP
 .B \-\-other\-acct\-file, \-\-other\-savacct\-file, \-\-other\-usracct\-file FILE
 Read other files.
+.SH DIAGNOSTICS
+Extra operands, a bad \-\-ahz or \-v value, and conflicting reports are
+reported on standard output, as GNU sa reports them, and sa exits with
+status 1.
 .SH EXAMPLE
 .EX
 sa \-a \-c

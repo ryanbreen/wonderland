@@ -48,15 +48,10 @@
     {"id":"summaries-missing-acct","argv":["--other-savacct-file","savacct","--other-usracct-file","usracct","missing"],"source":"gnu","fixture":"acct"},
     {"id":"merge","argv":["-s","--other-savacct-file","one.sav","--other-usracct-file","one.usr","one.pacct"],"source":"gnu","fixture":"acct","tree":["one.usr","one.pacct"]},
     {"id":"merge-new","argv":["-s","--other-savacct-file","new.sav","--other-usracct-file","new.usr","one.pacct"],"source":"gnu","fixture":"acct","tree":["new.usr"]},
-    {"id":"merge-users","argv":["-s","-m","acct.pacct"],"source":"manual","fixture":"acct"},
-    {"id":"print-users-users","argv":["-u","-m","acct.pacct"],"source":"manual","fixture":"acct"},
     {"id":"short","argv":["-i","short.pacct"],"source":"gnu","fixture":"acct"},
     {"id":"partial","argv":["-i","partial.pacct"],"source":"gnu","fixture":"acct"},
     {"id":"empty","argv":["-i","empty.pacct"],"source":"gnu","fixture":"acct"},
     {"id":"directory","argv":["-i","dir"],"source":"gnu","fixture":"acct"},
-    {"id":"missing","argv":["-i","missing"],"source":"gnu","fixture":"acct"},
-    {"id":"extra","argv":["-i","small.pacct","acct.pacct"],"source":"manual","fixture":"acct"},
-    {"id":"bad-ahz","argv":["-i","--ahz","0","small.pacct"],"source":"manual","fixture":"acct"},
-    {"id":"bad-threshold","argv":["-i","-v","x","small.pacct"],"source":"manual","fixture":"acct"}
+    {"id":"missing","argv":["-i","missing"],"source":"gnu","fixture":"acct"}
   ]
 }

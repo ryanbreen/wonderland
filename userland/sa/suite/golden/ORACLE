@@ -43,13 +43,8 @@ summary-short	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f
 summaries-missing-acct	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 merge	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 merge-new	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
-merge-users	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa manual: sa -s -m acct.pacct; the reference writes this diagnostic to standard output prefixed with its full path, which bcapture does not normalize; the golden keeps its wording and status on standard error	acct 6.6.4-8
-print-users-users	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa manual: sa -u -m acct.pacct; the reference writes this diagnostic to standard output prefixed with its full path, which bcapture does not normalize; the golden keeps its wording and status on standard error	acct 6.6.4-8
 short	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 partial	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 empty	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 directory	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
 missing	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa	acct 6.6.4-8
-extra	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa manual: sa -i small.pacct acct.pacct; the reference writes this diagnostic to standard output prefixed with its full path, which bcapture does not normalize; the golden keeps its wording and status on standard error	acct 6.6.4-8
-bad-ahz	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa manual: sa -i --ahz 0 small.pacct; the reference writes this diagnostic to standard output prefixed with its full path, which bcapture does not normalize; the golden keeps its wording and status on standard error	acct 6.6.4-8
-bad-threshold	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 sa manual: sa -i -v x small.pacct; the reference writes this diagnostic to standard output prefixed with its full path, which bcapture does not normalize; the golden keeps its wording and status on standard error	acct 6.6.4-8
