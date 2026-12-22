@@ -2072,6 +2072,7 @@ name = "csplit"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-io",
  "bu-opt",
  "bu-quote",
@@ -4551,6 +4552,7 @@ dependencies = [
  "bu-diag",
  "bu-diff",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
 ]
 
