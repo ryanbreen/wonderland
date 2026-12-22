@@ -1,0 +1,3 @@
+hard	unsupported	privileged
+soft	unsupported	privileged
+ignored-extra	unsupported	privileged

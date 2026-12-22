@@ -1,0 +1,7 @@
+hard	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel manual: ctrlaltdel hard; the reference ran unprivileged in the pinned image and failed with EPERM, which bcapture reports as a possible sandbox restriction instead of recording	util-linux-extra 2.41.5-0+deb13u1
+soft	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel manual: ctrlaltdel soft; the reference ran unprivileged in the pinned image and failed with EPERM, which bcapture reports as a possible sandbox restriction instead of recording	util-linux-extra 2.41.5-0+deb13u1
+ignored-extra	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel manual: ctrlaltdel hard extra; the reference ran unprivileged in the pinned image and failed with EPERM, which bcapture reports as a possible sandbox restriction instead of recording	util-linux-extra 2.41.5-0+deb13u1
+unknown	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel	util-linux-extra 2.41.5-0+deb13u1
+upper	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel	util-linux-extra 2.41.5-0+deb13u1
+double-dash	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel	util-linux-extra 2.41.5-0+deb13u1
+bad-option	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 ctrlaltdel	util-linux-extra 2.41.5-0+deb13u1

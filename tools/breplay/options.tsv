@@ -537,3 +537,13 @@ logoutd	-R	-R:,--root: -h,--help
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version
+# Wave 2 (processes and accounting). --debug in the accounting readers prints the reference's
+# internal tables and is not implemented.
+choom	-n -p	-n:,--adjust: -p:,--pid: -h,--help -V,--version
+pipesz	-g -s -f -n -v	-g,--get -s:,--set: -f:,--file: -n:,--fd: -i,--stdin -o,--stdout -e,--stderr -c,--check -q,--quiet -v,--verbose -h,--help -V,--version
+waitpid	-t -e -v -c	-v,--verbose -t:,--timeout: -e,--exited -c:,--count: -h,--help -V,--version
+accton	@on @off @file	@on @off @file -h,--help -V,--version
+ctrlaltdel	@hard @soft	@no-args @hard @soft -h,--help -V,--version
+dump-acct	-r -R -n	-r,--reverse -R,--raw -n:,--num: --byteswap --format: --ahz: --debug -h,--help --version
+lastcomm	-f --user --command --tty -p --pid	-f:,--file: --forwards --command: --user: --tty: --strict-match --print-controls -p,--show-paging --pid --ahz: --debug -h,--help -V,--version
+sa	-a -c -m -u -n -r -s -i -l	-a,--list-all-names -b,--sort-sys-user-div-calls -c,--percentages -d,--sort-avio -D,--sort-tio -f,--not-interactive -i,--dont-read-summary-files -j,--print-seconds -k,--sort-cpu-avmem -K,--sort-ksec -l,--separate-times -m,--user-summary --group-summary -n,--sort-num-calls -p,--show-paging -P,--show-paging-avg -r,--reverse-sort -s,--merge -t,--print-ratio -u,--print-users -v:,--threshold: --separate-forks --sort-real-time --ahz: --other-acct-file: --other-savacct-file: --other-usracct-file: --debug -h,--help -V,--version
