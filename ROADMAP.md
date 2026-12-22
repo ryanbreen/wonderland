@@ -16,7 +16,7 @@ under Breenix's license. None of it is in this repository yet.
 
 | Tool | What it does | What it does not do |
 |---|---|---|
-| `bas` | Assembles, including the Breenix kernel's entry code | |
+| `bas` | Assembles, and can assemble the Breenix kernel's entry code | Do so in the kernel's default build, where it is still an option |
 | `bld` | Links static executables and relocatable objects | Shared libraries, position-independent executables, or Rust programs for Linux |
 | `bcc` | Compiles C11 and C17, with [listed gaps](https://github.com/ryanbreen/breenix/blob/4d9c9730ebd4c2b20272523a70ba2f10139f2054/toolchain/docs/c11-coverage.md) | Compile Rust, or build ordinary Linux programs |
 | `bmake` | Runs makefiles: POSIX make plus some GNU features | |
@@ -25,9 +25,9 @@ under Breenix's license. None of it is in this repository yet.
 So the chain can assemble, link, and build C on Breenix. It cannot compile Wonderland,
 because `bcc` compiles C and Wonderland is Rust.
 
-One result points the way. Breenix also runs builds of `rustc` and Cargo, and on both
-architectures they rebuilt these tools, linked by `bld`, into the same bytes as the
-build made on a Mac
+One result points the way. Breenix also runs builds of `rustc` and Cargo, and in
+November 2026, on both architectures, they rebuilt these tools, linked by `bld`, into
+the same bytes as the build made on a Mac
 ([the suite](https://github.com/ryanbreen/breenix/blob/4d9c9730ebd4c2b20272523a70ba2f10139f2054/docs/suites/self-host.json)).
 That `rustc` is a port of the upstream compiler and still uses LLVM, so this shows
 repeatable builds, not a compiler of our own.
@@ -45,12 +45,13 @@ Each stage has a finish line that someone else can check.
    *Today:* the README's static Linux build differs between two directories, because the
    compiler records the source path. In a test for x86-64 on one Mac, replacing that
    path with a fixed one (`--remap-path-prefix`) made the two binaries identical. A
-   second machine, a Linux host, and ARM64 are untested, and there is no recipe or
-   checksum here yet.
+   binary can also record where the builder installed the source of Rust's standard
+   library, so a recipe has to fix that path too. A second machine, a Linux host, and
+   ARM64 are untested, and there is no recipe or checksum here yet.
 2. **The tools live here.** The assembler, linker, make, and C compiler build from this
    repository, under its license and its clean-room rule, and pass their suites on
    Linux.
-   *Today:* they compile for Linux, but have not been tested there.
+   *Today:* they compile for Linux. Passing their suites there is still to do.
 3. **Wonderland links itself.** `bu` for Linux, linked by our linker and no other,
    passes its suites on x86-64 and ARM64.
    *Today:* `bld` cannot link a Rust program for Linux. The first gaps are known, among
@@ -62,8 +63,9 @@ Each stage has a finish line that someone else can check.
    its own source, and the result passes the bootstrap rule below.
    *Today:* not started.
 
-Even at stage 5, not everything is ours. The front end of `rustc`, Rust's standard
-library, and Cargo are other projects' work under their own licenses.
+Even at stage 5, not everything is ours. The front end of `rustc` and the crates it
+depends on, Rust's standard library, Cargo, and the musl C library inside the static
+Linux binaries are other projects' work under their own licenses.
 [CLEAN-ROOM.md](CLEAN-ROOM.md) describes Wonderland's code, not theirs.
 
 ## The bootstrap rule
@@ -114,7 +116,8 @@ cmp published other2 && echo identical
 ```
 
 A match here shows that the binary corresponds to its source, unless the independent
-compiler carries the same tampering. The more independent that compiler is, the stronger
+compiler carries the same tampering, or the machine running the comparison is itself
+tampered with. The more independent that compiler is, the stronger
 the result. The official `rustc` is only partly independent, because ours would share its
 front end.
 
