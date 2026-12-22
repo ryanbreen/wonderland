@@ -17,7 +17,7 @@ succeed. The cases are those that end the same on every filesystem:
 The host tests (`cargo test -p chacl`) cover the `-l` listing of ACLs that
 files keep, as the reference printed it on a filesystem that keeps them,
 `-r` writing each file in the tree (the modes it gives where files keep
-ACLs, the exact refusals where they keep none) and passing over a link
-below the named directory, the usage errors,
-which bcapture leaves to be written by hand, and the help and version
-output, which are Wonderland's additions.
+ACLs, the exact refusals where they keep none), passing over a link
+below the named directory, and leaving a directory it cannot read as it
+is, the usage errors, which bcapture leaves to be written by hand, and
+the help and version output, which are Wonderland's additions.

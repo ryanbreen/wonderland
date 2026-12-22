@@ -4,7 +4,8 @@
 //! u32 id}` record per entry; Breenix PR #4422 takes the same layout). bu-acl
 //! encodes and decodes the value; this module moves it, by name or, with
 //! `get_open`, `set_open`, and `remove_open`, through an open file, which a
-//! link put in the place of one of its names cannot redirect.
+//! link put in the place of one of its names cannot redirect. `Held` is one
+//! file held for reading and changing its owner, mode, and ACLs.
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
@@ -187,6 +188,79 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
         std::fs::symlink_metadata(path)?;
     }
     Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+/// One file, looked up once: every call reaches the file found then,
+/// whatever its name comes to mean, and whether or not the name can still
+/// be looked up.
+///
+/// On Linux the handle is an O_PATH one, which needs no permission on the
+/// file and opens no device. Such a handle takes no changes itself, but its
+/// name in /proc/self/fd leads to the file it holds (open(2), O_PATH; proc(5)).
+/// Without /proc, and on the other hosts, the file is opened for reading.
+pub struct Held {
+    file: File,
+    /// The handle's name in /proc/self/fd, where the calls go through it.
+    name: Option<std::path::PathBuf>,
+}
+
+impl Held {
+    /// `directory` accepts only a directory; a final link is an error unless
+    /// it is followed.
+    pub fn open(entry: &crate::Entry<'_>, follow: bool, directory: bool) -> io::Result<Held> {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
+            let file = entry.pin(follow, directory)?;
+            let held = file.metadata()?;
+            let name = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+            let same = |m: std::fs::Metadata| (m.dev(), m.ino()) == (held.dev(), held.ino());
+            if !held.is_symlink() && std::fs::metadata(&name).is_ok_and(same) {
+                return Ok(Held { file, name: Some(name) });
+            }
+        }
+        Ok(Held { file: entry.open_read(follow, directory)?, name: None })
+    }
+
+    pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
+        self.file.metadata()
+    }
+
+    pub fn get(&self, default: bool) -> io::Result<Option<Vec<u8>>> {
+        match &self.name {
+            Some(name) => get(name, default, true),
+            None => get_open(&self.file, default),
+        }
+    }
+
+    pub fn set(&self, default: bool, value: &[u8]) -> io::Result<()> {
+        match &self.name {
+            Some(name) => set(name, default, true, value),
+            None => set_open(&self.file, default, value),
+        }
+    }
+
+    pub fn remove(&self, default: bool) -> io::Result<()> {
+        match &self.name {
+            Some(name) => remove(name, default, true),
+            None => remove_open(&self.file, default),
+        }
+    }
+
+    pub fn chown(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        match &self.name {
+            Some(name) => std::os::unix::fs::chown(name, uid, gid),
+            None => std::os::unix::fs::fchown(&self.file, uid, gid),
+        }
+    }
+
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        match &self.name {
+            Some(name) => std::fs::set_permissions(name, mode),
+            None => self.file.set_permissions(mode),
+        }
+    }
 }
 
 /// The user ID of an account name, for an ACL entry's qualifier.

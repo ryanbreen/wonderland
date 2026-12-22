@@ -205,26 +205,36 @@ impl Run<'_> {
     /// without following a link, and every write goes to the file opened,
     /// so a link, even one put in the place of a directory during the walk,
     /// is neither entered nor written through, and the walk never changes a
-    /// file outside the tree.
+    /// file outside the tree. A directory that cannot be read is reported and
+    /// left as it is.
     fn recurse(&mut self, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
         let top = bu_sys::Entry { parent: None, name: path };
         match top.open_component(true) {
             Ok(dir) => {
-                self.walk(&dir, path, access, default);
-                self.set_open(&dir, path, access, default);
+                if self.walk(&dir, path, access, default) {
+                    self.set_open(&dir, path, access, default);
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.set(path, access, default),
             Err(e) => {
                 self.opendir_failed(&e);
-                self.set(path, access, default);
+                // A missing file also fails each ACL, as the reference
+                // reports it.
+                if e.kind() == io::ErrorKind::NotFound {
+                    self.set(path, access, default);
+                }
             }
         }
     }
 
-    fn walk(&mut self, dir: &File, path: &Path, access: Option<&Acl>, default: Option<&Acl>) {
+    /// False when the directory could not be read.
+    fn walk(&mut self, dir: &File, path: &Path, access: Option<&Acl>, default: Option<&Acl>) -> bool {
         let names = match bu_sys::directory_names(dir) {
             Ok(names) => names,
-            Err(e) => return self.opendir_failed(&e),
+            Err(e) => {
+                self.opendir_failed(&e);
+                return false;
+            }
         };
         for name in names {
             let shown = child(path, &name);
@@ -233,7 +243,9 @@ impl Run<'_> {
                 Ok(status) if status.is_symlink() => continue,
                 Ok(status) if status.is_dir() => match entry.open_directory() {
                     Ok(sub) => {
-                        self.walk(&sub, &shown, access, default);
+                        if !self.walk(&sub, &shown, access, default) {
+                            continue;
+                        }
                         Ok(sub)
                     }
                     Err(e) => {
@@ -250,6 +262,7 @@ impl Run<'_> {
                 Err(e) => self.fail("cannot set default acl on \"", &shown, "\"", &e),
             }
         }
+        true
     }
 
     fn opendir_failed(&mut self, e: &io::Error) {

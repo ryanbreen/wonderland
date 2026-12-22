@@ -25,8 +25,13 @@ files keep, with the results the reference printed on a filesystem that
 keeps them: the mask recalculated after a change or a removal, `-b`, `-k`,
 `X`, the default ACL's base entries, and a removed mask. They also cover
 the modes that `set-minimal` and `modify-minimal` write, which their
-goldens (a silent success) cannot show; `--restore` passing over a link
-under `-P`, whether it is the file or a directory on the way, decoding an
-escaped name, and leaving the mode of a file whose access or default ACL
-is refused; the usage errors, which bcapture leaves to be written by
-hand; and the help and version output.
+goldens (a silent success) cannot show; and, in one table, `--restore`
+passing over a link under `-P`, whether it is the file or a directory on
+the way, decoding an escaped name, refusing a regular file where the
+backup names a directory, restoring (on Linux) a file it cannot read, writing both
+ACLs when the first takes away search permission, and leaving a file as
+it was when an ACL is refused. Another test fails each change of a
+restore in turn, over a file that is not on disk, and checks that
+everything is put back or that what could not be is reported. The rest
+cover the usage errors, which bcapture leaves to be written by hand, and
+the help and version output.

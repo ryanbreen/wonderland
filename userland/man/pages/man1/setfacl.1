@@ -120,15 +120,17 @@ Set the ACLs, owners, groups, and special bits that
 .I file
 gives in the form
 .B getfacl \-R
-writes, its names' octal escapes decoded. Each file's owner and group are
-set first, then its ACLs, and its special bits last; a file whose access
-or default ACL cannot be written keeps its ACLs and mode. Special bits a
-block does not name are cleared. With
+writes, its names' octal escapes decoded. Each file is looked up once, and
+every change goes to the file found then; a name that ends in / or /. must
+be a directory's. The owner and group are set first, then the ACLs, and
+the special bits last. Special bits a block does not name are cleared.
+When a change fails, the ones before it are undone, so the file keeps its
+owner, group, ACLs, and mode; an undo that fails is reported with the ACL
+or owner it could not put back. With
 .BR \-P ,
 a block whose path has a symbolic link in it, as its last name or as a
 directory on the way, is passed over; each name is looked up in the
-directory opened before it, and every change goes to the file opened, so
-it must be one setfacl can open for reading.
+directory opened before it.
 .TP
 .B \-\-test
 Change nothing; for each file print its name and the access and default
@@ -149,6 +151,11 @@ Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
 BreenFS (Breenix PR #4422), where only the owner or root may set one and a
 default ACL needs a directory, and answers EOPNOTSUPP on its other
 filesystems. macOS and FreeBSD answer EOPNOTSUPP for every ACL attribute.
+.PP
+On Linux with /proc mounted,
+.B \-\-restore
+needs no permission to read a file; elsewhere it reports a file it cannot
+open for reading and leaves it unchanged.
 .SH EXAMPLE
 .EX
 setfacl \-m u:lisa:r file

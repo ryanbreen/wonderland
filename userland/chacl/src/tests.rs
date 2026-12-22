@@ -103,6 +103,24 @@ fn a_walk_writes_the_tree_and_passes_over_links_below_the_top() {
 }
 
 #[test]
+fn a_walk_leaves_a_directory_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("chacl-unreadable-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads every directory.
+    let readable = fs::read_dir(&root).is_ok();
+    let result = call(&["-r", "u::rwx,g::---,o::---", root.to_str().unwrap()]);
+    let mode = fs::metadata(&root).unwrap().mode() & 0o7777;
+    fs::remove_dir(&root).unwrap();
+    if !readable {
+        assert_eq!(result, (1, String::new(), "chacl: opendir failed: Permission denied\n".to_owned()));
+        assert_eq!(mode, 0o000);
+    }
+}
+
+#[test]
 fn help_and_version() {
     let (status, out, _) = call(&["--help"]);
     assert_eq!(status, 0);
