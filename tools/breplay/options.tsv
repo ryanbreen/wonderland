@@ -170,6 +170,16 @@ lsblk	-f -o -p -n	-f,--fs -o:,--output: -p,--paths -n,--noheadings -l,--list -b,
 findfs	@tag	@tag
 blockdev	--getsize64	--getsize64 --getss --setro --rereadpt --report --getro --getsz --getbsz --getra --flushbufs --getalignoff --getdiscardzeroes --getdiskseq --getzonesz --getfra --getiomin --getioopt --getmaxsect --getpbsz --getsize --setbsz: --setfra: --setra: --setrw -v
 partprobe	-s	-s,--summary
+lsattr	-d -l -R -a	-R -V -a -d -l -p -v --help --version
+chattr	-R -f	-R -V -f -v: -p: --help --version
+filefrag	-v -e -k -b	-b? -B -e -E -k -P -s -v -V -x -X --help --version
+fstrim	-a -v -n -I	-a,--all -A,--fstab -I:,--listed-in: -t:,--types: -o:,--offset: -l:,--length: -m:,--minimum: -n,--dry-run -v,--verbose --quiet-unsupported -h,--help -V,--version
+blkdiscard	-f -o -l -v -z	-o:,--offset: -l:,--length: -p:,--step: -s,--secure -z,--zeroout -f,--force -q,--quiet -v,--verbose -h,--help -V,--version
+partx	-s -a -d -u -l -n -o -g -r -b	-a,--add -d,--delete -u,--update -s,--show -r,--raw -P,--pairs -l,--list -o:,--output: --output-all -b,--bytes -g,--noheadings -n:,--nr: -t:,--type: -S:,--sector-size: --list-types -v,--verbose -h,--help -V,--version
+addpart	@input	@input -h,--help -V,--version
+delpart	@input	@input -h,--help -V,--version
+resizepart	@input	@input -h,--help -V,--version
+exch	@source-dest	@source-dest -h,--help -V,--version
 #witness	blockdev	--getsize64	getsize64	--getsize64	disk
 #witness	blockdev	--getss	getss	--getss	disk
 #witness	blockdev	--setro	setro	--setro	disk
@@ -417,6 +427,11 @@ ionice	-c -n -p	-c:,--class: -n:,--classdata: -p:,--pid: -P:,--pgid: -t,--ignore
 ipcrm	-m -q -s -a	-a?,--all? -M:,--shmem-key: -m:,--shmem-id: --posix-shmem: -Q:,--queue-key: -q:,--queue-id: --posix-mqueue: -S:,--semaphore-key: -s:,--semaphore-id: --posix-semaphore: -v,--verbose -h,--help -V,--version
 ipcs	-a -m -q -s	-i:,--id: -h,--help -V,--version -m,--shmems -q,--queues -s,--semaphores -a,--all -c,--creator -l,--limits -p,--pid -t,--time -u,--summary -b,--bytes --human
 kbd_mode	-a -u -k -s	-a,--ascii -k,--keycode -s,--scancode -u,--unicode -d,--disable -f,--force -C:,--console:
+setleds	@no-args -L -D +num -num +caps -caps	-F,--flags -D,--default -L,--leds -v,--verbose +num -num +caps -caps +scroll -scroll -h,--help -V,--version @no-args
+kbdrate	-r -d -p -s	-r:,--rate: -d:,--delay: -p,--print -s,--silent -h,--help -V,--version @no-args
+setvtrgb	@file	-C:,--console: -h,--help -V,--version @file
+mapscrn	@file -o	-o:,--output: -C:,--console: -h,--help -V,--version @file @no-args
+resizecons	@file -lines	-lines: -h,--help -V,--version @file
 killall	-9 -u -w -i -r -s	-e,--exact -I,--ignore-case -g,--process-group -i,--interactive -l,--list -n:,--ns: -o:,--older-than: -q,--quiet -r,--regexp -s:,--signal: -u:,--user: -v,--verbose -V,--version -w,--wait -y:,--younger-than: -Z:,--context: -9
 loadkeys	@map -d	-a,--ascii -b,--bkeymap -c,--clearcompose -d,--default -h,--help -m,--mktable -p,--parse -q,--quiet -s,--clearstrings -u,--unicode -V,--version -C:,--console: -t?,--tkeymap? --xkb-model: --xkb-layout: --xkb-variant: --xkb-options: --xkb-locale: --feature: --no-feature: @map
 lscpu	-e -p	-a,--all -B,--bytes -b,--online -C?,--caches? -c,--offline -e?,--extended? -H,--list-columns --hierarchic? -J,--json --output-all -p?,--parse? -r,--raw -s:,--sysroot: -x,--hex -y,--physical --arm-id? --arm-model: --annotate? -h,--help -V,--version
@@ -537,3 +552,13 @@ logoutd	-R	-R:,--root: -h,--help
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version
+# Wave 2 (processes and accounting). --debug in the accounting readers prints the reference's
+# internal tables and is not implemented.
+choom	-n -p	-n:,--adjust: -p:,--pid: -h,--help -V,--version
+pipesz	-g -s -f -n -v	-g,--get -s:,--set: -f:,--file: -n:,--fd: -i,--stdin -o,--stdout -e,--stderr -c,--check -q,--quiet -v,--verbose -h,--help -V,--version
+waitpid	-t -e -v -c	-v,--verbose -t:,--timeout: -e,--exited -c:,--count: -h,--help -V,--version
+accton	@on @off @file	@on @off @file -h,--help -V,--version
+ctrlaltdel	@hard @soft	@no-args @hard @soft -h,--help -V,--version
+dump-acct	-r -R -n	-r,--reverse -R,--raw -n:,--num: --byteswap --format: --ahz: --debug -h,--help --version
+lastcomm	-f --user --command --tty -p --pid	-f:,--file: --forwards --command: --user: --tty: --strict-match --print-controls -p,--show-paging --pid --ahz: --debug -h,--help -V,--version
+sa	-a -c -m -u -n -r -s -i -l	-a,--list-all-names -b,--sort-sys-user-div-calls -c,--percentages -d,--sort-avio -D,--sort-tio -f,--not-interactive -i,--dont-read-summary-files -j,--print-seconds -k,--sort-cpu-avmem -K,--sort-ksec -l,--separate-times -m,--user-summary --group-summary -n,--sort-num-calls -p,--show-paging -P,--show-paging-avg -r,--reverse-sort -s,--merge -t,--print-ratio -u,--print-users -v:,--threshold: --separate-forks --sort-real-time --ahz: --other-acct-file: --other-savacct-file: --other-usracct-file: --debug -h,--help -V,--version

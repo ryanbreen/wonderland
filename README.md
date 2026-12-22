@@ -46,7 +46,7 @@ userland/target/release/bu --install DIR --symlink
 Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
 instead. A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 544 workspace members.
+one, and `--workspace` builds the 559 workspace members.
 
 For a static Linux binary, add the musl target and link with the linker that comes
 with Rust:
@@ -72,13 +72,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 5,095 cases. bcapture records the 4,226 marked
-`"source":"gnu"`, and the 869 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 4,560 rows, for 450 commands: 4,466 name a pinned reference program
-(279 of them with a `manual:` note, for a case bcapture did not record), 81 record our
+The suites' manifests hold 5,447 cases. bcapture records the 4,561 marked
+`"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 4,912 rows, for 472 commands: 4,818 name a pinned reference program
+(296 of them with a `manual:` note, for a case bcapture did not record), 81 record our
 own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 570 of 5,095 cases have no
-ORACLE row (570 of the 869 marked `manual`).
+(`none`): Breenix-only cases with no reference golden. 570 of 5,447 cases have no
+ORACLE row (570 of the 886 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -115,6 +115,7 @@ fn needs_echo(program: &str, case: &Case) -> bool {
                 | "flock"
                 | "nice"
                 | "nohup"
+                | "pipesz"
                 | "prlimit"
                 | "setpgid"
                 | "setsid"
@@ -138,6 +139,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "timeout" | "taskset" | "flock" | "xargs" => &["true", "false"],
         "time" => &["true", "false", "sleep"],
         "chroot" => &["id", "touch"],
+        // choom runs a command that reads its own adjustment back.
+        "choom" => &["cat"],
         "stdbuf" => &["printenv"],
         _ => &[],
     };
@@ -326,6 +329,11 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
                     "ls",
                     "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive",
                     b"/proc/self/fd"
+                )
+                | (
+                    "choom",
+                    "run" | "run-long" | "run-zero" | "out-of-range",
+                    b"/proc/self/oom_score_adj"
                 )
         ) {
             return false;

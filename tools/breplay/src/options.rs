@@ -252,6 +252,9 @@ impl Inventory {
                 // ifconfig(8): an interface alone shows it; after it, up,
                 // down, or an address with its netmask configure it.
                 "@iface" if program == "ifconfig" => plain && case.argv.len() == 1,
+                // accton(8) and ctrlaltdel(8) take one keyword operand.
+                "@on" | "@off" if program == "accton" => plain && case.argv == [&form[1..]],
+                "@hard" | "@soft" if program == "ctrlaltdel" => plain && case.argv == [&form[1..]],
                 "@up" | "@down" if program == "ifconfig" => {
                     plain && case.argv.len() > 1 && case.argv[1..].iter().any(|w| w == &form[1..])
                 }
@@ -309,6 +312,8 @@ impl Inventory {
                     | "chroot"
                     | "getopt"
                     | "psh"
+                    | "choom"
+                    | "pipesz"
             );
         let mut operand = None;
         let mut args = case.argv.iter().map(|s| s.as_bytes());

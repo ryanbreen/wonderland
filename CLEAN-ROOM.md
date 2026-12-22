@@ -49,11 +49,12 @@ A reference program is used as a black box: it is run, and its output is recorde
 - **bcapture** (`tools/bcapture/`) runs the reference program on a command's cases and
   records what it wrote and how it exited. A reference comes from a Homebrew package
   or runs in a container built from one of the Dockerfiles in `tools/bcapture/`
-  (`linux.Dockerfile`, `patch.Dockerfile`, `dump.Dockerfile`, and `cal.Dockerfile`),
-  which install distribution packages. `linux.Dockerfile`, `patch.Dockerfile`, and
-  `dump.Dockerfile` pin their base images by digest; `cal.Dockerfile` names
-  `fedora:43` by tag. `tools/bcapture/README.md` builds the local image tags that some
-  rows name from `patch.Dockerfile`, `dump.Dockerfile`, and `cal.Dockerfile`.
+  (`linux.Dockerfile`, `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, and
+  `resizecons.Dockerfile`), which install distribution packages. `linux.Dockerfile`,
+  `patch.Dockerfile`, `dump.Dockerfile`, and `resizecons.Dockerfile` pin their base
+  images by digest; `cal.Dockerfile` names `fedora:43` by tag.
+  `tools/bcapture/README.md` builds the local image tags that some rows name from
+  `patch.Dockerfile`, `dump.Dockerfile`, `cal.Dockerfile`, and `resizecons.Dockerfile`.
   `userland/COREUTILS-REFERENCE` names the coreutils release the coreutils captures
   use.
 - **The suites** are each command's cases, in `userland/COMMAND/suite/manifest.json`,
@@ -70,28 +71,28 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 5,095 cases. bcapture records the 4,226 marked
-`"source":"gnu"`, and the 869 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 5,447 cases. bcapture records the 4,561 marked
+`"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 4,560 rows, for 450 commands.
+The ORACLE files hold 4,912 rows, for 472 commands.
 
-- 4,466 rows name a pinned reference program:
-  - 3,908 by a container image's SHA-256 ID (`sha256:...`);
+- 4,818 rows name a pinned reference program:
+  - 4,260 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
-  279 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 4,187 name the reference without a note.
+  296 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 4,522 name the reference without a note.
 - 81 rows, in 12 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 13 of 4,560 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, and
+- 13 of 4,912 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, and
   `vi`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 13 of 13 say why after
   `manual:`.
 
-570 of 5,095 cases have no ORACLE row (570 of the 869 marked `manual`).
+570 of 5,447 cases have no ORACLE row (570 of the 886 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

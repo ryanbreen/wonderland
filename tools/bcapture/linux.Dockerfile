@@ -61,3 +61,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-server 
     && dpkg-query -W -f='${Package}\t${Version}\n' openssh-server >> /usr/share/bcapture-versions \
     && rm -f /etc/ssh/ssh_host_* \
     && rm -rf /var/lib/apt/lists/*
+
+# The GNU accounting utilities: accton, sa, lastcomm, and dump-acct. Their
+# package scripts would start accounting; the suites name their own files.
+RUN apt-get update && apt-get install -y --no-install-recommends acct \
+    && dpkg-query -W -f='${Package}\t${Version}\n' acct >> /usr/share/bcapture-versions \
+    && rm -rf /var/log/account/* \
+    && rm -rf /var/lib/apt/lists/*
