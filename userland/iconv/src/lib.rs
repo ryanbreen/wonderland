@@ -154,6 +154,7 @@ fn transliterate(c: char) -> &'static [u8] {
     match c {
         'ß' => b"ss",
         '€' => b"EUR",
+        '¥' => b"JPY",
         '©' => b"(C)",
         '®' => b"(R)",
         '™' => b"(TM)",
