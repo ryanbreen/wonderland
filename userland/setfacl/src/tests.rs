@@ -202,6 +202,9 @@ struct Case {
     /// The block's name, below the scratch directory, and its lines.
     name: &'static str,
     lines: &'static str,
+    /// The ACLs --test prints for the block's file; empty when the file is
+    /// refused before its ACLs are read, with the message the restore has.
+    proposed: &'static str,
     plain: Outcome,
     physical: Outcome,
 }
@@ -217,14 +220,16 @@ fn restores() {
     // The unreadable file: only Linux's handle needs no read permission.
     const UNREADABLE: Outcome = if cfg!(target_os = "linux") { Set("f", 0o640) } else { Refused("Permission denied") };
     const PLAIN: &str = "user::rw-\ngroup::r--\nother::---\n";
+    const PROPOSED: &str = "u::rw-,g::r--,o::---,*";
     let cases = [
         // A link: followed as an operand is, and passed over with -P.
-        Case { tree: &[("f", File(0o600)), ("link", Link("f"))], name: "link", lines: PLAIN, plain: Set("f", 0o640), physical: Passed },
+        Case { tree: &[("f", File(0o600)), ("link", Link("f"))], name: "link", lines: PLAIN, proposed: PROPOSED, plain: Set("f", 0o640), physical: Passed },
         // A saved directory replaced by a link to another.
         Case {
             tree: &[("other", Dir(0o755)), ("other/f", File(0o600)), ("saved", Link("other"))],
             name: "saved/f",
             lines: PLAIN,
+            proposed: PROPOSED,
             plain: Set("other/f", 0o640),
             physical: Passed,
         },
@@ -232,6 +237,7 @@ fn restores() {
             tree: &[("d", Dir(0o755)), ("d/f", File(0o600))],
             name: "d/./f",
             lines: PLAIN,
+            proposed: PROPOSED,
             plain: Set("d/f", 0o640),
             physical: Set("d/f", 0o640),
         },
@@ -240,6 +246,7 @@ fn restores() {
             tree: &[("f", File(0o600)), ("f ", File(0o600))],
             name: "f\\040",
             lines: PLAIN,
+            proposed: PROPOSED,
             plain: Set("f ", 0o640),
             physical: Set("f ", 0o640),
         },
@@ -250,6 +257,7 @@ fn restores() {
             tree: &[("f", File(0o600))],
             name: "f",
             lines: "# flags: s--\nuser::rw-\nuser:4321:r--\ngroup::---\nmask::r--\nother::---\n",
+            proposed: "u::rw-,u:4321:r--,g::---,m::r--,o::---,*",
             plain: Stored("f", 0o4640),
             physical: Stored("f", 0o4640),
         },
@@ -258,6 +266,7 @@ fn restores() {
             tree: &[("d", Dir(0o700))],
             name: "d",
             lines: "user::rwx\ngroup::r-x\nother::---\ndefault:user::rwx\ndefault:group::r-x\ndefault:other::---\n",
+            proposed: "u::rwx,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---",
             plain: Stored("d", 0o750),
             physical: Stored("d", 0o750),
         },
@@ -267,6 +276,7 @@ fn restores() {
             tree: &[("d", Dir(0o700))],
             name: "d/.",
             lines: "user::rw-\ngroup::r-x\nother::---\ndefault:user::rwx\ndefault:group::r-x\ndefault:other::---\n",
+            proposed: "u::rw-,g::r-x,o::---,d:u::rwx,d:g::r-x,d:o::---",
             plain: Stored("d", 0o650),
             physical: Stored("d", 0o650),
         },
@@ -275,6 +285,7 @@ fn restores() {
             tree: &[("f", File(0o600))],
             name: "f/",
             lines: "user::rwx\ngroup::r-x\nother::r-x\n",
+            proposed: "",
             plain: Refused("Not a directory"),
             physical: Refused("Not a directory"),
         },
@@ -282,6 +293,7 @@ fn restores() {
             tree: &[("f", File(0o600))],
             name: "f/.",
             lines: "user::rwx\ngroup::r-x\nother::r-x\n",
+            proposed: "",
             plain: Refused("Not a directory"),
             physical: Refused("Not a directory"),
         },
@@ -289,6 +301,7 @@ fn restores() {
             tree: &[("d", Dir(0o700))],
             name: "d/",
             lines: "user::rwx\ngroup::r-x\nother::r-x\n",
+            proposed: "u::rwx,g::r-x,o::r-x,*",
             plain: Set("d", 0o755),
             physical: Set("d", 0o755),
         },
@@ -296,13 +309,14 @@ fn restores() {
             tree: &[("f", File(0o600))],
             name: "f",
             lines: "user::rw-\ngroup::r--\nother::---\ndefault:user::rwx\ndefault:group::r-x\ndefault:other::---\n",
+            proposed: "u::rw-,g::r--,o::---,d:u::rwx,d:g::r-x,d:o::---",
             plain: Refused("Only directories can have default ACLs"),
             physical: Refused("Only directories can have default ACLs"),
         },
-        Case { tree: &[("f", File(0o000))], name: "f", lines: PLAIN, plain: UNREADABLE, physical: UNREADABLE },
+        Case { tree: &[("f", File(0o000))], name: "f", lines: PLAIN, proposed: if cfg!(target_os = "linux") { PROPOSED } else { "" }, plain: UNREADABLE, physical: UNREADABLE },
     ];
     for (n, case) in cases.iter().enumerate() {
-        for (options, outcome) in [(&[][..], case.plain), (&["-P"], case.physical), (&["--test"], Passed), (&["--test", "-P"], Passed)] {
+        for (options, outcome) in [(&[][..], case.plain), (&["-P"], case.physical), (&["--test"], case.plain), (&["--test", "-P"], case.physical)] {
             let what = format!("case {n}, block {:?}, {options:?}", case.name);
             let test = options.contains(&"--test");
             let s = Scratch::new(&format!("restore-{n}-{}", options.concat()));
@@ -323,20 +337,17 @@ fn restores() {
             let mut expected = modes(&s.0, case.tree);
             let restore = format!("--restore={}", s.path("backup"));
             let (status, out, err) = call(&[options, &[restore.as_str()]].concat());
-            let outcome = match outcome {
-                Stored(..) if !keeps => Refused("Operation not supported"),
-                other => other,
+            let file = format!("{}/{}", s.path("").trim_end_matches('/'), case.name.replace("\\040", " "));
+            let (outcome, proposal) = match outcome {
+                Passed => (Passed, String::new()),
+                _ if test && !case.proposed.is_empty() => (Passed, format!("{file}: {}\n", case.proposed)),
+                Stored(..) if !keeps => (Refused("Operation not supported"), String::new()),
+                other => (other, String::new()),
             };
-            if !test {
-                assert_eq!(out, "", "{what}");
-                match outcome {
-                    Refused(message) => {
-                        assert_eq!(status, 1, "{what}: {err}");
-                        assert!(err.starts_with("setfacl: ") && err.ends_with(&format!(": {message}\n")), "{what}: {err}");
-                        assert_eq!(err.lines().count(), 1, "{what}: {err}");
-                    }
-                    _ => assert_eq!((status, err.as_str()), (0, ""), "{what}"),
-                }
+            assert_eq!(out, proposal, "{what}");
+            match outcome {
+                Refused(message) => assert_eq!((status, err), (1, format!("setfacl: {file}: {message}\n")), "{what}"),
+                _ => assert_eq!((status, err.as_str()), (0, ""), "{what}"),
             }
             if let Set(name, mode) | Stored(name, mode) = outcome {
                 expected.iter_mut().find(|(n, _)| *n == name).unwrap().1 = mode;

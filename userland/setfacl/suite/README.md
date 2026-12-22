@@ -32,6 +32,8 @@ backup names a directory, restoring (on Linux) a file it cannot read, writing bo
 ACLs when the first takes away search permission, and leaving a file as
 it was when an ACL is refused. Another test fails each change of a
 restore in turn, over a file that is not on disk, and checks that
-everything is put back or that what could not be is reported. The rest
+everything is put back or that what could not be is reported. The table runs
+each restore with `--test` too, and checks the ACLs it prints, or that it
+prints nothing for a path it passes over. The rest
 cover the usage errors, which bcapture leaves to be written by hand, and
 the help and version output.

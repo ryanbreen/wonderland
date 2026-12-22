@@ -197,7 +197,9 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
 /// On Linux the handle is an O_PATH one, which needs no permission on the
 /// file and opens no device. Such a handle takes no changes itself, but its
 /// name in /proc/self/fd leads to the file it holds (open(2), O_PATH; proc(5)).
-/// Without /proc, and on the other hosts, the file is opened for reading.
+/// Without /proc, and on the other hosts, the file is opened for reading. The
+/// root directory's handle shows which it is before the file is looked up,
+/// since a second lookup of the name could find another file.
 pub struct Held {
     file: File,
     /// The handle's name in /proc/self/fd, where the calls go through it.
@@ -209,17 +211,38 @@ impl Held {
     /// it is followed.
     pub fn open(entry: &crate::Entry<'_>, follow: bool, directory: bool) -> io::Result<Held> {
         #[cfg(target_os = "linux")]
-        {
-            use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
-            let file = entry.pin(follow, directory)?;
-            let held = file.metadata()?;
-            let name = std::path::PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
-            let same = |m: std::fs::Metadata| (m.dev(), m.ino()) == (held.dev(), held.ino());
-            if !held.is_symlink() && std::fs::metadata(&name).is_ok_and(same) {
-                return Ok(Held { file, name: Some(name) });
-            }
-        }
+        return Held::open_named(entry, follow, directory, |file| {
+            format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(file)).into()
+        });
+        #[cfg(not(target_os = "linux"))]
         Ok(Held { file: entry.open_read(follow, directory)?, name: None })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn open_named(
+        entry: &crate::Entry<'_>,
+        follow: bool,
+        directory: bool,
+        name: impl Fn(&File) -> std::path::PathBuf,
+    ) -> io::Result<Held> {
+        use std::os::unix::fs::MetadataExt;
+        let leads_to = |name: &Path, file: &File| {
+            let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
+            matches!((std::fs::metadata(name), file.metadata()), (Ok(a), Ok(b)) if id(&a) == id(&b))
+        };
+        let root = crate::Entry { parent: None, name: Path::new("/") }.pin(true, true);
+        if !root.is_ok_and(|root| leads_to(&name(&root), &root)) {
+            return Ok(Held { file: entry.open_read(follow, directory)?, name: None });
+        }
+        let file = entry.pin(follow, directory)?;
+        if file.metadata()?.is_symlink() {
+            return Err(io::Error::from_raw_os_error(crate::errno::ELOOP));
+        }
+        let name = name(&file);
+        if !leads_to(&name, &file) {
+            return Err(io::Error::other("Cannot use the open file through /proc/self/fd"));
+        }
+        Ok(Held { file, name: Some(name) })
     }
 
     pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
@@ -291,4 +314,51 @@ fn account_field(table: &str, name: &[u8]) -> Option<u32> {
         }
         std::str::from_utf8(fields.nth(1)?).ok()?.parse().ok()
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
+
+    #[test]
+    fn a_held_file_is_looked_up_once() {
+        let dir = std::env::temp_dir().join(format!("bu-sys-held-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let report = dir.join("report");
+        let entry = crate::Entry { parent: None, name: &report };
+        // Whether handles can be used by name at all, and whether the
+        // file's own handle can.
+        for (names, own) in [(false, false), (true, false), (true, true)] {
+            for follow in [false, true] {
+                let what = format!("names {names}, own {own}, follow {follow}");
+                fs::write(&report, "first").unwrap();
+                let first = fs::metadata(&report).unwrap().ino();
+                // Another file takes the name as soon as the first is open.
+                let name = |file: &File| -> PathBuf {
+                    if file.metadata().unwrap().ino() != first {
+                        return if names { "/".into() } else { dir.join("missing") };
+                    }
+                    fs::rename(&report, dir.join("kept")).unwrap();
+                    fs::write(&report, "second").unwrap();
+                    dir.join(if own { "kept" } else { "missing" })
+                };
+                match Held::open_named(&entry, follow, false, name) {
+                    Ok(held) => {
+                        assert_eq!(held.metadata().unwrap().ino(), first, "{what}");
+                        assert_eq!((held.name.is_some(), names), (own, own), "{what}");
+                    }
+                    Err(e) => assert!(names && !own, "{what}: {e}"),
+                }
+            }
+            // A link is not followed unless asked, and not held itself.
+            let link = dir.join("link");
+            std::os::unix::fs::symlink(&report, &link).unwrap();
+            let entry = crate::Entry { parent: None, name: &link };
+            let error = Held::open_named(&entry, false, false, |_| if names { "/".into() } else { dir.join("missing") }).err();
+            assert_eq!(error.and_then(|e| e.raw_os_error()), Some(crate::errno::ELOOP), "names {names}");
+            fs::remove_file(&link).unwrap();
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
