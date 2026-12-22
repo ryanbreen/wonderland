@@ -479,6 +479,14 @@ poweroff = { path = "../../poweroff" }
 killall5 = { path = "../../killall5" }
 watchdog = { path = "../../watchdog" }
 runlevel = { path = "../../runlevel" }
+choom = { path = "../../choom" }
+pipesz = { path = "../../pipesz" }
+waitpid = { path = "../../waitpid" }
+accton = { path = "../../accton" }
+sa = { path = "../../sa" }
+lastcomm = { path = "../../lastcomm" }
+dump-acct = { path = "../../dump-acct" }
+ctrlaltdel = { path = "../../ctrlaltdel" }
 # Wave 3 (console).
 setleds = { path = "../../setleds" }
 kbdrate = { path = "../../kbdrate" }

@@ -58,6 +58,8 @@ and verification steps. Build the helpers alongside the command as needed.
 |---|---|
 | env | nice and nohup for SIGPIPE inheritance |
 | nice, setsid | true, false, or tty as named in the arguments |
+| choom | cat, which reads the adjustment back |
+| pipesz | echo, as named in the arguments |
 | timeout, taskset, flock, xargs | true or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
 | chroot | id or touch as named in the arguments |
@@ -107,7 +109,12 @@ no `/proc` here.
 Linux grants read and execute access to the staged helper for those cases.
 The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
-write access.
+write access. The `namei`, `lastcomm`, and `sa` suites read the same two
+files to name users and groups.
+
+On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
+which its `run` cases read back through `cat`, and the `pipesz` suite can
+read `/proc/sys/fs/pipe-max-size`, its default size.
 
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,
