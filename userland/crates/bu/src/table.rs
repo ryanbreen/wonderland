@@ -145,6 +145,7 @@ const COMMANDS: &[Command] = &[
     ("fsck.minix", "fsck-minix", Pipe::Default, fsck_minix::main),
     ("fsck.msdos", "fsck-fat", Pipe::Default, fsck_msdos::main),
     ("fsck.vfat", "fsck-fat", Pipe::Default, fsck_vfat::main),
+    ("fsfreeze", "fsfreeze", Pipe::Inherit, fsfreeze::main),
     ("fstrim", "fstrim", Pipe::Ignore, fstrim::main),
     ("ftp", "ftp", Pipe::Ignore, ftp::main),
     ("ftpd", "ftpd", Pipe::Ignore, ftpd::main),

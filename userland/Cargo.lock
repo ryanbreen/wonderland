@@ -379,6 +379,7 @@ dependencies = [
  "fsck-minix",
  "fsck-msdos",
  "fsck-vfat",
+ "fsfreeze",
  "fstrim",
  "ftp",
  "ftpd",
@@ -2868,6 +2869,15 @@ name = "fsck-vfat"
 version = "0.1.1"
 dependencies = [
  "bu-fat",
+]
+
+[[package]]
+name = "fsfreeze"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]

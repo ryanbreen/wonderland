@@ -131,6 +131,7 @@ fsck-fat
 fsck-minix
 fsck-msdos
 fsck-vfat
+fsfreeze
 fstrim
 ftp
 ftpd
