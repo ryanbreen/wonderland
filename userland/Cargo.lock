@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "accton"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "addgroup"
 version = "0.1.1"
 dependencies = [
@@ -232,6 +241,7 @@ dependencies = [
 name = "bu"
 version = "0.1.5"
 dependencies = [
+ "accton",
  "addgroup",
  "addpart",
  "addr2line",
@@ -274,6 +284,7 @@ dependencies = [
  "chgpasswd",
  "chgrp",
  "chmod",
+ "choom",
  "chown",
  "chpasswd",
  "chroot",
@@ -296,6 +307,7 @@ dependencies = [
  "cronnext",
  "crontab",
  "csplit",
+ "ctrlaltdel",
  "curl",
  "cut",
  "cxxfilt",
@@ -321,6 +333,7 @@ dependencies = [
  "dosfsck",
  "dosfslabel",
  "du",
+ "dump-acct",
  "dumpe2fs",
  "dumpkeys",
  "e2freefrag",
@@ -427,6 +440,7 @@ dependencies = [
  "klogd",
  "last",
  "lastb",
+ "lastcomm",
  "lastlog",
  "ldd",
  "less",
@@ -519,6 +533,7 @@ dependencies = [
  "pidwait",
  "ping",
  "pinky",
+ "pipesz",
  "pkill",
  "pmap",
  "poweroff",
@@ -560,6 +575,7 @@ dependencies = [
  "run-parts",
  "runlevel",
  "runuser",
+ "sa",
  "sa1",
  "sa2",
  "sadc",
@@ -679,6 +695,7 @@ dependencies = [
  "vlock",
  "vmstat",
  "w",
+ "waitpid",
  "wall",
  "watch",
  "watchdog",
@@ -724,6 +741,15 @@ name = "bu-accounts"
 version = "0.1.0"
 dependencies = [
  "bu-sys",
+]
+
+[[package]]
+name = "bu-acct"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -986,6 +1012,10 @@ dependencies = [
  "bu-utmp",
  "libbreenix",
 ]
+
+[[package]]
+name = "bu-intarg"
+version = "0.1.0"
 
 [[package]]
 name = "bu-io"
@@ -1899,6 +1929,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "choom"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "chown"
 version = "0.1.5"
 dependencies = [
@@ -2121,6 +2161,15 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-regex",
+ "bu-sys",
+]
+
+[[package]]
+name = "ctrlaltdel"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -2369,6 +2418,16 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-walk",
+]
+
+[[package]]
+name = "dump-acct"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3368,6 +3427,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lastcomm"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "lastlog"
 version = "0.1.1"
 dependencies = [
@@ -4244,6 +4313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pipesz"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "pkill"
 version = "0.1.5"
 dependencies = [
@@ -4620,6 +4699,16 @@ name = "runuser"
 version = "0.1.1"
 dependencies = [
  "bu-login",
+]
+
+[[package]]
+name = "sa"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5740,6 +5829,16 @@ dependencies = [
  "bu-proc",
  "bu-sys",
  "bu-utmp",
+]
+
+[[package]]
+name = "waitpid"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 # Workspace member paths. Top-level members are commands.
 # Dispatcher and support packages
+accton
 addgroup
 addpart
 addr2line
@@ -38,6 +39,7 @@ chfn
 chgpasswd
 chgrp
 chmod
+choom
 chown
 chpasswd
 chroot
@@ -59,6 +61,7 @@ crond
 cronnext
 crontab
 csplit
+ctrlaltdel
 curl
 cut
 cxxfilt
@@ -84,6 +87,7 @@ dos2unix
 dosfsck
 dosfslabel
 du
+dump-acct
 dumpe2fs
 dumpkeys
 e2freefrag
@@ -187,6 +191,7 @@ killall5
 klogd
 last
 lastb
+lastcomm
 lastlog
 ldd
 less
@@ -276,6 +281,7 @@ pidstat
 pidwait
 ping
 pinky
+pipesz
 pkill
 pmap
 poweroff
@@ -316,6 +322,7 @@ route
 run-parts
 runlevel
 runuser
+sa
 sa1
 sa2
 sadc
@@ -433,6 +440,7 @@ visudo
 vlock
 vmstat
 w
+waitpid
 wall
 watch
 watchdog
@@ -473,6 +481,7 @@ zstdgrep
 zstdless
 crates/bu
 crates/bu-accounts
+crates/bu-acct
 crates/bu-activity
 crates/bu-ar
 crates/bu-archive
@@ -502,6 +511,7 @@ crates/bu-http
 crates/bu-human
 crates/bu-inet
 crates/bu-initctl
+crates/bu-intarg
 crates/bu-io
 crates/bu-keyboard
 crates/bu-lines

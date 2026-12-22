@@ -37,6 +37,7 @@ pub mod icmp;
 pub mod klog;
 pub mod netcfg;
 pub mod nis;
+pub mod procctl;
 pub mod procinfo;
 pub mod sysinfo;
 pub mod util;
