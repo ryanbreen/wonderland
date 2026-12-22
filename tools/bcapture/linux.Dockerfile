@@ -68,3 +68,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends acct \
     && dpkg-query -W -f='${Package}\t${Version}\n' acct >> /usr/share/bcapture-versions \
     && rm -rf /var/log/account/* \
     && rm -rf /var/lib/apt/lists/*
+
+# getsubids, which reads /etc/subuid and /etc/subgid (subuid(5)).
+RUN apt-get update && apt-get install -y --no-install-recommends uidmap \
+    && dpkg-query -W -f='${Package}\t${Version}\n' uidmap >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
