@@ -180,6 +180,7 @@ irqtop
 isosize
 join
 kbd_mode
+kbdrate
 kill
 killall
 killall5
@@ -219,6 +220,7 @@ lzma
 lzop
 m4
 man
+mapscrn
 mcookie
 md5sum
 mesg
@@ -304,6 +306,7 @@ renice
 reset
 resize
 resize2fs
+resizecons
 resizepart
 rev
 rm
@@ -328,9 +331,11 @@ seq
 setfattr
 setfont
 setkeycodes
+setleds
 setpgid
 setsid
 setterm
+setvtrgb
 sfdisk
 sg
 sha1sum
