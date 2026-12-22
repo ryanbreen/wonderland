@@ -71,11 +71,11 @@ pub fn freeze(directory: &File, freeze: bool) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 fn control(file: &File, request: u64, arg: &mut i32) -> io::Result<()> {
     extern "C" {
-        fn ioctl(fd: i32, request: std::ffi::c_ulong, ...) -> i32;
+        fn ioctl(fd: i32, request: usize, ...) -> i32;
     }
     // SAFETY: both requests take a pointer to an int, which is live and
     // exclusive for the synchronous call.
-    if unsafe { ioctl(file.as_raw_fd(), request as std::ffi::c_ulong, arg as *mut i32) } < 0 {
+    if unsafe { ioctl(file.as_raw_fd(), request as usize, arg as *mut i32) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
