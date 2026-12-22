@@ -512,6 +512,9 @@ runcon = { path = "../../runcon" }
 setarch = { path = "../../setarch" }
 fsfreeze = { path = "../../fsfreeze" }
 lsmem = { path = "../../lsmem" }
+getfacl = { path = "../../getfacl" }
+setfacl = { path = "../../setfacl" }
+chacl = { path = "../../chacl" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 fadvise = { path = "../../fadvise" }
 ipcmk = { path = "../../ipcmk" }

@@ -73,3 +73,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends acct \
 RUN apt-get update && apt-get install -y --no-install-recommends uidmap \
     && dpkg-query -W -f='${Package}\t${Version}\n' uidmap >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# The POSIX ACL commands: getfacl, setfacl, and chacl (acl(5)).
+RUN apt-get update && apt-get install -y --no-install-recommends acl \
+    && dpkg-query -W -f='${Package}\t${Version}\n' acl >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

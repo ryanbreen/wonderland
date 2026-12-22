@@ -1,0 +1,159 @@
+//! POSIX ACLs (acl(5)) as Linux and Breenix keep them: the extended
+//! attributes `system.posix_acl_access` and `system.posix_acl_default`, whose
+//! value is the published layout (version 2, then one `{u16 tag, u16 perm,
+//! u32 id}` record per entry; Breenix PR #4422 takes the same layout). bu-acl
+//! encodes and decodes the value; this module moves it.
+//!
+//! A file with no ACL answers ENODATA, which `get` reports as `None` and
+//! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
+//! other ACL models) answer EOPNOTSUPP for every call, as Linux does on a
+//! filesystem without ACLs.
+use std::{io, path::Path};
+
+pub const ACCESS: &[u8] = b"system.posix_acl_access";
+pub const DEFAULT: &[u8] = b"system.posix_acl_default";
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+const ENODATA: i32 = 61;
+// intro(2) on macOS and FreeBSD: 45 is ENOTSUP and EOPNOTSUPP respectively,
+// "Operation not supported" on both.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+const EOPNOTSUPP: i32 = 45;
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn name(default: bool) -> &'static [u8] {
+    if default {
+        DEFAULT
+    } else {
+        ACCESS
+    }
+}
+
+#[cfg(target_os = "linux")]
+use crate::xattr::path as attr;
+
+#[cfg(target_os = "breenix")]
+mod attr {
+    use libbreenix::{error::Error, fs};
+    use std::{io, os::unix::ffi::OsStrExt, path::Path};
+
+    fn error(Error::Os(errno): Error) -> io::Error {
+        io::Error::from_raw_os_error(errno as i32)
+    }
+    pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
+        let path = path.as_os_str().as_bytes();
+        if no_follow {
+            fs::lgetxattr(path, name, buf)
+        } else {
+            fs::getxattr(path, name, buf)
+        }
+        .map_err(error)
+    }
+    pub fn set(path: &Path, no_follow: bool, name: &[u8], value: &[u8]) -> io::Result<()> {
+        let path = path.as_os_str().as_bytes();
+        if no_follow {
+            fs::lsetxattr(path, name, value, 0)
+        } else {
+            fs::setxattr(path, name, value, 0)
+        }
+        .map_err(error)
+    }
+    pub fn remove(path: &Path, no_follow: bool, name: &[u8]) -> io::Result<()> {
+        let path = path.as_os_str().as_bytes();
+        if no_follow {
+            fs::lremovexattr(path, name)
+        } else {
+            fs::removexattr(path, name)
+        }
+        .map_err(error)
+    }
+}
+
+/// The stored value of the access or default ACL, or `None` when the file
+/// has none.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn get(path: &Path, default: bool, follow: bool) -> io::Result<Option<Vec<u8>>> {
+    // One record per entry: 4 bytes of header and 8 per entry. Breenix keeps
+    // at most 511 entries; grow once if a Linux filesystem keeps more.
+    let mut buf = vec![0; 4 + 8 * 512];
+    loop {
+        match attr::get(path, !follow, name(default), &mut buf) {
+            Ok(len) => {
+                buf.truncate(len);
+                return Ok(Some(buf));
+            }
+            Err(e) if e.raw_os_error() == Some(ENODATA) => return Ok(None),
+            Err(e) if e.raw_os_error() == Some(34) && buf.len() < 1 << 20 => buf.resize(buf.len() * 4, 0),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn set(path: &Path, default: bool, follow: bool, value: &[u8]) -> io::Result<()> {
+    attr::set(path, !follow, name(default), value)
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn remove(path: &Path, default: bool, follow: bool) -> io::Result<()> {
+    match attr::remove(path, !follow, name(default)) {
+        Err(e) if e.raw_os_error() == Some(ENODATA) => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn get(path: &Path, _: bool, follow: bool) -> io::Result<Option<Vec<u8>>> {
+    unsupported(path, follow).map(|()| None)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn set(path: &Path, _: bool, follow: bool, _: &[u8]) -> io::Result<()> {
+    unsupported(path, follow)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn remove(path: &Path, _: bool, follow: bool) -> io::Result<()> {
+    unsupported(path, follow)
+}
+
+/// A missing file reports its own error first, as the attribute calls do.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
+    if follow {
+        std::fs::metadata(path)?;
+    } else {
+        std::fs::symlink_metadata(path)?;
+    }
+    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+/// The user ID of an account name, for an ACL entry's qualifier.
+pub fn user_id(name: &[u8]) -> Option<u32> {
+    #[cfg(target_os = "breenix")]
+    return account_field("/etc/passwd", name);
+    #[cfg(not(target_os = "breenix"))]
+    return crate::identity::user_by_name(name).map(|account| account.uid);
+}
+
+/// The group ID of a group name, for an ACL entry's qualifier.
+pub fn group_id(name: &[u8]) -> Option<u32> {
+    #[cfg(target_os = "breenix")]
+    return account_field("/etc/group", name);
+    #[cfg(not(target_os = "breenix"))]
+    return crate::identity::group_id(name);
+}
+
+/// The third field of the line of a passwd(5) or group(5) table that
+/// starts with the name.
+#[cfg(target_os = "breenix")]
+fn account_field(table: &str, name: &[u8]) -> Option<u32> {
+    let text = std::fs::read(table).ok()?;
+    text.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b':');
+        if name.is_empty() || fields.next()? != name {
+            return None;
+        }
+        std::str::from_utf8(fields.nth(1)?).ok()?.parse().ok()
+    })
+}

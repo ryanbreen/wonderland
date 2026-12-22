@@ -33,6 +33,7 @@ cal
 captoinfo
 cat
 cfdisk
+chacl
 chage
 chattr
 chcon
@@ -140,6 +141,7 @@ fuser
 gawk
 getconf
 getent
+getfacl
 getfattr
 getopt
 getsubids
@@ -343,6 +345,7 @@ sed
 sendmail
 seq
 setarch
+setfacl
 setfattr
 setfont
 setkeycodes

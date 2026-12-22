@@ -278,6 +278,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "cfdisk",
+ "chacl",
  "chage",
  "chattr",
  "chcon",
@@ -388,6 +389,7 @@ dependencies = [
  "gawk",
  "getconf",
  "getent",
+ "getfacl",
  "getfattr",
  "getopt",
  "getsubids",
@@ -596,6 +598,7 @@ dependencies = [
  "sendmail",
  "seq",
  "setarch",
+ "setfacl",
  "setfattr",
  "setfont",
  "setkeycodes",
@@ -759,6 +762,13 @@ dependencies = [
  "bu-diag",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "bu-acl"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
 ]
 
 [[package]]
@@ -1898,6 +1908,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-diag",
+ "bu-sys",
+]
+
+[[package]]
 name = "chage"
 version = "0.1.1"
 dependencies = [
@@ -2971,6 +2990,16 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-opt",
+]
+
+[[package]]
+name = "getfacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4908,6 +4937,16 @@ dependencies = [
 name = "setarch"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "setfacl"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-opt",
  "bu-sys",
