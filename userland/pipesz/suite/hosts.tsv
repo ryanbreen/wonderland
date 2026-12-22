@@ -16,8 +16,6 @@ set-stderr-file	macos-unsupported	host lacks the facility
 set-check	macos-unsupported	host lacks the facility
 run	macos-unsupported	host lacks the facility
 run-check	macos-unsupported	host lacks the facility
-missing-command	macos-unsupported	host lacks the facility
-command-first	macos-unsupported	host lacks the facility
 last-size	macos-unsupported	host lacks the facility
 negative-fd	macos-unsupported	host lacks the facility
 get-stdout	freebsd-unsupported	host lacks the facility
@@ -38,7 +36,5 @@ set-stderr-file	freebsd-unsupported	host lacks the facility
 set-check	freebsd-unsupported	host lacks the facility
 run	freebsd-unsupported	host lacks the facility
 run-check	freebsd-unsupported	host lacks the facility
-missing-command	freebsd-unsupported	host lacks the facility
-command-first	freebsd-unsupported	host lacks the facility
 last-size	freebsd-unsupported	host lacks the facility
 negative-fd	freebsd-unsupported	host lacks the facility

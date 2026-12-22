@@ -16,7 +16,6 @@
     {"id":"run-zero","argv":["-n","0","--","cat","/proc/self/oom_score_adj"],"source":"gnu"},
     {"id":"out-of-range","argv":["-n","2000","--","cat","/proc/self/oom_score_adj"],"source":"gnu"},
     {"id":"lower","argv":["-n","-5","--","cat","/proc/self/oom_score_adj"],"source":"gnu","env":{"BTEST_UNPRIVILEGED":"1"}},
-    {"id":"missing-command","argv":["-n","300","--","/nonexistent"],"source":"manual"},
     {"id":"options-after-command","argv":["-n","300","cat","-x"],"source":"gnu"},
     {"id":"extra","argv":["-p","1","-n","3","extra"],"source":"gnu"},
     {"id":"no-value","argv":["-p"],"source":"gnu"},

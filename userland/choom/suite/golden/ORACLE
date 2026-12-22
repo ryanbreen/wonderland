@@ -11,7 +11,6 @@ run-long	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857
 run-zero	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1
 out-of-range	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1
 lower	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1
-missing-command	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom manual: choom -n 300 -- /nonexistent; the reference ran in the pinned image; bcapture treats exit status 127 as a container failure	util-linux 2.41.5-0+deb13u1
 options-after-command	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1
 extra	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1
 no-value	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 choom	util-linux 2.41.5-0+deb13u1

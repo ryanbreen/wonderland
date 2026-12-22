@@ -17,8 +17,6 @@ set-check	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a85
 run	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1
 run-check	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1
 run-quiet	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1
-missing-command	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz manual: pipesz -s 4096 -- /nonexistent; the reference ran in the pinned image; bcapture treats exit status 127 as a container failure	util-linux-extra 2.41.5-0+deb13u1
-command-first	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz manual: pipesz extra -g; the reference ran in the pinned image; bcapture treats exit status 127 as a container failure	util-linux-extra 2.41.5-0+deb13u1
 bad-size	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1
 negative-size	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1
 fraction	sha256:49b20875e6e41f14236dcfebf8e7feb848098eb8d7b8baf1411e20fe18f3a857 pipesz	util-linux-extra 2.41.5-0+deb13u1

@@ -22,8 +22,6 @@
     {"id":"run","argv":["-s","4096","--","echo","ran"],"source":"gnu"},
     {"id":"run-check","argv":["-c","-s","4096","-n","99","--","echo","ran"],"source":"gnu"},
     {"id":"run-quiet","argv":["-q","-s","4096","-n","99","--","echo","ran"],"source":"gnu"},
-    {"id":"missing-command","argv":["-s","4096","--","/nonexistent"],"source":"manual"},
-    {"id":"command-first","argv":["extra","-g"],"source":"manual"},
     {"id":"bad-size","argv":["-s","abc"],"source":"gnu"},
     {"id":"negative-size","argv":["-s","-5"],"source":"gnu"},
     {"id":"fraction","argv":["-s","1.5"],"source":"gnu"},

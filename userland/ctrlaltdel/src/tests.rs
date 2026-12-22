@@ -58,10 +58,15 @@ fn hard_and_soft_switch_the_kernel() {
 #[test]
 fn errors_match_the_reference() {
     let mut user = fake(true, false);
-    assert_eq!(
-        call(&mut user, &["soft"]),
-        (1, String::new(), "ctrlaltdel: reboot: Operation not permitted\n".into())
-    );
+    // The reference's refusal for an unprivileged caller in the pinned
+    // image, which bcapture does not record.
+    for args in [&["soft"][..], &["hard"], &["hard", "extra"]] {
+        assert_eq!(
+            call(&mut user, args),
+            (1, String::new(), "ctrlaltdel: reboot: Operation not permitted\n".into()),
+            "{args:?}"
+        );
+    }
     assert_eq!(call(&mut user, &["--", "hard"]).2, "ctrlaltdel: unknown argument: --\n");
     assert_eq!(call(&mut user, &["HARD"]).2, "ctrlaltdel: unknown argument: HARD\n");
     assert_eq!(

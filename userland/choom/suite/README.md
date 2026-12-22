@@ -9,8 +9,9 @@ The `run` cases set choom's own adjustment and read it back with `cat
 /proc/self/oom_score_adj`, so they need the facility and do not run on
 macOS or FreeBSD (`hosts.tsv`). `lower` asks an unprivileged caller to go
 below its floor and expects the refusal; it runs only as the unprivileged
-variant. `missing-command` is written by hand because bcapture treats exit
-status 127 as a container failure.
+variant. A command that cannot start makes the reference exit 127, which
+bcapture treats as a container failure, so that case is a host test
+(`tests/live.rs`) instead.
 
 Showing a process with `-p` alone prints its score from
 /proc/PID/oom_score. Breenix has no out-of-memory killer and no score file,

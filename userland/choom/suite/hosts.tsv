@@ -1,5 +1,3 @@
-missing-command	macos-unsupported	host lacks the facility
-missing-command	freebsd-unsupported	host lacks the facility
 run	macos-unsupported	host lacks the facility
 run	freebsd-unsupported	host lacks the facility
 run-long	macos-unsupported	host lacks the facility

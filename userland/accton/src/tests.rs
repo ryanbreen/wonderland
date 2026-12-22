@@ -1,3 +1,10 @@
+//! accton has no suite. The pinned container runs the reference without
+//! privilege, so every `on`, `off`, and file case fails with EPERM, which
+//! bcapture does not record, and its other output is usage text, which
+//! bcapture leaves unrecorded too. These tests cover the calls each form
+//! makes, the refusal the reference printed for each, the exit status that
+//! carries the error number, and the usage complaints. See acct(2) and
+//! acct(5); Breenix serves acct(2) through K55.
 use super::*;
 
 #[derive(Default)]
@@ -53,6 +60,32 @@ fn the_exit_status_is_the_error_number() {
         assert_eq!(status, errno as u8);
         assert_eq!(out, "Turning on process accounting, file set to 'pacct'.\n");
         assert_eq!(err, format!("accton: {text}\n"));
+    }
+}
+
+/// An unprivileged caller announces the change and then reports the
+/// refusal, as the reference did in the pinned image for each of these
+/// (bcapture does not record a refused call, so the suite cannot).
+#[test]
+fn an_unprivileged_caller_is_refused_after_the_announcement() {
+    let on = "Turning on process accounting, file set to the default '/var/log/account/pacct'.\n";
+    let off = "Turning off process accounting.\n";
+    for (args, announced) in [
+        (&["on"][..], on),
+        (&["off"][..], off),
+        (&["OFF"][..], off),
+        (&["--", "off"][..], off),
+        (&["acct.log"][..], "Turning on process accounting, file set to 'acct.log'.\n"),
+    ] {
+        let mut fake = Fake {
+            refuse: Some(1),
+            ..Fake::default()
+        };
+        assert_eq!(
+            call(&mut fake, args),
+            (1, announced.to_string(), "accton: Operation not permitted\n".into()),
+            "{args:?}"
+        );
     }
 }
 
