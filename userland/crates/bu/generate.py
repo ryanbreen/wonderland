@@ -50,9 +50,10 @@ ed red
 tic captoinfo infotocap
 vi ex view
 xz lzcat lzma unlzma unxz xzcat
-zdiff zcmp
-zgrep zegrep zfgrep
-zless zmore
+xzdec lzmadec
+zdiff zcmp bzcmp bzdiff lzcmp lzdiff xzcmp xzdiff
+zgrep zegrep zfgrep bzgrep bzegrep bzfgrep lzgrep lzegrep lzfgrep xzgrep xzegrep xzfgrep
+zless zmore bzless bzmore lzless lzmore xzless xzmore
 zstd unzstd zstdcat
 """
 PUBLIC = {"c++filt", "mkfs.minix", "fsck.minix", "mkfs.fat", "mkfs.vfat", "mkfs.ext2", "fsck.ext2",

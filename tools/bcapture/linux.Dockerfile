@@ -73,3 +73,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends acct \
 RUN apt-get update && apt-get install -y --no-install-recommends uidmap \
     && dpkg-query -W -f='${Package}\t${Version}\n' uidmap >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# xzdec and lzmadec, the small decoders from XZ Utils.
+RUN apt-get update && apt-get install -y --no-install-recommends xzdec \
+    && dpkg-query -W -f='${Package}\t${Version}\n' xzdec >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

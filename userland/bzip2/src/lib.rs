@@ -565,6 +565,40 @@ fn preserve(path: &Path, out: &File, meta: &Metadata) -> io::Result<()> {
     )
 }
 
+/// In-process bzip2 -cdf for the search, comparison, and paging commands. Data
+/// without a bzip2 signature is copied unchanged.
+pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
+    let mut opts = Options {
+        name: "bzip2",
+        version: "",
+        mode: Mode::Decompress,
+        force: true,
+        quiet: true,
+        verbosity: 0,
+        width: 0,
+        stdout: true,
+        keep: true,
+        small: false,
+        level: 9,
+        meter: Meter::default(),
+    };
+    let mut out = io::BufWriter::new(output);
+    let result = opts.restore(input, &mut out);
+    let flushed = out.flush();
+    // A second attempt to flush on drop could write to a closed pipe again.
+    let _ = out.into_parts();
+    let reason = match result {
+        Ok(_) => return flushed,
+        Err(DecodeError::Io(e)) => return Err(e),
+        Err(DecodeError::Truncated) => "Compressed file ends unexpectedly",
+        Err(DecodeError::Corrupt) => "Data integrity error when decompressing",
+        Err(DecodeError::Magic) => "not a bzip2 file",
+        Err(DecodeError::Randomised) => "randomised blocks are unsupported",
+        Err(DecodeError::Limit) => "decoder work limit exceeded",
+    };
+    Err(io::Error::new(io::ErrorKind::InvalidData, reason))
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("bzip2", env!("CARGO_PKG_VERSION"), argv)
 }
