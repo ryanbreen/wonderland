@@ -1,0 +1,10 @@
+Usage: setleds [-v] [-L] [-D] [-F] [{+|-}num] [{+|-}caps] [{+|-}scroll]
+Report or change NumLock, CapsLock, and ScrollLock on the console that is
+standard input. Without a setting, report them; +NAME sets and -NAME clears.
+
+  -F, --flags     change the console's flags (the default)
+  -D, --default   change the flags and their defaults, which a reset restores
+  -L, --leds      change only the lights; alone, let them follow the flags again
+  -v, --verbose   report the settings before and after the change
+  -h, --help      show this help
+  -V, --version   show the version

@@ -1,0 +1,8 @@
+query	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds	kbd 2.7.1-2
+set	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds	kbd 2.7.1-2
+lights	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds	kbd 2.7.1-2
+defaults	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds	kbd 2.7.1-2
+verbose	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds	kbd 2.7.1-2
+unrecognized	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds bogus	kbd 2.7.1-2; manual: the reference follows its diagnostic with its usage text on stderr, which ours writes fresh; in the image the reference printed `setleds: Unrecognized argument: bogus` and its usage text on stderr, nothing on stdout, and exited 64
+help	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds --help	kbd 2.7.1-2; manual: the reference writes its own usage text on stderr and exits 0; ours writes its help on stdout and exits 0
+version	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 setleds --version	kbd 2.7.1-2; manual: the reference prints `setleds from kbd 2.7.1`; ours prints the Wonderland version line

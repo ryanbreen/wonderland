@@ -1,0 +1,9 @@
+Usage: resizecons COLSxROWS
+  or:  resizecons COLS ROWS
+  or:  resizecons -lines ROWS
+Change the size of the virtual consoles to COLS columns and ROWS rows, or
+to ROWS rows with the columns they have. ROWS after -lines is one of 25,
+28, 30, 34, 36, 40, 44, 50, and 60.
+
+  -h, --help     show this help
+  -V, --version  show the version

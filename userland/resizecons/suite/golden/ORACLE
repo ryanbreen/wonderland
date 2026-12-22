@@ -1,0 +1,10 @@
+zero	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+no-rows	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+no-columns	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+letters	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+negative	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+extra	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons	kbd 2.7.1-2
+no-size	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons 80	kbd 2.7.1-2; manual: the reference writes `resizecons:` and its usage text on stderr and exits 1; ours writes its own help there and exits 1
+lines-unlisted	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons -lines 99	kbd 2.7.1-2; manual: the reference refuses every -lines with `resizecons: resizecons: invalid columns number 0` and exits 1; ours keeps the columns as resizecons(8) describes and refuses a row count its usage does not list, with its help, and exits 1
+help	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons --help	kbd 2.7.1-2; manual: the reference writes `resizecons:` and its usage text on stderr and exits 1; ours writes its help on stdout and exits 0
+version	sha256:cd5adb333a632b1d19c0bc101e59f6e8a6edffc5384247af7ce25d5385874d73 resizecons --version	kbd 2.7.1-2; manual: the reference refuses --version with its usage text and exits 1, and prints `resizecons from kbd 2.7.1` for -V; ours prints the Wonderland version line for both

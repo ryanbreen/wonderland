@@ -1,0 +1,10 @@
+no-console	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+map	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+missing	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+save	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+extra	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+not-console	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn	kbd 2.7.1-2
+verbose	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn -v text.map	kbd 2.7.1-2; manual: the reference follows its diagnostic with its usage text on stderr, which ours writes fresh; in the image the reference printed `mapscrn: invalid option -- 'v'` and its usage text on stderr, nothing on stdout, and exited 64; the reference lists -v in its help and manual page but refuses it, and ours refuses it too
+unrecognized	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn --bogus	kbd 2.7.1-2; manual: the reference follows its diagnostic with its usage text on stderr, which ours writes fresh; in the image the reference printed `mapscrn: unrecognized option '--bogus'` and its usage text on stderr, nothing on stdout, and exited 64
+help	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn --help	kbd 2.7.1-2; manual: the reference writes its own usage text on stderr and exits 0; ours writes its help on stdout and exits 0
+version	sha256:c08d84cd4a68c08a7a38a2fac4a223634459d3f59e82a30ee7a861d018a3eb72 mapscrn --version	kbd 2.7.1-2; manual: the reference prints `mapscrn from kbd 2.7.1`; ours prints the Wonderland version line

@@ -215,6 +215,14 @@ Fedora's util-linux package because Debian's cal has a different interface.
     docker build -t breenix-p2c-oracle -f dump.Dockerfile .
     docker build -t breenix-p2c-util -f cal.Dockerfile .
 
+kbd builds resizecons for x86 only, so its reference runs in an amd64 image
+of Debian trixie with the same kbd release as the Linux image. Build it, then
+capture with `--linux`, its image ID in `BCAPTURE_LINUX_IMAGE`, and
+`DOCKER_DEFAULT_PLATFORM=linux/amd64`, which keeps Docker's platform warning
+out of the goldens on an arm64 host.
+
+    docker build -t breenix-bcapture-resizecons -f resizecons.Dockerfile .
+
 Capture od, basenc, base32, and base64 on Linux. For cases that seek,
 supply a named fixture file because Docker pipes standard input. For wc,
 the wrapper restores regular-file stdin so column widths match replay. It

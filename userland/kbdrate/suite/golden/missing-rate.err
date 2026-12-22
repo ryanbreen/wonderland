@@ -1,0 +1,11 @@
+{prog}: option requires an argument -- 'r'
+Usage: kbdrate [-r RATE] [-d DELAY] [-p] [-s]
+Set the keyboard's repeat rate and the delay before a held key repeats.
+Without -r or -d, set 10.9 characters a second after 250 ms.
+
+  -r, --rate=RATE    repeat RATE characters a second
+  -d, --delay=DELAY  start repeating after DELAY milliseconds
+  -p, --print        report the current setting and change nothing
+  -s, --silent       do not report the new setting
+  -h, --help         show this help
+  -V, --version      show the version

@@ -1,0 +1,9 @@
+Usage: mapscrn [-o FILE] [-C DEVICE] [MAP-FILE]
+Load the console's screen map from MAP-FILE, the table that turns each byte
+written to the console into the character shown: 256 bytes, 512 bytes of
+Unicode values, or lines of two columns, the byte and its character.
+
+  -o, --output=FILE     save the map in use to FILE first
+  -C, --console=DEVICE  use this console
+  -h, --help            show this help
+  -V, --version         show the version
