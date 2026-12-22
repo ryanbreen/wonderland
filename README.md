@@ -93,6 +93,12 @@ Breenix tree, which supplies the real `libs/libbreenix`. The copy here is a
 placeholder: `scripts/check.py` requires each dependency on it to be gated to
 `target_os = "breenix"`, so builds for other hosts do not compile it.
 
+## Roadmap
+
+The goal is for Wonderland to build itself with its own tools. It cannot yet:
+[ROADMAP.md](ROADMAP.md) says what exists, what is missing, and how anyone will be able
+to check the result.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLEAN-ROOM.md](CLEAN-ROOM.md). To report a
