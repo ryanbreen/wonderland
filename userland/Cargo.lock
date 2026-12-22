@@ -593,6 +593,7 @@ dependencies = [
  "sed",
  "sendmail",
  "seq",
+ "setarch",
  "setfattr",
  "setfont",
  "setkeycodes",
@@ -4880,6 +4881,15 @@ dependencies = [
  "bu-num",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "setarch"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 

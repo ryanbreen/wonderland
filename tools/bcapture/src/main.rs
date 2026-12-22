@@ -366,6 +366,13 @@ impl Oracle {
                 {
                     cmd.arg("--cap-add=SYS_PACCT");
                 }
+                // Docker's default seccomp profile admits personality(2) for
+                // only a few values and answers the rest with EPERM, which
+                // the guest's kernel never does. setarch's cases run without
+                // that filter, still with no capabilities.
+                if self.name() == "setarch" {
+                    cmd.arg("--security-opt=seccomp=unconfined");
+                }
                 // ISC cron creates its validation temporary even for -n.
                 if path == "/usr/bin/crontab" {
                     cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");

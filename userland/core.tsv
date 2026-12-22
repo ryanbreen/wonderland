@@ -340,6 +340,7 @@ sdiff
 sed
 sendmail
 seq
+setarch
 setfattr
 setfont
 setkeycodes
