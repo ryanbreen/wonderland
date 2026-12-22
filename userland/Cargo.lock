@@ -472,6 +472,7 @@ dependencies = [
  "lsirq",
  "lslocks",
  "lslogins",
+ "lsmem",
  "lsof",
  "lspci",
  "lsusb",
@@ -3753,6 +3754,15 @@ name = "lslogins"
 version = "0.1.0"
 dependencies = [
  "bu-shadow",
+]
+
+[[package]]
+name = "lsmem"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]

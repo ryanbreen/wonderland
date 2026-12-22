@@ -220,6 +220,7 @@ lsfd
 lsipc
 lsirq
 lslocks
+lsmem
 lsof
 lspci
 lsusb

@@ -574,3 +574,4 @@ runcon	-t -c	-c,--compute -t:,--type: -u:,--user: -r:,--role: -l:,--range: --hel
 # setarch also answers as linux32, linux64, uname26, i386, and x86_64.
 setarch	-R -v --list --show --uname-2.6 -L -3	-B,--32bit -F,--fdpic-funcptrs -I,--short-inode -L,--addr-compat-layout -R,--addr-no-randomize -S,--whole-seconds -T,--sticky-timeouts -X,--read-implies-exec -Z,--mmap-page-zero -3,--3gb --4gb --uname-2.6 -v,--verbose --list --show? -h,--help -V,--version
 fsfreeze	-f -u	-f,--freeze -u,--unfreeze -h,--help -V,--version
+lsmem	-a -b -o -J -S --summary	-a,--all -b,--bytes -J,--json -n,--noheadings -o:,--output: --output-all -P,--pairs -r,--raw -S:,--split: -s:,--sysroot: --summary? -h,--help -V,--version

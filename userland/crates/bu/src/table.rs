@@ -245,6 +245,7 @@ const COMMANDS: &[Command] = &[
     ("lslocks", "lslocks", Pipe::Default, lslocks::main),
     #[cfg(target_os = "breenix")]
     ("lslogins", "lslogins", Pipe::Ignore, lslogins::main),
+    ("lsmem", "lsmem", Pipe::Inherit, lsmem::main),
     ("lsof", "lsof", Pipe::Default, lsof::main),
     ("lspci", "lspci", Pipe::Inherit, lspci::main),
     ("lsusb", "lsusb", Pipe::Inherit, lsusb::main),
