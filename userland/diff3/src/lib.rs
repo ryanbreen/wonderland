@@ -14,6 +14,9 @@ Compare three versions of a file.
   -E, --show-overlap        Mark conflicts with just the two alternatives.
   -3, --easy-only           Apply only nonoverlapping changes.
   -x, --overlap-only        Apply only conflicting changes.
+  -X                        Write only overlapping changes.
+  -i                        Append write and quit commands to an ed script.
+  --strip-trailing-cr       Remove CR before each newline.
   -L, --label NAME          Set a marker label in operand order.
   -T, --initial-tab         Indent report lines with a tab.
   -a, --text                Compare binary input as lines.
@@ -28,6 +31,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("show-overlap", Some('E'), Arg::Flag),
     Spec::new("easy-only", Some('3'), Arg::Flag),
     Spec::new("overlap-only", Some('x'), Arg::Flag),
+    Spec::short_only("overlap-only", 'X'),
+    Spec::short_only("write-quit", 'i'),
+    Spec::new("strip-trailing-cr", None, Arg::Flag),
     Spec::new("label", Some('L'), Arg::Required),
     Spec::new("initial-tab", Some('T'), Arg::Flag),
     Spec::new("text", Some('a'), Arg::Flag),
@@ -295,10 +301,13 @@ fn run(p: Parsed) -> io::Result<u8> {
     let mut labels = p.operands.clone();
     let mut count = 0;
     let mut mode = None;
+    let (mut quit, mut strip) = (false, false);
     let (mut merge, mut tab, mut text) = (false, false, false);
     for o in p.options {
         match o.name {
             "merge" => merge = true,
+            "write-quit" => quit = true,
+            "strip-trailing-cr" => strip = true,
             "initial-tab" => tab = true,
             "text" => text = true,
             "label" if count < 3 => {
@@ -314,9 +323,22 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
     }
     let mode = mode.unwrap_or(if merge { "show-all" } else { "report" });
-    let Some(files) = read_inputs(&p.operands, text)? else {
+    let Some(mut files) = read_inputs(&p.operands, text)? else {
         return Ok(2);
     };
+    if strip {
+        for data in &mut files {
+            let mut used = 0;
+            for i in 0..data.len() {
+                if data[i] == b'\r' && data.get(i + 1) == Some(&b'\n') {
+                    continue;
+                }
+                data[used] = data[i];
+                used += 1;
+            }
+            data.truncate(used);
+        }
+    }
     let lines: [Lines; 3] = files
         .each_ref()
         .map(|d| d.split_inclusive(|&c| c == b'\n').collect());
@@ -406,6 +428,9 @@ fn run(p: Parsed) -> io::Result<u8> {
     }
     if merge {
         copy(&mut out, &lines[0][cursor..])?
+    }
+    if script && quit {
+        out.write_all(b"w\nq\n")?;
     }
     Ok(status)
 }
