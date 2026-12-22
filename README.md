@@ -1,7 +1,5 @@
 # Wonderland
 
-Wonderland began with a question: how deep does the rabbit hole go? How far can AI coding agents get rebuilding the GNU command-line tools in Rust, clean-room, as drop-in replacements? AI coding agents wrote the code here. What waits at the bottom is, I hope, a wonderland.
-
 Wonderland is an offshoot of Breenix, my project to build a brand-new POSIX operating system from scratch. I wanted Breenix to have a userland of its own rather than BusyBox or something like it, and Wonderland grew out of that.
 
 Wonderland is a portable, clean-room, GNU-compatible userland written in
