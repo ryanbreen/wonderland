@@ -101,11 +101,16 @@ cmp published stage1 && cmp stage1 stage2 && echo identical
 A match proves that the published binary reproduces itself from that source, with that
 recipe. Anyone can repeat the test without trusting our build machine.
 
-It does not prove that the binary is honest. A tampered compiler can recognize its own
-source and put the tampering back each time, and all three files would still match. It
-does not prove that the source is free of bugs, either.
+It does not prove that the binary is honest. In his Turing Award lecture,
+["Reflections on Trusting Trust"](https://doi.org/10.1145/358198.358210) (1984), Ken
+Thompson showed that a compiler binary can carry a backdoor that appears nowhere in its
+source. It recognizes its own source and puts the tampering back each time, so all three
+files still match, and reading every line of the source would not reveal it. This applies
+to every compiler, including the one you use now, and it is worth asking about any project
+that ships one. Nor does a match prove that the source is free of bugs, and a backdoor
+written openly in the source would pass too.
 
-So the rule has a second half, known as
+So the rule has a second half, David A. Wheeler's
 [diverse double-compiling](https://dwheeler.com/trusting-trust/). Build the same source
 with a compiler obtained independently, then use the result to build the source again:
 
