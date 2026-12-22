@@ -9,6 +9,7 @@
 use bu_sys::storage::{self, flag};
 use std::{
     ffi::{OsStr, OsString},
+    fs::File,
     io::{self, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
@@ -181,41 +182,54 @@ impl Changer {
             // A link has no flags; the reference leaves named links alone.
             return Ok(());
         }
-        self.change(path)?;
-        if self.request.recursive && meta.is_dir() {
-            self.directory(path)?;
+        let top = bu_sys::Entry { parent: None, name: Path::new(path) };
+        self.entry(&top, path)
+    }
+
+    /// Change one entry, opened without following a link, and with -R the
+    /// entries under it. -R walks by open directory, never by path, so a
+    /// directory swapped for a link mid-walk cannot lead it out of the tree.
+    fn entry(&mut self, entry: &bu_sys::Entry<'_>, shown: &OsStr) -> io::Result<()> {
+        let file = match entry.open_read_nofollow() {
+            Ok(f) => f,
+            // An entry that is (or has become) a link is left alone.
+            Err(_) if entry.status().is_ok_and(|s| s.st_mode & 0o170000 == 0o120000) => {
+                return Ok(());
+            }
+            Err(e) => {
+                self.fail(&e, "while trying to open", shown);
+                return Ok(());
+            }
+        };
+        self.change(&file, shown)?;
+        if self.request.recursive && file.metadata().is_ok_and(|m| m.is_dir()) {
+            self.directory(&file, shown)?;
         }
         Ok(())
     }
 
-    fn directory(&mut self, dir: &OsStr) -> io::Result<()> {
-        let names = match std::fs::File::open(dir).and_then(|f| bu_sys::directory_names(&f)) {
+    fn directory(&mut self, dir: &File, shown: &OsStr) -> io::Result<()> {
+        let names = match bu_sys::directory_names(dir) {
             Ok(n) => n,
             Err(e) => {
-                self.fail(&e, "while reading directory", dir);
+                self.fail(&e, "while reading directory", shown);
                 return Ok(());
             }
         };
         for name in names {
-            let mut path = dir.as_bytes().to_vec();
+            let mut path = shown.as_bytes().to_vec();
             path.push(b'/');
             path.extend_from_slice(name.as_bytes());
-            self.operand(&OsString::from_vec(path))?;
+            let child = bu_sys::Entry { parent: Some(dir), name: Path::new(&name) };
+            self.entry(&child, &OsString::from_vec(path))?;
         }
         Ok(())
     }
 
-    fn change(&mut self, path: &OsStr) -> io::Result<()> {
-        let file = match lsattr::open_for_flags(Path::new(path)) {
-            Ok(f) => f,
-            Err(e) => {
-                self.fail(&e, "while trying to open", path);
-                return Ok(());
-            }
-        };
+    fn change(&mut self, file: &File, path: &OsStr) -> io::Result<()> {
         let r = &self.request;
         if r.set.is_some() || r.add | r.remove != 0 {
-            let old = match storage::flags(&file) {
+            let old = match storage::flags(file) {
                 Ok(f) => f,
                 Err(e) => {
                     self.fail(&e, "while reading flags on", path);
@@ -223,7 +237,7 @@ impl Changer {
                 }
             };
             let new = apply(r, old);
-            if let Err(e) = storage::set_flags(&file, new) {
+            if let Err(e) = storage::set_flags(file, new) {
                 self.fail(&e, "while setting flags on", path);
                 return Ok(());
             }
@@ -235,7 +249,7 @@ impl Changer {
             }
         }
         if let Some(version) = self.request.version {
-            if let Err(e) = storage::set_version(&file, version) {
+            if let Err(e) = storage::set_version(file, version) {
                 self.fail(&e, "while setting version on", path);
                 return Ok(());
             }
@@ -247,7 +261,7 @@ impl Changer {
             }
         }
         if let Some(project) = self.request.project {
-            if let Err(e) = storage::set_project(&file, project) {
+            if let Err(e) = storage::set_project(file, project) {
                 self.fail(&e, "while setting project on", path);
                 return Ok(());
             }

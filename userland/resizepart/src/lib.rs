@@ -16,7 +16,7 @@ use bu_sys::{
     storage::{self, Partition},
 };
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     os::{fd::AsFd, unix::fs::FileTypeExt},
     process::ExitCode,
@@ -46,12 +46,18 @@ fn start(file: &mut File, number: i32) -> Result<i64, String> {
     let listing = list::read(file, sector, size / sector, None)
         .map_err(|e| bu_diag::file_error(&e))?
         .ok_or_else(missing)?;
-    let entry = listing
-        .entries
-        .iter()
-        .find(|e| i64::from(e.number) == i64::from(number))
-        .ok_or_else(missing)?;
-    i64::try_from(entry.start * sector).map_err(|_| missing())
+    start_in(&listing, number, sector).ok_or_else(missing)
+}
+
+/// Partition `number`'s start in bytes, on a table of `sector`-byte sectors.
+fn start_in(listing: &list::Listing, number: i32, sector: u64) -> Option<i64> {
+    let entry = listing.entries.iter().find(|e| i64::from(e.number) == i64::from(number))?;
+    entry.start.checked_mul(sector).and_then(|b| i64::try_from(b).ok())
+}
+
+/// LENGTH, in 512-byte sectors, as bytes.
+fn length_bytes(length: &OsStr) -> Option<i64> {
+    length.to_str()?.parse::<i64>().ok()?.checked_mul(512)
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -95,7 +101,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             )
         }
     };
-    let Some(length) = length.to_str().and_then(|s| s.parse::<i64>().ok()).and_then(|n| n.checked_mul(512)) else {
+    let Some(length) = length_bytes(length) else {
         return diag.error(
             format_args!("invalid length argument: '{}'", length.to_string_lossy()),
             1,
@@ -107,5 +113,36 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             format_args!("failed to resize partition: {}", bu_diag::file_error(&e)),
             1,
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bu_part::list::{Entry, Listing, Scheme};
+
+    // The device-side half the container cannot run: the start BLKPG is
+    // given comes from the table, in its own sector size, and LENGTH is in
+    // 512-byte sectors.
+    #[test]
+    fn the_request_comes_from_the_table() {
+        let entry = |number, start| Entry {
+            number,
+            start,
+            sectors: 2048,
+            kind: "0x83".into(),
+            uuid: String::new(),
+            name: String::new(),
+            flags: 0,
+        };
+        let listing = Listing { scheme: Scheme::Dos, entries: vec![entry(1, 2048), entry(5, 8192)] };
+        assert_eq!(start_in(&listing, 1, 512), Some(1048576));
+        assert_eq!(start_in(&listing, 5, 4096), Some(33554432));
+        assert_eq!(start_in(&listing, 2, 512), None);
+        let far = Listing { scheme: Scheme::Gpt, entries: vec![entry(1, u64::MAX / 2)] };
+        assert_eq!(start_in(&far, 1, 512), None);
+        assert_eq!(length_bytes(OsStr::new("2048")), Some(1048576));
+        assert_eq!(length_bytes(OsStr::new("x")), None);
+        assert_eq!(length_bytes(OsStr::new("18014398509481984")), None);
     }
 }

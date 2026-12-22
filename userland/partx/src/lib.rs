@@ -25,9 +25,11 @@ use std::{
     io::{self, Write},
     os::{
         fd::AsFd,
-        unix::{ffi::OsStrExt, fs::FileTypeExt},
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::FileTypeExt,
+        },
     },
-    path::Path,
     process::ExitCode,
 };
 
@@ -145,7 +147,15 @@ pub fn columns(list: &str) -> Result<Vec<Column>, String> {
 
 /// `--nr`: M, M:, :N, M:N, or the older M-N; 0 means "not given".
 pub fn range(text: &str) -> Option<(i64, i64)> {
-    let number = |s: &str| if s.is_empty() { Some(0) } else { s.parse::<i64>().ok() };
+    // A partition number fits BLKPG's int. The reference takes a larger one
+    // modulo 2^32 (4294967297 selects partition 1); this refuses it instead.
+    let number = |s: &str| {
+        if s.is_empty() {
+            Some(0)
+        } else {
+            s.parse::<i64>().ok().filter(|n| n.unsigned_abs() <= i32::MAX as u64)
+        }
+    };
     if let Some((low, high)) = text.split_once(':') {
         return Some((number(low)?, number(high)?));
     }
@@ -197,6 +207,27 @@ pub enum Style {
     Pairs,
 }
 
+/// A value for -r or -P: each byte outside printable ASCII as `\xNN`, as the
+/// reference prints even in a UTF-8 locale (so `é` is `\xc3\xa9`). -r also
+/// escapes spaces; -P keeps them inside its quotes but escapes the quote and
+/// the backslash.
+pub fn escape(v: &str, pairs: bool) -> String {
+    let mut out = String::with_capacity(v.len());
+    for b in v.bytes() {
+        let plain = if pairs {
+            (b' '..0x7f).contains(&b) && b != b'"' && b != b'\\'
+        } else {
+            (b'!'..0x7f).contains(&b)
+        };
+        if plain {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    out
+}
+
 /// The partitions as a padded table, raw lines, or KEY="value" pairs.
 pub fn render(rows: &[Vec<String>], cols: &[Column], style: Style, headings: bool) -> String {
     let mut out = String::new();
@@ -206,24 +237,14 @@ pub fn render(rows: &[Vec<String>], cols: &[Column], style: Style, headings: boo
                 let pairs: Vec<_> = cols
                     .iter()
                     .zip(row)
-                    .map(|(c, v)| format!("{}=\"{}\"", c.name(), v))
+                    .map(|(c, v)| format!("{}=\"{}\"", c.name(), escape(v, true)))
                     .collect();
                 out.push_str(&pairs.join(" "));
                 out.push('\n');
             }
         }
         Style::Raw => {
-            let escape = |v: &str| {
-                v.bytes()
-                    .map(|b| {
-                        if b <= b' ' || b == 0x7f {
-                            format!("\\x{b:02x}")
-                        } else {
-                            (b as char).to_string()
-                        }
-                    })
-                    .collect::<String>()
-            };
+            let escape = |v: &str| escape(v, false);
             if headings {
                 let names: Vec<_> = cols.iter().map(|c| c.name()).collect();
                 out.push_str(&names.join(" "));
@@ -311,10 +332,46 @@ pub fn runs(numbers: &[u32]) -> Vec<String> {
     out
 }
 
-/// The partition numbers the kernel lists for `disk` in /proc/partitions.
-fn kernel_partitions(disk: &[u8]) -> Vec<u32> {
-    let base = disk.rsplit(|&b| b == b'/').next().unwrap_or(disk);
-    let data = std::fs::read("/proc/partitions").unwrap_or_default();
+/// The partition numbers the kernel lists for `disk` in /proc/partitions,
+/// by the disk's own name once links such as /dev/disk/by-id are resolved.
+/// `path` with its links resolved, or as given when it cannot be resolved.
+fn real(path: &OsStr) -> Vec<u8> {
+    std::fs::canonicalize(path).map_or_else(|_| path.as_bytes().to_vec(), |p| p.into_os_string().into_vec())
+}
+
+/// The kernel's name in `/proc/partitions` (`partitions`) for the device
+/// node at `path`, found by its device number.
+fn kernel_name(partitions: &[u8], path: &OsStr) -> Option<Vec<u8>> {
+    use std::os::unix::fs::MetadataExt;
+    let (major, minor) = bu_mount::device(std::fs::metadata(path).ok()?.rdev());
+    let (major, minor) = (major.to_string().into_bytes(), minor.to_string().into_bytes());
+    partitions.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|b| b.is_ascii_whitespace()).filter(|f| !f.is_empty());
+        let (a, b, name) = (fields.next()?, fields.next()?, fields.nth(1)?);
+        (a == major && b == minor).then(|| name.to_vec())
+    })
+}
+
+/// Whether the kernel agrees that `part` is partition `n` of `disk`. A
+/// node's name can mislead (a bind mount of another disk's node keeps the
+/// name it is mounted on), so where the kernel lists the devices their own
+/// names decide. Where it lists neither, the names given decide, unless
+/// `strict`: a change to the kernel's list needs the kernel's word.
+fn same_disk(partitions: Option<&[u8]>, part: &OsStr, disk: &OsStr, n: u32, strict: bool) -> bool {
+    let Some(partitions) = partitions else { return !strict };
+    match (kernel_name(partitions, part), kernel_name(partitions, disk)) {
+        (Some(p), Some(d)) => list::split_partition(&p).is_some_and(|(whole, k)| whole == d && k == n),
+        (None, None) => !strict,
+        _ => false,
+    }
+}
+
+/// The partition numbers the kernel lists for `disk`, or None when the
+/// kernel's list cannot be read.
+fn kernel_partitions(disk: &[u8]) -> Option<Vec<u32>> {
+    let resolved = real(OsStr::from_bytes(disk));
+    let base = resolved.rsplit(|&b| b == b'/').next().unwrap_or(&resolved);
+    let data = std::fs::read("/proc/partitions").ok()?;
     let mut numbers: Vec<u32> = data
         .split(|&b| b == b'\n')
         .filter_map(|line| line.split(|b| b.is_ascii_whitespace()).filter(|f| !f.is_empty()).nth(3))
@@ -323,7 +380,18 @@ fn kernel_partitions(disk: &[u8]) -> Vec<u32> {
         .map(|(_, n)| n)
         .collect();
     numbers.sort_unstable();
-    numbers
+    Some(numbers)
+}
+
+/// The byte offset and length BLKPG is given for a partition. An MBR
+/// extended partition holds the logical ones, so the kernel is told only of
+/// its first 1024 bytes, as the reference passes (observed with strace); a
+/// full span would overlap every logical partition.
+pub fn kernel_span(e: &Entry, dos: bool, sector: u64) -> (i64, i64) {
+    let start = (e.start * sector) as i64;
+    let extended = dos && e.number <= 4 && matches!(e.kind.as_str(), "0x5" | "0xf" | "0x85");
+    let length = if extended { 1024.max(sector).min(e.sectors * sector) } else { e.sectors * sector };
+    (start, length as i64)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -466,7 +534,8 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
         }
     };
     let on_disk = listing.as_ref().map_or(0, |(l, _)| l.entries.iter().map(|e| e.number).max().unwrap_or(0));
-    let last = i64::from(on_disk.max(kernel.last().copied().unwrap_or(0)));
+    let listed = kernel.as_ref().and_then(|k| k.last().copied()).unwrap_or(0);
+    let last = i64::from(on_disk.max(listed));
     let (low, high) = resolve(given, last);
     if r.verbose && r.mode == Mode::Add {
         let _ = writeln!(out, "range recount: max partno={last}, lower={}, upper={}", given.0, given.1);
@@ -474,7 +543,12 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     if low > high {
         return diag.error(format_args!("specified range <{low}:{high}> does not make sense"), 1);
     }
+    // No partition is listed past `last`, on the disk or by the kernel. When
+    // neither list could be read, the range stays as the user gave it, so
+    // an explicit -d --nr is still tried rather than skipped in silence.
+    let high = if listing.is_some() || kernel.is_some() { high.min(last) } else { high };
     let sector = listing.as_ref().map_or(512, |(_, s)| *s);
+    let dos = listing.as_ref().is_some_and(|(l, _)| l.scheme == Scheme::Dos);
     let entries: &[Entry] = listing.as_ref().map_or(&[], |(l, _)| &l.entries);
     let mut failed = Vec::new();
     let report = |out: &mut bu_sys::Stdout, n: u32, what: &str| {
@@ -494,7 +568,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     for n in low.max(1)..=high {
         let n = n as u32;
         let entry = entries.iter().find(|e| e.number == n);
-        let span = entry.map(|e| ((e.start * sector) as i64, (e.sectors * sector) as i64));
+        let span = entry.map(|e| kernel_span(e, dos, sector));
         let number = n as i32;
         match r.mode {
             Mode::Delete => match storage::partition(&f, Partition::Delete, number, 0, 0) {
@@ -655,12 +729,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let _ = writeln!(err, " failed: {}", bu_diag::file_error(&e));
         return ExitCode::FAILURE;
     }
-    // A single operand may itself be a partition of an existing disk.
+    // A single operand may itself be a partition of an existing disk. Its
+    // disk comes from the device's own name, with links resolved, so an
+    // alias such as /dev/disk/by-id/...-part1 or a symbolic link named like
+    // another disk's partition finds the disk it really belongs to.
     let (partition, disk) = match partition {
-        None if parsed.operands.len() == 1 => match list::split_partition(disk.as_bytes()) {
+        None if parsed.operands.len() == 1 => match list::split_partition(&real(disk)) {
             Some((whole, _))
-                if std::fs::metadata(disk).is_ok_and(|m| m.file_type().is_block_device())
-                    && Path::new(OsStr::from_bytes(&whole)).exists() =>
+                if [disk, OsStr::from_bytes(&whole)].iter().all(|p| {
+                    std::fs::metadata(p).is_ok_and(|m| m.file_type().is_block_device())
+                }) =>
             {
                 (Some(disk), OsStr::from_bytes(&whole).to_owned())
             }
@@ -679,9 +757,34 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             if r.range.is_some() {
                 return diag.error("--nr and <partition> are mutually exclusive", 1);
             }
-            let block = std::fs::metadata(part).is_ok_and(|m| m.file_type().is_block_device());
-            match list::split_partition(part.as_bytes()) {
-                Some((_, n)) if block => Some(n),
+            let block = |p: &OsStr| std::fs::metadata(p).is_ok_and(|m| m.file_type().is_block_device());
+            match list::split_partition(&real(part)) {
+                // The prefix alone would let /dev/sdaa1 name a partition of
+                // /dev/sda, so the name less its number must be the disk;
+                // both are compared with links resolved, so a link named
+                // like the disk's partition cannot stand for another disk's.
+                Some((whole, n)) if block(part) => {
+                    // -a, -d, and -u act only once the kernel's own list
+                    // confirms the pair; without it (no /proc) they refuse.
+                    let changing = matches!(r.mode, Mode::Add | Mode::Delete | Mode::Update);
+                    let partitions = match std::fs::read("/proc/partitions") {
+                        Ok(data) => Some(data),
+                        Err(e) if changing => {
+                            return diag.error(
+                                format_args!("cannot check the partition's disk: /proc/partitions: {}", bu_diag::file_error(&e)),
+                                1,
+                            )
+                        }
+                        Err(_) => None,
+                    };
+                    if !block(&disk)
+                        || whole != real(&disk)
+                        || !same_disk(partitions.as_deref(), part, &disk, n, changing)
+                    {
+                        return diag.error("partition and disk name do not match", 1);
+                    }
+                    Some(n)
+                }
                 _ => return diag.plain_operand(part, "failed to get partition number"),
             }
         }
@@ -718,6 +821,9 @@ mod tests {
         assert_eq!(range("1-2"), Some((1, 2)));
         assert_eq!(range("x"), None);
         assert_eq!(range(""), None);
+        assert_eq!(range("4294967297"), None);
+        assert_eq!(range("1:2147483648"), None);
+        assert_eq!(range("-2147483647"), Some((-2147483647, -2147483647)));
         assert_eq!(resolve((0, 0), 3), (1, 3));
         assert_eq!(resolve((-2, -1), 3), (2, 3));
         assert_eq!(resolve((0, 0), 0), (1, 0));
@@ -751,5 +857,45 @@ mod tests {
             "NR START   END SECTORS SIZE NAME UUID\n 1  2048  6143    4096   2M      0badcafe-01\n 5  8192 11191    3000 1.5M      0badcafe-05\n"
         );
         assert_eq!(columns("nr,bogus"), Err("unknown column: bogus".into()));
+    }
+
+    #[test]
+    fn extended_partitions_reach_the_kernel_as_1024_bytes() {
+        // Observed: partx -a gave BLKPG start=524288 length=1024 for an
+        // extended partition at sector 1024 spanning 6144 sectors.
+        let extended = entry(2, 1024, 6144, "0x5", "", "", 0);
+        assert_eq!(kernel_span(&extended, true, 512), (524288, 1024));
+        let logical = entry(5, 1088, 1024, "0x83", "", "", 0);
+        assert_eq!(kernel_span(&logical, true, 512), (557056, 524288));
+        assert_eq!(kernel_span(&extended, false, 512), (524288, 3145728));
+    }
+
+    #[test]
+    fn raw_and_pairs_escape_as_the_reference() {
+        // Observed: a GPT name "café x" in a UTF-8 locale.
+        assert_eq!(escape("café x", false), "caf\\xc3\\xa9\\x20x");
+        assert_eq!(escape("café x", true), "caf\\xc3\\xa9 x");
+    }
+
+    // Two character devices stand in for a partition and a disk; the
+    // kernel's list names them by their device numbers.
+    #[test]
+    fn the_kernel_names_decide_which_disk() {
+        use std::os::unix::fs::MetadataExt;
+        let (part, disk) = (OsStr::new("/dev/null"), OsStr::new("/dev/zero"));
+        let number = |p: &OsStr| bu_mount::device(std::fs::metadata(p).unwrap().rdev());
+        let ((pa, pi), (da, di)) = (number(part), number(disk));
+        let list = |p: &str, d: &str| format!("major minor  #blocks  name\n\n {pa} {pi} 8 {p}\n {da} {di} 9 {d}\n");
+        assert_eq!(kernel_name(list("sdb1", "sda").as_bytes(), part), Some(b"sdb1".to_vec()));
+        assert!(same_disk(Some(list("sda1", "sda").as_bytes()), part, disk, 1, true));
+        // A node named like sda1 that is really sdb1 is refused.
+        assert!(!same_disk(Some(list("sdb1", "sda").as_bytes()), part, disk, 1, true));
+        assert!(!same_disk(Some(list("sda2", "sda").as_bytes()), part, disk, 1, true));
+        assert!(!same_disk(Some(format!(" {da} {di} 9 sda\n").as_bytes()), part, disk, 1, true));
+        assert!(same_disk(Some(b"major minor  #blocks  name\n"), part, disk, 1, false));
+        assert!(same_disk(None, part, disk, 1, false));
+        // A change needs the kernel to list both.
+        assert!(!same_disk(Some(b"major minor  #blocks  name\n"), part, disk, 1, true));
+        assert!(!same_disk(None, part, disk, 1, true));
     }
 }

@@ -73,6 +73,11 @@ const FLAG_NAMES: [(u32, &str); 11] = [
     (0x2000, "shared"),
 ];
 
+/// The bit ext4's extent status cache (-E) sets on a hole, read back from
+/// the request in the observation image (fe_flags 0x8000001 on the last
+/// entry, which the reference prints as `last,hole,eof`).
+const STATUS_HOLE: u32 = 0x0800_0000;
+
 #[derive(Default, Clone, Copy)]
 pub struct Settings {
     /// Output block size; 0 means the filesystem's.
@@ -148,7 +153,9 @@ impl Table {
         let block = if e.flags & fiemap::NOT_ALIGNED != 0 { 1 } else { self.block };
         let start = e.logical / block;
         let end = (e.logical + e.length).saturating_sub(1) / block;
-        let (pstart, pend, length) = if e.flags & fiemap::UNKNOWN != 0 {
+        // A hole from the status cache has no place on the device either.
+        let placeless = e.flags & (fiemap::UNKNOWN | STATUS_HOLE) != 0;
+        let (pstart, pend, length) = if placeless {
             (0, 0, 0)
         } else {
             (
@@ -172,7 +179,7 @@ impl Table {
             self.number(pend, self.physical_width),
             length,
         );
-        if expected != 0 && expected != pstart && e.flags & fiemap::UNKNOWN == 0 {
+        if expected != 0 && expected != pstart && !placeless {
             line.push(' ');
             line.push_str(&self.number(expected, 10));
             line.push(':');
@@ -184,12 +191,17 @@ impl Table {
             .filter(|&&(bit, _)| e.flags & bit != 0)
             .map(|&(_, name)| name)
             .collect();
-        if e.logical + e.length >= self.size {
-            names.push("eof");
+        if e.flags & STATUS_HOLE != 0 {
+            names.push("hole");
         }
         if !names.is_empty() {
             line.push(' ');
             line.push_str(&names.join(","));
+        }
+        // The reference appends ",eof" as is, so with no other flag the
+        // column reads ",eof" with no space before it (observed with -E).
+        if e.logical + e.length >= self.size {
+            line.push_str(",eof");
         }
         line.push('\n');
         tally.printed += 1;
@@ -273,7 +285,15 @@ impl<W: Write> Reporter<W> {
             _ => fs.f_bsize.max(1) as u64,
         };
         let block = if self.settings.block == 0 { fs_block } else { self.settings.block };
-        let verbose = self.settings.verbose;
+        // -e and -E print the same opening lines as -v (observed).
+        let verbose = self.settings.verbose || self.settings.extents || self.settings.cache;
+        if self.settings.sync {
+            // FIEMAP also asks for a sync; FIBMAP has no flag for it.
+            if let Err(e) = file.sync_all() {
+                let text = format!("fsync: {}\n", bu_diag::file_error(&e));
+                return Ok(Err(Failure(text.into_bytes(), errno(&e))));
+            }
+        }
         if verbose {
             writeln!(self.out, "Filesystem type is: {:x}", fs.f_type as u64)?;
             self.out.write_all(&size_line(name, size, fs_block, block))?;
@@ -282,7 +302,13 @@ impl<W: Write> Reporter<W> {
         let table = Table {
             size,
             block,
-            logical_width: digits(size / block, self.settings.hex).max(8),
+            // The status cache ends with a hole to block 4294967294, and
+            // the reference sizes the column for it (observed).
+            logical_width: if self.settings.cache {
+                10
+            } else {
+                digits(size / block, self.settings.hex).max(8)
+            },
             physical_width: digits(total_blocks / block, self.settings.hex).max(10),
             hex: self.settings.hex,
         };
@@ -299,7 +325,7 @@ impl<W: Write> Reporter<W> {
                 }
             }
         }
-        match self.blocks(&file, size, fs_block) {
+        match self.blocks(&file, size, fs_block, &table) {
             Ok(extents) => {
                 self.out.write_all(&count_line(name, extents))?;
                 Ok(Ok(()))
@@ -326,7 +352,7 @@ impl<W: Write> Reporter<W> {
         if self.settings.preload {
             flags |= fiemap::FLAG_CACHE;
         }
-        let show = self.settings.verbose || self.settings.extents;
+        let show = self.settings.verbose || self.settings.extents || self.settings.cache;
         let mut tally = Tally::default();
         let mut start = 0;
         loop {
@@ -353,34 +379,81 @@ impl<W: Write> Reporter<W> {
         Ok(tally.extents)
     }
 
-    /// Count the runs FIBMAP reports, one file block at a time.
-    fn blocks(&mut self, file: &File, size: u64, fs_block: u64) -> io::Result<u32> {
+    /// Count the runs FIBMAP reports, one file block at a time. With -e each
+    /// run is a row flagged merged; with -v or -e a run that began at a
+    /// discontinuity is noted once the next one closes it, as the reference
+    /// prints them (observed: the last run's note never appears).
+    fn blocks(&mut self, file: &File, size: u64, fs_block: u64, table: &Table) -> io::Result<u32> {
         let count = size.div_ceil(fs_block);
         let mut extents = 0;
-        let mut last: Option<u32> = None;
+        let mut tally = Tally::default();
+        let mut run: Option<Run> = None;
+        // The last mapped block, logical and physical. A run goes on only
+        // while both advance by one, so a hole always ends it. A block is
+        // expected as far past the last one on the device as it is in the
+        // file; only a block found elsewhere is a discontinuity (observed:
+        // blocks 0 and 2 at 8717 and 8718 note "was 8719", and blocks 0 and
+        // 8 at 8481 and 8489 note nothing, though each starts an extent).
+        let mut last: Option<(u64, u32)> = None;
         for block in 0..count.min(u64::from(u32::MAX)) {
             let physical = storage::block_map(file, block as u32)?;
             if physical == 0 {
                 continue;
             }
-            match last {
-                None => extents += 1,
-                Some(previous) if physical != previous.wrapping_add(1) => {
-                    extents += 1;
-                    if self.settings.verbose {
-                        writeln!(
-                            self.out,
-                            "Discontinuity: Block {block} is at {physical} (was {})",
-                            previous.wrapping_add(1)
-                        )?;
-                    }
+            if last.is_none_or(|(b, p)| block != b + 1 || physical != p.wrapping_add(1)) {
+                extents += 1;
+                if let Some(closed) = run.take() {
+                    self.close_run(&closed, false, fs_block, table, &mut tally)?;
                 }
-                Some(_) => {}
+                let expected = last.map(|(b, p)| p.wrapping_add((block - b) as u32));
+                run = Some(Run {
+                    block,
+                    physical,
+                    blocks: 0,
+                    was: expected.filter(|&e| e != physical),
+                });
             }
-            last = Some(physical);
+            if let Some(open) = run.as_mut() {
+                open.blocks += 1;
+            }
+            last = Some((block, physical));
+        }
+        if let Some(closed) = run {
+            self.close_run(&closed, true, fs_block, table, &mut tally)?;
         }
         Ok(extents)
     }
+
+    fn close_run(&mut self, run: &Run, at_end: bool, fs_block: u64, table: &Table, tally: &mut Tally) -> io::Result<()> {
+        if self.settings.extents {
+            if tally.printed == 0 {
+                self.out.write_all(table.header().as_bytes())?;
+            }
+            let extent = Extent {
+                logical: run.block * fs_block,
+                physical: u64::from(run.physical) * fs_block,
+                length: run.blocks * fs_block,
+                flags: fiemap::MERGED,
+            };
+            let row = table.row(&extent, tally);
+            self.out.write_all(row.as_bytes())?;
+        }
+        if let (Some(was), false) = (run.was, at_end) {
+            if self.settings.verbose || self.settings.extents {
+                writeln!(self.out, "Discontinuity: Block {} is at {} (was {was})", run.block, run.physical)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A run of consecutive blocks FIBMAP placed one after another.
+struct Run {
+    block: u64,
+    physical: u32,
+    blocks: u64,
+    /// Where the block was expected, when it lies elsewhere.
+    was: Option<u32>,
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -549,6 +622,21 @@ mod tests {
             rows(&t, &[extent(0, 804864, 16384, 0x1000), extent(16384, 1360896, 14336, 0x1001)]);
         assert!(text.contains("   0:        0..      15:        786..       801:     16:             merged\n"));
         assert!(text.contains("   1:       16..      29:       1329..      1342:     14:        802: last,merged,eof\n"));
+        assert_eq!(count, 2);
+    }
+
+    // -E rows for a 20000-byte ext4 file (1024-byte blocks): the status
+    // cache answered with a data extent and a trailing hole, and the
+    // reference printed these two rows.
+    #[test]
+    fn status_cache_rows_match_the_reference() {
+        let t = Table { size: 20000, block: 1024, logical_width: 10, physical_width: 10, hex: false };
+        let (text, count) =
+            rows(&t, &[extent(0, 33555456, 20480, 0), extent(20480, 0, 4398046489600, 0x8000001)]);
+        assert!(text.contains("   0:          0..        19:      32769..     32788:     20:            ,eof\n"));
+        assert!(text.ends_with(
+            "   1:         20..4294967294:          0..         0:      0:             last,hole,eof\n"
+        ));
         assert_eq!(count, 2);
     }
 

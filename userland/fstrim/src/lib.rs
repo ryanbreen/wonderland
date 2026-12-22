@@ -219,9 +219,10 @@ const PSEUDO: &[&[u8]] = &[
 
 /// Whether -a, -A, or -I passes over a table entry before opening it: not a
 /// device, a type -t leaves out, a pseudo filesystem, mounted read-only, or
-/// marked X-fstrim.notrim.
+/// marked X-fstrim.notrim. A device tag that could not be resolved (a host
+/// with neither a mount table nor /dev/disk links) still names a device.
 fn passed_over(entry: &Entry, mounted_kind: &[u8], types: Option<&[u8]>) -> bool {
-    !entry.source.starts_with(b"/dev/")
+    !(entry.source.starts_with(b"/dev/") || TAGS.iter().any(|(tag, _)| entry.source.starts_with(tag)))
         || !type_allowed(types, &entry.kind)
         || PSEUDO.contains(&mounted_kind)
         || entry
@@ -329,15 +330,68 @@ fn listed(files: &[u8], types: Option<&[u8]>, s: &Settings) -> ExitCode {
             );
         }
     }
-    let mounted = std::fs::read("/proc/mounts").map(|d| table(&d)).unwrap_or_default();
+    // Without a mount table (a host with no /proc), a target is mounted when
+    // it is a directory on another device than its parent, or the root.
+    let mounted = std::fs::read("/proc/mounts").ok().map(|d| table(&d));
     let chosen = entries
         .into_iter()
-        .filter_map(|e| {
-            let kind = mounted.iter().rev().find(|m| m.target == e.target)?.kind.clone();
+        .filter_map(|mut e| {
+            let (source, kind) = match &mounted {
+                Some(list) => {
+                    let m = list.iter().rev().find(|m| m.target == e.target)?;
+                    (m.source.clone(), m.kind.clone())
+                }
+                None if mount_point(&e.target) => (Vec::new(), e.kind.clone()),
+                None => return None,
+            };
+            match tagged_device(&e.source, &source) {
+                Some(device) => e.source = device,
+                // With a mount table, a tag that names no device takes the
+                // mounted source, which is not a device either; without
+                // one, the tag stays and still counts as a device.
+                None if mounted.is_some() && TAGS.iter().any(|(t, _)| e.source.starts_with(t)) => {
+                    e.source = source
+                }
+                None => {}
+            }
             Some((e, kind))
         })
         .collect();
     many(chosen, types, s)
+}
+
+/// The device tags a table's source may carry, and their /dev/disk links.
+const TAGS: [(&[u8], &str); 4] = [
+    (b"UUID=", "by-uuid"),
+    (b"LABEL=", "by-label"),
+    (b"PARTUUID=", "by-partuuid"),
+    (b"PARTLABEL=", "by-partlabel"),
+];
+
+/// A table's `UUID=`, `LABEL=`, `PARTUUID=`, or `PARTLABEL=` source as a
+/// device: the /dev/disk/by-* link's target where the host has one, or else
+/// the device the mount table shows at that target.
+fn tagged_device(source: &[u8], mounted: &[u8]) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStringExt;
+    let (value, dir) = TAGS.iter().find_map(|(tag, dir)| Some((source.strip_prefix(*tag)?, *dir)))?;
+    let mut link = format!("/dev/disk/{dir}/").into_bytes();
+    link.extend_from_slice(value.strip_prefix(b"\"").and_then(|v| v.strip_suffix(b"\"")).unwrap_or(value));
+    match std::fs::canonicalize(OsStr::from_bytes(&link)) {
+        Ok(device) => Some(device.into_os_string().into_vec()),
+        Err(_) if mounted.starts_with(b"/dev/") => Some(mounted.to_vec()),
+        Err(_) => None,
+    }
+}
+
+/// Whether `target` is the root or a directory on another device than its
+/// parent's.
+fn mount_point(target: &[u8]) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let path = Path::new(OsStr::from_bytes(target));
+    match (std::fs::metadata(path), std::fs::metadata(path.join(".."))) {
+        (Ok(m), Ok(parent)) => m.is_dir() && (m.dev() != parent.dev() || m.ino() == parent.ino()),
+        _ => false,
+    }
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -405,7 +459,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return listed(b"/etc/fstab", types, &settings);
     }
     if all {
-        let mounted = std::fs::read("/proc/mounts").map(|d| table(&d)).unwrap_or_default();
+        // -a has no other list of filesystems, so a missing table is an error.
+        let mounted = match std::fs::read("/proc/mounts") {
+            Ok(d) => table(&d),
+            Err(e) => return diag.plain_operand("/proc/mounts", bu_diag::file_error(&e)),
+        };
         let entries = mounted
             .into_iter()
             .map(|e| {
@@ -456,6 +514,25 @@ mod tests {
         // -t applies to the type the table gives, not the mounted one.
         assert!(passed_over(&rows[0], b"tmpfs", Some(b"noext4")));
         assert!(!passed_over(&rows[0], b"tmpfs", Some(b"ext4")));
+    }
+
+    #[test]
+    fn tags_name_the_mounted_device() {
+        let mounted: &[u8] = b"/dev/sda2";
+        assert_eq!(tagged_device(b"UUID=no-such-uuid-w1", mounted), Some(mounted.to_vec()));
+        assert_eq!(tagged_device(b"LABEL=\"no such label\"", b"tmpfs"), None);
+        assert_eq!(tagged_device(b"/dev/sda1", mounted), None);
+        assert!(mount_point(b"/"));
+        assert!(!mount_point(b"/no-such-directory-w1"));
+        // With no mount table, an unresolved tag still names a device.
+        let entry = |source: &[u8]| Entry {
+            source: source.to_vec(),
+            target: b"/".to_vec(),
+            kind: b"ext4".to_vec(),
+            options: b"defaults".to_vec(),
+        };
+        assert!(!passed_over(&entry(b"UUID=no-such-uuid-w1"), b"ext4", None));
+        assert!(passed_over(&entry(b"tmpfs"), b"ext4", None));
     }
 
     #[test]

@@ -9,7 +9,14 @@ partx \- list a partition table, or tell the kernel about its partitions
 Read the MBR or GPT partition table on DISK and list it, or change the
 kernel's list of DISK's partitions to agree with it. partx never writes
 the disk. A PARTITION operand alone names its disk; given with DISK, it
-selects that partition, as \-\-nr does.
+selects that partition, as \-\-nr does. PARTITION must be a partition of
+DISK, judged by the names with links resolved and, where the kernel lists
+both devices in /proc/partitions, by the kernel's names for their device
+numbers. A node that is another disk's partition under a misleading name
+(a bind mount, say) is refused with "partition and disk name do not
+match", where util-linux's partx accepts it. With PARTITION, \-a, \-d,
+and \-u act only once /proc/partitions lists both devices, and refuse
+when it cannot be read.
 .SH OPTIONS
 .TP
 .B \-a, \-\-add
@@ -69,5 +76,11 @@ which Linux and Breenix serve on a whole disk with root. Adding the
 partitions of an image file needs a loop device, which Breenix does not
 yet provide (need K40), so \-a on an image is refused there. macOS and
 FreeBSD have no BLKPG.
+.SH BUGS
+GPT is read only with 512-byte sectors. On a disk with 4096-byte
+logical sectors, or with \-S 4096, listing, \-a, and \-u refuse a GPT
+table as "failed to read partition table" and change nothing. \-d does
+not read the table, so it works on such a disk. DOS tables are read at
+any sector size.
 .SH SEE ALSO
 addpart(8), delpart(8), resizepart(8), partprobe(1)
