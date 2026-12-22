@@ -170,6 +170,16 @@ lsblk	-f -o -p -n	-f,--fs -o:,--output: -p,--paths -n,--noheadings -l,--list -b,
 findfs	@tag	@tag
 blockdev	--getsize64	--getsize64 --getss --setro --rereadpt --report --getro --getsz --getbsz --getra --flushbufs --getalignoff --getdiscardzeroes --getdiskseq --getzonesz --getfra --getiomin --getioopt --getmaxsect --getpbsz --getsize --setbsz: --setfra: --setra: --setrw -v
 partprobe	-s	-s,--summary
+lsattr	-d -l -R -a	-R -V -a -d -l -p -v --help --version
+chattr	-R -f	-R -V -f -v: -p: --help --version
+filefrag	-v -e -k -b	-b? -B -e -E -k -P -s -v -V -x -X --help --version
+fstrim	-a -v -n -I	-a,--all -A,--fstab -I:,--listed-in: -t:,--types: -o:,--offset: -l:,--length: -m:,--minimum: -n,--dry-run -v,--verbose --quiet-unsupported -h,--help -V,--version
+blkdiscard	-f -o -l -v -z	-o:,--offset: -l:,--length: -p:,--step: -s,--secure -z,--zeroout -f,--force -q,--quiet -v,--verbose -h,--help -V,--version
+partx	-s -a -d -u -l -n -o -g -r -b	-a,--add -d,--delete -u,--update -s,--show -r,--raw -P,--pairs -l,--list -o:,--output: --output-all -b,--bytes -g,--noheadings -n:,--nr: -t:,--type: -S:,--sector-size: --list-types -v,--verbose -h,--help -V,--version
+addpart	@input	@input -h,--help -V,--version
+delpart	@input	@input -h,--help -V,--version
+resizepart	@input	@input -h,--help -V,--version
+exch	@source-dest	@source-dest -h,--help -V,--version
 #witness	blockdev	--getsize64	getsize64	--getsize64	disk
 #witness	blockdev	--getss	getss	--getss	disk
 #witness	blockdev	--setro	setro	--setro	disk

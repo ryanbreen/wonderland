@@ -187,6 +187,15 @@ impl Diagnostics<'_> {
     pub fn operand(&self, operand: impl AsRef<OsStr>, reason: impl Display) -> ExitCode {
         self.error(operand_message(operand.as_ref(), reason), FAILURE)
     }
+    /// `cmd: NAME: reason` with the name's bytes as given, unquoted, as the
+    /// util-linux and e2fsprogs tools print device and file names.
+    pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Display) -> ExitCode {
+        let mut stderr = io::stderr().lock();
+        let _ = write!(stderr, "{}: ", self.0)
+            .and_then(|_| stderr.write_all(operand.as_ref().as_bytes()))
+            .and_then(|_| writeln!(stderr, ": {reason}"));
+        FAILURE.into()
+    }
     /// Treat a failed operand as EOF so buffered output can still be flushed.
     /// The caller returns the recorded status after processing the other files.
     pub fn input<'a>(

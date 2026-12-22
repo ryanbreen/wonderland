@@ -19,6 +19,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "addpart"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.1.1"
 dependencies = [
@@ -190,6 +199,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "blkdiscard"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-part",
+ "bu-probe",
+ "bu-sys",
+]
+
+[[package]]
 name = "blkid"
 version = "0.1.1"
 dependencies = [
@@ -223,6 +243,7 @@ version = "0.1.5"
 dependencies = [
  "accton",
  "addgroup",
+ "addpart",
  "addr2line",
  "adduser",
  "adjtimex",
@@ -242,6 +263,7 @@ dependencies = [
  "bc",
  "beep",
  "bits",
+ "blkdiscard",
  "blkid",
  "blockdev",
  "bracket",
@@ -257,6 +279,7 @@ dependencies = [
  "cat",
  "cfdisk",
  "chage",
+ "chattr",
  "chfn",
  "chgpasswd",
  "chgrp",
@@ -294,6 +317,7 @@ dependencies = [
  "deallocvt",
  "debugfs",
  "delgroup",
+ "delpart",
  "deluser",
  "df",
  "diff",
@@ -324,6 +348,7 @@ dependencies = [
  "env",
  "envsubst",
  "ex",
+ "exch",
  "expand",
  "expiry",
  "expr",
@@ -338,6 +363,7 @@ dependencies = [
  "fgconsole",
  "fgrep",
  "file",
+ "filefrag",
  "fincore",
  "find",
  "findfs",
@@ -352,6 +378,7 @@ dependencies = [
  "fsck-minix",
  "fsck-msdos",
  "fsck-vfat",
+ "fstrim",
  "ftp",
  "ftpd",
  "funzip",
@@ -433,6 +460,7 @@ dependencies = [
  "logsave",
  "look",
  "ls",
+ "lsattr",
  "lsblk",
  "lsclocks",
  "lscpu",
@@ -494,6 +522,7 @@ dependencies = [
  "od",
  "openvt",
  "partprobe",
+ "partx",
  "passwd",
  "paste",
  "patch",
@@ -537,6 +566,7 @@ dependencies = [
  "resize",
  "resize2fs",
  "resizecons",
+ "resizepart",
  "rev",
  "rm",
  "rmdir",
@@ -1862,6 +1892,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chattr"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+ "lsattr",
+]
+
+[[package]]
 name = "chfn"
 version = "0.1.1"
 dependencies = [
@@ -2226,6 +2265,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "delpart"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "deluser"
 version = "0.1.1"
 dependencies = [
@@ -2498,6 +2546,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "exch"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "expand"
 version = "0.1.5"
 dependencies = [
@@ -2634,6 +2691,15 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-xz",
+]
+
+[[package]]
+name = "filefrag"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2779,6 +2845,17 @@ name = "fsck-vfat"
 version = "0.1.1"
 dependencies = [
  "bu-fat",
+]
+
+[[package]]
+name = "fstrim"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-mount",
+ "bu-opt",
+ "bu-part",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3550,6 +3627,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lsattr"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "lsblk"
 version = "0.1.1"
 dependencies = [
@@ -4119,6 +4205,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "partx"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-mount",
+ "bu-opt",
+ "bu-part",
+ "bu-sys",
+]
+
+[[package]]
 name = "passwd"
 version = "0.1.1"
 dependencies = [
@@ -4519,6 +4616,16 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-keyboard",
+ "bu-sys",
+]
+
+[[package]]
+name = "resizepart"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-part",
  "bu-sys",
 ]
 
