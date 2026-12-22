@@ -73,3 +73,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends acct \
 RUN apt-get update && apt-get install -y --no-install-recommends uidmap \
     && dpkg-query -W -f='${Package}\t${Version}\n' uidmap >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# arping, from iputils, which sends ARP requests on a packet socket (packet(7)).
+# The package grants the program CAP_NET_RAW as a file capability, and under
+# no-new-privileges the kernel refuses to run a program that carries one. A
+# copy carries none, so arping runs as the guest's ordinary account runs it:
+# without the capability, refused its packet socket.
+RUN apt-get update && apt-get install -y --no-install-recommends iputils-arping \
+    && dpkg-query -W -f='${Package}\t${Version}\n' iputils-arping >> /usr/share/bcapture-versions \
+    && cp /usr/bin/arping /usr/bin/arping.plain && mv -f /usr/bin/arping.plain /usr/bin/arping \
+    && rm -rf /var/lib/apt/lists/*

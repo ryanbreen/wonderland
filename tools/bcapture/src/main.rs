@@ -881,8 +881,23 @@ fn capture(
             && line.starts_with("chcon: failed to change context of ")
             && line.ends_with(": Operation not permitted")
     };
+    // A BTEST_UNPRIVILEGED case runs as the guest's ordinary account, which
+    // the kernel refuses an interface rename and a multicast change
+    // (CAP_NET_ADMIN, netdevice(7)) and a packet socket (CAP_NET_RAW,
+    // packet(7)). Those refusals are the commands' answers to that account.
+    let unprivileged = case.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1");
+    let privilege_refusal = |line: &str| {
+        let line = line.strip_prefix(oracle.path()).unwrap_or(line);
+        unprivileged
+            && match oracle.name() {
+                "nameif" => line.starts_with("cannot change name of ") && line.ends_with(": Operation not permitted"),
+                "ipmaddr" => line == "ioctl: Operation not permitted",
+                "arping" => line == ": socket: Operation not permitted" || line == "arping: socket: Operation not permitted",
+                _ => false,
+            }
+    };
     if diagnostic.lines().any(|line| {
-        line.contains("Operation not permitted") && !label_refusal(line)
+        line.contains("Operation not permitted") && !label_refusal(line) && !privilege_refusal(line)
     })
         || diagnostic.contains("Read-only file system")
         || diagnostic.contains("failed to run command")

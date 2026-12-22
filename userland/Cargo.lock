@@ -91,6 +91,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arping"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-inet",
+ "bu-sys",
+]
+
+[[package]]
 name = "attr"
 version = "0.1.1"
 dependencies = [
@@ -252,6 +261,7 @@ dependencies = [
  "ar",
  "arch",
  "arp",
+ "arping",
  "attr",
  "awk",
  "b2sum",
@@ -431,6 +441,7 @@ dependencies = [
  "ipcmk",
  "ipcrm",
  "ipcs",
+ "ipmaddr",
  "irqtop",
  "isosize",
  "join",
@@ -504,6 +515,7 @@ dependencies = [
  "mpstat",
  "mv",
  "namei",
+ "nameif",
  "nano",
  "nc",
  "netstat",
@@ -576,6 +588,7 @@ dependencies = [
  "rmdir",
  "rnano",
  "route",
+ "rtcwake",
  "run-parts",
  "runcon",
  "runlevel",
@@ -706,6 +719,7 @@ dependencies = [
  "watch",
  "watchdog",
  "wc",
+ "wdctl",
  "wget",
  "whereis",
  "which",
@@ -3363,6 +3377,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ipmaddr"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+]
+
+[[package]]
 name = "irqtop"
 version = "0.1.1"
 dependencies = [
@@ -4049,6 +4071,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nameif"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+ "bu-syslog",
+]
+
+[[package]]
 name = "nano"
 version = "0.1.1"
 dependencies = [
@@ -4727,6 +4758,16 @@ version = "0.1.1"
 dependencies = [
  "bu-netcfg",
  "libbreenix",
+]
+
+[[package]]
+name = "rtcwake"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -5957,6 +5998,15 @@ dependencies = [
  "bu-locale",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "wdctl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 
