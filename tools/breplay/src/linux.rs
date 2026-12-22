@@ -420,6 +420,12 @@ pub fn command(
         // lscpu reads the system before it checks columns, as the reference does.
         allow(&rules, Path::new("/proc/cpuinfo"), READ_FILE)?;
     }
+    if matches!(program, "nameif" | "ipmaddr") {
+        // nameif lists interfaces from /proc/net/dev, and ipmaddr reads the
+        // multicast tables beside it. /proc/net is a link through
+        // /proc/self, so the grant covers /proc, read-only.
+        allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
+    }
     if process_table(program) {
         // proc(5): read the container's process table without write access.
         allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;

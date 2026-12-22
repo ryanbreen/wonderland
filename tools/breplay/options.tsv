@@ -579,3 +579,10 @@ getfacl	-c -R -a -d -n -t	-a,--access -d,--default -c,--omit-header -e,--all-eff
 setfacl	-m -x -b -k -R -d -M --set	-m:,--modify: -M:,--modify-file: -x:,--remove: -X:,--remove-file: -b,--remove-all -k,--remove-default --set: --set-file: --mask -n,--no-mask -d,--default -R,--recursive -L,--logical -P,--physical --restore: --test -v,--version -h,--help
 chacl	-l -b -d -B -R -D	-b -d -R -D -B -l -r --help --version
 hugetop	-o -n -H -d	-d:,--delay: -n,--numa -o,--once -H,--human -h,--help -V,--version
+# Wave 6 (interface names, multicast groups, ARP probes, watchdogs, and wake alarms). wdctl
+# never opens a watchdog, so it refuses -s and -p; no case suspends or powers off a machine.
+wdctl	-x -O -r -n -o -f	-f:,--flags: -F,--noflags -I,--noident -n,--noheadings -O,--oneline -o:,--output: -p:,--setpretimeout: -g:,--setpregovernor: -r,--raw -T,--notimeouts -s:,--settimeout: -x,--flags-only -h,--help -V,--version
+rtcwake	-m -s -t -d -n -u -l	-a,--auto -A:,--adjfile: --date: -d:,--device: -n,--dry-run -l,--local --list-modes -m:,--mode: -s:,--seconds: -t:,--time: -u,--utc -v,--verbose -h,--help -V,--version
+nameif	-c -s	-c: -s --help --version
+ipmaddr	@show @add @del	@show @add @del -V,--version -h,--help -s,-stats
+arping	-c -w -I -f -q -D	-f -q -b -D -U -A -V,--version -h --help -c: -w: -i: -I: -s:

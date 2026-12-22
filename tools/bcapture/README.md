@@ -154,7 +154,13 @@ reserved for execution errors and signals. Two references give such
 answers on a kernel without SELinux, and bcapture records them: chcon's
 refusal to write a context (`failed to change context of ...: Operation
 not permitted`), since that attribute needs CAP_SYS_ADMIN, and runcon's
-exit status 125 after its own diagnostic. The Linux prefix reader
+exit status 125 after its own diagnostic. In a `BTEST_UNPRIVILEGED`
+case, bcapture also records the privilege refusals of three network
+commands, which are the behavior those cases pin: nameif's `cannot change
+name of ...: Operation not permitted`, ipmaddr's `ioctl: Operation not
+permitted`, and arping's `socket: Operation not permitted`. The image
+copies arping without its file capability, because a container with
+no-new-privileges refuses to run a program that carries one. The Linux prefix reader
 closes the pipe inside the container and reports SIGPIPE separately.
 For a closed-stdout case the container wrapper reopens stdout read-only,
 as btest and breplay do, so the reference's writes fail with EBADF.
