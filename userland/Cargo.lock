@@ -406,6 +406,7 @@ dependencies = [
  "isosize",
  "join",
  "kbd_mode",
+ "kbdrate",
  "kill",
  "killall",
  "killall5",
@@ -448,6 +449,7 @@ dependencies = [
  "lzop",
  "m4",
  "man",
+ "mapscrn",
  "mcookie",
  "md5sum",
  "mesg",
@@ -534,6 +536,7 @@ dependencies = [
  "reset",
  "resize",
  "resize2fs",
+ "resizecons",
  "rev",
  "rm",
  "rmdir",
@@ -558,9 +561,11 @@ dependencies = [
  "setfattr",
  "setfont",
  "setkeycodes",
+ "setleds",
  "setpgid",
  "setsid",
  "setterm",
+ "setvtrgb",
  "sfdisk",
  "sg",
  "sha1sum",
@@ -3286,6 +3291,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kbdrate"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "kill"
 version = "0.1.5"
 dependencies = [
@@ -3684,6 +3698,16 @@ dependencies = [
  "bu-opt",
  "bu-regex",
  "bu-roff",
+ "bu-sys",
+]
+
+[[package]]
+name = "mapscrn"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -4490,6 +4514,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "resizecons"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-sys",
+]
+
+[[package]]
 name = "rev"
 version = "0.1.5"
 dependencies = [
@@ -4705,6 +4738,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "setleds"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+]
+
+[[package]]
 name = "setpgid"
 version = "0.1.1"
 dependencies = [
@@ -4730,6 +4771,16 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "bu-terminfo",
+]
+
+[[package]]
+name = "setvtrgb"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]

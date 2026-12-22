@@ -417,6 +417,11 @@ ionice	-c -n -p	-c:,--class: -n:,--classdata: -p:,--pid: -P:,--pgid: -t,--ignore
 ipcrm	-m -q -s -a	-a?,--all? -M:,--shmem-key: -m:,--shmem-id: --posix-shmem: -Q:,--queue-key: -q:,--queue-id: --posix-mqueue: -S:,--semaphore-key: -s:,--semaphore-id: --posix-semaphore: -v,--verbose -h,--help -V,--version
 ipcs	-a -m -q -s	-i:,--id: -h,--help -V,--version -m,--shmems -q,--queues -s,--semaphores -a,--all -c,--creator -l,--limits -p,--pid -t,--time -u,--summary -b,--bytes --human
 kbd_mode	-a -u -k -s	-a,--ascii -k,--keycode -s,--scancode -u,--unicode -d,--disable -f,--force -C:,--console:
+setleds	@no-args -L -D +num -num +caps -caps	-F,--flags -D,--default -L,--leds -v,--verbose +num -num +caps -caps +scroll -scroll -h,--help -V,--version @no-args
+kbdrate	-r -d -p -s	-r:,--rate: -d:,--delay: -p,--print -s,--silent -h,--help -V,--version @no-args
+setvtrgb	@file	-C:,--console: -h,--help -V,--version @file
+mapscrn	@file -o	-o:,--output: -C:,--console: -h,--help -V,--version @file @no-args
+resizecons	@file -lines	-lines: -h,--help -V,--version @file
 killall	-9 -u -w -i -r -s	-e,--exact -I,--ignore-case -g,--process-group -i,--interactive -l,--list -n:,--ns: -o:,--older-than: -q,--quiet -r,--regexp -s:,--signal: -u:,--user: -v,--verbose -V,--version -w,--wait -y:,--younger-than: -Z:,--context: -9
 loadkeys	@map -d	-a,--ascii -b,--bkeymap -c,--clearcompose -d,--default -h,--help -m,--mktable -p,--parse -q,--quiet -s,--clearstrings -u,--unicode -V,--version -C:,--console: -t?,--tkeymap? --xkb-model: --xkb-layout: --xkb-variant: --xkb-options: --xkb-locale: --feature: --no-feature: @map
 lscpu	-e -p	-a,--all -B,--bytes -b,--online -C?,--caches? -c,--offline -e?,--extended? -H,--list-columns --hierarchic? -J,--json --output-all -p?,--parse? -r,--raw -s:,--sysroot: -x,--hex -y,--physical --arm-id? --arm-model: --annotate? -h,--help -V,--version
