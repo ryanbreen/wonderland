@@ -17,9 +17,9 @@ Print the process accounting records in each FILE (- for standard input),
 one per line, with fields separated by '|'.
 
   -r, --reverse      print each file's records last first
-  -R, --raw          copy the records unparsed
+  -R, --raw          copy the records in this host's byte order
   -n, --num NUMBER   stop after NUMBER records in all
-      --byteswap     with --raw, write each field in the other byte order
+      --byteswap     with --raw, write them in the other byte order
       --format 3     with --raw, the record version to write (only 3)
       --ahz HZ       accepted; version 3 records always count 100 ticks a second
   -h, --help         show this help and exit
@@ -96,24 +96,47 @@ fn usage_error(err: &mut dyn Write, message: &str) -> u8 {
     1
 }
 
-/// One file's records, or nothing when it cannot be read.
-fn load(path: &OsStr, err: &mut dyn Write) -> Vec<Record> {
-    let mut data = Vec::new();
+/// Open one input, `-` meaning standard input; `None` after reporting a
+/// file that does not open.
+fn open(path: &OsStr, err: &mut dyn Write) -> Option<Box<dyn Read>> {
     if path == "-" {
-        let _ = io::stdin().lock().read_to_end(&mut data);
-    } else {
-        match File::open(path) {
-            // A directory opens but does not read; it holds no records.
-            Ok(mut file) => {
-                let _ = file.read_to_end(&mut data);
-            }
-            Err(e) => {
-                let _ = writeln!(err, "{}", bu_acct::open_message(path, &e));
-                return Vec::new();
-            }
+        return Some(Box::new(io::stdin()));
+    }
+    match File::open(path) {
+        // A buffered read takes what the file has ready, so a FIFO's
+        // records still arrive one at a time.
+        Ok(file) => Some(Box::new(io::BufReader::new(file))),
+        Err(e) => {
+            let _ = writeln!(err, "{}", bu_acct::open_message(path, &e));
+            None
         }
     }
-    bu_acct::records(&data).0
+}
+
+/// The next whole record, reading no further than its last byte. `None` at
+/// the end, after a partial record, or when the input does not read (a
+/// directory opens but holds no records).
+fn next_record(input: &mut dyn Read) -> Option<Record> {
+    let mut raw = [0u8; bu_acct::RECORD];
+    let mut filled = 0;
+    while filled < raw.len() {
+        match input.read(&mut raw[filled..]) {
+            Ok(0) => return None,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+    Some(Record::parse(&raw))
+}
+
+/// One input's records, last first, for --reverse.
+fn reversed(mut input: Box<dyn Read>) -> Vec<Record> {
+    let mut data = Vec::new();
+    let _ = input.read_to_end(&mut data);
+    let mut records = bu_acct::records(&data).0;
+    records.reverse();
+    records
 }
 
 /// One record as a line of `|`-separated fields.
@@ -186,23 +209,27 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let clock = Clock::new();
     let mut left = settings.limit;
     for path in &parsed.operands {
-        let mut records = load(path, err);
-        if settings.reverse {
-            records.reverse();
-        }
-        for r in &records {
-            if left == Some(0) {
-                return 0;
-            }
+        let Some(mut input) = open(path, err) else { continue };
+        // Forward, each record is read as it is printed; backward needs the
+        // whole input first.
+        let records: Box<dyn Iterator<Item = Record>> = if settings.reverse {
+            Box::new(reversed(input).into_iter())
+        } else {
+            Box::new(std::iter::from_fn(move || next_record(&mut *input)))
+        };
+        for r in records {
             let bytes = match (settings.raw, settings.byteswap) {
-                (true, true) => r.byteswapped().to_vec(),
-                (true, false) => r.raw.to_vec(),
-                (false, _) => line(r, &mut terminals, &clock),
+                (true, true) => r.foreign().to_vec(),
+                (true, false) => r.native().to_vec(),
+                (false, _) => line(&r, &mut terminals, &clock),
             };
             if out.write_all(&bytes).is_err() {
                 return 1;
             }
             left = left.map(|n| n - 1);
+            if left == Some(0) {
+                return 0;
+            }
         }
     }
     0

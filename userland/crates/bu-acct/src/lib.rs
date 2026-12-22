@@ -1,6 +1,6 @@
 //! Version 3 process accounting records, as acct(5) lays them out and as
-//! acct(2) writes them (Breenix K55): 64 bytes each, in the host's byte
-//! order, with times in AHZ ticks packed as comp_t.
+//! acct(2) writes them (Breenix K55): 64 bytes each, in the byte order the
+//! version byte names, with times in AHZ ticks packed as comp_t.
 #![forbid(unsafe_code)]
 use std::{
     ffi::OsStr,
@@ -22,6 +22,10 @@ pub const ASU: u8 = 0x02;
 pub const ACOMPAT: u8 = 0x04;
 pub const ACORE: u8 = 0x08;
 pub const AXSIG: u8 = 0x10;
+/// acct(5): the version byte's ACCT_BYTEORDER bit, set in records written
+/// big-endian. The reference's --byteswap output, recorded in the
+/// dump-acct suite, sets it on records it writes big-endian.
+pub const BYTEORDER: u8 = 0x80;
 
 /// The flag letters, in the order the readers print them.
 const LETTERS: [(u8, u8); 5] = [(ASU, b'S'), (AFORK, b'F'), (ACOMPAT, b'C'), (ACORE, b'D'), (AXSIG, b'X')];
@@ -59,14 +63,33 @@ pub fn comp_t(c: u16) -> u64 {
 }
 
 impl Record {
+    /// Decode a record in the byte order its version byte names: acct(5)'s
+    /// ACCT_BYTEORDER bit (0x80) marks a big-endian record, and without it
+    /// the fields are little-endian. `version` drops that bit; `raw` keeps
+    /// the bytes as stored.
     pub fn parse(raw: &[u8; RECORD]) -> Record {
-        let u16_at = |at: usize| u16::from_ne_bytes([raw[at], raw[at + 1]]);
-        let u32_at = |at: usize| u32::from_ne_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
+        let big = raw[1] & BYTEORDER != 0;
+        let u16_at = |at: usize| {
+            let b = [raw[at], raw[at + 1]];
+            if big {
+                u16::from_be_bytes(b)
+            } else {
+                u16::from_le_bytes(b)
+            }
+        };
+        let u32_at = |at: usize| {
+            let b = [raw[at], raw[at + 1], raw[at + 2], raw[at + 3]];
+            if big {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            }
+        };
         let comm = &raw[48..64];
         let end = comm.iter().position(|&b| b == 0).unwrap_or(comm.len());
         Record {
             flag: raw[0],
-            version: raw[1],
+            version: raw[1] & !BYTEORDER,
             tty: u16_at(2),
             exitcode: u32_at(4),
             uid: u32_at(8),
@@ -100,6 +123,29 @@ impl Record {
         self.flag & AFORK != 0
     }
 
+    /// The record in the host's byte order, as the reference's raw copies
+    /// write each record whatever order it was read in.
+    pub fn native(&self) -> [u8; RECORD] {
+        if self.stored_natively() {
+            self.raw
+        } else {
+            self.byteswapped()
+        }
+    }
+
+    /// The record in the byte order the host does not use, for --byteswap.
+    pub fn foreign(&self) -> [u8; RECORD] {
+        if self.stored_natively() {
+            self.byteswapped()
+        } else {
+            self.raw
+        }
+    }
+
+    fn stored_natively(&self) -> bool {
+        (self.raw[1] & BYTEORDER != 0) == cfg!(target_endian = "big")
+    }
+
     /// User plus system time in seconds.
     pub fn cpu_seconds(&self) -> f64 {
         (self.utime + self.stime) as f64 / AHZ
@@ -109,8 +155,7 @@ impl Record {
     /// written in the other byte order.
     pub fn byteswapped(&self) -> [u8; RECORD] {
         let mut out = self.raw;
-        // The version byte carries the byte-order bit, ACCT_BYTEORDER.
-        out[1] ^= 0x80;
+        out[1] ^= BYTEORDER;
         for (at, len) in [(2, 2), (4, 4), (8, 4), (12, 4), (16, 4), (20, 4), (24, 4), (28, 4)] {
             out[at..at + len].reverse();
         }

@@ -70,3 +70,56 @@ fn unknown_long_options_warn_and_the_run_goes_on() {
     assert_eq!(status, 0);
     assert!(err.ends_with("couldn't open file 'missing-file': No such file or directory\n"), "{err}");
 }
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("dump-acct-test-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn num_stops_at_the_last_record_before_opening_another_file() {
+    let dir = scratch("num");
+    let two = dir.join("two");
+    let mut data = record(b"cc", 0, 0, 0, 1700000000).to_vec();
+    data.extend_from_slice(&record(b"ls", 0, 0, 0, 1700000000));
+    std::fs::write(&two, data).unwrap();
+    let missing = dir.join("missing");
+    let (status, out, err) = call(&["-n", "2", two.to_str().unwrap(), missing.to_str().unwrap()]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert_eq!(out.split(|&b| b == b'\n').filter(|l| !l.is_empty()).count(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A FIFO whose writer sends two records and then holds it open: reading
+/// forward with -n 2 must finish without waiting for the end of the file.
+#[test]
+fn reading_forward_takes_records_as_they_come() {
+    use std::{io::Write as _, sync::mpsc, thread, time::Duration};
+    let dir = scratch("fifo");
+    let fifo = dir.join("fifo");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
+    assert!(made.success());
+    let (release, held) = mpsc::channel::<()>();
+    let writer = {
+        let fifo = fifo.clone();
+        thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+            pipe.write_all(&record(b"cc", 0, 0, 0, 1700000000)).unwrap();
+            pipe.write_all(&record(b"ls", 0, 0, 0, 1700000000)).unwrap();
+            let _ = held.recv_timeout(Duration::from_secs(30));
+        })
+    };
+    let (done, finished) = mpsc::channel();
+    let path = fifo.to_str().unwrap().to_owned();
+    thread::spawn(move || {
+        let _ = done.send(call(&["-n", "2", &path]));
+    });
+    let result = finished.recv_timeout(Duration::from_secs(10));
+    release.send(()).unwrap();
+    writer.join().unwrap();
+    let (status, out, err) = result.expect("dump-acct waited for the end of the FIFO");
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert!(out.starts_with(b"cc   "));
+    std::fs::remove_dir_all(dir).unwrap();
+}
