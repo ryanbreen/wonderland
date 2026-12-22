@@ -14,6 +14,7 @@ nr-dash	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 
 nr-outside	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 nr-bad	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 nr-reversed	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
+nr-reversed-update	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 columns	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 columns-extra	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 uuid-only	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
@@ -39,5 +40,4 @@ update-image	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60ba
 update-empty	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 add-directory	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 show-directory	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
-list-types	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1
 none	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 partx	util-linux 2.41.5-0+deb13u1

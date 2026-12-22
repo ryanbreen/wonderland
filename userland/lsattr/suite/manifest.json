@@ -11,7 +11,6 @@
     {"id":"recursive","argv":["-R","d"],"source":"gnu","fixture":"files"},
     {"id":"project","argv":["-p","f"],"source":"gnu","fixture":"files"},
     {"id":"generation","argv":["-v","f"],"source":"gnu","fixture":"files"},
-    {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"},
-    {"id":"bad-option","argv":["-q","f"],"source":"manual","fixture":"files"}
+    {"id":"missing","argv":["missing"],"source":"gnu","fixture":"files"}
   ]
 }

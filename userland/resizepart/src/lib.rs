@@ -60,6 +60,12 @@ fn length_bytes(length: &OsStr) -> Option<i64> {
     length.to_str()?.parse::<i64>().ok()?.checked_mul(512)
 }
 
+/// LENGTH as bytes, or the refusal printed for it. The reference reads the
+/// partition's start first, so only a disk with a table reaches this.
+fn length_arg(length: &OsStr) -> Result<i64, String> {
+    length_bytes(length).ok_or_else(|| format!("invalid length argument: '{}'", length.to_string_lossy()))
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("resizepart");
     let args: Vec<_> = argv.skip(1).collect();
@@ -101,11 +107,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             )
         }
     };
-    let Some(length) = length_bytes(length) else {
-        return diag.error(
-            format_args!("invalid length argument: '{}'", length.to_string_lossy()),
-            1,
-        );
+    let length = match length_arg(length) {
+        Ok(n) => n,
+        Err(why) => return diag.error(why, 1),
     };
     match storage::partition(&file, Partition::Resize, part, start, length) {
         Ok(()) => ExitCode::SUCCESS,
@@ -144,5 +148,17 @@ mod tests {
         assert_eq!(length_bytes(OsStr::new("2048")), Some(1048576));
         assert_eq!(length_bytes(OsStr::new("x")), None);
         assert_eq!(length_bytes(OsStr::new("18014398509481984")), None);
+    }
+
+    // The suite's bad-length case stops at the start lookup, as the
+    // reference does on an image; this is the refusal a disk reaches.
+    #[test]
+    fn a_bad_length_is_refused_by_name() {
+        assert_eq!(length_arg(OsStr::new("4096")), Ok(2097152));
+        assert_eq!(length_arg(OsStr::new("x")), Err("invalid length argument: 'x'".into()));
+        assert_eq!(
+            length_arg(OsStr::new("18014398509481984")),
+            Err("invalid length argument: '18014398509481984'".into())
+        );
     }
 }

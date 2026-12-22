@@ -24,7 +24,8 @@ Add the table's partitions to the kernel's list.
 .TP
 .B \-d, \-\-delete
 Remove partitions from the kernel's list. Removing one that is not
-there is not an error.
+there is not an error, and neither is \-d on a disk the kernel lists
+with no partitions left. A reversed \-\-nr range is still refused.
 .TP
 .B \-u, \-\-update
 Bring the kernel's list in line with the table.
@@ -64,7 +65,8 @@ Read only a table of this type, dos or gpt.
 Read the table with this sector size.
 .TP
 .B \-\-list\-types
-Print the table types partx reads and exit.
+Print the table types partx reads, dos and gpt, and exit.
+util-linux's partx lists thirteen.
 .TP
 .B \-v, \-\-verbose
 Describe each step.

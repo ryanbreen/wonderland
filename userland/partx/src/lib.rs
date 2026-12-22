@@ -81,10 +81,9 @@ Columns: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and
 SCHEME. START, END, and SECTORS count 512-byte sectors.
 ";
 
-const TYPES: [&str; 13] = [
-    "aix", "sgi", "sun", "dos", "gpt", "PMBR", "mac", "ultrix", "bsd", "unixware", "solaris",
-    "minix", "atari",
-];
+/// The table types the reader takes (bu-part reads DOS and GPT tables
+/// only), which --list-types prints. util-linux's partx lists thirteen.
+const TYPES: [&str; 2] = ["dos", "gpt"];
 
 const ENXIO: i32 = 6;
 const EBUSY: i32 = 16;
@@ -332,11 +331,17 @@ pub fn runs(numbers: &[u32]) -> Vec<String> {
     out
 }
 
-/// The partition numbers the kernel lists for `disk` in /proc/partitions,
-/// by the disk's own name once links such as /dev/disk/by-id are resolved.
 /// `path` with its links resolved, or as given when it cannot be resolved.
 fn real(path: &OsStr) -> Vec<u8> {
     std::fs::canonicalize(path).map_or_else(|_| path.as_bytes().to_vec(), |p| p.into_os_string().into_vec())
+}
+
+/// Whether PARTITION's name begins with DISK's, as /dev/sda1 begins with
+/// /dev/sda and /dev/disk0p1 with /dev/disk0, as given or with links
+/// resolved, so an alias such as /dev/disk/by-id/...-part1 is judged by the
+/// node it names. The stricter checks after this one decide.
+fn names_match(part: &OsStr, disk: &OsStr) -> bool {
+    part.as_bytes().starts_with(disk.as_bytes()) || real(part).starts_with(&real(disk))
 }
 
 /// The kernel's name in `/proc/partitions` (`partitions`) for the device
@@ -366,21 +371,55 @@ fn same_disk(partitions: Option<&[u8]>, part: &OsStr, disk: &OsStr, n: u32, stri
     }
 }
 
-/// The partition numbers the kernel lists for `disk`, or None when the
-/// kernel's list cannot be read.
-fn kernel_partitions(disk: &[u8]) -> Option<Vec<u32>> {
-    let resolved = real(OsStr::from_bytes(disk));
-    let base = resolved.rsplit(|&b| b == b'/').next().unwrap_or(&resolved);
+/// The partition numbers the kernel lists for the open disk `disk`, or None
+/// when the kernel's list cannot be read or does not list the disk.
+fn kernel_partitions(disk: &File) -> Option<Vec<u32>> {
+    use std::os::unix::fs::MetadataExt;
+    let device = disk.metadata().ok()?.rdev();
     let data = std::fs::read("/proc/partitions").ok()?;
-    let mut numbers: Vec<u32> = data
+    partitions_of(&data, device)
+}
+
+/// The partition numbers `partitions` (/proc/partitions) lists for the
+/// disk with device number `device`. The kernel's name for that number
+/// decides, not the name of the node it was opened by, which may be any
+/// (a node made with mknod, or a bind mount).
+fn partitions_of(partitions: &[u8], device: u64) -> Option<Vec<u32>> {
+    let (major, minor) = bu_mount::device(device);
+    let (major, minor) = (major.to_string().into_bytes(), minor.to_string().into_bytes());
+    let rows: Vec<Vec<&[u8]>> = partitions
         .split(|&b| b == b'\n')
-        .filter_map(|line| line.split(|b| b.is_ascii_whitespace()).filter(|f| !f.is_empty()).nth(3))
-        .filter_map(list::split_partition)
-        .filter(|(d, _)| d == base)
+        .map(|line| line.split(|b| b.is_ascii_whitespace()).filter(|f| !f.is_empty()).collect())
+        .filter(|fields: &Vec<&[u8]>| fields.len() >= 4)
+        .collect();
+    let name = rows.iter().find(|f| f[0] == major && f[1] == minor)?[3];
+    let mut numbers: Vec<u32> = rows
+        .iter()
+        .filter_map(|f| list::split_partition(f[3]))
+        .filter(|(d, _)| d == name)
         .map(|(_, n)| n)
         .collect();
     numbers.sort_unstable();
     Some(numbers)
+}
+
+/// The partitions -a, -d, and -u act on: the range given, with its defaults
+/// and negatives resolved against `last`, the highest number on the disk or
+/// in the kernel's list, and capped there when either list was read
+/// (`known`). A reversed range is refused, but the default selection of a
+/// disk known to have no partitions left is empty, so repeating -d succeeds.
+fn selection(given: (i64, i64), last: i64, known: bool) -> Result<(i64, i64), String> {
+    let (low, high) = resolve(given, last);
+    if given == (0, 0) && last == 0 && known {
+        return Ok((1, 0));
+    }
+    if low > high {
+        return Err(format!("specified range <{low}:{high}> does not make sense"));
+    }
+    // No partition is listed past `last`, on the disk or by the kernel. When
+    // neither list could be read, the range stays as the user gave it, so
+    // an explicit -d --nr is still tried rather than skipped in silence.
+    Ok((low.max(1), if known { high.min(last) } else { high }))
 }
 
 /// The byte offset and length BLKPG is given for a partition. An MBR
@@ -518,7 +557,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
         let _ = out.write_all(name);
         let _ = writeln!(out, ", lower: {}, upper: {}", given.0, given.1);
     }
-    let kernel = kernel_partitions(name);
+    let kernel = kernel_partitions(&f);
     let listing = if r.mode == Mode::Delete {
         None
     } else {
@@ -536,17 +575,13 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     let on_disk = listing.as_ref().map_or(0, |(l, _)| l.entries.iter().map(|e| e.number).max().unwrap_or(0));
     let listed = kernel.as_ref().and_then(|k| k.last().copied()).unwrap_or(0);
     let last = i64::from(on_disk.max(listed));
-    let (low, high) = resolve(given, last);
     if r.verbose && r.mode == Mode::Add {
         let _ = writeln!(out, "range recount: max partno={last}, lower={}, upper={}", given.0, given.1);
     }
-    if low > high {
-        return diag.error(format_args!("specified range <{low}:{high}> does not make sense"), 1);
-    }
-    // No partition is listed past `last`, on the disk or by the kernel. When
-    // neither list could be read, the range stays as the user gave it, so
-    // an explicit -d --nr is still tried rather than skipped in silence.
-    let high = if listing.is_some() || kernel.is_some() { high.min(last) } else { high };
+    let (low, high) = match selection(given, last, listing.is_some() || kernel.is_some()) {
+        Ok(range) => range,
+        Err(why) => return diag.error(why, 1),
+    };
     let sector = listing.as_ref().map_or(512, |(_, s)| *s);
     let dos = listing.as_ref().is_some_and(|(l, _)| l.scheme == Scheme::Dos);
     let entries: &[Entry] = listing.as_ref().map_or(&[], |(l, _)| &l.entries);
@@ -565,7 +600,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
             let _ = writeln!(err, ": {doing} partition #{n} failed: {}", bu_diag::file_error(e));
         }
     };
-    for n in low.max(1)..=high {
+    for n in low..=high {
         let n = n as u32;
         let entry = entries.iter().find(|e| e.number == n);
         let span = entry.map(|e| kernel_span(e, dos, sector));
@@ -749,9 +784,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let only = match partition {
         None => None,
         Some(part) => {
-            // The partition's name begins with the disk's, as /dev/sda1
-            // begins with /dev/sda and /dev/disk0p1 with /dev/disk0.
-            if !part.as_bytes().starts_with(disk.as_bytes()) {
+            if !names_match(part, &disk) {
                 return diag.error("partition and disk name do not match", 1);
             }
             if r.range.is_some() {
@@ -897,5 +930,57 @@ mod tests {
         // A change needs the kernel to list both.
         assert!(!same_disk(Some(b"major minor  #blocks  name\n"), part, disk, 1, true));
         assert!(!same_disk(None, part, disk, 1, true));
+    }
+
+    // A node whose own name is not the kernel's (here /dev/zero, listed as
+    // sda) still finds the kernel's partitions of that disk.
+    #[test]
+    fn the_kernel_list_follows_the_disks_device_number() {
+        let disk = OsStr::new("/dev/zero");
+        let (major, minor) = {
+            use std::os::unix::fs::MetadataExt;
+            bu_mount::device(std::fs::metadata(disk).unwrap().rdev())
+        };
+        let list = format!(
+            "major minor  #blocks  name\n\n {major} {minor} 9 sda\n 8 1 4 sda1\n 8 2 4 sda2\n 8 17 4 sdb1\n"
+        );
+        let device = {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(disk).unwrap().rdev()
+        };
+        assert_eq!(partitions_of(list.as_bytes(), device), Some(vec![1, 2]));
+        // A disk the kernel does not list leaves the range as given.
+        assert_eq!(partitions_of(b"major minor  #blocks  name\n\n 8 1 4 sda1\n", device), None);
+    }
+
+    #[test]
+    fn selections() {
+        // -d on a disk with nothing left to remove succeeds with nothing to do.
+        assert_eq!(selection((0, 0), 0, true), Ok((1, 0)));
+        assert!(selection((0, 0), 0, false).is_err());
+        assert_eq!(selection((0, 0), 3, true), Ok((1, 3)));
+        assert_eq!(selection((2, 0), 3, true), Ok((2, 3)));
+        assert_eq!(selection((1, 9), 3, true), Ok((1, 3)));
+        assert_eq!(selection((1, 9), 0, false), Ok((1, 9)));
+        assert_eq!(selection((3, 1), 5, true), Err("specified range <3:1> does not make sense".into()));
+        assert_eq!(selection((-1, 2), 5, true), Err("specified range <5:2> does not make sense".into()));
+    }
+
+    // An alias such as /dev/disk/by-id/...-part1 names the partition by a
+    // link; with its links resolved it is the disk's partition.
+    #[test]
+    fn names_match_through_links() {
+        let dir = std::env::temp_dir().join(format!("partx-alias-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("sda"), "").unwrap();
+        std::fs::write(dir.join("sda1"), "").unwrap();
+        std::fs::write(dir.join("sdb"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("sda1"), dir.join("by-id-part1")).unwrap();
+        let path = |name: &str| dir.join(name).into_os_string();
+        assert!(names_match(&path("sda1"), &path("sda")));
+        assert!(names_match(&path("by-id-part1"), &path("sda")));
+        assert!(!names_match(&path("by-id-part1"), &path("sdb")));
+        assert!(!names_match(&path("sda1"), &path("sdb")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

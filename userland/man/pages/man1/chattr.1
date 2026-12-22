@@ -36,8 +36,8 @@ Set the project number.
 0 when every file was changed, 1 when any could not be.
 .SH HOSTS
 On macOS and FreeBSD only d, i, and a map to st_flags (chflags(2)); other
-letters are refused as unsupported, and there is no version or project
-number.
+letters are refused as unsupported, whether added, removed, or set with
+=, and there is no version or project number.
 .PP
 Breenix keeps i, a, and d and refuses the others as unsupported; i and a
 need root. It does not yet serve version or project numbers, so \-v

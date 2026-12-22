@@ -157,6 +157,28 @@ pub fn apply(r: &Request, old: u32) -> u32 {
     }
 }
 
+/// Refuse a request naming a letter the host cannot keep, whether it adds,
+/// removes, or sets it: macOS and FreeBSD map only d, i, and a to st_flags
+/// (chattr(1), HOSTS), so `-A` there would otherwise succeed without the
+/// host knowing the flag. Linux and Breenix take any letter and leave the
+/// refusal to the filesystem. EOPNOTSUPP is 102 on macOS and 45 on FreeBSD
+/// (the libc crate's apple and freebsdlike bindings).
+fn host_keeps(r: &Request) -> io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    {
+        const KEPT_BY_HOST: u32 = flag::NODUMP | flag::IMMUTABLE | flag::APPEND;
+        #[cfg(target_os = "macos")]
+        const EOPNOTSUPP: i32 = 102;
+        #[cfg(target_os = "freebsd")]
+        const EOPNOTSUPP: i32 = 45;
+        if (r.add | r.remove | r.set.unwrap_or(0)) & !KEPT_BY_HOST != 0 {
+            return Err(io::Error::from_raw_os_error(EOPNOTSUPP));
+        }
+    }
+    let _ = r;
+    Ok(())
+}
+
 struct Changer {
     request: Request,
     failed: bool,
@@ -229,6 +251,10 @@ impl Changer {
     fn change(&mut self, file: &File, path: &OsStr) -> io::Result<()> {
         let r = &self.request;
         if r.set.is_some() || r.add | r.remove != 0 {
+            if let Err(e) = host_keeps(r) {
+                self.fail(&e, "while setting flags on", path);
+                return Ok(());
+            }
             let old = match storage::flags(file) {
                 Ok(f) => f,
                 Err(e) => {

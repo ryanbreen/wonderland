@@ -8,6 +8,13 @@ Print how many extents each FILE occupies, and with \-v or \-e each
 extent's logical and physical range. filefrag asks the filesystem with
 FIEMAP, and falls back to FIBMAP, one block at a time, where FIEMAP is
 not served. FIBMAP needs privilege.
+.PP
+With FIBMAP (\-B, or the fallback), only \-e prints the extent rows; \-v
+prints the filesystem type, the size, and a note for each run of blocks
+that starts away from where the last one ended, but no rows, as
+e2fsprogs' filefrag does. FIBMAP maps only data, so \-x never falls back
+to it: where FIEMAP cannot map the attributes, filefrag reports
+FIEMAP's refusal.
 .SH OPTIONS
 .TP
 .B \-b[SIZE]
@@ -15,10 +22,12 @@ Count in SIZE-byte blocks, with an optional K, M, or G suffix, at most
 1G. \-b alone counts in 1024-byte blocks.
 .TP
 .B \-B
-Use FIBMAP even where FIEMAP is served.
+Use FIBMAP even where FIEMAP is served. With \-x it still maps the data,
+as e2fsprogs' filefrag does.
 .TP
 .B \-e
-Print each extent, as \-v does.
+Print each extent, as \-v does with FIEMAP; with FIBMAP, only \-e prints
+them.
 .TP
 .B \-E
 Print the ext4 extent status cache rather than the extents.
@@ -33,13 +42,15 @@ Load the ext4 extent status cache before mapping.
 Sync the file before mapping it.
 .TP
 .B \-v
-Print the filesystem type, the file's size, and each extent.
+Print the filesystem type, the file's size, and each extent FIEMAP
+reports; with FIBMAP, the discontinuity notes instead of the rows.
 .TP
 .B \-V
 Print the version; given twice, also the extent flags understood.
 .TP
 .B \-x
-Map the file's extended attributes rather than its data.
+Map the file's extended attributes rather than its data, with FIEMAP
+alone.
 .TP
 .B \-X
 Print block numbers in hexadecimal.

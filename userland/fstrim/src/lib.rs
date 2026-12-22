@@ -10,6 +10,12 @@
 //! filesystem, read-only, X-fstrim.notrim) and reports a filesystem that
 //! refuses FITRIM as the reference does when it tries one, without counting
 //! it as a failure; --quiet-unsupported silences that.
+//!
+//! Unlike the reference, which trims whatever is mounted at a listed target
+//! (observed: `/dev/example /tmp ext4` trimmed the tmpfs at /tmp), -A and -I
+//! trim an entry only when its device is the one mounted there, and send
+//! FITRIM through the descriptor that check was made on. Only -A adds the
+//! root filesystem from the kernel command line.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
@@ -85,15 +91,12 @@ enum Outcome {
     Failed(String, Option<i32>),
 }
 
-fn trim(path: &Path, s: &Settings) -> Outcome {
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) => return Outcome::Failed(format!("cannot open: {}", bu_diag::file_error(&e)), e.raw_os_error()),
-    };
+/// Trim the filesystem `file` is open on.
+fn trim(file: &File, s: &Settings) -> Outcome {
     if s.dry {
         return Outcome::Trimmed(0);
     }
-    match bu_sys::storage::trim(&file, s.range.offset, s.range.length, s.range.minimum) {
+    match bu_sys::storage::trim(file, s.range.offset, s.range.length, s.range.minimum) {
         Ok(n) => Outcome::Trimmed(n),
         Err(e) if matches!(e.raw_os_error(), Some(EOPNOTSUPP) | Some(ENOTTY)) => Outcome::Unsupported,
         Err(e) => Outcome::Failed(format!("FITRIM ioctl failed: {}", bu_diag::file_error(&e)), e.raw_os_error()),
@@ -123,7 +126,11 @@ fn single(diag: &Diagnostics, path: &OsStr, s: &Settings) -> ExitCode {
     if !meta.is_dir() {
         return diag.plain_operand(path, "not a directory");
     }
-    match trim(Path::new(path), s) {
+    let outcome = match File::open(path) {
+        Ok(file) => trim(&file, s),
+        Err(e) => Outcome::Failed(format!("cannot open: {}", bu_diag::file_error(&e)), e.raw_os_error()),
+    };
+    match outcome {
         Outcome::Trimmed(n) => {
             if s.verbose || s.dry {
                 let mut out = bu_sys::Stdout;
@@ -219,8 +226,9 @@ const PSEUDO: &[&[u8]] = &[
 
 /// Whether -a, -A, or -I passes over a table entry before opening it: not a
 /// device, a type -t leaves out, a pseudo filesystem, mounted read-only, or
-/// marked X-fstrim.notrim. A device tag that could not be resolved (a host
-/// with neither a mount table nor /dev/disk links) still names a device.
+/// marked X-fstrim.notrim. A device tag that could not be resolved still
+/// names a device here; it is left untrimmed because no mount can be shown
+/// to be its device (matches_mount).
 fn passed_over(entry: &Entry, mounted_kind: &[u8], types: Option<&[u8]>) -> bool {
     !(entry.source.starts_with(b"/dev/") || TAGS.iter().any(|(tag, _)| entry.source.starts_with(tag)))
         || !type_allowed(types, &entry.kind)
@@ -231,25 +239,57 @@ fn passed_over(entry: &Entry, mounted_kind: &[u8], types: Option<&[u8]>) -> bool
             .any(|o| o == b"X-fstrim.notrim" || o == b"ro")
 }
 
-/// Trim each entry, given with the type its mount has. A filesystem mounted
-/// at more than one place, or named twice, is trimmed once.
-fn many(entries: Vec<(Entry, Vec<u8>)>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
+/// A table entry to trim, with the type and the source of the mount at its
+/// target. The source is None where there is no mount table to read.
+struct Candidate {
+    entry: Entry,
+    kind: Vec<u8>,
+    mounted: Option<Vec<u8>>,
+}
+
+/// Whether the device a table names is the one mounted where the open
+/// directory lies (`dev`, its st_dev): the same device node by number, or
+/// the same source the mount table lists there, with links resolved. A
+/// table entry that names another device (a stale fstab line after a disk
+/// swap, say) must not trim whatever is mounted at its target.
+fn matches_mount(source: &[u8], mounted: Option<&[u8]>, dev: u64) -> bool {
+    use std::os::unix::{
+        ffi::OsStringExt,
+        fs::{FileTypeExt, MetadataExt},
+    };
+    let path = OsStr::from_bytes(source);
+    if std::fs::metadata(path).is_ok_and(|m| m.file_type().is_block_device() && m.rdev() == dev) {
+        return true;
+    }
+    let resolved = |p: &[u8]| {
+        std::fs::canonicalize(OsStr::from_bytes(p)).map_or_else(|_| p.to_vec(), |r| r.into_os_string().into_vec())
+    };
+    mounted.is_some_and(|m| resolved(source) == resolved(m))
+}
+
+/// Trim each candidate whose device is the one mounted at its target,
+/// through the descriptor that check was made on. A filesystem mounted at
+/// more than one place, or named twice, is trimmed once.
+fn many(entries: Vec<Candidate>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
     use std::os::unix::fs::MetadataExt;
     let mut seen: Vec<u64> = Vec::new();
     let (mut good, mut bad) = (0, 0);
-    for (entry, mounted_kind) in entries {
+    for Candidate { entry, kind: mounted_kind, mounted } in entries {
         if passed_over(&entry, &mounted_kind, types) {
             continue;
         }
         let target = OsStr::from_bytes(&entry.target);
         let Ok(handle) = File::open(target) else { continue };
         let Ok(meta) = handle.metadata() else { continue };
+        if !meta.is_dir() || !matches_mount(&entry.source, mounted.as_deref(), meta.dev()) {
+            continue;
+        }
         match bu_sys::fstatfs(handle.as_fd()) {
             Ok(fs) if fs.f_flags & READ_ONLY == 0 && !seen.contains(&meta.dev()) => {}
             _ => continue,
         }
         seen.push(meta.dev());
-        match trim(Path::new(target), s) {
+        match trim(&handle, s) {
             Outcome::Trimmed(n) => {
                 good += 1;
                 if s.verbose || s.dry {
@@ -303,18 +343,28 @@ pub fn first_table(files: &[u8]) -> Option<Vec<Entry>> {
     read.then(Vec::new)
 }
 
-/// -A and -I: the first file of the list with entries, the mounted ones
-/// only, and the root filesystem from the kernel command line when the file
-/// leaves it out. As observed, no readable file at all exits 32 and no
-/// entries 255.
-fn listed(files: &[u8], types: Option<&[u8]>, s: &Settings) -> ExitCode {
+/// -A (`fstab`) and -I: the first file of the list with entries, the
+/// mounted ones only, each trimmed only where its device is the one mounted
+/// there. As observed, no readable file at all exits 32 and no entries 255.
+fn listed(files: &[u8], fstab: bool, types: Option<&[u8]>, s: &Settings) -> ExitCode {
+    let cmdline = if fstab { std::fs::read("/proc/cmdline").unwrap_or_default() } else { Vec::new() };
+    let entries = match listed_entries(files, fstab, &cmdline) {
+        Ok(e) => e,
+        Err(code) => return ExitCode::from(code),
+    };
+    chosen(entries, types, s)
+}
+
+/// The entries -A (`fstab`) or -I reads, or the exit status when there are
+/// none. -A also takes the root filesystem from the kernel command line
+/// `cmdline` when the table leaves it out; -I trims only what it lists.
+pub fn listed_entries(files: &[u8], fstab: bool, cmdline: &[u8]) -> Result<Vec<Entry>, u8> {
     let mut entries = match first_table(files) {
-        None => return ExitCode::from(32),
-        Some(e) if e.is_empty() => return ExitCode::from(255),
+        None => return Err(32),
+        Some(e) if e.is_empty() => return Err(255),
         Some(e) => e,
     };
-    if !entries.iter().any(|e| e.target == b"/") {
-        let cmdline = std::fs::read("/proc/cmdline").unwrap_or_default();
+    if fstab && !entries.iter().any(|e| e.target == b"/") {
         if let Some(root) = cmdline
             .split(|b| b.is_ascii_whitespace())
             .find_map(|w| w.strip_prefix(b"root="))
@@ -330,6 +380,10 @@ fn listed(files: &[u8], types: Option<&[u8]>, s: &Settings) -> ExitCode {
             );
         }
     }
+    Ok(entries)
+}
+
+fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
     // Without a mount table (a host with no /proc), a target is mounted when
     // it is a directory on another device than its parent, or the root.
     let mounted = std::fs::read("/proc/mounts").ok().map(|d| table(&d));
@@ -339,22 +393,18 @@ fn listed(files: &[u8], types: Option<&[u8]>, s: &Settings) -> ExitCode {
             let (source, kind) = match &mounted {
                 Some(list) => {
                     let m = list.iter().rev().find(|m| m.target == e.target)?;
-                    (m.source.clone(), m.kind.clone())
+                    (Some(m.source.clone()), m.kind.clone())
                 }
-                None if mount_point(&e.target) => (Vec::new(), e.kind.clone()),
+                None if mount_point(&e.target) => (None, e.kind.clone()),
                 None => return None,
             };
-            match tagged_device(&e.source, &source) {
-                Some(device) => e.source = device,
-                // With a mount table, a tag that names no device takes the
-                // mounted source, which is not a device either; without
-                // one, the tag stays and still counts as a device.
-                None if mounted.is_some() && TAGS.iter().any(|(t, _)| e.source.starts_with(t)) => {
-                    e.source = source
-                }
-                None => {}
+            // A tag no /dev/disk link resolves stays as written; it names
+            // no device that can be shown to be the mounted one, so it is
+            // not trimmed.
+            if let Some(device) = tagged_device(&e.source) {
+                e.source = device;
             }
-            Some((e, kind))
+            Some(Candidate { entry: e, kind, mounted: source })
         })
         .collect();
     many(chosen, types, s)
@@ -369,18 +419,14 @@ const TAGS: [(&[u8], &str); 4] = [
 ];
 
 /// A table's `UUID=`, `LABEL=`, `PARTUUID=`, or `PARTLABEL=` source as a
-/// device: the /dev/disk/by-* link's target where the host has one, or else
-/// the device the mount table shows at that target.
-fn tagged_device(source: &[u8], mounted: &[u8]) -> Option<Vec<u8>> {
+/// device: the target of its /dev/disk/by-* link, where the host has one.
+fn tagged_device(source: &[u8]) -> Option<Vec<u8>> {
     use std::os::unix::ffi::OsStringExt;
     let (value, dir) = TAGS.iter().find_map(|(tag, dir)| Some((source.strip_prefix(*tag)?, *dir)))?;
     let mut link = format!("/dev/disk/{dir}/").into_bytes();
     link.extend_from_slice(value.strip_prefix(b"\"").and_then(|v| v.strip_suffix(b"\"")).unwrap_or(value));
-    match std::fs::canonicalize(OsStr::from_bytes(&link)) {
-        Ok(device) => Some(device.into_os_string().into_vec()),
-        Err(_) if mounted.starts_with(b"/dev/") => Some(mounted.to_vec()),
-        Err(_) => None,
-    }
+    let device = std::fs::canonicalize(OsStr::from_bytes(&link)).ok()?;
+    Some(device.into_os_string().into_vec())
 }
 
 /// Whether `target` is the root or a directory on another device than its
@@ -453,10 +499,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         _ => return diag.usage("unexpected number of arguments", 1),
     }
     if let Some(files) = listed_in {
-        return listed(files, types, &settings);
+        return listed(files, false, types, &settings);
     }
     if fstab {
-        return listed(b"/etc/fstab", types, &settings);
+        return listed(b"/etc/fstab", true, types, &settings);
     }
     if all {
         // -a has no other list of filesystems, so a missing table is an error.
@@ -466,10 +512,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
         let entries = mounted
             .into_iter()
-            .map(|e| {
-                let kind = e.kind.clone();
-                (e, kind)
-            })
+            .map(|e| Candidate { kind: e.kind.clone(), mounted: Some(e.source.clone()), entry: e })
             .collect();
         return many(entries, types, &settings);
     }
@@ -517,11 +560,10 @@ mod tests {
     }
 
     #[test]
-    fn tags_name_the_mounted_device() {
-        let mounted: &[u8] = b"/dev/sda2";
-        assert_eq!(tagged_device(b"UUID=no-such-uuid-w1", mounted), Some(mounted.to_vec()));
-        assert_eq!(tagged_device(b"LABEL=\"no such label\"", b"tmpfs"), None);
-        assert_eq!(tagged_device(b"/dev/sda1", mounted), None);
+    fn tags_name_only_the_device_their_link_resolves() {
+        assert_eq!(tagged_device(b"UUID=no-such-uuid-w1"), None);
+        assert_eq!(tagged_device(b"LABEL=\"no such label\""), None);
+        assert_eq!(tagged_device(b"/dev/sda1"), None);
         assert!(mount_point(b"/"));
         assert!(!mount_point(b"/no-such-directory-w1"));
         // With no mount table, an unresolved tag still names a device.
@@ -551,6 +593,38 @@ mod tests {
         assert_eq!(list(&[&missing, &empty]), Some(Vec::new()));
         assert_eq!(list(&[&empty, &missing, &tab]).unwrap()[0].target, b"/tmp");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // The device a table names must be the one mounted at its target: by
+    // the mount table's source, or by device number where it is a node.
+    #[test]
+    fn listed_devices_must_be_the_mounted_ones() {
+        assert!(matches_mount(b"/dev/vda1", Some(b"/dev/vda1"), 0));
+        assert!(!matches_mount(b"/dev/example", Some(b"tmpfs"), 0));
+        assert!(!matches_mount(b"/dev/example", Some(b"/dev/vda1"), 0));
+        assert!(!matches_mount(b"UUID=no-such-uuid-w1", Some(b"/dev/vda1"), 0));
+        // With no mount table, only a device node of the same number counts;
+        // /dev/null is a character device, never a mounted disk.
+        assert!(!matches_mount(b"/dev/example", None, 0));
+        use std::os::unix::fs::MetadataExt;
+        let null = std::fs::metadata("/dev/null").unwrap().rdev();
+        assert!(!matches_mount(b"/dev/null", None, null));
+    }
+
+    // -I trims only what its tables list; the root filesystem from the
+    // kernel command line is -A's addition alone.
+    #[test]
+    fn only_fstab_adds_the_root_filesystem() {
+        let path = std::env::temp_dir().join(format!("fstrim-root-{}", std::process::id()));
+        std::fs::write(&path, "/dev/vda1 /srv ext4 defaults 0 0\n").unwrap();
+        let name = path.as_os_str().as_bytes();
+        let cmdline = b"console=hvc0 root=/dev/vda2 ro";
+        let targets = |fstab| -> Vec<Vec<u8>> {
+            listed_entries(name, fstab, cmdline).unwrap().into_iter().map(|e| e.target).collect()
+        };
+        assert_eq!(targets(false), [b"/srv".to_vec()]);
+        assert_eq!(targets(true), [b"/".to_vec(), b"/srv".to_vec()]);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

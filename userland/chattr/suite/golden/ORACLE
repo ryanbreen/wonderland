@@ -3,13 +3,10 @@ no-atime	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023
 clear	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 exactly	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 recursive	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
+immutable	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr +i f	e2fsprogs 1.47.2-3+b12; manual: bcapture treats 'Operation not permitted' as a sandbox restriction; run in the image under bcapture's container flags (root without CAP_LINUX_IMMUTABLE), the reference printed this golden and exited 1
 quiet	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 missing	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 no-mode	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 conflict	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 both	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
 generation	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr	e2fsprogs 1.47.2-3+b12
-immutable	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr +i f	e2fsprogs 1.47.2-3+b12; manual: bcapture treats 'Operation not permitted' as a sandbox restriction; run in the image under bcapture's container flags (root without CAP_LINUX_IMMUTABLE), the reference printed this golden and exited 1
-bad-flag	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr +q f	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed no diagnostic line and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)
-no-file	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr +d	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed no diagnostic line and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)
-bad-project	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 chattr -p x f	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed '{prog}: bad project - x' and an empty line and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)

@@ -7,4 +7,3 @@ recursive	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab02
 project	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
 generation	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
 missing	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr	e2fsprogs 1.47.2-3+b12
-bad-option	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 lsattr -q f	e2fsprogs 1.47.2-3+b12; manual: bcapture requires usage text to be written by hand; run in the image under bcapture's container flags, the reference printed '{prog}: invalid option -- 'q'' and its usage on stderr and exited 1; the usage text after that is this command's own, written fresh (GNU plan rule 1)

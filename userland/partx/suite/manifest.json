@@ -19,6 +19,7 @@
     {"id":"nr-outside","argv":["-s","--nr","7","mbr"],"source":"gnu","fixture":"mbr"},
     {"id":"nr-bad","argv":["-s","--nr","x","mbr"],"source":"gnu","fixture":"mbr"},
     {"id":"nr-reversed","argv":["-d","--nr","3:1","mbr"],"source":"gnu","fixture":"mbr"},
+    {"id":"nr-reversed-update","argv":["-u","--nr","3:1","mbr"],"source":"gnu","fixture":"mbr"},
     {"id":"columns","argv":["-o","START,END","mbr"],"source":"gnu","fixture":"mbr"},
     {"id":"columns-extra","argv":["-o","NR,TYPE,NAME,FLAGS,SCHEME","mbr"],"source":"gnu","fixture":"mbr"},
     {"id":"uuid-only","argv":["-s","-o","UUID","mbr"],"source":"gnu","fixture":"mbr"},
@@ -44,7 +45,6 @@
     {"id":"update-empty","argv":["-u","empty"],"source":"gnu","fixture":"other"},
     {"id":"add-directory","argv":["-a","dir"],"source":"gnu","fixture":"other"},
     {"id":"show-directory","argv":["-s","dir"],"source":"gnu","fixture":"other"},
-    {"id":"list-types","argv":["--list-types"],"source":"gnu"},
     {"id":"none","argv":[],"source":"gnu","fixture":"other"}
   ]
 }

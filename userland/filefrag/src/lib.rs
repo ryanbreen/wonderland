@@ -318,6 +318,16 @@ impl<W: Write> Reporter<W> {
                     self.out.write_all(&count_line(name, extents))?;
                     return Ok(Ok(()));
                 }
+                // FIBMAP maps only data, so it cannot answer for the
+                // attributes; the refusal stands. Observed: `filefrag -x`
+                // on tmpfs prints this line, then a lone space with no
+                // newline, and exits 95.
+                Err(e) if self.settings.xattr => {
+                    let text = format!("FS_IOC_FIEMAP: {}", bu_diag::file_error(&e));
+                    let Failure(mut line, status) = failure(name, &text, errno(&e));
+                    line.push(b' ');
+                    return Ok(Err(Failure(line, status)));
+                }
                 Err(e) if matches!(e.raw_os_error(), Some(ENOTTY) | Some(EOPNOTSUPP)) => {}
                 Err(e) => {
                     let text = format!("FIEMAP failed: {}", bu_diag::file_error(&e));
