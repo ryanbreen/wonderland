@@ -46,6 +46,16 @@ fn numbers_read_like_strtoul() {
 }
 
 #[test]
+fn passwd_lines_give_user_ids() {
+    // Breenix looks accounts up in /etc/passwd this way.
+    let passwd = b"root:x:0:0:root:/root:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\nbad:x:many:1::/:/bin/sh\n";
+    assert_eq!(passwd_uid(passwd, b"bob"), Some(1001));
+    assert_eq!(passwd_uid(passwd, b"bo"), None);
+    assert_eq!(passwd_uid(passwd, b"bad"), None);
+    assert_eq!(passwd_uid(passwd, b""), None);
+}
+
+#[test]
 fn usage_help_and_version() {
     // -h and no arguments are usage errors, as in the reference.
     let (status, out, err) = call(&["-h"]);
