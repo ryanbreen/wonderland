@@ -16,11 +16,20 @@ because the default UUID is random.
 A disk label keeps the first 1,024 bytes unless `-f` is given: `mbr` holds
 a DOS partition table and `sun` a Sun (SMI) label, and each has a case with
 and without `-f`. `bsd` and `bsd64` hold a BSD disklabel in sector 1 and at
-byte 64 of sector 0, on the whole image; the reference does not keep those
-sectors for them, and neither does this mkswap. `-F` formats only the file
-it creates: without `-s` it creates none, so `create-no-size-existing`
-leaves an existing file whole and `create-blocks` does not take the block
-count for a size.
+byte 64 of sector 0. Here this mkswap departs from the reference on purpose.
+The reference clears the first 1,024 bytes, label and all, with or without
+`-f`. Its captures without `-f` (the `bsd-label` and `bsd-label-sector-0`
+goldens up to commit 614a5c4) hold the same output and file digests that
+`bsd-label-force` and `bsd-label-sector-0-force` record. That
+loses the slices, and mkswap(8)'s WARNING section names BSD among the
+labels to keep. So this mkswap keeps those bytes and warns, as it does for
+the other labels, unless `-f` is given. The suite holds only the forced
+cases, where both programs agree. The host test
+`a_bsd_label_keeps_its_sectors_without_f` checks the unforced case.
+
+`-F` formats only the file it creates: without `-s` it creates none, so
+`create-no-size-existing` leaves an existing file whole and `create-blocks`
+does not take the block count for a size.
 
 The captures ran with 4 KiB pages, the page size of Breenix on both
 architectures. macOS on Apple silicon uses 16 KiB pages, which changes

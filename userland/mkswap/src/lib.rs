@@ -51,6 +51,9 @@ pub trait System {
     fn random(&mut self, buf: &mut [u8]) -> io::Result<()>;
     /// The time since the Unix epoch.
     fn now(&self) -> Duration;
+    /// -F has created `path` and is about to format it. Nothing happens
+    /// here on a real system; the tests move the file meanwhile.
+    fn created(&mut self, _path: &Path) {}
 }
 
 struct Host;
@@ -315,7 +318,10 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             fail!(err, "cannot open {shown}: No such file or directory");
         };
         match create(device, size) {
-            Ok(file) => (file, false),
+            Ok(file) => {
+                system.created(device);
+                (file, false)
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return existing(err),
             Err(e) => fail!(err, "cannot create swap file {shown}: {}", bu_diag::file_error(&e)),
         }
@@ -413,11 +419,16 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
     let result = (|| -> io::Result<()> {
         // Find a disk label before anything is written, so that no write
         // reaches it unless -f asks.
-        let mut sector = [0; 512];
+        // The pinned reference keeps no BSD label (the suite's README);
+        // mkswap(8) names BSD among the labels it should keep, so this
+        // one does.
+        let mut boot = [0; HEADER as usize];
         file.seek(SeekFrom::Start(0))?;
-        let sun = match file.read_exact(&mut sector) {
-            Ok(()) => sun_label(&sector),
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => false,
+        let disk_label = match file.read_exact(&mut boot) {
+            Ok(()) if sun_label(boot[..512].try_into().expect("512 bytes")) => Some("sun"),
+            Ok(()) if bsd_label(&boot) => Some("bsd"),
+            Ok(()) => None,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => None,
             Err(e) => return Err(e),
         };
         // Old signatures go first, so that the new area alone identifies
@@ -430,7 +441,7 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
             }
         }
         let signatures = bu_probe::probe(&mut file)?;
-        let table = signatures.iter().find(|s| s.partition).map(|s| s.kind).or(sun.then_some("sun"));
+        let table = signatures.iter().find(|s| s.partition).map(|s| s.kind).or(disk_label);
         let keep_boot = table.is_some() && !o.force;
         let mut wiped = BTreeSet::new();
         for signature in signatures.iter().filter(|s| !s.partition) {
@@ -519,6 +530,21 @@ fn open_checked(path: &Path, before: &fs::Metadata) -> io::Result<File> {
 fn sun_label(sector: &[u8; 512]) -> bool {
     let word = |i: usize| u16::from_be_bytes([sector[i], sector[i + 1]]);
     word(508) == 0xDABE && (0..512).step_by(2).fold(0, |x, i| x ^ word(i)) == 0
+}
+
+/// Whether the first 1,024 bytes hold a BSD disklabel, which the
+/// mkswap(8) WARNING section names among the labels to keep. Per
+/// disklabel(5), the label opens with the 32-bit magic 0x82564557
+/// (DISKMAGIC) and repeats it 132 bytes in (`d_magic2`), in the disk's
+/// byte order. It sits in sector 1 on PCs, and at byte 64 of sector 0
+/// elsewhere; the suite's `bsd` and `bsd64` fixtures hold one at each.
+fn bsd_label(boot: &[u8; HEADER as usize]) -> bool {
+    const MAGIC: u32 = 0x8256_4557;
+    let magic = |i: usize| {
+        let word: [u8; 4] = boot[i..i + 4].try_into().expect("4 bytes");
+        u32::from_le_bytes(word) == MAGIC || u32::from_be_bytes(word) == MAGIC
+    };
+    [512, 64].into_iter().any(|at| magic(at) && magic(at + 132))
 }
 
 #[cfg(any(target_os = "breenix", target_os = "linux"))]

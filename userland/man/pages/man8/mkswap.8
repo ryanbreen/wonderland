@@ -13,7 +13,8 @@ a regular file or a block device, so that swapon(2) can use it. The
 header holds the number of the last usable page, a UUID, and an optional
 label, and the page ends with the signature SWAPSPACE2. The first 1024
 bytes of the device, kept for boot code, are cleared unless the device
-holds a partition table and \-f is not given. Old swap signatures, and the
+holds a partition table or a Sun or BSD disk label and \-f is not given.
+Old swap signatures, and the
 signatures of other file systems that the probe finds, are cleared first.
 The rest of the device is left as it is.
 .PP

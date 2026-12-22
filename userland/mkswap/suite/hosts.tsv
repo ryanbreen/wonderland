@@ -36,5 +36,5 @@ partition-table	macos-unsupported	host lacks the facility
 partition-table-force	macos-unsupported	host lacks the facility
 sun-label	macos-unsupported	host lacks the facility
 sun-label-force	macos-unsupported	host lacks the facility
-bsd-label	macos-unsupported	host lacks the facility
-bsd-label-sector-0	macos-unsupported	host lacks the facility
+bsd-label-force	macos-unsupported	host lacks the facility
+bsd-label-sector-0-force	macos-unsupported	host lacks the facility

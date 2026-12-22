@@ -164,19 +164,42 @@ fn file_without_a_size_never_formats_an_existing_file() {
     assert!(fs::symlink_metadata(&new).is_err());
 }
 
+/// A system on which another process moves the file -F created and puts a
+/// different one under its name, before mkswap formats it.
+struct Swapped {
+    moved: PathBuf,
+    replacement: Vec<u8>,
+}
+impl System for Swapped {
+    fn page_size(&self) -> u64 {
+        4096
+    }
+    fn random(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        Fake(4096).random(buf)
+    }
+    fn now(&self) -> Duration {
+        Fake(4096).now()
+    }
+    fn created(&mut self, path: &Path) {
+        fs::rename(path, &self.moved).unwrap();
+        fs::write(path, &self.replacement).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
 #[test]
 fn a_created_file_is_formatted_through_its_own_handle() {
     let s = Scratch::new();
     let path = s.0.join("new");
-    let mut file = create(&path, 8192).unwrap();
-    // Another process puts a different file under the name.
-    let moved = s.0.join("moved");
-    fs::rename(&path, &moved).unwrap();
-    let other = s.file("new", &[0x5a; 8192], 0o600);
-    file.seek(SeekFrom::Start(0)).unwrap();
-    file.write_all(b"header").unwrap();
-    assert_eq!(fs::read(&other).unwrap(), vec![0x5a; 8192]);
-    assert_eq!(&fs::read(&moved).unwrap()[..6], b"header");
+    let mut system = Swapped { moved: s.0.join("moved"), replacement: vec![0x5a; 65536] };
+    let args: Vec<OsString> = ["-F", "-s", "65536", "-U", UUID].iter().map(OsString::from).chain([path.clone().into()]).collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let status = run(&args, &mut system, &mut out, &mut err);
+    assert_eq!((status, String::from_utf8(err).unwrap().as_str()), (0, ""));
+    assert_eq!(fs::read(&path).unwrap(), system.replacement);
+    let moved = fs::read(&system.moved).unwrap();
+    assert_eq!(&moved[4086..4096], b"SWAPSPACE2");
+    assert_eq!(&moved[..4096], expected_page(b"", 15, false, 4096));
 }
 
 #[test]
@@ -214,6 +237,37 @@ fn a_sun_label_keeps_its_sector_without_f() {
     assert!(!sun_label(&sector));
     let path = s.file("forced", &image, 0o600);
     let (status, _, err) = call(4096, &[os("-f"), os("-U"), os(UUID), path.as_os_str()]);
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert_eq!(&fs::read(&path).unwrap()[..1024], &[0; 1024]);
+}
+
+#[test]
+fn a_bsd_label_keeps_its_sectors_without_f() {
+    // The bsd and bsd64 fixtures: the magic, then the slice table, then
+    // the magic again 132 bytes in. Unlike the pinned reference, which
+    // clears them (the suite's README), the label survives without -f.
+    let s = Scratch::new();
+    for (name, at) in [("sector-1", 512), ("byte-64", 64)] {
+        let mut image = vec![0u8; 65536];
+        for magic in [at, at + 132] {
+            image[magic..magic + 4].copy_from_slice(&0x8256_4557u32.to_le_bytes());
+        }
+        image[at + 40..at + 44].copy_from_slice(&512u32.to_le_bytes());
+        let path = s.file(name, &image, 0o600);
+        let (status, _, err) = call(4096, &[os("-U"), os(UUID), path.as_os_str()]);
+        assert_eq!(status, 0, "{name}");
+        assert!(err.ends_with("don't erase bootbits sectors\n        (bsd partition table detected). Use -f to force.\n"), "{name}: {err}");
+        assert_eq!(&fs::read(&path).unwrap()[..1024], &image[..1024], "{name}");
+        let path = s.file(&format!("{name}-forced"), &image, 0o600);
+        let (status, _, err) = call(4096, &[os("-f"), os("-U"), os(UUID), path.as_os_str()]);
+        assert_eq!((status, err.as_str()), (0, ""), "{name}");
+        assert_eq!(&fs::read(&path).unwrap()[..1024], &[0; 1024], "{name}");
+    }
+    // One magic alone is no label.
+    let mut image = vec![0u8; 65536];
+    image[512..516].copy_from_slice(&0x8256_4557u32.to_le_bytes());
+    let path = s.file("half", &image, 0o600);
+    let (status, _, err) = call(4096, &[os("-U"), os(UUID), path.as_os_str()]);
     assert_eq!((status, err.as_str()), (0, ""));
     assert_eq!(&fs::read(&path).unwrap()[..1024], &[0; 1024]);
 }

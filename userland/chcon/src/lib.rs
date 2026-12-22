@@ -229,7 +229,15 @@ impl Job<'_> {
             self.ancestors.pop();
         }
         // -H and -L affect what a link names; -P affects the link.
-        self.change(path, access, self.traverse != Traverse::None, out, err);
+        let follow_change = self.traverse != Traverse::None;
+        if follow_change && !follow && meta.file_type().is_symlink() && self.root.is_some() {
+            // Under -H the walk saw the link below the operands, but the
+            // change reaches what it names, which can be '/'.
+            if fs::metadata(path).is_ok_and(|target| target.is_dir() && self.root == Some((target.dev(), target.ino()))) {
+                return self.refuse_root(path, access, err);
+            }
+        }
+        self.change(path, access, follow_change, out, err);
     }
 
     /// Refuse '/' under --preserve-root: it is neither entered nor changed.

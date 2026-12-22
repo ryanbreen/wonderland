@@ -158,6 +158,27 @@ fn preserve_root_holds_below_the_operands() {
 }
 
 #[test]
+fn preserve_root_checks_what_a_followed_change_reaches() {
+    // -H enters no link below the operands, but its change still follows
+    // one, so a link to '/' is refused rather than relabeling '/'.
+    let t = Tree::new("root-h");
+    std::os::unix::fs::symlink("/", t.at("d/root")).unwrap();
+    let mut fake = Fake::default();
+    let (status, out, err) =
+        call(&mut fake, &[os("--preserve-root"), os("-RH"), os("-v"), os("x:y:z"), t.at("d").as_os_str()]);
+    assert_eq!(status, 1);
+    assert_eq!(
+        err,
+        "chcon: it is dangerous to operate recursively on 'root' (same as '/')\n\
+         chcon: use --no-preserve-root to override this failsafe\n"
+    );
+    assert!(!out.contains("/root'"), "{out}");
+    let mut changed: Vec<_> = fake.labels.into_keys().collect();
+    changed.sort();
+    assert_eq!(changed, [t.at("d"), t.at("d/h")]);
+}
+
+#[test]
 fn a_link_back_up_the_tree_is_changed_but_not_entered() {
     let t = Tree::new("cycle");
     std::os::unix::fs::symlink(".", t.at("d/loop")).unwrap();

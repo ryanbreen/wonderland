@@ -52,8 +52,8 @@ partition-table	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d
 partition-table-force	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 sun-label	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 sun-label-force	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
-bsd-label	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
-bsd-label-sector-0	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
+bsd-label-force	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
+bsd-label-sector-0-force	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 missing	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 directory	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1
 no-device	sha256:f77c28b4e2b1a1cc73cca0f4685c2aa003a840184bec3e358c8f5369d6265b0f mkswap	util-linux 2.41.5-0+deb13u1

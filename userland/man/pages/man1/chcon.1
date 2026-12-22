@@ -60,7 +60,8 @@ Use the context of
 .IR rfile .
 .TP
 .B \-\-preserve\-root
-Refuse to operate recursively on /.
+Refuse to operate recursively on /, named or reached through a symbolic
+link, and to change it through a link that the walk does not enter.
 .TP
 .B \-\-no\-preserve\-root
 Do not treat / specially. This is the default.
