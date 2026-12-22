@@ -164,7 +164,8 @@ The Linux container drops Docker's default capabilities. A `BTEST_ROOT` case of 
 runuser, sudo, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
-name as the guest does. Root cases of other commands keep the dropped set.
+name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
+which acct(2) needs. Root cases of other commands keep the dropped set.
 A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and

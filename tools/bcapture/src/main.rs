@@ -358,6 +358,14 @@ impl Oracle {
                         "--hostname=localhost",
                     ]);
                 }
+                // acct(2) needs CAP_SYS_PACCT, which root holds on the guest.
+                // A BTEST_ROOT case of accton gets that one capability back.
+                if self.name() == "accton"
+                    && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+                    && !unprivileged
+                {
+                    cmd.arg("--cap-add=SYS_PACCT");
+                }
                 // ISC cron creates its validation temporary even for -n.
                 if path == "/usr/bin/crontab" {
                     cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");
