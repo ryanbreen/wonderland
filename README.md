@@ -46,7 +46,7 @@ userland/target/release/bu --install DIR --symlink
 Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
 instead. A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 559 workspace members.
+one, and `--workspace` builds the 571 workspace members.
 
 For a static Linux binary, add the musl target and link with the linker that comes
 with Rust:

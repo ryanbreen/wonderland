@@ -1,0 +1,133 @@
+#[path = "../../crates/bu-man/tests/host/mod.rs"]
+mod host;
+use host::{page, Host};
+
+const BIN: &str = env!("CARGO_BIN_EXE_mandb");
+
+/// The names in an index, with each one's kind and summary.
+fn names(host: &Host, file: &str) -> Vec<String> {
+    let text = String::from_utf8(host.read(file)).unwrap();
+    text.lines()
+        .filter(|line| line.starts_with("E\t"))
+        .map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            [fields[1], fields[6], fields[10]].join("|")
+        })
+        .collect()
+}
+
+fn sample(test: &str) -> Host {
+    let host = Host::new(test);
+    host.file("m/man1/a.1", page("a, b", "one"))
+        .file("m/man1/z.1", ".so man1/a.1\n")
+        .touch("m/man1/a.1", 1_700_000_000)
+        .touch("m/man1/z.1", 1_700_000_001)
+        .touch("m/man1", 1_700_000_002);
+    host
+}
+
+#[test]
+fn conventions() {
+    let host = Host::new("mandb");
+    host.conventions(BIN, "mandb");
+    assert_eq!(host.run(BIN, &["a", "b"]).0, 1);
+}
+
+/// The format mandb(8) documents.
+#[test]
+fn documented_format() {
+    let host = sample("mandb-format");
+    let quiet = (0, String::new(), String::new());
+    assert_eq!(host.run(BIN, &["-uq", "m"]), quiet);
+    assert_eq!(
+        String::from_utf8(host.read("m/index.db")).unwrap(),
+        "wonderland-man-index 1\n\
+         D\tman1\t1700000002\t0\n\
+         E\ta\t1\t1\t1700000000\t0\tA\t\t\t\tone\n\
+         E\tb\t1\t1\t1700000000\t0\tC\ta\t\t\t\n\
+         E\tz\t1\t1\t1700000001\t0\tB\t\t\t\tone\n"
+    );
+}
+
+/// A file name need not be UTF-8. macOS has no such names.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn bytes_in_names() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let host = sample("mandb-bytes");
+    let name = OsStr::from_bytes(b"m/man1/q\xff.1");
+    std::fs::write(host.0.join(name), page("q", "odd")).unwrap();
+    host.run(BIN, &["-uq", "m"]);
+    let text = String::from_utf8(host.read("m/index.db")).unwrap();
+    assert!(text.contains("\nE\tq\\xff\t1\t1\t"), "{text}");
+}
+
+#[test]
+fn updates_follow_the_pages() {
+    let host = sample("mandb-update");
+    host.run(BIN, &["-uq", "m"]);
+    // A changed page loses the names it no longer has.
+    host.file("m/man1/a.1", page("a, c", "two"))
+        .touch("m/man1", 1_700_000_010);
+    host.run(BIN, &["-uq", "m"]);
+    assert_eq!(names(&host, "m/index.db"), ["a|A|two", "c|C|", "z|B|two"]);
+    // A page that is gone stays only with -p.
+    std::fs::remove_file(host.path("m/man1/z.1")).unwrap();
+    host.touch("m/man1", 1_700_000_020);
+    host.run(BIN, &["-uqp", "m"]);
+    assert_eq!(names(&host, "m/index.db").len(), 3);
+    host.touch("m/man1", 1_700_000_030);
+    let (_, out, _) = host.run(BIN, &["-u", "m"]);
+    assert!(out.ends_with("1 old database entry was purged.\n"), "{out}");
+    assert_eq!(names(&host, "m/index.db"), ["a|A|two", "c|C|"]);
+}
+
+#[test]
+fn one_file() {
+    let host = sample("mandb-file");
+    host.run(BIN, &["-uq", "m"]);
+    host.file("m/man1/a.1", page("a", "two"))
+        .file("m/man1/n.1", page("n", "new"));
+    let (status, _, _) = host.run(BIN, &["-uq", "-f", "m/man1/n.1", "m"]);
+    assert_eq!(status, 0);
+    let found = names(&host, "m/index.db");
+    assert_eq!(found, ["a|A|one", "b|C|", "n|A|new", "z|B|one"]);
+}
+
+#[test]
+fn stray_formatted_pages() {
+    let host = sample("mandb-stray");
+    let formatted = "S(1)\n\nNAME\n       s, t - stray\n\nSYNOPSIS\n";
+    host.file("m/cat1/s.1", formatted);
+    let (_, out, _) = host.run(BIN, &["-u", "m"]);
+    assert!(out.contains("\n1 stray cat was added.\n"), "{out}");
+    assert_eq!(names(&host, "m/index.db")[2..4], ["s|D|stray", "t|E|"]);
+}
+
+/// The order the reference reads directories in is the file system's.
+#[test]
+fn sections_and_languages() {
+    let host = sample("mandb-sections");
+    host.file("m/man3/q.3pm", page("q", "a module"))
+        .file("m/de/man1/a.1", page("a", "eins"));
+    let (status, out, _) = host.run(BIN, &["-u", "m"]);
+    assert_eq!(status, 0);
+    assert!(
+        out.contains(
+            "\n3 man subdirectories contained newer manual pages.\n4 manual pages were added.\n"
+        ),
+        "{out}"
+    );
+    assert_eq!(names(&host, "m/index.db").len(), 4);
+    assert_eq!(names(&host, "m/de/index.db"), ["a|A|eins"]);
+}
+
+#[test]
+fn a_test_writes_nothing() {
+    let host = sample("mandb-test");
+    host.file("m/man1/bad.1", "no name\n");
+    let (status, out, err) = host.run(BIN, &["-ut", "m"]);
+    assert_eq!((status, out.as_str()), (0, ""));
+    assert!(err.ends_with("whatis parse for bad(1) failed\n"), "{err}");
+    assert!(!host.exists("m/index.db"));
+}

@@ -509,6 +509,17 @@ readprofile = { path = "../../readprofile" }
 getsubids = { path = "../../getsubids" }
 chcon = { path = "../../chcon" }
 runcon = { path = "../../runcon" }
+accessdb = { path = "../../accessdb" }
+apropos = { path = "../../apropos" }
+catman = { path = "../../catman" }
+lexgrog = { path = "../../lexgrog" }
+man-recode = { path = "../../man-recode" }
+manconv = { path = "../../manconv" }
+mandb = { path = "../../mandb" }
+manpath = { path = "../../manpath" }
+nroff = { path = "../../nroff" }
+whatis = { path = "../../whatis" }
+zsoelim = { path = "../../zsoelim" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 fadvise = { path = "../../fadvise" }
 ipcmk = { path = "../../ipcmk" }
