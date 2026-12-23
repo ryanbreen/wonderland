@@ -5,3 +5,10 @@ missing-first	macos-unsupported	host lacks the facility
 bare-block	macos-unsupported	host lacks the facility
 missing-last	macos-unsupported	host lacks the facility
 xattr	macos-unsupported	host lacks the facility
+unsupported	freebsd-unsupported	host lacks the facility
+verbose	freebsd-unsupported	host lacks the facility
+bmap	freebsd-unsupported	host lacks the facility
+missing-first	freebsd-unsupported	host lacks the facility
+bare-block	freebsd-unsupported	host lacks the facility
+missing-last	freebsd-unsupported	host lacks the facility
+xattr	freebsd-unsupported	host lacks the facility

@@ -96,6 +96,22 @@ class SelectTest(unittest.TestCase):
                          "report-generator\tuserland/fmt/src/lib.rs changes fmt, which the header names\n"
                          "text-pipeline\tuserland/fmt/src/lib.rs changes fmt, which the header names\n")
 
+    def test_real_world_scripts_are_picked_by_the_commands_they_list(self):
+        found = {"text-pipeline": ({"fmt"}, False), "curl/real-world/a": ({"curl", "fmt"}, False),
+                 "batteries/real-world/b": ({"curl"}, False)}
+
+        def pick(path):
+            return selector.select([path], WORKSPACE, found)
+
+        self.assertEqual(pick("userland/fmt/src/lib.rs"), ["curl/real-world/a", "text-pipeline"])
+        self.assertEqual(pick("userland/curl/src/main.rs"), ["batteries/real-world/b", "curl/real-world/a"])
+        self.assertEqual(pick("userland/curl/real-world/a/a.sh"), ["curl/real-world/a"])
+        self.assertEqual(pick("userland/curl/real-world/README.md"), [])
+        # bash runs these scripts, so psh and the battery runner do not reach them.
+        self.assertEqual(pick("userland/psh/src/main.rs"), ["text-pipeline"])
+        for table in selector.real_world().values():
+            self.assertTrue(table[0])
+
     def test_change_outside_wonderland_selects_nothing(self):
         self.assertEqual(self.pick("kernel/src/main.rs", "docs/boot-path.md", "tools/breplay/src/main.rs"), [])
         self.assertEqual(self.pick("userland/batteries/README.md"), [])

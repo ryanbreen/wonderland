@@ -11,6 +11,8 @@ Use =~ or !~ for extended regular expressions.
 .PP
 Select columns with \-o, hide headings with \-n, and escape spaces with \-r.
 Use \-\-help for the supported column names.
+.SH HOSTS
+A pipe on FreeBSD is open for reading and writing at both ends, so XMODE is rw.
 .SH EXAMPLE
 .EX
 lsfd \-Q 'FD == 1 and TYPE == "REG"' \-o PID,COMMAND,NAME

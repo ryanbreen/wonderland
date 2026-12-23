@@ -91,12 +91,12 @@ impl Record {
     }
     /// A restart names the system and its CPU count, so a report can show
     /// them with no sample after it, as the reference's restart records do.
-    /// A host with no proc(5) stat file (macOS) records no count, and a
+    /// A host with no proc(5) stat file records no count, and a
     /// report then omits the count from that restart's line.
     pub fn restart(time: u64) -> Result<Self> {
         let mut rec = Self::new(time);
         rec.fields.insert(SYSTEM.to_vec(), live_system()?.join(&0));
-        let stat = match fs::read(root().procfs().join("stat")) {
+        let stat = match root().read("stat") {
             Ok(stat) => stat,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(rec),
             Err(e) => return Err(e),
@@ -128,7 +128,7 @@ impl Record {
             if bit != 0 && flags & bit == 0 {
                 continue;
             }
-            match fs::read(p.procfs().join(file)) {
+            match p.read(file) {
                 Ok(data) => {
                     rec.fields.insert(file.as_bytes().to_vec(), data);
                 }

@@ -274,6 +274,19 @@ pub fn foreground_group(fd: i32) -> i32 {
     extern "C" {
         fn tcgetpgrp(fd: i32) -> i32;
     }
+    // On FreeBSD a pipe answers too, with 0, so ask first whether the
+    // descriptor is a terminal.
+    #[cfg(target_os = "freebsd")]
+    {
+        extern "C" {
+            fn isatty(fd: i32) -> i32;
+        }
+        // SAFETY: isatty(3) takes one integer and checks it. Std asks only
+        // about an open descriptor, and this one may be closed.
+        if unsafe { isatty(fd) } == 0 {
+            return -1;
+        }
+    }
     // SAFETY: tcgetpgrp(3) takes one integer and checks it. Std has no job
     // control.
     unsafe { tcgetpgrp(fd) }

@@ -120,6 +120,11 @@ fn report(error: Option<(u8, u8)>, icmp: bool, target: bool) -> Hop {
 
 fn run(o: Options) -> io::Result<ExitCode> {
     let ip = destination(o.host)?;
+    // A user who may not open the sockets is told so before any output.
+    drop(Probe::new(
+        SocketAddrV4::new(ip, if o.icmp { 0 } else { 33434 }),
+        2,
+    )?);
     trace(o, ip, io::stdout().lock(), |target, seq, ttl, deadline| {
         let mut probe = Probe::new(target, if target.port() == 0 { 32 } else { 2 })?;
         let sent = probe.send(seq, Some(ttl))?;

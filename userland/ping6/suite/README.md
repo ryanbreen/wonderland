@@ -16,6 +16,10 @@ ping6 is ping with IPv6 as its default, one program, so this suite covers
 socket) cover the option values, the figures, the schedule of `-A`, `-f`,
 `-c`, and `-w`, and a reply whose data changed.
 
+FreeBSD lets only root open an ICMPv6 socket, and breplay runs as an ordinary
+account, so `hosts.tsv` declares the cases that send privileged there. A wrong
+host or interface is reported before the socket is opened, so those cases run.
+
 A guest needs IPv6 sockets for the cases that send. Without them ping6 prints
 the error of socket(2), and only the cases that end before a socket is opened
 pass.

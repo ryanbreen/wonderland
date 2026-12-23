@@ -1,6 +1,6 @@
 //! proc_pid_net(5) and proc_pid_fd(5). The tables are system-wide.
 //! A readable descriptor links a row to a process. The UID can be shared.
-//! macOS has no such tables, and its descriptors carry their own addresses.
+//! On macOS and FreeBSD the descriptors carry their own addresses.
 use super::{number, split, File};
 use bu_proc::Proc;
 use std::{collections::HashMap, fs, io, net::Ipv4Addr};

@@ -1,0 +1,3 @@
+skip	stderr	freebsd
+two	stdout	freebsd
+list-two	stderr	freebsd

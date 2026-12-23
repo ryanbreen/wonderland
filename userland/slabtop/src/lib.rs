@@ -176,7 +176,12 @@ fn snapshot(key: u8, page: u64, human: bool, out: &mut impl Write) -> io::Result
     const LIMIT: u64 = 1 << 20;
     std::fs::File::open("/proc/slabinfo")
         .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut data))
-        .map_err(|e| io::Error::other(format!("/proc/slabinfo: {e}")))?;
+        .map_err(|e| {
+            if cfg!(any(target_os = "macos", target_os = "freebsd")) {
+                return io::Error::other("this system has no slabinfo(5)");
+            }
+            io::Error::other(format!("/proc/slabinfo: {e}"))
+        })?;
     if data.len() > LIMIT as usize {
         return Err(io::Error::other("slabinfo exceeds 1 MiB"));
     }

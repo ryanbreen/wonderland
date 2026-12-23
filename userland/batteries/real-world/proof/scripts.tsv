@@ -1,0 +1,4 @@
+name	path	project	url	author	license	what	options	commands	absent	run
+fetch-page	fetch-page.sh	Wonderland	-	Ryan Breen	MIT OR Apache-2.0	saves a page with its date and headers	-A -D -H -I -L -R -S -o -s -w --compressed	curl head wc	-	./fetch-page.sh http://www.iana.org/help/example-domains
+mirror-file	mirror-file.sh	Wonderland	-	Ryan Breen	MIT OR Apache-2.0	keeps a file up to date	-N -O -S -q --spider	wc wget	-	./mirror-file.sh https://data.iana.org/TLD/tlds-alpha-by-domain.txt
+zone-release	zone-release.sh	Wonderland	-	Ryan Breen	MIT OR Apache-2.0	unpacks a release and counts its zones	curl -L -S -f -s; wget -q	awk curl grep gzip sed sha256sum sort tar tee uniq wget	-	./zone-release.sh 2025b

@@ -441,10 +441,11 @@ pub fn command(
     }
     // namei -o and -l name the owner and group of each component.
     // lastcomm and sa name the user (and sa the group) of each record.
+    // getfacl names a file's owner and group, and setfacl takes an account.
     // find's owners case looks for files that no user or group owns.
     if crate::identity(program)
         || process_table(program)
-        || matches!(program, "namei" | "lastcomm" | "sa")
+        || matches!(program, "namei" | "lastcomm" | "sa" | "getfacl" | "setfacl")
         || program == "find" && case.id == "owners"
     {
         for path in ["/etc/passwd", "/etc/group"] {

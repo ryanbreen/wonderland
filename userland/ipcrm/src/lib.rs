@@ -1,6 +1,6 @@
 //! ipcrm(1)
 #![forbid(unsafe_code)]
-use bu_sys::sysinfo::{ipc_ctl, ipc_entries, Ipc, Query};
+use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, ipc_key_bits, Ipc, Query};
 fn kind(tag: &str) -> Ipc {
     match tag {
         "msg" => Ipc::Queue,
@@ -73,7 +73,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             return Err("invalid arguments".into());
         }
         for arg in &parsed.operands[1..] {
-            failed |= !remove(out, verbose, tag, parse(arg, false)?);
+            failed |= !remove(out, verbose, tag, parse(arg, id(arg))?);
         }
     }
     for o in parsed.options {
@@ -100,16 +100,17 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                     "shmem" => "shm",
                     _ => "sem",
                 };
-                let key = s.ends_with("-key");
-                let n = parse(o.value.unwrap(), key)?;
-                let id = if key {
+                let value = o.value.unwrap();
+                let object = if s.ends_with("-key") {
+                    let bits = ipc_key_bits(kind(tag));
+                    let n = parse(value, key(value, bits))?;
                     if n == 0 {
                         return Err("illegal key (0)".into());
                     }
                     let Some((id, _)) = ipc_entries(kind(tag))
                         .map_err(|e| e.to_string())?
                         .into_iter()
-                        .find(|(_, r)| r[0] as i32 == n)
+                        .find(|(_, r)| ipc_key(r) == n as u64 & u64::MAX >> (64 - bits))
                     else {
                         eprintln!("ipcrm: invalid key ({n})");
                         failed = true;
@@ -117,9 +118,9 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                     };
                     id
                 } else {
-                    n
+                    parse(value, id(value))?
                 };
-                failed |= !remove(out, verbose, tag, id);
+                failed |= !remove(out, verbose, tag, object);
             }
         }
     }
@@ -143,22 +144,51 @@ fn remove(out: &mut bu_diag::Reports, verbose: bool, tag: &str, id: i32) -> bool
         true
     }
 }
-fn parse(arg: &std::ffi::OsStr, key: bool) -> Result<i32, OsString> {
-    let n = arg.to_str().and_then(|s| {
-        if key {
-            if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-                return u32::from_str_radix(h, 16).ok().map(|v| v as i32);
-            }
-            if s.starts_with('0') {
-                return u32::from_str_radix(s, 8).ok().map(|v| v as i32);
-            }
-        }
-        s.parse().ok()
-    });
-    n.ok_or_else(|| {
+fn id(arg: &std::ffi::OsStr) -> Option<i32> {
+    arg.to_str()?.parse().ok()
+}
+
+/// A key of 32 or 64 bits, with its sign. ipcs(1) prints the bits in
+/// hexadecimal, so those may be a negative number's.
+fn key(arg: &std::ffi::OsStr, bits: u32) -> Option<i64> {
+    let s = arg.to_str()?;
+    let unused = 64 - bits;
+    let (digits, radix) = if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        (h, 16)
+    } else if s.starts_with('0') {
+        (s, 8)
+    } else {
+        return s.parse().ok().filter(|n: &i64| n << unused >> unused == *n);
+    };
+    let n = u64::from_str_radix(digits, radix).ok()?;
+    (n <= u64::MAX >> unused).then_some((n << unused) as i64 >> unused)
+}
+
+fn parse<T>(arg: &std::ffi::OsStr, number: Option<T>) -> Result<T, OsString> {
+    number.ok_or_else(|| {
         let mut m = OsString::from("failed to parse argument: '");
         m.push(arg);
         m.push("'");
         m
     })
+}
+
+#[test]
+fn keys_are_whole() {
+    let key = |s: &str, bits| key(s.as_ref(), bits);
+    for bits in [32, 64] {
+        assert_eq!(key("42", bits), Some(42));
+        assert_eq!(key("0x2a", bits), Some(42));
+        assert_eq!(key("052", bits), Some(42));
+        assert_eq!(key("-1", bits), Some(-1));
+        assert_eq!(key("0x1ffffffffffffffff", bits), None);
+    }
+    assert_eq!(key("0xfffffffe", 32), Some(-2));
+    assert_eq!(key("0xfffffffe", 64), Some(0xffff_fffe));
+    assert_eq!(key("0xfffffffffffffffe", 64), Some(-2));
+    // The low half of a wide key is another key, not this one.
+    for wide in ["0x10000002a", "4294967338"] {
+        assert_eq!(key(wide, 32), None);
+        assert_eq!(key(wide, 64), Some(0x1_0000_002a));
+    }
 }
