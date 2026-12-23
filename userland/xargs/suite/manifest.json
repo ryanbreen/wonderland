@@ -169,6 +169,11 @@
       "source": "gnu"
     },
     {"id": "together", "source": "gnu", "argv": ["-P2", "-n2", "/bin/sh", "-c", ": >$0; while test ! -e $1; do :; done; echo met"]},
-    {"id": "fit", "argv": ["-0", "-s", "13", "-n", "2", "echo", "x"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "fit", "argv": ["-0", "-s", "13", "-n", "2", "echo", "x"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "slot", "argv": ["-n1", "--process-slot-var=SLOT", "/bin/sh", "-c", "echo $0 in slot $SLOT"], "source": "gnu"},
+    {"id": "exit-if-large", "argv": ["-x", "-n2", "-s", "20", "echo"], "source": "gnu"},
+    {"id": "exit-too-large", "argv": ["-x", "-n3", "-s", "10", "echo"], "source": "gnu"},
+    {"id": "prompt", "argv": ["-p", "-n1", "echo"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"send": "y\n"}, {"send": "n\n"}, {"exit": true}]},
+    {"id": "open-terminal", "argv": ["-o", "/bin/sh", "-c", "read line; echo got $line, args $*", "sh"], "source": "gnu", "env": {"TERM": "xterm"}, "steps": [{"send": "hello\n"}, {"exit": true}]}
   ]
 }

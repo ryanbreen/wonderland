@@ -1,0 +1,11 @@
+{prog}: parsed date part: (Y-M-D) 2024-03-01
+{prog}: parsed time part: 12:34:56
+{prog}: input timezone: TZ="UTC0" environment value or -u
+{prog}: using specified time as starting value: '12:34:56'
+{prog}: starting date/time: '(Y-M-D) 2024-03-01 12:34:56'
+{prog}: '(Y-M-D) 2024-03-01 12:34:56' = 1709296496 epoch-seconds
+{prog}: timezone: Universal Time
+{prog}: final: 1709296496.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 2024-03-01 12:34:56 (UTC)
+{prog}: final: (Y-M-D) 2024-03-01 12:34:56 (UTC+00)
+{prog}: output format: ‘%s’
