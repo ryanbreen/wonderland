@@ -1,8 +1,8 @@
 //! The text of an archive. The script is this package's own design. It uses
-//! POSIX sh, sed, mkdir, chmod, touch, and wc, with uudecode and a compressor
-//! for the files that need them, and md5sum where there is one.
+//! POSIX sh, sed, mkdir, chmod, touch, wc, rm, and rmdir, with uudecode and a
+//! compressor for the files that need them, and md5sum where there is one.
 use crate::member::{Form, Member};
-use std::{collections::HashSet, mem::take};
+use std::{collections::HashSet, mem::take, ops::Range};
 
 /// What an unpacking archive does with a file that exists.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -87,16 +87,32 @@ pub struct Archive<'a> {
     contents: Vec<u8>,
     body: Vec<u8>,
     directories: HashSet<Vec<u8>>,
-    /// A file that began in the part before.
-    continues: bool,
+    /// A file that began in a part before.
+    continues: Option<Pieces>,
+}
+
+/// A file whose pieces wait in a directory until its last part.
+#[derive(Clone)]
+struct Pieces {
+    directory: String,
+    /// The part that it begins in.
+    first: usize,
 }
 
 const TRAILER: &str = "test $shar_bad = no || exit 1\nexit 0\n";
 
-// The files that hold a split or unpiped member, in the unpacking directory.
-const DATA: &str = "shar_data.tmp";
-const PACKED: &str = "shar_pack.tmp";
-const PART: &str = "shar_part.tmp";
+// The files of a split or unpiped member, in a directory that the script makes
+// for it: the stored text, what uudecode makes of it, and the next part's number.
+const DATA: &str = "data";
+const PACKED: &str = "pack";
+const PART: &str = "next";
+
+/// The commands that remove that directory.
+fn cleanup(directory: &str) -> String {
+    format!(
+        "rm -f {directory}/{DATA} {directory}/{PACKED} {directory}/{PART} && rmdir {directory}\n"
+    )
+}
 
 /// A finished script.
 pub struct Part {
@@ -126,7 +142,7 @@ impl<'a> Archive<'a> {
             contents: Vec::new(),
             body: Vec::new(),
             directories: HashSet::new(),
-            continues: false,
+            continues: None,
         }
     }
 
@@ -136,12 +152,21 @@ impl<'a> Archive<'a> {
         self.directories.extend(block.directories);
     }
 
-    /// Add a file, telling `event` what happens in order.
-    pub fn add<E>(
-        &mut self,
-        member: &Member,
-        mut event: impl FnMut(Event) -> Result<(), E>,
-    ) -> Result<(), E> {
+    /// The directory for a member's own files. Its name is not one that
+    /// another file is likely to have, and the script stops if one has it.
+    fn scratch(&self, member: &Member) -> String {
+        format!("shar_{}_{}.tmp", self.number, &member.md5[..12])
+    }
+
+    fn pieces(&self, member: &Member) -> Pieces {
+        Pieces {
+            directory: self.scratch(member),
+            first: self.number,
+        }
+    }
+
+    /// A member's line in the table of contents.
+    fn entry(member: &Member) -> Vec<u8> {
         let mut entry = Vec::new();
         let kind = bu_sys::mode_string(0o100000 | member.mode);
         put!(
@@ -150,6 +175,43 @@ impl<'a> Archive<'a> {
             shown(&member.name),
             "\n"
         );
+        entry
+    }
+
+    /// Whether a file fits in an empty part, as it is and in pieces.
+    fn fits(&self, member: &Member, size: usize) -> (bool, bool) {
+        let pieces = self.pieces(member);
+        let mut empty = Self::new(self.style, self.limit);
+        empty.number = self.number + 1;
+        empty.contents = Self::entry(member);
+        empty.continues = Some(pieces.clone());
+        let fits = |more: usize| empty.size() + more <= size;
+        let lines = member.line_count();
+        let last = empty.block(member, Some((lines, &pieces.directory)));
+        (
+            fits(empty.block(member, None).text.len()),
+            lines > 0
+                && fits(empty.around(member, 0, &pieces) + member.longest_line())
+                && fits(last.text.len()),
+        )
+    }
+
+    /// Whether a file can be added within the split limit.
+    pub fn holds(&self, member: &Member) -> bool {
+        let Some(Limit::Split(size)) = self.limit else {
+            return true;
+        };
+        let (whole, pieces) = self.fits(member, size);
+        whole || pieces
+    }
+
+    /// Add a file, telling `event` what happens in order.
+    pub fn add<E>(
+        &mut self,
+        member: &Member,
+        mut event: impl FnMut(Event) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let entry = Self::entry(member);
         let (size, split) = match self.limit {
             None => (usize::MAX, false),
             Some(Limit::Whole(size)) => (size, false),
@@ -161,9 +223,9 @@ impl<'a> Archive<'a> {
             self.put(&entry, block);
             return event(Event::Saving);
         }
-        if !split || member.line_count() < 2 {
+        if !split || !self.fits(member, size).1 {
             if !self.body.is_empty() {
-                event(Event::Part(self.finish(false), false))?;
+                event(Event::Part(self.finish(None), false))?;
             }
             // A new part makes its own directories.
             let block = self.block(member, None);
@@ -171,24 +233,25 @@ impl<'a> Archive<'a> {
             return event(Event::Saving);
         }
 
-        // Room for the lines that go around a piece of the file.
-        let around = 2 * (member.delimiter.len() + member.name.len()) + 200;
-        if full(self, around) && !self.body.is_empty() {
-            event(Event::Part(self.finish(false), false))?;
+        let least = self.around(member, 0, &self.pieces(member)) + member.longest_line();
+        if full(self, least) && !self.body.is_empty() {
+            event(Event::Part(self.finish(None), false))?;
         }
         event(Event::Saving)?;
+        let pieces = self.pieces(member);
         let mut from = 0;
         loop {
             if from > 0 {
-                let last = self.block(member, Some(from));
+                let last = self.block(member, Some((from, &pieces.directory)));
                 if from == member.line_count() || !full(self, last.text.len()) {
                     self.put(&entry, last);
                     return Ok(());
                 }
             }
+            let around = self.around(member, from, &pieces);
             let room = size.saturating_sub(self.size() + entry.len() + around);
             let to = member.fit(from, room);
-            let text = self.piece(member, from, to);
+            let text = self.piece(member, from..to, &pieces.directory);
             self.put(
                 &entry,
                 Block {
@@ -197,8 +260,18 @@ impl<'a> Archive<'a> {
                 },
             );
             from = to;
-            event(Event::Part(self.finish(true), true))?;
+            event(Event::Part(self.finish(Some(pieces.clone())), true))?;
         }
+    }
+
+    /// The bytes that go around a piece that starts at a line.
+    fn around(&self, member: &Member, from: usize, pieces: &Pieces) -> usize {
+        self.piece(member, from..from, &pieces.directory).len() + self.onward(pieces).len()
+    }
+
+    /// The command that lets the next part go on.
+    fn onward(&self, pieces: &Pieces) -> String {
+        format!("echo {} > {}/{PART}\n", self.number + 1, pieces.directory)
     }
 
     fn size(&self) -> usize {
@@ -206,11 +279,15 @@ impl<'a> Archive<'a> {
     }
 
     /// End this part, and start the next.
-    pub fn finish(&mut self, continues: bool) -> Part {
+    pub fn end(&mut self) -> Part {
+        self.finish(None)
+    }
+
+    fn finish(&mut self, continues: Option<Pieces>) -> Part {
         let mut text = self.head();
         put!(text, take(&mut self.body));
-        if continues {
-            put!(text, format!("echo {} > {PART}\n", self.number + 1));
+        if let Some(pieces) = &continues {
+            put!(text, self.onward(pieces));
         }
         put!(text, TRAILER);
         self.contents.clear();
@@ -297,27 +374,35 @@ impl<'a> Archive<'a> {
                 "shar_md5=no\n(md5sum < /dev/null) > /dev/null 2>&1 && shar_md5=yes\n"
             );
         }
-        if self.continues {
+        let splits = matches!(self.limit, Some(Limit::Split(_)));
+        if splits || style.no_pipes && !style.vanilla {
+            // mkdir makes a directory that nothing else has, or fails.
             put!(
                 out,
-                "shar_next=1\n\
-                 test -f ",
-                PART,
-                " && read shar_next < ",
-                PART,
-                "\n",
-                format!("if test $shar_next != {}; then\n", self.number),
+                "shar_make() {\n  \
+                   mkdir -m 700 $1 && return 0\n  \
+                   shar_fail \"cannot make $1 for this archive's own files\"\n  \
+                   return 1\n}\n"
+            );
+        }
+        if let Some(Pieces { directory, first }) = &self.continues {
+            let next = format!("{directory}/{PART}");
+            put!(
+                out,
+                format!("shar_next={first}\ntest -f {next} && read shar_next < {next}\n"),
+                format!("if test \"$shar_next\" != {}; then\n", self.number),
                 "  shar_fail \"unpack part $shar_next first\"\n  exit 1\nfi\n"
             );
         }
         out
     }
 
-    /// Lines `from` up to `to` of a file that later parts go on with.
-    fn piece(&self, member: &Member, from: usize, to: usize) -> Vec<u8> {
+    /// Lines of a file that later parts go on with.
+    fn piece(&self, member: &Member, lines: Range<usize>, directory: &str) -> Vec<u8> {
+        let first = lines.start == 0;
         let mut out = Vec::new();
         put!(out, "# ===== ", shown(&member.name), " =====\n");
-        if from == 0 && !self.style.silent {
+        if first && !self.style.silent {
             put!(
                 out,
                 "echo ",
@@ -325,16 +410,27 @@ impl<'a> Archive<'a> {
                 "\n"
             );
         }
+        if first {
+            put!(out, "shar_make ", directory, " || exit 1\n");
+        }
         put!(out, "sed 's/^X//' << ", quoted(&member.delimiter));
-        put!(out, if from == 0 { " > " } else { " >> " }, DATA);
-        put!(out, " || shar_fail 'cannot write ", DATA, "'\n");
-        put!(out, member.lines(from, to), member.delimiter, "\n");
+        put!(out, if first { " > " } else { " >> " });
+        put!(
+            out,
+            format!("{directory}/{DATA} || shar_fail 'cannot write {directory}/{DATA}'\n")
+        );
+        put!(
+            out,
+            member.lines(lines.start, lines.end),
+            member.delimiter,
+            "\n"
+        );
         out
     }
 
     /// The commands that unpack a file. With `from`, the lines before that
-    /// are in DATA already.
-    fn block(&self, member: &Member, from: Option<usize>) -> Block {
+    /// are in a directory already.
+    fn block(&self, member: &Member, from: Option<(usize, &str)>) -> Block {
         let style = self.style;
         let file = path(&member.name);
         let name = shown(&member.name);
@@ -351,10 +447,10 @@ impl<'a> Archive<'a> {
         let mut out = Vec::new();
         let mut directories: Vec<Vec<u8>> = Vec::new();
         let rest = from
-            .map(|n| n..member.line_count())
-            .filter(|r| !r.is_empty());
-        if let Some(rest) = rest {
-            put!(out, self.piece(member, rest.start, rest.end));
+            .map(|(n, directory)| (n..member.line_count(), directory))
+            .filter(|(lines, _)| !lines.is_empty());
+        if let Some((lines, directory)) = rest {
+            put!(out, self.piece(member, lines, directory));
         } else {
             put!(out, "# ===== ", name, " =====\n");
         }
@@ -386,12 +482,23 @@ impl<'a> Archive<'a> {
             }
             put!(out, "fi\n");
         }
-        let asks = style.existing != Existing::Overwrite;
-        if asks {
-            put!(out, "if shar_new ", file, " ", quoted(&name), "; then\n");
-        } else {
-            put!(out, "if :; then\n");
+        let kept = from.is_some();
+        let encoded = matches!(member.form, Form::Binary | Form::Packed(_));
+        let staged = encoded && (kept || style.no_pipes);
+        let directory = from.map_or_else(|| self.scratch(member), |(_, name)| name.to_string());
+        let data = format!("{directory}/{DATA}");
+        let packed = format!("{directory}/{PACKED}");
+        let mut conditions = Vec::new();
+        if style.existing != Existing::Overwrite {
+            conditions.push([b"shar_new ", &file[..], b" ", &quoted(&name)].concat());
         }
+        if staged && !kept {
+            conditions.push(format!("shar_make {directory}").into_bytes());
+        }
+        if conditions.is_empty() {
+            conditions.push(b":".to_vec());
+        }
+        put!(out, "if ", conditions.join(&b" && "[..]), "; then\n");
         let kind = match member.form {
             Form::Empty => " (empty)".to_string(),
             Form::Text => " (text)".to_string(),
@@ -400,18 +507,16 @@ impl<'a> Archive<'a> {
         };
         say(&mut out, b"extracting", &kind);
 
-        let kept = from.is_some();
         // The command that gives the stored text, and what its here-document
         // needs after the line.
         let (source, document) = if kept {
-            (format!("sed -n p < {DATA}").into_bytes(), Vec::new())
+            (format!("sed -n p < {data}").into_bytes(), Vec::new())
         } else {
             let mut source = b"sed 's/^X//' << ".to_vec();
             source.extend(quoted(&member.delimiter));
             let lines = member.lines(0, member.line_count());
             (source, [lines, &member.delimiter, b"\n"].concat())
         };
-        let staged = kept || style.no_pipes;
         let restore = "not restored";
         match member.form {
             Form::Empty => {
@@ -423,19 +528,22 @@ impl<'a> Archive<'a> {
                 fail(&mut out, restore);
                 put!(out, document);
             }
-            Form::Binary | Form::Packed(_) if staged => {
+            _ if staged => {
                 if !kept {
-                    put!(out, "  ", source, " > ", DATA);
+                    put!(out, "  ", source, " > ", data);
                     fail(&mut out, restore);
                     put!(out, document);
                 }
                 if let Form::Packed(compactor) = member.form {
-                    put!(out, "  uudecode -o ", PACKED, " ", DATA, " &&\n    ");
-                    put!(out, compactor.name(), " -dc < ", PACKED, " > ", file);
+                    put!(out, "  uudecode -o ", packed, " ", data, " &&\n    ");
+                    put!(out, compactor.name(), " -dc < ", packed, " > ", file);
                 } else {
-                    put!(out, "  uudecode -o ", file, " ", DATA);
+                    put!(out, "  uudecode -o ", file, " ", data);
                 }
                 fail(&mut out, restore);
+                if !kept {
+                    put!(out, "  ", cleanup(&directory));
+                }
             }
             Form::Binary => {
                 put!(out, "  ", source, " | uudecode -o ", file);
@@ -479,10 +587,11 @@ impl<'a> Archive<'a> {
             }
         }
         put!(out, "fi\n");
-        if kept {
-            put!(out, "rm -f ", DATA, " ", PACKED, " ", PART, "\n");
-        } else if staged && !matches!(member.form, Form::Empty | Form::Text) {
-            put!(out, "rm -f ", DATA, " ", PACKED, "\n");
+        if kept && !style.vanilla {
+            put!(out, cleanup(&directory));
+        } else if kept && !style.silent {
+            // No command that --vanilla-operation allows removes a file.
+            put!(out, format!("echo 'x - {directory} is no longer needed'\n"));
         }
         Block {
             text: out,

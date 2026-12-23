@@ -27,8 +27,15 @@ Different on purpose, and covered by host tests:
 - `-L` keeps each output file within the limit, header and all. The reference's
   first file is over it, so the number of files can differ. The `split-limit`
   case has a size where they agree.
-- `-T` and `-V` uuencode a file that a here-document cannot hold (one with a NUL
-  or without a last newline), and say so. The reference stores it as text.
+- `-T` uuencodes a file that a here-document cannot hold (one with a NUL or without
+  a last newline), or with a line too long for `-L`, and says so. The reference
+  stores it as text.
+- `-V` always stores text, because its script may not need uudecode, and refuses a
+  file that a here-document cannot hold. The reference takes `-B` with `-V`.
+- No output file is written before every file is in the archive, so a file that
+  cannot be stored leaves no part of an archive.
+- The script keeps its own files in a directory that it makes, and fails when
+  something has the directory's name.
 - `-p` reads every option between files before it saves the first file.
 - The script does not record the date, the source directory, or, without `-a`,
   the user and the host.

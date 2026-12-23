@@ -297,9 +297,8 @@ pub fn parse(args: &[OsString]) -> Result<Request, Fault> {
                 return Err(option(message));
             }
         }
-        if encodings == 0 {
-            storage.encoding = Encoding::Text;
-        }
+        // The others need uudecode.
+        storage.encoding = Encoding::Text;
     }
     if has("query-user") {
         style.existing = Existing::Ask;

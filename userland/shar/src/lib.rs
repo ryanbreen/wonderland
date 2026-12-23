@@ -7,7 +7,7 @@ mod options;
 mod script;
 
 use bu_diag::Diagnostics;
-use member::{Form, Member, Shape, Storage};
+use member::{Encoding, Form, Member, Shape, Storage};
 use options::{Command, Fault, Files, Information, Request};
 use script::{Archive, Event, Part};
 use std::{
@@ -88,7 +88,9 @@ fn read_list(list: Option<&OsStr>) -> io::Result<Vec<u8>> {
 struct Run<'a> {
     command: &'a Command,
     archive: Archive<'a>,
-    parts: usize,
+    /// The parts that are complete. None is written before every file is in
+    /// the archive, so that a file that cannot be leaves nothing behind.
+    parts: Vec<Part>,
     status: u8,
 }
 
@@ -96,7 +98,7 @@ fn write(command: &Command, files: Vec<(OsString, Storage)>) -> ExitCode {
     let mut run = Run {
         command,
         archive: Archive::new(&command.style, command.limit),
-        parts: 1,
+        parts: Vec::new(),
         status: 0,
     };
     for (name, storage) in files {
@@ -106,12 +108,14 @@ fn write(command: &Command, files: Vec<(OsString, Storage)>) -> ExitCode {
             return e;
         }
     }
-    let last = run.archive.finish(false);
-    if let Err(e) = put(command, &last) {
-        return e;
+    run.parts.push(run.archive.end());
+    for part in &run.parts {
+        if let Err(e) = put(command, part) {
+            return e;
+        }
     }
-    if command.quiet && run.parts > 1 {
-        let _ = writeln!(io::stderr(), "Created {} files", run.parts);
+    if command.quiet && run.parts.len() > 1 {
+        let _ = writeln!(io::stderr(), "Created {} files", run.parts.len());
     }
     run.status.into()
 }
@@ -219,13 +223,36 @@ impl Run<'_> {
             delimiter: &command.delimiter,
             prefix: command.prefix,
         };
-        let name = inside.as_os_str().as_bytes().to_vec();
-        let member = Member::new(name, meta, data, storage, &shape).map_err(|e| {
-            DIAG.plain_operand(path, bu_diag::file_error(&e));
+        let failed = |reason: &str| {
+            DIAG.plain_operand(path, reason);
             ExitCode::from(FAILED)
-        })?;
-        if storage.encoding == member::Encoding::Text && member.form == Form::Binary {
-            let reason = "uuencoded, because text cannot hold a NUL or an unfinished last line";
+        };
+        let stored = |storage| {
+            let name = inside.as_os_str().as_bytes().to_vec();
+            Member::new(name, meta, data, storage, &shape)
+                .map_err(|e| failed(&bu_diag::file_error(&e)))
+        };
+        let mut member = stored(storage)?;
+        let mut reason = None;
+        if storage.encoding == Encoding::Text && member.form == Form::Binary {
+            if command.style.vanilla {
+                return Err(failed(
+                    "vanilla-operation cannot store a NUL or an unfinished last line",
+                ));
+            }
+            reason = Some("uuencoded, because text cannot hold a NUL or an unfinished last line");
+        }
+        if !self.archive.holds(&member) && member.form == Form::Text && !command.style.vanilla {
+            member = stored(Storage {
+                encoding: Encoding::Binary,
+                ..storage
+            })?;
+            reason = Some("uuencoded, because a line is too long for the size limit");
+        }
+        if !self.archive.holds(&member) {
+            return Err(failed("does not fit in the size limit, even in pieces"));
+        }
+        if let Some(reason) = reason {
             DIAG.plain_operand(path, reason);
         }
         let parts = &mut self.parts;
@@ -244,11 +271,10 @@ impl Run<'_> {
                 }
                 Event::Saving => {}
                 Event::Part(part, continues) => {
-                    put(command, &part)?;
-                    *parts += 1;
+                    parts.push(part);
                     if let (false, Some(pattern)) = (command.quiet, &command.output) {
                         let verb = if continues { "Continuing" } else { "Starting" };
-                        let name = pattern.name(*parts);
+                        let name = pattern.name(parts.len() + 1);
                         let line = [verb.as_bytes(), b" file ", name.as_bytes(), b"\n"].concat();
                         let _ = io::stderr().write_all(&line);
                     }

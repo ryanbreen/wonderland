@@ -220,6 +220,137 @@ fn vanilla_scripts_use_only_echo_test_sed_and_mkdir() {
     }
     dir.round(&["-V", "d"]);
     assert_eq!(fs::read(dir.0.join("out/d/a")).unwrap(), b"hello\n");
+    dir.clear();
+
+    // The shell has echo and test. These are all of the other programs.
+    let tools = dir.0.join("tools");
+    fs::create_dir(&tools).unwrap();
+    for tool in ["sed", "mkdir"] {
+        let found = ["/bin", "/usr/bin"].map(|d| Path::new(d).join(tool));
+        let found = found.iter().find(|p| p.exists()).unwrap();
+        std::os::unix::fs::symlink(found, tools.join(tool)).unwrap();
+    }
+    let big: String = (0..6000).map(|n| format!("{n}\n")).collect();
+    dir.write("big", big.as_bytes());
+    dir.write("again", big.as_bytes());
+    for options in [&["-P"][..], &["-B"], &["-M"], &["-L8"]] {
+        let run = dir.shar(&[&["-V", "-o", "../p"], options, &["big", "again"]].concat());
+        assert_eq!(run.status.code(), Some(0), "{options:?}");
+        for part in parts(&dir) {
+            let run = Command::new("/bin/sh")
+                .arg(&part)
+                .current_dir(dir.0.join("out"))
+                .env("PATH", &tools)
+                .output()
+                .unwrap();
+            assert_eq!((run.status.code(), text(&run.stderr)), (Some(0), ""));
+            fs::remove_file(part).unwrap();
+        }
+        for name in ["big", "again"] {
+            let out = dir.0.join("out").join(name);
+            assert_eq!(fs::read_to_string(out).unwrap(), big, "{options:?}");
+        }
+        dir.clear();
+    }
+}
+
+#[test]
+fn vanilla_refuses_what_its_programs_cannot_make() {
+    let dir = Dir::new("refused");
+    dir.write("big", "line\n".repeat(4000).as_bytes());
+    dir.write("nul", b"a\0b\n");
+    dir.write("unfinished", b"no newline");
+    let reason = "vanilla-operation cannot store a NUL or an unfinished last line";
+    for name in ["nul", "unfinished"] {
+        for way in [&["-V"][..], &["-V", "-B"], &["-V", "-o", "../p", "-L8"]] {
+            let run = dir.shar(&[way, &["-q", "big", name]].concat());
+            assert_eq!(run.status.code(), Some(4), "{way:?}");
+            assert_eq!(text(&run.stderr), format!("shar: {name}: {reason}\n"));
+            // No part of an archive is written.
+            assert!(run.stdout.is_empty());
+            assert!(parts(&dir).is_empty());
+        }
+    }
+}
+
+/// The directory that a script makes for its own files.
+fn scratch(script: &Path) -> String {
+    let script = fs::read(script).unwrap();
+    let script = String::from_utf8_lossy(&script).into_owned();
+    let (_, rest) = script.split_once("shar_make shar_").unwrap();
+    let (name, _) = rest.split_once(".tmp").unwrap();
+    format!("shar_{name}.tmp")
+}
+
+#[test]
+fn files_that_are_not_the_archives_are_left_alone() {
+    if !installed("uudecode") {
+        return;
+    }
+    let dir = Dir::new("scratch");
+    let out = dir.0.join("out");
+    // Too varied for a compressor to fit it in one part.
+    let lines: String = (0..4000u32)
+        .map(|n| format!("{:x}\n", n.wrapping_mul(2_654_435_761)))
+        .collect();
+    dir.write("note", lines.as_bytes());
+    let mine = ["shar_data.tmp", "shar_pack.tmp", "shar_part.tmp"];
+    let mut ways = vec![
+        &["-P", "-B"][..],
+        &["-L8"],
+        &["-L8", "-B"],
+        &["-L8", "-P", "-B"],
+    ];
+    if installed("gzip") {
+        ways.extend([&["-P", "-z"][..], &["-L8", "-z", "-g1"]]);
+    }
+    for way in ways {
+        let run = dir.shar(&[&["-q", "-o", "../p"], way, &["note"]].concat());
+        assert!(run.status.success());
+        let parts = parts(&dir);
+        for existing in [true, false] {
+            for name in mine {
+                fs::write(out.join(name), "mine\n").unwrap();
+            }
+            if existing {
+                fs::write(out.join("note"), "mine\n").unwrap();
+            }
+            for part in &parts {
+                let run = dir.sh(part, &[]);
+                assert_eq!(
+                    (run.status.code(), text(&run.stderr)),
+                    (Some(0), ""),
+                    "{way:?}"
+                );
+            }
+            for name in mine {
+                assert_eq!(fs::read(out.join(name)).unwrap(), b"mine\n", "{way:?}");
+            }
+            let note = fs::read_to_string(out.join("note")).unwrap();
+            assert_eq!(note, if existing { "mine\n" } else { &lines }, "{way:?}");
+            // Nothing of the archive's own is left.
+            assert_eq!(fs::read_dir(&out).unwrap().count(), 4, "{way:?}");
+            dir.clear();
+        }
+
+        // What has the directory's own name is not used, and stays.
+        let scratch = out.join(scratch(&parts[0]));
+        fs::create_dir(&scratch).unwrap();
+        fs::write(scratch.join("data"), "mine\n").unwrap();
+        let run = dir.sh(&parts[0], &["-c"]);
+        assert_eq!(run.status.code(), Some(1), "{way:?}");
+        assert!(
+            text(&run.stderr).contains("shar: cannot make shar_"),
+            "{run:?}"
+        );
+        assert!(!out.join("note").exists(), "{way:?}");
+        assert_eq!(fs::read_dir(&scratch).unwrap().count(), 1, "{way:?}");
+        assert_eq!(fs::read(scratch.join("data")).unwrap(), b"mine\n");
+        dir.clear();
+        for part in parts {
+            fs::remove_file(part).unwrap();
+        }
+    }
 }
 
 fn parts(dir: &Dir) -> Vec<PathBuf> {
@@ -263,6 +394,55 @@ fn split_files_join_in_order() {
     }
     dir.same(&["big", "d/small"]);
     assert_eq!(fs::read_dir(dir.0.join("out")).unwrap().count(), 2);
+}
+
+#[test]
+fn split_parts_are_never_over_the_limit() {
+    if !installed("uudecode") {
+        return;
+    }
+    let dir = Dir::new("limit");
+    let unpacked = |args: &[&str], names: &[&str]| {
+        let run = dir.shar(&[&["-q", "-o", "../p", "-L8"], args, names].concat());
+        assert_eq!(run.status.code(), Some(0), "{run:?}");
+        let parts = parts(&dir);
+        for part in &parts {
+            let size = fs::metadata(part).unwrap().len();
+            assert!(size <= 8192, "{names:?}: {size}");
+            assert_eq!(dir.sh(part, &[]).status.code(), Some(0), "{names:?}");
+            fs::remove_file(part).unwrap();
+        }
+        dir.same(names);
+        dir.clear();
+        text(&run.stderr).to_string()
+    };
+    // A line that is too long for a part is uuencoded, and one that is not is
+    // text.
+    dir.write("long", &[&[b'a'; 9000][..], b"\n"].concat());
+    let reason = "uuencoded, because a line is too long for the size limit";
+    let said = unpacked(&["-T"], &["long"]);
+    assert!(said.contains(&format!("shar: long: {reason}\n")), "{said}");
+    dir.write("wide", &[&[b'b'; 5000][..], b"\n"].concat().repeat(4));
+    assert!(!unpacked(&["-T"], &["wide"]).contains("uuencoded"));
+    // Whatever room the file before leaves.
+    dir.write("big", "0123456789\n".repeat(1500).as_bytes());
+    for left in (4000..7600).step_by(150) {
+        dir.write("first", &[&b"x\n".repeat(left / 2)[..]].concat());
+        for encoding in ["-T", "-B"] {
+            unpacked(&[encoding], &["first", "big"]);
+        }
+    }
+
+    // What cannot be met is an error, and nothing is written.
+    let name = vec!["'".repeat(200); 4].join("/");
+    dir.write(&name, b"x\n");
+    for (args, name) in [(&["-T"][..], &name[..]), (&["-V"], "long")] {
+        let run = dir.shar(&[&["-q", "-o", "../p", "-L8"], args, &["big", name]].concat());
+        assert_eq!(run.status.code(), Some(4), "{run:?}");
+        let message = "does not fit in the size limit, even in pieces";
+        assert_eq!(text(&run.stderr), format!("shar: {name}: {message}\n"));
+        assert!(parts(&dir).is_empty());
+    }
 }
 
 #[test]

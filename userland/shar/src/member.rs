@@ -194,6 +194,15 @@ impl Member {
         self.lines.len()
     }
 
+    /// The bytes in the longest line, with its newline.
+    pub fn longest_line(&self) -> usize {
+        self.lines
+            .iter()
+            .map(ExactSizeIterator::len)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The text of the lines from `from` up to `to`.
     pub fn lines(&self, from: usize, to: usize) -> &[u8] {
         match self.lines.get(from..to) {
@@ -204,7 +213,8 @@ impl Member {
     }
 
     /// The end of the longest run of lines from `from` that fits in `room`
-    /// bytes. It has one line at least, so that a split always advances.
+    /// bytes. It has one line at least, so that a split always advances. The
+    /// caller sees to it that the longest line fits.
     pub fn fit(&self, from: usize, room: usize) -> usize {
         let start = self.lines[from].start;
         let more = self.lines[from + 1..]
