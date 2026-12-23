@@ -18,12 +18,12 @@ for name; do
     if [ "$mode" = plain ]; then ln -s "/box/target/$name" "/box/first/$name"; else ln -s $lib/timed "/box/first/$name"; fi
 done
 
-rest=/usr/bin
+rest=/usr/bin:/usr/sbin
 if [ "$absent" != - ]; then
-    rest=/box/rest
-    mkdir $rest
-    ln -s /usr/bin/* $rest/
-    for name in $absent; do rm -f "$rest/$name" "/box/first/$name"; done
+    rest=/box/rest:/usr/sbin
+    mkdir /box/rest
+    ln -s /usr/bin/* /box/rest/
+    for name in $absent; do rm -f "/box/rest/$name" "/box/first/$name"; done
 fi
 
 control() {

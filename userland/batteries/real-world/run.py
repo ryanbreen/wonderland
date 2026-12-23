@@ -4,6 +4,8 @@
     run.py build                 build our programs from this checkout, and the two images
     run.py list                  print each script's name
     run.py record SCRIPT...      one live run with the reference, recorded
+    run.py check [SCRIPT...]     replay twice with the reference alone: a difference, or a wrong
+                                 inventory, is the script's or a mask's to settle
     run.py compare [SCRIPT...]   replay: compare each result, time the programs, and write
                                  results.tsv. --pairs N times N pairs (10), and 0 times none
     run.py readme                write the table of scripts in each README
@@ -85,7 +87,7 @@ def build():
     subprocess.run(["rustc", "--edition", "2021", "-O", "--target", TARGET, "-C", "linker=rust-lld", "-o",
                     str(context / "timed"), str(HERE / "timed.rs")], check=True, cwd=ROOT)
     shutil.copy(CACHE / "target" / TARGET / "release/bu", context / "bu")
-    for name in ("Dockerfile", "proxy.py", "guest.sh"):
+    for name in ("Dockerfile", "proxy.py", "guest.sh", "at.sh"):
         shutil.copy(HERE / name, context / name)
     commit = subprocess.run(["git", "log", "-1", "--format=%H", "--", "userland", "libs",
                              ":!userland/batteries", ":!userland/*/real-world/*"],
@@ -100,7 +102,8 @@ class Proxy:
 
     def __init__(self, recording=None, post=False):
         self.name = f"real-world-proxy-{os.getpid()}"
-        mode = [] if recording else ["-e", "RECORD=1"] + (["-e", "ALLOW_POST=1"] if post else [])
+        mode = [] if recording else ["-e", "RECORD=1", "-e", f"HIDDEN={os.environ['PUBLIC_ADDRESS']}"]
+        mode += ["-e", "ALLOW_POST=1"] if post else []
         docker("create", "--name", self.name, "--network", NETWORK, "--ip", PROXY, "-e", f"ADDRESS={PROXY}", *mode,
                "--cpuset-cpus", "2,3", "--memory", "1g", "real-world-proxy")
         if recording:
@@ -264,36 +267,46 @@ def record(name, row, post):
     sys.stdout.write(result["stdout"].decode(errors="replace")[:2000] + result["stderr"].decode(errors="replace")[:2000])
 
 
+def twice(name, row, ours, every):
+    """Two replays with the reference: the first one, what weakens it, and how the two differ."""
+    notes = []
+    first = run(row, "reference", ours)
+    again = run(row, "reference", every, "watched")
+    if not all(r["known"] for r in first["requests"]["requests"]):
+        notes.append("the reference made a request the recording lacks")
+    ran = {line.split()[0] for line in again["times"].decode().splitlines()}
+    if ran != set(row["commands"]):
+        notes.append(f"the inventory is wrong: it ran {' '.join(sorted(ran))}")
+    unsteady, wobble = differences(aspects(name, first), aspects(name, again), "reference again")
+    if unsteady:
+        notes.append("the reference differs from itself: " + ", ".join(unsteady))
+    return first, notes, wobble if unsteady else ""
+
+
+def check(name, row, every):
+    with Proxy(recording=recording_path(name, row)):
+        first, notes, wobble = twice(name, row, [row["program"]] if row["program"] else row["commands"], every)
+    print(f"{name}: exit {first['status'].decode().strip()}, {'; '.join(notes) or 'steady'}\n{wobble}", flush=True)
+
+
 def compare(name, row, pairs, every):
     """Replay one script with both programs, and give its row of results.tsv."""
-    listed = row["commands"]
-    ours = [row["program"]] if row["program"] else listed
+    ours = [row["program"]] if row["program"] else row["commands"]
     out = dict.fromkeys(RESULTS, "-") | {"script": name}
     path = recording_path(name, row)
     known = {r["script"]: r["sha256"] for r in table(HERE / "recordings.tsv")}
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
         print(f"{name}: no recording with the SHA-256 in recordings.tsv")
         return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
-    notes = []
     with Proxy(recording=path):
-        reference = run(row, "reference", ours)
-        again = run(row, "reference", every, "watched")
+        reference, notes, wobble = twice(name, row, ours, every)
         mine = run(row, "wonderland", ours)
-        if not all(r["known"] for r in reference["requests"]["requests"]):
-            notes.append("the reference made a request the recording lacks")
-        ran = {line.split()[0] for line in again["times"].decode().splitlines()}
-        if ran != set(listed):
-            notes.append(f"the inventory is wrong: it ran {' '.join(sorted(ran))}")
-        a, b, c = (aspects(name, r) for r in (reference, again, mine))
-        unsteady, wobble = differences(a, b, "reference again")
-        differ, text = differences(a, c)
+        differ, text = differences(aspects(name, reference), aspects(name, mine))
         out["exit"] = reference["status"].decode().strip()
         out["output"] = "differs: " + ", ".join(differ) if differ else "same"
-        if unsteady:
-            notes.append("the reference differs from itself: " + ", ".join(unsteady))
         report = CACHE / "diffs" / (name.replace("/", "-") + ".diff")
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(text + ("\nThe reference against itself:\n" + wobble if unsteady else ""), encoding="utf-8")
+        report.write_text(text + ("\nThe reference against itself:\n" + wobble if wobble else ""), encoding="utf-8")
         if pairs and reference["status"] == mine["status"]:
             sides = {"reference": [], "wonderland": []}
             for i in range(pairs):
@@ -313,7 +326,7 @@ def compare(name, row, pairs, every):
             notes.append("not timed, because the exit statuses differ")
     out["note"] = "; ".join(notes) or "-"
     print("  ".join(f"{k}: {v}" for k, v in out.items() if v != "-"), flush=True)
-    if differ or unsteady:
+    if differ or wobble:
         print(f"  {report}")
     return out
 
@@ -325,12 +338,17 @@ def committed(row):
     return not state.stdout
 
 
+def commands():
+    """Every command of ours, by the names the image's `bu` lists."""
+    return docker("run", "--rm", "--network", "none", "real-world-test", "cat",
+                  "/usr/local/lib/real-world/names", text=True).split()
+
+
 def compare_all(chosen, pairs):
     for name, row in chosen.items():
         if not committed(row):
             sys.exit(f"{name}: commit the script and its table before our program runs it")
-    every = docker("run", "--rm", "--network", "none", "real-world-test", "cat",
-                   "/usr/local/lib/real-world/names", text=True).split()
+    every = commands()
     versions = docker("run", "--rm", "--network", "none", "real-world-test", "dpkg-query", "-W", "-f",
                       "${Package} ${Version}, ", "curl", "wget", text=True).strip(", ")
     commit = docker("image", "inspect", "real-world-test", "--format", '{{index .Config.Labels "wonderland"}}',
@@ -366,7 +384,7 @@ def readme():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=["build", "list", "record", "compare", "readme"])
+    parser.add_argument("action", choices=["build", "list", "record", "check", "compare", "readme"])
     parser.add_argument("script", nargs="*")
     parser.add_argument("--pairs", type=int, default=10)
     parser.add_argument("--allow-post", action="store_true", help="record a script whose POST only reads")
@@ -380,6 +398,8 @@ def main():
         return print("\n".join(chosen))
     if not chosen:
         sys.exit("no such script")
+    if args.action == "record" and not os.environ.get("PUBLIC_ADDRESS"):
+        sys.exit("set PUBLIC_ADDRESS to your address on the Internet: a recording must not hold it")
     CACHE.mkdir(parents=True, exist_ok=True)
     with open(CACHE / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: they share the network and the timings
@@ -388,6 +408,10 @@ def main():
         if args.action == "record":
             for name, row in chosen.items():
                 record(name, row, args.allow_post)
+        elif args.action == "check":
+            every = commands()
+            for name, row in chosen.items():
+                check(name, row, every)
         else:
             compare_all(chosen, args.pairs)
 
