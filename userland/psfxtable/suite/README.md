@@ -15,5 +15,7 @@ for operands. Ours answer all four when one is the only argument.
 is what the reference does, although its manual does not say so.
 
 An output that is also an input, by the same name, a link, or a standard stream, is
-refused before anything is emptied. The host tests in `crates/bu-psf/src/tool.rs` and
-psfstriptable's `tests/cli.rs` hold this.
+refused before anything is emptied. So are two new outputs whose names are one file, or
+cannot be compared, before either is made. The host tests in
+`crates/bu-psf/src/tool.rs`, `tests/cli.rs`, and psfstriptable's `tests/cli.rs` hold
+this.

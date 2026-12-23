@@ -138,7 +138,8 @@ impl Tool {
         });
         distinct(&inputs, &there.collect::<Vec<Opened>>())?;
         if let (Some(Output::New(a)), Some(Output::New(b))) = (&font_out, &table_out) {
-            if a.same(b) {
+            // Names that cannot be compared are refused too: they may be one file.
+            if a.same(b).map_err(unopened(CANT_CREATE, b.path))? {
                 return Err(same_file(&shown(b.path), &shown(a.path)));
             }
         }
@@ -271,26 +272,46 @@ impl<'a> New<'a> {
     }
 
     /// Whether another will be the same file.
-    fn same(&self, other: &Self) -> bool {
+    fn same(&self, other: &Self) -> io::Result<bool> {
         let (a, b) = (&self.name, &other.name);
+        if self.id != other.id {
+            return Ok(false);
+        }
         let ascii = a.is_ascii() && b.is_ascii();
-        self.id == other.id
-            && (a == b || (!ascii || a.eq_ignore_ascii_case(b)) && self.alike(b).unwrap_or(false))
+        if a == b || ascii && !a.eq_ignore_ascii_case(b) {
+            return Ok(a == b);
+        }
+        self.alike(b)
     }
 
     /// Whether the file system takes another name for this one, in capitals or
     /// in another form of Unicode. A directory of our own shows it, so that no
     /// other program sees the names.
     fn alike(&self, other: &OsStr) -> io::Result<bool> {
-        let own = format!(".psf-{}", std::process::id());
-        let own = self.directory.join(own);
-        fs::create_dir(&own)?;
+        let own = self.own_directory()?;
         let first = own.join(&self.name);
         let made = File::options().write(true).create_new(true).open(&first);
-        let alike = made.map(|_| own.join(other).exists());
+        let alike = made.and_then(|_| own.join(other).try_exists());
         let _ = fs::remove_file(&first);
         let _ = fs::remove_dir(&own);
         alike
+    }
+
+    /// Make a directory that we can use whatever the umask is, at a name that
+    /// nothing has.
+    fn own_directory(&self) -> io::Result<PathBuf> {
+        let mut count = 0;
+        loop {
+            let own = format!(".psf-{}-{count}", std::process::id());
+            let own = self.directory.join(own);
+            let mask = bu_sys::replace_umask(0o077);
+            let made = fs::create_dir(&own);
+            bu_sys::replace_umask(mask);
+            match made {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => count += 1,
+                made => return made.map(|()| own),
+            }
+        }
     }
 }
 
@@ -501,5 +522,60 @@ mod tests {
         assert_eq!(run(Some("table"), Some("out"), None), Ok(()));
         assert!(fs::read(path("out")).unwrap().starts_with(&font[..2]));
         assert_eq!(run(None, Some("/dev/null"), Some("/dev/null")), Ok(()));
+    }
+
+    #[test]
+    fn names_that_cannot_be_compared_make_no_file() {
+        let top = std::env::temp_dir().canonicalize().unwrap();
+        let top = Dir(top.join(format!("bu-psf-compare-{}", std::process::id())));
+        let _ = fs::remove_dir_all(&top.0);
+        fs::create_dir(&top.0).unwrap();
+        let font = top.0.join("font");
+        fs::write(&font, [&b"\x36\x04\x00\x01"[..], &[7; 256]].concat()).unwrap();
+        let run = |dir: &Path| {
+            TOOL.run(&Job {
+                font: font.clone().into(),
+                table: NewTable::Keep,
+                font_out: Some(dir.join("new").into()),
+                table_out: Some(dir.join("NEW").into()),
+            })
+        };
+        let made = |dir: &Path| dir.join("new").exists() || dir.join("NEW").exists();
+
+        // What another run left, or is using, is not in the way.
+        let left = top.0.join(format!(".psf-{}-0", std::process::id()));
+        fs::create_dir(&left).unwrap();
+        if top.0.join("FONT").exists() {
+            assert_eq!(run(&top.0).unwrap_err().0, 73);
+            assert!(!made(&top.0));
+        } else {
+            assert_eq!(run(&top.0), Ok(()));
+        }
+        assert!(left.exists());
+
+        // The outputs' own paths just fit in PATH_MAX, and longer ones do not.
+        let max = if cfg!(target_os = "linux") {
+            4096
+        } else {
+            1024
+        };
+        let full = max - "/new\0".len();
+        let mut deep = top.0.clone();
+        loop {
+            let left = full - deep.as_os_str().len();
+            if left < 2 {
+                break;
+            }
+            // A last step of one byte would leave no room for its slash.
+            let step = if left > 202 { 200 } else { left - 1 };
+            deep.push("d".repeat(step));
+            fs::create_dir(&deep).unwrap();
+        }
+        fs::write(deep.join("new"), "").unwrap();
+        fs::remove_file(deep.join("new")).unwrap();
+        let (status, message) = run(&deep).unwrap_err();
+        assert_eq!(status, 73);
+        assert!(message.ends_with("/NEW: File name too long"), "{message}");
+        assert!(!made(&deep));
     }
 }

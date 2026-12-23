@@ -53,3 +53,35 @@ fn a_usage_error_gives_the_usage_line() {
         );
     }
 }
+
+/// Under a mask that takes away the owner's own permissions, names that are one
+/// file are still found to be, before either is made.
+#[test]
+fn names_are_compared_under_any_umask() {
+    let dir = std::env::temp_dir().join(format!("psfxtable-umask-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for mask in ["0111", "0777"] {
+        std::fs::create_dir(&dir).unwrap();
+        let font = [&b"\x36\x04\x00\x01"[..], &[0; 256]].concat();
+        std::fs::write(dir.join("font.psf"), font).unwrap();
+        let one_case = dir.join("FONT.PSF").exists();
+        let out = Command::new("/bin/sh")
+            .args(["-c", "umask \"$0\" && exec \"$@\"", mask])
+            .arg(env!("CARGO_BIN_EXE_psfxtable"))
+            .args(["-i", "font.psf", "-o", "new.psf", "-ot", "NEW.PSF"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let (status, message, count) = if one_case {
+            let message = "psfxtable: Unable to open file: NEW.PSF: Same file as new.psf\n";
+            (73, message, 1)
+        } else {
+            (0, "", 3)
+        };
+        assert_eq!(text(&out.stderr), message, "{mask}");
+        assert_eq!(out.status.code(), Some(status), "{mask}");
+        assert_eq!(files, count, "{mask}");
+    }
+}
