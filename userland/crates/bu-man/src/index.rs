@@ -1,7 +1,7 @@
 //! The index of a manual hierarchy: `index.db` in its cache directory. The
 //! format is this project's own, documented in mandb(8): a header line, one
-//! `D` line for each section directory, and one `E` line for each name, with
-//! tabs between fields.
+//! `D` line for each section directory, one `U` line for each file without an
+//! entry, and one `E` line for each name, with tabs between fields.
 use crate::name;
 use std::{
     cmp::Ordering,
@@ -72,9 +72,20 @@ pub struct Directory {
     pub modified: (i64, u32),
 }
 
+/// A file in a section directory that gave no entry, and its modification
+/// time when it was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unindexed {
+    pub file: String,
+    /// The section directory's, as an entry has it.
+    pub section: String,
+    pub modified: (i64, u32),
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Index {
     pub directories: Vec<Directory>,
+    pub unindexed: Vec<Unindexed>,
     pub entries: Vec<Entry>,
 }
 
@@ -130,6 +141,11 @@ fn parse(text: &str) -> Option<Index> {
                 name: fields[1].clone(),
                 modified: time(2)?,
             }),
+            ("U", 5) => index.unindexed.push(Unindexed {
+                file: fields[1].clone(),
+                section: fields[2].clone(),
+                modified: time(3)?,
+            }),
             ("E", 11) => index.entries.push(Entry {
                 name: fields[1].clone(),
                 extension: fields[2].clone(),
@@ -178,6 +194,15 @@ impl Index {
                 escape(&d.name),
                 d.modified.0,
                 d.modified.1
+            );
+        }
+        for u in &self.unindexed {
+            text += &format!(
+                "U\t{}\t{}\t{}\t{}\n",
+                escape(&u.file),
+                escape(&u.section),
+                u.modified.0,
+                u.modified.1
             );
         }
         for e in &self.entries {

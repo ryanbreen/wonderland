@@ -57,6 +57,9 @@ fn compressed_pages() {
     // A link need not say that its target is compressed.
     host.file("q.1.gz", gzip(LATIN));
     symlink("q.1.gz", host.path("link.1")).unwrap();
+    let suffix = ["-t", "UTF-8", "--suffix=.new", "link.1"];
+    assert_eq!(host.run(BIN, &suffix).0, 0);
+    assert_eq!(host.read("link.1.new"), UTF8.as_bytes());
     assert_eq!(host.run(BIN, &["-t", "UTF-8", "--in-place", "link.1"]).0, 0);
     assert_eq!(host.read("q.1"), UTF8.as_bytes());
 }

@@ -11,7 +11,9 @@ every hierarchy that the system's configuration names as well.
 .PP
 A hierarchy has section directories, such as man1, with a page in each file,
 such as ls.1 or ls.1.gz. mandb reads only the section directories in which a page
-was added, changed, or removed since the index was made. It adds the pages that are new or changed, removes
+was added, changed, or removed since the index was made, and everywhere the pages
+that only include another or are links, because what they stand for may have
+changed. It adds the pages that are new or changed, removes
 the entries of pages that are gone, and adds the formatted pages in cat1 and
 the like that have no source. Directories named for a language, such as de or
 fr.UTF\-8, are hierarchies too, and get indexes of their own.
@@ -35,7 +37,8 @@ after it (manpath(5)).
 Show on standard error the configuration that was read.
 .TP
 \fB\-f\fR, \fB\-\-filename\fR=\fIFILE\fR
-Update only the entries of this page, in the hierarchy it is in.
+Update only the entries of this page, in the hierarchy it is in. The next update
+without \-f reads the page's section directory again.
 .TP
 \fB\-p\fR, \fB\-\-no\-purge\fR
 Keep the entries of pages that are gone.
@@ -73,6 +76,13 @@ directory, and has these fields:
 .IP
 the letter D, the directory's name, and its modification time in seconds and
 nanoseconds.
+.PP
+A directory without such a line is read at the next update. A line that begins
+with U is a file in a section directory that gave no entry, such as a page without
+a usable NAME section, and has these fields:
+.IP
+the letter U, the file's name, the section of its directory, and its
+modification time in seconds and nanoseconds.
 .PP
 A line that begins with E is a name, and has these fields:
 .IP

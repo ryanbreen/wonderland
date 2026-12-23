@@ -3,7 +3,7 @@ use crate::{
     command,
     config::{self, Config},
     encoding,
-    index::{self, Directory, Entry, Index, Kind},
+    index::{self, Directory, Entry, Index, Kind, Unindexed},
     name, page, whatis,
 };
 use std::{
@@ -12,7 +12,10 @@ use std::{
     fmt::Display,
     fs::{self, Metadata},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
     path::{Path, PathBuf},
 };
 
@@ -104,22 +107,36 @@ fn file_name(entry: &Entry) -> OsString {
     file
 }
 
-/// Whether a page in this directory was edited since `old` was written at
-/// `written`, which leaves the directory's own time as it was. A page without
-/// a usable NAME has no entry, and so no time of its own there.
-fn edited(directory: &Path, section: &str, old: &Index, written: (i64, u32)) -> bool {
-    let known: HashMap<OsString, (i64, u32)> = old
+/// The files of a directory, with the modification time of each.
+type Files = BTreeMap<OsString, (i64, u32)>;
+
+fn times(directory: &Path) -> Files {
+    names(directory)
+        .into_iter()
+        .filter_map(|file| {
+            let meta = fs::symlink_metadata(directory.join(&file)).ok()?;
+            Some((file, modified(&meta)))
+        })
+        .collect()
+}
+
+/// Whether one of a section's files was edited since `old` was made, which
+/// leaves the directory's own time as it was.
+fn edited(files: &Files, section: &str, old: &Index) -> bool {
+    let entries = old
         .entries
         .iter()
         .filter(|e| !e.kind.is_cat() && e.section == section)
-        .map(|e| (file_name(e), e.modified))
-        .collect();
-    names(directory).into_iter().any(|file| {
-        fs::symlink_metadata(directory.join(&file)).is_ok_and(|meta| match known.get(&file) {
-            Some(&time) => modified(&meta) != time,
-            None => modified(&meta) > written,
-        })
-    })
+        .map(|e| (file_name(e), e.modified));
+    let others = old
+        .unindexed
+        .iter()
+        .filter(|u| u.section == section)
+        .map(|u| (OsString::from_vec(name::encode(&u.file)), u.modified));
+    let known: HashMap<OsString, (i64, u32)> = entries.chain(others).collect();
+    files
+        .iter()
+        .any(|(file, time)| known.get(file) != Some(time))
 }
 
 struct File {
@@ -130,6 +147,20 @@ struct File {
 }
 
 impl Updater<'_> {
+    /// An updater that prints nothing, with counts of its own.
+    fn silent(&self) -> Updater<'_> {
+        Updater {
+            command: self.command,
+            config: self.config,
+            options: Options {
+                quiet: true,
+                test: false,
+                ..self.options
+            },
+            counts: Counts::default(),
+        }
+    }
+
     fn say(&self, line: impl Display) {
         if !self.options.quiet && !self.options.test {
             let _ = writeln!(io::stdout(), "{line}");
@@ -209,9 +240,7 @@ impl Updater<'_> {
         } else {
             Index::default()
         };
-        let written = fs::metadata(&path).map_or((0, 0), |meta| modified(&meta));
-        let before = self.counts.directories;
-        let index = self.renew(pages, &sections, &old, written);
+        let index = self.renew(pages, &sections, &old);
         let mut entries: Entries = index
             .entries
             .into_iter()
@@ -222,10 +251,10 @@ impl Updater<'_> {
         entries.sort_by(index::order);
         let index = Index {
             directories: index.directories,
+            unindexed: index.unindexed,
             entries,
         };
-        // After any page is read, the index's time says when.
-        if index == old && existing && self.counts.directories == before {
+        if index == old && existing {
             return;
         }
         match index.write(&path) {
@@ -248,19 +277,13 @@ impl Updater<'_> {
     }
 
     /// Read again each section directory where a page changed since `old` was
-    /// written, and drop the pages that are gone.
-    fn renew(
-        &mut self,
-        pages: &Path,
-        sections: &[OsString],
-        old: &Index,
-        written: (i64, u32),
-    ) -> Index {
+    /// made, and drop the pages that are gone.
+    fn renew(&mut self, pages: &Path, sections: &[OsString], old: &Index) -> Index {
         let mut index = Index::default();
         let mut entries = Entries::new();
         let mut updated = false;
         let mut current = HashSet::new();
-        let mut places = HashMap::new();
+        let mut places = Vec::new();
         for name in sections {
             let directory = pages.join(name);
             let Ok(meta) = fs::metadata(&directory) else {
@@ -271,8 +294,21 @@ impl Updater<'_> {
                 modified: modified(&meta),
             };
             let section = section_of(name);
-            let same = old.directories.contains(&state);
-            if same && !edited(&directory, &section, old, written) {
+            let files = times(&directory);
+            let same = old.directories.contains(&state) && !edited(&files, &section, old);
+            let followed = same
+                .then(|| self.follow(pages, &directory, &section, old))
+                .flatten();
+            if let Some(followed) = followed {
+                let kept = old.entries.iter().filter(|e| {
+                    !e.kind.is_cat()
+                        && e.kind != Kind::Alias
+                        && e.section == section
+                        && files.contains_key(&file_name(e))
+                });
+                for entry in kept.cloned().chain(followed.into_values()) {
+                    insert(&mut entries, entry);
+                }
                 current.insert(section.clone());
             } else {
                 if !self.options.quiet {
@@ -286,52 +322,86 @@ impl Updater<'_> {
                 self.counts.directories += 1;
                 self.section(pages, name, &mut entries);
             }
-            places.insert(section, directory);
+            places.push((section, files));
             index.directories.push(state);
         }
         for entry in old.entries.iter().filter(|e| !e.kind.is_cat()) {
-            let key = (entry.name.clone(), entry.extension.clone());
-            let place = places.get(&entry.section).filter(|directory| {
-                !matches!(
-                    fs::symlink_metadata(directory.join(file_name(entry))),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound
-                )
-            });
-            let keep = match place {
-                Some(_) => current.contains(&entry.section),
-                None => self.options.keep,
-            };
-            match place {
-                // The page it stands for may be one that changed.
-                Some(directory) if keep && updated && entry.kind == Kind::Alias => {
-                    self.alias(pages, directory, entry, &mut entries);
-                }
-                _ if keep => insert(&mut entries, entry.clone()),
-                _ => (),
+            let file = file_name(entry);
+            let present = places
+                .iter()
+                .any(|(section, files)| *section == entry.section && files.contains_key(&file));
+            if self.options.keep && !present {
+                insert(&mut entries, entry.clone());
             }
-            if !entries.contains_key(&key) {
+            if !entries.contains_key(&(entry.name.clone(), entry.extension.clone())) {
                 self.counts.purged += 1;
             }
         }
         if updated && !self.options.quiet {
             let _ = writeln!(io::stderr(), "done.");
         }
+        let indexed: HashSet<(&str, OsString)> = entries
+            .values()
+            .map(|e| (e.section.as_str(), file_name(e)))
+            .collect();
+        for (section, files) in places {
+            for (file, modified) in files {
+                let unindexed = Unindexed {
+                    file: name::decode(file.as_bytes()),
+                    section: section.clone(),
+                    modified,
+                };
+                if !indexed.contains(&(section.as_str(), file)) {
+                    index.unindexed.push(unindexed);
+                } else if current.contains(&section) && old.unindexed.contains(&unindexed) {
+                    self.counts.pages += 1;
+                }
+            }
+        }
         index.entries = entries.into_values().collect();
         index
     }
 
-    /// Read an alias in an unchanged directory again.
-    fn alias(&mut self, pages: &Path, directory: &Path, entry: &Entry, entries: &mut Entries) {
-        let file = file_name(entry);
-        let file = File {
-            name: entry.name.clone(),
-            extension: entry.extension.clone(),
-            compression: page::uncompressed(file.as_bytes()).1,
-            file,
-        };
-        let pages_read = self.counts.pages;
-        self.page(pages, directory, &entry.section, &file, entries);
-        self.counts.pages = pages_read;
+    /// Read the aliases of an unchanged section again, and its files without
+    /// an entry, because what they stand for can change, go, or return
+    /// anywhere. There is no answer when an alias has lost its page: the whole
+    /// section tells whether another page has the alias's name.
+    fn follow(
+        &self,
+        pages: &Path,
+        directory: &Path,
+        section: &str,
+        old: &Index,
+    ) -> Option<Entries> {
+        let aliases: HashSet<(&str, &str)> = old
+            .entries
+            .iter()
+            .filter(|e| e.kind == Kind::Alias && e.section == section)
+            .map(|e| (e.name.as_str(), e.extension.as_str()))
+            .collect();
+        let unindexed: HashSet<&str> = old
+            .unindexed
+            .iter()
+            .filter(|u| u.section == section)
+            .map(|u| u.file.as_str())
+            .collect();
+        let mut found = Entries::new();
+        if aliases.is_empty() && unindexed.is_empty() {
+            return Some(found);
+        }
+        let mut silent = self.silent();
+        for file in silent.files(directory, section) {
+            let alias = aliases.contains(&(file.name.as_str(), file.extension.as_str()));
+            if !alias && !unindexed.contains(name::decode(file.file.as_bytes()).as_str()) {
+                continue;
+            }
+            silent.page(pages, directory, section, &file, &mut found);
+            let key = (file.name, file.extension);
+            if alias && found.get(&key).is_none_or(|e| e.kind != Kind::Alias) {
+                return None;
+            }
+        }
+        Some(found)
     }
 
     /// Read every page in one section directory.
@@ -493,18 +563,7 @@ impl Updater<'_> {
             let section = name.to_string_lossy()[3..].to_owned();
             let directory = cache.join(&name);
             if !self.options.stray {
-                let quiet = Options {
-                    quiet: true,
-                    test: false,
-                    ..self.options
-                };
-                let files = Updater {
-                    command: self.command,
-                    config: self.config,
-                    options: quiet,
-                    counts: Counts::default(),
-                }
-                .files(&directory, &section);
+                let files = self.silent().files(&directory, &section);
                 present.extend(files.into_iter().map(|f| (f.name, f.extension)));
                 continue;
             }
@@ -649,6 +708,12 @@ impl Updater<'_> {
             return Ok(());
         }
         self.counts.directories += 1;
+        // The next update reads the section again, for the names that this
+        // page no longer keeps from others.
+        index
+            .directories
+            .retain(|d| section_of(d.name.as_ref()) != section);
+        index.unindexed.retain(|u| u.section != section);
         index.entries = entries.into_values().collect();
         index.entries.sort_by(index::order);
         fs::create_dir_all(&cache)?;

@@ -190,3 +190,56 @@ fn an_index_that_cannot_be_written() {
     }
     assert_eq!(host.run(BIN, &["-u", "-f", "m/man1/a.1", "m"]).0, 1);
 }
+
+/// Update the index, and check that it is the one that a new start gives.
+fn updated(host: &Host) -> Vec<String> {
+    host.run(BIN, &["-uq", "m"]);
+    let index = host.read("m/index.db");
+    host.run(BIN, &["-uqc", "m"]);
+    let [index, new] = [index, host.read("m/index.db")].map(|i| String::from_utf8(i).unwrap());
+    assert_eq!(index, new);
+    names(host, "m/index.db")
+}
+
+/// An update of one page tells nothing about the others.
+#[test]
+fn a_repaired_page_is_found_after_an_update_of_another() {
+    let host = sample("mandb-repaired-other");
+    host.file("m/man3/n.3", "no name\n")
+        .touch("m/man3/n.3", 1_700_000_000);
+    host.run(BIN, &["-uq", "m"]);
+    host.file("m/man3/n.3", page("n", "new"))
+        .touch("m/man3/n.3", 1_700_000_001);
+    host.run(BIN, &["-uq", "-f", "m/man1/a.1", "m"]);
+    assert_eq!(updated(&host)[2], "n|A|new");
+}
+
+#[test]
+fn an_alias_goes_and_returns_with_its_page() {
+    let host = sample("mandb-alias-returns");
+    // The page q gives the name y too, which the alias y comes before.
+    host.file("m/man3/y.3", ".so man1/a.1\n")
+        .file("m/man3/q.3", page("q, y", "three"));
+    let all = ["a|A|one", "b|C|", "q|A|three", "y|B|one", "z|B|one"];
+    assert_eq!(updated(&host), all);
+    std::fs::rename(host.path("m/man1/a.1"), host.path("a.1")).unwrap();
+    assert_eq!(updated(&host), ["q|A|three", "y|C|"]);
+    std::fs::rename(host.path("a.1"), host.path("m/man1/a.1")).unwrap();
+    assert_eq!(updated(&host), all);
+    // The whole section can go as well.
+    std::fs::rename(host.path("m/man1"), host.path("man1")).unwrap();
+    assert_eq!(updated(&host), ["q|A|three", "y|C|"]);
+    std::fs::rename(host.path("man1"), host.path("m/man1")).unwrap();
+    assert_eq!(updated(&host), all);
+}
+
+/// -f leaves the aliases of its page to the next update.
+#[test]
+fn an_alias_follows_a_page_updated_alone() {
+    let host = sample("mandb-alias-file");
+    host.file("m/man3/y.3", ".so man1/a.1\n");
+    host.run(BIN, &["-uq", "m"]);
+    host.file("m/man1/a.1", page("a", "two"));
+    host.run(BIN, &["-uq", "-f", "m/man1/a.1", "m"]);
+    assert_eq!(updated(&host), ["a|A|two", "y|B|two", "z|B|two"]);
+}

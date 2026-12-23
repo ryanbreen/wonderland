@@ -89,13 +89,9 @@ fn report(parts: &[&[u8]]) {
 
 /// Convert one file. The error is the status to end with.
 fn file(name: &OsStr, to: &str, suffix: Option<&OsStr>, quiet: bool) -> Result<bool, u8> {
-    // A link's target is converted, and the link stays.
-    let source = Path::new(name);
-    // Its own name, and not the link's, tells whether it is compressed.
-    let opened = fs::canonicalize(source).and_then(|target| {
-        let from = suffix.map_or(target.as_path(), |_| source);
-        Ok((page::read(from)?, target))
-    });
+    // A link's target is converted, and the link stays. The target's name,
+    // and not the link's, tells whether it is compressed.
+    let opened = fs::canonicalize(name).and_then(|target| Ok((page::read(&target)?, target)));
     let Ok((text, target)) = opened else {
         report(&[b"can't open ", name.as_bytes()]);
         return Err(bu_diag::FAILURE);
