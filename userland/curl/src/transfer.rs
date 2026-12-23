@@ -1,17 +1,14 @@
 use super::*;
+use crate::connect::{failure, Again, Line, Place, Pool, Speech, OLDER, REFUSED};
 use bu_http::{
     cookies::{Dialect, Jar},
-    date,
+    date, h2,
     url::Scheme,
     Paced, Response,
 };
 use std::{
-    cell::Cell,
     fs::File,
-    io::{BufRead, BufReader},
-    net::{SocketAddr, TcpStream},
     os::unix::fs::DirBuilderExt,
-    rc::Rc,
     time::{Duration, Instant, SystemTime},
 };
 pub(crate) const URL: Error = (3, "invalid URL");
@@ -41,141 +38,6 @@ pub(crate) fn transport(e: io::Error) -> Error {
         _ => (56, "failure receiving data"),
     }
 }
-pub(crate) struct Connection {
-    pub(crate) tcp: TcpStream,
-    deadline: Rc<Cell<Option<Instant>>>,
-}
-impl Connection {
-    fn remaining(&self) -> io::Result<Option<Duration>> {
-        self.deadline
-            .get()
-            .map(|end| {
-                end.checked_duration_since(Instant::now())
-                    .filter(|v| !v.is_zero())
-                    .ok_or_else(|| io::ErrorKind::TimedOut.into())
-            })
-            .transpose()
-    }
-    /// Another connection for the same transfer, as FTP needs for its data.
-    pub(crate) fn beside(&self, peer: SocketAddr, timeout: Option<Duration>) -> Result<Self> {
-        let left = self.remaining().map_err(transport)?;
-        let time = left.into_iter().chain(timeout).min();
-        let tcp = bu_inet::connect(peer, time).map_err(|e| match transport(e) {
-            TIME => TIME,
-            _ => (7, "Failed to connect"),
-        })?;
-        Ok(Self {
-            tcp,
-            deadline: self.deadline.clone(),
-        })
-    }
-}
-impl Read for Connection {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        self.tcp.set_read_timeout(self.remaining()?)?;
-        self.tcp.read(b)
-    }
-}
-impl Write for Connection {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        let left = self.remaining()?;
-        self.tcp.set_write_timeout(left)?;
-        // The system's limit can start over each time the peer takes a little,
-        // so write no more than a small piece between looks at the clock.
-        let most = left.map_or(usize::MAX, |_| 16 * 1024);
-        self.tcp.write(&b[..b.len().min(most)])
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.tcp.flush()
-    }
-}
-/// The server refused the connection, which --retry-connrefused forgives.
-const REFUSED: Error = (7, "Failed to connect: Connection refused");
-pub(crate) fn connect(opts: &Options, url: &Url, deadline: Option<Instant>) -> Result<Connection> {
-    let (host, port) = route::direct(opts, url)?;
-    let dns = (6, "Could not resolve host");
-    let tls = url.scheme == Scheme::Https;
-    open(opts, (&host, port), dns, tls, deadline)
-}
-/// Connect to a server or a proxy. With `tls`, the time limit for connecting
-/// stays until the handshake ends.
-fn open(
-    opts: &Options,
-    (name, number): (&[u8], u16),
-    dns: Error,
-    tls: bool,
-    deadline: Option<Instant>,
-) -> Result<Connection> {
-    let start = Instant::now();
-    let mut addresses = Vec::new();
-    for entry in opts.all("resolve") {
-        let (host, rest) = split(entry, b':');
-        let (port, ip) = split(rest, b':');
-        if host.eq_ignore_ascii_case(name) && port == number.to_string().as_bytes() {
-            let ip = bu_inet::parse_ip(ip).ok_or(BAD)?;
-            addresses.push(SocketAddr::new(ip, number));
-        }
-    }
-    if addresses.is_empty() {
-        addresses = bu_inet::endpoints(name, number).map_err(|_| dns)?
-    }
-    addresses.retain(SocketAddr::is_ipv4);
-    if addresses.is_empty() {
-        return Err(dns);
-    }
-    let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
-    let end = start.checked_add(timeout).ok_or(BAD)?;
-    let end = deadline.map_or(end, |total| total.min(end));
-    let tcp = bu_inet::try_addresses(&addresses, |addr| {
-        let time = end.saturating_duration_since(Instant::now());
-        if time.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        bu_inet::connect(addr, Some(time))
-    })
-    .map_err(|e| match e.kind() {
-        io::ErrorKind::ConnectionRefused => REFUSED,
-        _ if transport(e) == TIME => TIME,
-        _ => (7, "Failed to connect"),
-    })?;
-    Ok(Connection {
-        tcp,
-        deadline: Rc::new(Cell::new(if tls { Some(end) } else { deadline })),
-    })
-}
-
-/// Ask a proxy for a connection to the server, and return its reply's header.
-fn tunnel(
-    opts: &Options,
-    url: &Url,
-    proxy: &route::Proxy,
-    stream: &mut Connection,
-) -> Result<Vec<u8>> {
-    let place = [&url.host[..], format!(":{}", url.port).as_bytes()].concat();
-    let mut ask = [b"CONNECT ", &place[..], b" HTTP/1.1\r\n"].concat();
-    field(&mut ask, b"Host", &place)?;
-    if let Some(login) = &proxy.login {
-        field(&mut ask, b"Proxy-Authorization", login)?;
-    }
-    field(&mut ask, b"User-Agent", agent(opts))?;
-    ask.extend(b"\r\n");
-    stream.write_all(&ask).map_err(sending)?;
-    // Read no further than the header, as the server's own bytes follow it.
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        let mut byte = [0];
-        if head.len() == 65536 || stream.read(&mut byte).map_err(transport)? == 0 {
-            return Err((56, "Proxy CONNECT aborted"));
-        }
-        head.push(byte[0]);
-    }
-    let reply = Response::read_raw(&mut &head[..], true, &mut Vec::new()).map_err(transport)?;
-    if !(200..300).contains(&reply.status) {
-        let text = format!("CONNECT tunnel failed, response {}", reply.status);
-        return Err(message(56, text));
-    }
-    Ok(head)
-}
 pub(crate) fn sending(e: io::Error) -> Error {
     if transport(e) == TIME {
         TIME
@@ -183,12 +45,12 @@ pub(crate) fn sending(e: io::Error) -> Error {
         (55, "Failed sending data")
     }
 }
-fn agent<'a>(opts: &'a Options) -> &'a [u8] {
+pub(crate) fn agent<'a>(opts: &'a Options) -> &'a [u8] {
     opts.get("user-agent")
         .unwrap_or(concat!("curl/", env!("CARGO_PKG_VERSION")).as_bytes())
 }
 
-fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> {
+pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> {
     if !bu_http::token(name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
         return Err(BAD);
     }
@@ -208,6 +70,8 @@ struct Ask<'a> {
     proxy: Option<&'a route::Proxy>,
     /// A proxy passes this on without reading it, as it does for https.
     tunneled: bool,
+    /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
+    upgrade: bool,
     verb: &'a [u8],
     body: Option<&'a Payload>,
     offset: u64,
@@ -227,7 +91,8 @@ fn request(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<Vec<u8>> {
         buf.extend(url.authority.strip_suffix(b":80").unwrap_or(&url.authority));
     }
     buf.extend([&url.target, &b" HTTP/1.1\r\n"[..]].concat());
-    let mut custom = Vec::new();
+    // The fields of -H follow the ones that curl makes, except for Host.
+    let (mut custom, mut given) = (Vec::new(), Vec::new());
     for opt in opts.0.options.iter().filter(|o| o.name == "header") {
         let raw = opt.value.unwrap().as_bytes();
         let headers = if let Some(path) = raw.strip_prefix(b"@") {
@@ -267,8 +132,8 @@ fn request(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<Vec<u8>> {
                 continue;
             }
             if empty {
-                buf.extend(key);
-                buf.extend(b":\r\n");
+                given.extend(key);
+                given.extend(b":\r\n");
             } else if !value.trim_ascii().is_empty() {
                 let mut value = value.trim_ascii().to_vec();
                 if let Some(kind) = body
@@ -278,33 +143,64 @@ fn request(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<Vec<u8>> {
                     // A form's own type needs the boundary to make sense.
                     value.extend([b";", split(kind, b';').1].concat());
                 }
-                field(&mut buf, key, &value)?
+                let host = name == b"host";
+                field(if host { &mut buf } else { &mut given }, key, &value)?
             }
             custom.push(name);
         }
     }
-    let mut default = |name: &[u8], value: &[u8]| {
+    let own = |buf: &mut Vec<u8>, name: &[u8], value: &[u8]| {
         if !custom.iter().any(|s| s.eq_ignore_ascii_case(name)) {
-            field(&mut buf, name, value)?
+            field(buf, name, value)?
         }
         Ok(())
     };
-    default(b"Host", &url.authority)?;
-    default(b"User-Agent", agent(opts))?;
-    default(
-        b"Accept",
-        if opts.has("json") {
-            b"application/json"
-        } else {
-            b"*/*"
-        },
-    )?;
-    default(b"Connection", b"close")?;
-    if opts.has("compressed") {
-        default(b"Accept-Encoding", b"deflate, gzip")?
+    own(&mut buf, b"Host", &url.authority)?;
+    if let Some(login) = ask.proxy.and_then(|p| p.field()) {
+        own(&mut buf, b"Proxy-Authorization", &login)?
     }
-    if let Some(login) = ask.proxy.and_then(|p| p.login.as_deref()) {
-        default(b"Proxy-Authorization", login)?
+    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
+    if let Some(token) = opts.get("oauth2-bearer") {
+        if ask.trusted {
+            own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
+        }
+    } else if let Some(login) = auth.request_field(url, verb, bytes) {
+        own(&mut buf, b"Authorization", &login)?
+    }
+    if ask.offset > 0 {
+        own(
+            &mut buf,
+            b"Range",
+            format!("bytes={}-", ask.offset).as_bytes(),
+        )?
+    } else if let Some(range) = opts.get("range") {
+        own(&mut buf, b"Range", &[b"bytes=".as_slice(), range].concat())?
+    }
+    own(&mut buf, b"User-Agent", agent(opts))?;
+    let json = opts.has("json");
+    if !json {
+        own(&mut buf, b"Accept", b"*/*")?
+    }
+    if opts.has("compressed") {
+        own(&mut buf, b"Accept-Encoding", b"deflate, gzip")?
+    }
+    if let Some(value) = opts.get("referer") {
+        own(&mut buf, b"Referer", value)?
+    }
+    if ask.proxy.is_some() {
+        own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
+    }
+    if ask.upgrade {
+        own(&mut buf, b"Connection", b"Upgrade, HTTP2-Settings")?;
+        own(&mut buf, b"Upgrade", b"h2c")?;
+        own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
+    }
+    let mut cookies: Vec<&[u8]> = ask.cookies.as_deref().into_iter().collect();
+    if ask.trusted {
+        cookies.extend(opts.all("cookie").filter(|c| c.contains(&b'=')));
+    }
+    if !cookies.is_empty() {
+        own(&mut buf, b"Cookie", &cookies.join(&b"; "[..]))?
     }
     if let Some(since) = ask.since {
         let name: &[u8] = if since.unmodified {
@@ -312,54 +208,29 @@ fn request(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<Vec<u8>> {
         } else {
             b"If-Modified-Since"
         };
-        default(name, date::format(since.at).as_bytes())?
+        own(&mut buf, name, date::format(since.at).as_bytes())?
     }
-    if let Some(value) = opts.get("referer") {
-        default(b"Referer", value)?
-    }
-    if ask.offset > 0 {
-        default(b"Range", format!("bytes={}-", ask.offset).as_bytes())?
-    } else if let Some(range) = opts.get("range") {
-        default(b"Range", &[b"bytes=".as_slice(), range].concat())?
-    }
-    let mut cookies: Vec<&[u8]> = ask.cookies.as_deref().into_iter().collect();
-    if ask.trusted {
-        cookies.extend(opts.all("cookie").filter(|c| c.contains(&b'=')));
-    }
-    if !cookies.is_empty() {
-        default(b"Cookie", &cookies.join(&b"; "[..]))?
-    }
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
-    if let Some(token) = opts.get("oauth2-bearer") {
-        if ask.trusted {
-            default(b"Authorization", &[b"Bearer ", token].concat())?
+    let kind = body.and_then(|body| body.kind.as_deref());
+    buf.extend(&given);
+    // --json stands for two fields of -H.
+    if json {
+        if let Some(kind) = kind {
+            own(&mut buf, b"Content-Type", kind)?
         }
-    } else if let Some(login) = auth.request_field(url, verb, bytes) {
-        default(b"Authorization", &login)?
+        own(&mut buf, b"Accept", b"application/json")?
     }
     if let Some(body) = body {
-        default(b"Content-Length", body.bytes.len().to_string().as_bytes())?;
-        if let Some(kind) = &body.kind {
-            default(b"Content-Type", kind)?;
+        own(
+            &mut buf,
+            b"Content-Length",
+            body.bytes.len().to_string().as_bytes(),
+        )?;
+        if let Some(kind) = kind.filter(|_| !json) {
+            own(&mut buf, b"Content-Type", kind)?;
         }
     }
     buf.extend(b"\r\n");
     Ok(buf)
-}
-fn send(
-    mut stream: impl Read + Write + 'static,
-    req: &[u8],
-    body: Option<&Payload>,
-    rate: Option<u64>,
-    deadline: Option<Instant>,
-) -> Result<BufReader<Box<dyn Read>>> {
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
-    stream
-        .write_all(req)
-        .and_then(|()| Paced::new(&mut stream, rate, deadline).write_all(bytes))
-        .and_then(|()| stream.flush())
-        .map_err(sending)?;
-    Ok(BufReader::new(Box::new(stream)))
 }
 /// Standard output without a buffer, for -N.
 struct Direct;
@@ -486,7 +357,12 @@ pub(crate) fn destination(
 #[derive(Default)]
 pub(crate) struct Report {
     elapsed: Duration,
-    pub(crate) remote: Option<std::net::IpAddr>,
+    /// The address of the last server, or the name of a Unix socket.
+    pub(crate) remote: Vec<u8>,
+    /// How many connections the transfer made.
+    pub(crate) connects: usize,
+    /// The version of HTTP of the last reply.
+    version: &'static str,
     content_type: Vec<u8>,
     exitcode: u8,
     pub(crate) status: u16,
@@ -521,11 +397,12 @@ fn report(mut format: &[u8], info: &Report) -> Result<()> {
                         out.extend(format!("{:.6}", info.elapsed.as_secs_f64()).bytes())
                     }
                     b"content_type" => out.extend(&info.content_type),
-                    b"remote_ip" => {
-                        if let Some(ip) = info.remote {
-                            out.extend(ip.to_string().bytes())
-                        }
-                    }
+                    b"remote_ip" => out.extend(&info.remote),
+                    b"num_connects" => out.extend(info.connects.to_string().bytes()),
+                    b"http_version" => out.extend(match info.version {
+                        "" => b"0",
+                        version => version.as_bytes(),
+                    }),
                     b"exitcode" => out.extend(info.exitcode.to_string().bytes()),
                     b"size_download" => out.extend(info.size.to_string().bytes()),
                     b"num_redirects" => out.extend(info.hops.to_string().bytes()),
@@ -562,6 +439,36 @@ fn report(mut format: &[u8], info: &Report) -> Result<()> {
         }
     }
     io::stdout().write_all(&out).map_err(|_| WRITE)
+}
+/// Whether a URL has brackets or braces other than those of an IPv6 address.
+fn globs(raw: &[u8]) -> bool {
+    let start = raw
+        .windows(3)
+        .position(|w| w == b"://")
+        .map_or(0, |at| at + 3);
+    let place = raw[start..].split(|b| b"/?#".contains(b)).next();
+    let host = place.and_then(|place| place.rsplit(|b| *b == b'@').next());
+    let mut parts = host
+        .and_then(|host| host.strip_prefix(b"["))
+        .map(|rest| split(rest, b']'));
+    let literal = parts.take_if(|(ip, _)| bu_inet::parse_ip(split(ip, b'%').0).is_some());
+    let brackets = raw.iter().filter(|b| b"[]{}".contains(b)).count();
+    brackets > if literal.is_some() { 2 } else { 0 }
+}
+#[test]
+fn an_address_is_no_glob() {
+    for (url, glob) in [
+        ("http://h/", false),
+        ("http://[::1]/a", false),
+        ("[fe80::1%25en0]:80/a", false),
+        ("http://u:p@[::1]:81/a", false),
+        ("http://[::1]/[1-3]", true),
+        ("http://[1-3]/", true),
+        ("http://h/{a,b}", true),
+        ("http://h/?[::1]", true),
+    ] {
+        assert_eq!(globs(url.as_bytes()), glob, "{url}");
+    }
 }
 const TFTP: &[u8] = b"tftp://";
 /// The URL and its scheme for %{url_effective}. A tftp:// URL is read as an
@@ -657,6 +564,7 @@ pub(super) struct Session<'a> {
     resumed: Option<(u64, u64)>,
     /// The file that the last try of a URL wrote, which -J can replace.
     made: Option<OsString>,
+    lines: Pool,
 }
 impl<'a> Session<'a> {
     pub(super) fn new(opts: &'a Options<'a>, body: Option<Payload>) -> Result<Self> {
@@ -680,6 +588,7 @@ impl<'a> Session<'a> {
             rate: opts.rate()?,
             resumed: None,
             made: None,
+            lines: Pool::default(),
         })
     }
 
@@ -779,7 +688,7 @@ impl Session<'_> {
             .map(|d| Instant::now().checked_add(d).ok_or(BAD))
             .transpose()?;
         let literal = opts.has("globoff");
-        if !literal && raw.iter().any(|b| b"[]{}".contains(b)) {
+        if !literal && globs(raw) {
             return Err((3, "URL globbing is unsupported"));
         }
         let (scheme, mut origin) = target(raw, literal)?;
@@ -858,7 +767,7 @@ impl Session<'_> {
         };
         route::permitted(opts, first, false)?;
         if origin.scheme == Scheme::Ftp {
-            route::proxy(opts, &origin)?;
+            route::path(opts, &origin)?;
             let job = ftp::Job {
                 url: &origin,
                 path: path.as_deref(),
@@ -890,6 +799,8 @@ impl Session<'_> {
         let login = opts.login(&origin)?;
         let mut auth = opts.auth(&origin, login.clone())?;
         let mut answered = false;
+        let mut speech = Speech::read(opts);
+        let mut refusals = 0;
         loop {
             if url.scheme == Scheme::Ftp {
                 return Err((1, "unsupported protocol"));
@@ -905,12 +816,26 @@ impl Session<'_> {
                 b"GET"
             });
             let tls = url.scheme == Scheme::Https;
-            let proxy = route::proxy(opts, &url)?;
+            let place = Place::new(opts, &url, route::path(opts, &url)?)?;
+            let proxied = place.path.reader().is_some();
+            let mut headers = Vec::new();
+            let kept = self.lines.take(&place);
+            let reused = kept.is_some();
+            let mut line = match kept {
+                Some(line) => line,
+                None => {
+                    let (headers, connects) = (&mut headers, &mut info.connects);
+                    Line::open(opts, &url, place, speech, deadline, headers, connects)?
+                }
+            };
+            line.settle(deadline);
+            info.remote = line.remote().to_vec();
             let ask = Ask {
                 url: &url,
                 trusted,
-                proxy: proxy.as_ref().filter(|_| !tls),
-                tunneled: tls && proxy.is_some(),
+                proxy: line.place.path.reader(),
+                tunneled: line.place.path.tunneled && !line.place.path.proxies.is_empty(),
+                upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
                 body,
                 offset,
@@ -918,40 +843,38 @@ impl Session<'_> {
                 since: self.since,
             };
             let req = request(opts, &ask, &mut auth)?;
-            let mut headers = Vec::new();
-            let tcp = match &proxy {
-                Some(proxy) => {
-                    let dns = || {
-                        let name = String::from_utf8_lossy(&proxy.host);
-                        message(5, format!("Could not resolve proxy: {name}"))
-                    };
-                    let place = (&proxy.host[..], proxy.port);
-                    let mut tcp = open(opts, place, dns(), tls, deadline)?;
-                    if tls {
-                        headers = tunnel(opts, &url, proxy, &mut tcp)?;
-                    }
-                    tcp
-                }
-                None => connect(opts, &url, deadline)?,
-            };
-            info.remote = tcp.tcp.peer_addr().ok().map(|a| a.ip());
             if opts.has("verbose") {
                 let _ =
                     io::stderr().write_all(&[b"> ".as_slice(), split(&req, 10).0, b"\n"].concat());
             }
-            let mut input = if tls {
-                // TLS takes ownership of the stream. Release the connect deadline after negotiation.
-                let limit = tcp.deadline.clone();
-                let tls = secure(opts, tcp, &url.host)?;
-                limit.set(deadline);
-                send(tls, &req, body, self.rate, deadline)?
-            } else {
-                send(tcp, &req, body, self.rate, deadline)?
+            let bytes = body.map(|b| &b.bytes[..]);
+            let limits = (self.rate, deadline);
+            let reply = match line.exchange(&req, bytes, limits, &mut headers) {
+                Ok(reply) => reply,
+                // As the reference does it, whatever the request asks for: once
+                // when a kept connection ends, and up to five times when an
+                // HTTP/2 server did not take the request.
+                Err((Again::Silent, error)) if reused && error != TIME => {
+                    self.lines.0.clear();
+                    continue;
+                }
+                Err((Again::Refused, _)) => {
+                    if refusals == 5 {
+                        return Err((56, "Connection died, tried 5 times before giving up"));
+                    }
+                    refusals += 1;
+                    self.lines.0.clear();
+                    continue;
+                }
+                Err((_, (_, text))) if text.ends_with(OLDER) && speech != Speech::One => {
+                    speech = Speech::One;
+                    self.lines.0.clear();
+                    continue;
+                }
+                Err((_, error)) => return Err(error),
             };
-            if input.fill_buf().map_err(transport)?.is_empty() {
-                return Err((52, "Empty reply from server"));
-            }
-            let reply = Response::read_raw(&mut input, head, &mut headers).map_err(transport)?;
+            let lasts = reply.lasts();
+            info.version = reply.version;
             let status = reply.status;
             info.status = status;
             info.content_type = reply.header(b"content-type").unwrap_or_default().to_vec();
@@ -973,6 +896,9 @@ impl Session<'_> {
                 && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok()
             {
                 answered = true;
+                if line.skip(reply)? {
+                    self.lines.keep(line);
+                }
                 continue;
             }
             let follow = opts.has("location") || opts.has("location-trusted");
@@ -1012,6 +938,9 @@ impl Session<'_> {
                     }
                     info.hops += 1;
                     answered = false;
+                    if line.skip(reply)? {
+                        self.lines.keep(line);
+                    }
                     continue;
                 }
             }
@@ -1064,11 +993,14 @@ impl Session<'_> {
             if !head && !unwanted {
                 let mut sink = Paced::new(&mut sink, self.rate, deadline);
                 let copied = if opts.has("compressed") {
-                    reply.copy_decoded(&mut input, &mut sink)
+                    reply.copy_decoded(&mut line, &mut sink)
                 } else {
-                    reply.copy_body(&mut input, &mut sink)
+                    reply.copy_body(&mut line, &mut sink)
                 };
-                info.size = copied.map_err(transport)?;
+                info.size = copied.map_err(failure)?;
+                if line.finish(lasts)? {
+                    self.lines.keep(line);
+                }
             }
             sink.flush().map_err(|_| WRITE)?;
             drop(sink);
@@ -1122,32 +1054,6 @@ fn lower_escapes(query: &mut [u8]) {
     }
 }
 
-/// TLS over a connection, trusting the system's authorities, those of
-/// --cacert, or with -k anyone.
-fn secure(opts: &Options, tcp: Connection, host: &[u8]) -> Result<bu_tls::Client<Connection>> {
-    let checked = !opts.has("insecure");
-    let tls = match opts.get("cacert").filter(|_| checked) {
-        Some(name) => {
-            let roots = std::fs::read(OsStr::from_bytes(name))
-                .ok()
-                .and_then(|text| bu_tls::Authorities::read(&text))
-                .ok_or_else(|| {
-                    let name = String::from_utf8_lossy(name);
-                    message(77, format!("error setting certificate file: {name}"))
-                })?;
-            bu_tls::Client::connect_trusting(tcp, host, &roots)
-        }
-        None => bu_tls::Client::connect(tcp, host, checked),
-    };
-    tls.map_err(|e| {
-        if transport(e) == TIME {
-            TIME
-        } else {
-            (60, "TLS handshake or certificate verification failed")
-        }
-    })
-}
-
 #[test]
 fn a_tunnel_keeps_the_secret_of_the_proxy() {
     let args = [
@@ -1168,6 +1074,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             trusted: true,
             proxy: None,
             tunneled,
+            upgrade: false,
             verb: b"GET",
             body: None,
             offset: 0,

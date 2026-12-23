@@ -38,8 +38,16 @@ name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-http",
  "bu-sys",
  "bu-tls",
+]
+
+[[package]]
+name = "bu-flate"
+version = "0.1.0"
+dependencies = [
+ "bu-crc",
 ]
 
 [[package]]
@@ -58,6 +66,15 @@ name = "bu-hash"
 version = "0.1.0"
 dependencies = [
  "bu-crc",
+ "bu-sys",
+]
+
+[[package]]
+name = "bu-http"
+version = "0.1.0"
+dependencies = [
+ "bu-flate",
+ "bu-hash",
  "bu-sys",
 ]
 

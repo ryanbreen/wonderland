@@ -29,10 +29,10 @@ fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
     let spki = tlv(
         48,
         &[
-            &bytes(if key.len() == 97 {
-                "301006072a8648ce3d020106052b81040022"
-            } else {
-                "301306072a8648ce3d020106082a8648ce3d030107"
+            &bytes(match key.len() {
+                97 => "301006072a8648ce3d020106052b81040022",
+                65 => "301306072a8648ce3d020106082a8648ce3d030107",
+                _ => "300d06092a864886f70d0101010500",
             }),
             &tlv(3, &[&[0], key]),
         ],
@@ -58,6 +58,31 @@ fn certificate(key: &[u8], ca: bool, signature: &[u8]) -> Vec<u8> {
     tlv(48, &[&tbs, &algorithm, &tlv(3, &[&[0], signature])])
 }
 
+fn check(chain: &[Vec<u8>], scheme: u16, message: &[u8], signature: &[u8]) -> io::Result<()> {
+    let proof = Proof {
+        modern: true,
+        scheme,
+        message,
+        signature,
+    };
+    verify(chain, b"B", Judge::Anyone, &proof)
+}
+
+/// The signature that an elliptic curve key makes, checked against the
+/// certificate (RFC 5915 and RFC 6979).
+fn sign(cert: &[u8], curve: &str, scalar: &str, scheme: u16) -> Vec<u8> {
+    let key = tlv(
+        48,
+        &[
+            &[2, 1, 1],
+            &tlv(4, &[&bytes(scalar)]),
+            &tlv(0xa0, &[&bytes(curve)]),
+        ],
+    );
+    let identity = crate::Identity::read(cert, &key).unwrap();
+    identity.sign(scheme, b"sample").unwrap()
+}
+
 // RFC 6979 A.2.5. Even with trust and identity checks disabled, the
 // server must prove possession of its private key over the transcript.
 #[test]
@@ -65,15 +90,21 @@ fn transcript_signature_is_mandatory() {
     let key=bytes("0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
     let sig=bytes("3046022100EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716022100F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8");
     let chain = [certificate(&key, false, &sig)];
-    verify(&chain, b"B", None, 0x403, b"sample", &sig).unwrap();
-    assert!(verify(&chain, b"B", None, 0x403, b"other", &sig).is_err());
-    assert!(verify(&chain, b"B", None, 0x804, b"sample", &sig).is_err());
+    check(&chain, 0x403, b"sample", &sig).unwrap();
+    assert!(check(&chain, 0x403, b"other", &sig).is_err());
+    assert!(check(&chain, 0x804, b"sample", &sig).is_err());
     // The same key's SHA-384 signature is good for X.509, but scheme 0x0503
     // is only for P-384 keys (RFC 8446 section 4.2.3).
     let long = bytes("304402200EAFEA039B20E9B42309FB1D89E213057CBF973DC0CFC8F129EDDDC800EF771902204861F0491E6998B9455193E34E7B0D284DDD7149A74B95B9261F13ABDE940954");
     let leaf = Certificate::parse(&chain[0]).unwrap();
     assert!(leaf.key.verifies(Algorithm::Ec(384), b"sample", &long));
-    assert!(verify(&chain, b"B", None, 0x503, b"sample", &long).is_err());
+    assert!(check(&chain, 0x503, b"sample", &long).is_err());
+    let (curve, scalar) = (
+        "06082a8648ce3d030107",
+        "C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721",
+    );
+    assert_eq!(sign(&chain[0], curve, scalar, 0x403), sig);
+    assert_eq!(sign(&chain[0], curve, scalar, 0x503), long);
 }
 
 // RFC 6979 A.2.6. X.509 can use either digest with this issuer key,
@@ -93,11 +124,20 @@ fn p384_rfc6979() {
         "023100F3AA443FB107745BF4BD77CB3891674632068A10CA67E3D45DB2266FA7D1FEEBEFDC63ECCD1AC42EC0CB8668A4FA0AB0"
     ));
     let chain = [certificate(&key, false, &sig)];
-    verify(&chain, b"B", None, 0x503, b"sample", &sig).unwrap();
-    assert!(verify(&chain, b"B", None, 0x503, b"other", &sig).is_err());
+    check(&chain, 0x503, b"sample", &sig).unwrap();
+    assert!(check(&chain, 0x503, b"other", &sig).is_err());
     let leaf = Certificate::parse(&chain[0]).unwrap();
     assert!(leaf.key.verifies(Algorithm::Ec(256), b"sample", &short));
-    assert!(verify(&chain, b"B", None, 0x403, b"sample", &short).is_err());
+    assert!(check(&chain, 0x403, b"sample", &short).is_err());
+    let (curve, scalar) = (
+        "06052b81040022",
+        concat!(
+            "6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA",
+            "9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5"
+        ),
+    );
+    assert_eq!(sign(&chain[0], curve, scalar, 0x503), sig);
+    assert_eq!(sign(&chain[0], curve, scalar, 0x403), short);
 }
 
 #[test]
@@ -135,20 +175,46 @@ fn issuer_key_and_name_and_validity_are_required() {
     assert!(!path(&leaf, &[], &[certificate(&ca, false, &sig)], now));
 }
 
+// The RSA key of RFC 7520 section 3.4.
+const MODULUS: &str = concat!(
+    "9f810fb4038273d02591e4073f31d2b6001b82cedb4d92f050165d47cfcab8a3",
+    "c41cb778ac7553793f8ef975768d1a2374d8712564c3bcd77b9ea43454489940",
+    "7cff0099920a931a24c4414852ab29bdb0a95c0653f36c60e60bf90b6258dda5",
+    "6f37047ba5c2d1d029af9c9d40bac7aa41c78a0dd1068add699e808fea011ea1",
+    "441d8a4f7bb4e97be39f55f1ddd44e9c4ba335159703d4d34b603e65147a4f23",
+    "d6d3c0996c75edee846a82d190ae10783c961cf0387aed2106d2d0555b6fd937",
+    "fad5535387e0ff72ffbe78941402b0b822ea2a74b6058c1dabf9b34a76cb63b8",
+    "7faa2c6847b8e2837fff91186e6b1c14911cf989a89092a81ce601ddacd3f9cf",
+);
+const EXPONENT: &str = concat!(
+    "6d6502f41f84151228f24a467e1d19bb218fbcc34abd858db41fe29221fd936d",
+    "1e4fe3b5abf23bf1e8999295f15d0d144c4b362ec3514bef2e25bbd0f80d62ae",
+    "4c0c48c90ad49dd74c681dae10a4bbd81195d63bb0d03f00a64687e43aeb5ff8",
+    "dab20d2d109ef16fa7677e2e8bfa8e7e42e72bd4160c3aa9688b00f9b3305964",
+    "8316ed8c5016309074cc1332d81aa39ed389e8a9eab5844c414c704e05d90c5e",
+    "2b85854ab5054ea5f83a84896c6a83cdac5edda1f8b3274f7d38e80398268462",
+    "a33ef9b525107c60ac8564c19cfe6e0e3775f242a1cafd3b9617d225dacf74ce",
+    "4f972976d61b057f82ff9870aea056aeee076c3df1cfc718d539c3a906b433c1",
+);
+/// Its certificate and key, for the fixture.
+pub(crate) fn rsa_identity() -> crate::Identity {
+    let modulus = [vec![0], bytes(MODULUS)].concat();
+    let modulus = tlv(2, &[&modulus]);
+    let public = tlv(48, &[&modulus, b"\x02\x03\x01\x00\x01"]);
+    let cert = certificate(&public, false, &[0]);
+    let private = tlv(2, &[&bytes(EXPONENT)]);
+    let key = tlv(
+        48,
+        &[&[2, 1, 0], &modulus, b"\x02\x03\x01\x00\x01", &private],
+    );
+    crate::Identity::read(&cert, &key).unwrap()
+}
+
 // Published verification vectors from RFC 7520, figures 3, 11, 12, 18,
 // and 19. The JWS signing inputs are ASCII bytes, including the dot.
 #[test]
 fn rsa_signatures_rfc7520() {
-    let modulus = bytes(concat!(
-        "9f810fb4038273d02591e4073f31d2b6001b82cedb4d92f050165d47cfcab8a3",
-        "c41cb778ac7553793f8ef975768d1a2374d8712564c3bcd77b9ea43454489940",
-        "7cff0099920a931a24c4414852ab29bdb0a95c0653f36c60e60bf90b6258dda5",
-        "6f37047ba5c2d1d029af9c9d40bac7aa41c78a0dd1068add699e808fea011ea1",
-        "441d8a4f7bb4e97be39f55f1ddd44e9c4ba335159703d4d34b603e65147a4f23",
-        "d6d3c0996c75edee846a82d190ae10783c961cf0387aed2106d2d0555b6fd937",
-        "fad5535387e0ff72ffbe78941402b0b822ea2a74b6058c1dabf9b34a76cb63b8",
-        "7faa2c6847b8e2837fff91186e6b1c14911cf989a89092a81ce601ddacd3f9cf",
-    ));
+    let modulus = bytes(MODULUS);
     let key = Key::Rsa(&modulus, 65537);
     let v15 = bytes(concat!(
         "3118dd925cbbffea133d34b70173f8d6240818a6bcd00d19993b95e4c11a1e8c",
@@ -190,6 +256,14 @@ fn rsa_signatures_rfc7520() {
     ] {
         let mut message = [prefix, payload].concat().into_bytes();
         assert!(key.verifies(algorithm, &message, &signature));
+        let scheme = match algorithm {
+            Algorithm::Pss(_) => 0x805,
+            _ => 0x401,
+        };
+        let own = rsa_identity().sign(scheme, &message).unwrap();
+        assert!(key.verifies(algorithm, &message, &own));
+        // The older signature has no random salt.
+        assert_eq!(own == signature, scheme == 0x401);
         message[0] ^= 1;
         assert!(!key.verifies(algorithm, &message, &signature));
     }
