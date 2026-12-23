@@ -455,10 +455,11 @@ pub fn command(
         // The group is looked up in the group file before any privilege check.
         allow(&rules, Path::new("/etc/group"), READ_FILE)?;
     }
-    // The redirect names localhost, so the second host differs.
+    // The redirect or the link names localhost, so the second host differs.
     // getent's loopback case reads the address's first host line.
     if matches!(program, "hostname" | "dnsdomainname")
-        || program == "wget" && case.id == "cve-2021-31879-redirect-login"
+        || program == "wget"
+            && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span")
         || program == "getent" && case.id == "loopback"
     {
         allow(&rules, Path::new("/etc/hosts"), READ_FILE)?;

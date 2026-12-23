@@ -178,11 +178,11 @@ pub fn command(
                 ));
             }
         }
-        if program == "wget" && case.id == "binary" {
+        if matches!((program, &case.id[..]), ("wget", "binary") | ("curl", "names")) {
             profile.push_str(r#"(allow network-outbound (remote tcp "localhost:49408"))"#);
         }
-        if program == "wget" && case.id == "cve-2021-31879-redirect-login" {
-            // The redirect names localhost, so the second host differs.
+        if program == "wget" && matches!(&case.id[..], "cve-2021-31879-redirect-login" | "span") {
+            // The redirect or the link names localhost, so the second host differs.
             profile.push_str(r#"(allow file-read-data (literal "/private/etc/hosts"))"#);
         }
     }
