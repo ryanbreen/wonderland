@@ -208,7 +208,9 @@ fn only_the_named_authority_counts() {
         match result {
             Ok(()) => true,
             Err(error) => {
-                assert!(matches!(Fault::of(&error), Some(Fault::Untrusted(_))));
+                // A small system can have no authorities at all.
+                let none = roots.is_none() && error.kind() == std::io::ErrorKind::NotFound;
+                assert!(none || matches!(Fault::of(&error), Some(Fault::Untrusted(_))));
                 false
             }
         }

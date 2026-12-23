@@ -142,6 +142,8 @@ fn an_upload_does_not_wait_for_a_server_that_waits() {
         let mut out = Vec::new();
         h2::frame(&mut out, h2::DATA, h2::END, 1, &[]);
         stream.write_all(&out).unwrap();
+        // Linux resets a connection that closes with something left to read.
+        let _ = stream.read_to_end(&mut Vec::new());
     });
     let body: Vec<u8> = (0..LARGE).map(|n| (n / 999) as u8).collect();
     let done = upload("echo", &body, &url);

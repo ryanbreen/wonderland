@@ -25,7 +25,10 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Result, Seek, SeekFrom, Write},
     net::TcpStream,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{FileTypeExt, MetadataExt},
+    },
     path::Path,
     process::ExitCode,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -291,8 +294,11 @@ impl Target {
                 self.offset = file.metadata()?.len();
             }
         } else if let Some(file) = output {
-            file.set_len(start)?;
-            file.seek(SeekFrom::Start(start))?;
+            // A device such as /dev/null has no length to cut.
+            if file.metadata()?.is_file() {
+                file.set_len(start)?;
+                file.seek(SeekFrom::Start(start))?;
+            }
         }
         Ok(())
     }
@@ -561,8 +567,11 @@ impl<'a> Job<'a> {
             let Err(error) = result else {
                 break result;
             };
-            // Nothing takes back what standard output already got.
-            let sent = target.written && opt.output.as_deref() == Some(OsStr::new("-"));
+            // Nothing takes back what standard output or a pipe already got.
+            let pipe = self.output.as_ref().and_then(|file| file.metadata().ok());
+            let sent = target.written
+                && (opt.output.as_deref() == Some(OsStr::new("-"))
+                    || pipe.is_some_and(|about| about.file_type().is_fifo()));
             if tries >= opt.attempts() || sent || !passing(&error, opt) {
                 break Err(error);
             }
