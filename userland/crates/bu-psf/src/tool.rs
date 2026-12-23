@@ -9,7 +9,7 @@ use std::{
         fd::AsFd,
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -118,29 +118,38 @@ impl Tool {
 
     /// Every file is opened before any is read, so an output is emptied even
     /// when the font turns out to be bad. An output that is another of the
-    /// files is refused before any is emptied, and leaves no new file.
+    /// files is refused before any is emptied or made.
     fn run(&self, job: &Job) -> Result<(), Failure> {
         let font = open(&job.font)?;
         let table = match &job.table {
             NewTable::Read(path) => Some(open(path)?),
             _ => None,
         };
-        let mut made = Vec::new();
-        let mut create = |path| create(path, &mut made);
-        let font_out = job.font_out.as_deref().map(&mut create).transpose()?;
-        let table_out = job.table_out.as_deref().map(&mut create).transpose()?;
+        let font_out = job.font_out.as_deref().map(present).transpose()?;
+        let table_out = job.table_out.as_deref().map(present).transpose()?;
         let mut inputs = vec![(&font, &*job.font)];
         if let (NewTable::Read(path), Some(table)) = (&job.table, &table) {
             inputs.push((table, path));
         }
+        let outputs = [(&font_out, &job.font_out), (&table_out, &job.table_out)];
+        let there = outputs.into_iter().filter_map(|(out, path)| match out {
+            Some(Output::Open(file)) => Some((file, path.as_deref()?)),
+            _ => None,
+        });
+        distinct(&inputs, &there.collect::<Vec<Opened>>())?;
+        if let (Some(Output::New(a)), Some(Output::New(b))) = (&font_out, &table_out) {
+            if a.same(b) {
+                return Err(same_file(&shown(b.path), &shown(a.path)));
+            }
+        }
+        let font_out = font_out.map(Output::open).transpose()?;
+        let table_out = table_out.map(Output::open).transpose()?;
         let outputs = [(&font_out, &job.font_out), (&table_out, &job.table_out)]
             .into_iter()
             .filter_map(|(out, path)| Some((out.as_ref()?, path.as_deref()?)));
         let outputs: Vec<Opened> = outputs.collect();
-        if let Err(failure) = distinct(&inputs, &outputs) {
-            made.into_iter().for_each(remove);
-            return Err(failure);
-        }
+        // Another program may have put one of the files at a new name since.
+        distinct(&inputs, &outputs)?;
         for (out, path) in outputs {
             empty(out).map_err(unopened(CANT_CREATE, path))?;
         }
@@ -195,32 +204,93 @@ fn open(path: &OsStr) -> Result<Option<File>, Failure> {
     File::open(path).map(Some).map_err(unopened(NO_INPUT, path))
 }
 
-/// None is standard output. The file keeps what it has until `empty`. A file
-/// that was not there before is added to `made`.
-fn create<'a>(path: &'a OsStr, made: &mut Vec<&'a Path>) -> Result<Option<File>, Failure> {
-    if path == "-" {
-        return Ok(None);
-    }
-    let name = Path::new(path);
-    if let Ok(file) = File::options().write(true).create_new(true).open(name) {
-        made.push(name);
-        return Ok(Some(file));
-    }
-    // It is there, or it is a link to a file that may not be.
-    let new = !name.exists();
-    let mut options = File::options();
-    let file = options.write(true).create(true).truncate(false).open(name);
-    let file = file.map_err(unopened(CANT_CREATE, path))?;
-    if new {
-        made.push(name);
-    }
-    Ok(Some(file))
+/// An output before any is made.
+enum Output<'a> {
+    /// None is standard output. The file keeps what it has until `empty`.
+    Open(Option<File>),
+    New(New<'a>),
 }
 
-/// Take back a file that `create` made. A link to it stays.
-fn remove(made: &Path) {
-    if let Ok(file) = fs::canonicalize(made) {
-        let _ = fs::remove_file(file);
+/// An output that is not there yet: the name given, and the directory and the
+/// name in it that the file will have, which differ when the first is a link.
+struct New<'a> {
+    path: &'a OsStr,
+    directory: PathBuf,
+    id: (u64, u64),
+    name: OsString,
+}
+
+/// Open an output that is there, and find where one that is not will be.
+fn present(path: &OsStr) -> Result<Output<'_>, Failure> {
+    if path == "-" {
+        return Ok(Output::Open(None));
+    }
+    match File::options().write(true).open(path) {
+        Ok(file) => Ok(Output::Open(Some(file))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => New::find(path, e).map(Output::New),
+        Err(e) => Err(e),
+    }
+    .map_err(unopened(CANT_CREATE, path))
+}
+
+impl Output<'_> {
+    fn open(self) -> Result<Option<File>, Failure> {
+        match self {
+            Output::Open(file) => Ok(file),
+            Output::New(New { path, .. }) => {
+                let mut options = File::options();
+                let file = options.write(true).create(true).truncate(false).open(path);
+                file.map(Some).map_err(unopened(CANT_CREATE, path))
+            }
+        }
+    }
+}
+
+impl<'a> New<'a> {
+    fn find(path: &'a OsStr, missing: io::Error) -> io::Result<Self> {
+        let mut file = PathBuf::from(path);
+        // Opening it has followed these links, so they come to an end.
+        while let Ok(link) = fs::read_link(&file) {
+            file.pop();
+            file.push(link);
+        }
+        let Some(name) = file.file_name().map(OsStr::to_owned) else {
+            return Err(missing);
+        };
+        let directory = match file.parent() {
+            Some(parent) if parent != Path::new("") => parent.to_path_buf(),
+            _ => ".".into(),
+        };
+        let meta = fs::metadata(&directory)?;
+        Ok(Self {
+            path,
+            directory,
+            id: (meta.dev(), meta.ino()),
+            name,
+        })
+    }
+
+    /// Whether another will be the same file.
+    fn same(&self, other: &Self) -> bool {
+        let (a, b) = (&self.name, &other.name);
+        let ascii = a.is_ascii() && b.is_ascii();
+        self.id == other.id
+            && (a == b || (!ascii || a.eq_ignore_ascii_case(b)) && self.alike(b).unwrap_or(false))
+    }
+
+    /// Whether the file system takes another name for this one, in capitals or
+    /// in another form of Unicode. A directory of our own shows it, so that no
+    /// other program sees the names.
+    fn alike(&self, other: &OsStr) -> io::Result<bool> {
+        let own = format!(".psf-{}", std::process::id());
+        let own = self.directory.join(own);
+        fs::create_dir(&own)?;
+        let first = own.join(&self.name);
+        let made = File::options().write(true).create_new(true).open(&first);
+        let alike = made.map(|_| own.join(other).exists());
+        let _ = fs::remove_file(&first);
+        let _ = fs::remove_dir(&own);
+        alike
     }
 }
 
@@ -245,6 +315,11 @@ fn identity(file: &Option<File>, stream: impl AsFd) -> io::Result<Option<(u64, u
     Ok(meta.is_file().then(|| (meta.dev(), meta.ino())))
 }
 
+fn same_file(name: &str, other: &str) -> Failure {
+    let message = format!("Unable to open file: {name}: Same file as {other}");
+    (CANT_CREATE, message)
+}
+
 /// Refuse an output that is an input or the other output. Both outputs may be
 /// standard output, which gets one after the other.
 fn distinct(inputs: &[Opened], outputs: &[Opened]) -> Result<(), Failure> {
@@ -264,8 +339,7 @@ fn distinct(inputs: &[Opened], outputs: &[Opened]) -> Result<(), Failure> {
         let stdout = file.is_none();
         let same = |(other, _, also): &&(_, String, bool)| *other == this && !(stdout && *also);
         if let (Some(_), Some((_, other, _))) = (this, seen.iter().find(same)) {
-            let message = format!("Unable to open file: {name}: Same file as {other}");
-            return Err((CANT_CREATE, message));
+            return Err(same_file(&name, other));
         }
         seen.push((this, name, stdout));
     }
@@ -322,7 +396,7 @@ fn listing(table: &Table) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::os::unix::fs::PermissionsExt;
 
     const TOOL: Tool = Tool {
         name: "tool",
@@ -386,21 +460,42 @@ mod tests {
             assert_eq!(fs::read(path("table")).unwrap(), b"1 U+0041\n", "{names:?}");
             assert_eq!(fs::read(path("out")).unwrap(), b"kept", "{names:?}");
         }
-        // A refused run leaves no new file, and no link to one is lost.
+        // A refused run makes no file, not even one that it takes back: by then,
+        // another program could have put its own there. An old time on the
+        // directory shows that.
         std::os::unix::fs::symlink("new", path("dangling")).unwrap();
-        for (font_out, table_out) in [
-            ("new", "font"),
-            ("dangling", "font"),
-            ("new", "new"),
-            ("dangling", "new"),
-            ("new", "dangling"),
+        std::os::unix::fs::symlink(".", path("here")).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        for (mode, font_out, table_out) in [
+            (0o644, "new", "font"),
+            (0o444, "new", "font"),
+            (0o644, "dangling", "font"),
+            (0o644, "new", "new"),
+            (0o644, "dangling", "new"),
+            (0o644, "new", "dangling"),
+            (0o644, "new", "here/new"),
         ] {
-            let names = (font_out, table_out);
+            let names = (mode, font_out, table_out);
+            let mode = fs::Permissions::from_mode(mode);
+            fs::set_permissions(path("font"), mode).unwrap();
+            File::open(&dir.0).unwrap().set_modified(old).unwrap();
             let (status, _) = run(None, Some(font_out), Some(table_out)).unwrap_err();
             assert_eq!(status, 73, "{names:?}");
             assert!(!path("new").exists(), "{names:?}");
-            assert!(path("dangling").is_symlink(), "{names:?}");
+            let modified = fs::metadata(&dir.0).unwrap().modified().unwrap();
+            assert_eq!(modified, old, "{names:?}");
             assert_eq!(fs::read(path("font")).unwrap(), font, "{names:?}");
+        }
+        // Names that differ only in case are one file on some file systems.
+        let files = || fs::read_dir(&dir.0).unwrap().count();
+        let before = files();
+        let result = run(None, Some("new"), Some("NEW"));
+        if path("FONT").exists() {
+            assert_eq!(result.unwrap_err().0, 73);
+            assert_eq!(files(), before);
+        } else {
+            assert_eq!(result, Ok(()));
+            assert_eq!(files(), before + 2);
         }
         // Different files, and what is not a regular file, are still written.
         assert_eq!(run(Some("table"), Some("out"), None), Ok(()));
