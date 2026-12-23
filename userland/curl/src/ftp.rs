@@ -226,6 +226,7 @@ pub(crate) struct Job<'a> {
     pub(crate) path: Option<&'a OsStr>,
     pub(crate) offset: u64,
     pub(crate) upload: Option<&'a [u8]>,
+    pub(crate) rate: Option<u64>,
     pub(crate) deadline: Option<std::time::Instant>,
 }
 
@@ -343,6 +344,13 @@ fn session(
         }
         return out.finish();
     }
+    if opts.has("remote-time") {
+        let line = c.send(b"MDTM", Some(&file))?;
+        let date = Some(&line).filter(|l| l.starts_with(b"213 "));
+        info.modified = date
+            .and_then(|line| mdtm(line))
+            .and_then(|date| bu_http::date::parse(date.as_bytes()));
+    }
     let mut data = c.data(timeout)?;
     c.binary(true)?;
     let reply = c.send(b"SIZE", Some(&file))?;
@@ -373,9 +381,10 @@ fn session(
         });
     }
     let mut out = Lazy::new(opts, job.path, job.offset);
+    let mut paced = bu_http::Paced::new(&mut out, job.rate, job.deadline);
     let copied = match limit {
-        Some(n) => io::copy(&mut (&mut data).take(n), &mut out),
-        None => io::copy(&mut data, &mut out),
+        Some(n) => io::copy(&mut (&mut data).take(n), &mut paced),
+        None => io::copy(&mut data, &mut paced),
     };
     drop(data);
     info.size = out.count;
@@ -437,7 +446,7 @@ pub(crate) fn tftp(opts: &Options, job: &Job, info: &mut Report) -> Result<()> {
 
 /// The upload named by -T: a file, or standard input for "-". The first two
 /// lines of the reference's complaint appear even with -s.
-pub(crate) fn upload(opts: &Options) -> Result<Option<Vec<u8>>> {
+pub(crate) fn upload(opts: &Options) -> Result<Option<Payload>> {
     let Some(name) = opts.get("upload-file") else {
         return Ok(None);
     };
@@ -458,5 +467,5 @@ pub(crate) fn upload(opts: &Options) -> Result<Option<Vec<u8>>> {
         );
         return Err((26, "Failed to open/read local data from file/application"));
     }
-    Ok(Some(bytes))
+    Ok(Some(Payload { bytes, kind: None }))
 }

@@ -1,5 +1,5 @@
 //! Whole downloads from loopback sites, one test per reported failure.
-use super::*;
+use super::{options::size, *};
 use std::{
     net::{Ipv4Addr, TcpListener},
     path::PathBuf,
@@ -88,12 +88,7 @@ fn html(body: &str) -> String {
 /// Run a command line, and return its exit status.
 fn wget(args: &[&str]) -> u8 {
     let (opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
-    let mut job = Job {
-        opt: &opt,
-        output: None,
-        status: 0,
-        received: 0,
-    };
+    let mut job = Job::new(&opt);
     job.run(urls).unwrap();
     job.status
 }
@@ -394,4 +389,229 @@ fn level_and_quota() {
     // A quota that is reached exactly is not exceeded.
     assert_eq!(wget(&["-qr", "-Q42", &url]), 0);
     assert_eq!(site.lines().last().unwrap(), "GET /b");
+}
+
+#[test]
+fn a_secret_header_stays_with_its_server() {
+    let other = Site::new(|_, _| html("ok"));
+    let to = format!("Location: http://{}/\r\n", other.origin);
+    let site = Site::new(move |_, _| status("302 Found", &to));
+    let out = format!("header-{}", std::process::id());
+    let url = format!("http://{}/", site.origin);
+    let header = [
+        "--header=Authorization: Bearer word",
+        "--header=X-Plain: yes",
+    ];
+    assert_eq!(wget(&["-q", "-O", &out, header[0], header[1], &url]), 0);
+    std::fs::remove_file(out).unwrap();
+    assert_eq!(site.logins(), ["Bearer word"]);
+    assert_eq!(other.logins(), ["-"]);
+    assert!(other.log.lock().unwrap()[0].1.contains("X-Plain: yes"));
+}
+
+#[test]
+fn another_try_continues_or_starts_over() {
+    // The first reply ends early.
+    for (args, second) in [(&["-qt2"][..], "-"), (&["-qct2"], "Range: bytes=3-")] {
+        let turn = std::cell::Cell::new(0);
+        let site = Site::new(move |_, fields| {
+            turn.set(turn.get() + 1);
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n";
+            match turn.get() {
+                1 => format!("{head}abc"),
+                _ if fields.contains("Range: bytes=3-") => "HTTP/1.1 206 Partial Content\r\n\
+                    Content-Range: bytes 3-5/6\r\nContent-Length: 3\r\n\r\ndef"
+                    .into(),
+                _ => format!("{head}abcdef"),
+            }
+        });
+        let url = format!("http://{}/file", site.origin);
+        let dir = format!("-P{}", site.origin);
+        let quick = "--waitretry=0";
+        assert_eq!(wget(&[args, &[quick, &dir, &url]].concat()), 0);
+        assert_eq!(site.read("file"), "abcdef");
+        let log = site.log.lock().unwrap();
+        assert_eq!(log.len(), 2);
+        assert!(second == "-" || log[1].1.contains(second));
+    }
+}
+
+#[test]
+fn the_log_has_a_line_for_each_file() {
+    let site = Site::pages(&[("/a", "12345")]);
+    let dir = format!("-P{}", site.origin);
+    let log = site.dir().with_extension("log");
+    let (a, gone) = (
+        format!("http://{}/a", site.origin),
+        format!("http://{}/gone", site.origin),
+    );
+    let args = ["-nv", "-o", log.to_str().unwrap(), &dir, &a, &gone];
+    let (mut opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+    opt.open_log().unwrap();
+    let mut job = Job::new(&opt);
+    job.run(urls).unwrap();
+    assert_eq!(job.status, 8);
+    let text = std::fs::read_to_string(&log).unwrap();
+    std::fs::remove_file(log).unwrap();
+    // Every line but the second starts with the date and the time.
+    let lines: Vec<&str> = text.lines().collect();
+    let saved = format!(" URL:{a} [5/5] -> \"{}/a\" [1]", site.origin);
+    assert_eq!(lines[0][19..], saved);
+    assert_eq!(lines[1], format!("{gone}:"));
+    assert_eq!(&lines[2][19..], " ERROR 404: Not Found.");
+}
+
+#[test]
+fn a_converted_mirror_stays_current() {
+    const DATE: &str = "Last-Modified: Fri, 02 Jan 2026 03:04:05 GMT\r\n";
+    const PAGE: &str = "<base href='/d/'><a href=p>p</a><a href=/d/p/one>1</a>\
+                        <a href=\"mailto:a@b\">m</a><a href=/gone:x#f>g</a>";
+    let site = Site::new(|line, _| {
+        let (kind, body) = match line {
+            "GET /" => ("text/html", PAGE),
+            "GET /d/p" => ("text/html", "page"),
+            "GET /d/p/one" => ("text/plain", "one"),
+            _ => return status("404 Not Found", ""),
+        };
+        let length = body.len();
+        format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{DATE}Content-Length: {length}\r\n\r\n{body}")
+    });
+    let url = format!("http://{}/", site.origin);
+    // The page moved into the directory that took its name.
+    let converted = format!(
+        "<base href=''><a href=\"d/p/index.html\">p</a><a href=\"d/p/one\">1</a>\
+         <a href=\"mailto:a@b\">m</a><a href=\"http://{}/gone:x#f\">g</a>",
+        site.origin
+    );
+    for _ in 0..2 {
+        // The missing page gives the run its status.
+        assert_eq!(wget(&["-qmkK", &url]), 8);
+        assert_eq!(site.read("index.html"), converted);
+        assert_eq!(site.read("index.html.orig"), PAGE);
+    }
+}
+
+#[test]
+fn links_of_a_kept_page_are_followed() {
+    let site = Site::pages(&[("/", ""), ("/one", "1")]);
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("index.html"), "<a href=one>").unwrap();
+    assert_eq!(
+        wget(&["-qr", "-nc", &format!("http://{}/", site.origin)]),
+        0
+    );
+    assert_eq!(site.lines(), ["GET /robots.txt", "GET /one"]);
+    assert_eq!(site.read("index.html"), "<a href=one>");
+}
+
+#[test]
+fn a_page_read_for_links_replaces_no_file() {
+    let site = Site::pages(&[("/", "<a href=x.pdf>"), ("/x.pdf", "pdf")]);
+    std::fs::create_dir(site.dir()).unwrap();
+    let page = site.dir().join("index.html");
+    std::fs::write(&page, "mine").unwrap();
+    std::fs::set_permissions(page, std::os::unix::fs::PermissionsExt::from_mode(0o444)).unwrap();
+    let url = format!("http://{}/", site.origin);
+    for args in ["-qrApdf", "-qrcApdf", "-qmApdf"] {
+        assert_eq!(wget(&[args, &url]), 0);
+        assert_eq!(site.read("index.html"), "mine");
+        assert_eq!(site.read("x.pdf"), "pdf");
+    }
+}
+
+#[test]
+fn a_partial_file_grows_only_under_its_own_name() {
+    let site = Site::new(|line, fields| {
+        if line == "GET /old" {
+            return status("302 Found", "Location: /new\r\n");
+        }
+        let given = "Content-Disposition: attachment; filename=new\r\n";
+        if fields.contains("Range: bytes=2-") {
+            return format!(
+                "HTTP/1.1 206 Partial Content\r\n{given}Content-Range: bytes 2-5/6\r\n\
+                 Content-Length: 4\r\n\r\n2345"
+            );
+        }
+        format!("HTTP/1.1 200 OK\r\n{given}Content-Length: 6\r\n\r\n012345")
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    let dir = format!("-P{}", site.origin);
+    for (option, path) in [
+        ("--content-disposition", "get"),
+        ("--trust-server-names", "old"),
+    ] {
+        std::fs::write(site.dir().join(path), "ab").unwrap();
+        let url = format!("http://{}/{path}", site.origin);
+        assert_eq!(wget(&["-qc", option, &dir, &url]), 0);
+        assert_eq!(site.read(path), "ab");
+        assert_eq!(site.read("new"), "012345");
+        std::fs::remove_file(site.dir().join("new")).unwrap();
+    }
+}
+
+#[test]
+fn conversion_leaves_scripts_and_text_alone() {
+    const PAGE: &str = "<script>i.src = a; new URL(b); s = 'href=\"c\"'</script>use src=c \
+                        <img onclick='x.src = y; new URL(z)' title = \"1 < 2 > 0\" alt='\"' src=";
+    let site = Site::pages(&[(
+        "/p.html",
+        "<script>i.src = a; new URL(b); s = 'href=\"c\"'</script>use src=c \
+         <img onclick='x.src = y; new URL(z)' title = \"1 < 2 > 0\" alt='\"' src=d>",
+    )]);
+    let dir = format!("-P{}", site.origin);
+    let origin = format!("http://{}", site.origin);
+    assert_eq!(wget(&["-qk", &dir, &format!("{origin}/p.html")]), 0);
+    assert_eq!(site.read("p.html"), format!("{PAGE}\"{origin}/d\">"));
+}
+
+#[test]
+fn names_for_accept_and_directories() {
+    let root = Url::parse(b"http://www.a.test/").unwrap();
+    let queued = |args: &[&str], link: &str| {
+        let args = [&["-r"], args, &["u"]].concat();
+        let opt = Options::parse(args.iter().map(OsString::from)).unwrap().0;
+        let mut walk = spider::Walk::new(root.clone(), None);
+        let link = link.as_bytes();
+        walk.enqueue(&root.clone().into(), link, 0, &opt).unwrap();
+        walk.queue().len() == 2
+    };
+    for (args, link, wanted) in [
+        (&["-A.png"][..], "/x.png?v=1", true),
+        (&["-A.png"], "/x?v=1.png", false),
+        (&["-A.png"], "/x.html", true),
+        (&["-A.png", "-l1"], "/x.html", false),
+        (&["-R*.p?g"], "/x.png", false),
+        (&["-I", "/a/b"], "/a/b/c/x", true),
+        (&["-Ia/b"], "/a/bc/x", false),
+        (&["-X", "/a/*"], "/a/b/x", false),
+        (&["-X", "/a/*"], "/a/b/c/x", true),
+        (&["-L"], "/x", false),
+        (&["-L"], "x", true),
+        (&[], "http://b.test/", false),
+        (&["-H"], "http://b.test/", true),
+        (&["-H"], "ftp://b.test/", false),
+        (&["-HDa.test"], "http://b.a.test/", true),
+        (&["-HDa.test"], "http://ba.test/", false),
+        (&["-H", "--exclude-domains=b.test"], "http://b.test/", false),
+    ] {
+        assert_eq!(queued(args, link), wanted, "{args:?} {link}");
+    }
+}
+
+#[test]
+fn robots_rules_of_another_host() {
+    let other = Site::new(|line, _| match line {
+        "GET /robots.txt" => html("User-agent: *\nDisallow: /private\n"),
+        _ => html("ok"),
+    });
+    let page = format!(
+        "<a href=http://{0}/private>p</a><a href=http://{0}/open>o</a>",
+        other.origin
+    );
+    let site = Site::new(move |line, _| match line {
+        "GET /" => html(&page),
+        _ => status("404 Not Found", ""),
+    });
+    assert_eq!(wget(&["-qrH", &format!("http://{}/", site.origin)]), 0);
+    assert_eq!(other.lines(), ["GET /robots.txt", "GET /open"]);
 }
