@@ -6027,6 +6027,8 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-netcfg",
+ "bu-opt",
  "bu-proc",
  "libbreenix",
 ]

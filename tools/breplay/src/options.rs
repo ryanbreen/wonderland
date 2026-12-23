@@ -316,6 +316,7 @@ impl Inventory {
                     | "watch"
                     | "chroot"
                     | "getopt"
+                    | "ip"
                     | "psh"
                     | "choom"
                     | "pipesz"
@@ -613,9 +614,10 @@ impl Inventory {
                     && status.trim() == "signal:13"
                     && matches!(case.stdout, Stdout::Prefix(_))
                 // These refusals happen only because of the option.
+                // ip -force runs the rest of a batch after a command that fails.
                 || matches!(
                     (program, case.id.as_str()),
-                    ("comm", "strict") | ("patch", "forward")
+                    ("comm", "strict") | ("patch", "forward") | ("ip", "force")
                 )
                 || status.trim() == "1"
                     && matches!(
@@ -654,7 +656,18 @@ impl Inventory {
                             | "zstdgrep"
                     );
             let names = if exercised {
-                self.matches(program, case)
+                let mut names = self.matches(program, case);
+                if program == "ip" {
+                    // The commands of a batch count when all of them succeed.
+                    let input = suite.join("inputs").join(format!("{}.in", case.input_id()));
+                    let batch = match status.trim() {
+                        "0" => std::fs::read_to_string(input).unwrap_or_default(),
+                        _ => String::new(),
+                    };
+                    let argv: Vec<_> = case.argv.iter().filter_map(|a| a.to_str()).collect();
+                    names.extend(crate::words::ip(&self.forms, &argv, &batch))
+                }
+                names
             } else {
                 // Credit one named option, not the rest of the arguments.
                 self.failures

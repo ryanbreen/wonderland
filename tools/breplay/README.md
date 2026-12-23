@@ -289,6 +289,11 @@ The guest converter uses this mode with the matching checkout.
 The matcher recognizes exact names, grouped short flags, attached values,
 and separate required arguments. It stops at `--`. It does not expand long
 abbreviations or infer options from input, shell strings, or environment data.
+ip's rows also name words, such as `@route-via`. The matcher finds
+each after its object, and does not count the value of another word. For
+`ip -b -` it reads the commands in the case's input, when all of them succeed.
+Options of ip count only before the object. ip's `force` case counts although
+it exits 1, because only `-force` runs the rest of its batch.
 
 Exit 0 requires a pass or a measured filename refusal. Remaining cases
 must pass, encounter a declared filename refusal, or have a host-specific
