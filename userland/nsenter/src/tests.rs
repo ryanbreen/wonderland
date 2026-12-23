@@ -18,6 +18,8 @@ struct Fake {
     same: bool,
     selinux: bool,
     old_cgroups: bool,
+    /// There is no /proc.
+    unmounted: bool,
 }
 
 const EPERM: i32 = 1;
@@ -61,7 +63,7 @@ impl Kernel for Fake {
         if self.refuse.iter().any(|(refused, _)| refused.strip_prefix("exists ") == Some(path)) {
             self.call("exists", path)?;
         }
-        Ok(!path.ends_with("time"))
+        Ok(!self.unmounted && !path.ends_with("time"))
     }
     fn same(&mut self, one: &str, other: &str) -> io::Result<bool> {
         assert_eq!(one, "/proc/self/ns/user");
@@ -243,6 +245,16 @@ fn what_cannot_be_looked_up_is_not_taken_for_absent() {
         assert_eq!(run_on(&mut kernel, line), expected, "{line}");
         assert!(!kernel.log.iter().any(|call| call.starts_with("setns") || call.starts_with("exec")), "{line}");
     }
+}
+
+/// Without /proc no namespace has a file, which says nothing about the kernel.
+/// The one that is named must not be entered alone.
+#[test]
+fn all_needs_the_list_of_namespaces() {
+    let mut kernel = Fake { unmounted: true, ..Fake::default() };
+    let expected = "nsenter: cannot open /proc/self/ns: No such file or directory\n";
+    assert_eq!(run_on(&mut kernel, "-t 5 -a -u true"), (1, String::new(), expected.into()));
+    assert!(kernel.log.is_empty(), "{:?}", kernel.log);
 }
 
 #[test]

@@ -11,7 +11,7 @@ one that =FILE names, such as a mount that unshare(1) made.
 .SH NAMESPACES
 .TP
 \fB\-a\fR, \fB\-\-all\fR
-Every namespace of the target that differs from the caller's own.
+Every namespace of the target that differs from the caller's own. This needs /proc, and fails without it.
 .TP
 \fB\-m\fR, \fB\-\-mount\fR[=\fIFILE\fR]
 The mount namespace.
@@ -75,7 +75,7 @@ Do not start the program as a child. A PID namespace holds only children of the 
 Move to the cgroup of the target.
 .TP
 \fB\-Z\fR, \fB\-\-follow\-context\fR
-Run in the SELinux context of the target.
+Run in the SELinux context of the target. This changes nothing on a kernel that does not run SELinux, and fails if /proc/filesystems cannot tell.
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Show a summary of the options and exit.

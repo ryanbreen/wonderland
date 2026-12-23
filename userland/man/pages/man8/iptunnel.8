@@ -20,7 +20,8 @@ as show. With \-s, show also prints each tunnel's counters.
 .PP
 show without NAME prints every tunnel, and with an address, a device, or a key
 only those that match it. With a mode and no NAME, show prints only the base
-device of that mode (tunl0, gre0, or sit0), and ignores the other parameters.
+device of that mode (tunl0, gre0, or sit0), whatever the other parameters
+select. A DEVICE that does not exist is still an error.
 add without NAME lets the kernel name the device. A change needs
 the CAP_NET_ADMIN capability.
 .SH PARAMETERS

@@ -355,7 +355,7 @@ fn delete(given: &Settings, kernel: &mut dyn Kernel) -> Result<(), Failure> {
 /// Show one tunnel, or every one that has the addresses, device, and keys
 /// given. The other settings select nothing. As in the reference, a mode picks
 /// one tunnel, the named one or else the mode's base device, and nothing else
-/// given then matters.
+/// given then selects. A device that is given must exist all the same.
 fn show(given: &Settings, counters: bool, kernel: &mut dyn Kernel, out: &mut dyn Write) -> Result<(), Failure> {
     let link = given.device.as_deref().map(|device| kernel.index(device)).transpose()?;
     if given.mode.is_some() {

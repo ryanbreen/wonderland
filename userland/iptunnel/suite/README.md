@@ -22,7 +22,9 @@ the usage mistakes, and a kernel without tunnels, whose refusal iptunnel reports
 As in net-tools, a diagnostic has no program name (`ioctl: Operation not
 permitted`), a wrong address is reported by `ip:`, a refused tunnel exits with
 status 255, and bad usage exits with status 3. `show mode gre` without a name shows
-`gre0` alone, even with an address that does not match. This iptunnel keeps those bytes and statuses, and these differ:
+`gre0` alone, even with an address that does not match, but a `dev` that does not
+exist is an error there too. This iptunnel keeps those bytes and statuses, and these
+differ:
 
 - `change NAME` changes the device NAME. The reference sends the request to the
   first device of the kind instead.

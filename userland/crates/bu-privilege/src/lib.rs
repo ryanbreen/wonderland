@@ -181,10 +181,21 @@ pub fn keep_capabilities() -> Result<(), (&'static str, io::Error)> {
     held.try_for_each(|bit| set_ambient(bit, true)).map_err(|e| ("prctl(PR_CAP_AMBIENT) failed", e))
 }
 
-/// Whether the kernel runs SELinux, which then has its filesystem mounted. An
-/// error means that this is not known.
+/// Whether the kernel runs SELinux, which only Linux has. An error means that
+/// this is not known.
 pub fn selinux() -> io::Result<bool> {
-    Path::new("/sys/fs/selinux/enforce").try_exists()
+    if !cfg!(target_os = "linux") {
+        return Ok(false);
+    }
+    selinux_in(Path::new("/proc/filesystems"))
+}
+
+/// The kernel lists the filesystem types that it has, and SELinux's among them,
+/// in every mount namespace: proc(5). Whether that filesystem is mounted at
+/// /sys/fs/selinux depends on the namespace, so its absence there tells nothing.
+fn selinux_in(filesystems: &Path) -> io::Result<bool> {
+    let types = std::fs::read(filesystems)?;
+    Ok(types.split(|b| b.is_ascii_whitespace()).any(|word| word == b"selinuxfs"))
 }
 
 /// Set the SELinux context for the next execve(2): proc(5).
@@ -277,6 +288,24 @@ mod tests {
         assert_eq!(gid(&Fake, OsStr::new("4294967295")), Err(Bad::Range));
         assert_eq!(uid(&Fake, OsStr::new("-1")), Err(Bad::Range));
         assert_eq!(uid(&Fake, OsStr::new("5x")), Err(Bad::Invalid));
+    }
+
+    /// A mount namespace can lack SELinux's filesystem while the kernel runs
+    /// SELinux, and can lack /proc too.
+    #[test]
+    fn selinux_is_known_from_the_kernels_filesystem_types() {
+        let path = std::env::temp_dir().join(format!("bu-privilege-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(selinux_in(&path).map_err(|e| e.kind()), Err(io::ErrorKind::NotFound));
+        for (types, expected) in [
+            ("nodev\tsysfs\nnodev\tselinuxfs\n\text4\n", true),
+            ("nodev\tsysfs\n\text4\n", false),
+            ("nodev\tnotselinuxfs\n", false),
+        ] {
+            std::fs::write(&path, types).unwrap();
+            assert_eq!(selinux_in(&path).unwrap(), expected, "{types}");
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -386,10 +386,14 @@ impl<'a> Plan<'a> {
     }
 
     /// Enter every namespace that the kernel has: it has no file for a type that
-    /// it lacks, and any other failure to find one is an error. The user namespace counts
-    /// only if it is another one: joining it again would bring back
-    /// capabilities that the caller has dropped.
+    /// it lacks, and any other failure to find one is an error, as is a missing
+    /// directory of them (no /proc). The user namespace counts only if it is
+    /// another one: joining it again would bring back capabilities that the
+    /// caller has dropped.
     fn enter_all(&mut self, kernel: &mut dyn Kernel) -> Result<(), String> {
+        const OWN: &str = "/proc/self/ns";
+        let listed = kernel.exists(OWN).and_then(|there| there.then_some(()).ok_or(io::ErrorKind::NotFound.into()));
+        listed.map_err(|e| failure(format!("cannot open {OWN}"), &e))?;
         let theirs = format!("/proc/{}/ns/user", self.target.unwrap_or(0));
         for (index, (_, _, link)) in NAMESPACES.iter().enumerate() {
             let own = format!("/proc/self/{link}");

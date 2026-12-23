@@ -173,6 +173,16 @@ fn show_selects_by_address_device_and_key() {
     }
 }
 
+/// As in the reference, a device must be there even where it selects nothing.
+#[test]
+fn show_needs_the_device_it_is_given() {
+    let missing = (255, String::new(), "ioctl: No such device\n".into());
+    for line in ["show dev eth1", "show mode gre dev eth1", "show gre0 mode gre dev eth1"] {
+        assert_eq!(call(&mut Fake::default(), line), missing, "{line}");
+    }
+    assert_eq!(call(&mut Fake::default(), "show mode gre dev lo").0, 0);
+}
+
 #[test]
 fn statistics_follow_each_tunnel() {
     let expected = "gre0: gre/ip  remote any  local any  ttl inherit  nopmtudisc

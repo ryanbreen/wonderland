@@ -130,7 +130,15 @@ fn the_kernel_answers_for_this_process() {
     let link = std::fs::read_link("/proc/self/ns/uts").unwrap();
     assert_eq!(format!("uts:[{}]", String::from_utf8(out).unwrap().trim()), link.to_string_lossy());
     let mut own = Vec::new();
-    assert_eq!(run(&args(&[&pid]), &mut System, &mut own, &mut err), 0);
+    let status = run(&args(&[&pid]), &mut System, &mut own, &mut err);
+    let process = System.open(std::process::id() as i32).unwrap();
+    if System.inode(&process).unwrap().is_none() {
+        // A kernel with process descriptors but no pidfs.
+        assert_eq!((status, own), (1, Vec::new()));
+        assert!(String::from_utf8(err).unwrap().ends_with("which needs pidfs (Linux 6.9)\n"));
+        return;
+    }
+    assert_eq!(status, 0);
     let guarded = format!("{pid}:{}", String::from_utf8(own).unwrap().trim());
     assert_eq!(run(&args(&[&guarded]), &mut System, &mut Vec::new(), &mut err), 0);
 }
