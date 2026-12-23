@@ -191,7 +191,8 @@ def aspects(name, result):
         requests += b"\n".join([r["line"].encode(), *fields, b"", base64.b64decode(r["body"]), b""])
     files = {}
     for path, (kind, data) in result["files"].items():
-        files[masked("files", name, path.encode())] = kind.encode() + b"\n" + masked("files", name, data)
+        data = masked(path, name, masked("files", name, data))
+        files[masked("files", name, path.encode())] = kind.encode() + b"\n" + data
     return {"stdout": masked("stdout", name, result["stdout"]), "stderr": masked("stderr", name, result["stderr"]),
             "status": result["status"], "files": files, "requests": masked("requests", name, requests)}
 

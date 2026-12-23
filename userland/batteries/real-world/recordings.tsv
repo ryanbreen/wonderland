@@ -1,4 +1,104 @@
 script	passes	recorded	requests	bytes	sha256	hosts
+batteries/real-world/25e-programming-bootcamp-aa-count	2	2026-12-23	1	51969	04f442d71c0beb2e32bd9b7e6347622ef7d0bcc864d79a2dc453ab14006174e9	files.rcsb.org
+batteries/real-world/65532-sources	2	2026-12-23	2	30444	716bd16f4a3a8242aa811373f4be9ae46352e5da2b230385bd8ec2c8de4e4280	endoflife.date
+batteries/real-world/admin-scripts-wikipedia	2	2026-12-23	1	12497	14d3aa9ae0b6292a04b4e5c32f4e3f503a4abcec38b5a158e1aef377e60334a5	en.wikipedia.org
+batteries/real-world/ads-get-fructose	2	2026-12-23	2	582101	ed594a1cc302d190cf5b4c223ea488216237d190b09b7891ff1d65a1623ce96d	downloads.sourceforge.net master.dl.sourceforge.net
+batteries/real-world/alpine-minirootfs	2	2026-12-23	1	3210316	a8a71c05d2c138f1f0c3222d80b4e8d7d86f68bca1da7a8ae92b0d49e73d8d0e	dl-cdn.alpinelinux.org
+batteries/real-world/asn1js-update-oid	2	2026-12-23	1	305943	2535c8302877b97d64dadbef3ddc1a69272511d69fc850c5c26f4a540a4a85b0	raw.githubusercontent.com
+batteries/real-world/banshee-update-tlds	2	2026-12-23	1	15570	6e66dac0e6f636e50a8227fc397a6d0076898e4d1659db2cedc3b4e36c0e073f	data.iana.org
+batteries/real-world/certviewer-check-update	2	2026-12-23	3	28528	565b845b4551ff6effc749e32e4e57e75d84fe6f4a17e3de1822adb8cb553404	codeberg.org deajl3ka.github.io gitlab.com
+batteries/real-world/coquitts-list-all	2	2026-12-23	1	246570	f4f91d1fa53fc9eb352909f3d0b46a225233258740e6f68dd3d2e4cb842b6039	pypi.org
+batteries/real-world/daily-crypto-fetch-prices	2	2026-12-23	1	87986	493f65f5814d55863ef19651de86aea4bdd90739aabe0c760de076c05c211068	api.coingecko.com
+batteries/real-world/dnstop-known-tlds	2	2026-12-23	1	11966	dda55504837bad814edd3f729885a3940aa729ecdfdd885c9629279b6cf18e4c	data.iana.org
+batteries/real-world/docker-parse-server-docker-tags	2	2026-12-23	5	76217	0d793fc04365595c6b7349a491c350ac659d1b5714f1eee9f3bddf3e8b1d4d00	registry.hub.docker.com
+batteries/real-world/dockerfiles-get-versions	2	2026-12-23	1	43916	cd70f6869c2d2c4760eed46162f83667df1cc3e705de8ff14ec4bf2369443fd6	repo1.maven.org
+batteries/real-world/dongtai-latest-image	2	2026-12-23	6	124571	bf70d9c8b1eecda66a436eb5b550da8b2d0290d4b039be9508aef5074538a340	registry.hub.docker.com
+batteries/real-world/dot-xkcd	2	2026-12-23	2	82337	35a6b70e1cab3ee40fa952f6da78c959ef623ca31fd2bc3ab6f907c8d2284ac0	imgs.xkcd.com xkcd.com
+batteries/real-world/dotfiles-cite	2	2026-12-23	2	10300	01cd456be06d46b2b4c49e69f221a0058ab485c35cbe9865377c4bb92872df0b	api.crossref.org
+batteries/real-world/dotfriedrice-dtags	2	2026-12-23	1	399385	f13dd56d9a19788ca14b681ba66d8a3795514708088c79639b705e7ff446fc62	registry.hub.docker.com
+batteries/real-world/electrum-freeze-distro	2	2026-12-23	4	54224	9625d883a92515e17fb873848504fa6c2c23551f172f78139cecae7ece4a2cd2	snapshot.debian.org
+batteries/real-world/epo-retrieve	2	2026-12-23	2	281520	697db6b67aa0ae5fe3457380df9e62064b9a7b2d5d1f21da81a792c3933ef500	epodownload.mediatek.com
+batteries/real-world/ethicalhive-term-sample-titles	2	2026-12-23	1	18765	de700756ffe20ddb29da5a09245fcd9b0230389feaf8bbd21efb7dbf9d1b8aa6	export.arxiv.org
+batteries/real-world/fpicker-update-frida-version	2	2026-12-23	1	11427	157a7c0e767990da4a6eaaaec72d2c43c43fb606168d75480866a33b46ec3a51	github.com
+batteries/real-world/freefirewall-update-public-suffix-list	2	2026-12-23	1	364732	0a40ab3fef27a1fbb4f301b3820f780b2cac25caad4e84230b431ee00d0c56a8	publicsuffix.org
+batteries/real-world/gh-download-latest	2	2026-12-23	3	95482	c90884304a7f5c12dcbc353d146b7a6cfc61d028df99d3f89b8ba497fad1df4e	api.github.com github.com release-assets.githubusercontent.com
+batteries/real-world/hn-jobs-gpt-etl-get-comments	2	2026-12-23	5	40279	f74c1745b6664973fa8987c6ac4737055a7e1659cac22f2d1d04d952959cb1b7	hacker-news.firebaseio.com
+batteries/real-world/kubevirt-bump-centos-version	2	2026-12-23	1	121556	f6993d3d41be86f5e6251d402aa4f73d427afa718a4e11a9da3bb678b7a4bf8d	cloud.centos.org
+batteries/real-world/nlp-service-get-dependencies	2	2026-12-23	1	23396	3a828ca209638697e21680dc1b97deeaf1be3d3caec18d2430178487b07afb51	raw.githubusercontent.com
+batteries/real-world/nornicdb-generate-cypher-zoneinfo	2	2026-12-23	1	485476	d7dabb9d77a52c7abd5863e6bda3e8326dbdb9c0d54bffb990581d27242a5288	data.iana.org
+batteries/real-world/ourea-docs-etag	2	2026-12-23	2	24430	54187ee3d5fc804070a48043daef6b14df41e44ee788fe2533a18fd4bbdf82fb	api.oureawx.com
+batteries/real-world/pg-emoji-fetch-chars	2	2026-12-23	1	581684	0677492721f464894c6713c792125be7702ff7d0e308e0cbb875abcb21ca8e5c	unicode.org
+batteries/real-world/podbag-fetch-rootfs	2	2026-12-23	2	4069245	e313ad600efaf0c41f18cf3628e510e908d089e3c3b58c3b263bc9f25475f3e1	dl-cdn.alpinelinux.org
 batteries/real-world/proof/fetch-page	1	2026-12-23	3	16163	eb095a9fcc54e6dd54aaa4bc8a1ce7f3f861c0aa2e000dfe8a0da41d847655af	www.iana.org
 batteries/real-world/proof/mirror-file	1	2026-12-23	5	51168	44dd9b126d41162569f573412f705d2db158e598fa24c149a82080433b25ba0f	data.iana.org
 batteries/real-world/proof/zone-release	1	2026-12-23	2	477305	391683fa899108e9530c4edb31836c5d6b02b9dbca40f3264654280d5fb99772	data.iana.org
+batteries/real-world/release-check-gke-lifecycle	2	2026-12-23	1	12349	2334788ca177d5fcc65ca6fa7e21d5e2ca87dba580da1a56c2a4886d1830fef4	endoflife.date
+batteries/real-world/schizochytrium-hs6-genomics-fetch-new-lysis-enzyme-sequences	2	2026-12-23	5	53259	1a88a49c73333dc86536034f35eab582064f970bd724211f5692ca01e0f9d944	rest.uniprot.org
+batteries/real-world/skip-redirect-pslrules	2	2026-12-23	1	364780	4ad42d2535833c666322867396d303480e2039dbc4f96e4e87122350b8177560	publicsuffix.org
+batteries/real-world/smartsqlite-update	2	2026-12-23	1	2883907	55b5cc357b0330a13c457b0b028a637a407ec8c55dc28b320e99fd8af76a09a1	www.sqlite.org
+batteries/real-world/timezoned-update-tzdata	2	2026-12-23	9	484893	1eb588b77be434cf2aaeb68f38bf29d75f83197b3bfd30e1794fd1c74faa097f	ftp.iana.org
+batteries/real-world/tmbasic-depscheck	2	2026-12-23	18	875179	816045d25afd072aa11811f52a1b08a60352ec6861f163436def303e894bee20	ftp.gnu.org github.com invisible-mirror.net www.bytereef.org www.iana.org zlib.net
+batteries/real-world/toddog-download	2	2026-12-23	3	40966	4e803c03282c91d4fa1585b4fb0b5e0b18c9beae06f03decd7d20ff38885c6ad	api.github.com github.com release-assets.githubusercontent.com
+batteries/real-world/turboocr-models	2	2026-12-23	6	7902928	420b7dca833d5688e66c7f402504b90b5597a392c221cdb365232b61254f572c	github.com release-assets.githubusercontent.com
+batteries/real-world/wget-download-directory	2	2026-12-23	20	219172	ee699ecf8edb0f1a3110f56b0aada7ac15d3800e26e2b0a83ef956c324dd3465	ftp.gnu.org
+batteries/real-world/whitetransport-public-fetch-wintun	2	2026-12-23	1	757773	088234125d453dbe8e5313fa97b952393e19c90bbad93fc9cd77b0abd9952605	www.wintun.net
+curl/real-world/ai-gene-review-fetch-inputs	2	2026-12-23	7	429380	3db89d6682cf19b408208f2faf81b8f415286411f785616e7143494722c85226	ftp.ncbi.nlm.nih.gov hamap.expasy.org rest.uniprot.org
+curl/real-world/bash-quick-start-guide-06	2	2026-12-23	4	9723	baacbdaee82291fd65a9c6257276b8ba2410da31c565c0103f7fcdacf10ae3cb	www.example.net www.example.org
+curl/real-world/blog-curl	2	2026-12-23	1	6652	bd0ec497b279d917952ac81a20e31453aeb4f7721d902e4696928e2621ebb333	jsonplaceholder.typicode.com
+curl/real-world/blogcode-curl-write-out	2	2026-12-23	3	115523	d668cfe315fa19cce466f990150c3bab44db4f46e1c95cdba2cd92ff864e58ae	httpbin.org www.google.com
+curl/real-world/chars-retrieve	2	2026-12-23	2	2264683	dc628b794f63702738658e1e701a154067a8bfb54c836e3cf37a9db84667c668	ftp.unicode.org
+curl/real-world/cleanstart-containers-ssl-testing	2	2026-12-23	3	21606	fd67b2d79f715c90d163b62a70d2bcc6623df03dbdae02f9acb79ff9d34f83ed	httpbin.org
+curl/real-world/dlua-fetch-lua	2	2026-12-23	1	381173	a83d536d80f14e2185961297aec0e330778d1bb35293d9fdeb6512bf74a28886	www.lua.org
+curl/real-world/just-bash-nyc-weather	2	2026-12-23	1	23284	b37bb549a50c873a48e0a2f0bc8864d8e713ff2ffb5f49fb9483983e0e6302fb	api.weather.gov
+curl/real-world/katatodoapiclientios-updateresponses	2	2026-12-23	4	51115	3040626a5a231c362abdd7e5ae78825cdc154a62f83a69f9f29f3440bac1c378	jsonplaceholder.typicode.com
+curl/real-world/lcurl-lcurl	2	2026-12-23	3	23941	ae2a74c80433cd90c7f5517abbcf3a9065101573681c57849673b4f86a8f2a14	example.com
+curl/real-world/llm-assisted-kg-development-download-wikidata-slice	2	2026-12-23	5	298677	ac5c1a6e5d0bb0fd89e439c22ee77f84c76ce240c95f882246224577b8a65d96	www.wikidata.org
+curl/real-world/lullabot-skills-fetch-lullabot-adrs	2	2026-12-23	1	105858	7a14deee4e30a543f703c1e8e69092495603f0859a6ecbc2d2b8ee1794b37a15	architecture.lullabot.com
+curl/real-world/mammaldiversity-github-io-countrycodes	2	2026-12-23	1	24475	8a9a72c2b428bad02ade11a97eb9cc173464183bc22cddf4ce1e248d00c3f1a7	query.wikidata.org
+curl/real-world/monica-curl	2	2026-12-23	4	30386	266fab5f75bcdca7f5d18c92fb15a0e2233e12f210e90cd0ba37048b89f0b445	httpbin.org
+curl/real-world/ocaml-dockerfile-bubblewrap	2	2026-12-23	1	72371	ae380efcb33306be335f450480b7f6b3ab7b588f247795f799859b987c2b49a7	repology.org
+curl/real-world/ose-public-command	2	2026-12-23	2	16282	97b0e8ae9a80ad12d2b42029c0dcdbebc7bd6053362ba9ab887267bebd25d967	postman-echo.com
+curl/real-world/osm-regional-pmtiles-builder-fetch-nominatim	2	2026-12-23	1	8904	371cbb4284f1d55d3cd4a796f1c0f19763aad7adc8ad40ea4043078b5e0781a4	nominatim.openstreetmap.org
+curl/real-world/php-curl-cookbook-console	2	2026-12-23	4	29784	5162c9e4c6addad839eed069acdf18e120d111f0eb350a62d1d84fb1ad0eed5d	httpbin.org
+curl/real-world/pious-squid-update-eop-sw	2	2026-12-23	2	5305535	b3a980a7286f036df97b2f59c6f8bfc2680e2ac8d91303243f7569d0dc940527	celestrak.org
+curl/real-world/polyglot-check-crate-version	2	2026-12-23	1	8722	86fe9777ec02551a674db71dbb47e96db88e30f0cbf25d5f04380460c4f538a1	crates.io
+curl/real-world/quantifying-update-legal-tools-data	2	2026-12-23	1	111002	1b49375930378fdc5d332f93b930defb0af2f36a2fe633379b7ce34933637775	raw.githubusercontent.com
+curl/real-world/resolver-sync	2	2026-12-23	13	2319312	6700dd13d20deafccf8cbba7ec1567257221ef71d4059a18ddf6d3eb65f208eb	data.iana.org www.internic.net
+curl/real-world/runitor-dlrel	2	2026-12-23	7	5596740	084ed083f698ee9cc1c8545692fb8a3b333310a941dd7250897bc4b407eebd2b	api.github.com github.com release-assets.githubusercontent.com
+curl/real-world/scalar-missing-release-images	2	2026-12-23	2	15508	4d26d8914bf66ae41132e470f71592e6f81db09dbfa1a16462be9116f1fc06fc	hub.docker.com
+curl/real-world/scripts-curl-response	2	2026-12-23	1	2526	9b06aecf156da4bf401b3b30295c71faed4dc1787b00f8a91ade913f7306643f	google.com
+curl/real-world/serverless-haskell-latest-lts	2	2026-12-23	1	8195	17165925d709e56f16598b630bde0a965ce1ae8b35561692b0d66d657d838e3d	www.stackage.org
+curl/real-world/speedtrack-fetch-android-licences	2	2026-12-23	6	183379	951f90de1842df8b53bff1a22341588970b73ecfe54c510c8dad8b378a03da75	raw.githubusercontent.com www.apache.org
+curl/real-world/tutoriel-bash-09-curl-requetes	2	2026-12-23	6	45001	f1c64b858f5794ab42ba7fbec793ec2933f07b3b13a848de2fc80f6b272620b4	example.com httpbin.org
+curl/real-world/ultraconf-curl	2	2026-12-23	2	14130	90d999f785330876c5584b636e2a840b31c572898e2636e004f386980e3da862	cheat.sh qrenco.de
+curl/real-world/waybill-nvd-probe	2	2026-12-23	1	61909	80906aa680d8bfa9367fea366296499f9256b3db43e0138284864740ea5d7aa4	services.nvd.nist.gov
+curl/real-world/webextension-editor-fetch	2	2026-12-23	3	38449	32218f91c1cb2338de3caba16558685cc1d26099cff8d262185f4354684357f0	github.com i.imgur.com raw.githubusercontent.com
+curl/real-world/wikitheo-wayback-one	2	2026-12-23	1	12045	376da079f62689fad9ac8259fd3d7391a1bb571bfbe195534cc20aaf752df20d	archive.org
+curl/real-world/windows-ip-check-dig	2	2026-12-23	1	7172	05d99fd9808fc1ee886459152b51c31a4a8d29f33434ddd1d782e2606b03f09a	cloudflare-dns.com
+curl/real-world/witchcraft-rust-logging-update	2	2026-12-23	1	85677	e2f136e019152973a6c442ecaf4907d6917b1158cfa553586fdf5dede6f0d9fa	repo1.maven.org
+curl/real-world/workflow-templates-get-pypi-version	2	2026-12-23	1	204608	82ec293dfd2e2f57a9d5657f7eeb2a625f7244581f56293cd4c279c86b5aea25	pypi.org
+wget/real-world/aegis-iana-protocols	2	2026-12-23	1	16173	a8ed0df7ae8790fe3f87584abe77742d97029662b485c13ce5e43005d2d8e2d8	www.iana.org
+wget/real-world/airy-runf	2	2026-12-23	3	33045	327b75e54ed46386d3b62415a97aee8eeeeba1eb459e3353db35ab1d1811e6cc	github.com release-assets.githubusercontent.com
+wget/real-world/census-fetch-geodata	2	2026-12-23	45	710127	496c41f2904e1bd6385bf50c699b3f4d38090b0e5656120f7984c2ba55e0df15	ftp2.census.gov
+wget/real-world/cfgov-crawl	2	2026-12-23	2	7009	358d35f16bfac7bd5ca5e4b2c7aee3409e407a9ba6e6cbc034cdc6c7c549ae90	info.cern.ch
+wget/real-world/currencyconverter-update	2	2026-12-23	2	657736	b3e50f55f706a113a463bf90dc466a1ca7ca49b07f62975421087a960dd79b7c	www.ecb.europa.eu
+wget/real-world/ddmin-download	2	2026-12-23	3	28928	4a3e18fb7f2e935080a50540124d437371e057fbb9f66a8543e99b5b64bdb616	www.st.cs.uni-saarland.de
+wget/real-world/download-all-files	2	2026-12-23	12	187747	7aded48101c19916e36c54c158c1e706533678f287ff01ac48ad6111fe2ddff1	www.unicode.org
+wget/real-world/earthquake-ingest	2	2026-12-23	2	375873	46c9fc8293dbefcbf47119986b5358d96edf59cc81e9e7e9e719bfd6e9dbadb2	earthquake.usgs.gov
+wget/real-world/fetch-mermaid	2	2026-12-23	1	2580695	0aa9fd5d780b678b2cac800cd3470106f1a7021f8a99b919dad4bae27f35d64c	registry.npmmirror.com
+wget/real-world/flink-check-links	2	2026-12-23	3	7140	725057435cc70d53b922bf9cdb0e0b6c103a6645835d7b878a01087a1a03a830	example.com
+wget/real-world/http-file-size	2	2026-12-23	1	8015	3f08fc0643b88c659f3764b0dd08587a8339045c5738a580a383d870b0c8530c	archive.apache.org
+wget/real-world/incredible-jslibs	2	2026-12-23	9	887280	a370edbb8ebf8e0bbb353778dd4fd319f5d4205d49c94d19e34a8257a821fe21	cdnjs.cloudflare.com code.jquery.com jqueryui.com raw.githubusercontent.com
+wget/real-world/kind2-vendor-assets	2	2026-12-23	2	1940276	68e089d1556fd5912f7b09f599444c553ffa1014eef4457b850e24d199455dd8	registry.npmjs.org
+wget/real-world/minijail-googletest	2	2026-12-23	2	893704	3c7dc99956c9844d185ec1a2983c3bdfb80ffb66c27ed4b0bcc7c8d9f52f2318	codeload.github.com github.com
+wget/real-world/p2x-fasta	2	2026-12-23	7	74791	b0e258634318965949926dcdf868ccc722b0ec4c2c30aba66b106370e6d4c3a8	rest.uniprot.org
+wget/real-world/pubmed-efetch	2	2026-12-23	3	61609	d7e50b9ec7a633fd002081c6b2c8c1695e27aeeaafa2862f06b5a3b9c3a9bc50	eutils.ncbi.nlm.nih.gov
+wget/real-world/redisent-setup	2	2026-12-23	2	293517	52441f660abcd16b69403ef397c47c0962711368ed5a5ddaa9cc58eb1d20941d	downloads.sourceforge.net master.dl.sourceforge.net
+wget/real-world/scarlet-skk-dictionary	2	2026-12-23	1	1787373	e75a469e65babab2876c6f82d4114fe08ca6d6b69496533b714e1f25870ade61	skk-dev.github.io
+wget/real-world/sherwood-webcopy	2	2026-12-23	3	9966	2bbca38a89c63298c94317636d9dbfcca6d209ac6cd11f8dc87240308c316793	example.com
+wget/real-world/space-weather-discussion	2	2026-12-23	2	21256	36d712767bc569701d4e931c43b0223630fb8d534fed56b025ec139ee2acd1b6	services.swpc.noaa.gov
+wget/real-world/spear-youtube-data	2	2026-12-23	1	170580	a1a04629c82d352b3063201f2c9b1f184637efa55be7550221bf7ecfce395cfd	archive.ics.uci.edu
+wget/real-world/usgs-streamflow	2	2026-12-23	1	25712	b2ccdd3c198a2dd8e94c780b8898570fd7aa97b3c1e2404e4cdee934eed03e76	waterservices.usgs.gov
+wget/real-world/wikitext-get	2	2026-12-23	1	33705	2f8de8c3bb24bc45517dff41ab84e775dd42c76b97b0ebb9f8f97570c3e8da7f	en.wikipedia.org
+wget/real-world/windows-isos-update	2	2026-12-23	4	38582	4af2306b9a7db8fde0fb32e862b1a4fd52c44c24c70890fdf5860fd5753cff49	raw.githubusercontent.com
+wget/real-world/xpaf-fetch-http	2	2026-12-23	1	8567	bb043fb5650c12d939541268b35ee4341a368743924905fb5aeb2e1d6b5574bf	neverssl.com
