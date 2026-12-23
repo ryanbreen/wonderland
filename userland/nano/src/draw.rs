@@ -329,11 +329,15 @@ fn text(e: &Editor, geo: &Geometry, rows: &mut [Row], cols: usize) -> (usize, us
         let (next, short) = lay.step((line, chunk), 1);
         spot = (short == 0).then_some(next);
         let range = lay.range(line);
-        if geo.margin > 0 && chunk == 0 {
+        if geo.margin > 0 {
             let digits = geo.margin - 1;
-            let text = format!("{:>digits$}", line + 1);
+            let text = if chunk == 0 {
+                format!("{:>digits$}", line + 1)
+            } else {
+                " ".repeat(digits)
+            };
             row.put(0, text.as_bytes(), digits, o.bar_style());
-            if b.anchors.binary_search(&range.start).is_ok() {
+            if chunk == 0 && b.anchors.binary_search(&range.start).is_ok() {
                 row.put(digits, "⬥".as_bytes(), geo.margin, Style::PLAIN);
             }
         }

@@ -110,6 +110,18 @@ fn open_terminal(o: &Config) -> io::Result<Terminal> {
     }
     Ok(terminal)
 }
+/// Turn OPOST on, as the reference does when it waits for a key after a program
+/// or a search.
+fn post_process() -> io::Result<()> {
+    use std::os::fd::AsFd;
+    let stdin = io::stdin();
+    if bu_sys::isatty(stdin.as_fd()) {
+        let mut raw = bu_sys::terminal_attributes(stdin.as_fd())?;
+        raw.c_oflag |= bu_sys::screen::OPOST;
+        bu_sys::set_terminal_attributes(stdin.as_fd(), bu_sys::terminal::TCSANOW, &raw)?;
+    }
+    Ok(())
+}
 /// Terminal modes that this program turns on and off itself.
 #[derive(Default)]
 struct Modes {
@@ -199,7 +211,19 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
                 screen.invalidate();
             }
             let timeout = editor.fades().unwrap_or(Duration::from_secs(3600));
-            let next = match listen(&mut decoder, &mut tty, editor.o.modern, timeout)? {
+            let mut heard = |time| listen(&mut decoder, &mut tty, editor.o.modern, time);
+            let next = if std::mem::take(&mut editor.o.post) {
+                match heard(Duration::ZERO)? {
+                    Heard::Timeout => {
+                        post_process()?;
+                        heard(timeout)?
+                    }
+                    key => key,
+                }
+            } else {
+                heard(timeout)?
+            };
+            let next = match next {
                 Heard::Key(k) => editor.key(k),
                 Heard::Resize => {
                     screen.invalidate();
@@ -231,6 +255,7 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
         };
         drop(screen);
         drop(tty);
+        editor.o.post = true;
         let (words, spell) = program;
         let result = run_program(&words, &editor.program_text());
         let name = words

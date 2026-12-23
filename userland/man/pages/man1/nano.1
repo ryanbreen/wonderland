@@ -2,31 +2,235 @@
 .SH NAME
 nano \- edit files in a terminal
 .SH SYNOPSIS
-.B nano [options] [+line[,column]] [file ...]
+.B nano [options] [[+line[,column]] file ...]
+.br
+.B nano [options] [[+[crCR](/|?)text] file ...]
 .SH DESCRIPTION
-Use the arrow keys or Ctrl+B, Ctrl+F, Ctrl+P, and Ctrl+N to move.
+The arrow keys, Ctrl+P, and Ctrl+N move the cursor.
 Ctrl+A and Ctrl+E go to the ends of a line.
-Ctrl+_ jumps to a line and column, both counted from one.
-Ctrl+W searches and Ctrl+backslash replaces a match.
-Press Escape then R at the search prompt for regular expressions.
-Ctrl+K cuts, Ctrl+U pastes, and Escape followed by U or E undoes or redoes an edit.
+Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines.
+Ctrl+/ jumps to a line and column, both counted from one.
+Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces.
+At the search prompt, Alt+C matches case and Alt+R takes a regular expression.
+Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo.
+Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
 .PP
-Ctrl+O writes a file. Ctrl+S saves the current file.
+Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file.
+Ctrl+R inserts another file.
+Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the
+command the marked text, or all of the text.
+Ctrl+J justifies a paragraph.
 Ctrl+X closes a buffer and asks about unsaved changes.
-Ctrl+C cancels a prompt.
+Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere.
+Ctrl+G shows the keys of the place where it is pressed.
 .PP
-Use \-l for line numbers, \-c for position, \-S for display wrapping, and \-v for viewing.
-Use \-i to inherit indentation, \-E to insert spaces for tabs, and \-T to choose a tab width.
-Use \-L to preserve the absence of a final newline.
-Use \-I to ignore settings in .nanorc.
-.PP
-Ctrl+R inserts another file. Use \-B to preserve a previous copy with a tilde suffix.
-Use \-R for the file restrictions described in rnano(1).
+A file named \- is read from standard input.
+A number after a plus sign, before a file, is the line to start at, and a negative one
+counts from the end.
+A slash after the plus sign, or a question mark for a backward search, starts at the text
+that follows, with c before it to match case and r for a regular expression.
+.SH OPTIONS
+.SS Files
+.TP
+.B \-B, \-\-backup
+Keep the file as it was under its name with a tilde added.
+.TP
+.B \-C DIR, \-\-backupdir=DIR
+With \-B, keep a copy for each save in this directory, numbered after the first.
+.TP
+.B \-F, \-\-multibuffer
+Read files into buffers of their own.
+.TP
+.B \-G, \-\-locking
+Make a lock file as vim does, and ask before editing a file that another editor has locked.
+.TP
+.B \-L, \-\-nonewlines
+Do not add a newline to text that ends without one.
+.TP
+.B \-N, \-\-noconvert
+Show the carriage returns of DOS and Mac files instead of converting them.
+.TP
+.B \-n, \-\-noread
+Start with empty text for each named file, to write a pipe or a log.
+.TP
+.B \-o DIR, \-\-operatingdir=DIR
+Read and write only below this directory, and start in it.
+.TP
+.B \-R, \-\-restricted
+Restrict the editor as rnano(1) does.
+.TP
+.B \-t, \-\-saveonexit
+Save changes on exit without a question.
+.TP
+.B \-u, \-\-unix
+Save files in Unix format, also those read from DOS or Mac format.
+.TP
+.B \-v, \-\-view
+Open files for viewing only.
+.TP
+.B \-@, \-\-colonparsing
+Take name:line and name:line:column as a file and a place in it.
+.SS Editing
+.TP
+.B \-A, \-\-smarthome
+Let Home go first to the first character that is not a blank, and then to the line's start.
+.TP
+.B \-b, \-\-breaklonglines
+Break a line that grows past the fill width while typing.
+.TP
+.B \-w, \-\-nowrap
+Do not break long lines, which is the default.
+.TP
+.B \-r N, \-\-fill=N
+Set the fill width for \-b and Ctrl+J.
+Zero or less counts back from the width of the screen. The default is \-8.
+.TP
+.B \-M, \-\-trimblanks
+Remove trailing blanks where \-b breaks a line, and when justifying.
+.TP
+.B \-O, \-\-bookstyle
+Let an indented line start a paragraph.
+.TP
+.B \-Q REGEX, \-\-quotestr=REGEX
+Set the text at the start of a line that marks it as quoted.
+.TP
+.B \-E, \-\-tabstospaces
+Insert spaces for Tab.
+.TP
+.B \-T N, \-\-tabsize=N
+Set the width of a tab. The default is 8.
+.TP
+.B \-i, \-\-autoindent
+Start a new line with the indentation of the line before.
+.TP
+.B \-k, \-\-cutfromcursor
+Let Ctrl+K cut from the cursor to the end of the line.
+.TP
+.B \-W, \-\-wordbounds
+Count punctuation as parts of words.
+.TP
+.B \-X TEXT, \-\-wordchars=TEXT
+Count these characters as parts of words.
+.TP
+.B \-y, \-\-afterends
+Let Ctrl+Right stop at the ends of words.
+.TP
+.B \-Z, \-\-zap
+Let Backspace and Delete erase the marked text.
+.TP
+.B \-d, \-\-rebinddelete
+Exchange Backspace and Delete.
+.TP
+.B \-K, \-\-rawsequences
+Read the keys' own sequences, which turns the mouse off.
+.TP
+.B \-m, \-\-mouse
+Place the cursor and choose help entries with the mouse. A second click sets the mark.
+.TP
+.B \-p, \-\-preserve
+Leave Ctrl+S and Ctrl+Q to the terminal.
+.TP
+.B \-/, \-\-modernbindings
+Use Ctrl+C, Ctrl+X, and Ctrl+V for the clipboard, Ctrl+Z to undo, Ctrl+F to search,
+Ctrl+W to write, and Ctrl+Q to leave.
+.TP
+.B \-s PROGRAM, \-\-speller=PROGRAM
+Let Ctrl+T Ctrl+S give the text to this program, which changes the file it is named.
+.SS Display
+.TP
+.B \-c, \-\-constantshow
+Show the position of the cursor at all times.
+.TP
+.B \-l, \-\-linenumbers
+Number the lines.
+.TP
+.B \-S, \-\-softwrap
+Continue a long line on the next row.
+.TP
+.B \-a, \-\-atblanks
+With \-S, continue lines at blanks.
+.TP
+.B \-J N, \-\-guidestripe=N
+Draw a stripe at this column.
+.TP
+.B \-q, \-\-indicator
+Show the place and the size of the window in the text at the right edge.
+.TP
+.B \-j, \-\-jumpyscrolling
+Scroll by half a screen instead of by a line.
+.TP
+.B \-e, \-\-emptyline
+Leave the row below the title bar empty.
+.TP
+.B \-x, \-\-nohelp
+Hide the two help lines.
+.TP
+.B \-_, \-\-minibar
+Show the name and the position in one bar at the bottom instead of the title bar.
+.TP
+.B \-0, \-\-zero
+Hide the bars and the help lines.
+.TP
+.B \-%, \-\-stateflags
+Show I, M, L, R, and S in the title bar for automatic indentation, the mark, breaking long
+lines, a recorded macro, and soft wrapping.
+.TP
+.B \-D, \-\-boldtext
+Use bold instead of reverse video.
+.TP
+.B \-g, \-\-showcursor
+Show the cursor in the help text and the file browser.
+.TP
+.B \-U, \-\-quickblank
+Clear a message at the next key instead of after twenty.
+.SS Settings
+.TP
+.B \-f FILE, \-\-rcfile=FILE
+Read only this file of settings.
+.TP
+.B \-I, \-\-ignorercfiles
+Read no settings.
+.TP
+.B \-Y NAME, \-\-syntax=NAME
+Color the text by this syntax. The name none turns colors off.
+.TP
+.B \-z, \-\-listsyntaxes
+List the names of the syntaxes that the settings define.
+.TP
+.B \-H, \-\-historylog
+Keep the last hundred searches, replacements, and commands between sessions.
+.TP
+.B \-P, \-\-positionlog
+Keep the place of the cursor in the last two hundred files.
+.TP
+.B \-h, \-\-help
+Print a summary of the options.
+.TP
+.B \-V, \-\-version
+Print the version.
+.SH SETTINGS
+nano reads /etc/nanorc, and then the first of ~/.nanorc, $XDG_CONFIG_HOME/nano/nanorc,
+and ~/.config/nano/nanorc that exists.
+A line of the form set NAME or unset NAME changes the option with that long name, and one
+that takes a value has it after the name, in double quotes when it holds blanks.
+Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and
+whitespace.
+The lines syntax, header, magic, comment, tabgives, color, icolor, formatter, linter, include, and extendsyntax
+define the colors of files.
+.SH FILES
+.TP
+.B ~/.local/share/nano/search_history, ~/.local/share/nano/filepos_history
+The logs of \-H and \-P. XDG_DATA_HOME takes the place of ~/.local/share.
+.TP
+.B .NAME.swp
+The lock file of \-G for the file NAME.
+.TP
+.B NAME.save
+The text of a changed buffer when a signal or the loss of the terminal ends nano.
 .SH SAVING
 nano saves a file by writing the new text to a temporary file beside it,
 syncing that file, and renaming it over the original, which keeps the
 original intact if the save fails, as on a full disk.
-The status line then reads "Wrote file".
 .PP
 When the directory refuses the temporary file, or the file belongs to another
 account or has several hard links, nano writes the file in place instead, so
@@ -34,9 +238,22 @@ its owner, mode, and links stay as they were.
 It first writes and syncs the new text to a private copy in TMPDIR (or /tmp),
 and only then overwrites the file, so the original is overwritten only once
 the new text exists in full elsewhere.
-The status line then reads "Wrote file in place", and the copy is removed.
+The copy is then removed.
 If writing in place fails, the status line names the copy that holds the new text.
 If the copy cannot be made, the file is left unchanged.
 .PP
-With \-B, the backup is made beside the file, so a directory that refuses
-new files also refuses the save.
+With \-B, the backup is made beside the file unless \-C names a directory, so a directory
+that refuses new files also refuses the save.
+.SH LIMITS
+The settings bind and unbind are not supported, and a file with them is reported as having
+a mistake.
+The colors of the bars, such as titlecolor, are checked and not used.
+There is no built-in spelling checker, so Ctrl+T Ctrl+S needs \-s or the speller setting.
+Linters are not run.
+Syntaxes are chosen by name and by first line, not by libmagic, so \-! and \-\-magic are not
+options, as in the Debian build of nano 8.4 that the tests compare with.
+\-1 (\-\-solosidescroll) came after nano 8.4, and is not an option either.
+Justifying marked text can leave leading blanks that differ from GNU nano's when the mark
+starts within an indented line.
+.SH SEE ALSO
+rnano(1), vi(1)

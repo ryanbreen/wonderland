@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "one.two three-four, five_six  seven\nlast line\n"
+    }
+  ]
+}

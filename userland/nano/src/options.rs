@@ -6,6 +6,8 @@ use view::Style;
 #[derive(Clone, Default)]
 pub(super) struct Config {
     pub restricted: bool,
+    /// Turn OPOST on at the next wait for a key.
+    pub post: bool,
     pub backup: bool,
     pub backup_dir: Option<PathBuf>,
     pub view: bool,
@@ -261,7 +263,7 @@ pub(super) fn config(
             complain("Invalid backup directory: ", dir.as_os_str().as_bytes(), "")
         })?);
     }
-    let buffers = open_all(&o, operands)?;
+    let buffers = open_all(&mut o, operands)?;
     Ok(Some((o, buffers)))
 }
 fn options(
@@ -480,7 +482,7 @@ pub(super) fn location(s: &str) -> Option<(isize, isize)> {
     };
     given.then_some((line, col))
 }
-fn open_all(o: &Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> {
+fn open_all(o: &mut Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> {
     let mut buffers: Vec<Buffer> = Vec::new();
     let mut place = None;
     for (i, path) in operands.iter().enumerate() {
@@ -519,6 +521,7 @@ fn open_all(o: &Config, operands: Vec<OsString>) -> io::Result<Vec<Buffer>> {
                 case,
                 regex,
             }) => {
+                o.post = true;
                 let from = if backward { b.data.len() } else { 0 };
                 match b.seek(&text, regex, case, from, backward) {
                     Ok(Some(r)) => {

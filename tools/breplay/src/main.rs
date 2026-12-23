@@ -242,7 +242,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         || matches!(
             (program, case.id.as_str()),
-            ("vi", "filter-lines") | ("ex", "filter")
+            ("vi", "filter-lines") | ("ex", "filter") | ("nano", "speller")
         )
 }
 
@@ -269,6 +269,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "run-parts" => case.id == "report",
             "cron" | "crond" => case.id == "startup",
             "crontab" => case.id == "edit",
+            "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
             "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell"),
             "split" => case

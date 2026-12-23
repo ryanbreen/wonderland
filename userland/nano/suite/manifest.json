@@ -52,13 +52,13 @@
       "source": "gnu",
       "fixture": "doc",
       "env": {
-        "TERM": "xterm"
+        "TERM": "xterm-color"
       },
       "steps": [
         {
           "wait": " 1",
           "row": 2,
-          "col": 2
+          "col": 1
         },
         {
           "send": "X"
@@ -88,11 +88,19 @@
       "source": "gnu",
       "fixture": "doc",
       "env": {
-        "TERM": "xterm"
+        "TERM": "xterm-color"
       },
       "steps": [
         {
-          "wait": "line 1",
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "wait": "line  2/3",
           "row": 22,
           "any_col": true
         },
@@ -123,7 +131,7 @@
       "source": "gnu",
       "fixture": "doc",
       "env": {
-        "TERM": "xterm"
+        "TERM": "xterm-color"
       },
       "steps": [
         {
@@ -132,12 +140,12 @@
           "col": 1
         },
         {
-          "send": "X\u0005"
+          "send": "X"
         },
         {
-          "wait": "first",
-          "row": 2,
-          "col": 1
+          "wait": "Key is invalid in view mode",
+          "row": 22,
+          "any_col": true
         },
         {
           "send": "\u0018"
@@ -159,7 +167,7 @@
         "4",
         "doc"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "doc",
       "env": {
         "TERM": "xterm"
@@ -197,10 +205,10 @@
         "-I",
         "ro/doc"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "locked",
       "env": {
-        "TERM": "xterm"
+        "TERM": "xterm-color"
       },
       "steps": [
         {
@@ -212,9 +220,9 @@
           "send": "X\u0013"
         },
         {
-          "wait": "Wrote file in place",
+          "wait": "Wrote 2 lines",
           "row": 22,
-          "col": 1
+          "any_col": true
         },
         {
           "send": "\u0018"
@@ -228,7 +236,2276 @@
         "ro/doc"
       ]
     },
-    {"id": "bad-tabsize", "argv": ["-T", "0"], "source": "gnu"},
-    {"id": "bad-tabsize-bytes", "argv": ["-T", {"hex": "61ff62"}], "source": "gnu"}
+    {
+      "id": "bad-tabsize",
+      "argv": [
+        "-T",
+        "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-tabsize-bytes",
+      "argv": [
+        "-T",
+        {
+          "hex": "61ff62"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "smarthome",
+      "argv": [
+        "-I",
+        "-A",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "blanks",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "    first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0001X"
+        },
+        {
+          "wait": "    Xfirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0001\u0001Y"
+        },
+        {
+          "wait": "Y    Xfirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "backupdir",
+      "argv": [
+        "-I",
+        "-B",
+        "-C",
+        "sub",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0001\u0014read a <`echo sub/*doc~`; echo old $a\r"
+        },
+        {
+          "wait": "old first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "boldtext",
+      "argv": [
+        "-I",
+        "-0",
+        "-D",
+        "-l",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "1 first",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[1;2B"
+        },
+        {
+          "wait": "2 second",
+          "row": 2,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "multibuffer",
+      "argv": [
+        "-I",
+        "-F",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012other\r"
+        },
+        {
+          "wait": "alpha",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "locking",
+      "argv": [
+        "-I",
+        "-G",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0014echo .doc*\r"
+        },
+        {
+          "wait": ".doc.swp",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "lock-held",
+      "argv": [
+        "-I",
+        "-G",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "held",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "edited by ann",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "Welcome",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "historylog",
+      "argv": [
+        "-I",
+        "-H",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "history",
+      "env": {
+        "TERM": "xterm-color",
+        "XDG_DATA_HOME": "data"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0017\u001b[A"
+        },
+        {
+          "wait": "alpha",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[A"
+        },
+        {
+          "wait": "beta",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "zz\r"
+        },
+        {
+          "wait": "not found",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "data/nano/search_history"
+      ]
+    },
+    {
+      "id": "guidestripe",
+      "argv": [
+        "-I",
+        "-0",
+        "-J",
+        "10",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "long",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "short",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "rawsequences",
+      "argv": [
+        "-I",
+        "-K",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "sXecond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "nonewlines",
+      "argv": [
+        "-I",
+        "-L",
+        "open"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xone",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "open"
+      ]
+    },
+    {
+      "id": "final-newline",
+      "argv": [
+        "-I",
+        "open"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xone",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "open"
+      ]
+    },
+    {
+      "id": "trimblanks",
+      "argv": [
+        "-I",
+        "-M",
+        "-b",
+        "-r",
+        "12",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "one two"
+        },
+        {
+          "wait": "one twofirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "first",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "  three"
+        },
+        {
+          "wait": "threefirst",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "breaklonglines",
+      "argv": [
+        "-I",
+        "-b",
+        "-r",
+        "12",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "one two"
+        },
+        {
+          "wait": "one twofirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "first",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "  three"
+        },
+        {
+          "wait": "threefirst",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "noconvert",
+      "argv": [
+        "-I",
+        "-N",
+        "dos"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one^M",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xone",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "dos"
+      ]
+    },
+    {
+      "id": "dos-format",
+      "argv": [
+        "-I",
+        "dos"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xone",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "dos"
+      ]
+    },
+    {
+      "id": "unix",
+      "argv": [
+        "-I",
+        "-u",
+        "dos"
+      ],
+      "source": "gnu",
+      "fixture": "endings",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xone",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "dos"
+      ]
+    },
+    {
+      "id": "bookstyle",
+      "argv": [
+        "-I",
+        "-O",
+        "-r",
+        "20",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "paragraphs",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "  one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "Justified",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "fill",
+      "argv": [
+        "-I",
+        "-r",
+        "20",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "paragraphs",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "  one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "Justified",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "positionlog",
+      "argv": [
+        "-I",
+        "-P",
+        "-F",
+        "doc",
+        "other"
+      ],
+      "source": "gnu",
+      "fixture": "history",
+      "env": {
+        "TERM": "xterm-color",
+        "XDG_DATA_HOME": "data"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[B\u001b[B\u001b[C"
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012doc\r"
+        },
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "bXeta",
+          "row": 4,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "quotestr",
+      "argv": [
+        "-I",
+        "-r",
+        "20",
+        "-Q",
+        "^([ ]*#)+",
+        "+5",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "paragraphs",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "  one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "Justified",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "restricted",
+      "argv": [
+        "-I",
+        "-R",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012"
+        },
+        {
+          "wait": "disabled in restricted mode",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xfirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "softwrap",
+      "argv": [
+        "-I",
+        "-0",
+        "-S",
+        "-l",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "long",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 12,
+          "cols": 30
+        },
+        {
+          "wait": "The quick",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "wait": "short",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "atblanks",
+      "argv": [
+        "-I",
+        "-0",
+        "-S",
+        "-a",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "long",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 12,
+          "cols": 30
+        },
+        {
+          "wait": "over the",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "wait": "short",
+          "row": 7,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "quickblank",
+      "argv": [
+        "-I",
+        "-U",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0003"
+        },
+        {
+          "wait": "line",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "fXirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "wordbounds",
+      "argv": [
+        "-I",
+        "-W",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[1;5CA\u001b[1;5CB\u001b[1;5CC\u001b[1;5CD"
+        },
+        {
+          "wait": "D",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "wordchars",
+      "argv": [
+        "-I",
+        "-X",
+        "-.",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[1;5CA\u001b[1;5CB\u001b[1;5CC\u001b[1;5CD"
+        },
+        {
+          "wait": "D",
+          "row": 2,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "afterends",
+      "argv": [
+        "-I",
+        "-y",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[1;5CA\u001b[1;5CB\u001b[1;5CC\u001b[1;5CD"
+        },
+        {
+          "wait": "D",
+          "row": 2,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "rcfile-colors",
+      "argv": [
+        "-f",
+        "rc",
+        "-0",
+        "a.demo"
+      ],
+      "source": "gnu",
+      "fixture": "syntax",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "# 6 word",
+          "row": 4,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "syntax",
+      "argv": [
+        "-f",
+        "rc",
+        "-0",
+        "-Y",
+        "other",
+        "a.demo"
+      ],
+      "source": "gnu",
+      "fixture": "syntax",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "# 6 word",
+          "row": 4,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "listsyntaxes",
+      "argv": [
+        "-f",
+        "rc",
+        "-z"
+      ],
+      "source": "gnu",
+      "fixture": "syntax"
+    },
+    {
+      "id": "listsyntaxes-none",
+      "argv": [
+        "-I",
+        "-z"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "zap",
+      "argv": [
+        "-I",
+        "-Z",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001e\u001b[B\u001b[C"
+        },
+        {
+          "wait": "Mark Set",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u007f"
+        },
+        {
+          "wait": "econd",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "rebinddelete",
+      "argv": [
+        "-I",
+        "-d",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[C\u001b[C\u007fX"
+        },
+        {
+          "wait": "fiXst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "emptyline",
+      "argv": [
+        "-I",
+        "-e",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xfirst",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "showcursor",
+      "argv": [
+        "-I",
+        "-g",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012\u0014"
+        },
+        {
+          "wait": "other",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "wait": "File to insert",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0003"
+        },
+        {
+          "wait": "Cancelled",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "jumpyscrolling",
+      "argv": [
+        "-I",
+        "-0",
+        "-j",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "numbered",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 8,
+          "cols": 30
+        },
+        {
+          "wait": "line 1",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B"
+        },
+        {
+          "wait": "line 12",
+          "row": 8,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "cutfromcursor",
+      "argv": [
+        "-I",
+        "-k",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[C\u001b[C\u000b\u000b\u000bX"
+        },
+        {
+          "wait": "fiX",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "mouse",
+      "argv": [
+        "-I",
+        "-m",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001b[M ##"
+        },
+        {
+          "send": "\u001b[M###"
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "seXcond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "noread",
+      "argv": [
+        "-I",
+        "-n",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "^G Help",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "new"
+        },
+        {
+          "wait": "new",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "operatingdir",
+      "argv": [
+        "-I",
+        "-o",
+        "sub",
+        "in"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "inner",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0012../doc\r"
+        },
+        {
+          "wait": "outside",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "preserve",
+      "argv": [
+        "-I",
+        "-p",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xfirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0018n"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "indicator",
+      "argv": [
+        "-I",
+        "-0",
+        "-q",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "numbered",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "line 24",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0016"
+        },
+        {
+          "wait": "line 23",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "speller",
+      "argv": [
+        "-I",
+        "-s",
+        "sh fix",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0014\u0014"
+        },
+        {
+          "wait": "FIXED",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "wait": "Finished checking spelling",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "saveonexit",
+      "argv": [
+        "-I",
+        "-t",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "nohelp",
+      "argv": [
+        "-I",
+        "-x",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "numbered",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "line 22",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "wait": "Read 30 lines",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "minibar",
+      "argv": [
+        "-I",
+        "-_",
+        "-%",
+        "-i",
+        "-x",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 9,
+          "cols": 40
+        },
+        {
+          "wait": "first",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "wait": "doc",
+          "row": 9,
+          "col": 3
+        },
+        {
+          "wait": "66%",
+          "row": 9,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "stateflags",
+      "argv": [
+        "-I",
+        "-%",
+        "-i",
+        "-S",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "I   S",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "zero",
+      "argv": [
+        "-I",
+        "-0",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "numbered",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "line 24",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "colors": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "colonparsing",
+      "argv": [
+        "-I",
+        "-@",
+        "doc:2:3"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "seXcond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "modernbindings",
+      "argv": [
+        "-I",
+        "-/",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xfirst",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u001a"
+        },
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0011"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "line",
+      "argv": [
+        "-I",
+        "+2,3",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "seXcond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "line-search",
+      "argv": [
+        "-I",
+        "+/con",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "seXcond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual"
+    }
   ]
 }

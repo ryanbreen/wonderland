@@ -92,7 +92,9 @@ pub(super) struct Browser {
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
     pub at: usize,
+    /// The question that asked for the browser, and its answer so far.
     back: Ask,
+    answer: Vec<u8>,
 }
 pub(super) struct Entry {
     pub name: Vec<u8>,
@@ -757,6 +759,7 @@ impl Editor {
             Ok(Some(r)) => {
                 b.pos = r.start;
                 b.aim = Aim::Reveal;
+                self.o.post = true;
                 self.spot = Some(r.clone());
                 self.goal = None;
                 if r.start == here {
@@ -1231,6 +1234,7 @@ impl Editor {
         self.status = None;
     }
     fn browse(&mut self, back: Ask) {
+        let answer = self.prompt.clone();
         let typed = PathBuf::from(OsStr::from_bytes(&self.prompt));
         let dir = if typed.is_dir() {
             typed
@@ -1244,6 +1248,7 @@ impl Editor {
             entries: vec![],
             at: 0,
             back,
+            answer,
         });
         self.enter_directory(dir);
         if self.browser.as_ref().is_some_and(|b| b.entries.is_empty()) {
@@ -1382,7 +1387,9 @@ impl Editor {
                 return Outcome::Key;
             }
             Key::Byte(24 | 3) | Key::Function(2) => {
+                let (back, answer) = (b.back.clone(), std::mem::take(&mut b.answer));
                 self.browser = None;
+                self.start_prompt(back, answer);
                 return Outcome::Key;
             }
             Key::Byte(31) => {
@@ -2481,7 +2488,9 @@ impl Editor {
                     let line = &b.data[b.start()..b.pos];
                     let blanks = line.iter().take_while(|c| matches!(c, b' ' | 9)).count();
                     text.extend(&line[..blanks]);
-                    if o.trim && blanks == line.len() && blanks > 0 && b.pos == b.end() {
+                    // A line of only its indentation gives all of it up.
+                    let whole = !matches!(b.data.get(b.pos), Some(b' ' | 9));
+                    if blanks == line.len() && blanks > 0 && whole {
                         b.change(b.pos - blanks..b.pos, &text, Kind::Break, false);
                         return Outcome::Key;
                     }

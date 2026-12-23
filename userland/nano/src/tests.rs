@@ -19,7 +19,13 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
 fn restricted_writes_are_confined_to_the_original_file() {
     let dir = env::temp_dir().join(format!("nano-save-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
-    let p = dir.join(OsStr::from_bytes(b"raw\xff"));
+    // APFS refuses a name that is not UTF-8.
+    let raw: &[u8] = if cfg!(target_os = "macos") {
+        b"raw"
+    } else {
+        b"raw\xff"
+    };
+    let p = dir.join(OsStr::from_bytes(raw));
     let other = dir.join("other");
     fs::write(&other, b"keep").unwrap();
     let mut b = Buffer {
