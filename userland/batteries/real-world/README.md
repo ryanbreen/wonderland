@@ -6,6 +6,23 @@ requests, and ours may take at most 1.20 times as long.
 
 `results.tsv` is the result, failures included. `python3 run.py compare` makes it again.
 
+## The first result
+
+Our curl and wget first met these scripts on 2026-12-23, built from `76054170` on main. None of the
+100 passed. In 40 the only difference was the form of the requests: their HTTP version, and the
+names, order, and values of their headers. In 12 a different exit status came back.
+
+| Scripts | Count | Same in every way | Only the requests' form differs | Exit status differs |
+|---|---|---|---|---|
+| about curl | 35 | 0 | 17 | 3 |
+| about wget | 25 | 0 | 2 | 6 |
+| shared | 40 | 0 | 21 | 3 |
+
+Of the 88 that were timed, 19 were within 1.20 times the original's time, 62 were slower, and 7 were
+too short to tell. An earlier run of the same day was stopped after about 18 scripts, because the
+replay sent some answers in a form that the original curl refused too. The replay was mended, and
+the run started over.
+
 ## Where a script lives
 
 | Folder | Scripts | Replaced by ours |
