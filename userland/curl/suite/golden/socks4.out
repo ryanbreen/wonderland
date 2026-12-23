@@ -1,0 +1,5 @@
+connection 1, SOCKS 4 to address 127.0.0.2 port 81 for "ann", request 1
+GET /a HTTP/1.1
+Host: 127.0.0.2:81
+Accept: */*
+

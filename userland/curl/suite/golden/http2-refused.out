@@ -1,0 +1,22 @@
+connection 1, request 1
+POST /a HTTP/2
+:method: POST
+:scheme: http
+:authority: {loopback}:49433
+:path: /a
+accept: */*
+content-length: 3
+content-type: application/x-www-form-urlencoded
+
+abc1 0
+connection 2, request 1
+POST /refused HTTP/2
+:method: POST
+:scheme: http
+:authority: {loopback}:49433
+:path: /refused
+accept: */*
+content-length: 3
+content-type: application/x-www-form-urlencoded
+
+abc1 0

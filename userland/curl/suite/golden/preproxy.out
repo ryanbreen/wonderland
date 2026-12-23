@@ -1,0 +1,6 @@
+connection 1, SOCKS 5 to name proxy.test port 3128 for no one, request 1
+GET http://origin.test/a HTTP/1.1
+Host: origin.test
+Accept: */*
+Proxy-Connection: Keep-Alive
+
