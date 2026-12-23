@@ -3,12 +3,13 @@
 use crate::{decode, encode, text, Fault, Table};
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{self, File},
     io::{self, Read, Write},
     os::{
         fd::AsFd,
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
+    path::Path,
     process::ExitCode,
 };
 
@@ -117,15 +118,17 @@ impl Tool {
 
     /// Every file is opened before any is read, so an output is emptied even
     /// when the font turns out to be bad. An output that is another of the
-    /// files is refused before any is emptied.
+    /// files is refused before any is emptied, and leaves no new file.
     fn run(&self, job: &Job) -> Result<(), Failure> {
         let font = open(&job.font)?;
         let table = match &job.table {
             NewTable::Read(path) => Some(open(path)?),
             _ => None,
         };
-        let font_out = job.font_out.as_deref().map(create).transpose()?;
-        let table_out = job.table_out.as_deref().map(create).transpose()?;
+        let mut made = Vec::new();
+        let mut create = |path| create(path, &mut made);
+        let font_out = job.font_out.as_deref().map(&mut create).transpose()?;
+        let table_out = job.table_out.as_deref().map(&mut create).transpose()?;
         let mut inputs = vec![(&font, &*job.font)];
         if let (NewTable::Read(path), Some(table)) = (&job.table, &table) {
             inputs.push((table, path));
@@ -134,7 +137,10 @@ impl Tool {
             .into_iter()
             .filter_map(|(out, path)| Some((out.as_ref()?, path.as_deref()?)));
         let outputs: Vec<Opened> = outputs.collect();
-        distinct(&inputs, &outputs)?;
+        if let Err(failure) = distinct(&inputs, &outputs) {
+            made.into_iter().for_each(remove);
+            return Err(failure);
+        }
         for (out, path) in outputs {
             empty(out).map_err(unopened(CANT_CREATE, path))?;
         }
@@ -189,14 +195,33 @@ fn open(path: &OsStr) -> Result<Option<File>, Failure> {
     File::open(path).map(Some).map_err(unopened(NO_INPUT, path))
 }
 
-/// None is standard output. The file keeps what it has until `empty`.
-fn create(path: &OsStr) -> Result<Option<File>, Failure> {
+/// None is standard output. The file keeps what it has until `empty`. A file
+/// that was not there before is added to `made`.
+fn create<'a>(path: &'a OsStr, made: &mut Vec<&'a Path>) -> Result<Option<File>, Failure> {
     if path == "-" {
         return Ok(None);
     }
+    let name = Path::new(path);
+    if let Ok(file) = File::options().write(true).create_new(true).open(name) {
+        made.push(name);
+        return Ok(Some(file));
+    }
+    // It is there, or it is a link to a file that may not be.
+    let new = !name.exists();
     let mut options = File::options();
-    let file = options.write(true).create(true).truncate(false).open(path);
-    file.map(Some).map_err(unopened(CANT_CREATE, path))
+    let file = options.write(true).create(true).truncate(false).open(name);
+    let file = file.map_err(unopened(CANT_CREATE, path))?;
+    if new {
+        made.push(name);
+    }
+    Ok(Some(file))
+}
+
+/// Take back a file that `create` made. A link to it stays.
+fn remove(made: &Path) {
+    if let Ok(file) = fs::canonicalize(made) {
+        let _ = fs::remove_file(file);
+    }
 }
 
 /// A device or a pipe has no length to change.
@@ -297,7 +322,7 @@ fn listing(table: &Table) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, path::PathBuf};
+    use std::path::PathBuf;
 
     const TOOL: Tool = Tool {
         name: "tool",
@@ -360,6 +385,22 @@ mod tests {
             assert_eq!(fs::read(path("font")).unwrap(), font, "{names:?}");
             assert_eq!(fs::read(path("table")).unwrap(), b"1 U+0041\n", "{names:?}");
             assert_eq!(fs::read(path("out")).unwrap(), b"kept", "{names:?}");
+        }
+        // A refused run leaves no new file, and no link to one is lost.
+        std::os::unix::fs::symlink("new", path("dangling")).unwrap();
+        for (font_out, table_out) in [
+            ("new", "font"),
+            ("dangling", "font"),
+            ("new", "new"),
+            ("dangling", "new"),
+            ("new", "dangling"),
+        ] {
+            let names = (font_out, table_out);
+            let (status, _) = run(None, Some(font_out), Some(table_out)).unwrap_err();
+            assert_eq!(status, 73, "{names:?}");
+            assert!(!path("new").exists(), "{names:?}");
+            assert!(path("dangling").is_symlink(), "{names:?}");
+            assert_eq!(fs::read(path("font")).unwrap(), font, "{names:?}");
         }
         // Different files, and what is not a regular file, are still written.
         assert_eq!(run(Some("table"), Some("out"), None), Ok(()));
