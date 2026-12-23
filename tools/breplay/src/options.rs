@@ -615,6 +615,12 @@ impl Inventory {
                             | "sdiff"
                             | "zcmp"
                             | "zdiff"
+                            | "bzcmp"
+                            | "bzdiff"
+                            | "xzcmp"
+                            | "xzdiff"
+                            | "lzcmp"
+                            | "lzdiff"
                             | "test"
                             | "bracket"
                             | "grep"
@@ -623,6 +629,15 @@ impl Inventory {
                             | "zgrep"
                             | "zegrep"
                             | "zfgrep"
+                            | "bzgrep"
+                            | "bzegrep"
+                            | "bzfgrep"
+                            | "xzgrep"
+                            | "xzegrep"
+                            | "xzfgrep"
+                            | "lzgrep"
+                            | "lzegrep"
+                            | "lzfgrep"
                     );
             let names = if exercised {
                 self.matches(program, case)

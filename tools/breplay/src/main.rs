@@ -163,12 +163,19 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("tar", "check-link") => names.push("ln"),
         ("tar", "filter") => names.push("gzip"),
         ("split", "filter" | "verbose-filter") => names.push("cat"),
-        ("zcmp", _) => names.push("cmp"),
-        ("zdiff", _) => names.push("diff"),
+        ("zcmp" | "bzcmp" | "xzcmp" | "lzcmp", _) => names.push("cmp"),
+        ("zdiff" | "bzdiff" | "xzdiff" | "lzdiff", _) => names.push("diff"),
         ("zstdless", _) => names.extend(["less", "zstd"]),
-        ("zstdgrep" | "zgrep" | "zegrep" | "zfgrep", _) | ("zmore", "pager") => names.push("grep"),
+        (
+            "zstdgrep" | "zgrep" | "zegrep" | "zfgrep" | "bzgrep" | "bzegrep" | "bzfgrep" | "xzgrep"
+            | "xzegrep" | "xzfgrep" | "lzgrep" | "lzegrep" | "lzfgrep",
+            _,
+        )
+        | ("zmore", "pager")
+        | ("xzmore" | "lzmore", "pager" | "pager-status") => names.push("grep"),
         ("zless", _) => names.extend(["less", "gzip"]),
-        ("zmore", _) => names.push("more"),
+        ("xzless" | "lzless", _) => names.extend(["less", "xz"]),
+        ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
         ("man", "pager") => names.push("head"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
@@ -218,7 +225,7 @@ fn shell(program: &str, case: &Case) -> bool {
                 .argv
                 .iter()
                 .any(|a| a.as_bytes().starts_with(b"--filter=")),
-            "zless" | "zstdless" => true,
+            "zless" | "zstdless" | "xzless" | "lzless" => true,
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),

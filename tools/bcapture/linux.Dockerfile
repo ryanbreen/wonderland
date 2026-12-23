@@ -88,3 +88,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends iputils-arping 
     && dpkg-query -W -f='${Package}\t${Version}\n' iputils-arping >> /usr/share/bcapture-versions \
     && cp /usr/bin/arping /usr/bin/arping.plain && mv -f /usr/bin/arping.plain /usr/bin/arping \
     && rm -rf /var/lib/apt/lists/*
+
+# xzdec and lzmadec, the small decoders from XZ Utils.
+RUN apt-get update && apt-get install -y --no-install-recommends xzdec \
+    && dpkg-query -W -f='${Package}\t${Version}\n' xzdec >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
