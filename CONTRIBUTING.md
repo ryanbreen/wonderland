@@ -29,6 +29,23 @@ Each command follows the conventions checklist:
 Versions are raised by the maintainers' bump (`scripts/bump-versions.py`), not by
 hand.
 
+## Commit messages
+
+Each commit message says what a running Breenix system needs, in two lines above the
+`Co-Authored-By:` and `Signed-off-by:` lines:
+
+- `Kernel-sync: no`, always, because no kernel is built from this repository;
+- `Programs-sync: 3 (cpio, tar, unzip)`, or `Programs-sync: none`, or
+  `Programs-sync: all, REASON`, where the diff shows the reason.
+
+A program needs syncing when its built bytes change, so count each one that links a
+changed library, not the files edited. Past about ten names, give the count and the
+library or toolchain that causes it. Do not guess the count:
+`cargo tree --manifest-path userland/Cargo.toml --workspace --target all --invert CRATE`
+lists the commands that can link a changed crate, without a build. The pull request
+description and the merge commit carry the two lines with the totals for the whole
+pull request.
+
 ## Developer Certificate of Origin
 
 Each commit carries a `Signed-off-by:` line (`git commit -s`), which certifies the
