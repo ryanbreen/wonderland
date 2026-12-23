@@ -195,6 +195,15 @@ fn all_leaves_out_a_manual_without_the_invocation() {
     fs::write(dir.0.join("info/tea.info"), listed).unwrap();
     let out = run(&menu, &["Index"]);
     assert_eq!(out.as_bytes(), one("Index"));
+    // That is so when the words lead nowhere from there, too.
+    fs::write(dir.0.join("more/tea.info"), &invoked).unwrap();
+    let missing = dir.run(&["-a", "-O", "-d", "more", "-o", "-", "tea", "Index"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(missing.stdout, one("Invoking tea"));
+    assert_eq!(
+        text(&missing.stderr),
+        "info: No menu item 'Index' in node '(tea.info)Invoking tea'\n"
+    );
     // --node chooses another node, which both have.
     let out = run(&menu, &["-n", "Index"]);
     assert_eq!(out.matches("Node: Index").count(), 2);

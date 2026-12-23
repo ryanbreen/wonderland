@@ -87,9 +87,6 @@ struct Start {
     places: Vec<Place>,
     error: Option<String>,
     status: u8,
-    /// --show-options found no node on how to run the program, and the places
-    /// come from the top of the manual instead.
-    lacking: bool,
 }
 
 fn word(value: &OsStr) -> String {
@@ -183,7 +180,6 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
         places: Vec::new(),
         error: Some(error),
         status,
-        ..Start::default()
     };
     let directory = Place {
         source: Source::Directory,
@@ -228,17 +224,23 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     if firsts.is_empty() {
         firsts.push(directory);
     }
+    if settings.usage && settings.index.is_none() && settings.nodes.is_empty() {
+        // The words go on from the node on how to run the program, so a manual
+        // without one counts only when none has one.
+        let has = |place: &Place| usage(place, words).is_some();
+        if firsts.iter().any(has) {
+            firsts.retain(has);
+        }
+    }
     let starts = firsts.into_iter();
     let mut starts: Vec<Start> = starts
         .map(|first| proceed(library, settings, words, rest, first))
         .collect();
     // A manual without the node matters only when no other has it.
-    let miss = |start: &Start| (start.error.is_some(), start.lacking);
-    let least = starts.iter().map(miss).min();
-    starts.retain(|start| Some(miss(start)) == least);
-    if starts[0].error.is_some() {
+    if starts.iter().all(|start| start.error.is_some()) {
         return starts.swap_remove(0);
     }
+    starts.retain(|start| start.error.is_none());
     let mut places: Vec<Place> = Vec::new();
     for place in starts.into_iter().flat_map(|start| start.places) {
         // Two manuals can lead to one place in a third.
@@ -261,22 +263,8 @@ fn proceed(
     rest: &[String],
     first: Place,
 ) -> Start {
-    let mut firsts = vec![first.clone()];
-    let mut lacking = false;
-    if settings.usage {
-        if let Some(manual) = first.manual() {
-            let named = split(words.first().map_or("", String::as_str));
-            let program = match named {
-                (Some(file), _) => file,
-                (None, "") => manual.short_name(),
-                (None, name) => name,
-            };
-            match invocation(manual, program) {
-                Some(node) => firsts = vec![Place::node(manual, node)],
-                None => lacking = true,
-            }
-        }
-    }
+    let usage = settings.usage.then(|| usage(&first, words)).flatten();
+    let mut firsts = vec![usage.unwrap_or_else(|| first.clone())];
     if let (Some(text), Some(manual)) = (&settings.index, first.manual()) {
         // The reader finds it again, so that a comma goes on from there.
         let text = text.to_lowercase();
@@ -285,16 +273,12 @@ fn proceed(
             .iter()
             .find(|(r, _)| r.label.to_lowercase().contains(&text));
         match hit.and_then(|(r, _)| library.follow(r, Some(manual))) {
-            Some(place) => {
-                firsts = vec![place];
-                lacking = false;
-            }
+            Some(place) => firsts = vec![place],
             None => {
                 return Start {
                     error: Some(format!("No index entries containing '{text}'")),
                     places: firsts,
                     status: 1,
-                    ..Start::default()
                 }
             }
         }
@@ -309,35 +293,41 @@ fn proceed(
                         places: vec![first],
                         error: Some(no_node(name)),
                         status: 1,
-                        ..Start::default()
                     }
                 }
             }
         }
         firsts = places;
-        lacking = false;
     }
     if !rest.is_empty() {
         let from = firsts.swap_remove(0);
         return match library.walk(from, rest) {
             Ok(place) => Start {
                 places: vec![place],
-                lacking,
                 ..Start::default()
             },
             Err((place, word)) => Start {
                 error: Some(no_item(&word, &place.name())),
                 places: vec![place],
                 status: 1,
-                ..Start::default()
             },
         };
     }
     Start {
         places: firsts,
-        lacking,
         ..Start::default()
     }
+}
+
+/// The node on how to run the program that a manual is for.
+fn usage(first: &Place, words: &[String]) -> Option<Place> {
+    let manual = first.manual()?;
+    let program = match split(words.first().map_or("", String::as_str)) {
+        (Some(file), _) => file,
+        (None, "") => manual.short_name(),
+        (None, name) => name,
+    };
+    invocation(manual, program).map(|node| Place::node(manual, node))
 }
 
 /// A manual by the name of its file, as --file and a path name it.
