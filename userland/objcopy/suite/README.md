@@ -1,0 +1,24 @@
+# objcopy fixtures
+
+The Linux image and binutils version are recorded in `golden/ORACLE`. The
+[README of objdump's suite](../../objdump/suite/README.md) says how the inputs were built.
+
+No captured case holds these options:
+
+- `--help`, `--version`, and `--info` print our own text. `tests/messages.rs` runs them.
+- `--compress-debug-sections` gives other compressed bytes than the reference, for the
+  same contents. `compressed_debugging_sections_expand_to_the_same_bytes` in `bu-elf`
+  tests each type.
+- `--binary-symbol-prefix` is not an option of the pinned reference.
+  `binary_symbols_take_a_prefix` in `bu-elf` tests it.
+- `--merge-notes` is accepted, but the notes are not merged.
+- `--change-leading-char` and `--remove-leading-char` have no effect on ELF files.
+- `--alt-machine-code` has no other codes for AArch64 in the reference.
+- `--debugging` and the options for other formats are left out: `--file-alignment`,
+  `--heap`, `--image-base`, `--section-alignment`, `--stack`, `--subsystem`, and
+  `--long-section-names` for PE, `--srec-len` and `--srec-forceS3` for S-records,
+  `--verilog-data-width` for Verilog, and `--writable-text`, `--readonly-text`,
+  `--pure`, and `--impure` for a.out.
+
+The `failure` case updates a section that is not there, in place. Its tree is the
+unchanged input.

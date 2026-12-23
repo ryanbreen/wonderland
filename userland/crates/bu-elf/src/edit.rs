@@ -12,14 +12,22 @@ use std::{
     process::ExitCode,
 };
 mod args;
+mod compression;
 mod header;
+mod parts;
 mod rewrite;
-use args::Args;
+mod segments;
+mod symbols;
+use args::{glob, Args};
+use rewrite::{pair, Mode};
 fn bad(s: &str) -> Error {
     Error::new(std::io::ErrorKind::InvalidData, s.to_owned())
 }
 fn word(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+fn long(bytes: &[u8]) -> u64 {
+    u64::from_le_bytes(bytes[..8].try_into().unwrap())
 }
 fn number(bytes: &[u8]) -> Result<u64> {
     let s = std::str::from_utf8(bytes).map_err(|_| bad("invalid number"))?;
@@ -42,6 +50,7 @@ fn publish(
     meta: &fs::Metadata,
     preserve: bool,
     in_place: bool,
+    linked: bool,
 ) -> Result<()> {
     let resolved;
     let dest = if target.is_symlink() {
@@ -54,10 +63,16 @@ fn publish(
         return Err(bad("output is not a regular file"));
     }
     let temp = dest.with_file_name(format!(".elf-edit-{}", std::process::id()));
+    // A new file has the mode that the umask allows, and a linked one can run.
+    let mut mode = match (in_place, linked) {
+        (true, _) => 0o600,
+        (_, true) => 0o777,
+        _ => 0o666,
+    };
     let mut file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
-        .mode(0o600)
+        .mode(mode)
         .open(&temp)?;
     let result = (|| {
         write(&mut file)?;
@@ -69,9 +84,12 @@ fn publish(
                     .set_accessed(meta.accessed()?),
             )?
         }
-        let mut mode = meta.mode() & 0o777;
+        let staged = file.metadata()?;
+        mode = staged.mode() & 0o777;
+        if let (false, Ok(old)) = (in_place, dest.metadata()) {
+            mode = old.mode() & 0o777 | mode & 0o111
+        }
         if in_place {
-            let staged = file.metadata()?;
             if (staged.uid(), staged.gid()) != (meta.uid(), meta.gid()) {
                 fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
             }
@@ -91,9 +109,100 @@ fn publish(
     result
 }
 
-fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<()> {
+/// The formats that this editor reads and writes.
+fn target(machine: u16) -> Option<&'static [u8]> {
+    Some(match machine {
+        183 => b"elf64-littleaarch64",
+        62 => b"elf64-x86-64",
+        0 => b"elf64-little",
+        _ => return None,
+    })
+}
+
+/// Edit one object. `label` and `dest` are the names for messages.
+fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Result<Vec<u8>> {
+    let unknown = |file: &[u8]| args.report(&[file, b": invalid bfd target"].concat());
+    let flat = |t: Option<&[u8]>| t == Some(b"binary");
+    let input = args.get("input-target").or(args.get("target"));
+    let output = args.get("output-target").or(args.get("target"));
+    let known = |t: &[u8]| t == b"binary" || [0, 62, 183].iter().any(|&m| target(m) == Some(t));
+    if input.is_some_and(|t| !known(t)) {
+        return Err(unknown(label));
+    }
+    if output.is_some_and(|t| !known(t)) {
+        return Err(unknown(dest));
+    }
+    if cmd == "objcopy" && flat(input) {
+        return rewrite::from_binary(data, label, args, dest);
+    }
+    if data.is_empty() {
+        return Err(args.report(&[b"error: the input file '", label, b"' is empty"].concat()));
+    }
+    let elf = Elf::parse(data).map_err(bad)?;
+    let own = target(elf.machine).ok_or_else(|| bad("unsupported ELF target"))?;
+    if input.is_some_and(|t| t != own && t != b"elf64-little") {
+        return Err(bad(crate::FORMAT));
+    }
+    if output.is_some_and(|t| t != own && t != b"elf64-little" && t != b"binary") {
+        return Err(bad("cannot convert between machines"));
+    }
+    if args.has("binary-architecture") {
+        args.report(
+            &[
+                b"Input file `",
+                label,
+                b"' ignores binary architecture parameter.",
+            ]
+            .concat(),
+        );
+    }
+    if args.has("verbose") {
+        let mut line = Vec::new();
+        for (word, file, format) in [
+            (b"copy from `".as_slice(), label, own),
+            (b" to `", dest, output.unwrap_or(own)),
+        ] {
+            line.extend([word, file, b"' [", format, b"]"].concat());
+        }
+        line.push(b'\n');
+        std::io::stdout().lock().write_all(&line)?;
+    }
+    let notes = |s: &crate::Section| s.name.starts_with(b".gnu.build.attributes");
+    if cmd == "objcopy" && args.has("merge-notes") && !elf.sections.iter().any(notes) {
+        args.report(&[label, b": Could not find any mergeable note sections"].concat());
+    }
+    let bytes = rewrite::transform(&elf, args, cmd == "strip", dest)?;
+    for item in args.values("dump-section") {
+        let (section, out) = pair(item)?;
+        let sec = match elf.section(section) {
+            Some(s) if s.kind != 8 => s,
+            Some(_) => {
+                let text = b"]: can't dump section - it has no contents";
+                args.report(&[label, b"[", section, text].concat());
+                continue;
+            }
+            None => {
+                let text = b": can't dump section '";
+                args.report(&[label, text, section, b"' - it does not exist"].concat());
+                continue;
+            }
+        };
+        if out == label || out == dest {
+            return Err(bad("dump path is also an object operand"));
+        }
+        fs::write(path(out), sec.data)?;
+    }
+    Ok(bytes)
+}
+
+/// Edit one file. The answer is false when a message has already said what went wrong.
+fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     // Reject FIFOs before opening them, then bind ownership to the actual input.
-    if !fs::metadata(path(input))?.is_file() {
+    let kind = fs::metadata(path(input))?;
+    if kind.is_dir() {
+        return Err(std::io::ErrorKind::IsADirectory.into());
+    }
+    if !kind.is_file() {
         return Err(bad("input is not a regular file"));
     }
     let mut source = fs::File::open(path(input))?;
@@ -101,21 +210,31 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<()> {
     if !meta.is_file() {
         return Err(bad("input is not a regular file"));
     }
-    if cmd == "strip" {
+    let preserve = args.has("preserve-dates");
+    if cmd != "elfedit" && args.get("input-target") != Some(b"binary") {
         match bu_ar::Archive::detect(source, path(input))? {
             bu_ar::Input::Archive(archive) => {
-                return publish(
+                publish(
                     path(dest),
                     |file| {
-                        archive.rewrite(file, |bytes| {
-                            let elf = object(bytes, args)?;
-                            rewrite::transform(&elf, args, true)
+                        archive.rewrite(file, args.deterministic, preserve, |name, bytes| {
+                            let label = [input, b"(", name, b")"].concat();
+                            if Elf::parse(bytes).is_err() {
+                                // A member that is not an object is copied as it is.
+                                let text = b": Unable to recognise the format of file: ";
+                                let format = crate::FORMAT.as_bytes();
+                                args.report(&[&label, &text[..], format].concat());
+                                return Ok(bytes.to_vec());
+                            }
+                            convert(cmd, args, bytes, &label, dest)
                         })
                     },
                     &meta,
-                    args.has("preserve-dates"),
+                    preserve,
                     dest == input,
-                )
+                    false,
+                )?;
+                return Ok(true);
             }
             bu_ar::Input::Object(file) => source = file,
         }
@@ -124,77 +243,44 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<()> {
     source.read_to_end(&mut data)?;
     let result = if cmd == "elfedit" {
         header::update(&data, args)?
-    } else if cmd == "objcopy" && args.get("input-target") == Some(b"binary") {
-        rewrite::from_binary(&data, input, args)?
     } else {
-        let elf = object(&data, args)?;
-        let bytes = rewrite::transform(&elf, args, cmd == "strip")?;
-        for item in args.values("dump-section") {
-            let (section, out) = rewrite::pair(item)?;
-            let sec = elf
-                .section(section)
-                .ok_or_else(|| bad("section not found"))?;
-            if out == input || out == dest {
-                return Err(bad("dump path is also an object operand"));
-            }
-            publish(path(out), |f| f.write_all(sec.data), &meta, false, false)?;
-        }
-        bytes
+        convert(cmd, args, &data, input, dest)?
     };
-    if args.has("verbose") {
-        std::io::stdout()
-            .lock()
-            .write_all(&[b"copy from ".as_slice(), input, b" to ", dest, b"\n"].concat())?;
-    }
     publish(
         path(dest),
         |f| f.write_all(&result),
         &meta,
-        args.has("preserve-dates"),
-        cmd == "strip" && dest == input,
-    )
+        preserve,
+        dest == input,
+        result.starts_with(b"\x7fELF") && matches!(result[16], 2 | 3),
+    )?;
+    Ok(true)
 }
 
-fn object<'a>(data: &'a [u8], args: &Args) -> Result<Elf<'a>> {
-    let elf = Elf::parse(data).map_err(bad)?;
-    let target = match elf.machine {
-        183 => b"elf64-littleaarch64".as_slice(),
-        62 => b"elf64-x86-64",
-        _ => return Err(bad("unsupported ELF target")),
-    };
-    for key in ["input-target", "target", "output-target"] {
-        if let Some(t) = args.get(key) {
-            if t != target && t != b"elf64-little" && !(t == b"binary" && key == "output-target") {
-                return Err(bad("unsupported object format"));
-            }
+fn help(cmd: &str) -> &'static str {
+    match cmd {
+        "strip" => include_str!("edit/strip.txt"),
+        "objcopy" => include_str!("edit/objcopy.txt"),
+        _ => {
+            "Usage: elfedit --output-FIELD VALUE FILE...\nSet type, mach, osabi, or abiversion. Restrict matches with --input-FIELD.\n"
         }
     }
-    Ok(elf)
 }
 
 fn execute(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Result<()> {
     let args = Args::parse(cmd, argv)?;
     if args.has("help") {
-        let usage = match cmd {
-            "strip" => {
-                "[-sgp] [-R SECTION] [-o OUTPUT] FILE...\nRemove static symbols, debugging data, or selected sections."
-            }
-            "objcopy" => {
-                "[-Sg] [-O binary] [-j SECTION] [-R SECTION] INPUT [OUTPUT]\nCopy an ELF image. Use --add-section or --dump-section with NAME=FILE."
-            }
-            _ => {
-                "--output-FIELD VALUE FILE...\nSet type, mach, osabi, or abiversion. Restrict matches with --input-FIELD."
-            }
-        };
-        return writeln!(std::io::stdout().lock(), "Usage: {cmd} {usage}");
+        return std::io::stdout().lock().write_all(help(cmd).as_bytes());
     }
     if args.has("version") {
         return bu_diag::print_version(cmd, version);
     }
     if args.has("info") {
-        return writeln!(
-            std::io::stdout().lock(),
-            "elf64-littleaarch64 elf64-x86-64 binary"
+        return std::io::stdout().lock().write_all(
+            b"elf64-littleaarch64\n (header little endian, data little endian)\n  aarch64\n\
+              elf64-x86-64\n (header little endian, data little endian)\n  i386:x86-64\n\
+              elf64-little\n (header little endian, data little endian)\n  aarch64\n  i386:x86-64\n\
+              binary\n (header endianness unknown, data endianness unknown)\n  aarch64\n  i386:x86-64\n",
         );
     }
     let files = &args.files;
@@ -212,10 +298,7 @@ fn execute(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Re
     let mut failure = false;
     for input in inputs {
         if let Err(e) = process(cmd, &args, input, dest.unwrap_or(input)) {
-            let mut out = std::io::stderr().lock();
-            write!(out, "{cmd}: ")?;
-            out.write_all(input)?;
-            writeln!(out, ": {e}")?;
+            crate::cli::complain(cmd, OsStr::from_bytes(input), &e);
             failure = true;
         }
     }
@@ -251,7 +334,7 @@ fn inplace_strip_preserves_identity_and_dates() {
     .unwrap();
     fs::write(
         &target,
-        rewrite::from_binary(b"data", b"asset", &import).unwrap(),
+        rewrite::from_binary(b"data", b"asset", &import, b"").unwrap(),
     )
     .unwrap();
     let file = fs::File::open(&target).unwrap();
@@ -261,7 +344,7 @@ fn inplace_strip_preserves_identity_and_dates() {
     let old = file.metadata().unwrap();
     let name = target.as_os_str().as_bytes();
     let options = Args::parse("strip", [OsString::from("-p")].into_iter()).unwrap();
-    process("strip", &options, name, name).unwrap();
+    assert!(process("strip", &options, name, name).unwrap());
     let new = target.metadata().unwrap();
     fs::remove_file(&target).unwrap();
     fs::remove_dir(dir).unwrap();

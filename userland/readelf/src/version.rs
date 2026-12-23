@@ -33,7 +33,8 @@ fn long_version_names_keep_row_spacing() {
     assert_eq!(out, b"(LIBSELINUX_1.0) (GLIBC_ABI_DT_RELR)    ");
 }
 
-pub(super) fn report(e: &Elf, versions: &Versions, w: &mut dyn Write) -> Result {
+pub(super) fn report(v: &View, w: &mut dyn Write) -> Result {
+    let (e, versions) = (v.e, &v.versions);
     let mut found = false;
     for s in &e.sections {
         let (kind, count) = match s.kind {
@@ -115,7 +116,7 @@ pub(super) fn report(e: &Elf, versions: &Versions, w: &mut dyn Write) -> Result 
         }
     }
     if !found {
-        writeln!(w, "\nNo version information found in this file.")?;
+        writeln!(w, "\nNo version information found in {}.", v.file())?;
     }
     Ok(())
 }
