@@ -16,6 +16,7 @@ mod job;
 mod options;
 mod selectors;
 mod variants;
+mod words;
 
 use bu_case::{json::Json, Case, Fixture, Stdout, Suite};
 #[cfg(target_os = "linux")]
@@ -285,6 +286,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     && !case.argv.iter().any(|a| a == "-L")
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
+            "zip" => case.argv.iter().any(|a| a == "-TT"),
             "watch" => !matches!(case.id.as_str(), "direct" | "invalid"),
             _ => false,
         }

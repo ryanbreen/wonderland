@@ -87,6 +87,8 @@ fn usage_forms_require_actions() {
     assert!(!option_map("yes").contains(r#""default-y":["@strings"]"#));
     assert!(option_map("sed").contains("@addresses"));
     assert!(option_map("sed").contains("@script-commands"));
+    // After its object, ip takes words such as -autojoin, which are not flags.
+    assert!(option_map("ip").contains(r#""addr-flags":["-f","@addr-autojoin""#));
 }
 
 #[test]
