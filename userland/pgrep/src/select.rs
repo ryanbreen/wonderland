@@ -207,10 +207,16 @@ fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
         .next()
         .and_then(|s| s.parse::<f64>().ok())
         .ok_or_else(|| io::Error::other("invalid uptime"))?;
-    // proc_pid_stat(5) and sysconf(3), libc crate _SC_CLK_TCK.
-    let hz =
-        bu_sys::configuration::system(2)?.ok_or_else(|| io::Error::other("missing clock rate"))?;
-    Ok(((seconds - f64::from(age)) * hz as f64) as i128)
+    // In the ticks of proc_pid_stat(5) field 22, which it is compared with.
+    Ok(((seconds - f64::from(age)) * bu_proc::USER_HZ as f64) as i128)
+}
+
+#[test]
+fn age_is_measured_in_the_ticks_of_the_start_time() {
+    let (proc, _) = fixture("age", "worker");
+    fs::write(proc.procfs().join("uptime"), "3600.00 0.00\n").unwrap();
+    assert_eq!(cutoff(&proc, b"60").unwrap(), 354_000);
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
 pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bool> {

@@ -57,5 +57,18 @@ fn snapshot() {
     assert_eq!(run(&["-A", "alice"]), b"parent-+-leaf\n       `-peer\n");
     assert_eq!(run(&["-Apu", "3"]), b"leaf(3,alice)\n");
     assert_eq!(run(&["-Aapu", "3"]), b"leaf,3,alice \\033\\012\\377\n");
+    // FreeBSD lists the kernel as process 0, which is its own parent.
+    fs::create_dir(proc.process(0)).unwrap();
+    fs::write(proc.process(0).join("stat"), "0 (kernel) S 0 0 0 0").unwrap();
+    fs::write(proc.process(0).join("status"), "Uid:\t0 0 0 0\n").unwrap();
+    assert_eq!(
+        run(&["-Asp", "3"]),
+        b"kernel(0)---init(1)---parent(2)---leaf(3)\n"
+    );
+    assert_eq!(run(&["-A", "alice"]), b"parent-+-leaf\n       `-peer\n");
+    assert_eq!(
+        run(&["-A", "0"]),
+        b"kernel---init---parent-+-leaf\n                       `-peer\n"
+    );
     fs::remove_dir_all(root).unwrap();
 }

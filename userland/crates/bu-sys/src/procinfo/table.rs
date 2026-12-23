@@ -14,6 +14,7 @@ pub struct Task {
     /// Real, effective, and saved IDs.
     pub uid: [u32; 3],
     pub gid: [u32; 3],
+    /// At most 15 bytes of the name, as in proc_pid_comm(5).
     pub comm: Vec<u8>,
     /// proc(5) state letter: R, S, D, I, T, or Z.
     pub state: u8,

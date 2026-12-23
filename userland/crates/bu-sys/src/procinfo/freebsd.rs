@@ -123,6 +123,14 @@ fn text(bytes: &[u8]) -> Vec<u8> {
     bytes[..end].to_vec()
 }
 
+/// A process or thread name as proc_pid_comm(5) has it, of at most 15 bytes.
+/// FreeBSD keeps 19, and a reader could not tell that such a name was cut.
+fn command(bytes: &[u8]) -> Vec<u8> {
+    let mut name = text(bytes);
+    name.truncate(15);
+    name
+}
+
 fn page_size() -> io::Result<u64> {
     number(c"hw.pagesize")
 }
@@ -172,7 +180,7 @@ pub fn task(pid: u32) -> io::Result<Task> {
         uid: [p.ruid, p.uid, p.svuid],
         // The first group is the effective one.
         gid: [p.rgid, p.groups[0], p.svgid],
-        comm: text(&p.comm),
+        comm: command(&p.comm),
         state: state(p),
         // Split as proc_pid_stat(5) joins them, so its field holds the whole
         // device number. NODEV is all ones.
@@ -212,14 +220,12 @@ pub fn thread(pid: u32, id: u64) -> io::Result<Thread> {
         .find(|p| p.tid as u64 == id)
         .ok_or(io::ErrorKind::NotFound)?;
     let (user_ns, system_ns) = times(p);
-    let mut name = text(&p.thread_name);
-    name.extend(text(&p.more_thread_name));
     Ok(Thread {
         id,
         user_ns,
         system_ns,
         state: state(p),
-        name,
+        name: command(&p.thread_name),
     })
 }
 
@@ -591,13 +597,32 @@ pub fn memory() -> io::Result<Memory> {
 pub struct Processors {
     pub count: u32,
     pub threads_per_core: u32,
+    /// Whether they are known to be in one socket. No name says how many
+    /// sockets there are.
+    pub one_socket: bool,
     pub model: Vec<u8>,
     pub mhz: u64,
 }
 
+/// Whether every processor shares a cache, and with it a socket. The value is
+/// XML whose outermost group holds them all, with the level of the cache they
+/// share, or 0 for none. One socket can have several such caches, so 0 leaves
+/// the sockets unknown.
+fn share_cache(topology: &[u8]) -> bool {
+    const LEVEL: &[u8] = b"cache-level=\"";
+    let level = topology
+        .windows(LEVEL.len())
+        .position(|w| w == LEVEL)
+        .and_then(|at| topology.get(at + LEVEL.len()));
+    matches!(level, Some(b'1'..=b'9'))
+}
+
 pub fn processors() -> io::Result<Processors> {
+    let count = number(c"hw.ncpu")? as u32;
     Ok(Processors {
-        count: number(c"hw.ncpu")? as u32,
+        count,
+        one_socket: count == 1
+            || named(c"kern.sched.topology_spec").is_ok_and(|spec| share_cache(&spec)),
         // A kernel without SMP does not have this name.
         threads_per_core: number(c"kern.smp.threads_per_core").unwrap_or(1).max(1) as u32,
         model: text(&named(c"hw.model")?),
@@ -771,6 +796,23 @@ mod tests {
             .iter()
             .any(|r| (r.device, r.inode) == (meta.dev(), meta.ino()) && !r.shared));
         assert_eq!(task(99_999_999).err().unwrap().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn names_are_cut_where_proc_cuts_them() {
+        assert_eq!(command(b"background-worker-1\0"), b"background-work");
+        assert_eq!(command(b"worker\0rest"), b"worker");
+    }
+
+    // The first is the guest's own answer. The second has a group for each of
+    // two caches inside one that shares none.
+    #[test]
+    fn processors_that_share_a_cache_share_a_socket() {
+        let one = br#"<groups> <group level="1" cache-level="3">  <cpu count="4" mask="f">0, 1, 2, 3</cpu> </group></groups>"#;
+        let two = br#"<groups> <group level="1" cache-level="0">  <children> <group level="2" cache-level="3">"#;
+        assert!(share_cache(one));
+        assert!(!share_cache(two));
+        assert!(!share_cache(b""));
     }
 
     #[test]

@@ -8,6 +8,8 @@ struct Cpu {
     id: u32,
     core: u32,
     socket: u32,
+    /// The running system does not say which socket this is in.
+    unplaced: bool,
     model: Vec<u8>,
     bogomips: Vec<u8>,
     caches: BTreeMap<String, (u32, u64)>,
@@ -211,11 +213,9 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             "Thread(s) per core:",
             (cpus.len() / cores.len()).to_string().as_bytes(),
         );
-        field(
-            "Core(s) per socket:",
-            (cores.len() / sockets.len()).to_string().as_bytes(),
-        );
-        field("Socket(s):", sockets.len().to_string().as_bytes());
+        let [per_socket, count] = placement(&cpus, cores.len(), sockets.len());
+        field("Core(s) per socket:", per_socket.as_bytes());
+        field("Socket(s):", count.as_bytes());
         for label in ["Stepping:", "BogoMIPS:", "Flags:"] {
             if let Some(value) = summary.get(label) {
                 field(label, value);
@@ -360,7 +360,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                         match *v {
                             "CPU" => cpu.id.to_string(),
                             "Core" => cpu.core.to_string(),
-                            "Socket" => cpu.socket.to_string(),
+                            "Socket" if !cpu.unplaced => cpu.socket.to_string(),
                             "BOGOMIPS" if !cpu.bogomips.is_empty() => return cpu.bogomips.clone(),
                             "Online" => if csv { "Y" } else { "yes" }.into(),
                             "Modelname" if !cpu.model.is_empty() => return cpu.model.clone(),
@@ -393,6 +393,14 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     }
     Ok(())
 }
+/// The cores in a socket and the sockets, or hyphens where the system does not
+/// say which socket a processor is in.
+fn placement(cpus: &[Cpu], cores: usize, sockets: usize) -> [String; 2] {
+    if cpus.iter().any(|cpu| cpu.unplaced) {
+        return ["-".into(), "-".into()];
+    }
+    [(cores / sockets).to_string(), sockets.to_string()]
+}
 fn size_text(bytes: u64, raw: bool) -> String {
     if raw {
         return bytes.to_string();
@@ -406,7 +414,8 @@ fn size_text(bytes: u64, raw: bool) -> String {
 // proc_cpuinfo(5): ARM publishes one processor record per online CPU.
 fn read(root: &Path, summary: &mut BTreeMap<&'static str, Vec<u8>>) -> Result<Vec<Cpu>, OsString> {
     let path = root.join("proc/cpuinfo");
-    let data = bu_proc::Proc::new(root).read("cpuinfo").map_err(|e| {
+    let proc = bu_proc::Proc::new(root);
+    let data = proc.read("cpuinfo").map_err(|e| {
         use std::os::unix::ffi::OsStringExt;
         let mut text = b"failed to determine number of CPUs: ".to_vec();
         text.extend_from_slice(path.as_os_str().as_encoded_bytes());
@@ -414,6 +423,16 @@ fn read(root: &Path, summary: &mut BTreeMap<&'static str, Vec<u8>>) -> Result<Ve
         text.extend_from_slice(bu_diag::file_error(&e).as_bytes());
         OsString::from_vec(text)
     })?;
+    parse(&data, proc.native(), summary)
+}
+/// A native record without a `physical id` leaves the socket unknown. A file
+/// without one is from a machine with a single socket or an ARM kernel, and
+/// counts as one.
+fn parse(
+    data: &[u8],
+    native: bool,
+    summary: &mut BTreeMap<&'static str, Vec<u8>>,
+) -> Result<Vec<Cpu>, OsString> {
     let mut rows = Vec::new();
     for line in data.split(|&b| b == b'\n') {
         let Some(i) = line.iter().position(|&b| b == b':') else {
@@ -432,12 +451,16 @@ fn read(root: &Path, summary: &mut BTreeMap<&'static str, Vec<u8>>) -> Result<Ve
             rows.push(Cpu {
                 id,
                 core: id,
+                unplaced: native,
                 ..Cpu::default()
             })
         } else if let Some(cpu) = rows.last_mut() {
             match key {
                 b"core id" => cpu.core = number()?,
-                b"physical id" => cpu.socket = number()?,
+                b"physical id" => {
+                    cpu.socket = number()?;
+                    cpu.unplaced = false
+                }
                 b"model name" | b"Model name" => cpu.model = value.to_vec(),
                 _ => {
                     let label = match key {

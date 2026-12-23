@@ -6,7 +6,7 @@
 //! keyed one. Files with no native counterpart, such as smaps and io, do
 //! not exist here. A task directory is named by the thread's ID, as
 //! pthread_threadid_np(3) reports it on macOS and thr_self(2) on FreeBSD.
-use crate::{Internet, Open};
+use crate::{Internet, Open, USER_HZ as HZ};
 use bu_sys::procinfo as host;
 use std::{
     collections::BTreeMap,
@@ -18,8 +18,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// proc(5) USER_HZ, the clock tick of the time fields.
-const HZ: u64 = 100;
 /// proc_pid_stat(5) and proc_pid_statm(5) count 4 KiB pages.
 const PAGE: u64 = 4096;
 
@@ -80,6 +78,13 @@ fn joined(strings: Vec<Vec<u8>>) -> Vec<u8> {
         out.push(0);
     }
     out
+}
+
+/// A path in a record of one line, with a newline as proc_pid_maps(5) writes it.
+fn one_line(path: &[u8]) -> Vec<u8> {
+    path.split(|&b| b == b'\n')
+        .collect::<Vec<_>>()
+        .join(&b"\\012"[..])
 }
 
 fn since_boot(boot: (i64, i64), at: (u64, u64)) -> u64 {
@@ -209,7 +214,7 @@ fn maps(pid: u32) -> Result<Vec<u8>> {
         );
         if !r.path.is_empty() {
             out.push(b' ');
-            out.extend_from_slice(&r.path);
+            out.extend_from_slice(&one_line(&r.path));
         }
         out.push(b'\n');
     }
@@ -393,20 +398,24 @@ fn system_stat() -> Result<Vec<u8>> {
 }
 
 /// proc_cpuinfo(5): the processors, with the threads of a core next to each
-/// other.
+/// other. A row has a `physical id` only where the socket is known.
 #[cfg(target_os = "freebsd")]
-fn cpuinfo() -> Result<Vec<u8>> {
-    let p = host::processors()?;
+fn cpuinfo(p: &host::Processors) -> Vec<u8> {
+    let socket = if p.one_socket { "physical id\t: 0\n" } else { "" };
     let mut out = Vec::new();
     for n in 0..p.count {
         out.extend_from_slice(format!("processor\t: {n}\nmodel name\t: ").as_bytes());
         out.extend_from_slice(&p.model);
         out.extend_from_slice(
-            format!("\ncpu MHz\t\t: {}.000\ncore id\t\t: {}\n\n", p.mhz, n / p.threads_per_core)
-                .as_bytes(),
+            format!(
+                "\ncpu MHz\t\t: {}.000\n{socket}core id\t\t: {}\n\n",
+                p.mhz,
+                n / p.threads_per_core
+            )
+            .as_bytes(),
         );
     }
-    Ok(out)
+    out
 }
 
 /// proc_vmstat(5): what the disks moved in KiB, and the pages swapped.
@@ -463,7 +472,7 @@ fn sockets(name: &[u8]) -> Result<Vec<u8>> {
             );
             if !s.path.is_empty() {
                 out.push(b' ');
-                out.extend_from_slice(&s.path);
+                out.extend_from_slice(&one_line(&s.path));
             }
             out.push(b'\n');
         }
@@ -529,7 +538,7 @@ pub fn read(name: &Path) -> Result<Vec<u8>> {
         #[cfg(target_os = "freebsd")]
         [b"diskstats"] => diskstats(),
         #[cfg(target_os = "freebsd")]
-        [b"cpuinfo"] => cpuinfo(),
+        [b"cpuinfo"] => Ok(cpuinfo(&host::processors()?)),
         #[cfg(target_os = "freebsd")]
         [b"net", name] => sockets(name),
         #[cfg(target_os = "macos")]
@@ -737,6 +746,43 @@ mod tests {
         assert_eq!(find(listener.as_raw_fd()), (true, server, None, 10));
         let ours = client.local_addr().unwrap();
         assert_eq!(find(client.as_raw_fd()), (true, ours, Some(server), 1));
+    }
+
+    // A name with a newline would otherwise end the record, and the rest would
+    // be read as a malformed one.
+    #[test]
+    fn a_path_stays_on_its_line() {
+        assert_eq!(one_line(b"/tmp/my service.sock"), b"/tmp/my service.sock");
+        assert_eq!(one_line(b"/tmp/a\nb\n"), b"/tmp/a\\012b\\012");
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_unix_socket_keeps_its_whole_path() {
+        let path = std::env::temp_dir().join(format!("bu proc\nunix-{}", std::process::id()));
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let list = Proc::new("/").net(crate::Net::Unix).unwrap();
+        fs::remove_file(&path).unwrap();
+        let shown = one_line(path.as_os_str().as_bytes());
+        assert!(list.iter().any(|s| s.path == shown));
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_processor_names_its_socket_only_when_it_is_known() {
+        let mut p = host::Processors {
+            count: 4,
+            threads_per_core: 2,
+            one_socket: false,
+            model: b"A processor".to_vec(),
+            mhz: 2000,
+        };
+        let text = String::from_utf8(cpuinfo(&p)).unwrap();
+        assert!(!text.contains("physical id"));
+        assert_eq!(text.matches("core id\t\t: 1\n").count(), 2);
+        p.one_socket = true;
+        let text = String::from_utf8(cpuinfo(&p)).unwrap();
+        assert_eq!(text.matches("\nphysical id\t: 0\n").count(), 4);
     }
 
     #[test]
