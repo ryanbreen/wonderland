@@ -53,6 +53,29 @@ checks the exchange, and joins the worker. The guest and host use the same
 fixture. The recorder writes the loopback and wildcard addresses as tokens.
 Comparison expands them to their exact numeric values.
 
+## Private networks
+
+ip and ss show and change the kernel's network, so their cases run in a network of
+their own. The container has no network but the one its fixture sets up, and
+NET_ADMIN and NET_RAW reach only that. Nothing touches the host's interfaces.
+
+- A fixture with a `network.sh` sets up a network that all of its cases look at.
+- A fixture with a `change.sh` has one case, which changes the network. The
+  reference and our command each get a container. Afterwards the reference
+  prints the state of both, which must agree.
+
+The golden is the reference's output. Our command must print the same from the
+same network, and its record of what the kernel answered becomes the fixture's
+`kernel` file (see [bu-netcfg](../../userland/crates/bu-netcfg/README.md)), so the
+case replays on any host. A fixture that lists `proc/net/tcp` stands for a
+kernel without netlink, as Breenix's is, and gets no `kernel` file. bcapture
+fills in the files that a fixture lists under `proc/net`, and for an entry
+`proc/NUMBER` the processes that hold sockets. Other files stay as written.
+
+A recapture rewrites these fixtures, because inode numbers and hardware
+addresses change. Set `BCAPTURE_LINUX_IMAGE` as above. It needs the
+aarch64 or x86-64 musl target that matches the image.
+
 ## Archives and compressors
 
 For output files, use the [tree field](../../userland/btest/README.md#outputs-and-decoder-cases).

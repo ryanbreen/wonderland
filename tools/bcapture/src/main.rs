@@ -12,6 +12,7 @@ use wait_timeout::ChildExt;
 mod accounts;
 mod battery;
 mod cross;
+mod network;
 mod tokens;
 use cross::Support;
 
@@ -1137,6 +1138,7 @@ fn run() -> Result<()> {
         staged.push((file, golden.join(name)));
         Ok(())
     };
+    let mut networks = network::capture(dir, &suite, &oracle)?;
     let mut captured = std::collections::HashMap::new();
     let mut batch = if debian
         && suite.binary == "diff"
@@ -1154,8 +1156,13 @@ fn run() -> Result<()> {
         if cross::compressed_member(case, &suite.binary) {
             case.cross_decode = true;
         }
+        let network = networks.goldens.remove(id);
+        // network.rs has already replaced the changing fields of its captures.
+        let fields = network.is_none();
         let result = if let Some(results) = &mut batch {
             results.next().ok_or("missing revision")?
+        } else if let Some(result) = network {
+            result
         } else {
             capture(dir, &oracle, case, support.as_ref()).map_err(|e| format!("{id}: {e}"))?
         };
@@ -1192,7 +1199,10 @@ fn run() -> Result<()> {
         } else if !case.tree.is_empty() {
             return Err(format!("{id}: missing output tree").into());
         }
-        let mut stdout = tokens::replace(&suite.binary, id, result.out)?;
+        let mut stdout = result.out;
+        if fields {
+            stdout = tokens::replace(&suite.binary, id, stdout)?
+        }
         if suite.binary == "ldd" && id == "versions" {
             // Static inspection has no runtime load addresses. Preserve the
             // complete dependency list and version block, including paths.
@@ -1246,6 +1256,11 @@ fn run() -> Result<()> {
         }
     }
     stage("ORACLE".into(), records.as_bytes())?;
+    for (path, text) in networks.fixtures {
+        let mut file = NamedTempFile::new_in(&golden)?;
+        file.write_all(text.as_bytes())?;
+        staged.push((file, path));
+    }
     for (file, path) in staged {
         file.persist(path)?;
     }
