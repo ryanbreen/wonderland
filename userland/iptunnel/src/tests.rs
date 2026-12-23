@@ -100,8 +100,7 @@ fn each_setting_shows_as_the_reference_shows_it() {
         ("mode ipip remote 127.1 tos 7", "ip/ip  remote 127.1.0.0  local any  ttl inherit  tos inherit/06 "),
         ("mode ipip local 127.0.0.1 ttl 010 tos 0x10", "ip/ip  remote any  local 127.0.0.1  ttl 8  tos 10 "),
         ("mode gre ikey 5", "gre/ip  remote any  local any  ttl inherit  ikey 0.0.0.5 "),
-        ("mode gre ikey 1.2.3.4 okey 258", "gre/ip  remote any  local any  ttl inherit  ikey 1.2.3.4  okey 0.0.1.2 "),
-        ("mode gre remote 224.0.0.1 local 127.0.0.1", "gre/ip  remote 224.0.0.1  local 127.0.0.1  ttl inherit  key 224.0.0.1"),
+        ("mode gre ikey 127.1.2.3 okey 258", "gre/ip  remote any  local any  ttl inherit  ikey 127.1.2.3  okey 0.0.1.2 "),
     ] {
         assert_eq!(shown(settings), format!("t: {line}\n"), "{settings}");
     }

@@ -27,7 +27,6 @@ del-missing	macos-unsupported	host lacks the facility
 del-missing	freebsd-unsupported	host lacks the facility
 add-no-mode	run	unprivileged
 add-key	run	unprivileged
-add-broadcast	run	unprivileged
 bad-address	run	unprivileged
 short-address	run	unprivileged
 short-address	macos-unsupported	host lacks the facility

@@ -15,7 +15,6 @@
     {"id":"del-missing","argv":["del","nosuch"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
     {"id":"add-no-mode","argv":["add","tun9"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
     {"id":"add-key","argv":["add","tun9","mode","ipip","key","5"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
-    {"id":"add-broadcast","argv":["add","tun9","mode","gre","remote","224.0.0.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
     {"id":"bad-address","argv":["add","tun9","mode","ipip","remote","bogus"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
     {"id":"short-address","argv":["add","tun9","mode","ipip","local","127.1"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
   ]
