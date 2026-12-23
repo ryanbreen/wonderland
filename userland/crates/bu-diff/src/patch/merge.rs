@@ -185,7 +185,6 @@ pub fn merge(
     loose: bool,
     base: bool,
 ) -> Result<Merged> {
-    let delta = transport(delta);
     let src = split(source);
     let same = |a: &[u8], b: &[u8]| a == b || loose && loose_match(a, b);
     let equal =
@@ -195,11 +194,11 @@ pub fn merge(
     let mut moved = false;
     let mut cursor = 0;
     let mut offset = 0;
-    for mut h in parse(&delta)? {
+    for mut h in parse(delta)? {
         if reverse {
             std::mem::swap(&mut h.old, &mut h.new);
         }
-        let exact = locate(&src, &h, cursor, offset, 0, loose);
+        let exact = locate(&src, &h, cursor, offset, 0, &same);
         let found = if let Some(p) = &exact {
             moved |= p.offset != 0;
             Region {

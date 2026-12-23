@@ -5066,6 +5066,7 @@ dependencies = [
  "bu-diff",
  "bu-io",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-time",
 ]

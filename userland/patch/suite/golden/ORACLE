@@ -27,3 +27,44 @@ input	breenix-w2f-patch patch	GNU patch 2.7.6
 merged	breenix-w2f-patch patch	GNU patch 2.7.6
 merge-hunks	breenix-w2f-patch patch	GNU patch 2.7.6
 merge-placed	breenix-w2f-patch patch	GNU patch 2.7.6
+directory	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+spacing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+unified-only	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+unified-refuses	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+backup-numbered	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+backup-names	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+backup-basename	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+suffix-needs-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+mismatch-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+mismatch-no-backup	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+posix	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+reject-file	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+reject-context	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+reject-unified	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+reject-reversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+reject-stdout	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+batch	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+batch-missing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+missing	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+batch-unreversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+forward-unreversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+force	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+quoted-name	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+quoting-style	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+strip-returns	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+binary	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+binary-endings	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+ifdef	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+ifdef-reversed	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+set-utc	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+set-time-mismatch	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+verbose	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+verbose-context	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+verbose-skip	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+create-occupied	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+create-anyway	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+bad-strip	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+bad-directory	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+bad-input	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+bad-option	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
+extra-operand	sha256:9cc0f43d2e463316fbed845a578e014385070e38ce652e4d416a2e49a4fda670 patch	patch 2.7.6-7+deb12u1
