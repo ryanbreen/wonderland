@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **582 commands.** 581 stand in for programs from 86 existing packages, and the other
+- **582 commands.** 581 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **365,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -32,17 +32,17 @@ the project's test tools and shared libraries.
 
 | Package | Count | Commands |
 |---|---:|---|
-| **GNU coreutils**<br>files, text, checksums, and the rest of the basics | 105 | `[ arch b2sum base32 base64 basename basenc cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
-| **GNU grep** | 3 | `egrep fgrep grep` |
+| **GNU Coreutils**<br>files, text, checksums, and the rest of the basics | 105 | `[ arch b2sum base32 base64 basename basenc cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| **GNU Grep** | 3 | `egrep fgrep grep` |
 | **GNU sed** | 1 | `sed` |
-| **GNU awk** | 2 | `awk gawk` |
-| **GNU findutils** | 4 | `find locate updatedb xargs` |
-| **GNU diffutils** | 4 | `cmp diff diff3 sdiff` |
+| **GNU Awk** | 2 | `awk gawk` |
+| **GNU Findutils** | 4 | `find locate updatedb xargs` |
+| **GNU Diffutils** | 4 | `cmp diff diff3 sdiff` |
 | **GNU patch** | 1 | `patch` |
 | **GNU bc**<br>arbitrary-precision calculators | 2 | `bc dc` |
-| **GNU m4**<br>macro processor | 1 | `m4` |
+| **GNU M4**<br>macro processor | 1 | `m4` |
 | **GNU which** | 1 | `which` |
-| **GNU time** | 1 | `time` |
+| **GNU Time** | 1 | `time` |
 | **file** | 1 | `file` |
 | **tree** | 1 | `tree` |
 | **pv**<br>pipe progress | 1 | `pv` |
@@ -54,7 +54,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **GNU tar** | 1 | `tar` |
-| **GNU gzip** | 14 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
+| **GNU Gzip** | 14 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
 | **bzip2** | 11 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
 | **XZ Utils** | 23 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | **Zstandard** | 6 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
@@ -62,7 +62,7 @@ the project's test tools and shared libraries.
 | **UnZip** | 3 | `funzip unzip zipinfo` |
 | **GNU cpio** | 1 | `cpio` |
 | **lzop** | 1 | `lzop` |
-| **GNU sharutils**<br>shell archives and uuencoding | 4 | `shar unshar uudecode uuencode` |
+| **GNU Sharutils**<br>shell archives and uuencoding | 4 | `shar unshar uudecode uuencode` |
 
 ### Shell, editors, pagers, and manuals
 
@@ -84,17 +84,18 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 119 | `addpart agetty bits blkdiscard blkid blockdev cal cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel delpart dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck.minix fsfreeze fstrim getino getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs irqtop isosize last lastb linux32 linux64 logger login look losetup lsblk lsclocks lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mesg mkfs mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpgid setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare utmpdump uuidgen uuidparse waitpid wall wdctl whereis wipefs write x86_64` |
 | **procps**<br>processes and memory | 19 | `free hugetop kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
-| **PSmisc** | 6 | `fuser killall peekfd prtstat pslog pstree` |
+| **psmisc** | 6 | `fuser killall peekfd prtstat pslog pstree` |
 | **lsof** | 1 | `lsof` |
 | **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
-| **shadow**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
+| **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
 | **adduser** | 4 | `addgroup adduser delgroup deluser` |
 | **sudo** | 2 | `sudo visudo` |
-| **cron and cronie** | 4 | `cron crond cronnext crontab` |
+| **cron** | 2 | `cron crontab` |
+| **cronie** | 2 | `crond cronnext` |
 | **anacron** | 1 | `anacron` |
 | **logrotate** | 1 | `logrotate` |
 | **sysvinit** | 8 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
-| **GNU acct**<br>login and process accounting | 6 | `ac accton dump-acct dump-utmp lastcomm sa` |
+| **GNU Accounting Utilities**<br>login and process accounting | 6 | `ac accton dump-acct dump-utmp lastcomm sa` |
 | **sysklogd**<br>kernel log | 1 | `klogd` |
 | **dpkg** | 1 | `start-stop-daemon` |
 | **debianutils** | 1 | `run-parts` |
@@ -113,8 +114,8 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | `ip ss` |
 | **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | **iputils** | 4 | `arping clockdiff ping6 tracepath` |
-| **GNU inetutils** | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
-| **BIND**<br>DNS lookups | 3 | `dig host nslookup` |
+| **GNU Inetutils** | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| **BIND 9**<br>DNS lookups | 3 | `dig host nslookup` |
 | **whois** | 2 | `mkpasswd whois` |
 | **OpenBSD netcat** | 1 | `nc` |
 | **socat** | 1 | `socat` |
@@ -130,16 +131,17 @@ the project's test tools and shared libraries.
 
 | Package | Count | Commands |
 |---|---:|---|
-| **GNU binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
+| **GNU Binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | **e2fsprogs**<br>ext2 file systems | 18 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mklost+found resize2fs tune2fs` |
 | **dosfstools**<br>FAT file systems | 10 | `dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat` |
-| **GNU parted** | 1 | `partprobe` |
+| **GNU Parted** | 1 | `partprobe` |
 | **acl** | 3 | `chacl getfacl setfacl` |
 | **attr** | 3 | `attr getfattr setfattr` |
 | **pciutils** | 1 | `lspci` |
 | **usbutils** | 1 | `lsusb` |
 | **GNU ncurses**<br>terminal descriptions | 10 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
-| **kbd**<br>keyboard, fonts, and virtual consoles | 26 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop vlock` |
+| **kbd**<br>keyboard, fonts, and virtual consoles | 25 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
+| **vlock**<br>console locking | 1 | `vlock` |
 | **fbset** | 1 | `fbset` |
 | **beep** | 1 | `beep` |
 | **xterm** | 1 | `resize` |
@@ -152,7 +154,7 @@ Some of these names are large programs in their own right:
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
-- **`awk`** follows GNU awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
+- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
   mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, and
   extended attributes.
