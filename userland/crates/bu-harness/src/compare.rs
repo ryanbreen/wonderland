@@ -87,6 +87,8 @@ pub fn check(
             }
         }
     }
+    goldens.out = pipes(&goldens.out, out, scratch)?;
+    goldens.err = pipes(&goldens.err, &err, scratch)?;
     random(&mut goldens, out)?;
     if case.env.contains_key("BTEST_TIME") {
         goldens.out = times(&goldens.out, out)?;
@@ -140,6 +142,44 @@ fn replace(text: &mut Vec<u8>, key: &[u8], value: &[u8]) {
         text.splice(at..at + key.len(), value.iter().copied());
         at += value.len();
     }
+}
+
+/// `{pipe}` accepts the named pipe that bu-sys's `inherit_pipe` makes in the
+/// case directory on a host whose descriptors above 2 have no names. The whole
+/// path has to match, up to the numbers that keep the name unique.
+fn pipes(expected: &[u8], actual: &[u8], scratch: &Path) -> Result<Vec<u8>, String> {
+    const TOKEN: &[u8] = b"{pipe}";
+    let mut out = Vec::new();
+    let mut rest = expected;
+    while let Some(n) = rest.windows(TOKEN.len()).position(|w| w == TOKEN) {
+        out.extend_from_slice(&rest[..n]);
+        let at = out.len();
+        let mut from = at;
+        let mut take = |literal: Option<&[u8]>| -> Option<()> {
+            let text = actual.get(from..)?;
+            from += match literal {
+                Some(word) => text.starts_with(word).then_some(word.len())?,
+                None => Some(text.iter().take_while(|b| b.is_ascii_digit()).count())
+                    .filter(|&n| n > 0)?,
+            };
+            Some(())
+        };
+        [
+            Some(scratch.as_os_str().as_encoded_bytes()),
+            Some(b"/bu-pipe-"),
+            None,
+            Some(b"-"),
+            None,
+            Some(b"/pipe"),
+        ]
+        .into_iter()
+        .try_for_each(&mut take)
+        .ok_or("expected the name of a private pipe")?;
+        out.extend_from_slice(&actual[at..from]);
+        rest = &rest[n + TOKEN.len()..];
+    }
+    out.extend_from_slice(rest);
+    Ok(out)
 }
 
 /// `{random:N}` in stdout accepts the N letters or digits that mktemp(1)
@@ -245,6 +285,25 @@ mod tests {
         // A separator in place of a field's byte is not a random name.
         let mut g = goldens(pattern);
         assert!(random(&mut g, b"ecf3b67b-9c8--48b7-9cb5-107f9e5bdcdf\n").is_err());
+    }
+
+    #[test]
+    fn pipe_names_match_whole_paths() {
+        let scratch = Path::new("/work/case-two");
+        let expected = b"cmp: EOF on {pipe} after byte 7\n";
+        let actual = b"cmp: EOF on /work/case-two/bu-pipe-41-0/pipe after byte 7\n";
+        assert_eq!(pipes(expected, actual, scratch).unwrap(), actual);
+        for wrong in [
+            &b"cmp: EOF on /dev/fd/5 after byte 7\n"[..],
+            b"cmp: EOF on /work/case-one/bu-pipe-41-0/pipe after byte 7\n",
+            b"cmp: EOF on /work/case-two/bu-pipe-41-/pipe after byte 7\n",
+            b"cmp: EOF on ",
+        ] {
+            assert!(pipes(expected, wrong, scratch).is_err(), "{wrong:?}");
+        }
+        // The rest of the line still has to match.
+        let other = b"cmp: EOF on /work/case-two/bu-pipe-41-0/pipe after byte 8\n";
+        assert_ne!(pipes(expected, other, scratch).unwrap(), other);
     }
 
     #[test]

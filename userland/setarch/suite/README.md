@@ -15,6 +15,13 @@ values with EPERM, so bcapture runs setarch's cases without that profile
 x86 names record an unknown architecture. The `--show=VALUE` cases decode a
 persona without the kernel.
 
+The same release on an x86-64 kernel knows other architectures and has a 32-bit
+domain. Its answers to the seven cases that differ are in
+`hosts/x86_64/golden`, with their own `ORACLE`, and `hosts.tsv` selects them there.
+
+breplay needs the same setting: run the suite's container with
+`--security-opt=seccomp=unconfined` (`tools/breplay/README.md`).
+
 The goldens are Linux's answers. Breenix refuses ADDR_COMPAT_LAYOUT,
 ADDR_LIMIT_3GB, ADDR_LIMIT_32BIT, READ_IMPLIES_EXEC, MMAP_PAGE_ZERO,
 FDPIC_FUNCPTRS, and STICKY_TIMEOUTS with EINVAL (Breenix PR #4413), so on the

@@ -1,3 +1,11 @@
+aarch64	golden	x86_64
+arm	golden	x86_64
+linux32	golden	x86_64
+list	golden	x86_64
+list-after-arch	golden	x86_64
+list-then-show	golden	x86_64
+unknown-arch	golden	x86_64
+unknown-arch	freebsd-unsupported	host lacks the facility
 show	macos-unsupported	host lacks the facility
 show	freebsd-unsupported	host lacks the facility
 show-then-list	macos-unsupported	host lacks the facility
@@ -12,3 +20,37 @@ verbose-no-flag	macos-unsupported	host lacks the facility
 verbose-no-flag	freebsd-unsupported	host lacks the facility
 program-arguments	macos-unsupported	host lacks the facility
 program-arguments	freebsd-unsupported	host lacks the facility
+linux64	macos-unsupported	host lacks the facility
+linux64	freebsd-unsupported	host lacks the facility
+linux32	macos-unsupported	host lacks the facility
+linux32	freebsd-unsupported	host lacks the facility
+uname26	macos-unsupported	host lacks the facility
+uname26	freebsd-unsupported	host lacks the facility
+aarch64	macos-unsupported	host lacks the facility
+aarch64	freebsd-unsupported	host lacks the facility
+no-randomize	macos-unsupported	host lacks the facility
+no-randomize	freebsd-unsupported	host lacks the facility
+no-randomize-long	macos-unsupported	host lacks the facility
+no-randomize-long	freebsd-unsupported	host lacks the facility
+compat-layout	macos-unsupported	host lacks the facility
+compat-layout	freebsd-unsupported	host lacks the facility
+limit-3gb	macos-unsupported	host lacks the facility
+limit-3gb	freebsd-unsupported	host lacks the facility
+ignored-4gb	macos-unsupported	host lacks the facility
+ignored-4gb	freebsd-unsupported	host lacks the facility
+limit-32bit	macos-unsupported	host lacks the facility
+limit-32bit	freebsd-unsupported	host lacks the facility
+uname-two-six	macos-unsupported	host lacks the facility
+uname-two-six	freebsd-unsupported	host lacks the facility
+uname26-flag	macos-unsupported	host lacks the facility
+uname26-flag	freebsd-unsupported	host lacks the facility
+read-implies-exec	macos-unsupported	host lacks the facility
+read-implies-exec	freebsd-unsupported	host lacks the facility
+all-flags	macos-unsupported	host lacks the facility
+all-flags	freebsd-unsupported	host lacks the facility
+verbose	macos-unsupported	host lacks the facility
+verbose	freebsd-unsupported	host lacks the facility
+end-of-options	macos-unsupported	host lacks the facility
+end-of-options	freebsd-unsupported	host lacks the facility
+long-prefix	macos-unsupported	host lacks the facility
+long-prefix	freebsd-unsupported	host lacks the facility

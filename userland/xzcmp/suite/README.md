@@ -6,6 +6,13 @@ The daily options are `-s -n -i -l`. See
 The reference is XZ Utils 5.8.1 in the pinned Debian image. The cases run our
 cmp.
 
+On FreeBSD, where a descriptor above 2 has no name, cmp reads one of two expanded
+files from a named pipe, and its messages hold that pipe's path. The files under
+`hosts/freebsd` are the reference's with `{pipe}` in place of `/dev/fd/5`.
+
+In `damaged`, xz's message about the file comes before cmp's about the end of the
+data, because the pipe stays open until the first is written.
+
 The reference's message for a missing file holds a line number of its shell.
 This command writes `cannot open FILE: REASON`, which the host tests (`cargo
 test -p xzdiff`) cover. They also cover detached option values, options after

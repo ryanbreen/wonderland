@@ -19,6 +19,8 @@ pub struct Variant<'a> {
     stderr: bool,
     nice: bool,
     stty: bool,
+    /// The directory under `hosts` whose `golden` replaces the whole capture.
+    golden: Option<&'static str>,
     argv: Option<Vec<OsString>>,
     creates: Vec<&'a OsStr>,
     refused: bool,
@@ -139,6 +141,24 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
             (Some("stderr"), Some(os @ ("linux" | "macos" | "freebsd")), None) => {
                 variant.stderr |= os == env::consts::OS;
             }
+            // What the reference printed and returned on this architecture.
+            (Some("golden"), Some("x86_64"), None) => {
+                if env::consts::ARCH == "x86_64" {
+                    variant.golden = Some("x86_64");
+                }
+            }
+            // A tunnel's kind exists only with its interface, which the kernel
+            // makes in each network namespace.
+            (Some("linux-interface"), Some(name), None) if !name.is_empty() => {
+                #[cfg(target_os = "linux")]
+                if !interface(
+                    &fs::read_to_string("/proc/net/dev").op("read interfaces")?,
+                    name,
+                ) {
+                    variant.unsupported = Some(Reason::MissingFacility);
+                    variant.missing_on_host = true;
+                }
+            }
             (Some("nice"), Some("inherited"), None)
                 if suite.program == "nice" && case.argv.last().is_some_and(|a| a == "nice") =>
             {
@@ -257,11 +277,30 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
         }
         if variant.stdout.is_some() && (variant.stty || variant.nice)
             || variant.stderr && variant.stty
+            || variant.golden.is_some() && (variant.stdout.is_some() || variant.stderr)
         {
             return Err(format!("{id}: conflicting output variants").into());
         }
     }
     Ok(variants)
+}
+
+/// Whether proc_net_dev(5) lists an interface.
+#[cfg(any(test, target_os = "linux"))]
+fn interface(table: &str, name: &str) -> bool {
+    table
+        .lines()
+        .skip(2)
+        .any(|line| line.split(':').next().is_some_and(|n| n.trim() == name))
+}
+
+#[test]
+fn listed_interfaces() {
+    let table = "Inter-|   Receive\n face |bytes\n    lo:       0\n tunl0:       0\n";
+    assert!(interface(table, "tunl0") && interface(table, "lo"));
+    assert!(
+        !interface(table, "tunl") && !interface(table, "gre0") && !interface(table, " face |bytes")
+    );
 }
 
 /// Cases where the host answers a query that the shared golden refuses. The
@@ -470,8 +509,8 @@ impl Variant<'_> {
             }
             golden.out = id.stdout;
         }
-        if self.stty {
-            let native = Goldens::load(&suite.join("hosts").join(env::consts::OS), &case.id)?;
+        if let Some(host) = self.golden.or(self.stty.then_some(env::consts::OS)) {
+            let native = Goldens::load(&suite.join("hosts").join(host), &case.id)?;
             golden.out = native.out;
             golden.err = native.err;
             golden.status = native.status;
