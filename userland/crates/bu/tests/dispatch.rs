@@ -58,11 +58,12 @@ fn shell_names_start_psh() {
 }
 
 #[test]
-fn version_option_names_bu_itself() {
+fn version_option_prints_the_release() {
     let out = bu().arg("--version").output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let want = concat!("bu (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");
-    assert_eq!(out.stdout, want.as_bytes());
+    let release = include_str!("../../../CORE-RELEASE").lines().last().unwrap();
+    assert!(release.starts_with(|c: char| c.is_ascii_digit()));
+    assert_eq!(out.stdout, format!("bu (Wonderland) {release}\n").as_bytes());
     assert!(out.stderr.is_empty());
 }
 

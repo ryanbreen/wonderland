@@ -165,7 +165,7 @@ Some of these names are large programs in their own right:
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, and several open files at once, and it
   replaces a file only after the new text is safely on disk.
-- **`man`** and **`nroff`** format pages with a roff formatter written here. 587 manual
+- **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
   pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here.

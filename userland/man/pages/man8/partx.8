@@ -76,7 +76,7 @@ Describe each step.
 Listing works on every host. Adding, removing, and updating use BLKPG,
 which Linux and Breenix serve on a whole disk with root. Adding the
 partitions of an image file needs a loop device, which Breenix does not
-yet provide (need K40), so \-a on an image is refused there. macOS and
+yet provide, so \-a on an image is refused there. macOS and
 FreeBSD have no BLKPG.
 .SH BUGS
 GPT is read only with 512-byte sectors. On a disk with 4096-byte

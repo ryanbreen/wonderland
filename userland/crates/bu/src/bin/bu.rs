@@ -124,9 +124,13 @@ fn list() -> io::Result<()> {
     out.flush()
 }
 
+/// bu prints the release, and each command its own version.
 fn version() -> io::Result<()> {
-    let version = env!("CARGO_PKG_VERSION");
-    writeln!(io::stdout(), "{}", bu_diag::version_line("bu", version))
+    let release = include_str!("../../../../CORE-RELEASE")
+        .lines()
+        .find(|line| !line.starts_with('#'))
+        .unwrap_or_default();
+    writeln!(io::stdout(), "{}", bu_diag::version_line("bu", release))
 }
 
 fn install(dir: &OsStr, hard: bool, privileged: bool) -> io::Result<()> {
