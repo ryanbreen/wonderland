@@ -80,6 +80,46 @@ fn build(
     Ok(path.join(binary))
 }
 
+/// The musl target of the reference image's architecture.
+fn target_of(oracle: &Oracle) -> Result<&'static str> {
+    let arch = Command::new("docker")
+        .args([
+            "image",
+            "inspect",
+            "--format",
+            "{{.Architecture}}",
+            oracle.image(),
+        ])
+        .output()?;
+    if !arch.status.success() {
+        return Err("cannot identify image architecture".into());
+    }
+    match arch.stdout.trim_ascii() {
+        b"arm64" => Ok("aarch64-unknown-linux-musl"),
+        b"amd64" => Ok("x86_64-unknown-linux-musl"),
+        _ => Err("unsupported image architecture".into()),
+    }
+}
+/// A static program of the suite's workspace that runs in the image.
+pub fn helper(
+    dir: &Path,
+    oracle: &Oracle,
+    package: &str,
+    kind: &str,
+    name: &str,
+) -> Result<PathBuf> {
+    if !matches!(oracle, Oracle::Linux { .. }) {
+        return Err("private networks require --linux".into());
+    }
+    build(
+        &workspace_for(dir)?,
+        target_of(oracle)?,
+        package,
+        kind,
+        name,
+    )
+}
+
 impl Support {
     pub fn new(
         dir: &Path,
@@ -105,23 +145,7 @@ impl Support {
         if !matches!(oracle, Oracle::Linux { .. }) {
             return Err("tree and cross-decode captures require --linux".into());
         }
-        let arch = Command::new("docker")
-            .args([
-                "image",
-                "inspect",
-                "--format",
-                "{{.Architecture}}",
-                oracle.image(),
-            ])
-            .output()?;
-        if !arch.status.success() {
-            return Err("cannot identify image architecture".into());
-        }
-        let target = match arch.stdout.trim_ascii() {
-            b"arm64" => "aarch64-unknown-linux-musl",
-            b"amd64" => "x86_64-unknown-linux-musl",
-            _ => return Err("unsupported image architecture".into()),
-        };
+        let target = target_of(oracle)?;
         let workspace = workspace_for(dir)?;
         let tree = if tree {
             Some((

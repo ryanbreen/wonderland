@@ -16,6 +16,7 @@ mod job;
 mod options;
 mod selectors;
 mod variants;
+mod words;
 
 use bu_case::{json::Json, Case, Fixture, Stdout, Suite};
 #[cfg(target_os = "linux")]
