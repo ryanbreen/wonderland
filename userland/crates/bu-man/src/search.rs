@@ -96,7 +96,7 @@ fn from_lines(text: &str) -> io::Result<Index> {
 /// hierarchy without a readable index has no entries.
 pub fn load(config: &Config, pages: &Path) -> io::Result<Index> {
     let cache = config.cache(pages);
-    for directory in [cache, pages] {
+    for directory in [cache.as_path(), pages] {
         if let Ok(index) = Index::read(&directory.join(index::FILE)) {
             return Ok(index);
         }

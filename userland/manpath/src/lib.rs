@@ -83,7 +83,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if parsed.has("catpath") {
         paths = paths
             .iter()
-            .map(|p| config.cache(p).to_owned())
+            .map(|p| config.cache(p))
             .collect::<Vec<PathBuf>>();
     }
     let mut line = config::join(&paths);

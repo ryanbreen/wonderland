@@ -62,21 +62,20 @@ fn bytes_in_names() {
     assert!(text.contains("\nE\tq\\xff\t1\t1\t"), "{text}");
 }
 
+/// An edit in place leaves the directory's time as it was, and the reference
+/// does not see it.
 #[test]
 fn updates_follow_the_pages() {
     let host = sample("mandb-update");
     host.run(BIN, &["-uq", "m"]);
-    // A changed page loses the names it no longer has.
-    host.file("m/man1/a.1", page("a, c", "two"))
-        .touch("m/man1", 1_700_000_010);
-    host.run(BIN, &["-uq", "m"]);
+    // A changed page loses the names it no longer has, even with -p.
+    host.file("m/man1/a.1", page("a, c", "two"));
+    host.run(BIN, &["-uqp", "m"]);
     assert_eq!(names(&host, "m/index.db"), ["a|A|two", "c|C|", "z|B|two"]);
     // A page that is gone stays only with -p.
     std::fs::remove_file(host.path("m/man1/z.1")).unwrap();
-    host.touch("m/man1", 1_700_000_020);
     host.run(BIN, &["-uqp", "m"]);
     assert_eq!(names(&host, "m/index.db").len(), 3);
-    host.touch("m/man1", 1_700_000_030);
     let (_, out, _) = host.run(BIN, &["-u", "m"]);
     assert!(out.ends_with("1 old database entry was purged.\n"), "{out}");
     assert_eq!(names(&host, "m/index.db"), ["a|A|two", "c|C|"]);
@@ -130,4 +129,64 @@ fn a_test_writes_nothing() {
     assert_eq!((status, out.as_str()), (0, ""));
     assert!(err.ends_with("whatis parse for bad(1) failed\n"), "{err}");
     assert!(!host.exists("m/index.db"));
+}
+
+/// A page that had no usable NAME has no entry to compare with.
+#[test]
+fn a_repaired_page_is_found() {
+    let host = sample("mandb-repaired");
+    host.file("m/man1/n.1", "no name\n")
+        .touch("m/man1/n.1", 1_700_000_000);
+    host.run(BIN, &["-uq", "m"]);
+    host.touch("m/index.db", 1_700_000_010)
+        .file("m/man1/n.1", page("n", "new"));
+    host.run(BIN, &["-uq", "m"]);
+    assert_eq!(names(&host, "m/index.db")[2], "n|A|new");
+    // Nothing changed since, so nothing is read.
+    let (_, out, err) = host.run(BIN, &["-u", "m"]);
+    assert!(
+        out.contains("\n0 manual pages were added.\n") && err.is_empty(),
+        "{out}{err}"
+    );
+}
+
+#[test]
+fn an_alias_follows_a_page_in_another_section() {
+    let host = sample("mandb-alias");
+    host.file("m/man3/y.3", ".so man1/a.1\n");
+    host.run(BIN, &["-uq", "m"]);
+    host.file("m/man1/a.1", page("a", "two"));
+    let (_, out, _) = host.run(BIN, &["-u", "m"]);
+    assert_eq!(
+        names(&host, "m/index.db"),
+        ["a|A|two", "y|B|two", "z|B|two"]
+    );
+    assert!(out.contains("\n2 manual pages were added.\n"), "{out}");
+}
+
+#[test]
+fn a_test_of_one_file_writes_nothing() {
+    let host = sample("mandb-test-file");
+    host.file("m/man1/bad.1", "no name\n");
+    let (status, out, err) = host.run(BIN, &["-ut", "-f", "m/man1/bad.1", "m"]);
+    assert_eq!((status, out.as_str()), (0, ""));
+    assert!(err.ends_with("whatis parse for bad(1) failed\n"), "{err}");
+    assert_eq!(host.run(BIN, &["-ut", "-f", "m/man1/a.1", "m"]).0, 0);
+    assert!(!host.exists("m/index.db"));
+}
+
+/// The reference reports it and ends with 0.
+#[test]
+fn an_index_that_cannot_be_written() {
+    let host = sample("mandb-unwritable");
+    host.directory("m/index.db");
+    for options in ["-u", "-uc", "-uq"] {
+        let (status, _, err) = host.run(BIN, &[options, "m"]);
+        assert_eq!(status, 1, "{options}");
+        assert!(
+            err.contains("mandb: can't create index cache "),
+            "{options}: {err}"
+        );
+    }
+    assert_eq!(host.run(BIN, &["-u", "-f", "m/man1/a.1", "m"]).0, 1);
 }

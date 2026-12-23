@@ -8,6 +8,7 @@ use std::{fmt, ops::Range};
 pub enum Missing {
     Approximate,
     Drop,
+    Refuse,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub enum Failure {
     Unsupported { to: String, from: String },
     /// No listed set decodes the text. The offset is of the last one tried.
     Invalid { offset: usize, truncated: bool },
+    /// The output set lacks a character, which `Missing::Refuse` reports.
+    Lacking { character: char, to: String },
 }
 
 impl fmt::Display for Failure {
@@ -33,15 +36,26 @@ impl fmt::Display for Failure {
                     "Invalid or incomplete multibyte or wide character"
                 }
             ),
+            Self::Lacking { character, to } => {
+                write!(
+                    f,
+                    "character U+{:04X} is not in {to}",
+                    u32::from(*character)
+                )
+            }
         }
     }
+}
+
+fn is_comment(line: &[u8]) -> bool {
+    line.starts_with(b"'\\\"") || line.starts_with(b".\\\"")
 }
 
 /// Where a page's first line names its character set, in the form
 /// `'\" -*- coding: UTF-8 -*-`.
 pub fn declaration(text: &[u8]) -> Option<Range<usize>> {
     let line = text.split(|&b| b == b'\n').next()?;
-    if !line.starts_with(b"'\\\"") && !line.starts_with(b".\\\"") {
+    if !is_comment(line) {
         return None;
     }
     let find = |from: usize, word: &[u8]| {
@@ -101,24 +115,28 @@ fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool
     Ok(out)
 }
 
-fn encode(text: &str, code: &str, missing: Missing) -> Option<Vec<u8>> {
-    let to = Charset::parse(base(code))?;
+/// Encode `text`, or give the first character that is refused.
+fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u8>, char> {
     let mut out = Vec::with_capacity(text.len());
     // iconv(1): the names without a byte order write a mark first.
     if ["UTF-16", "UTF16", "UTF-32", "UTF32"]
         .iter()
         .any(|n| n.eq_ignore_ascii_case(base(code)))
     {
-        out.extend_from_slice(to.encode('\u{feff}', &mut [0; 4])?);
+        out.extend_from_slice(to.encode('\u{feff}', &mut [0; 4]).unwrap_or_default());
     }
     for c in text.chars() {
         if let Some(bytes) = to.encode(c, &mut [0; 4]) {
             out.extend_from_slice(bytes);
-        } else if missing == Missing::Approximate {
-            out.extend_from_slice(iconv::transliterate(c, false));
+        } else {
+            match missing {
+                Missing::Approximate => out.extend_from_slice(iconv::transliterate(c, false)),
+                Missing::Drop => (),
+                Missing::Refuse => return Err(c),
+            }
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// Convert `text` to `to` from the first of `from` that decodes all of it. A
@@ -140,6 +158,8 @@ pub fn convert(
     };
     let missing = if flag(to, "IGNORE") {
         Missing::Drop
+    } else if flag(to, "TRANSLIT") {
+        Missing::Approximate
     } else {
         missing
     };
@@ -147,7 +167,7 @@ pub fn convert(
     for (i, name) in list.iter().enumerate() {
         let last = i + 1 == list.len();
         let source = Charset::parse(name);
-        let (Some(source), Some(_)) = (source, Charset::parse(base(to))) else {
+        let (Some(source), Some(target)) = (source, Charset::parse(base(to))) else {
             let mode = match missing {
                 _ if to.contains("//") || !last => "",
                 Missing::Approximate if !base(to).eq_ignore_ascii_case("UTF-8") => "//TRANSLIT",
@@ -172,7 +192,12 @@ pub fn convert(
                         decoded.replace_range(range, base(to));
                     }
                 }
-                return Ok(encode(&decoded, to, missing).unwrap_or_default());
+                return encode(&decoded, to, target, missing).map_err(|character| {
+                    Failure::Lacking {
+                        character,
+                        to: base(to).to_owned(),
+                    }
+                });
             }
             Err((offset, truncated)) => failure = Some(Failure::Invalid { offset, truncated }),
         }
@@ -184,15 +209,32 @@ pub fn convert(
 }
 
 /// A page's characters: in the set it declares, else UTF-8 when it is valid,
-/// else `fallback`.
+/// else `fallback`. nroff(1): the declaration may be on the second line, after
+/// another comment.
 pub fn detect(page: &[u8], fallback: &str) -> String {
     let page = page.strip_prefix(b"\xef\xbb\xbf").unwrap_or(page);
-    if declaration(page).is_none() {
+    let second = || {
+        let next = page.iter().position(|&b| b == b'\n')? + 1;
+        let range = declaration(&page[next..]).filter(|_| is_comment(page))?;
+        Some(range.start + next..range.end + next)
+    };
+    let own = declaration(page).or_else(second);
+    if own.is_none() {
         if let Ok(text) = std::str::from_utf8(page) {
             return text.to_owned();
         }
     }
-    text(page, Some(fallback))
+    read(page, own, fallback)
+}
+
+/// A page in the set named at `own`, else `assumed`, without the bytes that
+/// do not decode.
+fn read(page: &[u8], own: Option<Range<usize>>, assumed: &str) -> String {
+    let set = own
+        .and_then(|range| Charset::parse(&declared(&page[range])))
+        .or_else(|| Charset::parse(assumed))
+        .unwrap_or(Charset::Utf8);
+    decode(page, set, true).unwrap_or_default()
 }
 
 /// The text of a page for reading its NAME section: its declared set, else
@@ -202,11 +244,5 @@ pub fn text(page: &[u8], assumed: Option<&str>) -> String {
         Ok(_) => "UTF-8",
         Err(_) => "ISO-8859-1",
     };
-    let own = declaration(page).map(|range| declared(&page[range]));
-    let set = own
-        .as_deref()
-        .and_then(Charset::parse)
-        .or_else(|| Charset::parse(assumed.unwrap_or(guess)))
-        .unwrap_or(Charset::Utf8);
-    decode(page, set, true).unwrap_or_default()
+    read(page, declaration(page), assumed.unwrap_or(guess))
 }

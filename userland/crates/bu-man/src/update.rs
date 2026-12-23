@@ -37,6 +37,8 @@ pub struct Counts {
     pub purged: usize,
     /// Whether an index was written.
     pub written: bool,
+    /// Whether one could not be.
+    pub failed: bool,
 }
 
 pub struct Updater<'a> {
@@ -87,6 +89,39 @@ fn has_cats(section: &str) -> bool {
     section.len() == 1 && section.as_bytes()[0].is_ascii_digit()
 }
 
+/// Where an entry's page is, in the directory of its section.
+fn file_name(entry: &Entry) -> OsString {
+    let name = if entry.kind.is_file() {
+        &entry.name
+    } else {
+        &entry.pointer
+    };
+    let mut file = name::file(name, &entry.extension);
+    if !entry.compression.is_empty() {
+        file.push(".");
+        file.push(&entry.compression);
+    }
+    file
+}
+
+/// Whether a page in this directory was edited since `old` was written at
+/// `written`, which leaves the directory's own time as it was. A page without
+/// a usable NAME has no entry, and so no time of its own there.
+fn edited(directory: &Path, section: &str, old: &Index, written: (i64, u32)) -> bool {
+    let known: HashMap<OsString, (i64, u32)> = old
+        .entries
+        .iter()
+        .filter(|e| !e.kind.is_cat() && e.section == section)
+        .map(|e| (file_name(e), e.modified))
+        .collect();
+    names(directory).into_iter().any(|file| {
+        fs::symlink_metadata(directory.join(&file)).is_ok_and(|meta| match known.get(&file) {
+            Some(&time) => modified(&meta) != time,
+            None => modified(&meta) > written,
+        })
+    })
+}
+
 struct File {
     name: String,
     extension: String,
@@ -117,14 +152,14 @@ impl Updater<'_> {
     /// Update the index of `pages` and then of each directory in it that
     /// holds a translation.
     pub fn hierarchy(&mut self, pages: &Path) {
-        let cache = self.config.cache(pages).to_owned();
         if !pages.is_dir() {
             return;
         }
-        self.one(pages, &cache);
+        self.one(pages, &self.config.cache(pages));
         for name in directories(pages) {
             if !name.as_bytes().starts_with(b"man") {
-                self.one(&pages.join(&name), &cache.join(&name));
+                let inner = pages.join(&name);
+                self.one(&inner, &self.config.cache(&inner));
             }
         }
     }
@@ -158,27 +193,25 @@ impl Updater<'_> {
         for section in &sections {
             let section = section_of(section);
             let cats = cache.join(format!("cat{section}"));
-            if has_cats(&section) && !cats.is_dir() && fs::create_dir_all(&cats).is_err() {
-                self.cannot(format_args!(
-                    "warning: cannot create catdir {}",
-                    cats.display()
-                ));
-                return;
+            if has_cats(&section) && !cats.is_dir() {
+                if let Err(e) = fs::create_dir_all(&cats) {
+                    self.fail("cannot create catdir ", &cats, &e);
+                    return;
+                }
             }
         }
         let old = if existing {
             Index::read(&path).unwrap_or_else(|e| {
-                self.cannot(format_args!(
-                    "can't update index cache {}: {}",
-                    path.display(),
-                    bu_diag::file_error(&e)
-                ));
+                // One that is not readable is made again.
+                self.warn(&path, bu_diag::file_error(&e));
                 Index::default()
             })
         } else {
             Index::default()
         };
-        let index = self.renew(pages, &sections, &old);
+        let written = fs::metadata(&path).map_or((0, 0), |meta| modified(&meta));
+        let before = self.counts.directories;
+        let index = self.renew(pages, &sections, &old, written);
         let mut entries: Entries = index
             .entries
             .into_iter()
@@ -191,31 +224,43 @@ impl Updater<'_> {
             directories: index.directories,
             entries,
         };
-        if index == old && existing {
+        // After any page is read, the index's time says when.
+        if index == old && existing && self.counts.directories == before {
             return;
         }
         match index.write(&path) {
             Ok(()) => self.counts.written = true,
-            Err(e) => self.cannot(format_args!(
-                "can't create index cache {}: {}",
-                path.display(),
-                bu_diag::file_error(&e)
-            )),
+            Err(e) => self.fail("can't create index cache ", &path, &e),
         }
     }
 
-    fn cannot(&self, text: impl Display) {
-        if !self.options.quiet {
-            command::report(self.command, text.to_string().as_bytes());
-        }
+    /// Report an error that leaves the hierarchy's index as it was. That is
+    /// more than a warning, so --quiet does not hide it.
+    fn fail(&mut self, what: &str, path: &Path, error: &io::Error) {
+        self.counts.failed = true;
+        let reason = format!(": {}", bu_diag::file_error(error));
+        let parts = [
+            what.as_bytes(),
+            path.as_os_str().as_bytes(),
+            reason.as_bytes(),
+        ];
+        command::report(self.command, &command::message(&parts));
     }
 
-    /// Read again each section directory that changed since it was indexed.
-    fn renew(&mut self, pages: &Path, sections: &[OsString], old: &Index) -> Index {
+    /// Read again each section directory where a page changed since `old` was
+    /// written, and drop the pages that are gone.
+    fn renew(
+        &mut self,
+        pages: &Path,
+        sections: &[OsString],
+        old: &Index,
+        written: (i64, u32),
+    ) -> Index {
         let mut index = Index::default();
         let mut entries = Entries::new();
         let mut updated = false;
         let mut current = HashSet::new();
+        let mut places = HashMap::new();
         for name in sections {
             let directory = pages.join(name);
             let Ok(meta) = fs::metadata(&directory) else {
@@ -226,8 +271,9 @@ impl Updater<'_> {
                 modified: modified(&meta),
             };
             let section = section_of(name);
-            if old.directories.contains(&state) {
-                current.insert(section);
+            let same = old.directories.contains(&state);
+            if same && !edited(&directory, &section, old, written) {
+                current.insert(section.clone());
             } else {
                 if !self.options.quiet {
                     let _ = writeln!(
@@ -240,13 +286,30 @@ impl Updater<'_> {
                 self.counts.directories += 1;
                 self.section(pages, name, &mut entries);
             }
+            places.insert(section, directory);
             index.directories.push(state);
         }
         for entry in old.entries.iter().filter(|e| !e.kind.is_cat()) {
             let key = (entry.name.clone(), entry.extension.clone());
-            if current.contains(&entry.section) || self.options.keep {
-                insert(&mut entries, entry.clone());
-            } else if !entries.contains_key(&key) {
+            let place = places.get(&entry.section).filter(|directory| {
+                !matches!(
+                    fs::symlink_metadata(directory.join(file_name(entry))),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound
+                )
+            });
+            let keep = match place {
+                Some(_) => current.contains(&entry.section),
+                None => self.options.keep,
+            };
+            match place {
+                // The page it stands for may be one that changed.
+                Some(directory) if keep && updated && entry.kind == Kind::Alias => {
+                    self.alias(pages, directory, entry, &mut entries);
+                }
+                _ if keep => insert(&mut entries, entry.clone()),
+                _ => (),
+            }
+            if !entries.contains_key(&key) {
                 self.counts.purged += 1;
             }
         }
@@ -255,6 +318,20 @@ impl Updater<'_> {
         }
         index.entries = entries.into_values().collect();
         index
+    }
+
+    /// Read an alias in an unchanged directory again.
+    fn alias(&mut self, pages: &Path, directory: &Path, entry: &Entry, entries: &mut Entries) {
+        let file = file_name(entry);
+        let file = File {
+            name: entry.name.clone(),
+            extension: entry.extension.clone(),
+            compression: page::uncompressed(file.as_bytes()).1,
+            file,
+        };
+        let pages_read = self.counts.pages;
+        self.page(pages, directory, &entry.section, &file, entries);
+        self.counts.pages = pages_read;
     }
 
     /// Read every page in one section directory.
@@ -535,10 +612,7 @@ impl Updater<'_> {
         else {
             return Ok(());
         };
-        let cache = match pages.strip_prefix(top) {
-            Ok(inner) if !inner.as_os_str().is_empty() => self.config.cache(top).join(inner),
-            _ => self.config.cache(top).to_owned(),
-        };
+        let cache = self.config.cache(&pages);
         let directory = file.parent().unwrap_or(&pages).to_owned();
         let section = section_of(directory.file_name().unwrap_or_default());
         let name = file.file_name().unwrap_or_default();
@@ -546,17 +620,18 @@ impl Updater<'_> {
             "Processing manual pages under {}...",
             top.display()
         ));
-        let path = cache.join(index::FILE);
-        let mut index = match Index::read(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Index::default(),
-            other => other?,
-        };
         let (stem, _) = page::uncompressed(name.as_bytes());
         let Some((stem, extension)) = page::split_name(stem) else {
             self.warn(&file, "ignoring bogus filename");
             return Ok(());
         };
         let (stem, extension) = (name::decode(stem), name::decode(extension));
+        let path = cache.join(index::FILE);
+        let mut index = match Index::read(&path) {
+            _ if self.options.test => Index::default(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Index::default(),
+            other => other?,
+        };
         let mut entries: Entries = index
             .entries
             .drain(..)
@@ -569,6 +644,9 @@ impl Updater<'_> {
             .filter(|f| f.name == stem && f.extension == extension)
         {
             self.page(&pages, &directory, &section, &found, &mut entries);
+        }
+        if self.options.test {
+            return Ok(());
         }
         self.counts.directories += 1;
         index.entries = entries.into_values().collect();

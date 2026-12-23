@@ -40,7 +40,9 @@ Show the synopsis and exit.
 Show the version and exit.
 .SH EXIT STATUS
 0 on success, 1 for a usage, configuration, or operational error, and 3 when a
-page could not be formatted. The others are still formatted then.
+page could not be formatted. The others are still formatted then, and the page's
+last text is kept. An index that cannot be read, or a directory that cannot be
+written, is an operational error, and gives 1 even when a page failed too.
 .SH ENVIRONMENT
 .TP
 .B MANPATH

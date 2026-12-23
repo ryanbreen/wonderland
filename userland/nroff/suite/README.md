@@ -25,5 +25,5 @@ These differ on purpose, and no case records them:
 - text at the end of a very long page is never cut off.
 
 The host tests (`cargo test -p nroff`) cover `-V`, a preprocessor that is missing or not
-needed, the refusals, and the usage, help, and version output, which bcapture does
+needed, the refusals, the line that declares a character set, and the usage, help, and version output, which bcapture does
 not record.

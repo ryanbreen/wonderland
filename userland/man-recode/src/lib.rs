@@ -29,7 +29,7 @@ page's result is not compressed, and has no compression suffix in its name.
       --in-place        replace each file with its result
   -q, --quiet           do not report text that no set fits
       --suffix=SUFFIX   write each result to the file's name with SUFFIX
-  -t, --to-code=CODE    the set to write
+  -t, --to-code=CODE    the set to write, with //IGNORE or //TRANSLIT
   -?, --help            show this help and exit
       --usage           show the synopsis and exit
   -V, --version         show the version and exit
@@ -47,16 +47,23 @@ page's result is not compressed, and has no compression suffix in its name.
 };
 
 /// The page's text in the new set. Text in no known set keeps its bytes when
-/// the new set is UTF-8, and loses the bytes that do not decode otherwise.
+/// the new set is UTF-8. Nothing is left out unless `to` asks for it.
 fn recode(text: &[u8], to: &str) -> Result<Vec<u8>, Failure> {
-    let convert = |to: &str| encoding::convert(text, &["UTF-8"], to, Missing::Drop, |_| ());
-    match convert(to) {
+    match encoding::convert(text, &["UTF-8"], to, Missing::Refuse, |_| ()) {
         Err(Failure::Invalid { .. }) if encoding::base(to).eq_ignore_ascii_case("UTF-8") => {
             Ok(text.to_vec())
         }
-        Err(Failure::Invalid { .. }) => convert(&format!("{}//IGNORE", encoding::base(to))),
         other => other,
     }
+}
+
+/// Make a file that must not exist yet, and fill it. A failure leaves none.
+fn create(path: &Path, fill: impl FnOnce(File) -> io::Result<()>) -> io::Result<()> {
+    let result = fill(File::create_new(path)?);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 /// Put `text` in place of `path`, whole or not at all, with the mode `like`
@@ -84,7 +91,11 @@ fn report(parts: &[&[u8]]) {
 fn file(name: &OsStr, to: &str, suffix: Option<&OsStr>, quiet: bool) -> Result<bool, u8> {
     // A link's target is converted, and the link stays.
     let source = Path::new(name);
-    let opened = page::read(source).and_then(|text| Ok((text, fs::canonicalize(source)?)));
+    // Its own name, and not the link's, tells whether it is compressed.
+    let opened = fs::canonicalize(source).and_then(|target| {
+        let from = suffix.map_or(target.as_path(), |_| source);
+        Ok((page::read(from)?, target))
+    });
     let Ok((text, target)) = opened else {
         report(&[b"can't open ", name.as_bytes()]);
         return Err(bu_diag::FAILURE);
@@ -101,20 +112,20 @@ fn file(name: &OsStr, to: &str, suffix: Option<&OsStr>, quiet: bool) -> Result<b
     let result = if let Some(suffix) = suffix {
         let mut path = OsStr::from_bytes(page::uncompressed(name.as_bytes()).0).to_owned();
         path.push(suffix);
-        fs::write(&path, &text).map_err(|e| (PathBuf::from(path), e))
+        let path = PathBuf::from(path);
+        create(&path, |mut file| file.write_all(&text)).map_err(|e| (path, e))
     } else {
         let path = PathBuf::from(OsStr::from_bytes(
             page::uncompressed(target.as_os_str().as_bytes()).0,
         ));
-        replace(&path, &target, &text)
-            .and_then(|()| {
-                if path == target {
-                    Ok(())
-                } else {
-                    fs::remove_file(&target)
-                }
-            })
-            .map_err(|e| (path, e))
+        let result = if path == target {
+            replace(&path, &target, &text)
+        } else {
+            // The name without the suffix may be another page's.
+            create(&path, |_| replace(&path, &target, &text))
+                .and_then(|()| fs::remove_file(&target))
+        };
+        result.map_err(|e| (path, e))
     };
     result.map(|()| true).map_err(|(path, e)| {
         report(&[
@@ -149,7 +160,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let to = to.to_string_lossy();
     // Find out that a set is unknown before touching any file.
-    if let Err(failure) = encoding::convert(b"", &["UTF-8"], &to, Missing::Drop, |_| ()) {
+    if let Err(failure) = encoding::convert(b"", &["UTF-8"], &to, Missing::Refuse, |_| ()) {
         report(&[failure.to_string().as_bytes()]);
         return ExitCode::FAILURE;
     }

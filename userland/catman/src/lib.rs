@@ -66,14 +66,15 @@ fn complain(what: &str, path: &Path, error: &io::Error) {
 }
 
 /// A page's source as it looks on a terminal of 80 columns.
-fn format(text: &[u8], name: &Path, pages: &Path) -> Vec<u8> {
+fn format(text: &[u8], name: &Path, pages: &Path) -> io::Result<Vec<u8>> {
     let expander = Expander {
         command: NAME,
         root: pages.to_owned(),
     };
     let mut whole = Vec::new();
-    // Files nested too deeply are reported, and end the page there.
-    let _ = expander.expand(name.as_os_str(), text, &mut whole);
+    expander
+        .expand(name.as_os_str(), text, &mut whole)
+        .map_err(|_| io::Error::other("its .so requests do not end"))?;
     let settings = bu_roff::Settings {
         overstrike: true,
         man: true,
@@ -85,7 +86,10 @@ fn format(text: &[u8], name: &Path, pages: &Path) -> Vec<u8> {
         encoding::detect(&whole, "ISO-8859-1"),
     );
     // Problems in a page's source are its author's to see, with nroff(1).
-    bu_roff::nroff(&settings, &[document], &mut io::sink()).0
+    match bu_roff::nroff(&settings, &[document], &mut io::sink()) {
+        (text, true) => Ok(text),
+        _ => Err(io::Error::other("nroff(1) stops before its end")),
+    }
 }
 
 /// Write one formatted page, unless the one there is as new as its source.
@@ -104,7 +108,7 @@ fn update(entry: &Entry, pages: &Path, cats: &Path) -> io::Result<()> {
     if fs::metadata(&target).is_ok_and(|m| m.mtime() == modified) {
         return Ok(());
     }
-    let text = format(&page::read(&source)?, &source, pages);
+    let text = format(&page::read(&source)?, &source, pages)?;
     let mut packed = Vec::new();
     bu_flate::encode(&mut &text[..], &mut packed, Format::Gzip, 9, None, 0)?;
     // A reader sees the old page or the new one whole.
@@ -127,26 +131,26 @@ fn writable(directory: &Path) -> io::Result<()> {
     fs::remove_file(trial)
 }
 
-/// Format one section, and return whether every page could be.
-fn section(index: &Index, name: &str, pages: &Path, cache: &Path) -> io::Result<bool> {
+/// Format one section, and return the status it calls for.
+fn section(index: &Index, name: &str, pages: &Path, cache: &Path) -> io::Result<u8> {
     let mut entries: Vec<&Entry> = index
         .entries
         .iter()
         .filter(|e| e.kind == Kind::Page && e.section == name)
         .collect();
     if entries.is_empty() {
-        return Ok(true);
+        return Ok(0);
     }
     entries.sort_by(|a, b| (&a.name, &a.extension).cmp(&(&b.name, &b.extension)));
     let cats = cache.join(format!("cat{name}"));
     if let Err(e) = writable(&cats) {
         complain("cannot write within ", &cats, &e);
-        return Ok(true);
+        return Ok(bu_diag::FAILURE);
     }
     let mut out = io::stdout();
     let title = format!("\nUpdating cat files for section {name} of man hierarchy ");
     out.write_all(&[title.as_bytes(), pages.as_os_str().as_bytes(), b"\n"].concat())?;
-    let mut good = true;
+    let mut status = 0;
     for (i, entry) in entries.iter().enumerate() {
         let end = if i + 1 < entries.len() { ", " } else { ".\n" };
         let name = name::encode(&entry.name);
@@ -154,10 +158,10 @@ fn section(index: &Index, name: &str, pages: &Path, cache: &Path) -> io::Result<
         out.flush()?;
         if let Err(e) = update(entry, pages, &cats) {
             complain("cannot format ", Path::new(OsStr::from_bytes(&name)), &e);
-            good = false;
+            status = UNFORMATTED;
         }
     }
-    Ok(good)
+    Ok(status)
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -204,7 +208,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         None => config.global(),
     };
     let mut done: Vec<PathBuf> = Vec::new();
-    let mut good = true;
+    let mut statuses = Vec::new();
     for path in paths {
         let pages = match config::absolute(&path) {
             Ok(pages) => pages,
@@ -222,12 +226,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(index) => index,
             Err(e) => {
                 complain("cannot read database ", &file, &e);
+                statuses.push(bu_diag::FAILURE);
                 continue;
             }
         };
         for name in &sections {
-            match section(&index, name, &pages, cache) {
-                Ok(formatted) => good &= formatted,
+            match section(&index, name, &pages, &cache) {
+                Ok(status) => statuses.push(status),
                 Err(e) => {
                     let diag = bu_diag::Diagnostics(NAME);
                     return diag.finish(Err(e), bu_diag::FAILURE);
@@ -236,9 +241,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         done.push(pages);
     }
-    if good {
-        ExitCode::SUCCESS
-    } else {
-        UNFORMATTED.into()
-    }
+    // An operational error matters more than a page's.
+    [bu_diag::FAILURE, UNFORMATTED]
+        .into_iter()
+        .find(|status| statuses.contains(status))
+        .unwrap_or_default()
+        .into()
 }

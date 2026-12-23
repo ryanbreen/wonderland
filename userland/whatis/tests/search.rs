@@ -28,3 +28,25 @@ fn translations_come_first() {
     assert_eq!(list(&[], &["-L", "de", "a"]), german);
     assert_eq!(list(&[], &["a"]), "a (1)                - a page\n");
 }
+
+#[test]
+fn a_translation_has_its_place_in_the_mapped_cache() {
+    let host = Host::new("whatis-mapped");
+    let (pages, cache) = (host.path("m"), host.path("cache"));
+    host.directory("m/fr/man1")
+        .file("config", format!("MANDB_MAP {pages} {cache}\n"))
+        .file(
+            "cache/fr/index.db",
+            "wonderland-man-index 1\n\
+             E\tbonjour\t1\t1\t1700000000\t0\tA\t\t\t\tsaluer\n",
+        );
+    let args = ["-C", "config", "-L", "fr", "bonjour"];
+    assert_eq!(
+        host.with(BIN, &args, &[("MANPATH", &pages)], b""),
+        (
+            0,
+            "bonjour (1)          - saluer\n".to_owned(),
+            String::new()
+        )
+    );
+}

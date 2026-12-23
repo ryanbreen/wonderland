@@ -13,9 +13,15 @@ cases compare what mandb says, and the host tests what it writes. A fixture
 has one section, because the reference reads directories in the file system's
 order and ours in the order of their names.
 
+As in the reference, the progress lines `Updating index cache for path ...` and
+`done.` go to standard error without the command's name before them.
+
 These differ on purpose, and no case records them:
 
 - a changed page's old names are removed, where the reference keeps them;
+- a page edited in place is read again, where the reference sees only a change in
+  its directory;
+- the status is 1 when an index cannot be written, where the reference's is 0;
 - a stray formatted page counts once, where the reference counts its names;
 - `-f` takes a relative name, where the reference finds no such page;
 - a page that only includes another adds its own name, and no other;
@@ -23,5 +29,6 @@ These differ on purpose, and no case records them:
 - there is no warning about MANPATH when the hierarchies are given.
 
 The host tests (`cargo test -p mandb`) cover the index's format, updates,
-removals and `-p`, `-f`, stray pages, several sections and languages, `-t`
-writing nothing, and the help and version output.
+edits in place, removals and `-p`, `-f`, stray pages, aliases, several sections and
+languages, `-t` writing nothing, an index that cannot be written, and the help and
+version output.

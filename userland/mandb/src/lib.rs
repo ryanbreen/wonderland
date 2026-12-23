@@ -27,7 +27,7 @@ Create or update the manual page index of each hierarchy in MANPATH.
   -d, --debug              show how the search path was found
   -f, --filename=FILE      update the entries of this page only
   -p, --no-purge           keep the entries of pages that are gone
-  -q, --quiet              print nothing
+  -q, --quiet              print no warnings and no progress
   -s, --no-straycats       do not index formatted pages without a source
   -t, --test               report pages with errors, and write nothing
   -u, --user-db            leave the system's indexes alone
@@ -135,8 +135,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     let counts = updater.counts;
+    let status = if counts.failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
     if silent {
-        return ExitCode::SUCCESS;
+        return status;
     }
     let mut report = vec![
         count(
@@ -172,7 +177,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if options.create && !counts.written {
         let _ = writeln!(io::stderr(), "No databases created.");
     }
-    ExitCode::SUCCESS
+    status
 }
 
 fn bu_man_error(error: &io::Error) -> ExitCode {

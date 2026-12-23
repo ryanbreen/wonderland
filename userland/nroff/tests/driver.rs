@@ -71,3 +71,20 @@ fn refusals() {
     let (_, _, err) = host.with(BIN, &["-man"], &[], b".Dd today\n.Dt X 1\n.Os\n");
     assert!(err.contains("mdoc(7) pages are not supported"), "{err}");
 }
+
+/// bcapture: a declaration on the second line counts after a comment.
+#[test]
+fn a_declared_character_set() {
+    let host = Host::new("nroff-declared");
+    let declared = b".\\\" -*- coding: ISO-8859-2 -*-\n\xa1\n";
+    for (first, letter) in [
+        ("", "\u{104}"),
+        (".\\\" note\n", "\u{104}"),
+        ("text\n", "text \u{a1}"),
+        (".\\\" a\n.\\\" b\n", "\u{a1}"),
+    ] {
+        let page = [first.as_bytes(), declared].concat();
+        let (_, out, _) = host.with(BIN, &["-k", "-Tutf8"], &[], &page);
+        assert_eq!(out.lines().next(), Some(letter), "{first}");
+    }
+}

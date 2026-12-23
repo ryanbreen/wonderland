@@ -145,21 +145,30 @@ impl Config {
         Ok(())
     }
 
+    /// The MANDB_MAP line for a hierarchy, and its cache directory. One in
+    /// another, such as a language's, has its place in that one's cache.
+    fn mapped(&self, pages: &Path) -> Option<(&CatDirectory, PathBuf)> {
+        let find = |pages: &Path| self.caches.iter().find(|c| c.pages == pages);
+        if let Some(found) = find(pages) {
+            return Some((found, found.cache.clone()));
+        }
+        let name = pages
+            .file_name()
+            .filter(|name| !name.as_bytes().starts_with(b"man"))?;
+        let found = find(pages.parent()?)?;
+        Some((found, found.cache.join(name)))
+    }
+
     /// Where the index and formatted pages of a hierarchy are kept: as
     /// MANDB_MAP says, else in the hierarchy itself.
-    pub fn cache<'a>(&'a self, pages: &'a Path) -> &'a Path {
-        self.caches
-            .iter()
-            .find(|c| c.pages == pages)
-            .map_or(pages, |c| &c.cache)
+    pub fn cache(&self, pages: &Path) -> PathBuf {
+        self.mapped(pages)
+            .map_or_else(|| pages.to_owned(), |(_, cache)| cache)
     }
 
     /// Whether the system's configuration owns the hierarchy's index.
     pub fn is_system(&self, pages: &Path) -> bool {
-        self.caches
-            .iter()
-            .find(|c| c.pages == pages)
-            .is_some_and(|c| c.system)
+        self.mapped(pages).is_some_and(|(found, _)| found.system)
     }
 
     /// Every hierarchy either file names in MANDB_MAP.

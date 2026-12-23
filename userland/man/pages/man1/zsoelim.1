@@ -15,13 +15,12 @@ An included file may include others. A FILE of \- is standard input. All of the
 files may be compressed, and an included one is also found by its name without
 the compression suffix.
 .PP
-A name is looked for from the current directory, and then, when FILE is a page
-in a section directory such as man1, from that directory's parent, so that
-the request man1/other.1 works in a page of any hierarchy.
+A name is looked for from the current directory only. A page's request for
+man1/other.1 needs zsoelim to run in the top directory of the page's hierarchy.
 .PP
 Requests with .lf tell the formatter each file's name and line number, so that its
 messages are about the original files. A request whose file is missing is
-reported and left out. Requests in macro definitions are copied as they are.
+reported and copied as it is. Requests in macro definitions are copied as they are.
 .SH OPTIONS
 .TP
 \fB\-C\fR, \fB\-\-compatible\fR

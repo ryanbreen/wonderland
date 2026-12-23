@@ -62,8 +62,9 @@ Show the synopsis and exit.
 \fB\-V\fR, \fB\-\-version\fR
 Show the version and exit.
 .SH EXIT STATUS
-0 when a page matched, 1 for a usage or configuration error, 2 for a bad
-regular expression, and 16 when nothing matched.
+0 when a keyword matched, 1 for a usage or configuration error, 2 for a bad
+regular expression, and 16 when no keyword matched. With -a the status is also 0
+when each page lacks some keyword, and nothing is printed.
 .SH ENVIRONMENT
 .TP
 .B MANPATH

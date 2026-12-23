@@ -21,8 +21,10 @@ These differ on purpose, and no case records them:
 - sections with longer names, such as 3pm, are formatted, and a missing cat
   directory is made;
 - a page that cannot be formatted is reported as `catman: cannot format NAME:
-  REASON`, and the status is then 3.
+  REASON`, and the status is then 3;
+- the status is 1 after `cannot read database` and `cannot write within`, where the
+  reference's is 0.
 
 The host tests (`cargo test -p catman`) cover the text and its time, a page that is
-up to date, the variables, a missing index, a directory that cannot be
-written, and the help and version output.
+up to date, a page that fails, the variables, a missing index, a directory that
+cannot be written, and the help and version output.

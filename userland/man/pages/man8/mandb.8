@@ -10,8 +10,8 @@ separated by colons. Without it they are manpath(1)'s, and for the superuser
 every hierarchy that the system's configuration names as well.
 .PP
 A hierarchy has section directories, such as man1, with a page in each file,
-such as ls.1 or ls.1.gz. mandb reads only the section directories that changed
-since the index was made. It adds the pages that are new or changed, removes
+such as ls.1 or ls.1.gz. mandb reads only the section directories in which a page
+was added, changed, or removed since the index was made. It adds the pages that are new or changed, removes
 the entries of pages that are gone, and adds the formatted pages in cat1 and
 the like that have no source. Directories named for a language, such as de or
 fr.UTF\-8, are hierarchies too, and get indexes of their own.
@@ -41,7 +41,7 @@ Update only the entries of this page, in the hierarchy it is in.
 Keep the entries of pages that are gone.
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
-Print no warnings and no progress.
+Print no warnings and no progress. Errors are still reported.
 .TP
 \fB\-s\fR, \fB\-\-no\-straycats\fR
 Do not add formatted pages without a source.
@@ -104,7 +104,8 @@ An index is replaced whole by renaming a new file over it, so a reader never
 sees part of one.
 .SH EXIT STATUS
 0 when the indexes were updated, and 1 for a usage, configuration, or
-operational error. Warnings about pages do not change the status.
+operational error, such as an index that cannot be written. The other hierarchies
+are still updated then. Warnings about pages do not change the status.
 .SH ENVIRONMENT
 .TP
 .B MANPATH
