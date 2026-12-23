@@ -12,7 +12,11 @@ such call, so `hosts.tsv` declares those five unsupported where the answer
 differs. The rest record the refused arguments.
 
 What uclampset does on a kernel with clamps was observed by running the
-reference on one, in a virtual machine. The host tests (`cargo test -p
-uclampset`) hold those results over a stand-in kernel, with the usage that a
-call with nothing to change prints. It is Wonderland's own text, not the
-reference's.
+reference and Wonderland's uclampset on one, in a virtual machine. The host
+tests (`cargo test -p uclampset`) hold the results over a stand-in kernel.
+
+uclampset differs from the reference in two places:
+
+- `-R` with a value sets reset-on-fork, as the manual says, and chrt(1) shows
+  it. On the kernel observed, the reference's `-R` leaves it unset.
+- The usage that a call with nothing to change prints is Wonderland's own text.

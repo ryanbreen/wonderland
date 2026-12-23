@@ -12,6 +12,7 @@ declared unsupported on Linux. The rest record the refused arguments, which
 coresched checks before it asks.
 
 What the functions do on a kernel with core scheduling was observed by running
-the reference on one, in a virtual machine. The host tests (`cargo test -p
-coresched`) hold those results over a stand-in kernel, with the help and version
-output, which bcapture does not record.
+the reference on one, in a virtual machine, and Wonderland's coresched gave the
+same results there. The host tests (`cargo test -p coresched`) hold them over a
+stand-in kernel, with the help and version output, which bcapture does not
+record.
