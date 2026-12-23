@@ -69,6 +69,7 @@ column
 comm
 cp
 cpio
+cron
 crond
 cronnext
 crontab
@@ -119,8 +120,10 @@ envuidgid
 ex
 exch
 expand
+expiry
 expr
 factor
+fadvise
 faillog
 fakeidentd
 fallocate
@@ -199,6 +202,7 @@ ionice
 iostat
 ip
 ipcalc
+ipcmk
 ipcrm
 ipcs
 ipmaddr
@@ -228,6 +232,7 @@ locate
 logger
 login
 logname
+logoutd
 logread
 logrotate
 logsave
@@ -235,11 +240,13 @@ look
 ls
 lsattr
 lsblk
+lsclocks
 lscpu
 lsfd
 lsipc
 lsirq
 lslocks
+lslogins
 lsmem
 lsof
 lspci
@@ -323,6 +330,7 @@ poweroff
 pr
 printenv
 printf
+prlimit
 prtstat
 ps
 psh
@@ -422,6 +430,7 @@ sv
 svlogd
 svok
 swaplabel
+switch_root
 sync
 sysctl
 syslogd
@@ -432,6 +441,7 @@ tar
 taskset
 tcpsvd
 tee
+telinit
 telnet
 telnetd
 test
@@ -541,6 +551,7 @@ zstdless
 crates/bu
 crates/bu-accounts
 crates/bu-acct
+crates/bu-acl
 crates/bu-activity
 crates/bu-ar
 crates/bu-archive
@@ -579,6 +590,7 @@ crates/bu-locale
 crates/bu-login
 crates/bu-lzo
 crates/bu-lzw
+crates/bu-machine
 crates/bu-magic
 crates/bu-minix
 crates/bu-mount
