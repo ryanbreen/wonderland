@@ -306,6 +306,16 @@ fn exceeded(limit: usize) -> io::Error {
     io::Error::new(NotFound, format!("{limit} redirections exceeded."))
 }
 
+/// The error for a reply whose status is not a success.
+fn refusal(reply: &Response, url: &Url) -> io::Error {
+    let refused = Refused {
+        status: reply.status,
+        reason: String::from_utf8_lossy(&reply.reason).into_owned(),
+        url: show(url),
+    };
+    io::Error::new(NotFound, refused)
+}
+
 /// The header of the reply that a URL leads to, and the URL that gave it.
 fn header(
     mut url: Url,
@@ -336,20 +346,16 @@ fn header(
 /// fall back to the header of a GET and drop the connection. A GET without a
 /// type means no links, as in a first download.
 fn ask(url: &Url, opt: &Options, auth: &mut auth::Auth) -> Result<(Kind, Url)> {
-    for head in [true, false] {
-        match header(url.clone(), opt, auth, head) {
-            Ok((reply, last)) if (200..300).contains(&reply.status) => match page(&reply) {
-                None if head => {}
-                kind => return Ok((kind.unwrap_or(Kind::Other), last)),
-            },
-            Ok(_) => {}
-            Err(_) if head => {}
-            Err(e) => return Err(e),
+    if let Ok((reply, last)) = header(url.clone(), opt, auth, true) {
+        if let Some(kind) = page(&reply).filter(|_| (200..300).contains(&reply.status)) {
+            return Ok((kind, last));
         }
     }
-    Err(io::Error::other(
-        "the server does not give the type of a complete file, so its links were not followed",
-    ))
+    let (reply, last) = header(url.clone(), opt, auth, false)?;
+    if !(200..300).contains(&reply.status) {
+        return Err(refusal(&reply, &last));
+    }
+    Ok((page(&reply).unwrap_or(Kind::Other), last))
 }
 
 fn follow(walk: &mut Walk, url: &Url, mut links: Links, depth: usize, opt: &Options) -> Result<()> {
@@ -498,18 +504,7 @@ pub(super) fn get(
                 return cached(target, walk, &url, depth, opt, None);
             }
             200..=299 => {}
-            status => {
-                let reason = String::from_utf8_lossy(&reply.reason).into_owned();
-                let url = show(&url);
-                return Err(io::Error::new(
-                    NotFound,
-                    Refused {
-                        status,
-                        reason,
-                        url,
-                    },
-                ));
-            }
+            _ => return Err(refusal(&reply, &url)),
         }
         if head {
             if opt.terse {

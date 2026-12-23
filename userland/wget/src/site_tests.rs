@@ -590,6 +590,38 @@ fn links_of_a_kept_page_start_from_where_its_url_leads() {
 }
 
 #[test]
+fn a_kept_page_that_the_server_lost_is_a_server_error() {
+    const PAGE: &str = "<a href=/one>1</a>";
+    for name in ["docs", "docs/index.html"] {
+        let site = Site::new(|line, _| match line {
+            "HEAD /docs" | "GET /docs" => status("302 Found", "Location: /gone\r\n"),
+            _ => status("404 Not Found", ""),
+        });
+        let page = site.dir().join(name);
+        std::fs::create_dir_all(page.parent().unwrap()).unwrap();
+        std::fs::write(page, PAGE).unwrap();
+        let log = site.dir().join("log");
+        let log = format!("-o{}", log.display());
+        let dir = format!("-P{}", site.origin);
+        let flat = if name == "docs" { "-nd" } else { "-nH" };
+        let url = format!("http://{}/docs", site.origin);
+        let args = ["-nv", &log, "-r", "-nc", flat, &dir, &url];
+        let (mut opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+        opt.open_log().unwrap();
+        let mut job = Job::new(&opt);
+        job.run(urls).unwrap();
+        assert_eq!(job.status, 8, "{name}");
+        let lines = ["HEAD /docs", "HEAD /gone", "GET /docs", "GET /gone"];
+        assert_eq!(site.lines(), lines, "{name}");
+        // The report names the URL that failed, as for a download.
+        let log = site.read("log");
+        assert!(log.contains(&format!("http://{}/gone:\n", site.origin)));
+        assert!(log.contains("ERROR 404: Not Found."), "{log}");
+        assert_eq!(site.read(name), PAGE);
+    }
+}
+
+#[test]
 fn the_type_lookup_keeps_the_redirect_limit() {
     // Each path leads to one that is longer.
     let site = Site::new(|line, _| {
