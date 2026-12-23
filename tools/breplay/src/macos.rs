@@ -208,6 +208,12 @@ pub fn command(
         // The group is looked up in the group file before any privilege check.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/group"))"#);
     }
+    if program == "find" && case.id == "owners" {
+        // -nouser and -nogroup look each owner up.
+        profile.push_str(
+            r#"(allow file-read-data (literal "/private/etc/passwd") (literal "/private/etc/group"))"#,
+        );
+    }
     if matches!(program, "hostname" | "dnsdomainname") {
         // getaddrinfo(3) asks the system resolver, mDNSResponder(8).
         profile.push_str(
