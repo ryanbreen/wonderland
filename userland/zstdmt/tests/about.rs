@@ -12,9 +12,8 @@ fn text(option: &str) -> String {
 #[test]
 fn help_and_version_name_the_command() {
     for option in ["-h", "-H", "--help"] {
-        let help = text(option);
-        assert!(help.starts_with("Usage: zstdmt [OPTION]... [-o OUTPUT] [INPUT]...\n"));
-        assert!(help.contains("\n  -d, --decompress "));
+        let help = include_str!("../../zstd/tests/help.txt");
+        assert_eq!(text(option), help.replacen("zstd", "zstdmt", 1));
     }
     for option in ["-V", "--version"] {
         let line = concat!("zstdmt (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");

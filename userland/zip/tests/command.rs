@@ -200,17 +200,22 @@ fn salvage_reads_what_is_left() {
 #[test]
 fn information_about_the_program() {
     let dir = Scratch::new("about");
-    let options = text(&dir.zip(&["-so"]).stdout);
-    assert!(options.contains(" TT  unzip-command       req   "));
-    assert!(text(&dir.zip(&["-h2"]).stdout).contains("Patterns:\n"));
+    let shown = |option: &str| {
+        let out = dir.zip(&[option]);
+        assert!(out.status.success() && out.stderr.is_empty(), "{option}");
+        text(&out.stdout)
+    };
+    assert!(shown("-so").contains(" TT  unzip-command       req   "));
+    assert!(shown("-h2").contains("Patterns:\n"));
     for option in ["-h", "-H", "--help"] {
-        assert!(text(&dir.zip(&[option]).stdout).starts_with("Usage: zip "));
+        assert_eq!(shown(option), include_str!("help.txt"));
     }
     let version = concat!("zip (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");
-    for option in ["-v", "--version"] {
-        assert!(text(&dir.zip(&[option]).stdout).starts_with(version));
-    }
-    assert!(text(&dir.zip(&["-L"]).stdout).contains("MIT"));
+    assert_eq!(shown("--version"), version);
+    let features = "Methods: store, deflate, and bzip2\nZIP64 and split archives: yes\n\
+                    Encryption: no\nZIPOPT: [none]\nZIP: [none]\n";
+    assert_eq!(shown("-v"), [version, features].concat());
+    assert!(shown("-L").contains("MIT"));
     let out = dir.zip(&["-sc", "-X", "a.zip", "text"]);
     assert_eq!(out.status.code(), Some(9));
     assert!(text(&out.stdout).starts_with("command line:\n'zip'  '-sc'"));
@@ -252,6 +257,15 @@ fn an_archive_never_replaces_its_own_input() {
     let args = ["-0", "-m", "-s", "64k", "backup.z01", "payload"];
     assert_eq!(dir.zip(&args).status.code(), Some(15));
     assert!(dir.exists("payload") && !dir.exists("backup.z01"));
+    // So would this one where the file system takes both names for one.
+    dir.write("probe.Z01", b"");
+    let same = dir.exists("probe.z01");
+    let args = ["-0", "-m", "-s", "64k", "backup.Z01", "payload"];
+    let out = dir.zip(&args);
+    assert_eq!(out.status.code(), Some(if same { 15 } else { 0 }));
+    assert_eq!(dir.exists("payload"), same);
+    assert_eq!(dir.exists("backup.Z01"), !same);
+    assert_eq!(dir.exists("backup.z02"), !same);
 }
 
 #[test]
@@ -294,6 +308,13 @@ fn a_new_archive_never_replaces_the_one_it_reads() {
         assert_eq!(dir.zip(&args).status.code(), Some(15));
         assert_eq!(dir.read("split.z01"), first);
     }
+    // A link can hold the place of a volume.
+    fs::rename(dir.0.join("split.z01"), dir.0.join("first")).unwrap();
+    symlink("first", dir.0.join("split.z01")).unwrap();
+    let args = ["-s", "0", "split.zip", "-O", "split.z01"];
+    assert_eq!(dir.zip(&args).status.code(), Some(15));
+    let args = ["-s", "0", "split.zip", "-O", "joined.zip"];
+    assert!(dir.zip(&args).status.success());
 }
 
 #[test]

@@ -57,7 +57,7 @@ Keep the inputs. This is the default.
 .B \-\-rm
 Remove each input after its result is complete.
 An input whose conversion fails stays, and so do all inputs with \-c.
-Inputs that would share one result are refused before any is converted.
+Inputs that would share one result are refused before any is converted, and so is a result that would replace a later input.
 .TP
 .B \-\-sparse, \-\-no\-sparse
 Leave holes for long runs of zeros in restored files, or write them out.

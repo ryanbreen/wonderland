@@ -159,12 +159,56 @@ fn removal_refuses_inputs_that_share_an_output() {
     assert_eq!(out.status.code(), Some(1));
     assert!(dir.exists("a/log.zst") && dir.exists("a/log.gz") && !dir.exists("a/log"));
 
-    // A link hides that the outputs are one file until the first exists.
+    // A link hides that the outputs are one file.
     symlink("a", dir.0.join("link")).unwrap();
     let out = dir.zstd(&["-df", "--rm", "a/log.zst", "link/log.gz"]);
     assert_eq!(out.status.code(), Some(1));
-    assert_eq!(dir.read("a/log"), b"first\n");
-    assert!(dir.exists("a/log.gz"));
+    assert!(dir.exists("a/log.zst") && dir.exists("a/log.gz") && !dir.exists("a/log"));
+}
+
+#[test]
+fn removal_refuses_outputs_whose_names_the_file_system_takes_for_one() {
+    let dir = Scratch::new("case");
+    dir.directories(&["a", "b", "out", "probe"]);
+    for (one, other) in [("log", "LOG"), ("caf\u{e9}", "cafe\u{301}")] {
+        dir.write(&format!("probe/{one}"), b"");
+        let same = dir.exists(&format!("probe/{other}"));
+        let (one, other) = (format!("a/{one}"), format!("b/{other}"));
+        dir.write(&one, b"first\n");
+        dir.write(&other, b"second\n");
+        let out = dir.zstd(&["-f", "--rm", "--output-dir-flat=out", &one, &other]);
+        assert_eq!(out.status.success(), !same);
+        assert_eq!(dir.exists(&one) && dir.exists(&other), same);
+        let made = fs::read_dir(dir.0.join("out")).unwrap().count();
+        assert_eq!(made, if same { 0 } else { 2 });
+        fs::remove_dir_all(dir.0.join("out")).unwrap();
+        dir.directories(&["out"]);
+    }
+}
+
+#[test]
+fn removal_keeps_an_input_that_an_output_would_replace() {
+    let dir = Scratch::new("pending");
+    dir.write("log", b"today\n");
+    dir.write("log.zst", b"yesterday\n");
+    symlink("log.zst", dir.0.join("link")).unwrap();
+    for later in ["log.zst", "./log.zst", "link"] {
+        let out = dir.zstd(&["-f", "--rm", "log", later]);
+        assert_eq!(out.status.code(), Some(1), "{later}");
+        assert_eq!(dir.read("log"), b"today\n");
+        assert_eq!(dir.read("log.zst"), b"yesterday\n");
+        assert!(!dir.exists("log.zst.zst") && !dir.exists("link.zst"));
+    }
+    // An input that is done has left its name free.
+    assert!(dir.zstd(&["-f", "--rm", "log.zst", "log"]).status.success());
+    assert_eq!(dir.zstd(&["-dc", "log.zst"]).stdout, b"today\n");
+    assert_eq!(dir.zstd(&["-dc", "log.zst.zst"]).stdout, b"yesterday\n");
+    // One that failed has not.
+    dir.write("log.zst", b"damaged\n");
+    let out = dir.zstd(&["-df", "--rm", "log.zst", "log.zst.zst"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(dir.read("log.zst"), b"damaged\n");
+    assert!(dir.exists("log.zst.zst"));
 }
 
 #[test]
@@ -229,9 +273,7 @@ fn help_and_version_name_the_command() {
         String::from_utf8(out.stdout).unwrap()
     };
     for option in ["-h", "-H", "--help"] {
-        let help = text(&[option]);
-        assert!(help.starts_with("Usage: zstd [OPTION]... [-o OUTPUT] [INPUT]...\n"));
-        assert!(help.contains("\n  -TN, --threads=N "));
+        assert_eq!(text(&[option]), include_str!("help.txt"));
     }
     let version = env!("CARGO_PKG_VERSION");
     for option in ["-V", "--version"] {

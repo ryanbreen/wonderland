@@ -32,7 +32,8 @@ level.
 data or leaves the chosen directory there:
 
 - an input that fails while several join with `-o` leaves an older output as it was;
-- `--rm` stops before the first input when two of them share an output;
+- `--rm` stops before the first input when two of them share an output, or when an
+  output would replace a later input, and no output replaces an input that failed;
 - `--output-dir-mirror` follows no link below its directory, and no output directory
   leads to a device through a link;
 - `-T`, `-B`, and `-M` need their number attached. The reference reads `-T 2` as `-T0`

@@ -995,20 +995,37 @@ impl Zip {
     /// none may belong to an input, to the archive that -O keeps, to a
     /// directory, or to two of the files.
     fn vacant(&mut self, names: &[PathBuf]) -> Result<()> {
-        let mut found = BTreeSet::new();
-        for (i, name) in names.iter().enumerate() {
-            let text = name.as_os_str().as_bytes();
-            if names[..i].contains(name) {
+        if let Some((last, others @ [_, ..])) = names.split_last() {
+            // The names differ in their suffixes only. Whether .Z01 and .z01
+            // are one file is up to the file system, so try it out.
+            let text = last.as_os_str().as_bytes();
+            let suffixed = |name: &Path| {
+                let probe = last.with_file_name(format!(".zip-{}-end", std::process::id()));
+                probe.with_extension(name.extension().unwrap_or_default())
+            };
+            let _probe = bu_sys::ScratchFile::create(suffixed(last))
+                .map_err(|e| self.report.fail_file(&e, NO_OUTPUT, text, 15))?;
+            if others
+                .iter()
+                .any(|n| suffixed(n).symlink_metadata().is_ok())
+            {
                 let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is two volumes)"];
                 return Err(self.report.fail(why, 15));
             }
+        }
+        let mut found = BTreeSet::new();
+        for name in names {
+            let text = name.as_os_str().as_bytes();
             let old = match fs::symlink_metadata(name) {
                 Ok(old) if old.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 old => old,
             };
             let old = old.map_err(|e| self.report.fail_file(&e, NO_OUTPUT, text, 15))?;
-            let read = self.archive.source.as_ref().is_some_and(|s| s.holds(&old));
+            // A link can hold the place of a volume.
+            let read = self.archive.source.as_ref().is_some_and(|s| {
+                s.holds(&old) || fs::metadata(name).is_ok_and(|leads_to| s.holds(&leads_to))
+            });
             if read && self.o.out.is_some() {
                 let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is being read)"];
                 return Err(self.report.fail(why, 15));
