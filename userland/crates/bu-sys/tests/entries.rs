@@ -184,7 +184,14 @@ fn pinned_entries() -> io::Result<()> {
     fs::write(original.join("leaf"), b"replacement")?;
     let alias = entry(&parent, "alias");
     let leaf = entry(&parent, "leaf");
-    assert!(alias.open_directory().is_err());
+    assert_eq!(
+        alias.open_directory().unwrap_err().kind(),
+        io::ErrorKind::NotADirectory
+    );
+    assert_eq!(
+        alias.open_read_nofollow().unwrap_err().raw_os_error(),
+        Some(bu_sys::errno::ELOOP)
+    );
     assert!(alias.pin_directory_nofollow().is_err());
     assert!(leaf.open_directory().is_err());
     assert!(leaf.is_writable());

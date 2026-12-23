@@ -22,6 +22,20 @@ fn reading_the_root_fails_before_an_unknown_column() {
     }
 }
 
+/// A server with two sockets must not pass for one with a single socket.
+#[test]
+fn an_unknown_socket_is_not_counted() {
+    let count = |data: &[u8], native| {
+        let cpus = parse(data, native, &mut BTreeMap::new()).unwrap();
+        placement(&cpus, 2, 1)
+    };
+    let rows = b"processor\t: 0\ncore id\t\t: 0\n\nprocessor\t: 1\ncore id\t\t: 1\n";
+    assert_eq!(count(rows, true), ["-", "-"]);
+    assert_eq!(count(rows, false), ["2", "1"]);
+    let placed = b"processor\t: 0\nphysical id\t: 0\n\nprocessor\t: 1\nphysical id\t: 0\n";
+    assert_eq!(count(placed, true), ["2", "1"]);
+}
+
 /// A root whose name is not UTF-8 comes back in the diagnostic unchanged.
 #[test]
 fn a_missing_root_keeps_its_bytes() {

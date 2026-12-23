@@ -11,7 +11,7 @@ fn post_carries_the_body() {
     assert_eq!(
         wire,
         &b"POST /notes HTTP/1.1\r\nHost: h:80\r\nUser-Agent: Wget\r\nAccept: */*\r\n\
-           Accept-Encoding: identity\r\nConnection: close\r\nAuthorization: Basic eA==\r\n\
+           Accept-Encoding: identity\r\nConnection: Keep-Alive\r\nAuthorization: Basic eA==\r\n\
            Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 12\r\n\r\n\
            title=\xffbeans"[..]
     );
@@ -22,7 +22,7 @@ fn post_carries_the_body() {
     assert_eq!(
         get,
         &b"GET / HTTP/1.1\r\nHost: h\r\nUser-Agent: Wget\r\nAccept: */*\r\n\
-           Accept-Encoding: identity\r\nConnection: close\r\nRange: bytes=3-\r\n\r\n"[..]
+           Accept-Encoding: identity\r\nConnection: Keep-Alive\r\nRange: bytes=3-\r\n\r\n"[..]
     );
 }
 
@@ -115,4 +115,48 @@ fn disposition_names_one_file() {
             "{field}"
         );
     }
+}
+
+#[test]
+fn connections_that_last() {
+    for (head, lasts) in [
+        ("HTTP/1.1 200 OK\r\nContent-Length: 0", true),
+        ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked", true),
+        ("HTTP/1.1 304 Not Modified", true),
+        ("HTTP/1.1 200 OK", false),
+        (
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: x, Close",
+            false,
+        ),
+        ("HTTP/1.0 200 OK\r\nContent-Length: 0", false),
+        (
+            "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: Keep-Alive",
+            true,
+        ),
+    ] {
+        let text = [head, "\r\n\r\n"].concat();
+        let reply = Response::read_raw(&mut text.as_bytes(), false, &mut Vec::new());
+        assert_eq!(reply.unwrap().lasts(), lasts, "{head}");
+    }
+    let text = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\n\r\nnext";
+    assert!(Response::read_raw(&mut &text[..], false, &mut Vec::new()).is_err());
+    let mut input = &text[..];
+    let reply = Response::read_switch(&mut input, false, &mut Vec::new()).unwrap();
+    assert_eq!((reply.status, input), (101, &b"next"[..]));
+}
+
+#[test]
+fn zones_stay_here() {
+    use super::url::Url;
+    for (text, host, authority) in [
+        ("http://[FE80::1%25en0]:81/", "fe80::1%en0", "[fe80::1]:81"),
+        ("http://[fe80::1%eth0]/", "fe80::1%eth0", "[fe80::1]"),
+        ("http://[::1]/", "::1", "[::1]"),
+    ] {
+        let url = Url::parse(text.as_bytes()).unwrap();
+        assert_eq!(url.host, host.as_bytes());
+        assert_eq!(url.authority, authority.as_bytes());
+    }
+    assert!(Url::parse(b"http://[fe80::1%25a/b]/").is_err());
+    assert!(Url::parse(b"http://fe80%25en0/").is_err());
 }

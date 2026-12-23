@@ -18,7 +18,9 @@ The suffix of a name selects its format: .gz, .z, .Z, .tgz, and .taz for gzip,
 zstd, and .lz4 for lz4. The rest, .xz, .lzma, .lz, .txz, and .tlz, are read by xz. Only .lz4 files need another command, lz4, to be installed.
 .PP
 The comparison runs on pipes. Messages from cmp can name a pipe
-or standard input instead of the original file. File names are data. No shell
+or standard input instead of the original file. The name of a pipe is
+/dev/fd/N. FreeBSD without fdescfs(4) has no such name above 2, and there it is a
+named pipe in a private directory under TMPDIR, which is gone at the end. File names are data. No shell
 sees them, and no temporary file is written.
 .SH OPTIONS
 Options go to cmp and may follow operands. Use \-\- to end option processing.

@@ -4,6 +4,7 @@
 //! Layouts follow sys/proc_info.h, sys/sysctl.h, and mach/host_info.h in
 //! the macOS SDK. The tests check each record size against what the
 //! kernel returns.
+use super::{Counters, Descriptor, Internet, Region, Strings, Task, Thread};
 use std::{
     ffi::{c_char, c_void},
     io,
@@ -197,16 +198,6 @@ struct HandleFdInfo {
     rest: [u8; 1024],
 }
 
-/// An IPv4 socket's protocol number, addresses, and state. An unset address is
-/// 0.0.0.0:0. `state` is TCP's: 1 listens, 4 is established, and 5 waits to
-/// close. It is 0 for UDP.
-pub struct Internet {
-    pub protocol: i32,
-    pub local: SocketAddrV4,
-    pub peer: SocketAddrV4,
-    pub state: i32,
-}
-
 /// The offsets come from observation on macOS 27.3: UDP, TCP, and Unix sockets
 /// with addresses that std reports, read back through proc_pidfdinfo. The test
 /// descriptors_report_internet_sockets repeats the comparison.
@@ -361,38 +352,6 @@ pub fn pids() -> io::Result<Vec<u32>> {
     }
 }
 
-/// One process. Task counters need the caller's own account or root, and
-/// a zombie lacks them, so `counters` can be absent.
-pub struct Task {
-    pub pid: u32,
-    pub ppid: u32,
-    pub pgid: u32,
-    pub sid: u32,
-    /// Real, effective, and saved IDs.
-    pub uid: [u32; 3],
-    pub gid: [u32; 3],
-    pub comm: Vec<u8>,
-    /// proc(5) state letter: R, S, T, or Z.
-    pub state: u8,
-    /// Major and minor numbers of the controlling terminal.
-    pub terminal: Option<(u32, u32)>,
-    pub terminal_group: u32,
-    pub nice: i32,
-    /// Start time since the epoch, in seconds and microseconds.
-    pub start: (u64, u64),
-    pub counters: Option<Counters>,
-}
-
-pub struct Counters {
-    pub user_ns: u64,
-    pub system_ns: u64,
-    pub virtual_bytes: u64,
-    pub resident_bytes: u64,
-    pub faults: u64,
-    pub pageins: u64,
-    pub threads: u32,
-}
-
 /// mach_absolute_time(3) units to nanoseconds. libproc reports task times
 /// in these units.
 fn nanoseconds(ticks: u64) -> u64 {
@@ -523,17 +482,6 @@ struct ThreadInfo {
     name: [u8; 64],
 }
 
-/// One thread of a process.
-pub struct Thread {
-    pub id: u64,
-    pub user_ns: u64,
-    pub system_ns: u64,
-    /// proc(5) state letter: R, S, D, T, or X.
-    pub state: u8,
-    /// The name pthread_setname_np(3) set, or empty.
-    pub name: Vec<u8>,
-}
-
 /// The 64-bit IDs of a process's threads, as pthread_threadid_np(3)
 /// reports them.
 pub fn thread_ids(pid: u32) -> io::Result<Vec<u64>> {
@@ -627,12 +575,9 @@ fn sysctl_value<T: Copy>(name: &[u8]) -> io::Result<T> {
     Ok(unsafe { value.assume_init() })
 }
 
-/// A process's argument or environment strings, without their NULs.
-pub type Strings = Vec<Vec<u8>>;
-
 /// Arguments and environment from sysctl(3) KERN_PROCARGS2: argc, the
 /// executable path, padding, then the strings, each terminated by NUL.
-pub fn arguments(pid: u32) -> io::Result<(Strings, Strings)> {
+fn strings(pid: u32) -> io::Result<(Strings, Strings)> {
     const CTL_KERN: i32 = 1;
     const KERN_ARGMAX: i32 = 8;
     const KERN_PROCARGS2: i32 = 49;
@@ -650,6 +595,14 @@ pub fn arguments(pid: u32) -> io::Result<(Strings, Strings)> {
         .map(<[u8]>::to_vec)
         .collect();
     Ok((argv, env))
+}
+
+pub fn arguments(pid: u32) -> io::Result<Strings> {
+    Ok(strings(pid)?.0)
+}
+
+pub fn environment(pid: u32) -> io::Result<Strings> {
+    Ok(strings(pid)?.1)
 }
 
 pub fn executable(pid: u32) -> io::Result<Vec<u8>> {
@@ -671,22 +624,6 @@ pub fn directories(pid: u32) -> io::Result<(Vec<u8>, Vec<u8>)> {
         text(&paths.cwd.path),
         if root.is_empty() { b"/".to_vec() } else { root },
     ))
-}
-
-/// One open descriptor. `kind` names the object type. Files carry their
-/// path and identity, and pipes and sockets their kernel handle.
-pub struct Descriptor {
-    pub fd: i32,
-    pub kind: &'static str,
-    pub path: Vec<u8>,
-    pub device: u32,
-    pub inode: u64,
-    pub offset: i64,
-    /// Kernel open flags: FREAD is 1 and FWRITE is 2.
-    pub flags: u32,
-    pub handle: u64,
-    /// The addresses of an IPv4 TCP or UDP socket.
-    pub internet: Option<Internet>,
 }
 
 fn listing(pid: u32) -> io::Result<Vec<FdInfo>> {
@@ -741,7 +678,7 @@ fn detail(pid: u32, entry: &FdInfo) -> io::Result<Option<Descriptor>> {
         PROX_FDTYPE_VNODE => {
             fd_info::<VnodeFdInfo>(pid, entry.fd, PROC_PIDFDVNODEPATHINFO).map(|v| {
                 d.path = text(&v.vnode.path);
-                d.device = v.vnode.info.stat.dev;
+                d.device = v.vnode.info.stat.dev.into();
                 d.inode = v.vnode.info.stat.ino;
                 d.offset = v.file.offset;
                 d.flags = v.file.open_flags;
@@ -789,19 +726,6 @@ pub fn descriptor(pid: u32, fd: i32) -> io::Result<Descriptor> {
         .ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
-/// One mapped region. Protection bits are VM_PROT_READ (1), WRITE (2),
-/// and EXECUTE (4). A file mapping has a path and identity.
-pub struct Region {
-    pub start: u64,
-    pub end: u64,
-    pub protection: u32,
-    pub shared: bool,
-    pub offset: u64,
-    pub device: u32,
-    pub inode: u64,
-    pub path: Vec<u8>,
-}
-
 pub fn regions(pid: u32) -> io::Result<Vec<Region>> {
     // mach/vm_region.h share modes that other tasks can see.
     const SM_SHARED: u32 = 4;
@@ -831,7 +755,7 @@ pub fn regions(pid: u32) -> io::Result<Vec<Region>> {
                 SM_SHARED | SM_TRUESHARED | SM_SHARED_ALIASED
             ),
             offset: r.region.offset,
-            device: r.vnode.info.stat.dev,
+            device: r.vnode.info.stat.dev.into(),
             inode: r.vnode.info.stat.ino,
             path: text(&r.vnode.path),
         });
@@ -900,9 +824,10 @@ pub fn memory() -> io::Result<Memory> {
     })
 }
 
-/// Clock ticks per processor in user, system, idle, and nice time,
-/// host_processor_info(3) PROCESSOR_CPU_LOAD_INFO.
-pub fn processor_ticks() -> io::Result<Vec<[u64; 4]>> {
+/// Hundredths of a second per processor in user, system, idle, nice, and
+/// interrupt time, host_processor_info(3) PROCESSOR_CPU_LOAD_INFO. It does not
+/// count the last.
+pub fn processor_ticks() -> io::Result<Vec<[u64; 5]>> {
     const PROCESSOR_CPU_LOAD_INFO: i32 = 2;
     let mut processors = 0u32;
     let mut info: *mut i32 = ptr::null_mut();
@@ -930,7 +855,7 @@ pub fn processor_ticks() -> io::Result<Vec<[u64; 4]>> {
     let ticks = words
         .chunks_exact(4)
         .take(processors as usize)
-        .map(|w| [w[0], w[1], w[2], w[3]].map(|t| u64::from(t as u32)))
+        .map(|w| [w[0], w[1], w[2], w[3], 0].map(|t| u64::from(t as u32)))
         .collect();
     // SAFETY: return the buffer the call allocated, with its byte size.
     unsafe {
@@ -992,7 +917,7 @@ mod tests {
         assert!(t.counters.is_some());
         assert!(directories(me).unwrap().0.starts_with(b"/"));
         assert!(executable(me).unwrap().starts_with(b"/"));
-        let (argv, _) = arguments(me).unwrap();
+        let argv = arguments(me).unwrap();
         assert_eq!(argv.len(), std::env::args_os().count());
         assert!(pids().unwrap().contains(&me));
         let regions = regions(me).unwrap();
@@ -1039,7 +964,7 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let meta = file.metadata().unwrap();
         assert_eq!(
-            (u64::from(entry.device), entry.inode),
+            (entry.device, entry.inode),
             (meta.dev() as u64, meta.ino())
         );
         assert_eq!(entry.flags & 3, 1);

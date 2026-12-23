@@ -19,7 +19,8 @@ Show the version and exit.
 0 when the names were exchanged, 1 otherwise.
 .SH HOSTS
 Linux and Breenix use renameat2(2) with RENAME_EXCHANGE, macOS uses
-renamex_np(2) with RENAME_SWAP. FreeBSD has no exchange, so there exch
+renamex_np(2) with RENAME_SWAP. FreeBSD uses renameat2(2) with AT_RENAME_EXCHANGE,
+which needs a filesystem that has it. UFS does not, and there exch
 reports that the operation is not supported.
 .SH SEE ALSO
 mv(1), rename(2)

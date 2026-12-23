@@ -11,15 +11,19 @@ stats	run	unprivileged
 stats	macos-unsupported	host lacks the facility
 stats	freebsd-unsupported	host lacks the facility
 add-refused	run	unprivileged
+add-refused	linux-interface	tunl0
 add-refused	macos-unsupported	host lacks the facility
 add-refused	freebsd-unsupported	host lacks the facility
 add-gre	run	unprivileged
+add-gre	linux-interface	gre0
 add-gre	macos-unsupported	host lacks the facility
 add-gre	freebsd-unsupported	host lacks the facility
 add-sit	run	unprivileged
+add-sit	linux-interface	sit0
 add-sit	macos-unsupported	host lacks the facility
 add-sit	freebsd-unsupported	host lacks the facility
 change-refused	run	unprivileged
+change-refused	linux-interface	tunl0
 change-refused	macos-unsupported	host lacks the facility
 change-refused	freebsd-unsupported	host lacks the facility
 del-missing	run	unprivileged
@@ -29,5 +33,6 @@ add-no-mode	run	unprivileged
 add-key	run	unprivileged
 bad-address	run	unprivileged
 short-address	run	unprivileged
+short-address	linux-interface	tunl0
 short-address	macos-unsupported	host lacks the facility
 short-address	freebsd-unsupported	host lacks the facility

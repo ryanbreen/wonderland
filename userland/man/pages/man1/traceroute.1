@@ -26,6 +26,9 @@ Send between 1 and 255 probes per hop. The default is three.
 .TP
 .BR \-w ", " \-\-wait
 Allow this many seconds per probe. The default is three.
+.SH ACCESS
+On macOS and FreeBSD both modes read the answers from an ICMP socket. FreeBSD
+lets only root open one, so there traceroute needs root.
 .SH DIAGNOSTICS
 !N, !H, and !S report network, host, and source-route failures.
 !P means protocol unreachable, !F means fragmentation needed, and

@@ -131,6 +131,20 @@ fn snapshot() {
         run(&["-e", "--forest", "-o", "comm="]),
         b"init\nparent\n \\_ leaf\n \\_ peer\n"
     );
+    // FreeBSD lists the kernel as process 0, which is its own parent.
+    let kernel = proc.process(0);
+    fs::create_dir(&kernel).unwrap();
+    fs::write(
+        kernel.join("stat"),
+        "0 (kernel) S 0 0 0 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0",
+    )
+    .unwrap();
+    fs::write(kernel.join("status"), "Uid:\t0 0 0 0\nGid:\t0 0 0 0\n").unwrap();
+    assert_eq!(
+        run(&["-e", "--forest", "--sort=-pid", "-o", "comm="]),
+        b"kernel\ninit\nparent\n \\_ peer\n \\_ leaf\n"
+    );
+    fs::remove_dir_all(kernel).unwrap();
     fs::write(
         proc.process(4).join("cmdline"),
         b"abcdefghijklmnopqrstuvwxyz012345\0",

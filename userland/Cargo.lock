@@ -1100,6 +1100,7 @@ name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-http",
  "bu-sys",
  "bu-tls",
 ]
@@ -4300,6 +4301,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
 ]
 

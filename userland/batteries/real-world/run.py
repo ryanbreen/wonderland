@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""Run real-world scripts against the reference programs and against ours (see README.md).
+
+    run.py build                 build our programs from this checkout, and the two images
+    run.py list                  print each script's name
+    run.py record SCRIPT...      one live run with the reference, recorded
+    run.py check [SCRIPT...]     replay twice with the reference alone: a difference, or a wrong
+                                 inventory, is the script's or a mask's to settle
+    run.py compare [SCRIPT...]   replay: compare each result, time the programs, and write
+                                 results.tsv. --pairs N times N pairs (10), and 0 times none
+    run.py readme                write the table of scripts in each README
+
+A SCRIPT is a name `list` prints, such as curl/real-world/NAME, or a folder of them.
+"""
+import argparse
+import base64
+import datetime
+import difflib
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+USERLAND = HERE.parents[1]
+ROOT = USERLAND.parent
+CACHE = Path.home() / "Library/Caches/breenix-wonderland/real-scripts"
+FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HERE / "proof"]
+TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
+NETWORK, PROXY, GUEST = "real-world", "198.18.77.2", "198.18.77.3"  # the range RFC 2544 sets aside for benchmarks
+BAR = 1.20
+SHORT = 20.0  # milliseconds: when both programs take less, a ratio is not a measurement
+PASSES = 2  # live runs of one script, ever
+BEGIN, END = "<!-- scripts: written by run.py readme -->", "<!-- scripts: end -->"
+RESULTS = ["script", "exit", "output", "speed", "reference ms", "ours ms", "ratio", "spread", "cpu ratio", "note"]
+RECORDINGS = ["script", "passes", "recorded", "requests", "bytes", "sha256", "hosts"]
+
+
+def table(path):
+    """The rows of a tab-separated table whose first line that is not a comment names the columns."""
+    if not path.exists():
+        return []
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+    head = lines[0].split("\t") if lines else []
+    rows = [dict(zip(head, line.split("\t"), strict=True)) for line in lines[1:]]
+    return rows
+
+
+def write_table(path, columns, rows, comment=""):
+    lines = ["\t".join(columns)] + ["\t".join(str(row[c]) for c in columns) for row in rows]
+    path.write_text(comment + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def scripts():
+    """Every script, by its name: its row, with its folder and the program it is about."""
+    found = {}
+    for folder in FOLDERS:
+        for row in table(folder / "scripts.tsv"):
+            row["dir"] = folder / row["name"]
+            row["program"] = folder.parent.name if folder.parent.parent == USERLAND else None
+            row["commands"] = row["commands"].split()
+            if row["program"] == "batteries":
+                row["program"] = None
+            found[row["dir"].relative_to(USERLAND).as_posix()] = row
+    return found
+
+
+def docker(*args, **kwargs):
+    return subprocess.run(["docker", *args], check=True, stdout=subprocess.PIPE, **kwargs).stdout
+
+
+def build():
+    env = dict(os.environ, CARGO_TARGET_DIR=str(CACHE / "target"))
+    env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
+    subprocess.run(["nice", "-n", "15", "cargo", "build", "-j", "4", "--release", "--locked", "-p", "bu", "--target",
+                    TARGET, "--manifest-path", str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
+    context = CACHE / "image"
+    context.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rustc", "--edition", "2021", "-O", "--target", TARGET, "-C", "linker=rust-lld", "-o",
+                    str(context / "timed"), str(HERE / "timed.rs")], check=True, cwd=ROOT)
+    shutil.copy(CACHE / "target" / TARGET / "release/bu", context / "bu")
+    for name in ("Dockerfile", "proxy.py", "guest.sh", "at.sh"):
+        shutil.copy(HERE / name, context / name)
+    commit = subprocess.run(["git", "log", "-1", "--format=%H", "--", "userland", "libs",
+                             ":!userland/batteries", ":!userland/*/real-world/*"],
+                            check=True, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    for target in ("proxy", "test"):
+        subprocess.run(["docker", "build", "-q", "--target", target, "--label", f"wonderland={commit}", "-t",
+                        f"real-world-{target}", str(context)], check=True)
+
+
+class Proxy:
+    """The proxy container for one script, recording or replaying."""
+
+    def __init__(self, recording=None, post=False):
+        self.name = f"real-world-proxy-{os.getpid()}"
+        mode = [] if recording else ["-e", "RECORD=1", "-e", f"HIDDEN={os.environ['PUBLIC_ADDRESS']}"]
+        mode += ["-e", "ALLOW_POST=1"] if post else []
+        docker("create", "--name", self.name, "--network", NETWORK, "--ip", PROXY, "-e", f"ADDRESS={PROXY}", *mode,
+               "--cpuset-cpus", "2,3", "--memory", "1g", "real-world-proxy")
+        if recording:
+            docker("cp", str(recording), f"{self.name}:/recording.flows", stderr=subprocess.DEVNULL)
+        else:
+            docker("network", "connect", "bridge", self.name)
+
+    def __enter__(self):
+        docker("start", self.name)
+        return self
+
+    def __exit__(self, *_):
+        docker("rm", "-f", self.name)
+
+
+def packed(row):
+    """A tar of the work folder: the script at its path in its project, and what is in input/."""
+    path, given = row["path"], row["dir"] / "input"
+    files = {p.relative_to(given).as_posix(): p for p in given.rglob("*") if p.is_file()} if given.exists() else {}
+    files[path] = row["dir"] / Path(path).name
+    folders = {parent.as_posix() for name in files for parent in Path(name).parents} - {"."}
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        for name in sorted({*folders, *files}):
+            info = tarfile.TarInfo(name)
+            info.uid = info.gid = 1000
+            info.mtime = 1_700_000_000
+            if name in folders:
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                tar.addfile(info)
+            else:
+                data = files[name].read_bytes()
+                info.size, info.mode = len(data), 0o755 if name == path else 0o644
+                tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def run(row, side, names, mode="plain", seconds=150):
+    """One run in a throwaway container: what the script wrote, made, and asked for."""
+    name = f"real-world-test-{os.getpid()}"
+    mounts = [arg for path in ("/work", "/home/user", "/tmp", "/box")
+              for arg in ("--tmpfs", f"{path}:exec,uid=1000,gid=1000,mode=755,size=400m")]
+    command = ["docker", "run", "-i", "--rm", "--name", name, "--hostname", "test", "--network", NETWORK, "--ip", GUEST,
+               "--dns", PROXY, "--read-only", *mounts, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "--user", "1000:1000", "--memory", "1g", "--memory-swap", "1g", "--pids-limit", "256",
+               "--cpuset-cpus", "0,1", "real-world-test", "bash", "/usr/local/lib/real-world/guest.sh",
+               side, mode, str(seconds), row["run"], row["absent"], *names]
+    try:
+        out = subprocess.run(command, input=packed(row), check=True, stdout=subprocess.PIPE,
+                             timeout=seconds + 60).stdout
+    except subprocess.TimeoutExpired:
+        docker("rm", "-f", name)
+        raise
+    result, made = {}, {}
+    with tarfile.open(fileobj=io.BytesIO(out)) as tar:
+        members = tar.getmembers()
+        for m in members:
+            data = tar.extractfile(m).read() if m.isreg() or m.islnk() else m.linkname.encode()
+            if m.name.startswith("box/out/"):
+                result[m.name[8:]] = data
+            elif m.name not in ("box/out", "work", "home/user", "tmp"):
+                made["/" + m.name] = (m, data)
+    started = int(result["started"])
+    # A time before the run began was set by an option (curl -R, wget, tar, or touch).
+    result["files"] = {
+        path: (f"{m.mode:04o} {'directory' if m.isdir() else 'link' if m.issym() else 'file'} "
+               f"{int(m.mtime) if m.isreg() and m.mtime < started else 'now'}", data)
+        for path, (m, data) in made.items()}
+    result["requests"] = json.loads(result["requests"].split(b"\r\n\r\n", 1)[1])
+    return result
+
+
+def masked(where, name, data):
+    for mask in MASKS:
+        if where in mask["where"].split(",") and (mask["scripts"] == "*" or name in mask["scripts"].split(",")):
+            data = re.sub(mask["pattern"].encode(), mask["replacement"].encode(), data, flags=re.M)
+    return data
+
+
+def aspects(name, result):
+    """The five things compared, each as bytes, after the masks."""
+    requests = b""
+    for r in result["requests"]["requests"]:
+        fields = [base64.b64decode(k) + b": " + base64.b64decode(v) for k, v in r["headers"]]
+        requests += b"\n".join([r["line"].encode(), *fields, b"", base64.b64decode(r["body"]), b""])
+    files = {}
+    for path, (kind, data) in result["files"].items():
+        data = masked(path, name, masked("files", name, data))
+        files[masked("files", name, path.encode())] = kind.encode() + b"\n" + data
+    return {"stdout": masked("stdout", name, result["stdout"]), "stderr": masked("stderr", name, result["stderr"]),
+            "status": result["status"], "files": files, "requests": masked("requests", name, requests)}
+
+
+def shown(data):
+    """Bytes as lines for a diff, or one line that identifies them when they are not text."""
+    if b"\0" in data or len(data) > 400_000:
+        return [f"{len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}"]
+    return data.decode("utf-8", "backslashreplace").replace("\r", "\\r").split("\n")
+
+
+def differences(a, b, title="ours"):
+    """The aspects in which A and B differ, and a readable diff of each."""
+    found, text = [], []
+    for aspect, left in a.items():
+        right = b[aspect]
+        if left == right:
+            continue
+        found.append(aspect)
+        pairs = [(aspect, left, right)]
+        if aspect == "files":
+            pairs = [(path.decode(errors="replace"), left.get(path, b"(not made)"), right.get(path, b"(not made)"))
+                     for path in sorted({*left, *right}) if left.get(path) != right.get(path)]
+        for part, x, y in pairs:
+            text += difflib.unified_diff(shown(x), shown(y), f"reference {part}", f"{title} {part}", lineterm="")
+    return found, "\n".join(text) + "\n"
+
+
+def busy(result, names):
+    """Milliseconds in which at least one of NAMES was running, and their processor milliseconds."""
+    spans = [line.split() for line in result["times"].decode().splitlines()]
+    spans = sorted((int(s), int(e), int(c)) for n, s, e, c in spans if n in names)
+    total, until = 0, 0
+    for start, end, _ in spans:
+        total += max(0, end - max(start, until))
+        until = max(until, end)
+    return total / 1e6, sum(c for _, _, c in spans) / 1e3
+
+
+def recording_path(name, row):
+    kept = row["dir"] / "recording.flows"
+    return kept if kept.exists() else CACHE / "recordings" / (name.replace("/", "-") + ".flows")
+
+
+def record(name, row, post):
+    rows = {r["script"]: r for r in table(HERE / "recordings.tsv")}
+    # Each third-party script had one live run before it was chosen, to check that it works.
+    passes = int(rows[name]["passes"]) if name in rows else 0 if "/proof/" in name else 1
+    if passes >= PASSES:
+        sys.exit(f"{name}: it has had its {PASSES} live passes")
+    entry = {"script": name, "passes": passes + 1, "recorded": datetime.date.today().isoformat(), "requests": 0,
+             "bytes": 0, "sha256": "none", "hosts": "none"}
+    path = CACHE / "recordings" / (name.replace("/", "-") + ".flows")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Proxy(post=post) as proxy:
+            result = run(row, "reference", [])
+            docker("cp", f"{proxy.name}:/tmp/recording.flows", str(path), stderr=subprocess.DEVNULL)
+        requests = result["requests"]["requests"]
+        if not any(r["known"] for r in requests):
+            entry["passes"] = passes  # nothing reached a server
+        if result["requests"]["stopped"]:
+            print(f"{name}: stopped: {result['requests']['stopped']}")
+            path.unlink()
+        else:
+            entry.update(requests=len(requests), bytes=path.stat().st_size,
+                         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                         hosts=" ".join(sorted({r["line"].split("/")[2] for r in requests})))
+    finally:
+        rows[name] = entry
+        write_table(HERE / "recordings.tsv", RECORDINGS, [rows[k] for k in sorted(rows)])
+    print(f"{name}: exit {result['status'].decode().strip()}, {len(requests)} requests")
+    sys.stdout.write(result["stdout"].decode(errors="replace")[:2000] + result["stderr"].decode(errors="replace")[:2000])
+
+
+def twice(name, row, ours, every):
+    """Two replays with the reference: the first one, what weakens it, and how the two differ."""
+    notes = []
+    first = run(row, "reference", ours)
+    again = run(row, "reference", every, "watched")
+    if not all(r["known"] for r in first["requests"]["requests"]):
+        notes.append("the reference made a request the recording lacks")
+    ran = {line.split()[0] for line in again["times"].decode().splitlines()}
+    if ran != set(row["commands"]):
+        notes.append(f"the inventory is wrong: it ran {' '.join(sorted(ran))}")
+    unsteady, wobble = differences(aspects(name, first), aspects(name, again), "reference again")
+    if unsteady:
+        notes.append("the reference differs from itself: " + ", ".join(unsteady))
+    return first, notes, wobble if unsteady else ""
+
+
+def check(name, row, every):
+    with Proxy(recording=recording_path(name, row)):
+        first, notes, wobble = twice(name, row, [row["program"]] if row["program"] else row["commands"], every)
+    print(f"{name}: exit {first['status'].decode().strip()}, {'; '.join(notes) or 'steady'}\n{wobble}", flush=True)
+
+
+def compare(name, row, pairs, every):
+    """Replay one script with both programs, and give its row of results.tsv."""
+    ours = [row["program"]] if row["program"] else row["commands"]
+    out = dict.fromkeys(RESULTS, "-") | {"script": name}
+    path = recording_path(name, row)
+    known = {r["script"]: r["sha256"] for r in table(HERE / "recordings.tsv")}
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != known.get(name):
+        print(f"{name}: no recording with the SHA-256 in recordings.tsv")
+        return out | {"note": "no recording with the SHA-256 in recordings.tsv"}
+    with Proxy(recording=path):
+        reference, notes, wobble = twice(name, row, ours, every)
+        mine = run(row, "wonderland", ours)
+        differ, text = differences(aspects(name, reference), aspects(name, mine))
+        out["exit"] = reference["status"].decode().strip()
+        out["output"] = "differs: " + ", ".join(differ) if differ else "same"
+        report = CACHE / "diffs" / (name.replace("/", "-") + ".diff")
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(text + ("\nThe reference against itself:\n" + wobble if wobble else ""), encoding="utf-8")
+        if pairs and reference["status"] == mine["status"]:
+            sides = {"reference": [], "wonderland": []}
+            for i in range(pairs):
+                for side in sorted(sides, reverse=i % 2 == 1):
+                    sides[side].append(busy(run(row, side, ours, "timed"), ours))
+            wall = {side: [w for w, _ in values] for side, values in sides.items()}
+            cpu = {side: statistics.median(c for _, c in values) for side, values in sides.items()}
+            left, right = (statistics.median(wall[s]) for s in ("reference", "wonderland"))
+            ratios = sorted(y / x for x, y in zip(wall["reference"], wall["wonderland"]) if x)
+            if ratios:
+                out["spread"] = f"{ratios[0]:.2f}-{ratios[-1]:.2f}"
+                out["ratio"] = f"{right / left:.2f}"
+                out["speed"] = "too short" if max(left, right) < SHORT else "ok" if right <= BAR * left else "slow"
+            out["reference ms"], out["ours ms"] = f"{left:.1f}", f"{right:.1f}"
+            out["cpu ratio"] = f"{cpu['wonderland'] / cpu['reference']:.2f}" if cpu["reference"] else "-"
+        elif pairs:
+            notes.append("not timed, because the exit statuses differ")
+    out["note"] = "; ".join(notes) or "-"
+    print("  ".join(f"{k}: {v}" for k, v in out.items() if v != "-"), flush=True)
+    if differ or wobble:
+        print(f"  {report}")
+    return out
+
+
+def committed(row):
+    """Whether the script and its table are in a commit, as they are here."""
+    paths = [str(row["dir"]), str(row["dir"].parent / "scripts.tsv")]
+    state = subprocess.run(["git", "status", "--porcelain", "--", *paths], cwd=ROOT, check=True, capture_output=True)
+    return not state.stdout
+
+
+def commands():
+    """Every command of ours, by the names the image's `bu` lists."""
+    return docker("run", "--rm", "--network", "none", "real-world-test", "cat",
+                  "/usr/local/lib/real-world/names", text=True).split()
+
+
+def compare_all(chosen, pairs):
+    for name, row in chosen.items():
+        if not committed(row):
+            sys.exit(f"{name}: commit the script and its table before our program runs it")
+    every = commands()
+    versions = docker("run", "--rm", "--network", "none", "real-world-test", "dpkg-query", "-W", "-f",
+                      "${Package} ${Version}, ", "curl", "wget", text=True).strip(", ")
+    commit = docker("image", "inspect", "real-world-test", "--format", '{{index .Config.Labels "wonderland"}}',
+                    text=True).strip()
+    rows = {r["script"]: r for r in table(HERE / "results.tsv")}
+    for name, row in chosen.items():
+        rows[name] = compare(name, row, pairs, every)
+        write_table(HERE / "results.tsv", RESULTS, [rows[k] for k in sorted(rows) if k in scripts()],
+                    f"# Written by run.py compare; README.md says what each column means.\n"
+                    f"# Last run {datetime.date.today()}: Wonderland {commit[:12]} against Debian's {versions}.\n")
+    counted = [r for n, r in rows.items() if "/proof/" not in n]
+    print(f"{len(counted)} real-world scripts: {sum(r['output'] == 'same' for r in counted)} the same, "
+          f"{sum(r['output'] not in ('same', '-') for r in counted)} different, and "
+          f"{sum(r['speed'] == 'slow' for r in counted)} over {BAR:.2f} times the reference's time")
+
+
+def readme():
+    for folder in FOLDERS:
+        path = folder / "README.md"
+        rows = table(folder / "scripts.tsv")
+        if not path.exists() or BEGIN not in path.read_text(encoding="utf-8"):
+            continue
+        before, rest = path.read_text(encoding="utf-8").split(BEGIN)
+        lines = ["| Script | Project | Author | License | What it does | Options | Commands |", "|---|---|---|---|---|---|---|"]
+        for r in rows:
+            source = f"[{r['project']}]({r['url']})" if r["url"] != "-" else r["project"]
+            terms = f"[{r['license']}]({r['name']}/LICENSE)" if (folder / r["name"] / "LICENSE").exists() else r["license"]
+            cells = [f"[{r['name']}]({r['name']}/{Path(r['path']).name})", source, r["author"], terms, r["what"],
+                     f"`{r['options']}`", r["commands"]]
+            lines.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+        path.write_text(before + BEGIN + "\n" + "\n".join(lines) + "\n" + END + rest.split(END)[1], encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("action", choices=["build", "list", "record", "check", "compare", "readme"])
+    parser.add_argument("script", nargs="*")
+    parser.add_argument("--pairs", type=int, default=10)
+    parser.add_argument("--allow-post", action="store_true", help="record a script whose POST only reads")
+    args = parser.parse_args()
+    if args.action in ("build", "readme"):
+        return {"build": build, "readme": readme}[args.action]()
+    found = scripts()
+    wanted = [w.rstrip("/") for w in args.script] or ([] if args.action == "record" else [""])
+    chosen = {n: r for n, r in found.items() if any(w in ("", n) or n.startswith(w + "/") for w in wanted)}
+    if args.action == "list":
+        return print("\n".join(chosen))
+    if not chosen:
+        sys.exit("no such script")
+    if args.action == "record" and not os.environ.get("PUBLIC_ADDRESS"):
+        sys.exit("set PUBLIC_ADDRESS to your address on the Internet: a recording must not hold it")
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: they share the network and the timings
+        if subprocess.run(["docker", "network", "inspect", NETWORK], capture_output=True).returncode:
+            docker("network", "create", "--internal", "--subnet", "198.18.77.0/24", NETWORK)
+        if args.action == "record":
+            for name, row in chosen.items():
+                record(name, row, args.allow_post)
+        elif args.action == "check":
+            every = commands()
+            for name, row in chosen.items():
+                check(name, row, every)
+        else:
+            compare_all(chosen, args.pairs)
+
+
+MASKS = table(HERE / "masks.tsv")
+if __name__ == "__main__":
+    main()

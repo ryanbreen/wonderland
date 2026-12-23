@@ -133,12 +133,26 @@ fn report(
     list: bool,
     when: &str,
 ) -> Result<(), OsString> {
-    let mut bytes = [0; 8];
-    sched_getaffinity(tid, &mut bytes).map_err(|e| e.to_string())?;
-    let mask = u64::from_ne_bytes(bytes);
+    // sched_getaffinity(2) refuses a buffer shorter than the kernel's own mask,
+    // so there is room for 8192 processors, the most that Linux takes.
+    let mut bytes = [0; 1024];
+    let len = sched_getaffinity(tid, &mut bytes).map_err(|e| e.to_string())?;
+    let text = show(&bytes[..len], list);
+    let what = if list { "list" } else { "mask" };
+    out.line(format_args!("pid {id}'s {when} affinity {what}: {text}"));
+    Ok(())
+}
+/// The kernel's mask, an array of native words, as a list or in hexadecimal.
+fn show(bytes: &[u8], list: bool) -> String {
+    let words: Vec<_> = bytes
+        .chunks_exact(8)
+        .map(|b| u64::from_ne_bytes(b.try_into().unwrap()))
+        .collect();
     if list {
         let mut spans = vec![];
-        let mut iter = (0..64).filter(|i| mask & (1u64 << i) != 0).peekable();
+        let mut iter = (0..words.len() * 64)
+            .filter(|i| words[i / 64] & (1u64 << (i % 64)) != 0)
+            .peekable();
         while let Some(start) = iter.next() {
             let mut end = start;
             while iter.peek() == Some(&(end + 1)) {
@@ -151,14 +165,28 @@ fn report(
                 format!("{start}-{end}")
             })
         }
-        out.line(format_args!(
-            "pid {id}'s {when} affinity list: {}",
-            spans.join(",")
-        ));
-    } else {
-        out.line(format_args!("pid {id}'s {when} affinity mask: {mask:x}"))
+        return spans.join(",");
     }
-    Ok(())
+    let high = words.iter().rposition(|&w| w != 0).unwrap_or(0);
+    let mut text = format!("{:x}", words.get(high).unwrap_or(&0));
+    for word in words[..high].iter().rev() {
+        text.push_str(&format!("{word:016x}"));
+    }
+    text
+}
+
+#[test]
+fn a_mask_past_64_processors() {
+    let bytes = |words: &[u64]| -> Vec<u8> { words.iter().flat_map(|w| w.to_ne_bytes()).collect() };
+    let one = bytes(&[0x255, 0]);
+    assert_eq!((show(&one, true).as_str(), show(&one, false).as_str()), ("0,2,4,6,9", "255"));
+    let all = bytes(&[u64::MAX, u64::MAX, 0]);
+    assert_eq!(show(&all, true), "0-127");
+    assert_eq!(show(&all, false), "f".repeat(32));
+    let high = bytes(&[2, 1 << 36]);
+    assert_eq!(show(&high, true), "1,100");
+    assert_eq!(show(&high, false), "10000000000000000000000002");
+    assert_eq!((show(&bytes(&[0]), true).as_str(), show(&bytes(&[0]), false).as_str()), ("", "0"));
 }
 
 #[test]

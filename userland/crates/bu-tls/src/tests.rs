@@ -1,4 +1,6 @@
+use super::hello::*;
 use super::*;
+use crate::x25519::x25519_basepoint;
 
 fn hex(s: &str) -> Vec<u8> {
     (0..s.len())
@@ -8,7 +10,8 @@ fn hex(s: &str) -> Vec<u8> {
 }
 #[test]
 fn x25519_rfc7748() {
-    assert!(shared_x25519(&[7; 32], &[0; 32]).is_err());
+    let secrets = Secrets::with_p256([1; 48]);
+    assert!(secrets.shared(X25519, &[0; 32]).is_err());
     let scalar = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
     assert_eq!(
         x25519_basepoint(&scalar.try_into().unwrap()).as_slice(),
@@ -26,6 +29,12 @@ fn hello_with_share(share: &[u8]) -> Vec<u8> {
     hello
 }
 
+/// The group and the shared secret after a ServerHello.
+fn agree(hello: &[u8], secrets: &Secrets) -> io::Result<(u16, Vec<u8>)> {
+    let (_, group, key) = server_hello(&Reply::parse(hello)?, &[])?;
+    Ok((group, secrets.shared(group, key)?))
+}
+
 #[test]
 fn p256_rfc5903() {
     // RFC 5903 section 8.1, encoded per RFC 8446 section 4.2.8.2.
@@ -39,35 +48,30 @@ fn p256_rfc5903() {
     seed[16..].copy_from_slice(&hex(
         "C88F01F510D9AC3F70A292DAA2316DE544E9AAB8AFE84049C62A9C57862D1432",
     ));
-    let secret = ec::Secret::new(seed);
+    let secrets = Secrets::with_p256(seed);
     assert_eq!(
-        secret.public().as_slice(),
+        secrets.public(P256),
         hex(concat!(
             "04DAD0B65394221CF9B051E1FECA5787D098DFE637FC90B9EF945D0C3772581180",
             "5271A0461CDB8252D61F1C456FA3E59AB1F45B33ACCF5F58389E0577B8990BB3"
         ))
     );
-    let (_, Share::P256(point)) = server_hello(&offer(&peer)).unwrap() else {
-        panic!("wrong key share");
-    };
     assert_eq!(
-        secret.shared(point).as_slice(),
-        hex("D6840F6B42F6EDAFD13116E0E12565202FEF8E9ECE7DCE03812464D04B9442DE")
+        agree(&offer(&peer), &secrets).unwrap(),
+        (
+            P256,
+            hex("D6840F6B42F6EDAFD13116E0E12565202FEF8E9ECE7DCE03812464D04B9442DE")
+        )
     );
     let mut invalid = peer.clone();
     invalid[0] = 2;
-    assert!(server_hello(&offer(&invalid)).is_err());
+    assert!(agree(&offer(&invalid), &secrets).is_err());
     invalid[0] = 4;
     invalid[1..33].fill(255);
-    assert!(server_hello(&offer(&invalid)).is_err());
+    assert!(agree(&offer(&invalid), &secrets).is_err());
     peer[64] ^= 1;
-    assert!(server_hello(&offer(&peer)).is_err());
-    assert!(server_hello(&offer(&[0])).is_err());
-    let mut retry = hello_with_share(&[0, 24]);
-    retry[2..34].copy_from_slice(&hex(
-        "CF21AD74E59A6111BE1D8C021E65B891C2A211167ABB8C5E079E09E2C8A8339C",
-    ));
-    assert!(server_hello(&retry).is_err());
+    assert!(agree(&offer(&peer), &secrets).is_err());
+    assert!(agree(&offer(&[0]), &secrets).is_err());
 }
 
 #[test]
@@ -85,51 +89,71 @@ fn retry_request_rules() {
     };
     let version = (43, [3, 4].as_slice());
     let cookie = (44, [0, 2, 7, 8].as_slice());
+    let good = request(&[version, cookie, (51, &[0, 24])]);
+    let good = Reply::parse(&good).unwrap();
     assert_eq!(
-        retry_request(&request(&[version, cookie])).unwrap(),
-        Some((AES, cookie.1))
+        retry_request(&good, &[]).unwrap(),
+        Retry {
+            suite: AES,
+            cookie: Some(cookie.1),
+            group: Some(P384)
+        }
     );
+    // The echo of the session is part of the compatibility mode.
+    assert!(retry_request(&good, &[7; 32]).is_err());
+    // A second request is refused where a ServerHello is required.
+    assert!(server_hello(&good, &[]).is_err());
     for bad in [
         // The next ClientHello would be the same.
         vec![version],
         vec![cookie],
-        // Both groups already have a share.
+        // This group already has a share, and the client does not know the next.
         vec![version, (51, &[0, 23])],
-        vec![version, cookie, (51, &[0, 24])],
+        vec![version, cookie, (51, &[0, 25])],
         vec![version, cookie, cookie],
         vec![version, (44, &[0, 0])],
         vec![version, (44, &[0, 1, 7, 8])],
         vec![version, cookie, (0, &[])],
     ] {
-        assert!(retry_request(&request(&bad)).is_err(), "{bad:?}");
+        let raw = request(&bad);
+        let result = Reply::parse(&raw).and_then(|r| retry_request(&r, &[]).map(drop));
+        assert!(result.is_err(), "{bad:?}");
     }
-    // A second request is refused where a ServerHello is required.
-    assert!(server_hello(&request(&[version, cookie])).is_err());
-    assert!(retry_request(&hello_with_share(&[0, 23]))
-        .unwrap()
-        .is_none());
 }
 
 #[test]
 fn hkdf_rfc5869_and_8448() {
-    let prk = hmac(&(0..=12).collect::<Vec<_>>(), &[11; 22]);
+    let prk = hmac(256, &(0..=12).collect::<Vec<_>>(), &[11; 22]);
     assert_eq!(
         prk.as_slice(),
         hex("077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5")
     );
-    let early = hmac(&[0; 32], &[0; 32]);
+    let early = hmac(256, &[0; 32], &[0; 32]);
     assert_eq!(
-        derive(&early, b"derived", &[]).as_slice(),
+        derive(256, &early, b"derived", &[]).as_slice(),
         hex("6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba")
     );
 }
 #[test]
 fn gcm_sp800_38d() {
-    let mut v = [0; 16];
-    let cipher = Cipher::aes(&[0; 16]);
-    let tag = cipher.seal(&[0; 12], &[], &mut v);
-    assert_eq!(v.as_slice(), hex("0388dace60b6a392f328c2b971b2fe78"));
-    assert_eq!(tag.as_slice(), hex("ab6e47d42cec13bdf53a67b21257bddf"));
+    for (kind, size, text, tag) in [
+        (
+            Kind::Aes128,
+            16,
+            "0388dace60b6a392f328c2b971b2fe78",
+            "ab6e47d42cec13bdf53a67b21257bddf",
+        ),
+        (
+            Kind::Aes256,
+            32,
+            "cea7403d4d606b6e074ec5d3baf39d18",
+            "d0d1c8a799996bf0265b98b5d48ab919",
+        ),
+    ] {
+        let mut v = [0; 16];
+        let sealed = Cipher::new(kind, &vec![0; size]).seal(&[0; 12], &[], &mut v);
+        assert_eq!((v.to_vec(), sealed.to_vec()), (hex(text), hex(tag)));
+    }
 }
 #[test]
 fn rfc8439_aead() {
@@ -144,27 +168,72 @@ fn rfc8439_aead() {
 }
 #[test]
 fn record_authentication() {
-    for suite in [AES, CHACHA] {
+    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64]).0;
+    let modern = |suite: Suite| Traffic::new(suite, vec![7; suite.bits / 8]);
+    let mut makers: Vec<Box<dyn Fn() -> Traffic>> = Vec::new();
+    for suite in MODERN {
+        makers.push(Box::new(move || modern(suite)));
+        makers.push(Box::new(move || older(suite)));
+    }
+    for traffic in makers {
         let mut frame = Vec::new();
-        Traffic::new(suite, [7; 32])
-            .send(&mut frame, 23, b"abc")
-            .unwrap();
-        let mut rx = Traffic::new(suite, [7; 32]);
+        traffic().send(&mut frame, 23, b"abc").unwrap();
+        let mut rx = traffic();
         assert_eq!(
             rx.recv(&mut &frame[..], false).unwrap(),
             (23, b"abc".to_vec())
         );
         assert!(rx.recv(&mut &frame[..], false).is_err());
         *frame.last_mut().unwrap() ^= 1;
-        assert!(Traffic::new(suite, [7; 32])
-            .recv(&mut &frame[..], false)
-            .is_err());
+        assert!(traffic().recv(&mut &frame[..], false).is_err());
+    }
+}
+
+/// A server that stops after what it has, and stays connected.
+struct Stalled(io::Cursor<Vec<u8>>);
+impl Read for Stalled {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(out)? {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            n => Ok(n),
+        }
+    }
+}
+impl Write for Stalled {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn a_header_alone_refuses_a_record() {
+    use io::ErrorKind::{InvalidData, WouldBlock};
+    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64]).0;
+    let modern = |suite: Suite| Traffic::new(suite, vec![7; suite.bits / 8]);
+    // The most that a server may seal in one record, with the nonce that a
+    // record of TLS 1.2 shows for AES.
+    for (version, size, kind) in [
+        (Version::Tls13, 16401u16, WouldBlock),
+        (Version::Tls13, 16402, InvalidData),
+        (Version::Tls12, 16408, WouldBlock),
+        (Version::Tls12, 16409, InvalidData),
+    ] {
+        let keys = || match version {
+            Version::Tls13 => modern(AES),
+            Version::Tls12 => older(AES),
+        };
+        let [high, low] = size.to_be_bytes();
+        let stream = Stalled(io::Cursor::new(vec![23, 3, 3, high, low]));
+        let mut client = Client::new(stream, keys(), keys(), version, None);
+        let error = client.read(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), kind, "{version:?} {size}");
     }
 }
 
 #[test]
 fn only_the_named_authority_counts() {
-    use crate::{Authorities, Client};
     let connect = |roots: Option<&[u8]>| {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = listener.local_addr().unwrap();
@@ -172,15 +241,22 @@ fn only_the_named_authority_counts() {
             let _ = fixture::serve(listener.accept().unwrap().0);
         });
         let stream = std::net::TcpStream::connect(address).unwrap();
-        let result = match roots {
-            Some(text) => {
-                let roots = Authorities::read(text).unwrap();
-                Client::connect_trusting(stream, b"127.0.0.1", &roots).map(drop)
-            }
-            None => Client::connect(stream, b"127.0.0.1", true).map(drop),
+        let roots = roots.map(|text| Authorities::read(text).unwrap());
+        let settings = Settings {
+            trust: roots.as_ref().map_or(Trust::System, Trust::Only),
+            ..Settings::default()
         };
+        let result = Client::connect(stream, b"127.0.0.1", &settings).map(drop);
         server.join().unwrap();
-        result.is_ok()
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                // A small system can have no authorities at all.
+                let none = roots.is_none() && error.kind() == std::io::ErrorKind::NotFound;
+                assert!(none || matches!(Fault::of(&error), Some(Fault::Untrusted(_))));
+                false
+            }
+        }
     };
     let own = fixture::identity();
     assert!(connect(Some(&own)));

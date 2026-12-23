@@ -1,6 +1,8 @@
 //! Loopback-only test peer for btest, bcapture, and breplay. The identity is
 //! deliberately public and self-signed. Never put this in a trust store.
+use super::hello::*;
 use super::*;
+use std::net::TcpStream;
 
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -30,7 +32,7 @@ fn proof(input: &[u8]) -> Vec<u8> {
     let n = bytes("00ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
     let mut s = vec![0u8; 33];
     let mut carry = 0;
-    for (i, (a, b)) in r.iter().zip(hash(input)).enumerate().rev() {
+    for (i, (a, b)) in r.iter().zip(hash(256, input)).enumerate().rev() {
         let sum = u16::from(*a) + u16::from(b) + carry;
         s[i + 1] = sum as u8;
         carry = sum >> 8;
@@ -49,7 +51,8 @@ fn proof(input: &[u8]) -> Vec<u8> {
     }
     der(48, &[&der(2, &[&r]), &der(2, &[&s])])
 }
-pub(crate) fn identity() -> Vec<u8> {
+/// A certificate for the loopback host, signed with its own key.
+pub fn identity() -> Vec<u8> {
     let alg = bytes("300a06082a8648ce3d040302");
     let name = bytes("300c310a300806035504030c0154");
     let dates = der(48, &[b"\x17\r200101000000Z", b"\x17\r491231235959Z"]);
@@ -101,174 +104,590 @@ pub(crate) fn identity() -> Vec<u8> {
     );
     der(48, &[&tbs, &alg, &der(3, &[&[0], &proof(&tbs)])])
 }
+/// The key of `identity`, which is the number one (RFC 5915).
+pub fn key() -> Vec<u8> {
+    let mut scalar = [0; 32];
+    scalar[31] = 1;
+    let curve = bytes("06082a8648ce3d030107");
+    der(
+        48,
+        &[&[2, 1, 1], &der(4, &[&scalar]), &der(0xa0, &[&curve])],
+    )
+}
+
+/// What a fixture server chooses.
+#[derive(Clone, Copy)]
+pub struct Site<'a> {
+    pub newest: Version,
+    /// The first of these that the client offers.
+    pub protocols: &'a [&'a [u8]],
+    /// Ask for a certificate, which the client can decline to send.
+    pub asks: bool,
+    /// Ask for the first message again, with a cookie of this size.
+    pub cookie: Option<usize>,
+    /// The only group to accept, or the first one that has a share.
+    pub(crate) group: Option<u16>,
+    pub(crate) suite: Option<u16>,
+    pub(crate) extended: bool,
+    pub(crate) ending: Option<[u8; 8]>,
+    pub(crate) identity: Option<&'a Identity>,
+}
+impl Default for Site<'_> {
+    fn default() -> Self {
+        Self {
+            newest: Version::Tls13,
+            protocols: &[],
+            asks: false,
+            cookie: None,
+            group: None,
+            suite: None,
+            extended: true,
+            ending: None,
+            identity: None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Offer {
+    random: Vec<u8>,
     session: Vec<u8>,
-    x25519: Option<[u8; 32]>,
-    p256: Option<ec::Peer>,
+    suites: Vec<u8>,
+    modern: bool,
+    extended: bool,
+    protocols: Vec<Vec<u8>>,
+    schemes: Vec<u8>,
+    shares: Vec<(u16, Vec<u8>)>,
     cookie: Vec<u8>,
-    /// The whole message except for a cookie extension.
+    /// The whole message except for a cookie extension and the key shares.
     rest: Vec<u8>,
 }
 fn offer(mut body: &[u8]) -> io::Result<Offer> {
     let mut offer = Offer::default();
     let whole = body;
-    take(&mut body, 34)?;
+    take(&mut body, 2)?;
+    offer.random = take(&mut body, 32)?.to_vec();
     offer.session = vector(&mut body, 1)?.to_vec();
-    let suites = vector(&mut body, 2)?;
-    ensure(suites.chunks_exact(2).any(|s| s == AES.to_be_bytes()))?;
+    offer.suites = vector(&mut body, 2)?.to_vec();
     vector(&mut body, 1)?;
     offer.rest = whole[..whole.len() - body.len()].to_vec();
     let mut ext = vector(&mut body, 2)?;
     while !ext.is_empty() {
         let kind = number(&mut ext, 2)?;
         let mut val = vector(&mut ext, 2)?;
-        if kind == 44 {
-            offer.cookie = vector(&mut val, 2)?.to_vec();
-            continue;
+        if !matches!(kind, 44 | 51) {
+            offer.rest.extend(extension(kind as u16, val));
         }
-        offer.rest.extend(extension(kind as u16, val));
-        if kind == 51 {
-            let mut shares = vector(&mut val, 2)?;
-            while !shares.is_empty() {
-                let group = number(&mut shares, 2)?;
-                let key = vector(&mut shares, 2)?;
-                match group {
-                    29 => offer.x25519 = key.try_into().ok(),
-                    23 => offer.p256 = ec::Peer::parse(key),
-                    _ => {}
+        match kind {
+            13 => offer.schemes = codes(&mut val)?.to_vec(),
+            16 => {
+                let mut list = vector(&mut val, 2)?;
+                while !list.is_empty() {
+                    offer.protocols.push(vector(&mut list, 1)?.to_vec());
                 }
             }
+            23 => offer.extended = true,
+            43 => {
+                let mut versions = vector(&mut val, 1)?.chunks_exact(2);
+                offer.modern = versions.any(|v| v == [3, 4]);
+            }
+            44 => offer.cookie = vector(&mut val, 2)?.to_vec(),
+            51 => {
+                let mut shares = vector(&mut val, 2)?;
+                while !shares.is_empty() {
+                    let group = number(&mut shares, 2)? as u16;
+                    let key = vector(&mut shares, 2)?.to_vec();
+                    offer.shares.push((group, key));
+                }
+            }
+            _ => {}
         }
     }
     Ok(offer)
 }
-fn hello(random: &[u8; 32], session: &[u8], ext: &[u8]) -> Vec<u8> {
+impl Offer {
+    fn suite(&self, site: &Site, choices: impl IntoIterator<Item = Suite>) -> io::Result<Suite> {
+        let offered = |id: u16| self.suites.chunks_exact(2).any(|s| s == id.to_be_bytes());
+        let wanted = |suite: &Suite| site.suite.is_none_or(|id| id == suite.id);
+        let suite = choices.into_iter().find(|s| offered(s.id) && wanted(s));
+        suite.ok_or_else(|| invalid("no suite in common"))
+    }
+    fn protocol(&self, site: &Site) -> Option<Vec<u8>> {
+        let mut own = site.protocols.iter().map(|p| p.to_vec());
+        own.find(|p| self.protocols.contains(p))
+    }
+}
+fn hello(random: &[u8], session: &[u8], suite: Suite, ext: &[u8]) -> Vec<u8> {
     let mut hello = vec![3, 3];
     hello.extend(random);
     hello.extend(sized(1, session));
-    hello.extend([19, 1, 0]);
-    let mut all = extension(43, &[3, 4]);
-    all.extend(ext);
-    hello.extend(sized(2, &all));
+    hello.extend(suite.id.to_be_bytes());
+    hello.push(0);
+    hello.extend(sized(2, ext));
     message(2, &hello)
 }
-
-/// Answer with an X25519 key share.
-pub fn serve(stream: std::net::TcpStream) -> io::Result<()> {
-    answer(stream, None).map(drop)
-}
-/// Ask for the first message again with a cookie of `size` bytes, as a
-/// server without state does, and then select secp256r1 if the client sent
-/// such a share. Returns the selected group. The change_cipher_spec record
-/// of the compatibility mode is sent too (RFC 8446 appendix D.4).
-pub fn serve_retry(stream: std::net::TcpStream, size: usize) -> io::Result<u16> {
-    answer(stream, Some(size))
+fn alpn(protocol: &Option<Vec<u8>>) -> Vec<u8> {
+    let list = |name: &Vec<u8>| extension(16, &sized(2, &sized(1, name)));
+    protocol.as_ref().map(list).unwrap_or_default()
 }
 
-fn answer(mut stream: std::net::TcpStream, cookie: Option<usize>) -> io::Result<u16> {
+/// The server's end of a connection.
+pub struct Server {
+    stream: TcpStream,
+    tx: Traffic,
+    rx: Traffic,
+    pending: io::Cursor<Vec<u8>>,
+    closed: bool,
+    group: u16,
+    pub version: Version,
+    pub protocol: Option<Vec<u8>>,
+    /// Whether the client showed a certificate and proved that it has the key.
+    pub known: bool,
+}
+impl Server {
+    /// Write a record for each part, all at once.
+    pub fn write_records(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+        let mut out = Vec::new();
+        for part in parts {
+            self.tx.send(&mut out, 23, part)?;
+        }
+        self.stream.write_all(&out)
+    }
+    /// End the data as RFC 8446 section 6.1 asks.
+    pub fn close(mut self) -> io::Result<()> {
+        self.tx.send(&mut self.stream, 21, &[1, 0])
+    }
+}
+impl Read for Server {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        while !self.closed && self.pending.position() as usize == self.pending.get_ref().len() {
+            match self.rx.recv(&mut self.stream, false)? {
+                (23, data) => self.pending = io::Cursor::new(data),
+                (21, data) if data == [1, 0] => self.closed = true,
+                (21, data) => return Err(alert(&data)),
+                _ => return Err(invalid("unexpected record")),
+            }
+        }
+        self.pending.read(out)
+    }
+}
+impl Write for Server {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = data.len().min(16384);
+        self.tx.send(&mut self.stream, 23, &data[..n])?;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// Read the client's proof that it has the key of its certificate.
+fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Result<()> {
+    let mut body = body;
+    let scheme = number(&mut body, 2)? as u16;
+    let proof = cert::Proof {
+        modern,
+        scheme,
+        message,
+        signature: vector(&mut body, 2)?,
+    };
+    ensure(body.is_empty())?;
+    cert::verify(chain, b"client", cert::Judge::Anyone, &proof)
+}
+
+/// Answer one handshake.
+pub fn accept(mut stream: TcpStream, site: &Site) -> io::Result<Server> {
     ensure(stream.peer_addr()?.ip().is_loopback())?;
+    let own = Identity::read(&identity(), &key()).map_err(io::Error::other)?;
+    let own = site.identity.unwrap_or(&own);
     let mut hs = Handshake::default();
     hs.log = hs.next(&mut stream, None, 1)?;
     let mut client = offer(&hs.log[4..])?;
     ensure(client.cookie.is_empty())?;
-    if let Some(size) = cookie {
-        let cookie: Vec<u8> = (0..size).map(|i| i as u8).collect();
-        let retry = hello(&RETRY, &client.session, &extension(44, &sized(2, &cookie)));
+    if site.newest == Version::Tls12 || !client.modern {
+        return accept_older(stream, site, own, hs, client);
+    }
+    let suite = client.suite(site, [AES].into_iter().chain(MODERN))?;
+    let version = extension(43, &[3, 4]);
+    let missing = |group: &u16| client.shares.iter().all(|(g, _)| g != group);
+    let group = site.group.filter(missing);
+    if site.cookie.is_some() || group.is_some() {
+        let cookie: Vec<u8> = (0..site.cookie.unwrap_or(0)).map(|i| i as u8).collect();
+        let mut ext = version.clone();
+        if !cookie.is_empty() {
+            ext.extend(extension(44, &sized(2, &cookie)));
+        }
+        if let Some(group) = group {
+            ext.extend(extension(51, &group.to_be_bytes()));
+        }
+        let retry = hello(&RETRY, &client.session, suite, &ext);
         plain(&mut stream, &retry)?;
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
         let again = hs.next(&mut stream, None, 1)?;
-        let first = client.rest;
+        let first = client;
         client = offer(&again[4..])?;
-        // Only the cookie may be new (section 4.1.2).
-        ensure(client.cookie == cookie && client.rest == first)?;
-        hs.log = retried(&hs.log, &retry, &again);
+        // Nothing else may be new (section 4.1.2).
+        ensure(client.cookie == cookie && client.rest == first.rest)?;
+        ensure(client.shares == first.shares || group.is_some() && client.shares.len() == 1)?;
+        hs.log = retried(suite.bits, &hs.log, &retry, &again);
     }
-    let p256 = client.p256.filter(|_| cookie.is_some());
-    let (group, public, shared) = if let Some(peer) = p256 {
-        let secret = ec::Secret::new(random()?);
-        (23, secret.public().to_vec(), secret.shared(peer))
-    } else {
-        let private = random()?;
-        let peer = client
-            .x25519
-            .ok_or_else(|| invalid("fixture requires X25519"))?;
-        let public = x25519_basepoint(&private).to_vec();
-        (29, public, shared_x25519(&private, &peer)?)
-    };
-    let share = extension(51, &extension(group, &public));
-    let reply = hello(&random()?, &client.session, &share);
+    let retried = site.cookie.is_some().then_some(P256);
+    let choice = |group: &u16| client.shares.iter().find(|(g, _)| g == group);
+    let share = [site.group, retried, Some(X25519)];
+    let share = share.iter().flatten().find_map(choice);
+    let (group, peer) = share.ok_or_else(|| invalid("fixture requires X25519"))?;
+    let secrets = Secrets::new()?;
+    let mut ext = version;
+    ext.extend(extension(51, &extension(*group, &secrets.public(*group))));
+    let shared = secrets.shared(*group, peer)?;
+    let reply = hello(&random::<32>()?, &client.session, suite, &ext);
     plain(&mut stream, &reply)?;
     hs.log.extend(reply);
-    let mut keys = Schedule::new(AES, shared, &hs.log);
+    let mut keys = Schedule::new(suite, &shared, &hs.log);
     let start = hs.log.len();
-    hs.log.extend(message(8, &[0, 0]));
-    #[cfg(test)]
+    let protocol = client.protocol(site);
+    hs.log.extend(message(8, &sized(2, &alpn(&protocol))));
+    if site.asks {
+        let schemes = extension(13, &sized(2, &SCHEMES));
+        hs.log
+            .extend(message(13, &[vec![0], sized(2, &schemes)].concat()));
+    }
+    let mut chain = Vec::new();
+    for raw in &own.chain {
+        chain.extend(sized(3, raw));
+        chain.extend([0, 0]);
+    }
     hs.log
-        .extend(message(13, &[0, 0, 8, 0, 13, 0, 4, 0, 2, 4, 3]));
-    let mut entry = sized(3, &identity());
-    entry.extend([0, 0]);
-    let mut chain = vec![0];
-    chain.extend(sized(3, &entry));
-    hs.log.extend(message(11, &chain));
-    hs.log
-        .extend(message(15, &extension(0x403, &proof(&signed(&hs.log)))));
+        .extend(message(11, &[vec![0], sized(3, &chain)].concat()));
+    let scheme = own.scheme(&client.schemes, true);
+    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+    let signature = own.sign(scheme, &signed("server", suite.bits, &hs.log))?;
+    hs.log.extend(message(15, &extension(scheme, &signature)));
     hs.log.extend(message(20, &keys.server.finished(&hs.log)));
     // Exercise reassembly across a record boundary inside Certificate.
     keys.server
         .send(&mut stream, 22, &hs.log[start..start + 32])?;
     keys.server.send(&mut stream, 22, &hs.log[start + 32..])?;
-    let (mut rx, mut tx) = keys.application(AES, &hs.log);
-    #[cfg(test)]
-    {
+    let (rx, tx) = keys.application(&hs.log);
+    let mut proven = false;
+    if site.asks {
         let cert = hs.next(&mut stream, Some(&mut keys.client), 11)?;
-        ensure(cert == message(11, &[0; 4]))?;
+        let chain = certificates(&cert[4..])?;
         hs.log.extend(cert);
+        if !chain.is_empty() {
+            let verify = hs.next(&mut stream, Some(&mut keys.client), 15)?;
+            let text = signed("client", suite.bits, &hs.log);
+            known(&chain, true, &verify[4..], &text)?;
+            hs.log.extend(verify);
+            proven = true;
+        }
     }
     let finish = hs.next(&mut stream, Some(&mut keys.client), 20)?;
     ensure(ct_eq(&finish[4..], &keys.client.finished(&hs.log)))?;
+    Ok(Server {
+        stream,
+        tx,
+        rx,
+        pending: io::Cursor::default(),
+        closed: false,
+        group: *group,
+        version: Version::Tls13,
+        protocol,
+        known: proven,
+    })
+}
+
+fn accept_older(
+    mut stream: TcpStream,
+    site: &Site,
+    own: &Identity,
+    mut hs: Handshake,
+    client: Offer,
+) -> io::Result<Server> {
+    hs.older = true;
+    let scheme = own.scheme(&client.schemes, false);
+    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+    let curve = matches!(scheme, 0x403 | 0x503);
+    let fits = OLDER.into_iter().filter(|(_, ecdsa)| *ecdsa == curve);
+    let suite = client.suite(site, fits.map(|(suite, _)| suite))?;
+    let protocol = client.protocol(site);
+    let extended = site.extended && client.extended;
+    let mut random = random::<32>()?;
+    if let Some(ending) = site.ending {
+        random[24..].copy_from_slice(&ending);
+    }
+    let mut ext = extension(0xff01, &[0]);
+    ext.extend(extension(11, &[1, 0]));
+    if extended {
+        ext.extend(extension(23, &[]));
+    }
+    ext.extend(alpn(&protocol));
+    let start = hs.log.len();
+    hs.log.extend(hello(&random, &[], suite, &ext));
+    let chain: Vec<u8> = own.chain.iter().flat_map(|raw| sized(3, raw)).collect();
+    hs.log.extend(message(11, &sized(3, &chain)));
+    let secrets = Secrets::new()?;
+    let group = site.group.unwrap_or(X25519);
+    let mut exchange = vec![3];
+    exchange.extend(group.to_be_bytes());
+    exchange.extend(sized(1, &secrets.public(group)));
+    let text = [&client.random[..], &random, &exchange].concat();
+    exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+    hs.log.extend(message(12, &exchange));
+    if site.asks {
+        let mut ask = vec![2, 64, 1];
+        ask.extend(sized(2, &SCHEMES));
+        ask.extend([0, 0]);
+        hs.log.extend(message(13, &ask));
+    }
+    hs.log.extend(message(14, &[]));
+    plain(&mut stream, &hs.log[start..])?;
+
+    let mut chain = Vec::new();
+    if site.asks {
+        let cert = hs.next(&mut stream, None, 11)?;
+        chain = super::chain(&cert[4..], false)?;
+        hs.log.extend(cert);
+    }
+    let exchange = hs.next(&mut stream, None, 16)?;
+    let mut body = &exchange[4..];
+    let shared = secrets.shared(group, vector(&mut body, 1)?)?;
+    ensure(body.is_empty())?;
+    hs.log.extend(&exchange);
+    let bits = suite.bits;
+    let log = extended.then_some(&hs.log[..]);
+    let master = older::master(bits, &shared, log, &client.random, &random);
+    if !chain.is_empty() {
+        let verify = hs.next(&mut stream, None, 15)?;
+        known(&chain, false, &verify[4..], &hs.log)?;
+        hs.log.extend(verify);
+    }
+    let randoms = [&random[..], &client.random].concat();
+    let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms);
+    let (header, data) = frame(&mut stream)?;
+    ensure(header[0] == 20 && data == [1])?;
+    let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
+    let want = older::finished(bits, &master, "client", &hs.log);
+    ensure(ct_eq(&finish[4..], &want))?;
+    hs.log.extend(finish);
+    stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+    let finish = older::finished(bits, &master, "server", &hs.log);
+    tx.send(&mut stream, 22, &message(20, &finish))?;
+    Ok(Server {
+        stream,
+        tx,
+        rx,
+        pending: io::Cursor::default(),
+        closed: false,
+        group,
+        version: Version::Tls12,
+        protocol,
+        known: !chain.is_empty(),
+    })
+}
+
+/// Answer one request with an X25519 key share.
+pub fn serve(stream: TcpStream) -> io::Result<()> {
+    answer(accept(stream, &Site::default())?).map(drop)
+}
+/// Ask for the first message again with a cookie of `size` bytes, as a
+/// server without state does, and then select secp256r1 if the client sent
+/// such a share. Returns the selected group. The change_cipher_spec record
+/// of the compatibility mode is sent too (RFC 8446 appendix D.4).
+pub fn serve_retry(stream: TcpStream, size: usize) -> io::Result<u16> {
+    let site = Site {
+        cookie: Some(size),
+        ..Site::default()
+    };
+    answer(accept(stream, &site)?)
+}
+fn answer(mut server: Server) -> io::Result<u16> {
     let mut request = Vec::new();
     while !request.ends_with(b"\r\n\r\n") {
-        let (t, data) = rx.recv(&mut stream, false)?;
-        ensure(t == 23 && request.len() + data.len() <= 8192)?;
-        request.extend(data);
+        let mut byte = [0];
+        server.read_exact(&mut byte)?;
+        ensure(request.len() < 8192)?;
+        request.extend(byte);
     }
     ensure(request.starts_with(b"GET /secure HTTP/1."))?;
-    tx.send(
-        &mut stream,
-        23,
-        b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\ntls\n",
-    )?;
-    tx.send(&mut stream, 21, &[1, 0])?;
+    server.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\ntls\n")?;
+    let group = server.group;
+    server.close()?;
     Ok(group)
 }
 
 #[cfg(test)]
-fn fetch(
-    serve: impl FnOnce(std::net::TcpStream) -> io::Result<()> + Send + 'static,
-) -> io::Result<()> {
-    use std::net::{Ipv4Addr, TcpListener, TcpStream};
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let socket = TcpStream::connect(listener.local_addr()?)?;
-    let listener_name = listener.local_addr()?.ip().to_string();
-    let worker = std::thread::spawn(move || serve(listener.accept()?.0));
-    let mut client = Client::connect(socket, listener_name.as_bytes(), false)?;
-    client.write_all(b"GET /secure HTTP/1.1\r\n\r\n")?;
-    let mut response = Vec::new();
-    client.read_to_end(&mut response)?;
-    worker.join().unwrap()?;
-    assert!(response.ends_with(b"tls\n"));
-    Ok(())
-}
-#[test]
-fn optional_certificate() -> io::Result<()> {
-    fetch(serve)
-}
-#[test]
-fn retry_with_a_cookie_and_secp256r1() -> io::Result<()> {
-    // The longer cookie pushes the second ClientHello past one record.
-    for size in [32, 20_000] {
-        fetch(move |stream| ensure(serve_retry(stream, size)? == 23))?;
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, TcpListener};
+
+    /// Fetch the answer of a site. Returns what the client agreed to, and
+    /// the server's end of it.
+    fn fetch(site: Site, settings: Settings) -> io::Result<(Version, Option<Vec<u8>>, u16, bool)> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let socket = TcpStream::connect(listener.local_addr()?)?;
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let server = accept(listener.accept()?.0, &site)?;
+                let known = server.known;
+                io::Result::Ok((answer(server)?, known))
+            });
+            let settings = Settings {
+                trust: Trust::Anyone,
+                ..settings
+            };
+            let mut client = Client::connect(socket, b"127.0.0.1", &settings)?;
+            client.write_all(b"GET /secure HTTP/1.1\r\n\r\n")?;
+            let mut response = Vec::new();
+            client.read_to_end(&mut response)?;
+            assert!(response.ends_with(b"tls\n"));
+            let (group, known) = worker.join().unwrap()?;
+            let protocol = client.protocol().map(<[u8]>::to_vec);
+            Ok((client.version(), protocol, group, known))
+        })
     }
-    Ok(())
+
+    #[test]
+    fn a_server_can_ask_again() {
+        // The longer cookie pushes the second ClientHello past one record,
+        // and the last group has no share until the server asks for it.
+        for (cookie, group, want) in [
+            (Some(32), None, P256),
+            (Some(20_000), None, P256),
+            (Some(32), Some(P384), P384),
+            (None, Some(P384), P384),
+        ] {
+            let site = Site {
+                cookie,
+                group,
+                asks: true,
+                ..Site::default()
+            };
+            let (_, _, chosen, known) = fetch(site, Settings::default()).unwrap();
+            assert_eq!((chosen, known), (want, false));
+        }
+    }
+
+    #[test]
+    fn every_suite_in_both_versions() {
+        let rsa = cert::tests::rsa_identity();
+        let modern = MODERN.map(|suite| (suite.id, Version::Tls13, false));
+        let older = OLDER.map(|(suite, curve)| (suite.id, Version::Tls12, !curve));
+        for (id, version, rsa_key) in modern.into_iter().chain(older) {
+            for extended in [true, false] {
+                let site = Site {
+                    newest: version,
+                    suite: Some(id),
+                    protocols: &[b"one", b"two"],
+                    asks: extended,
+                    extended,
+                    identity: rsa_key.then_some(&rsa),
+                    ..Site::default()
+                };
+                let settings = Settings {
+                    protocols: &[b"three", b"two"],
+                    identity: rsa_key.then_some(&rsa),
+                    ..Settings::default()
+                };
+                let (got, protocol, _, known) = fetch(site, settings).unwrap();
+                assert_eq!((got, protocol), (version, Some(b"two".to_vec())), "{id:x}");
+                assert_eq!(known, extended && rsa_key, "{id:x}");
+            }
+        }
+    }
+
+    /// What waits on a connection between two requests.
+    #[test]
+    fn quiet_connections() {
+        for newest in [Version::Tls13, Version::Tls12] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let accepted = std::thread::spawn(move || {
+                let site = Site {
+                    newest,
+                    ..Site::default()
+                };
+                accept(listener.accept().unwrap().0, &site).unwrap()
+            });
+            let settings = Settings {
+                trust: Trust::Anyone,
+                ..Settings::default()
+            };
+            let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+            let mut server = accepted.join().unwrap();
+            // Look once the bytes are here, without waiting for more.
+            let quiet = |client: &mut Client<TcpStream>| {
+                client.get_ref().peek(&mut [0]).unwrap();
+                client.get_ref().set_nonblocking(true).unwrap();
+                let quiet = client.quiet();
+                client.get_ref().set_nonblocking(false).unwrap();
+                quiet
+            };
+            if newest == Version::Tls13 {
+                let ticket = message(4, &[0; 13]);
+                server.tx.send(&mut server.stream, 22, &ticket).unwrap();
+                assert!(quiet(&mut client));
+            }
+            // The start of a record is all that came of it.
+            let mut record = Vec::new();
+            server.tx.send(&mut record, 23, b"ab").unwrap();
+            let (start, end) = record.split_at(7);
+            server.stream.write_all(start).unwrap();
+            assert!(!quiet(&mut client));
+            server.stream.write_all(end).unwrap();
+            let mut data = [0; 2];
+            client.read_exact(&mut data[..1]).unwrap();
+            // The other byte is decrypted, and no longer on the socket.
+            client.get_ref().set_nonblocking(true).unwrap();
+            assert!(!client.quiet());
+            assert!(client.quiet());
+            client.get_ref().set_nonblocking(false).unwrap();
+            server.write_all(b"c").unwrap();
+            assert!(!quiet(&mut client));
+            server.close().unwrap();
+            assert!(!quiet(&mut client));
+        }
+    }
+
+    #[test]
+    fn versions_are_kept_to() {
+        let own = Identity::read(&identity(), &key()).unwrap();
+        let older = Site {
+            newest: Version::Tls12,
+            asks: true,
+            group: Some(P384),
+            ..Site::default()
+        };
+        let known = Settings {
+            identity: Some(&own),
+            ..Settings::default()
+        };
+        assert_eq!(
+            fetch(older, known).unwrap(),
+            (Version::Tls12, None, P384, true)
+        );
+        let modern = Settings {
+            oldest: Version::Tls13,
+            ..known
+        };
+        assert!(fetch(older, modern).is_err());
+        assert!(fetch(Site::default(), modern).is_ok());
+        let only_older = Settings {
+            newest: Version::Tls12,
+            ..known
+        };
+        let (version, ..) = fetch(Site::default(), only_older).unwrap();
+        assert_eq!(version, Version::Tls12);
+        // A server with TLS 1.3 marks a reply with TLS 1.2, which is wrong
+        // when the client offered both.
+        for ending in [*b"DOWNGRD\x01", *b"DOWNGRD\x00"] {
+            let site = Site {
+                ending: Some(ending),
+                ..older
+            };
+            assert!(fetch(site, known).is_err());
+            assert!(fetch(site, only_older).is_ok());
+        }
+    }
 }

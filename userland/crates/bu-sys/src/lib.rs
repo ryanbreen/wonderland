@@ -48,6 +48,8 @@ pub mod procctl;
 pub mod procinfo;
 pub mod sched;
 pub mod swap;
+#[cfg(target_os = "freebsd")]
+mod sysctl;
 pub mod sysinfo;
 pub mod trace;
 pub mod tunnel;
@@ -79,6 +81,10 @@ pub mod storage;
 pub mod server;
 pub mod shell;
 mod stdio;
+#[cfg(target_os = "macos")]
+mod trust;
+#[cfg(target_os = "macos")]
+pub use trust::system_trusts;
 #[cfg(not(target_os = "breenix"))]
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
 pub mod xattr;

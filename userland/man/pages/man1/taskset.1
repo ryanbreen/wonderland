@@ -17,6 +17,14 @@ every Nth CPU, so 0-6:2 selects 0, 2, 4 and 6.
 .TP
 .B \-a, \-\-all\-tasks
 Include the threads of the selected process.
+.SH HOSTS
+Linux and Breenix use sched_setaffinity(2). FreeBSD uses
+cpuset_setaffinity(2), and a processor that the machine lacks is left out of
+MASK there too. macOS has no processor affinity, so taskset fails.
+.SH LIMITS
+MASK and a CPU list select among the first 64 processors only. A higher number
+in a list is left out, and a longer mask is refused. The affinity that \-p shows
+covers every processor.
 .SH EXAMPLE
 .EX
 taskset -cp 1
