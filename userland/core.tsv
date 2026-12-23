@@ -119,6 +119,7 @@ echo
 ed
 egrep
 elfedit
+enosys
 env
 envsubst
 ex
@@ -163,6 +164,7 @@ getconf
 getent
 getfacl
 getfattr
+getino
 getkeycodes
 getopt
 getsubids
@@ -210,6 +212,7 @@ ipcmk
 ipcrm
 ipcs
 ipmaddr
+iptunnel
 irqtop
 isosize
 join
@@ -243,6 +246,7 @@ logoutd
 logrotate
 logsave
 look
+losetup
 ls
 lsattr
 lsblk
@@ -254,6 +258,7 @@ lsirq
 lslocks
 lslogins
 lsmem
+lsns
 lsof
 lspci
 lsusb
@@ -315,6 +320,7 @@ nohup
 nologin
 nproc
 nroff
+nsenter
 nslookup
 ntpd
 numfmt
@@ -328,6 +334,7 @@ passwd
 paste
 patch
 pathchk
+peekfd
 pgrep
 pidof
 pidstat
@@ -403,6 +410,7 @@ setfont
 setkeycodes
 setleds
 setpgid
+setpriv
 setsid
 setterm
 setvtrgb
@@ -489,6 +497,7 @@ unix2dos
 unlink
 unlzma
 unshar
+unshare
 unxz
 unzip
 unzstd
@@ -587,6 +596,7 @@ crates/bu-elf
 crates/bu-expand
 crates/bu-ext2
 crates/bu-fat
+crates/bu-filter
 crates/bu-flate
 crates/bu-fmt
 crates/bu-ftp
@@ -615,6 +625,7 @@ crates/bu-opt
 crates/bu-pager
 crates/bu-part
 crates/bu-pcre
+crates/bu-privilege
 crates/bu-probe
 crates/bu-proc
 crates/bu-psf
@@ -629,6 +640,7 @@ crates/bu-sudoers
 crates/bu-swap
 crates/bu-sys
 crates/bu-syslog
+crates/bu-table
 crates/bu-telnet
 crates/bu-terminfo
 crates/bu-tftp

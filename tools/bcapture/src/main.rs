@@ -397,6 +397,39 @@ impl Oracle {
                 {
                     cmd.arg("--cap-add=SYS_ADMIN");
                 }
+                // unshare and nsenter need CAP_SYS_ADMIN for namespaces and
+                // mounts, CAP_SETFCAP to map user 0 (user_namespaces(7)), and
+                // CAP_SYS_CHROOT for a root directory. setpriv needs
+                // CAP_SETPCAP for its bounding set. All three change IDs. Root
+                // holds these on the guest, so a BTEST_ROOT case gets them back.
+                if case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
+                    && !unprivileged
+                {
+                    match self.name() {
+                        "unshare" | "nsenter" => {
+                            cmd.args([
+                                "--cap-add=SYS_ADMIN",
+                                "--cap-add=SETFCAP",
+                                "--cap-add=SETUID",
+                                "--cap-add=SETGID",
+                                "--cap-add=SYS_CHROOT",
+                            ]);
+                        }
+                        "setpriv" => {
+                            cmd.args([
+                                "--cap-add=SETPCAP",
+                                "--cap-add=SETUID",
+                                "--cap-add=SETGID",
+                            ]);
+                        }
+                        _ => {}
+                    }
+                }
+                // The Docker host's loop devices are not the container's: hide
+                // them, so losetup lists none.
+                if self.name() == "losetup" {
+                    cmd.arg("--tmpfs=/sys/block:ro,size=4k");
+                }
                 // ISC cron creates its validation temporary even for -n.
                 if path == "/usr/bin/crontab" {
                     cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");
@@ -941,7 +974,7 @@ fn capture(
         unprivileged
             && match oracle.name() {
                 "nameif" => line.starts_with("cannot change name of ") && line.ends_with(": Operation not permitted"),
-                "ipmaddr" => line == "ioctl: Operation not permitted",
+                "ipmaddr" | "iptunnel" => line == "ioctl: Operation not permitted",
                 "arping" => line == ": socket: Operation not permitted" || line == "arping: socket: Operation not permitted",
                 _ => false,
             }
@@ -971,9 +1004,14 @@ fn capture(
         && status.code() == Some(125)
         && (raw.starts_with(b"runcon: ")
             || raw.starts_with(format!("{}: ", oracle.path()).as_bytes()));
+    // iptunnel exits 255 for an address, a number, or a device it refuses,
+    // after a diagnostic.
+    let iptunnel_failure =
+        oracle.name() == "iptunnel" && status.code() == Some(255) && !raw.is_empty();
     if !matches!(oracle, Oracle::Brew(_))
         && !sigpipe
         && !runcon_failure
+        && !iptunnel_failure
         && !matches!(status.code(), Some(0..=123))
     {
         return Err(format!(

@@ -333,6 +333,9 @@ fn process_table(program: &str) -> bool {
             | "lsof"
             | "lsfd"
             | "lslocks"
+            // The namespaces of each process.
+            | "lsns"
+            | "getino"
             // Socket tables under /proc/net, and their owners for -p.
             | "ss"
             // A stop selected by --user alone reads process owners from proc(5).
@@ -345,7 +348,7 @@ pub fn shared_domain(program: &str, case: &Case) -> bool {
         || case.env.contains_key("BTEST_PROCESS")
             && matches!(
                 program,
-                "pgrep" | "pmap" | "pwdx" | "fuser" | "pidof" | "lsof" | "lsfd"
+                "pgrep" | "pmap" | "pwdx" | "fuser" | "pidof" | "lsof" | "lsfd" | "getino"
             )
 }
 
@@ -417,13 +420,18 @@ pub fn command(
         // Without --set, pipesz uses the unprivileged limit, pipe(7).
         allow(&rules, Path::new("/proc/sys/fs/pipe-max-size"), READ_FILE)?;
     }
+    if program == "losetup" {
+        // losetup lists loop devices from sysfs(5). The container for its
+        // suite has an empty tmpfs there.
+        allow(&rules, Path::new("/sys/block"), READ_DIR)?;
+    }
     if program == "lscpu" {
         // lscpu reads the system before it checks columns, as the reference does.
         allow(&rules, Path::new("/proc/cpuinfo"), READ_FILE)?;
     }
-    if matches!(program, "nameif" | "ipmaddr") {
-        // nameif lists interfaces from /proc/net/dev, and ipmaddr reads the
-        // multicast tables beside it. /proc/net is a link through
+    if matches!(program, "nameif" | "ipmaddr" | "iptunnel") {
+        // nameif and iptunnel list interfaces from /proc/net/dev, and ipmaddr
+        // reads the multicast tables beside it. /proc/net is a link through
         // /proc/self, so the grant covers /proc, read-only.
         allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
     }

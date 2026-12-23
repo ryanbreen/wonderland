@@ -64,6 +64,8 @@ and verification steps. Build the helpers alongside the command as needed.
 | nice, setsid | true, false, or tty as named in the arguments |
 | choom | cat, which reads the adjustment back |
 | pipesz | echo, as named in the arguments |
+| enosys | echo, false, or uname as named in the arguments |
+| unshare | echo, for the case that changes nothing |
 | timeout, taskset, flock, xargs | true or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
 | chroot | id or touch as named in the arguments, and psh for `shell` |
@@ -126,15 +128,16 @@ files to name users and groups.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
-read `/proc/sys/fs/pipe-max-size`, its default size. The `nameif` and
-`ipmaddr` suites can read `/proc`, read-only, for the interface list in
-`/proc/net/dev` and the multicast tables beside it; `/proc/net` is a link
-through `/proc/self`, so the grant names `/proc`.
+read `/proc/sys/fs/pipe-max-size`, its default size. The `nameif`,
+`iptunnel`, and `ipmaddr` suites can read `/proc`, read-only, for the interface list
+in `/proc/net/dev` and the multicast tables beside it; `/proc/net` is a link
+through `/proc/self`, so the grant names `/proc`. The `losetup` suite can list
+`/sys/block`.
 
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,
 fuser, skill, snice, free, uptime, vmstat, w, slabtop, iostat, pidstat, mpstat,
-sadc, sa1, and ss)
+sadc, sa1, lsns, getino, and ss)
 can read
 `/proc`, as well as `/etc/passwd` and `/etc/group`. They cannot write
 them. Other suites get only the narrower grants above. In the pinned
@@ -314,7 +317,7 @@ Linux requires Landlock ABI 3 or later. For the musl baseline use the pinned
 bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network.
 
-Three suites need different container options.
+Four suites need different container options.
 
 - `chroot` needs root for chroot(2). Drop the default capabilities, add back
   SETGID, SETUID, and SYS_CHROOT, and use `--user=0:0`. The runner accepts
@@ -329,6 +332,9 @@ Three suites need different container options.
   the reference `hostname -f` fails too. Give the container
   `--hostname=node.example.test` and a private network made with
   `docker network create --internal --ipv6 NAME`.
+- `losetup` needs an empty `/sys/block`, as bcapture gives the reference, so that it
+  lists none of the Docker host's loop devices. Add
+  `--tmpfs=/sys/block:ro,size=4k`.
 
 The Linux PTY driver is shared
 with btest and bcapture. On macOS the runner uses sandbox-exec and compiles

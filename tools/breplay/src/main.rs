@@ -111,6 +111,7 @@ fn needs_echo(program: &str, case: &Case) -> bool {
         || matches!(
             program,
             "chrt"
+                | "enosys"
                 | "find"
                 | "flock"
                 | "nice"
@@ -123,6 +124,7 @@ fn needs_echo(program: &str, case: &Case) -> bool {
                 | "stdbuf"
                 | "taskset"
                 | "timeout"
+                | "unshare"
                 | "watch"
         ) && case.argv.iter().any(|arg| arg == "echo")
 }
@@ -144,6 +146,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "choom" => &["cat"],
         // setarch runs a command that reads its own persona back.
         "setarch" => &["cat", "true"],
+        // The programs of enosys show which call failed.
+        "enosys" => &["false", "uname"],
         "stdbuf" => &["printenv"],
         _ => &[],
     };
