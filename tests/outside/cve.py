@@ -139,17 +139,19 @@ def unpack(name, text, archive, *, argv=("-xf", "-", "-C", "dest"), files=PEN, d
 
 
 REFUSED = b"{prog}: member escapes extraction directory\n"
+# The existing-link cases of tar, cpio, and unzip refuse the link as something that is not
+# a directory. Their messages are the ones the pinned tar 1.35, cpio 2.15, and unzip 6.0
+# print for the same archive when a regular file stands in the link's place.
 THROUGH = b"{prog}: symbolic link in member path\n"
 ONE = {b"dest/plain": F(b"kept\n")}
 PLAIN = tar_member(b"plain", b"kept\n")
-# Breenix refuses to open a link as a directory with a different error number.
-OPEN_ERROR = "breenix https://github.com/ryanbreen/breenix/issues/4238"
 
 unpack("cve-2025-45582-second-archive", "an earlier extraction left a link that leads out of the tree",
        tar(tar_member(b"link/victim", BAIT), PLAIN),
        files={**PEN, b"dest/link": L(b"../outside")},
-       dest={b"dest/link": L(b"../outside"), **ONE}, err=b"{prog}: Not a directory (os error 20)\n", status=2,
-       issue=OPEN_ERROR)
+       dest={b"dest/link": L(b"../outside"), **ONE}, status=2,
+       err=b"{prog}: link/victim: Cannot open: Not a directory\n"
+           b"{prog}: Exiting with failure status due to previous errors\n")
 unpack("cve-2025-45582-one-archive", "a link member and a file below it arrive in the same archive",
        tar(tar_member(b"link", kind=SYMLINK, link=b"../outside"), tar_member(b"link/victim", BAIT), PLAIN),
        dest={b"dest/link": L(b"../outside"), **ONE}, err=THROUGH, status=2)
@@ -230,7 +232,8 @@ copy_in("cve-2023-7207-existing-link", "a file member passes through a link that
         cpio(newc(b"link/victim", BAIT)), files={**PEN, b"dest/link": L(b"../outside")},
         argv=("-id", "--no-absolute-filenames", "-D", "dest"),
         dest={b"dest/link": L(b"../outside")}, status=2,
-     err=b"1 block\n{prog}: Not a directory (os error 20)\n", issue=OPEN_ERROR)
+     err=b"{prog}: `link' exists but is not a directory\n"
+         b"{prog}: link/victim: Cannot open: Not a directory\n1 block\n")
 copy_in("cve-2014-9112-huge-link", "a link member claims a target of four gigabytes",
         cpio(newc(b"link", b"x", LINK, size=0xFFFFFFFF)), status=2,
      err=b"{prog}: archive metadata too large\n")
@@ -280,7 +283,8 @@ expand("cve-2025-11001-link-member", "a file member passes through a link member
 expand("cve-2025-11001-existing-link", "a file member passes through a link that is already there",
        Zip().add(b"link/victim", BAIT).done(), files={**PEN, b"dest/link": L(b"../outside")},
        argv=("-oq", "a.zip", "-d", "dest"), dest={b"dest/link": L(b"../outside")},
-     err=b"{prog}: Not a directory (os error 20)\n", issue=OPEN_ERROR)
+     err=b"checkdir error:  dest/link exists but is not directory\n"
+         b"                 unable to process link/victim.\n")
 expand("cve-2014-8139-short-extra", "an extra field ends inside its own header",
        Zip().add(b"a", b"data\n", extra=b"\1\0\x20").done(),
      err=b"{prog}: short ZIP field\n")
