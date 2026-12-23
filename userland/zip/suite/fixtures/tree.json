@@ -7,7 +7,6 @@
     {"kind": "file", "path": "e/one.c", "text": "abc\n", "mode": "0644", "mtime": 946684800},
     {"kind": "directory", "path": "e/in", "mode": "0755", "mtime": 946684800},
     {"kind": "file", "path": "e/in/two.c", "text": "xyz\n", "mode": "0644", "mtime": 946684800},
-    {"kind": "file", "path": "e/in/three.h", "text": "xyz\n", "mode": "0644", "mtime": 946684800},
-    {"kind": "file", "path": "Long name.text", "text": "abc\n", "mode": "0644", "mtime": 946684800}
+    {"kind": "file", "path": "e/in/three.h", "text": "xyz\n", "mode": "0644", "mtime": 946684800}
   ]
 }

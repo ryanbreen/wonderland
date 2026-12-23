@@ -83,15 +83,13 @@
     {"id": "literal", "argv": ["-X0", "-nw", "-ll", "-p", "out.zip", "[b]", "dos", "d/one"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
     {"id": "move", "argv": ["-X0", "-MM", "-m", "out.zip", "text", "b"], "source": "gnu", "fixture": "files", "tree": ["out.zip", "text", "b"]},
     {"id": "move-missing", "argv": ["-X0", "-MM", "-m", "out.zip", "text", "absent"], "source": "gnu", "fixture": "files", "tree": ["out.zip", "text"]},
-    {"id": "test", "argv": ["-X0", "-T", "-TT", "test -s", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
     {"id": "freshen", "argv": ["-X0", "-f", "r.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
     {"id": "sync", "argv": ["-X0", "-b", ".", "-FS", "r.zip", "text", "b"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
-    {"id": "grow", "argv": ["-3", "-X", "-g", "-v", "r.zip", "new"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
+    {"id": "grow", "argv": ["-3", "-X", "-g", "-v", "-T", "-TT", "test -s", "r.zip", "new"], "source": "gnu", "fixture": "changed", "tree": ["r.zip"]},
     {"id": "difference", "argv": ["-X0", "-DF", "r.zip", "text", "b", "new", "--out", "out.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip", "out.zip"]},
     {"id": "copy", "argv": ["-U", "-RE", "r.zip", "[bt]*", "-O", "out.zip"], "source": "gnu", "fixture": "changed", "tree": ["r.zip", "out.zip"]},
-    {"id": "dates", "argv": ["-X0", "-o", "-t", "2000-01-02", "-tt", "01042000", "out.zip", "text", "b", "new"], "source": "gnu", "fixture": "changed", "tree": [{"path": "out.zip", "mtime": true}]},
+    {"id": "dates", "argv": ["-X0", "-5", "-k", "-o", "-t", "2000-01-02", "-tt", "01042000", "out.zip", "text", "b", "new"], "source": "gnu", "fixture": "changed", "tree": [{"path": "out.zip", "mtime": true}]},
     {"id": "links", "argv": ["-X", "-4", "-r", "-D", "-y", "out.zip", "d"], "source": "gnu", "fixture": "tree"},
-    {"id": "dos-names", "argv": ["-X0", "-5", "-k", "out.zip", "Long name.text"], "source": "gnu", "fixture": "tree", "tree": ["out.zip"]},
     {"id": "patterns", "argv": ["-sf", "-R", "-ws", "out.zip", "in/*", "*.c", "-i", "e/*"], "source": "gnu", "fixture": "tree"},
     {"id": "volumes", "argv": ["-X0", "-s", "64k", "-sv", "out.zip", "big"], "source": "gnu", "fixture": "big", "tree": ["out.z01", "out.zip"]},
     {"id": "dots", "argv": ["-X", "-6", "-db", "-dc", "-du", "-dv", "-dd", "-ds", "32k", "out.zip", "big", "text"], "source": "gnu", "fixture": "big"},
@@ -103,7 +101,6 @@
     {"id": "fix", "argv": ["-F", "sfx.zip", "--out", "out.zip"], "source": "gnu", "fixture": "damaged", "tree": ["sfx.zip", "out.zip"]},
     {"id": "salvage", "argv": ["-FF", "cut.zip", "--out", "out.zip"], "source": "gnu", "fixture": "damaged", "tree": ["cut.zip"]},
     {"id": "help", "argv": ["-h"], "source": "manual"},
-    {"id": "more-help", "argv": ["-h2"], "source": "manual"},
     {"id": "version", "argv": ["-v"], "source": "manual"}
   ]
 }

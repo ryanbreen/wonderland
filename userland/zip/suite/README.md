@@ -1,8 +1,7 @@
 # zip cases
 
 The GNU rows come from `bcapture --linux --cross-decode unzip` with the image and
-zip package in `golden/ORACLE`. The `help`, `more-help`, and `version` rows hold our
-own text.
+zip package in `golden/ORACLE`. The `help` and `version` rows hold our own text.
 
 The interface follows
 [zip(1)](https://manpages.debian.org/trixie/zip/zip.1.en.html), and the archives
@@ -20,7 +19,7 @@ standard output.
 
 - logs (`-lf`, `-la`, and `-li`), which hold the time;
 - `-FI`, since a fixture cannot hold a named pipe;
-- `-so`, `-L`, and `-sc`, which print our own text or end with status 9;
+- `-h2`, `-so`, `-L`, and `-sc`, which print our own text or end with status 9;
 - a failed `-T` with `-m`, where the reference stops on a memory error of its own;
 - `-m` with a file that cannot be read, which the capture's superuser can always read;
 - the archive that `-FF` writes, which the reference leaves with mode 0600;

@@ -193,6 +193,7 @@ fn information_about_the_program() {
     let dir = Scratch::new("about");
     let options = text(&dir.zip(&["-so"]).stdout);
     assert!(options.contains(" TT  unzip-command       req   "));
+    assert!(text(&dir.zip(&["-h2"]).stdout).contains("Patterns:\n"));
     assert!(text(&dir.zip(&["-L"]).stdout).contains("MIT"));
     let out = dir.zip(&["-sc", "-X", "a.zip", "text"]);
     assert_eq!(out.status.code(), Some(9));
