@@ -630,33 +630,6 @@ fn run_case(
             return Err(format!("fixture {name}: {e}").into());
         }
     }
-    #[cfg(target_os = "macos")]
-    if program == "tar" && case.id == "mapped" {
-        // The capture maps the fixture owner's IDs, which vary by host.
-        use std::os::unix::fs::MetadataExt;
-        let member = fs::metadata(dir.join("member")).op("stat tar member")?;
-        for (map, id, dest) in [
-            ("u", member.uid(), "archive:41"),
-            ("g", member.gid(), "staff:42"),
-        ] {
-            let path = dir.join(map);
-            let key = format!("+{id} ");
-            if !fs::read_to_string(&path)
-                .op("read tar ID map")?
-                .lines()
-                .any(|line| line.starts_with(&key))
-            {
-                writeln!(
-                    fs::OpenOptions::new()
-                        .append(true)
-                        .open(path)
-                        .op("open tar ID map")?,
-                    "{key}{dest}"
-                )
-                .op("write tar ID map")?;
-            }
-        }
-    }
     if !variant.names_supported(dir)? {
         return variant.refused_name();
     }
