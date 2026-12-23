@@ -22,6 +22,8 @@
       "source": "gnu"
     },
     {"id": "missing", "argv": ["absent.zip"], "source": "gnu"},
-    {"id": "damaged", "argv": [], "source": "gnu"}
+    {"id": "damaged", "argv": [], "source": "gnu"},
+    {"id": "closed", "argv": ["closed.zip"], "source": "manual", "fixture": "closed"},
+    {"id": "directory", "argv": ["dir.zip"], "source": "gnu", "fixture": "directory"}
   ]
 }

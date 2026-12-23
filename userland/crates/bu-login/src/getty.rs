@@ -268,7 +268,7 @@ fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Exit
     let mut logs = Logs::open();
     if let Err(e) = run(name, &parsed, &mut logs) {
         // A supervised getty's error is a diagnostic for its service log, not
-        // the login screen (ruling DEV-235). An unsupervised one has only its
+        // the login screen. An unsupervised one has only its
         // terminal to report on.
         match &mut logs.errors {
             Some(log) => {

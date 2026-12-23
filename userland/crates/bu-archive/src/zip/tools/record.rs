@@ -43,6 +43,8 @@ pub(super) struct Item {
     pub path: Option<PathBuf>,
     /// That object as it was when it was read.
     pub read: Option<fs::Metadata>,
+    /// What had the name itself just before that: the object, or a link to it.
+    pub named: Option<fs::Metadata>,
     /// An operand names this entry, so -c asks for its comment.
     pub picked: bool,
     /// The entry that this one replaces, kept if the file can't be read.
@@ -549,6 +551,7 @@ impl Item {
             verb: Verb::Add,
             path: None,
             read: None,
+            named: None,
             picked: true,
             old: None,
             ends: None,
@@ -565,6 +568,7 @@ impl Item {
             verb: Verb::Keep,
             path: None,
             read: None,
+            named: None,
             picked: false,
             old: None,
             ends: None,
@@ -746,6 +750,7 @@ impl Archive {
             }
             let mut file = None;
             if let Input::File(path) = &item.input {
+                item.named = fs::symlink_metadata(path).ok();
                 match (File::open(path), &mut progress) {
                     (Ok(f), _) => {
                         item.read = Some(f.metadata()?);

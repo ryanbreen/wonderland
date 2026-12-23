@@ -156,7 +156,7 @@ impl Caller {
             return Err(self.fail(&[b"may not be used by non-root users"]));
         }
         if effective != 0 {
-            return Err(self.fail(&[b"must be installed set-user-ID root"]));
+            return Err(self.fail(&[b"this copy does not run as root, so it cannot switch users; use the system's su"]));
         }
         let defs = LoginDefs::read(root());
         let mut status = self.authorize(&request, &defs)?;
