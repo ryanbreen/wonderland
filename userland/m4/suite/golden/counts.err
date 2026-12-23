@@ -1,0 +1,4 @@
+{prog}:stdin:1: Warning: excess arguments to builtin `len' ignored
+{prog}:stdin:1: Warning: too few arguments to builtin `ifelse'
+{prog}:stdin:1: Warning: excess arguments to builtin `ifelse' ignored
+{prog}:stdin:1: Warning: too few arguments to builtin `substr'

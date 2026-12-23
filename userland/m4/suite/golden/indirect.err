@@ -1,0 +1,5 @@
+{prog}:stdin:1: undefined macro `none'
+{prog}:stdin:1: undefined builtin `none'
+{prog}:stdin:2: undefined macro `none'
+a b:	<$1>
+l:	<len>

@@ -4494,8 +4494,10 @@ name = "m4"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-opt",
  "bu-regex",
+ "bu-sys",
 ]
 
 [[package]]

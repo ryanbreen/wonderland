@@ -265,7 +265,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "check-link"
                     | "sparse"
             ),
-            "dc" | "ed" | "gawk" => case.id == "shell",
+            "dc" | "ed" | "gawk" | "m4" => case.id == "shell",
             "top" => case.id == "inspect-shell",
             "run-parts" => case.id == "report",
             "cron" | "crond" => case.id == "startup",
