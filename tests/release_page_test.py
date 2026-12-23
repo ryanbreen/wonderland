@@ -78,7 +78,7 @@ class SpeedRowsTest(unittest.TestCase):
 
 
 class ShellAcidTest(unittest.TestCase):
-    """The page reads the shell acid records it is given (DEV-601(2)(d))."""
+    """The page reads the shell acid records it is given."""
 
     def write(self, folder, record):
         folder.mkdir(parents=True, exist_ok=True)

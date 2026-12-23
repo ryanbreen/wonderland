@@ -217,6 +217,7 @@ pub(super) fn get(
     {
         return Ok(());
     }
+    target.same(length, [time.map(|_| &modified[..]), None])?;
     if target.offset > 0 && length.is_some_and(|len| len <= target.offset) {
         return Ok(());
     }

@@ -82,7 +82,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         _ => {}
     }
     if bu_sys::user_ids().1 != 0 {
-        return fail(&[b"sudo must be owned by uid 0 and have the setuid bit set"]).into();
+        return fail(&[b"this copy does not run as root, so it cannot switch users; use the system's sudo"]).into();
     }
     let umask = bu_sys::replace_umask(0o077);
     let limits = launch::raise_limits();

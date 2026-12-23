@@ -1,16 +1,16 @@
 //! Borrowed DER reader for certificates and signatures. Reject indefinite,
 //! non-minimal, overflowing, and truncated lengths before taking a slice.
 #[derive(Clone, Copy)]
-pub(super) struct Der<'a>(pub(super) &'a [u8]);
+pub(crate) struct Der<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Der<'a> {
-    pub(super) fn end(self) -> Option<()> {
+    pub(crate) fn end(self) -> Option<()> {
         self.0.is_empty().then_some(())
     }
-    pub(super) fn peek(self) -> Option<u8> {
+    pub(crate) fn peek(self) -> Option<u8> {
         self.0.first().copied()
     }
-    pub(super) fn read(&mut self, tag: u8) -> Option<&'a [u8]> {
+    pub(crate) fn read(&mut self, tag: u8) -> Option<&'a [u8]> {
         let (&actual, rest) = self.0.split_first()?;
         let (&len, mut body) = rest.split_first()?;
         if actual != tag || actual & 31 == 31 {
@@ -37,16 +37,16 @@ impl<'a> Der<'a> {
         self.0 = &body[size..];
         Some(contents)
     }
-    pub(super) fn seq(&mut self) -> Option<Self> {
+    pub(crate) fn seq(&mut self) -> Option<Self> {
         self.read(48).map(Self)
     }
-    pub(super) fn sequence(raw: &'a [u8]) -> Option<Self> {
+    pub(crate) fn sequence(raw: &'a [u8]) -> Option<Self> {
         let mut d = Self(raw);
         let seq = d.seq()?;
         d.end()?;
         Some(seq)
     }
-    pub(super) fn integer(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn integer(&mut self) -> Option<&'a [u8]> {
         match self.read(2)? {
             [] => None,
             [0, b, ..] if *b < 128 => None,
@@ -55,23 +55,23 @@ impl<'a> Der<'a> {
             _ => None,
         }
     }
-    pub(super) fn number(&mut self) -> Option<u32> {
+    pub(crate) fn number(&mut self) -> Option<u32> {
         let bytes = self.integer()?;
         (bytes.len() <= 4).then(|| bytes.iter().fold(0u32, |n, &b| (n << 8) | u32::from(b)))
     }
-    pub(super) fn oid(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn oid(&mut self) -> Option<&'a [u8]> {
         self.read(6)
     }
-    pub(super) fn aligned_bits(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn aligned_bits(&mut self) -> Option<&'a [u8]> {
         self.read(3)?.strip_prefix(&[0])
     }
-    pub(super) fn flag(&mut self) -> Option<bool> {
+    pub(crate) fn flag(&mut self) -> Option<bool> {
         if self.peek() != Some(1) {
             return Some(false);
         }
         (self.read(1)? == [255]).then_some(true)
     }
-    pub(super) fn time(&mut self) -> Option<i64> {
+    pub(crate) fn time(&mut self) -> Option<i64> {
         fn digits(raw: &[u8]) -> Option<i64> {
             raw.iter()
                 .all(u8::is_ascii_digit)

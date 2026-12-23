@@ -1,0 +1,5 @@
+connection 1, tunnel by CONNECT origin.test:80 HTTP/1.1, Host: origin.test:80, Proxy-Connection: Keep-Alive, request 1
+GET /a HTTP/1.1
+Host: origin.test
+Accept: */*
+

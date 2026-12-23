@@ -1,187 +1,7 @@
 //! Short Weierstrass curves with a = -3 and cofactor one (SP 800-186).
-//! Internal limbs are little-endian. Field elements use Montgomery form,
-//! while wire values and scalar bits use ordinary integers.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Num<const N: usize>([u64; N]);
-
-impl<const N: usize> Num<N> {
-    const ZERO: Self = Self([0; N]);
-    const ONE: Self = {
-        let mut limbs = [0; N];
-        limbs[0] = 1;
-        Self(limbs)
-    };
-
-    fn read(bytes: &[u8]) -> Self {
-        let mut out = Self::ZERO;
-        for (word, chunk) in out.0.iter_mut().zip(bytes.rchunks(8)) {
-            *word = chunk.iter().fold(0, |v, &b| v << 8 | u64::from(b));
-        }
-        out
-    }
-
-    fn write(self, bytes: &mut [u8]) {
-        for (chunk, word) in bytes.rchunks_exact_mut(8).zip(self.0) {
-            chunk.copy_from_slice(&word.to_be_bytes());
-        }
-    }
-
-    fn bits(self) -> impl Iterator<Item = u64> {
-        self.0
-            .into_iter()
-            .rev()
-            .flat_map(|x| (0..64).rev().map(move |i| x >> i & 1))
-    }
-
-    fn zero_bit(self) -> u64 {
-        let v = self.0.into_iter().fold(0, |a, b| a | b);
-        1 ^ ((v | v.wrapping_neg()) >> 63)
-    }
-
-    fn select(self, other: Self, bit: u64) -> Self {
-        // Keep the mask opaque so the optimizer cannot turn selection
-        // back into a branch on the scalar or a carry.
-        let mask = std::hint::black_box(bit.wrapping_neg());
-        Self(std::array::from_fn(|i| {
-            self.0[i] ^ ((self.0[i] ^ other.0[i]) & mask)
-        }))
-    }
-
-    fn sub(self, rhs: Self) -> (Self, u64) {
-        let mut borrow = 0;
-        let words = std::array::from_fn(|i| {
-            let d = i128::from(self.0[i])
-                .wrapping_sub(i128::from(rhs.0[i]))
-                .wrapping_sub(borrow);
-            borrow = -(d >> 64);
-            d as u64
-        });
-        (Self(words), borrow as u64)
-    }
-
-    // The full value (top * R + self) is below 2m, where R = 2^(64N).
-    fn reduce(self, top: u64, m: Self) -> Self {
-        let (difference, borrow) = self.sub(m);
-        difference.select(self, borrow & (top ^ 1))
-    }
-
-    fn add_mod(self, b: Self, m: Self) -> Self {
-        let mut carry = 0;
-        let words = std::array::from_fn(|i| {
-            let sum = u128::from(self.0[i])
-                .wrapping_add(u128::from(b.0[i]))
-                .wrapping_add(carry);
-            carry = sum >> 64;
-            sum as u64
-        });
-        Self(words).reduce(carry as u64, m)
-    }
-}
-
-struct Field<const N: usize> {
-    m: Num<N>,
-    factor: u64,
-}
-
-impl<const N: usize> Field<N> {
-    const fn new(m: Num<N>) -> Self {
-        // Newton iteration doubles the number of correct inverse bits.
-        let mut inv = 1u64;
-        let mut i = 0;
-        while i < 6 {
-            inv = inv.wrapping_mul(2u64.wrapping_sub(m.0[0].wrapping_mul(inv)));
-            i += 1;
-        }
-        Self {
-            m,
-            factor: inv.wrapping_neg(),
-        }
-    }
-
-    fn one(&self) -> Num<N> {
-        // Each modulus has its top bit set, so R mod m = R - m.
-        Num::ZERO.sub(self.m).0
-    }
-
-    fn encode(&self, mut x: Num<N>) -> Num<N> {
-        for _ in 0..64 * N {
-            x = self.add(x, x);
-        }
-        x
-    }
-
-    fn decode(&self, x: Num<N>) -> Num<N> {
-        self.mul(x, Num::ONE)
-    }
-
-    fn add(&self, a: Num<N>, b: Num<N>) -> Num<N> {
-        a.add_mod(b, self.m)
-    }
-
-    fn sub(&self, a: Num<N>, b: Num<N>) -> Num<N> {
-        let (d, borrow) = a.sub(b);
-        // Subtract R-m on underflow, which adds m modulo R.
-        d.select(d.sub(self.one()).0, borrow)
-    }
-
-    // Montgomery product a*b/R. Each round adds one column of a*b,
-    // then a multiple of m that clears the low limb. Shift out that
-    // limb unconditionally. The accumulator stays below 2m.
-    fn mul(&self, a: Num<N>, b: Num<N>) -> Num<N> {
-        // (2^64-1)^2 + 2(2^64-1) fits exactly. Explicit wrapping
-        // operations keep overflow checks out of the secret path.
-        fn mac(a: u64, b: u64, c: u64, carry: u128) -> u128 {
-            (u128::from(a) * u128::from(b))
-                .wrapping_add(u128::from(c))
-                .wrapping_add(carry)
-        }
-        let mut t = [0u64; N];
-        let mut high = 0u128;
-        for word in b.0 {
-            let mut carry = 0;
-            for (dst, x) in t.iter_mut().zip(a.0) {
-                let v = mac(x, word, *dst, carry);
-                *dst = v as u64;
-                carry = v >> 64;
-            }
-            high = high.wrapping_add(carry);
-            let q = t[0].wrapping_mul(self.factor);
-            carry = mac(q, self.m.0[0], t[0], 0) >> 64;
-            for i in 1..N {
-                let v = mac(q, self.m.0[i], t[i], carry);
-                t[i - 1] = v as u64;
-                carry = v >> 64;
-            }
-            high = high.wrapping_add(carry);
-            t[N - 1] = high as u64;
-            high >>= 64;
-        }
-        Num(t).reduce(high as u64, self.m)
-    }
-
-    fn square(&self, a: Num<N>) -> Num<N> {
-        self.mul(a, a)
-    }
-    fn twice(&self, a: Num<N>) -> Num<N> {
-        self.add(a, a)
-    }
-    fn triple(&self, a: Num<N>) -> Num<N> {
-        self.add(self.twice(a), a)
-    }
-
-    fn inverse(&self, a: Num<N>) -> Num<N> {
-        let mut r = self.one();
-        let exponent = self.m.sub(Num::ONE).0.sub(Num::ONE).0;
-        for bit in exponent.bits() {
-            r = self.square(r);
-            if bit != 0 {
-                // Only the fixed, public exponent m-2.
-                r = self.mul(r, a);
-            }
-        }
-        r
-    }
-}
+//! Field elements use Montgomery form, while wire values and scalar bits use
+//! ordinary integers.
+use super::num::{Field, Num};
 
 #[derive(Clone, Copy)]
 struct Affine<const N: usize>(Num<N>, Num<N>);
@@ -317,30 +137,57 @@ pub(super) fn verify(key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
     }
 }
 
-pub(super) struct Secret(Num<4>);
-pub(super) struct Peer(Affine<4>);
+/// A private scalar on a curve, for ECDHE or ECDSA.
+pub(super) struct Secret<const N: usize>(Num<N>, &'static Curve<N>);
+pub(super) struct Peer<const N: usize>(Affine<N>);
 
-impl Peer {
-    pub(super) fn parse(bytes: &[u8]) -> Option<Self> {
-        P256.point(bytes).map(Self)
+pub(super) type P256Secret = Secret<4>;
+pub(super) type P384Secret = Secret<6>;
+
+impl P256Secret {
+    // 384 random bits are 128 more than the order has.
+    pub(super) fn p256(seed: [u8; 48]) -> Self {
+        Self::new(&seed, &P256)
+    }
+    pub(super) fn p256_key(bytes: &[u8]) -> Option<Self> {
+        Self::key(bytes, &P256)
+    }
+}
+impl P384Secret {
+    pub(super) fn p384(seed: [u8; 64]) -> Self {
+        Self::new(&seed, &P384)
+    }
+    pub(super) fn p384_key(bytes: &[u8]) -> Option<Self> {
+        Self::key(bytes, &P384)
     }
 }
 
-impl Secret {
-    // Extra random bits (FIPS 186-5 A.2.1). Map 384 random bits to
-    // [1,n-1] without a rejection loop or secret-dependent division.
-    pub(super) fn new(seed: [u8; 48]) -> Self {
-        let m = P256.order.m.sub(Num::ONE).0;
+impl<const N: usize> Secret<N> {
+    // Extra random bits (FIPS 186-5 A.2.1). Map the seed to [1,n-1]
+    // without a rejection loop or secret-dependent division.
+    fn new(seed: &[u8], curve: &'static Curve<N>) -> Self {
+        let m = curve.order.m.sub(Num::ONE).0;
         let mut k = Num::ZERO;
-        for bit in Num::<6>::read(&seed).bits() {
+        for bit in seed
+            .iter()
+            .flat_map(|b| (0..8).rev().map(move |i| u64::from(b >> i & 1)))
+        {
             k = k.add_mod(k, m);
             k = k.select(k.add_mod(Num::ONE, m), bit);
         }
-        Self(k.add_mod(Num::ONE, P256.order.m))
+        Self(k.add_mod(Num::ONE, curve.order.m), curve)
     }
 
-    fn multiply(&self, point: Affine<4>) -> Affine<4> {
-        let f = &P256.field;
+    /// A key from a file: a number from 1 to n-1.
+    fn key(bytes: &[u8], curve: &'static Curve<N>) -> Option<Self> {
+        let head = bytes.len().saturating_sub(8 * N);
+        let d = Num::read(&bytes[head..]);
+        let fits = bytes[..head].iter().all(|b| *b == 0) && d.sub(curve.order.m).1 == 1;
+        (fits && d.zero_bit() == 0).then_some(Self(d, curve))
+    }
+
+    fn multiply(&self, point: Affine<N>) -> Affine<N> {
+        let f = &self.1.field;
         let mut acc = Point::INFINITY;
         for bit in self.0.bits() {
             let doubled = acc.double(f);
@@ -350,23 +197,72 @@ impl Secret {
         acc.affine(f)
     }
 
-    pub(super) fn public(&self) -> [u8; 65] {
-        let Affine(x, y) = self.multiply(P256.generator());
-        let mut out = [4; 65];
-        x.write(&mut out[1..33]);
-        y.write(&mut out[33..]);
+    /// The uncompressed public point.
+    pub(super) fn public(&self) -> Vec<u8> {
+        let Affine(x, y) = self.multiply(self.1.generator());
+        let mut out = vec![4; 16 * N + 1];
+        x.write(&mut out[1..=8 * N]);
+        y.write(&mut out[8 * N + 1..]);
         out
     }
 
-    pub(super) fn shared(&self, peer: Peer) -> [u8; 32] {
-        let mut x = [0; 32];
+    pub(super) fn peer(&self, bytes: &[u8]) -> Option<Peer<N>> {
+        self.1.point(bytes).map(Peer)
+    }
+
+    pub(super) fn shared(&self, peer: Peer<N>) -> Vec<u8> {
+        let mut x = vec![0; 8 * N];
         self.multiply(peer.0).0.write(&mut x);
         x
+    }
+
+    /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
+    /// `mac` is HMAC with the hash that made the digest.
+    pub(super) fn sign(
+        &self,
+        digest: &[u8],
+        mac: impl Fn(&[u8], &[u8]) -> Vec<u8>,
+    ) -> Option<(Vec<u8>, Vec<u8>)> {
+        let n = &self.1.order;
+        let z = Num::<N>::read(&digest[..digest.len().min(8 * N)]).reduce(0, n.m);
+        let bytes = |x: Num<N>| {
+            let mut out = vec![0; 8 * N];
+            x.write(&mut out);
+            out
+        };
+        // RFC 6979 section 3.2, steps b through g.
+        let seed = [bytes(self.0), bytes(z)].concat();
+        let mut v = vec![1; digest.len()];
+        let mut k = vec![0; digest.len()];
+        for step in 0..2 {
+            k = mac(&k, &[&v[..], &[step], &seed].concat());
+            v = mac(&k, &v);
+        }
+        // Step h. The order is within 2^-32 of a power of two, so even a
+        // second round is rare.
+        for _ in 0..8 {
+            let mut t = Vec::new();
+            while t.len() < 8 * N {
+                v = mac(&k, &v);
+                t.extend(&v);
+            }
+            if let Some(nonce) = Self::key(&t[..8 * N], self.1) {
+                let r = nonce.multiply(self.1.generator()).0.reduce(0, n.m);
+                let sum = n.add(z, n.mul(n.encode(r), self.0));
+                let s = n.mul(n.inverse(n.encode(nonce.0)), sum);
+                if r != Num::ZERO && s != Num::ZERO {
+                    return Some((bytes(r), bytes(s)));
+                }
+            }
+            k = mac(&k, &[&v[..], &[0]].concat());
+            v = mac(&k, &v);
+        }
+        None
     }
 }
 
 // SP 800-186 §3.2.1.3.
-const P256: Curve<4> = Curve {
+static P256: Curve<4> = Curve {
     field: Field::new(Num([
         0xffffffffffffffff,
         0x00000000ffffffff,
@@ -400,7 +296,7 @@ const P256: Curve<4> = Curve {
 };
 
 // SP 800-186 §3.2.1.4.
-const P384: Curve<6> = Curve {
+static P384: Curve<6> = Curve {
     field: Field::new(Num([
         0x00000000ffffffff,
         0xffffffff00000000,

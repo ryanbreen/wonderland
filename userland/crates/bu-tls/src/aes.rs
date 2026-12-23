@@ -1,4 +1,4 @@
-//! AES-128 block encryption (FIPS 197), bitsliced and constant-time.
+//! AES block encryption with 128-bit and 256-bit keys (FIPS 197), bitsliced and constant-time.
 //!
 //! A byte-oriented AES looks up its S-box by state and key bytes, so which
 //! cache lines it touches depends on secrets. Here memory is indexed only
@@ -302,11 +302,6 @@ fn expand_key<const NK: usize, const KEYS: usize>(key: &[u8]) -> [[u8; 16]; KEYS
     round_keys
 }
 
-/// Expand a 128-bit key into 11 round keys (FIPS 197, Section 5.2).
-pub fn aes128_expand_key(key: &[u8; 16]) -> [[u8; 16]; 11] {
-    expand_key::<4, 11>(key)
-}
-
 /// Each round key repeated in the four block positions.
 fn round_key_planes<const KEYS: usize>(round_keys: &[[u8; 16]; KEYS]) -> [Planes; KEYS] {
     let mut planes = [[0u64; 8]; KEYS];
@@ -351,18 +346,20 @@ fn encrypt_many(round_keys: &[Planes], blocks: &mut [[u8; 16]]) {
     }
 }
 
-/// AES-128 block cipher (encryption only; CTR, GCM, CCM, and CMAC need no
-/// inverse cipher).
-pub struct Aes128 {
-    round_keys: [Planes; 11],
+/// AES block cipher (encryption only; CTR and GCM need no inverse cipher).
+pub struct Aes {
+    round_keys: Vec<Planes>,
 }
 
-impl Aes128 {
-    /// Create a new AES-128 cipher instance from a 128-bit (16-byte) key.
-    pub fn new(key: &[u8; 16]) -> Self {
-        Self {
-            round_keys: round_key_planes(&aes128_expand_key(key)),
-        }
+impl Aes {
+    /// AES-128 for a key of 16 bytes, and AES-256 for one of 32.
+    pub fn new(key: &[u8]) -> Self {
+        let round_keys = match key.len() {
+            16 => round_key_planes(&expand_key::<4, 11>(key)).to_vec(),
+            32 => round_key_planes(&expand_key::<8, 15>(key)).to_vec(),
+            _ => unreachable!("the suite sets the length of the key"),
+        };
+        Self { round_keys }
     }
 
     /// Encrypt a single 16-byte block in place.

@@ -1,14 +1,44 @@
-//! Where a request connects: the server, a stand-in for it, or an HTTP
-//! proxy. Also which protocols a transfer may use.
+//! Where a request connects: the server, a stand-in for it, or proxies on the
+//! way. Also which protocols a transfer may use.
 use super::*;
 use bu_http::{auth::basic_field, url::Scheme};
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 
+/// What a proxy speaks. With `names`, it looks up the names of servers.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Way {
+    Http,
+    Socks4 { names: bool },
+    Socks5 { names: bool },
+}
+#[derive(PartialEq)]
 pub(crate) struct Proxy {
+    pub(crate) way: Way,
     pub(crate) host: Vec<u8>,
     pub(crate) port: u16,
-    /// The Proxy-Authorization value.
+    /// USER:PASSWORD.
     pub(crate) login: Option<Vec<u8>>,
+}
+impl Proxy {
+    /// The Proxy-Authorization value.
+    pub(crate) fn field(&self) -> Option<Vec<u8>> {
+        self.login.as_deref().map(basic_field)
+    }
+}
+
+/// The proxies on the way to a server, and whether the HTTP one passes the
+/// connection on without reading it.
+#[derive(Default, PartialEq)]
+pub(crate) struct Path {
+    pub(crate) proxies: Vec<Proxy>,
+    pub(crate) tunneled: bool,
+}
+impl Path {
+    /// The HTTP proxy that gets the whole request.
+    pub(crate) fn reader(&self) -> Option<&Proxy> {
+        let http = self.proxies.iter().find(|p| p.way == Way::Http);
+        http.filter(|_| !self.tunneled)
+    }
 }
 
 fn variable(names: &[&str]) -> Option<Vec<u8>> {
@@ -16,82 +46,151 @@ fn variable(names: &[&str]) -> Option<Vec<u8>> {
     found.map(|v| v.as_bytes().to_vec())
 }
 
-/// The proxy for a URL: -x, or the environment, unless a list exempts it.
-pub(crate) fn proxy(opts: &Options, url: &Url) -> Result<Option<Proxy>> {
-    let given = opts.get("proxy").map(<[u8]>::to_vec);
-    if url.scheme == Scheme::Ftp && given.is_none() {
-        return Ok(None);
+/// The options that name the proxy next to the server. The last one counts.
+const PROXIES: [(&str, Way); 5] = [
+    ("proxy", Way::Http),
+    ("socks4", Way::Socks4 { names: false }),
+    ("socks4a", Way::Socks4 { names: true }),
+    ("socks5", Way::Socks5 { names: false }),
+    ("socks5-hostname", Way::Socks5 { names: true }),
+];
+
+/// The proxies for a URL: those of the options, or of the environment, unless
+/// a list exempts it.
+pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
+    // Whoever listens on a Unix socket stands for the proxies too.
+    if opts.has("unix-socket") || opts.has("abstract-unix-socket") {
+        return Ok(Path::default());
+    }
+    let given = opts.last(&PROXIES.map(|(name, _)| name));
+    let given = given.and_then(|name| {
+        let way = PROXIES.iter().find(|p| p.0 == name)?.1;
+        Some((opts.get(name)?.to_vec(), way))
+    });
+    let first = opts.get("preproxy").filter(|raw| !raw.is_empty());
+    let own = given.is_some() || first.is_some();
+    if url.scheme == Scheme::Ftp && !own {
+        return Ok(Path::default());
     }
     // A web server's CGI program gets a request's Proxy field as HTTP_PROXY,
     // so only the small spelling counts for http.
-    let raw = given.or_else(|| match url.scheme {
-        Scheme::Https => variable(&["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]),
-        _ => variable(&["http_proxy", "all_proxy", "ALL_PROXY"]),
+    let last = given.or_else(|| {
+        let raw = match url.scheme {
+            Scheme::Https => variable(&["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]),
+            _ => variable(&["http_proxy", "all_proxy", "ALL_PROXY"]),
+        };
+        raw.map(|raw| (raw, Way::Http))
     });
-    let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
-        return Ok(None);
-    };
+    let last = last.filter(|(raw, _)| !raw.is_empty());
+    if last.is_none() && first.is_none() {
+        return Ok(Path::default());
+    }
     let exempt = opts.get("noproxy").map(<[u8]>::to_vec);
     let exempt = exempt.or_else(|| variable(&["no_proxy", "NO_PROXY"]));
     if exempt.is_some_and(|list| matches(&list, &url.host)) {
-        return Ok(None);
+        return Ok(Path::default());
     }
     if url.scheme == Scheme::Ftp {
         return Err((1, "FTP and TFTP through a proxy are unsupported"));
     }
-    let scheme = raw.windows(3).position(|w| w == b"://").map(|i| &raw[..i]);
-    if scheme.is_some_and(|s| !s.eq_ignore_ascii_case(b"http")) {
-        return Err((7, "Unsupported proxy scheme"));
+    let mut proxies = Vec::new();
+    if let Some(raw) = first {
+        let proxy = proxy(raw, Way::Http, None)?;
+        if proxy.way == Way::Http {
+            return Err((7, "--preproxy takes a SOCKS proxy"));
+        }
+        proxies.push(proxy);
     }
-    let proxy = Url::parse(&raw).map_err(|_| (5, "Could not resolve proxy: invalid name"))?;
+    if let Some((raw, way)) = last {
+        let login = match opts.get("proxy-user") {
+            Some(login) if login.contains(&b':') => Some(login.to_vec()),
+            Some(user) => {
+                let secret = password().map_err(|_| (2, "cannot read password from terminal"))?;
+                Some([user, b":", &secret].concat())
+            }
+            None => None,
+        };
+        proxies.push(proxy(&raw, way, login)?);
+    }
+    Ok(Path {
+        proxies,
+        tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel"),
+    })
+}
+
+/// Read a proxy, whose own scheme counts before the one of its option.
+fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
+    let mark = raw.windows(3).position(|w| w == b"://");
+    let scheme = mark.map(|at| raw[..at].to_ascii_lowercase());
+    let way = match scheme.as_deref() {
+        None => way,
+        Some(b"http") => Way::Http,
+        Some(b"socks4") => Way::Socks4 { names: false },
+        Some(b"socks4a") => Way::Socks4 { names: true },
+        Some(b"socks" | b"socks5") => Way::Socks5 { names: false },
+        Some(b"socks5h") => Way::Socks5 { names: true },
+        Some(b"https") => return Err((7, "HTTPS proxies are unsupported")),
+        Some(_) => {
+            let shown = String::from_utf8_lossy(raw);
+            return Err(message(
+                7,
+                format!("Unsupported proxy scheme for '{shown}'"),
+            ));
+        }
+    };
+    let rest = mark.map_or(raw, |at| &raw[at + 3..]);
+    let proxy = Url::parse(&[b"http://", rest].concat());
+    let proxy = proxy.map_err(|_| (5, "Could not resolve proxy: invalid name"))?;
     let after = proxy.authority.rsplit(|b| *b == b']').next();
     let port = if after.unwrap_or_default().contains(&b':') {
         proxy.port
     } else {
         1080
     };
-    let decode = bu_http::url::decode;
-    let login = match (opts.get("proxy-user"), &proxy.login) {
-        (Some(login), _) if login.contains(&b':') => Some(login.to_vec()),
-        (Some(user), _) => {
-            let secret = password().map_err(|_| (2, "cannot read password from terminal"))?;
-            Some([user, b":", &secret].concat())
-        }
-        (None, Some(login)) => {
-            let (user, secret) = split(login, b':');
-            Some([&decode(user)[..], b":", &decode(secret)].concat())
-        }
-        (None, None) => None,
-    };
-    Ok(Some(Proxy {
+    let own = proxy.login.as_ref().map(|login| {
+        let decode = bu_http::url::decode;
+        let (user, secret) = split(login, b':');
+        [&decode(user)[..], b":", &decode(secret)].concat()
+    });
+    Ok(Proxy {
+        way,
         host: proxy.host,
         port,
-        login: login.as_deref().map(basic_field),
-    }))
+        login: login.or(own),
+    })
 }
 
-/// Whether a list such as "localhost,.example.com,127.0.0.0/8" names a host.
+/// Whether a list such as "localhost,.example.com,10.0.0.0/8" names a host.
 fn matches(list: &[u8], host: &[u8]) -> bool {
     if list.trim_ascii() == b"*" {
         return true;
     }
-    let address = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<Ipv4Addr>().ok();
+    // Without the zone of an address and the brackets that an entry can have.
+    let address = |text: &[u8]| {
+        let inner = text.strip_prefix(b"[").and_then(|t| t.strip_suffix(b"]"));
+        bu_inet::parse_ip(split(inner.unwrap_or(text), b'%').0)
+    };
+    let bits = |ip: IpAddr| match ip {
+        IpAddr::V4(ip) => (u128::from(u32::from(ip)) << 96, 32),
+        IpAddr::V6(ip) => (u128::from(ip), 128),
+    };
     list.split(|b| matches!(b, b',' | b' ' | b'\t'))
         .filter(|entry| !entry.is_empty())
         .any(|entry| {
             if let Some(ip) = address(host) {
-                let (net, bits) = split(entry, b'/');
-                let bits = match bits {
-                    b"" => Some(32),
-                    _ => std::str::from_utf8(bits).ok().and_then(|b| b.parse().ok()),
+                let (net, size) = split(entry, b'/');
+                let Some(net) = address(net).filter(|net| net.is_ipv4() == ip.is_ipv4()) else {
+                    return false;
                 };
-                let mask = match bits {
-                    Some(0) => 0,
-                    Some(bits @ 1..=32) => u32::MAX << (32 - bits),
-                    _ => return false,
+                let ((net, whole), (ip, _)) = (bits(net), bits(ip));
+                let size = match size {
+                    b"" => Some(whole),
+                    _ => std::str::from_utf8(size).ok().and_then(|b| b.parse().ok()),
                 };
-                return address(net)
-                    .is_some_and(|net| u32::from(net) & mask == u32::from(ip) & mask);
+                let Some(size) = size.filter(|size| *size <= whole) else {
+                    return false;
+                };
+                return (net ^ ip).checked_shr(128 - size).unwrap_or(0) == 0;
             }
             let entry = entry
                 .strip_prefix(b".")
@@ -176,6 +275,10 @@ fn exemptions() {
         ("127.0.0.0/8", "127.0.0.1", true),
         ("127.0.0.0/33", "127.0.0.1", false),
         ("127.0.0.1", "127.0.0.2", false),
+        ("127.0.0.0/0", "192.0.2.1", true),
+        ("2001:db8::/32", "2001:db8::1", true),
+        ("[::1]", "::1%lo", true),
+        ("::1, 127.0.0.0/8", "::2", false),
         ("", "example.test", false),
     ] {
         assert_eq!(matches(list.as_bytes(), host.as_bytes()), exempt, "{list}");
@@ -193,4 +296,34 @@ fn protocols() {
         assert_eq!(listed(list.as_bytes(), "http"), http, "{list}");
         assert_eq!(listed(list.as_bytes(), "https"), https, "{list}");
     }
+}
+#[test]
+fn proxies() {
+    for (raw, way, host, port, login) in [
+        ("h", Way::Http, "h", 1080, None),
+        ("socks4://h:1", Way::Socks4 { names: false }, "h", 1, None),
+        (
+            "SOCKS4A://u@h",
+            Way::Socks4 { names: true },
+            "h",
+            1080,
+            Some("u:"),
+        ),
+        (
+            "socks5h://a%62:p%3a@[::1]:2",
+            Way::Socks5 { names: true },
+            "::1",
+            2,
+            Some("ab:p:"),
+        ),
+    ] {
+        let Ok(proxy) = proxy(raw.as_bytes(), Way::Http, None) else {
+            panic!("{raw}")
+        };
+        assert_eq!((proxy.way, proxy.port), (way, port), "{raw}");
+        assert_eq!(proxy.host, host.as_bytes());
+        assert_eq!(proxy.login.as_deref(), login.map(str::as_bytes));
+    }
+    assert!(proxy(b"socks9://h", Way::Http, None).is_err());
+    assert!(proxy(b"https://h", Way::Http, None).is_err());
 }
