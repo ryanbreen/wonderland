@@ -158,6 +158,10 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     }
     match (program, case.id.as_str()) {
         ("inetd", "dispatch") => names.push("cat"),
+        // The commands of the archives that shar made for the fixtures.
+        ("unshar", _) => names.extend([
+            "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
+        ]),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -226,6 +230,7 @@ fn shell(program: &str, case: &Case) -> bool {
                 .iter()
                 .any(|a| a.as_bytes().starts_with(b"--filter=")),
             "zless" | "zstdless" | "xzless" | "lzless" => true,
+            "unshar" => true,
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),

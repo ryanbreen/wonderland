@@ -187,6 +187,7 @@ ifconfig
 ifdown
 ifup
 inetd
+info
 infocmp
 infotocap
 install
@@ -390,6 +391,7 @@ sha224sum
 sha256sum
 sha384sum
 sha512sum
+shar
 showconsolefont
 showkey
 shred
@@ -461,6 +463,7 @@ uniq
 unix2dos
 unlink
 unlzma
+unshar
 unxz
 unzip
 unzstd

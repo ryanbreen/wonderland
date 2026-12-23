@@ -557,6 +557,9 @@ loadunimap = { path = "../../loadunimap" }
 showconsolefont = { path = "../../showconsolefont" }
 unicode_start = { path = "../../unicode_start" }
 unicode_stop = { path = "../../unicode_stop" }
+shar = { path = "../../shar" }
+unshar = { path = "../../unshar" }
+info = { path = "../../info" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 fadvise = { path = "../../fadvise" }
 ipcmk = { path = "../../ipcmk" }

@@ -606,3 +606,6 @@ loadunimap	@file -o	@file -o:,--output: -C:,--console: -h,--help -V,--version
 showconsolefont	@no-args -i -v	@no-args -i,--info -v,--verbose -C:,--console: -h,--help -V,--version
 unicode_start	@no-args @file	@no-args @file @source-dest -h,--help -V,--version
 unicode_stop	@no-args	@no-args -h,--help -V,--version
+shar	-o -q -l -L -z -B -T -c -n -x	-p,--intermix-type -C:,--compactor: -z,--gzip -j,--bzip2 -g:,--level-of-compression:,--level-for-gzip: -M,--mixed-uuencode -B,--uuencode -T,--text-files -o:,--output-prefix: -l:,--whole-size-limit: -L:,--split-size-limit: -I:,--input-file-list: -S,--stdin-file-list -n:,--archive-name: -s:,--submitter: -a,--net-headers -c,--cut-mark -t,--translate --no-character-count -D,--no-md5-digest -F,--force-prefix -d:,--here-delimiter: -V,--vanilla-operation -P,--no-piping -x,--no-check-existing -X,--query-user -m,--no-timestamp -Q,--quiet-unshar -f,--basename --no-i18n --print-text-domain-dir -q,--quiet,--silent -h,--help -v,--version
+unshar	@input -d -c -E	@input -d:,--directory: -c,--overwrite -f,--force -E:,--split-at: -e,--exit-0 -D,--debug -h,--help -v,--version
+info	@input -f -n -o -w -k -O -d --subnodes	@input -a,--all -k:,--apropos: -d:,--directory: -f:,--file: -h,--help --index-search: -n:,--node: -o:,--output: --subnodes -w,--where,--location -O,--show-options,--usage --vi-keys --strict-node-location --version

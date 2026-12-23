@@ -73,6 +73,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | watch | touch, cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |
+| unshar | chmod, gzip, md5sum, mkdir, sed, touch, uudecode, and wc, for the archives |
 | zcmp, bzcmp, lzcmp, xzcmp | cmp |
 | zdiff, bzdiff, lzdiff, xzdiff | diff |
 | zgrep, zegrep, zfgrep, and the bz, lz, and xz commands of the same kinds | grep |
