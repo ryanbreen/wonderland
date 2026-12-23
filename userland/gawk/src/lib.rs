@@ -5,7 +5,10 @@ mod builtins;
 mod cli;
 mod eval;
 mod input;
+mod modules;
 mod parser;
+mod pretty;
+mod report;
 mod stack;
 mod streams;
 use bu_bytes::{ByteSlice, ByteString, Unit};
@@ -273,6 +276,8 @@ type Res<T> = Result<T, Flow>;
 // Resolve a subscript once, including side effects such as a[i++]++.
 enum Place {
     Var(String),
+    /// A variable reached through SYMTAB, whatever is local.
+    Global(String),
     Field(usize),
     Item(Array, Vec<u8>),
 }
@@ -294,6 +299,12 @@ struct Vm {
     rng: u64,
     status: u8,
     line: usize,
+    /// The place in a library of ours, when `line` is 0.
+    library: &'static str,
+    /// How often each part of the program ran, by its place in the source.
+    counts: Option<HashMap<(usize, usize), u64>>,
+    edit: Option<modules::Edit>,
+    edited: Option<Vec<u8>>,
     streams: streams::Streams,
     input: input::InputFiles,
 }
@@ -311,7 +322,11 @@ impl Vm {
             seed: 1,
             rng: 1,
             status: 0,
-            line: 1,
+            line: 0,
+            library: "",
+            counts: None,
+            edit: None,
+            edited: None,
             streams: Default::default(),
             input: Default::default(),
         };
@@ -330,11 +345,29 @@ impl Vm {
         ] {
             vm.globals.insert(k.into(), Str(v.into()));
         }
-        for k in ["NR", "FNR", "NF", "ARGIND", "IGNORECASE", "RSTART"] {
+        for k in [
+            "NR",
+            "FNR",
+            "NF",
+            "ARGIND",
+            "IGNORECASE",
+            "RSTART",
+            "RLENGTH",
+            "BINMODE",
+            "LINT",
+        ] {
             vm.set(k, Num(0.))
         }
+        for (k, v) in [
+            ("ERRNO", ""),
+            ("FIELDWIDTHS", ""),
+            ("ROUNDMODE", "N"),
+            ("TEXTDOMAIN", "messages"),
+        ] {
+            // Setting FIELDWIDTHS would choose it.
+            vm.globals.insert(k.into(), Str(v.into()));
+        }
         vm.set("PREC", Num(53.));
-        vm.set("RLENGTH", Num(-1.));
         vm.set("ARGC", Num(vm.cfg.args.len() as f64));
         let argv = vm
             .cfg
@@ -343,22 +376,27 @@ impl Vm {
             .enumerate()
             .map(|(i, s)| (i.to_string().into_bytes(), Input(s.clone())))
             .collect();
-        let env = std::env::vars_os()
+        let mut env: BTreeMap<_, _> = std::env::vars_os()
             .map(|(k, v)| (k.into_vec(), Input(v.into_vec())))
             .collect();
-        let mut info = BTreeMap::from([
-            ("FS".into(), Str("FS".into())),
-            ("pid".into(), Num(std::process::id() as f64)),
-            ("version".into(), Str(vm.cfg.version.into())),
-        ]);
+        for (k, v) in [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")] {
+            env.entry(k.into()).or_insert_with(|| Input(v.into()));
+        }
+        let mut info = vm.process();
         if vm.cfg.csv {
             info.insert("CSV".into(), Num(1.));
         }
         for (k, v) in [("ARGV", argv), ("ENVIRON", env), ("PROCINFO", info)] {
-            vm.set(k, Arr(Rc::new(RefCell::new(v))))
+            if k != "PROCINFO" || !vm.cfg.traditional {
+                vm.set(k, Arr(Rc::new(RefCell::new(v))))
+            }
         }
         for (k, v) in vm.cfg.vars.clone() {
             vm.set(&k, Input(v))
+        }
+        if vm.cfg.inplace {
+            // The library sets this when it starts, whatever -v says.
+            vm.globals.insert("inplace::enable".into(), Num(1.));
         }
         vm
     }
@@ -456,6 +494,39 @@ impl Vm {
         }
     }
 }
+impl Vm {
+    /// Count a part of the program that ran, for the profile.
+    fn count(&mut self, at: usize, arm: usize) {
+        if let Some(counts) = &mut self.counts {
+            *counts.entry((at, arm)).or_default() += 1;
+        }
+    }
+    fn global(&self, name: &str) -> Value {
+        self.globals.get(name).cloned().unwrap_or_default()
+    }
+    /// The program's name, and the line it has come to.
+    fn place(&self) -> String {
+        let name = self.cfg.name();
+        match self.line {
+            0 => format!("{name}: {}", self.library),
+            line => format!("{name}: {}: ", self.cfg.place(line)),
+        }
+    }
+    fn warn(&self, text: &str) {
+        eprintln!("{}warning: {text}", self.place());
+    }
+    /// The start of a fatal message, with the record that was read.
+    fn fatal(&self) -> String {
+        let fnr = self.global("FNR").num();
+        let record = if fnr > 0. {
+            let file = self.global("FILENAME").text();
+            format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
+        } else {
+            String::new()
+        };
+        format!("{}{record}fatal: ", self.place())
+    }
+}
 impl Evaluator<'_> {
     async fn key(&mut self, args: &[Expr]) -> Res<Vec<u8>> {
         let mut parts = vec![];
@@ -476,6 +547,15 @@ impl Evaluator<'_> {
                     }
                     Ok(Place::Field(i as usize))
                 }
+                Expr::Index(base, args) if matches!(&**base, Expr::Var(k) if self.symbols(k)) => {
+                    let id = syntax(&self.key(args).await?);
+                    if !self.globals.contains_key(&id)
+                        && !parser::globals(&self.program).contains(id.as_str())
+                    {
+                        return Err("cannot assign to arbitrary elements of SYMTAB".into());
+                    }
+                    Ok(Place::Global(id))
+                }
                 Expr::Index(base, args) => {
                     Ok(Place::Item(self.array(base).await?, self.key(args).await?))
                 }
@@ -488,7 +568,9 @@ impl Evaluator<'_> {
 impl Vm {
     fn read(&mut self, p: &Place) -> Res<Value> {
         Ok(match p {
+            Place::Var(k) if self.table(k) => self.names(k),
             Place::Var(k) => self.get(k),
+            Place::Global(k) => self.global(k),
             Place::Field(0) => self.whole_record()?,
             Place::Field(i) => self.fields.get(i - 1).cloned().unwrap_or_default(),
             Place::Item(a, k) => a.borrow_mut().entry(k.clone()).or_default().clone(),
@@ -496,6 +578,12 @@ impl Vm {
     }
     fn store(&mut self, p: Place, v: Value) -> Res<()> {
         match p {
+            Place::Global(k) => {
+                let frames = std::mem::take(&mut self.frames);
+                let result = self.store(Place::Var(k), v);
+                self.frames = frames;
+                return result;
+            }
             Place::Var(k) if k == "NF" => {
                 let n = v.num();
                 if !(0.0..=10_000_000.).contains(&n) {
@@ -548,6 +636,12 @@ impl Evaluator<'_> {
     async fn array(&mut self, e: &Expr) -> Res<Array> {
         stack::boxed(self.stack, async move {
             let p = self.place(e).await?;
+            if let Place::Global(_) = p {
+                let frames = std::mem::take(&mut self.frames);
+                let result = self.array_at(p);
+                self.frames = frames;
+                return result;
+            }
             self.array_at(p)
         })
         .await
@@ -559,7 +653,7 @@ impl Vm {
             Arr(a) => Ok(a),
             Unset => {
                 let a = Array::default();
-                if let Place::Var(k) = &p {
+                if let Place::Var(k) | Place::Global(k) = &p {
                     let mut key = k.as_str();
                     // Publish the array at first use, including through forwarded
                     // parameters. An absent local names a global in that caller.
@@ -586,7 +680,7 @@ impl Vm {
                             }
                         }
                         match actual {
-                            Place::Var(name) => key = name,
+                            Place::Var(name) | Place::Global(name) => key = name,
                             Place::Item(parent, index) => {
                                 parent.borrow_mut().insert(index.clone(), Arr(a.clone()));
                                 return Ok(a);
@@ -600,7 +694,11 @@ impl Vm {
                 self.store(p, Arr(a.clone()))?;
                 Ok(a)
             }
-            _ => Err("attempt to use scalar as array".into()),
+            _ => Err(match &p {
+                Place::Var(k) => format!("attempt to use scalar `{k}' as an array"),
+                _ => "attempt to use scalar as array".into(),
+            }
+            .into()),
         }
     }
 }
@@ -643,16 +741,37 @@ pub fn run_with_args(
             return status.into();
         }
     };
-    let name = cfg.args[0].diagnostic().to_string();
-    let mut vm = match parser::compile(&cfg) {
-        Ok(p) => Vm::new(cfg, p),
+    let name = cfg.name();
+    let program = match parser::compile(&cfg, cfg.pot || cfg.pretty.is_some()) {
+        Ok(p) => p,
         Err(e) => {
             eprintln!("{name}: {e}");
-            return 1.into();
+            return if e.contains(": fatal: ") { 2 } else { 1 }.into();
         }
     };
+    let written = if cfg.pot {
+        Some(report::write(
+            OsStr::new("-"),
+            &report::messages(&cfg, &program),
+        ))
+    } else {
+        let format = |path| report::write(path, &pretty::source(&cfg, &program, None));
+        cfg.pretty.as_deref().map(format)
+    };
+    if let Some(result) = written {
+        return result.map_or_else(
+            |e| {
+                eprintln!("{name}: {e}");
+                2.into()
+            },
+            |()| ExitCode::SUCCESS,
+        );
+    }
+    let mut vm = Vm::new(cfg, program);
+    vm.counts = vm.cfg.profile.is_some().then(HashMap::new);
     let result = vm.execute();
     let finish = vm.streams.finish();
+    vm.abandon();
     if let Err(f) = result.and(finish) {
         let msg = match f {
             Flow::Open(path, why) => {
@@ -660,8 +779,8 @@ pub fn run_with_args(
                 let mut err = std::io::stderr().lock();
                 let _ = err.write_all(
                     &[
-                        name.as_bytes(),
-                        b": fatal: cannot open file \x60",
+                        vm.fatal().as_bytes(),
+                        b"cannot open file \x60",
                         &path,
                         b"' for reading: ",
                         why.as_bytes(),
@@ -674,7 +793,7 @@ pub fn run_with_args(
             Flow::Error(e) => e,
             _ => "invalid control transfer".into(),
         };
-        eprintln!("{name}: cmd. line:{}: fatal: {msg}", vm.line);
+        eprintln!("{}{msg}", vm.fatal());
         return 2.into();
     }
     if vm.cfg.dump.is_some() && vm.pending_ofs.is_some() {
@@ -684,7 +803,15 @@ pub fn run_with_args(
         }
     }
     if let Some(path) = &vm.cfg.dump {
-        if let Err(e) = cli::dump(path, &vm.globals) {
+        if let Err(e) = report::write(path, &vm.dump()) {
+            eprintln!("{name}: {e}");
+            return 2.into();
+        }
+    }
+    if let (Some(path), Some(counts)) = (&vm.cfg.profile, &vm.counts) {
+        let text = parser::compile(&vm.cfg, true)
+            .map(|program| pretty::source(&vm.cfg, &program, Some(counts)));
+        if let Err(e) = text.and_then(|text| report::write(path, &text)) {
             eprintln!("{name}: {e}");
             return 2.into();
         }

@@ -18,7 +18,7 @@ Set FS or another variable before BEGIN. Assignments among file operands
 take effect as input reaches them.
 .TP
 .B \-f FILE, \-e SOURCE, \-i LIB, \-E FILE
-Load a script, add inline rules or include a library once through AWKPATH.
+Load a script, add inline rules, or include a library once through AWKPATH.
 With -E treat remaining words as file names.
 .TP
 .B \-k, \-\-csv, \-b
@@ -29,16 +29,74 @@ Use large integers or allow octal and hexadecimal input. -M does not
 guarantee arbitrary precision for fractions.
 .TP
 .B \-P, \-\-posix, \-c, \-S
-Request POSIX or traditional rules. Sandbox mode blocks external commands
-and redirections.
+Request POSIX or traditional rules. Sandbox mode blocks external commands,
+redirections, and modules.
 .TP
-.B \-L, \-t, \-d, \-o, \-g
-Request portability or old-language warnings, dump globals, format source
-without running it or extract translation strings.
+.B \-L[KIND], \-t
+Warn about what is not portable, or what the first awk lacked. With fatal
+the first warning ends the program. With invalid or no-ext there are fewer.
+.TP
+.B \-l MODULE, \-\-load=MODULE
+Load a module of functions, as @load "MODULE" does. See MODULES.
+.TP
+.B \-i inplace
+Replace each file with what the program prints while reading it. Set
+inplace::suffix to keep the old file under a second name, and set
+inplace::enable to 0 between the files to leave some alone.
+.TP
+.B \-d[FILE], \-\-dump\-variables[=FILE]
+Write the global variables and their values to FILE at the end, or to
+awkvars.out. A FILE of - is standard output.
+.TP
+.B \-o[FILE], \-\-pretty\-print[=FILE]
+Write the program to FILE with one statement on a line, or to awkprof.out,
+and do not run it.
+.TP
+.B \-p[FILE], \-\-profile[=FILE]
+Run the program, then write it to FILE or awkprof.out with a count in front
+of each part that ran. After a pattern or a condition comes the number of
+times it held.
+.TP
+.B \-g, \-\-gen\-pot
+Write a template with the strings marked for translation, _"text" and the
+arguments of dcgettext and dcngettext, and do not run the program.
+.SH LANGUAGE
+A name after @ holds the name of the function to call: f = "tolower";
+print @f(x). @/re/ is a pattern to keep in a variable. SYMTAB holds the
+global variables by name, and FUNCTAB the functions. PROCINFO describes the
+process. @namespace "ns" puts the names that follow it in ns, and ns::name
+reaches them from elsewhere.
+.SH MODULES
+.TP
+.B ordchr
+ord(TEXT) gives the number of the first byte, and chr(N) the byte.
+.TP
+.B readfile
+readfile(FILE) gives a whole file. If PROCINFO["readfile"] exists, each file
+is one record.
+.TP
+.B time
+gettimeofday() gives the time with a fraction, and sleep(SECONDS) waits.
+.TP
+.B intdiv
+intdiv(A, B, RESULT) fills RESULT["quotient"] and RESULT["remainder"].
+.TP
+.B filefuncs
+chdir(DIR), and stat(FILE, DATA [, FOLLOW]), which fills DATA.
+.TP
+.B readdir
+A directory among the files is read as INODE/NAME/TYPE records.
+.TP
+.B inplace
+inplace::begin(FILE, SUFFIX) and inplace::end(FILE, SUFFIX), which \-i inplace
+calls.
 .SH LIMITS
-Wonderland refuses -l (--load), -D (--debug), -p (--profile) and -I
-(--trace). Intervals are already enabled. -r, -N, -O and -s do not change
-evaluation.
+\-D (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
+here. filefuncs has no fts(). \-r, \-N, \-O, and \-s do not change evaluation.
+There are no message catalogs, so a string marked for translation stands for
+itself. A program to print keeps comments, but not a line broken inside a
+statement, and a library read with \-i appears as part of it. typeof() calls
+@/re/ a string.
 .SH EXAMPLE
 .EX
 gawk -F: '{print $1}' /etc/passwd

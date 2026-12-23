@@ -62,11 +62,72 @@ impl Evaluator<'_> {
             "-" => x - y,
             "*" => x * y,
             "^" => x.powf(y),
-            "/" | "%" if y == 0. => return Err("division by zero attempted".into()),
+            "/" if y == 0. => return Err("division by zero attempted".into()),
+            "%" if y == 0. => return Err("division by zero attempted in `%'".into()),
             "/" => x / y,
             "%" => x % y,
             _ => return Err(format!("unknown operator {op}").into()),
         }))
+    }
+    fn compare(&self, op: &str, l: &Value, r: &Value) -> Res<Value> {
+        let cmp = if l.numeric() && r.numeric() {
+            l.cmp_value(r)
+        } else {
+            let (a, b) = (self.as_string(l)?, self.as_string(r)?);
+            if !self.cfg.traditional && self.get("IGNORECASE").truth() {
+                folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
+            } else {
+                a.cmp(&b)
+            }
+        };
+        Ok(match op {
+            "==" => cmp.is_eq(),
+            "!=" => cmp.is_ne(),
+            "<" => cmp.is_lt(),
+            ">" => cmp.is_gt(),
+            "<=" => cmp.is_le(),
+            _ => cmp.is_ge(),
+        }
+        .into())
+    }
+    fn unset(&self, k: &str) -> Res<()> {
+        let lint = self.get("LINT");
+        if lint.truth() {
+            let msg = format!("reference to uninitialized variable \x60{k}'");
+            if lint.text() == b"fatal" {
+                return Err(msg.into());
+            }
+            self.warn(&msg);
+        }
+        Ok(())
+    }
+    /// Add or take one, for ++ and --.
+    fn step(&mut self, op: &str, p: Place) -> Res<Value> {
+        let old = self.read(&p)?;
+        let new = self.arithmetic(if op.ends_with("++") { "+" } else { "-" }, &old, &Num(1.))?;
+        self.store(p, new.clone())?;
+        Ok(if op.starts_with("post") {
+            if matches!(old, Big(_)) {
+                old
+            } else {
+                Num(old.num())
+            }
+        } else {
+            new
+        })
+    }
+    fn put(&mut self, op: &str, p: Place, mut rhs: Value) -> Res<Value> {
+        if op != "=" {
+            let old = self.read(&p)?;
+            rhs = self.arithmetic(&op[..1], &old, &rhs)?
+        }
+        if matches!(rhs, Arr(_))
+            || (!matches!(p, Place::Field(_)) && matches!(self.read(&p)?, Arr(_)))
+        {
+            return Err("array used in scalar assignment".into());
+        }
+        self.store(p, rhs.clone())?;
+        Ok(rhs)
     }
     async fn matches(&mut self, s: &[u8], re: &Expr) -> Res<bool> {
         stack::boxed(self.stack, async move {
@@ -92,23 +153,16 @@ impl Evaluator<'_> {
                     let p = self.place(e).await?;
                     let v = self.read(&p)?;
                     if let (Place::Var(k), Unset) = (&p, &v) {
-                        let lint = self.get("LINT");
-                        if lint.truth() {
-                            let msg = format!("reference to uninitialized variable \x60{k}'");
-                            if lint.text() == b"fatal" {
-                                return Err(msg.into());
-                            }
-                            eprintln!(
-                                "{}: cmd. line:{}: warning: {msg}",
-                                self.cfg.args[0].diagnostic(),
-                                self.line
-                            );
-                        }
+                        self.unset(k)?;
                     }
                     Ok(v)
                 }
                 Expr::Call(name, args) => self.call(name, args).await,
                 Expr::Unary(op, a) => match op.as_str() {
+                    "@" => match &**a {
+                        Expr::Regex(s) => Ok(Str(s.clone())),
+                        _ => unreachable!(),
+                    },
                     "!" => Ok((!self.eval(a).await?.truth()).into()),
                     "+" | "-" => {
                         let v = self.eval(a).await?;
@@ -116,22 +170,7 @@ impl Evaluator<'_> {
                     }
                     _ => {
                         let p = self.place(a).await?;
-                        let old = self.read(&p)?;
-                        let new = self.arithmetic(
-                            if op.ends_with("++") { "+" } else { "-" },
-                            &old,
-                            &Num(1.),
-                        )?;
-                        self.store(p, new.clone())?;
-                        Ok(if op.starts_with("post") {
-                            if matches!(old, Big(_)) {
-                                old
-                            } else {
-                                Num(old.num())
-                            }
-                        } else {
-                            new
-                        })
+                        self.step(op, p)
                     }
                 },
                 Expr::Binary(op, a, b) => self.binary(op, a, b).await,
@@ -142,6 +181,7 @@ impl Evaluator<'_> {
                         self.eval(b).await
                     }
                 }
+                Expr::Paren(_) => unreachable!("only in a program to print"),
                 Expr::Tuple(args) => Ok(Str(self.key(args).await?)),
                 Expr::Getline(target, src) => self.getline(target.as_deref(), src.as_ref()).await,
             }
@@ -152,18 +192,8 @@ impl Evaluator<'_> {
         stack::boxed(self.stack, async move {
             if assignment(op) {
                 let p = self.place(a).await?;
-                let mut rhs = self.eval(b).await?;
-                if op != "=" {
-                    let old = self.read(&p)?;
-                    rhs = self.arithmetic(&op[..1], &old, &rhs)?
-                }
-                if matches!(rhs, Arr(_))
-                    || (!matches!(p, Place::Field(_)) && matches!(self.read(&p)?, Arr(_)))
-                {
-                    return Err("array used in scalar assignment".into());
-                }
-                self.store(p, rhs.clone())?;
-                return Ok(rhs);
+                let value = self.eval(b).await?;
+                return self.put(op, p, value);
             }
             // A delimiter conditional can inspect a growing string on every
             // record. Testing emptiness needs neither a clone nor case folding.
@@ -198,27 +228,7 @@ impl Evaluator<'_> {
             let r = self.eval(b).await?;
             match op {
                 " " => Ok(Str([self.as_string(&l)?, self.as_string(&r)?].concat())),
-                "==" | "!=" | "<" | ">" | "<=" | ">=" => {
-                    let cmp = if l.numeric() && r.numeric() {
-                        l.cmp_value(&r)
-                    } else {
-                        let (a, b) = (self.as_string(&l)?, self.as_string(&r)?);
-                        if !self.cfg.traditional && self.get("IGNORECASE").truth() {
-                            folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
-                        } else {
-                            a.cmp(&b)
-                        }
-                    };
-                    Ok(match op {
-                        "==" => cmp.is_eq(),
-                        "!=" => cmp.is_ne(),
-                        "<" => cmp.is_lt(),
-                        ">" => cmp.is_gt(),
-                        "<=" => cmp.is_le(),
-                        _ => cmp.is_ge(),
-                    }
-                    .into())
-                }
+                "==" | "!=" | "<" | ">" | "<=" | ">=" => self.compare(op, &l, &r),
                 _ => self.arithmetic(op, &l, &r),
             }
         })
@@ -226,6 +236,19 @@ impl Evaluator<'_> {
     }
     async fn call(&mut self, name: &str, args: &[Expr]) -> Res<Value> {
         stack::boxed(self.stack, async move {
+            if let Some(id) = name.strip_prefix('@') {
+                let id = syntax(&self.eval_string(&Expr::Var(id.into())).await?);
+                let known = self.program.functions.contains_key(&id)
+                    || modules::BUILTINS.contains(&id.as_str())
+                    || modules::function(&self.cfg.modules, &id).is_some();
+                if !known {
+                    return Err(format!(
+                        "`{id}' is not a function, so it cannot be called indirectly"
+                    )
+                    .into());
+                }
+                return self.call(&id, args).await;
+            }
             if self.program.functions.contains_key(name) {
                 let mut values = Vec::new();
                 let mut actuals = HashMap::new();
@@ -296,6 +319,9 @@ impl Evaluator<'_> {
                     Err(f) => return Err(f),
                 }));
             }
+            if let Some(least) = modules::function(&self.cfg.modules, name) {
+                return self.module_call(name, args, least).await;
+            }
             self.builtin(name, args).await
         })
         .await
@@ -311,6 +337,9 @@ impl Evaluator<'_> {
             .functions
             .get(name)
             .ok_or_else(|| format!("function '{name}' not defined"))?;
+        if let Some(&at) = prog.function_at.get(name) {
+            self.count(at, 0);
+        }
         let mut frame = HashMap::new();
         let mut aliases = HashMap::new();
         let mut values = values.into_iter();
@@ -348,7 +377,7 @@ impl Evaluator<'_> {
                 values.push(self.eval(arg).await?);
             }
             let text = if formatted {
-                let (fmt, rest) = values.split_first().ok_or("printf requires a format")?;
+                let (fmt, rest) = values.split_first().ok_or("printf: no arguments")?;
                 self.format(&self.as_string(fmt)?, rest)?
             } else {
                 let mut line = if values.is_empty() {
@@ -454,12 +483,15 @@ impl Evaluator<'_> {
     pub(super) async fn block(&mut self, body: &[Stmt]) -> Res<()> {
         stack::boxed(self.stack, async move {
             for mut stmt in body {
-                while let Stmt::Located(line, inner) = stmt {
-                    self.line = *line;
+                let mut at = usize::MAX;
+                while let Stmt::Located(spot, inner) = stmt {
+                    self.line = spot.line;
+                    at = spot.at;
                     stmt = inner;
                 }
+                self.count(at, 0);
                 match stmt {
-                    Stmt::Located(..) => unreachable!(),
+                    Stmt::Located(..) | Stmt::Close(_) => unreachable!(),
                     Stmt::Expr(e) => {
                         if !self.append(e).await? {
                             self.eval(e).await?;
@@ -468,6 +500,7 @@ impl Evaluator<'_> {
                     Stmt::Print(fmt, args, r) => self.print(*fmt, args, r.as_ref()).await?,
                     Stmt::If(c, y, n) => {
                         if self.eval(c).await?.truth() {
+                            self.count(at, 1);
                             self.block(y).await?
                         } else {
                             self.block(n).await?
@@ -475,13 +508,17 @@ impl Evaluator<'_> {
                     }
                     Stmt::While(c, b) => {
                         while self.eval(c).await?.truth() {
+                            self.count(at, 1);
                             if !self.loop_body(b).await? {
                                 break;
                             }
                         }
                     }
                     Stmt::Do(b, c) => {
-                        while self.loop_body(b).await? && self.eval(c).await?.truth() {}
+                        self.count(at, 1);
+                        while self.loop_body(b).await? && self.eval(c).await?.truth() {
+                            self.count(at, 1);
+                        }
                     }
                     Stmt::For(init, c, inc, b) => {
                         if let Some(e) = init {
@@ -493,6 +530,7 @@ impl Evaluator<'_> {
                                     break;
                                 }
                             }
+                            self.count(at, 1);
                             if !self.loop_body(b).await? {
                                 break;
                             }
@@ -501,11 +539,13 @@ impl Evaluator<'_> {
                             }
                         }
                     }
-                    Stmt::ForIn(k, e, b) => {
+                    Stmt::ForIn(target, e, b) => {
+                        let Expr::Var(k) = target else { unreachable!() };
                         let a = self.array(e).await?;
                         let order = self.item("PROCINFO", "sorted_in").text();
                         for key in self.keys(&a, &syntax(&order)).await? {
                             self.set(k, Str(key));
+                            self.count(at, 1);
                             if !self.loop_body(b).await? {
                                 break;
                             }
@@ -537,7 +577,9 @@ impl Evaluator<'_> {
                                 break;
                             }
                         }
-                        for (_, b) in cases.iter().skip(start.unwrap_or(cases.len())) {
+                        let first = start.unwrap_or(cases.len());
+                        for (i, (_, b)) in cases.iter().enumerate().skip(first) {
+                            self.count(at, 1 + i);
                             match self.block(b).await {
                                 Err(Flow::Break) => break,
                                 r => r?,

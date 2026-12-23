@@ -7,7 +7,10 @@ fn pretty_print_keeps_utf8_comment_endings() {
         .output()
         .unwrap();
     assert!(result.status.success(), "{:?}", result.stderr);
-    assert_eq!(result.stdout, "# voilà\nBEGIN{print 1} # 😅\n".as_bytes());
+    assert_eq!(
+        result.stdout,
+        "# voilà \t\nBEGIN {\n\tprint 1\n}\n\n# 😅\n".as_bytes()
+    );
 }
 
 #[test]

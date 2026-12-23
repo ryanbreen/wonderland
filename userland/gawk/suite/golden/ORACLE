@@ -57,3 +57,21 @@ invalid-unicode	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4
 begin-next	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 indirect	Homebrew gawk	GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0)
 shell	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a gawk	gawk 1:5.2.1-2+b2
+non-decimal	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+pretty-print	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+profile	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+dump	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+exec	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+indifferent	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+sandbox-reads	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+template	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+module	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+module-need	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+lint-old	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+inplace	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+inplace-suffix	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+syntax	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+undefined	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+divide	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+names	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
+begin-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 gawk	gawk 1:5.2.1-2+b2
