@@ -409,6 +409,7 @@ dependencies = [
  "getent",
  "getfacl",
  "getfattr",
+ "getkeycodes",
  "getopt",
  "getsubids",
  "gettext",
@@ -443,6 +444,7 @@ dependencies = [
  "ifdown",
  "ifup",
  "inetd",
+ "info",
  "infocmp",
  "infotocap",
  "install",
@@ -458,6 +460,7 @@ dependencies = [
  "isosize",
  "join",
  "kbd_mode",
+ "kbdinfo",
  "kbdrate",
  "kill",
  "killall",
@@ -474,6 +477,7 @@ dependencies = [
  "link",
  "ln",
  "loadkeys",
+ "loadunimap",
  "locale",
  "localedef",
  "locate",
@@ -580,6 +584,10 @@ dependencies = [
  "prlimit",
  "prtstat",
  "ps",
+ "psfaddtable",
+ "psfgettable",
+ "psfstriptable",
+ "psfxtable",
  "psh",
  "pslog",
  "pstree",
@@ -645,6 +653,8 @@ dependencies = [
  "sha256sum",
  "sha384sum",
  "sha512sum",
+ "shar",
+ "showconsolefont",
  "showkey",
  "shred",
  "shuf",
@@ -711,10 +721,13 @@ dependencies = [
  "uname",
  "uncompress",
  "unexpand",
+ "unicode_start",
+ "unicode_stop",
  "uniq",
  "unix2dos",
  "unlink",
  "unlzma",
+ "unshar",
  "unxz",
  "unzip",
  "unzstd",
@@ -1102,6 +1115,7 @@ name = "bu-keyboard"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -1230,6 +1244,14 @@ dependencies = [
 name = "bu-proc"
 version = "0.1.0"
 dependencies = [
+ "bu-sys",
+]
+
+[[package]]
+name = "bu-psf"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
  "bu-sys",
 ]
 
@@ -1540,6 +1562,7 @@ dependencies = [
  "getent",
  "getfacl",
  "getfattr",
+ "getkeycodes",
  "getopt",
  "getsubids",
  "gettext",
@@ -1574,6 +1597,7 @@ dependencies = [
  "ifdown",
  "ifup",
  "inetd",
+ "info",
  "infocmp",
  "infotocap",
  "install",
@@ -1589,6 +1613,7 @@ dependencies = [
  "isosize",
  "join",
  "kbd_mode",
+ "kbdinfo",
  "kbdrate",
  "kill",
  "killall",
@@ -1605,6 +1630,7 @@ dependencies = [
  "link",
  "ln",
  "loadkeys",
+ "loadunimap",
  "locale",
  "localedef",
  "locate",
@@ -1711,6 +1737,10 @@ dependencies = [
  "prlimit",
  "prtstat",
  "ps",
+ "psfaddtable",
+ "psfgettable",
+ "psfstriptable",
+ "psfxtable",
  "psh",
  "pslog",
  "pstree",
@@ -1776,6 +1806,8 @@ dependencies = [
  "sha256sum",
  "sha384sum",
  "sha512sum",
+ "shar",
+ "showconsolefont",
  "showkey",
  "shred",
  "shuf",
@@ -1842,10 +1874,13 @@ dependencies = [
  "uname",
  "uncompress",
  "unexpand",
+ "unicode_start",
+ "unicode_stop",
  "uniq",
  "unix2dos",
  "unlink",
  "unlzma",
+ "unshar",
  "unxz",
  "unzip",
  "unzstd",
@@ -3186,6 +3221,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "getkeycodes"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "getopt"
 version = "0.1.5"
 dependencies = [
@@ -3503,6 +3548,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "info"
+version = "0.1.0"
+dependencies = [
+ "bu-bzip2",
+ "bu-diag",
+ "bu-flate",
+ "bu-locale",
+ "bu-opt",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-xz",
+ "bu-zstd",
+]
+
+[[package]]
 name = "infocmp"
 version = "0.1.1"
 dependencies = [
@@ -3631,6 +3692,16 @@ name = "kbd_mode"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+]
+
+[[package]]
+name = "kbdinfo"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3777,6 +3848,17 @@ name = "loadkeys"
 version = "0.1.5"
 dependencies = [
  "bu-keyboard",
+]
+
+[[package]]
+name = "loadunimap"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-opt",
+ "bu-psf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4772,6 +4854,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "psfaddtable"
+version = "0.1.0"
+dependencies = [
+ "bu-psf",
+]
+
+[[package]]
+name = "psfgettable"
+version = "0.1.0"
+dependencies = [
+ "bu-psf",
+]
+
+[[package]]
+name = "psfstriptable"
+version = "0.1.0"
+dependencies = [
+ "bu-psf",
+]
+
+[[package]]
+name = "psfxtable"
+version = "0.1.0"
+dependencies = [
+ "bu-psf",
+]
+
+[[package]]
 name = "psh"
 version = "0.1.1"
 dependencies = [
@@ -5244,6 +5354,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-psf",
  "bu-run",
  "bu-vt",
 ]
@@ -5353,6 +5464,33 @@ name = "sha512sum"
 version = "0.1.5"
 dependencies = [
  "cksum",
+]
+
+[[package]]
+name = "shar"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-bzip2",
+ "bu-diag",
+ "bu-flate",
+ "bu-hash",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "bu-xz",
+ "uuencode",
+]
+
+[[package]]
+name = "showconsolefont"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "bu-locale",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6017,6 +6155,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicode_start"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+ "setfont",
+]
+
+[[package]]
+name = "unicode_stop"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keyboard",
+]
+
+[[package]]
 name = "uniq"
 version = "0.1.5"
 dependencies = [
@@ -6049,6 +6204,15 @@ name = "unlzma"
 version = "0.1.5"
 dependencies = [
  "xz",
+]
+
+[[package]]
+name = "unshar"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
