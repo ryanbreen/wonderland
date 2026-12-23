@@ -233,6 +233,29 @@ fn an_alias_goes_and_returns_with_its_page() {
     assert_eq!(updated(&host), all);
 }
 
+/// The page q gives the name y too, which the alias y came before.
+#[test]
+fn a_name_returns_when_its_alias_goes() {
+    // -p keeps the alias until an update without it.
+    let host = sample("mandb-name-kept");
+    host.file("m/man3/y.3", ".so man1/a.1\n")
+        .file("m/man3/q.3", page("q, y", "three"));
+    host.run(BIN, &["-uq", "m"]);
+    std::fs::remove_file(host.path("m/man3/y.3")).unwrap();
+    host.run(BIN, &["-uqp", "m"]);
+    assert_eq!(names(&host, "m/index.db")[3], "y|B|one");
+    assert_eq!(updated(&host)[2..4], ["q|A|three", "y|C|"]);
+    // The alias, its page, and q are in three directories.
+    let host = Host::new("mandb-name-sections");
+    host.file("m/man1/a.1", page("a", "one"))
+        .file("m/man3pm/y.3pm", ".so man1/a.1\n")
+        .file("m/man3/q.3pm", page("q, y", "three"));
+    host.run(BIN, &["-uq", "m"]);
+    assert_eq!(names(&host, "m/index.db")[2], "y|B|one");
+    std::fs::rename(host.path("m/man1"), host.path("man1")).unwrap();
+    assert_eq!(updated(&host), ["q|A|three", "y|C|"]);
+}
+
 /// -f leaves the aliases of its page to the next update.
 #[test]
 fn an_alias_follows_a_page_updated_alone() {

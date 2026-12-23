@@ -325,6 +325,20 @@ impl Updater<'_> {
             places.push((section, files));
             index.directories.push(state);
         }
+        // The index holds one entry for each name and extension. When that one
+        // is gone, any section can have another, so all are read again.
+        let lost = old.entries.iter().filter(|e| !e.kind.is_cat()).any(|e| {
+            entries
+                .get(&(e.name.clone(), e.extension.clone()))
+                .is_none_or(|new| new.section != e.section || new.kind > e.kind)
+        });
+        if lost {
+            entries.clear();
+            let mut silent = self.silent();
+            for name in sections {
+                silent.section(pages, name, &mut entries);
+            }
+        }
         for entry in old.entries.iter().filter(|e| !e.kind.is_cat()) {
             let file = file_name(entry);
             let present = places
