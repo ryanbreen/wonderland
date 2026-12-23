@@ -1139,6 +1139,7 @@ dependencies = [
 name = "bu-http"
 version = "0.1.0"
 dependencies = [
+ "bu-flate",
  "bu-hash",
  "bu-sys",
 ]
@@ -6922,6 +6923,7 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-tls",
+ "bu-walk",
  "libbreenix",
 ]
 
