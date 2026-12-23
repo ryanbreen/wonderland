@@ -1,0 +1,72 @@
+.TH TCPSVD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+tcpsvd \- run a program for each TCP connection
+.SH SYNOPSIS
+.B tcpsvd
+.RB [ \-hEv ]
+.RB [ \-c
+.IR n ]
+.RB [ \-C
+.IR n [: message ]]
+.RB [ \-b
+.IR n ]
+.RB [ \-u
+.IR user [: group ]]
+.RB [ \-l
+.IR name ]
+.I host port program
+.RI [ argument ...]
+.SH DESCRIPTION
+Listen on
+.I host
+and
+.IR port ,
+and run
+.I program
+for each connection, with the connection as its standard input and output. A host of 0 is every local IPv4 address. The port is a number or a name from /etc/services, and with 0 the system chooses one, which \-v shows.
+.SH OPTIONS
+.TP
+.BI \-c " n"
+Run at most
+.I n
+programs at a time, and let other clients wait. The default is 30.
+.TP
+.BI \-C " n\fR[:\fPmessage\fR]\fP"
+Serve at most
+.I n
+connections from one address at a time. Send
+.I message
+to a client beyond that, and close its connection.
+.TP
+.BI \-b " n"
+Accept a length for the queue of waiting connections. The system chooses the length.
+.TP
+.BI \-u " user\fR[:\fPgroup\fR]\fP"
+Change to this user, with its groups, or with
+.I group
+alone, once the port is bound. If that fails, tcpsvd exits.
+.TP
+.B \-h
+Look up the names of both hosts for the environment and the log.
+.TP
+.BI \-l " name"
+Take
+.I name
+as the local host's name, and don't look it up.
+.TP
+.B \-E
+Don't set the variables below.
+.TP
+.B \-v
+Log the start and the end of each program on standard error.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH ENVIRONMENT
+The program gets PROTO=TCP, TCPLOCALADDR and TCPREMOTEADDR as an address and a port, TCPLOCALHOST and TCPREMOTEHOST with \-h, and TCPCONCURRENCY, the number of connections from this address, with \-C.
+.SH EXIT STATUS
+1 for an error. Otherwise tcpsvd runs until a signal ends it.
+.SH SEE ALSO
+udpsvd(8), inetd(8), nc(1)

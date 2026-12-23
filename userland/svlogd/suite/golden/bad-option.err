@@ -1,0 +1,3 @@
+{prog}: illegal option -- x
+usage: svlogd [-ttv] [-r c] [-R abc] [-l len] [-b buflen] dir ...
+

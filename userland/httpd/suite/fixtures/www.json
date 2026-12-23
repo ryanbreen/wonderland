@@ -1,0 +1,74 @@
+{
+  "entries": [
+    {
+      "path": "www",
+      "kind": "directory"
+    },
+    {
+      "path": "www/cgi-bin",
+      "kind": "directory"
+    },
+    {
+      "path": "www/cgi-bin/plain",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf 'Content-type: text/plain\\r\\n\\r\\n'; echo hello\n"
+    },
+    {
+      "path": "www/cgi-bin/bare",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho just text\n"
+    },
+    {
+      "path": "www/cgi-bin/body",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf '\\r\\n'; cat\n"
+    },
+    {
+      "path": "www/cgi-bin/status",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf 'Status: 404 Gone Fishing\\r\\nX-A: b\\r\\n\\r\\nbody\\n'\n"
+    },
+    {
+      "path": "www/cgi-bin/whole",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf 'HTTP/1.0 201 Made\\r\\nX-A: b\\r\\n\\r\\nbody\\n'\n"
+    },
+    {
+      "path": "www/cgi-bin/quiet",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexit 3\n"
+    },
+    {
+      "path": "www/cgi-bin/vars",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf '\\r\\n'\nfor v in \"$REQUEST_METHOD\" \"$REQUEST_URI\" \"$SCRIPT_NAME\" \"$PATH_INFO\" \"$QUERY_STRING\" \"$HTTP_X_FOO\" \"$CONTENT_TYPE\" \"$CONTENT_LENGTH\" \"$GATEWAY_INTERFACE\" \"$SERVER_PROTOCOL\" \"$REMOTE_USER\" \"$AUTH_TYPE\"; do echo \"[$v]\"; done\n"
+    },
+    {
+      "path": "www/cgi-bin/index.cgi",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf '\\r\\n'; echo \"index $REQUEST_URI\"\n"
+    },
+    {
+      "path": "www/dir",
+      "kind": "directory"
+    },
+    {
+      "path": "www/page.xsh",
+      "kind": "file",
+      "text": "printf '\\r\\n'; echo \"$0 $# $QUERY_STRING\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "*.xsh:/bin/sh\n/cgi-bin/vars:joe:pw\n"
+    }
+  ]
+}

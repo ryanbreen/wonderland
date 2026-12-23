@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "program": "tcpsvd",
+  "binary": "tcpsvd",
+  "provenance": "the help of the capture image's BusyBox 1.37.0; a server runs until a signal, so these cases stop before it listens.",
+  "cases": [
+    {"id":"bad-port","argv":["127.0.0.1","nosuch","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-address","argv":["a..b","0","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-limit","argv":["-c","x","127.0.0.1","0","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-backlog","argv":["-b","x","127.0.0.1","0","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"unknown-user","argv":["-u","nouser","127.0.0.1","0","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-host-limit","argv":["-C","x","127.0.0.1","0","true"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-program","argv":["127.0.0.1","0"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

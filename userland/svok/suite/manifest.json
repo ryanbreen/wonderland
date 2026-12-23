@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "program": "svok",
+  "binary": "svok",
+  "provenance": "svok(8) from the daemontools manual pages, asked about services that nothing supervises.",
+  "cases": [
+    {"id":"not-supervised","argv":["plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing","argv":["nodir"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-service","argv":[],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

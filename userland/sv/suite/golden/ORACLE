@@ -1,0 +1,21 @@
+status	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+up	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+down	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+exit	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+hup	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+start	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+stop	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+restart	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+check	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+force-stop	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+try-restart	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+shutdown	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+status-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+status-several	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+svdir	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+svdir-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+verbose-wait	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3
+no-command	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+no-service	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv status	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+bad-command	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv nosuch ./plain	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+bad-option	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 sv -x	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does

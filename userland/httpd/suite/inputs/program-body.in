@@ -1,0 +1,4 @@
+POST /cgi-bin/body HTTP/1.0
+Content-Length: 3
+
+abc

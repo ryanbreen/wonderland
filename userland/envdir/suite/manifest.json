@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "program": "envdir",
+  "binary": "envdir",
+  "provenance": "envdir(8) from the daemontools manual pages.",
+  "cases": [
+    {"id":"set","argv":["env","printenv","A"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"empty-file","argv":["env","printenv","B"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1","B":"old"}},
+    {"id":"nul","argv":["env","printenv","C"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"directory-entry","argv":["more","printenv","K"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing-directory","argv":["nodir","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"status","argv":["env","false"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing","argv":["env","nosuch"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-program","argv":["env"],"source":"gnu","fixture":"env","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-directory","argv":[],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

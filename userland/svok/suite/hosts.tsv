@@ -1,0 +1,3 @@
+not-supervised	run	unprivileged
+missing	run	unprivileged
+no-service	run	unprivileged

@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "program": "httpd",
+  "binary": "httpd",
+  "provenance": "the help of the capture image's BusyBox 1.37.0, RFC 9112, and RFC 3875; the cases answer on standard output, as inetd runs it. Only a program's reply has no Date field, so the files have host tests.",
+  "cases": [
+    {"id":"decode","argv":["-d","a%20b+c%2Bd"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"decode-bad","argv":["-d","100%zz%4"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"encode","argv":["-e","<a href=\"x\">&1 é"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"nothing","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-newlines","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-bare","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-status","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-whole","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-quiet","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-index","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-body","argv":["-i","-h","www"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"program-variables","argv":["-i","-h","www","-c","../conf"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"interpreter","argv":["-i","-h","www","-c","../conf"],"source":"gnu","fixture":"www","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"home-missing","argv":["-i","-h","nodir"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"config-missing","argv":["-i","-c","nofile"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-address","argv":["-f","-p","a..b:0"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"unknown-user","argv":["-i","-u","nouser"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"extra-operand","argv":["x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

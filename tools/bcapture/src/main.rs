@@ -63,13 +63,13 @@ fn container(exec: bool) -> Command {
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--pids-limit=16",
-        "--tmpfs=/tmp",
-        if exec {
-            "--tmpfs=/work:size=64m,exec"
-        } else {
-            "--tmpfs=/work:size=64m"
-        },
     ]);
+    // An ordinary account's fixtures are under /tmp (debian.sh).
+    cmd.args(if exec {
+        ["--tmpfs=/tmp:exec", "--tmpfs=/work:size=64m,exec"]
+    } else {
+        ["--tmpfs=/tmp", "--tmpfs=/work:size=64m"]
+    });
     cmd
 }
 
@@ -299,7 +299,7 @@ impl Oracle {
                 }
                 let mut cmd = container(
                     process
-                        || matches!(self.name(), "bash" | "run-parts")
+                        || matches!(self.name(), "bash" | "run-parts" | "runsv" | "httpd")
                         || self.name() == "ldd" && case.is_some_and(|c| c.id == "versions"),
                 );
                 // Only these shadow tools need chroot into the private copy.

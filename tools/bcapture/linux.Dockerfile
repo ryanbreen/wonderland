@@ -14,9 +14,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends util-linux logi
     && dpkg-query -W -f='${Package} ${Version}\n' util-linux login bsdextrautils > /records/versions \
     && printf 'sysvinit-core %s\n' "$(dpkg-deb -f sysvinit-core_*.deb Version)" >> /records/versions
 
+# BusyBox's static build holds the applets Debian's package leaves out: tcpsvd,
+# udpsvd, dnsd, and fakeidentd, beside httpd, logread, and syslogd.
+FROM busybox:1.37.0-musl@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d AS applets
+
 FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
 COPY --from=records /records /opt/records
 COPY --from=kernel-log /klogd /opt/records/klogd
+COPY --from=applets /bin/busybox /opt/records/busybox
+RUN for name in logread tcpsvd udpsvd dnsd fakeidentd httpd; do ln -s busybox "/opt/records/$name"; done
 RUN apt-get update && apt-get install -y --no-install-recommends \
     debianutils dpkg sysvinit-utils watchdog cron inetutils-syslogd musl whois passwd adduser login \
     coreutils grep sed gawk diffutils findutils bc dc procps psmisc sysstat hexedit beep util-linux util-linux-extra uuid-runtime \
@@ -92,4 +98,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends iputils-arping 
 # xzdec and lzmadec, the small decoders from XZ Utils.
 RUN apt-get update && apt-get install -y --no-install-recommends xzdec \
     && dpkg-query -W -f='${Package}\t${Version}\n' xzdec >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
+# The service supervisors: runit's chpst, runsv, runsvdir, sv, and svlogd, and
+# daemontools' envdir, envuidgid, setuidgid, softlimit, and svok.
+RUN apt-get update && apt-get install -y --no-install-recommends runit daemontools \
+    && dpkg-query -W -f='${Package}\t${Version}\n' runit daemontools >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*

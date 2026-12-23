@@ -15,11 +15,12 @@ const OPTIONS: &[Spec] = &[
     Spec::new("bind-port", Some('B'), Arg::Required),
     Spec::new("bind", Some('b'), Arg::Required),
     Spec::new("sync", Some('S'), Arg::Flag),
+    Spec::new("buffer", Some('C'), Arg::Optional),
     Spec::new("input", None, Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: syslogd [-nSr] [-f FILE] [-p SOCKET] [-b ADDRESS] [-B PORT]\nRoute local datagrams using syslog.conf. Use -n for the foreground, -S to sync files, and -r to accept UDP.\n--input - sends each stdin line through the local socket, or with -r through UDP, and exits at EOF.";
+const HELP:&str="Usage: syslogd [-nSr] [-f FILE] [-p SOCKET] [-b ADDRESS] [-B PORT] [-C[KB]]\nRoute local datagrams using syslog.conf. Use -n for the foreground, -S to sync files, and -r to accept UDP.\n-C keeps the newest messages in a buffer of KB (16) kilobytes for logread, and uses a configuration only with -f.\n--input - sends each stdin line through the local socket, or with -r through UDP, and exits at EOF.";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -65,6 +66,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_sys::signal::{sigaction, Sigaction, SIGHUP};
+use bu_syslog::ring::Writer;
 use std::{
     fs::{self, OpenOptions},
     io::BufRead,
@@ -75,7 +77,10 @@ use std::{
     },
     path::Path,
 };
-fn config(file: Option<&OsStr>) -> io::Result<Vec<bu_syslog::Rule>> {
+fn config(file: Option<&OsStr>, buffer: bool) -> io::Result<Vec<bu_syslog::Rule>> {
+    if buffer && file.is_none() {
+        return Ok(Vec::new());
+    }
     match fs::read(file.unwrap_or(OsStr::new("/etc/syslog.conf"))) {
         Ok(text) => bu_syslog::rules(&text),
         Err(e) if file.is_none() && e.kind() == io::ErrorKind::NotFound => {
@@ -169,6 +174,7 @@ fn route(
     wire: &[u8],
     peer: Option<IpAddr>,
     sync: bool,
+    buffer: Option<&mut Writer>,
 ) -> io::Result<()> {
     let (pri, msg) = bu_syslog::decode(wire);
     let mut record = msg
@@ -197,6 +203,19 @@ fn route(
     };
     let line = [stamp, b" ", host.as_bytes(), b" ", body].concat();
     let mut result = Ok(());
+    if let Some(buffer) = buffer {
+        let label = bu_syslog::label(pri);
+        let kept = [
+            stamp,
+            b" ",
+            host.as_bytes(),
+            b" ",
+            label.as_bytes(),
+            b" ",
+            body,
+        ];
+        result = buffer.push(&kept.concat());
+    }
     for rule in rules.iter().filter(|r| r.matches(pri)) {
         let sent = if rule.action == b"-" {
             // The stdout preview exposes the selected input without local metadata.
@@ -220,7 +239,16 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
             .and_then(|o| o.value)
     };
     let file = value("rcfile");
-    let mut rules = config(file)?;
+    let size = p.options.iter().rev().find(|o| o.name == "buffer");
+    let size = size
+        .map(|o| match o.value {
+            // The most whose bytes a signed 32-bit number still counts.
+            Some(text) => bu_service::server::number(text, 4..=2_097_151),
+            None => Ok(16),
+        })
+        .transpose()
+        .map_err(io::Error::other)?;
+    let mut rules = config(file, size.is_some())?;
     let path = Path::new(value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET)));
     let sync = has("sync");
     if !p.operands.is_empty() || value("input").is_some_and(|v| v != "-") {
@@ -256,6 +284,21 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     } else {
         None
     };
+    let mut buffer = match size {
+        Some(size) => {
+            let name = Path::new(bu_syslog::ring::PATH);
+            let made = Writer::create(name, size * 1024);
+            let mut made =
+                made.map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", name.display())))?;
+            let started = format!(
+                "<46>syslogd started: Wonderland {}",
+                env!("CARGO_PKG_VERSION")
+            );
+            route(&[], started.as_bytes(), None, sync, Some(&mut made))?;
+            Some(made)
+        }
+        None => None,
+    };
     let mut buf = [0; 65536];
     if has("input") {
         // With -r each line arrives over UDP, as a remote host's would.
@@ -282,7 +325,7 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
                     (local.recv(&mut buf)?, None)
                 }
             };
-            route(&rules, &buf[..n], peer, sync)?;
+            route(&rules, &buf[..n], peer, sync, buffer.as_mut())?;
         }
         fs::remove_file(path)?;
         return Ok(0);
@@ -314,12 +357,12 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         let current = bu_sys::handlers::caught(SIGHUP);
         if generation != current {
             generation = current;
-            match config(file) {
+            match config(file, buffer.is_some()) {
                 Ok(new) => rules = new,
                 Err(e) => eprintln!("syslogd: {e}"),
             }
         }
-        if let Err(e) = route(&rules, &msg, remote, sync) {
+        if let Err(e) = route(&rules, &msg, remote, sync, buffer.as_mut()) {
             eprintln!("syslogd: {e}")
         }
     }

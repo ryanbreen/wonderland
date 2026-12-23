@@ -1,0 +1,12 @@
+append	run	unprivileged
+two-directories	run	unprivileged
+control-bytes	run	unprivileged
+replace-given	run	unprivileged
+replace-listed	run	unprivileged
+select	run	unprivileged
+prefix	run	unprivileged
+long-line	run	unprivileged
+missing-directory	run	unprivileged
+no-directory	run	unprivileged
+bad-option	run	unprivileged
+bad-length	run	unprivileged

@@ -1,5 +1,7 @@
 //! RFC 3164, RFC 5424, and inetutils syslog.conf(5).
 #![forbid(unsafe_code)]
+pub mod ring;
+
 use bu_time::{Timestamp, Zone};
 use std::{
     io,
@@ -41,6 +43,11 @@ fn lookup(s: &[u8], names: &[&str]) -> Option<u8> {
 }
 fn number(s: &[u8]) -> Option<u8> {
     std::str::from_utf8(s).ok()?.parse().ok()
+}
+/// The name of a priority, such as `user.notice`.
+pub fn label(pri: u8) -> String {
+    let facility = FAC.get(usize::from(pri / 8)).unwrap_or(&"user");
+    format!("{facility}.{}", LEVEL[usize::from(pri % 8)])
 }
 pub fn priority(s: &[u8]) -> Option<u8> {
     if let Some(n) = number(s) {

@@ -1,0 +1,102 @@
+.TH CHPST 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+chpst \- run a program with a changed process state
+.SH SYNOPSIS
+.B chpst
+.RB [ \-vVP012 ]
+.RB [ \-u
+.IR user [: group ...]]
+.RB [ \-U
+.IR user [: group ]]
+.RB [ \-b
+.IR argv0 ]
+.RB [ \-e
+.IR dir ]
+.RB [ \-/
+.IR root ]
+.RB [ \-C
+.IR dir ]
+.RB [ \-n
+.IR inc ]
+.RB [ \-l | \-L
+.IR lock ]
+.RB [ \-m " \fIn\fP] [" \-d " \fIn\fP] [" \-o " \fIn\fP] [" \-p " \fIn\fP] [" \-f " \fIn\fP] [" \-c " \fIn\fP] [" \-r " \fIn\fP] [" \-t " \fIn\fP]"
+.I program
+.RI [ argument ...]
+.SH DESCRIPTION
+Change the state of the process as the options say, and then run
+.I program
+in its place. The changes happen in this order, whatever the order of the options: the environment directory, the root, the working directory, the nice value, the user, the lock, and the limits.
+.PP
+envdir(8), envuidgid(8), setuidgid(8), and softlimit(8) are the same program with another interface.
+.SH OPTIONS
+.TP
+.BI \-u " user\fR[:\fPgroup\fR...]\fP"
+Run as this user, with its group, or with the groups that follow instead. After a leading colon, the user and the groups are numbers. The program gets no other groups. If any part of the change fails, the program doesn't run.
+.TP
+.BI \-U " user\fR[:\fPgroup\fR]\fP"
+Set UID and GID in the environment to the numbers of this user and group.
+.TP
+.BI \-b " argv0"
+Give the program this argument zero.
+.TP
+.BI \-e " dir"
+Set a variable for each file in
+.IR dir .
+The file's name is the variable's name, and its first line is the value, without spaces and tabs at the end. A NUL in the line becomes a newline. An empty file removes the variable. Names that start with a dot, and directories, are passed over.
+.TP
+.BI \-/ " root"
+Change the root directory, and start in it.
+.TP
+.BI \-C " dir"
+Change the working directory, inside the new root when there is one.
+.TP
+.BI \-n " inc"
+Add
+.I inc
+to the nice value.
+.TP
+.BI \-l " file"
+Open
+.IR file ,
+create it if it isn't there, and wait for an exclusive lock on it. The program holds the lock until it ends.
+.TP
+.BI \-L " file"
+The same, but fail at once if another process holds the lock.
+.TP
+.BI \-m " n\fR, \fP" \-d " n"
+Limit the data segment to
+.I n
+bytes. \-m also limits the stack, locked memory, and all memory.
+.TP
+.BI \-o " n\fR, \fP" \-p " n"
+Limit the number of open files, or of the user's processes.
+.TP
+.BI \-f " n\fR, \fP" \-c " n\fR, \fP" \-r " n"
+Limit the size of a written file, of a core dump, or of resident memory, in bytes.
+.TP
+.BI \-t " n"
+Limit the processor time, in seconds.
+.TP
+.B \-P
+Start a new session and process group.
+.TP
+.BR \-0 ", " \-1 ", " \-2
+Close standard input, output, or error.
+.TP
+.B \-v
+Say on standard error when the system has no such limit, or when \-P can't start a session.
+.TP
+.B \-V
+Print the version and the usage on standard error, and exit with 100.
+.PP
+All the limits are soft limits. A value above the hard limit sets the hard limit's value.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+The program's own status. Without it, 100 when chpst was called in a wrong way, and 111 for any other error.
+.SH SEE ALSO
+envdir(8), envuidgid(8), setuidgid(8), softlimit(8), runsv(8), nice(1), setpriv(1)

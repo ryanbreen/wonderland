@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "program": "runsv",
+  "binary": "runsv",
+  "provenance": "runsv(8); each service ends its own runsv through supervise/control, so the case ends.",
+  "cases": [
+    {"id":"run","argv":["ok"],"source":"gnu","fixture":"services","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"finish","argv":["ends"],"source":"gnu","fixture":"services","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"finish-signal","argv":["killed"],"source":"gnu","fixture":"services","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"streams","argv":["errors"],"source":"gnu","fixture":"services","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing","argv":["nodir"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-service","argv":[],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"two-services","argv":["a","b"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

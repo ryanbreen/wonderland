@@ -1,0 +1,17 @@
+[package]
+name = "bu-service"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[target.'cfg(target_os = "breenix")'.dependencies]
+libbreenix.workspace = true
+
+[dependencies]
+bu-diag = { path = "../bu-diag" }
+bu-inet = { path = "../bu-inet" }
+bu-sys = { path = "../bu-sys" }
+
+[lints]
+workspace = true

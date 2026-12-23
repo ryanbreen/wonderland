@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "program": "runsvdir",
+  "binary": "runsvdir",
+  "provenance": "runsvdir(8); it runs until a signal, so only its usage ends by itself.",
+  "cases": [
+    {"id":"no-directory","argv":[],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"group-only","argv":["-P"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x","d"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

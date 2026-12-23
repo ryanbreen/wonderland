@@ -53,6 +53,7 @@ pub use file_status::{fstatfs, statfs};
 mod mode;
 mod os;
 mod tcp;
+pub mod udp;
 mod types;
 #[cfg(target_os = "macos")]
 pub use os::abi::disable_atime_updates;

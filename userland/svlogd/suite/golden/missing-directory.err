@@ -1,0 +1,2 @@
+{prog}: warning: unable to open log directory: nodir: file does not exist
+{prog}: fatal: no functional log directories.

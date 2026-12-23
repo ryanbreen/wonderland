@@ -53,6 +53,7 @@ chmod
 choom
 chown
 chpasswd
+chpst
 chroot
 chrt
 chsh
@@ -92,6 +93,7 @@ dir
 dircolors
 dirname
 dmesg
+dnsd
 dnsdomainname
 domainname
 dos2unix
@@ -111,13 +113,16 @@ ed
 egrep
 elfedit
 env
+envdir
 envsubst
+envuidgid
 ex
 exch
 expand
 expr
 factor
 faillog
+fakeidentd
 fallocate
 false
 fatlabel
@@ -178,6 +183,7 @@ hexedit
 host
 hostid
 hostname
+httpd
 hugetop
 hwclock
 iconv
@@ -222,6 +228,7 @@ locate
 logger
 login
 logname
+logread
 logrotate
 logsave
 look
@@ -352,6 +359,8 @@ rtcwake
 run-parts
 runcon
 runlevel
+runsv
+runsvdir
 runuser
 sa
 sa1
@@ -375,6 +384,7 @@ setleds
 setpgid
 setsid
 setterm
+setuidgid
 setvtrgb
 sfdisk
 sg
@@ -393,6 +403,7 @@ slabtop
 sleep
 snice
 socat
+softlimit
 sort
 split
 ss
@@ -407,6 +418,9 @@ su
 sudo
 sulogin
 sum
+sv
+svlogd
+svok
 swaplabel
 sync
 sysctl
@@ -416,6 +430,7 @@ tac
 tail
 tar
 taskset
+tcpsvd
 tee
 telnet
 telnetd
@@ -442,6 +457,7 @@ tsort
 tty
 tune2fs
 tzselect
+udpsvd
 ul
 umount
 uname
@@ -580,6 +596,7 @@ crates/bu-roff
 crates/bu-run
 crates/bu-sched
 crates/bu-screen
+crates/bu-service
 crates/bu-shadow
 crates/bu-sudoers
 crates/bu-swap

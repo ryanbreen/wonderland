@@ -1,0 +1,7 @@
+uid	run	unprivileged
+gid	run	unprivileged
+unknown	run	unprivileged
+status	run	unprivileged
+missing	run	unprivileged
+no-program	run	unprivileged
+no-account	run	unprivileged

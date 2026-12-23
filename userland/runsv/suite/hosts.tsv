@@ -1,0 +1,8 @@
+run	run	unprivileged
+finish	run	unprivileged
+finish-signal	run	unprivileged
+streams	run	unprivileged
+missing	run	unprivileged
+no-service	run	unprivileged
+two-services	run	unprivileged
+bad-option	run	unprivileged

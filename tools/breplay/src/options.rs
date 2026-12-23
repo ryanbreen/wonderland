@@ -316,6 +316,13 @@ impl Inventory {
                     | "pipesz"
                     | "runcon"
                     | "setarch"
+                    | "chpst"
+                    | "envdir"
+                    | "envuidgid"
+                    | "setuidgid"
+                    | "softlimit"
+                    | "tcpsvd"
+                    | "udpsvd"
             );
         let mut operand = None;
         let mut args = case.argv.iter().map(|s| s.as_bytes());

@@ -1,0 +1,7 @@
+default	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd	busybox 1.37.0
+name	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd	busybox 1.37.0
+one-line	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd	busybox 1.37.0
+no-line-end	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd	busybox 1.37.0
+bad-address	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd	busybox 1.37.0
+bad-option	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd -x	busybox 1.37.0; manual: bcapture records no usage text; run in the image, the reference printed its own and exited 1, and the golden has Wonderland's own form
+two-names	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 fakeidentd -i a b	busybox 1.37.0; manual: run in the image, the reference passed over the second name and exited 0, and the golden has Wonderland's own form

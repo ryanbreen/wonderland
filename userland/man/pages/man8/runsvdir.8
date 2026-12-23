@@ -1,0 +1,38 @@
+.TH RUNSVDIR 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+runsvdir \- run runsv for each service in a directory
+.SH SYNOPSIS
+.B runsvdir
+.RB [ \-P ]
+.I dir
+.RI [ log ]
+.SH DESCRIPTION
+Start one runsv(8) for each subdirectory of
+.IR dir ,
+and for each link there to a directory. Names that start with a dot are passed over. When a runsv ends, start it again. Look at
+.I dir
+every five seconds, start a runsv for each new subdirectory, and tell the runsv of a removed one to end.
+.PP
+With
+.IR log ,
+show what the services write to standard error in place of its characters, where ps(1) lists the arguments of runsvdir. New text comes in at the right, and a dot is added every 15 minutes. It must have seven characters or more.
+.SH OPTIONS
+.TP
+.B \-P
+Start each runsv in a new session and process group.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH SIGNALS
+.TP
+.B TERM
+Exit with 0, and leave every runsv running.
+.TP
+.B HUP
+Send each runsv TERM, and exit with 111.
+.SH EXIT STATUS
+0 after TERM, 1 for a wrong use, and 111 after HUP.
+.SH SEE ALSO
+runsv(8), sv(8)

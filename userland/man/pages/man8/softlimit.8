@@ -1,0 +1,41 @@
+.TH SOFTLIMIT 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+softlimit \- run a program with new resource limits
+.SH SYNOPSIS
+.B softlimit
+.RB [ \-a " \fIn\fP] [" \-c " \fIn\fP] [" \-d " \fIn\fP] [" \-f " \fIn\fP] [" \-l " \fIn\fP] [" \-m " \fIn\fP]"
+.RB [ \-o " \fIn\fP] [" \-p " \fIn\fP] [" \-r " \fIn\fP] [" \-s " \fIn\fP] [" \-t " \fIn\fP]"
+.I program
+.RI [ argument ...]
+.SH DESCRIPTION
+Set soft limits, and then run
+.IR program .
+A value of = stands for the hard limit, and a number above the hard limit sets the hard limit's value.
+.SH OPTIONS
+.TP
+.BI \-m " n"
+The same as \-d, \-s, \-l, and \-a together.
+.TP
+.BI \-d " n\fR, \fP" \-s " n\fR, \fP" \-l " n\fR, \fP" \-a " n"
+Limit the data segment, the stack, locked memory, or all memory, in bytes.
+.TP
+.BI \-r " n"
+Limit resident memory, in bytes. Most systems no longer enforce it.
+.TP
+.BI \-f " n\fR, \fP" \-c " n"
+Limit the size of a written file, or of a core dump, in bytes.
+.TP
+.BI \-o " n\fR, \fP" \-p " n"
+Limit the number of open files, or of the user's processes.
+.TP
+.BI \-t " n"
+Limit the processor time, in seconds.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+The program's own status. Without it, 100 when softlimit was called in a wrong way, and 111 for any other error. A limit that the system refuses, such as one on all memory on macOS, is an error.
+.SH SEE ALSO
+chpst(8), prlimit(1)

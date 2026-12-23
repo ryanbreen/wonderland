@@ -432,9 +432,12 @@ pub fn command(
     }
     // namei -o and -l name the owner and group of each component.
     // lastcomm and sa name the user (and sa the group) of each record.
+    // The service tools look up the user that a program is to run as.
     if crate::identity(program)
         || process_table(program)
         || matches!(program, "namei" | "lastcomm" | "sa")
+        || matches!(program, "chpst" | "envuidgid" | "setuidgid")
+        || matches!(program, "tcpsvd" | "udpsvd" | "httpd")
     {
         for path in ["/etc/passwd", "/etc/group"] {
             allow(&rules, Path::new(path), READ_FILE)?;

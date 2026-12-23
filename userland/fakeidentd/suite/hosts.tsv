@@ -1,0 +1,7 @@
+default	run	unprivileged
+name	run	unprivileged
+one-line	run	unprivileged
+no-line-end	run	unprivileged
+bad-address	run	unprivileged
+bad-option	run	unprivileged
+two-names	run	unprivileged

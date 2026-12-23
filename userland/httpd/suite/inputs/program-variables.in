@@ -1,0 +1,7 @@
+POST /cgi-bin/vars/a/b?x=1+%202 HTTP/1.0
+Authorization: Basic am9lOnB3
+X-Foo: q
+Content-Type: t/p
+Content-Length: 2
+
+hi

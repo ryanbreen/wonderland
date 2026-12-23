@@ -1,0 +1,70 @@
+.TH SV 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+sv \- show and control services
+.SH SYNOPSIS
+.B sv
+.RB [ \-v ]
+.RB [ \-w
+.IR seconds ]
+.I command service ...
+.br
+.BI /etc/init.d/ service
+.RB [ \-w
+.IR seconds ]
+.I command
+.SH DESCRIPTION
+Send
+.I command
+to the runsv(8) of each
+.IR service ,
+and report on standard output. A service that starts with a dot or a slash, or ends in a slash, is a path. Any other name is a directory in SVDIR.
+.SH COMMANDS
+.TP
+.B status
+Show whether the service and its log service run, their process IDs, for how long, and what differs from what was asked for.
+.TP
+.BR up ", " down ", " once
+Start the service and keep it running, stop it, or start it and don't start it again.
+.TP
+.BR pause ", " cont ", " hup ", " alarm ", " interrupt ", " quit ", " 1 ", " 2 ", " term ", " kill
+Send the process STOP, CONT, HUP, ALRM, INT, QUIT, USR1, USR2, TERM, or KILL.
+.TP
+.B exit
+Stop the service, and end its runsv.
+.PP
+For the commands above, the first letter is enough. The next ones wait for the result, up to the time that \-w gives, and report it:
+.TP
+.BR start ", " stop ", " shutdown
+The same as up, down, and exit. start also waits until ./check in the service directory, if it exists, exits with 0.
+.TP
+.BR reload ", " restart ", " try-restart
+Send HUP; or TERM, CONT, and up; or the same without up.
+.TP
+.B check
+Wait for the state that was asked for last, and send nothing.
+.TP
+.BR force-stop ", " force-reload ", " force-restart ", " force-shutdown
+The same as stop, try-restart, restart, and shutdown, but send KILL when the time runs out.
+.SH OPTIONS
+.TP
+.B \-v
+Wait and report for up, down, term, once, cont, and exit too.
+.TP
+.BI \-w " seconds"
+How long to wait. The default is SVWAIT, or 7.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH ENVIRONMENT
+.TP
+.B SVDIR
+The directory of the services. The default is /etc/service.
+.TP
+.B SVWAIT
+The default for \-w.
+.SH EXIT STATUS
+The number of services with trouble, up to 99, or 100 for a wrong use. Under the name of a service, as an init script, the status is what such scripts use: for status, 0 is running, 3 is down, and 4 is unknown; for other commands, 0 is success, 1 is trouble, and 2 is a wrong use.
+.SH SEE ALSO
+runsv(8), svok(8), runsvdir(8)

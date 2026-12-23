@@ -112,7 +112,9 @@ Linux grants read and execute access to the staged helper for those cases.
 The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
 write access. The `namei`, `lastcomm`, and `sa` suites read the same two
-files to name users and groups.
+files to name users and groups. The `chpst`, `envuidgid`, `setuidgid`,
+`tcpsvd`, `udpsvd`, and `httpd` suites read them to look up the user that a
+program is to run as.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
@@ -210,10 +212,10 @@ it waits for nc's `Listening on` line before it connects.
 `{uname:s}` and the fields `n`, `r`, `v`, and `m` in an expected stdout are
 filled in from the host's uname(1). btest fills them from uname(2).
 
-The `nice` variant reads the launcher's priority with getpriority(2) before
-the command runs. At niceness 15, the captured increments 4, 2, and 10
-require 19, 17, and 19 on Linux or 19, 17, and 20 on macOS, each with
-a trailing newline. The ceilings come from the hosts' getpriority(2) manuals.
+The `nice` variant, for nice and chpst, reads the launcher's priority with
+getpriority(2) before the command runs. At niceness 15, the captured
+increments 4, 2, and 10 require 19, 17, and 19 on Linux or 19, 17, and 20 on
+macOS, each with a trailing newline. The ceilings come from the hosts' getpriority(2) manuals.
 
 Use `stdout` for host data such as signal lists from `kill -l`, system
 information from `uname`, and filesystem types from `stat -f` and `df`.

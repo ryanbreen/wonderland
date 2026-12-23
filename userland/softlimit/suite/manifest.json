@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "program": "softlimit",
+  "binary": "softlimit",
+  "provenance": "softlimit(8) from the daemontools manual pages.",
+  "cases": [
+    {"id":"files","argv":["-o","20","sh","-c","ulimit -n"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"files-twice","argv":["-o","20","-o30","sh","-c","ulimit -n"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"seconds","argv":["-t","1","sh","-c","ulimit -t"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"core","argv":["-c","0","sh","-c","ulimit -c"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"file-size","argv":["-f","1048576","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"hard-limit","argv":["-c","=","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"memory","argv":["-m","4000000000","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"status","argv":["-o","20","false"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing","argv":["-o","20","nosuch"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-program","argv":["-o","20"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-value","argv":["-o"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

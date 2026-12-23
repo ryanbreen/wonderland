@@ -1,0 +1,32 @@
+env-dir	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+env-empty-file	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+env-nul	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+env-empty-line	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+env-skips-directory	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+env-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-uid	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-gid	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-gid-default	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-bad	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-unknown	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+ids-empty	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+user-unknown	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+user-refused	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+nice	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+directory	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+directory-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+root-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+lock	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+lock-here	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+lock-missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+limit-files	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+limits	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+close-output	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+status	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+missing	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+not-executable	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+a-directory	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst	runit 2.2.0-3
+no-program	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst -e env	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+bad-option	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst -x	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+bad-number	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst -n x true	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does
+two-locks	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 chpst -l a -L b true	runit 2.2.0-3; manual: bcapture records no usage text; run in the image, the reference printed it and exited 100, as this golden does

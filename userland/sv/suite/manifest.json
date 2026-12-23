@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "program": "sv",
+  "binary": "sv",
+  "provenance": "sv(8), asked about services that no runsv runs.",
+  "cases": [
+    {"id":"status","argv":["status","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"up","argv":["up","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"down","argv":["down","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"exit","argv":["exit","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"hup","argv":["hup","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"start","argv":["start","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"stop","argv":["stop","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"restart","argv":["restart","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"check","argv":["check","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"force-stop","argv":["force-stop","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"try-restart","argv":["try-restart","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"shutdown","argv":["shutdown","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"status-missing","argv":["status","./nodir"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"status-several","argv":["status","./plain","./nodir","./other"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"svdir","argv":["status","svc"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1","SVDIR":"dir"}},
+    {"id":"svdir-missing","argv":["status","nosvc"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1","SVDIR":"dir"}},
+    {"id":"verbose-wait","argv":["-v","-w","1","up","./plain"],"source":"gnu","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-command","argv":[],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-service","argv":["status"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-command","argv":["nosuch","./plain"],"source":"manual","fixture":"plain","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

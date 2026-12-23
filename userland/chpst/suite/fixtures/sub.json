@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "path": "sub",
+      "kind": "directory"
+    },
+    {
+      "path": "sub/f",
+      "kind": "file",
+      "text": "below\n"
+    },
+    {
+      "path": "plain",
+      "kind": "file",
+      "text": "text\n"
+    }
+  ]
+}

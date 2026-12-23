@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "program": "logread",
+  "binary": "logread",
+  "provenance": "the help of the capture image's BusyBox 1.37.0, where no syslogd keeps a buffer.",
+  "cases": [
+    {"id":"no-buffer","argv":[],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"follow","argv":["-f"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"follow-all","argv":["-F"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"extra-operand","argv":["x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

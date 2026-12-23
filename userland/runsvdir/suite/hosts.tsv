@@ -1,0 +1,3 @@
+no-directory	run	unprivileged
+group-only	run	unprivileged
+bad-option	run	unprivileged

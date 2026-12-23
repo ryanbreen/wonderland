@@ -42,7 +42,14 @@ below apply to both Docker modes.
 `psh` suites run `bash --posix` from the image. Their scripts write files
 and then run them, so for bash alone the scratch copy permits execution.
 psh follows POSIX where bash differs, and those cases are manual. See the
-[suite's README](../../userland/psh/suite/README.md).
+[suite's README](../../userland/psh/suite/README.md). run-parts, runsv, and
+httpd run programs from their fixtures, so their scratch copies permit it too.
+
+chpst, runsv, runsvdir, sv, and svlogd come from Debian's runit package, and
+envdir, envuidgid, setuidgid, softlimit, and svok from its daemontools
+package. logread, tcpsvd, udpsvd, dnsd, fakeidentd, and httpd are applets of
+the official static BusyBox image, which the Dockerfile pins by digest. The
+image holds that binary alone, in `/opt/records`, and bcapture only runs it.
 
 ## Loopback fixtures
 

@@ -461,6 +461,22 @@ rtcwake = { path = "../../rtcwake" }
 nameif = { path = "../../nameif" }
 ipmaddr = { path = "../../ipmaddr" }
 arping = { path = "../../arping" }
+chpst = { path = "../../chpst" }
+envdir = { path = "../../envdir" }
+envuidgid = { path = "../../envuidgid" }
+setuidgid = { path = "../../setuidgid" }
+softlimit = { path = "../../softlimit" }
+runsv = { path = "../../runsv" }
+runsvdir = { path = "../../runsvdir" }
+sv = { path = "../../sv" }
+svok = { path = "../../svok" }
+svlogd = { path = "../../svlogd" }
+logread = { path = "../../logread" }
+tcpsvd = { path = "../../tcpsvd" }
+udpsvd = { path = "../../udpsvd" }
+dnsd = { path = "../../dnsd" }
+fakeidentd = { path = "../../fakeidentd" }
+httpd = { path = "../../httpd" }
 
 # The guest keeps these commands in bu as well as in standalone binaries.
 chvt = { path = "../../chvt" }

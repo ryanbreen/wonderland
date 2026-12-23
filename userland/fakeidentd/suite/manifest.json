@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "fakeidentd",
+  "binary": "fakeidentd",
+  "provenance": "the help of the capture image's BusyBox 1.37.0 and RFC 1413; the cases answer on standard output, as inetd runs it.",
+  "cases": [
+    {"id":"default","argv":["-i"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"name","argv":["-i","joe"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"one-line","argv":["-i"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-line-end","argv":["-i"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-address","argv":["-f","-b","a..b"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"two-names","argv":["-i","a","b"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

@@ -1,0 +1,22 @@
+.TH SETUIDGID 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+setuidgid \- run a program as another account
+.SH SYNOPSIS
+.B setuidgid
+.I account program
+.RI [ argument ...]
+.SH DESCRIPTION
+Change to the user and the group of
+.IR account ,
+drop every other group, and then run
+.IR program .
+If any part of the change fails, the program doesn't run, so it never runs as root by mistake.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+The program's own status. Without it, 100 when setuidgid was called in a wrong way, and 111 for any other error.
+.SH SEE ALSO
+chpst(8), envuidgid(8), setpriv(1)

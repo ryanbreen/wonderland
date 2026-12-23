@@ -1,0 +1,19 @@
+.TH SVOK 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+svok \- tell whether a service is supervised
+.SH SYNOPSIS
+.B svok
+.I dir
+.SH DESCRIPTION
+Look whether runsv(8), or another program with the same files, runs in the service directory
+.IR dir .
+Print nothing.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+0 if it runs, 100 if it doesn't or when svok was called in a wrong way, and 111 for an error.
+.SH SEE ALSO
+sv(8), runsv(8)

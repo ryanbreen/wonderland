@@ -21,6 +21,24 @@ netstat	-tulpn -r -i -s	-tulpn -r,--route -i,--interfaces -s,--statistics -t,--t
 ifup	-a -v	-a,--all -v,--verbose
 ifdown	-a -v	-a,--all -v,--verbose
 # psh is measured by its language, so its daily names include traps, job control, and [[ ]].
+# Wave 10 (service supervision, small servers, and the log buffer). runsvdir and the servers run
+# until a signal, so their options are covered by host tests.
+chpst	-e -u -U -n -l -C -o	-u: -U: -b: -e: -/: -C: -n: -l: -L: -m: -d: -o: -p: -f: -c: -r: -t: -v -V -P -0 -1 -2
+envdir	@no-args	@no-args
+envuidgid	@no-args	@no-args
+setuidgid	@no-args	@no-args
+softlimit	-o -m -f -t -c	-m: -d: -s: -l: -a: -o: -p: -f: -c: -r: -t:
+runsv	@no-args	@no-args
+runsvdir	-P	-P
+sv	-v -w	-v -w:
+svok	@no-args	@no-args
+svlogd	-r -R -l -b	-t -tt -ttt -r: -R: -l: -b: -v
+logread	-f -F	-f -F
+tcpsvd	-c -u -b	-c: -C: -b: -u: -l: -h -E -v
+udpsvd	-c -u	-c: -u: -l: -h -E -v
+dnsd	-i -p -t	-c: -t: -p: -i: -d -v -s
+fakeidentd	-i -f -b	-f -i -w -b:
+httpd	-i -h -c -p -u -d -e	-c: -f -h: -i -p: -r: -u: -v -d: -e: -m:
 # Section 4.1 families, restricted to shared command implementations in core.tsv.
 # Each #alias row gives the command, family, local mode, witness case, and exact argv.
 # vdir's long case forces long output with -g. The defaults case lists two empty directories. Their totals

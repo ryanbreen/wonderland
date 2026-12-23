@@ -1,0 +1,6 @@
+bad-address	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd	busybox 1.37.0
+bad-port	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd	busybox 1.37.0
+bad-port-range	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd	busybox 1.37.0
+bad-ttl	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd	busybox 1.37.0
+bad-option	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd -x	busybox 1.37.0; manual: bcapture records no usage text; run in the image, the reference printed its own and exited 1, and the golden has Wonderland's own form
+extra-operand	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 dnsd x	busybox 1.37.0; manual: run in the image, the reference passed over the operand and served until it was stopped, and the golden has Wonderland's own form

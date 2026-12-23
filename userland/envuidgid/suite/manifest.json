@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "envuidgid",
+  "binary": "envuidgid",
+  "provenance": "envuidgid(8) from the daemontools manual pages.",
+  "cases": [
+    {"id":"uid","argv":["root","printenv","UID"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"gid","argv":["root","printenv","GID"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"unknown","argv":["nouser","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"status","argv":["root","false"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"missing","argv":["root","nosuch"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-program","argv":["root"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-account","argv":[],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

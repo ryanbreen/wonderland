@@ -1,0 +1,9 @@
+set	run	unprivileged
+empty-file	run	unprivileged
+nul	run	unprivileged
+directory-entry	run	unprivileged
+missing-directory	run	unprivileged
+status	run	unprivileged
+missing	run	unprivileged
+no-program	run	unprivileged
+no-directory	run	unprivileged

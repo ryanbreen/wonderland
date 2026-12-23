@@ -129,7 +129,8 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                 variant.stderr |= os == env::consts::OS;
             }
             (Some("nice"), Some("inherited"), None)
-                if suite.program == "nice" && case.argv.last().is_some_and(|a| a == "nice") =>
+                if matches!(suite.program.as_str(), "nice" | "chpst")
+                    && case.argv.last().is_some_and(|a| a == "nice") =>
             {
                 variant.nice = true;
             }

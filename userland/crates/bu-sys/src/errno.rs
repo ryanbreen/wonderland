@@ -27,8 +27,8 @@ mod guest {
     pub const ESRCH: i32 = Errno::ESRCH as i32;
 }
 
-/// Clear errno before a call that reports failure only through it.
-pub(crate) fn clear() {
+/// The calling thread's errno.
+fn slot() -> *mut i32 {
     extern "C" {
         #[cfg_attr(
             any(target_os = "breenix", target_os = "linux"),
@@ -37,10 +37,27 @@ pub(crate) fn clear() {
         #[cfg_attr(any(target_os = "macos", target_os = "freebsd"), link_name = "__error")]
         fn slot() -> *mut i32;
     }
-    // SAFETY: the C library returns the calling thread's own aligned errno,
-    // which lives as long as the thread and which no reference covers. Std
-    // can read errno but not clear it.
+    // SAFETY: the C library takes no argument and returns the calling thread's
+    // own aligned errno. Std can read errno but not name its place.
+    unsafe { slot() }
+}
+
+/// Clear errno before a call that reports failure only through it.
+pub(crate) fn clear() {
+    // SAFETY: errno is aligned, lives as long as the thread, and no reference
+    // covers it. Std can read errno but not clear it.
     unsafe { *slot() = 0 }
+}
+
+/// Run a signal handler's calls without changing the errno that the
+/// interrupted code is about to read.
+pub(crate) fn preserve(f: impl FnOnce()) {
+    let errno = slot();
+    // SAFETY: as in clear, and the handler runs on the thread it interrupted.
+    let saved = unsafe { *errno };
+    f();
+    // SAFETY: as above.
+    unsafe { *errno = saved }
 }
 
 pub fn directory_not_empty(error: &io::Error) -> bool {

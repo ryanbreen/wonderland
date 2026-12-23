@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "path": "d",
+      "kind": "directory"
+    },
+    {
+      "path": "two",
+      "kind": "directory"
+    },
+    {
+      "path": "select",
+      "kind": "directory"
+    },
+    {
+      "path": "select/config",
+      "kind": "file",
+      "text": "-*\n+foo*\n+*bar\ne*err*\n#c\n\n"
+    },
+    {
+      "path": "prefix",
+      "kind": "directory"
+    },
+    {
+      "path": "prefix/config",
+      "kind": "file",
+      "text": "p<pre> \n"
+    },
+    {
+      "path": "old",
+      "kind": "directory"
+    },
+    {
+      "path": "old/current",
+      "kind": "file",
+      "mode": "0744",
+      "text": "before\n"
+    }
+  ]
+}

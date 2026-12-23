@@ -8,6 +8,7 @@ case "$1" in
             exit
         fi ;;
     klogd) printf '/opt/records/klogd\tsysklogd 1.5.1-r5\n'; exit ;;
+    logread|tcpsvd|udpsvd|dnsd|fakeidentd|httpd) printf '/opt/records/%s\tbusybox 1.37.0\n' "$1"; exit ;;
     crond) set -- cron ;;
     tftpd) set -- in.tftpd ;;
     last|lastb|lastlog|mesg|utmpdump|write|runlevel|init|shutdown|halt|reboot|poweroff)

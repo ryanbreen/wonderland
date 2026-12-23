@@ -1,0 +1,6 @@
+bad-port	run	unprivileged
+bad-address	run	unprivileged
+bad-limit	run	unprivileged
+unknown-user	run	unprivileged
+no-program	run	unprivileged
+not-tcp	run	unprivileged

@@ -1,0 +1,49 @@
+.TH DNSD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+dnsd \- answer DNS questions from a small file
+.SH SYNOPSIS
+.B dnsd
+.RB [ \-dvs ]
+.RB [ \-c
+.IR file ]
+.RB [ \-t
+.IR seconds ]
+.RB [ \-p
+.IR port ]
+.RB [ \-i
+.IR address ]
+.SH DESCRIPTION
+Answer DNS questions over UDP. Each line of the file has a host name and its IPv4 address, and # starts a comment. A question of type A gets the address, and a question of type PTR for an address gets the name. The first line that fits answers, upper and lower case are the same, and a name that starts with an asterisk answers for every name. A name that isn't there gets the error NXDOMAIN, and a question of another type gets NOTIMP.
+.PP
+A line that can't be read is reported and passed over. If the file can't be read, dnsd says so and answers every question with an error.
+.SH OPTIONS
+.TP
+.BI \-c " file"
+Read this file. The default is /etc/dnsd.conf.
+.TP
+.BI \-t " seconds"
+How long a client may keep an answer. The default is 120.
+.TP
+.BI \-p " port"
+Take questions on this port. The default is 53, and with 0 the system chooses one.
+.TP
+.BI \-i " address"
+Take questions on this local address only.
+.TP
+.B \-d
+Run in the background, once the port is bound.
+.TP
+.B \-s
+Send answers only. A question that would get an error gets no reply.
+.TP
+.B \-v
+Show the hosts and each question on standard error.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+1 for an error. Otherwise dnsd runs until a signal ends it. With \-d, 0 once it answers.
+.SH SEE ALSO
+dig(1), nslookup(1), resolv.conf(5)

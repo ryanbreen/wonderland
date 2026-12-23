@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "path": "plain",
+      "kind": "directory"
+    },
+    {
+      "path": "other",
+      "kind": "directory"
+    },
+    {
+      "path": "dir",
+      "kind": "directory"
+    },
+    {
+      "path": "dir/svc",
+      "kind": "directory"
+    }
+  ]
+}

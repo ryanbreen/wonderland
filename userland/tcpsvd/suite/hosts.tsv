@@ -1,0 +1,8 @@
+bad-port	run	unprivileged
+bad-address	run	unprivileged
+bad-limit	run	unprivileged
+bad-backlog	run	unprivileged
+unknown-user	run	unprivileged
+bad-host-limit	run	unprivileged
+no-program	run	unprivileged
+bad-option	run	unprivileged

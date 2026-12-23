@@ -28,6 +28,45 @@ pub fn caught(sig: i32) -> u32 {
         .map_or(0, |caught| caught.load(Relaxed))
 }
 
+/// Signals as input, for a server that also waits on descriptors. The handler
+/// writes the signal's number to a pipe, so a signal that arrives just before
+/// poll(2) still ends the wait.
+pub mod wake {
+    use super::*;
+    use std::os::fd::{AsFd, IntoRawFd};
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static PIPE: AtomicI32 = AtomicI32::new(-1);
+
+    extern "C" fn note(sig: i32) {
+        let fd = PIPE.load(Ordering::Acquire);
+        // A full pipe already wakes the reader, which then looks at every
+        // child and flag, so a lost number is harmless.
+        crate::errno::preserve(|| {
+            let _ = crate::shell::write(fd, &[sig as u8]);
+        });
+    }
+
+    /// Catch these signals from now on. Each read of the pipe gives signal
+    /// numbers, one per byte, and does not block.
+    pub fn catch(signals: &[i32]) -> io::Result<io::PipeReader> {
+        let (reader, writer) = io::pipe()?;
+        crate::nonblocking(reader.as_fd())?;
+        crate::nonblocking(writer.as_fd())?;
+        // The handler may run until the process ends, so its end stays open.
+        PIPE.store(writer.into_raw_fd(), Ordering::Release);
+        let action = Sigaction {
+            flags: SA_RESTART,
+            handler: Handler::call(note),
+            ..Sigaction::default()
+        };
+        for &sig in signals {
+            sigaction(sig, Some(&action), None)?;
+        }
+        Ok(reader)
+    }
+}
+
 /// xargs -P: USR1 raises the number of parallel jobs, and USR2 lowers it.
 /// A limit of 0 turns it off.
 pub mod job_limit {

@@ -1,0 +1,3 @@
+{prog}: illegal option -- x
+usage: sv [-v] [-w sec] command service ...
+

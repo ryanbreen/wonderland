@@ -1,0 +1,56 @@
+{
+  "entries": [
+    {
+      "path": "ok",
+      "kind": "directory"
+    },
+    {
+      "path": "ok/run",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf x >supervise/control\necho run\n"
+    },
+    {
+      "path": "ends",
+      "kind": "directory"
+    },
+    {
+      "path": "ends/run",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf x >supervise/control\nexit 3\n"
+    },
+    {
+      "path": "ends/finish",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho \"finish $1 $2\"\n"
+    },
+    {
+      "path": "killed",
+      "kind": "directory"
+    },
+    {
+      "path": "killed/run",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf x >supervise/control\nkill -9 $$\n"
+    },
+    {
+      "path": "killed/finish",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho \"finish $1 $2\"\n"
+    },
+    {
+      "path": "errors",
+      "kind": "directory"
+    },
+    {
+      "path": "errors/run",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nprintf x >supervise/control\necho out; echo err >&2\n"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+warning: ./plain: unable to open supervise/ok: file does not exist
+fail: ./nodir: unable to change to service directory: file does not exist
+warning: ./other: unable to open supervise/ok: file does not exist

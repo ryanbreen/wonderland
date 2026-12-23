@@ -1,0 +1,8 @@
+bad-port	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd	busybox 1.37.0
+bad-address	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd	busybox 1.37.0
+bad-limit	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd	busybox 1.37.0
+bad-backlog	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd	busybox 1.37.0
+unknown-user	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd	busybox 1.37.0
+bad-host-limit	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd -C x 127.0.0.1 0 true	busybox 1.37.0; manual: bcapture records no usage text; run in the image, the reference printed its own and exited 1, and the golden has Wonderland's own form
+no-program	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd 127.0.0.1 0	busybox 1.37.0; manual: bcapture records no usage text; run in the image, the reference printed its own and exited 1, and the golden has Wonderland's own form
+bad-option	sha256:61e67d9a982784e6cc79a6b3d1ca9c9f0ed34a70604f85112ed86f840bd63d23 tcpsvd -x	busybox 1.37.0; manual: bcapture records no usage text; run in the image, the reference printed its own and exited 1, and the golden has Wonderland's own form

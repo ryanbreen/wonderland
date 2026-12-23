@@ -1,0 +1,13 @@
+files	run	unprivileged
+files-twice	run	unprivileged
+seconds	run	unprivileged
+core	run	unprivileged
+file-size	run	unprivileged
+hard-limit	run	unprivileged
+memory	run	unprivileged
+memory	macos-unsupported	host lacks the facility
+status	run	unprivileged
+missing	run	unprivileged
+no-program	run	unprivileged
+bad-option	run	unprivileged
+no-value	run	unprivileged

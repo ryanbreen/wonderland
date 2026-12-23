@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "program": "svlogd",
+  "binary": "svlogd",
+  "provenance": "svlogd(8); no case rotates a log or adds a time, whose names and lines hold the clock.",
+  "cases": [
+    {"id":"append","argv":["old"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["old/current"]},
+    {"id":"two-directories","argv":["d","two"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["d/current","two/current"]},
+    {"id":"control-bytes","argv":["d"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["d/current"]},
+    {"id":"replace-given","argv":["-r",".","-R","bz","d"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["d/current"]},
+    {"id":"replace-listed","argv":["-R","bz","d"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["d/current"]},
+    {"id":"select","argv":["select"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["select/current"]},
+    {"id":"prefix","argv":["prefix"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["prefix/current"]},
+    {"id":"long-line","argv":["-l","5","-b","20","d"],"source":"gnu","fixture":"logs","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"},"tree":["d/current"]},
+    {"id":"missing-directory","argv":["nodir"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-directory","argv":[],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-option","argv":["-x","d"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"bad-length","argv":["-b","x","d"],"source":"manual","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

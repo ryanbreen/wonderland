@@ -1,0 +1,37 @@
+.TH FAKEIDENTD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+fakeidentd \- answer every ident query with one name
+.SH SYNOPSIS
+.B fakeidentd
+.RB [ \-fiw ]
+.RB [ \-b
+.IR address [: port ]]
+.RI [ name ]
+.SH DESCRIPTION
+Answer the ident protocol (RFC 1413) for clients that insist on it, without saying who owns a connection: every query gets the user name
+.IR name ,
+or nobody. fakeidentd listens on port 113 and runs in the background, once the port is bound.
+.SH OPTIONS
+.TP
+.BI \-b " address\fR[:\fPport\fR]\fP"
+Listen on this local address, and on this port. With port 0 the system chooses one.
+.TP
+.B \-f
+Stay in the foreground, and say on standard error where it listens.
+.TP
+.B \-i
+Answer one query on standard input and output, for a nowait service of inetd(8).
+.TP
+.B \-w
+Take connections from the listening socket on standard input, for a wait service of inetd.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH LIMITS
+A query has at most 512 characters, a client has 30 seconds, and 64 clients are served at a time.
+.SH EXIT STATUS
+0 once it runs in the background, or after \-i, and 1 for an error.
+.SH SEE ALSO
+inetd(8)

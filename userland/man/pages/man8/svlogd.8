@@ -1,0 +1,100 @@
+.TH SVLOGD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+svlogd \- write standard input to logs that rotate
+.SH SYNOPSIS
+.B svlogd
+.RB [ \-ttv ]
+.RB [ \-r
+.IR c ]
+.RB [ \-R
+.IR chars ]
+.RB [ \-l
+.IR length ]
+.RB [ \-b
+.IR size ]
+.I dir ...
+.SH DESCRIPTION
+Read lines from standard input, and add those that each directory's configuration selects to the file current in that
+.IR dir .
+When current reaches its size or age, rename it to a name with its time, and start a new one. The file lock keeps a second svlogd away. A directory that can't be used is reported and left out.
+.SH OPTIONS
+.TP
+.B \-t
+Put a TAI64N time before each line.
+.TP
+.BR \-tt ", " \-ttt
+Put the UTC time before each line, as YYYY-MM-DD_HH:MM:SS.xxxxx, or with a T in place of the underscore.
+.TP
+.BI \-r " c"
+Replace each character that doesn't print with
+.IR c .
+.TP
+.BI \-R " chars"
+Replace these characters too, with an underscore when there is no \-r.
+.TP
+.BI \-l " length"
+Match the patterns with this many characters at the start of a line. The default is 1000.
+.TP
+.BI \-b " size"
+Read this many bytes at a time. The default is 1024. It must be more than the length.
+.TP
+.B \-v
+Describe each step on standard error.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH CONFIGURATION
+Each line of the file config in a
+.I dir
+starts with one of these characters. A line that means nothing is passed over.
+.TP
+.BI s size
+Rotate current when it has this many bytes. The default is 1000000, and 0 is never.
+.TP
+.BI n number
+Keep this many old files. The default is 10, and 0 keeps all of them.
+.TP
+.BI N least
+When the disk is full, delete the oldest files until this many are left.
+.TP
+.BI t seconds
+Rotate current when it is this old and not empty.
+.TP
+.BI ! processor
+Run
+.I processor
+with sh \-c for each rotated file. The file is its standard input, and its output takes the file's place. It can read its last state on descriptor 4 and write a new one on descriptor 5. While it fails, svlogd runs it again.
+.TP
+.BI u address\fR[:\fPport\fR]\fP
+Also send the first characters of each selected line to this address in a UDP datagram. The port is 514 if there is none. With U in place of u, only send them.
+.TP
+.BI p prefix
+Put
+.I prefix
+before each line.
+.TP
+.BI \- pattern\fR,\fP " +" pattern
+Leave out, or select, the lines that match. The last pattern that matches decides, and without one a line is selected.
+.TP
+.BI e pattern\fR,\fP " E" pattern
+Copy the lines that match to standard error, or don't.
+.PP
+In a pattern, * stands for everything up to the first of the character that follows it, or for the rest of the line at the end of the pattern, and + stands for the character that follows it, once or more. Every other character stands for itself. A pattern must match the whole line, or as much of its start as \-l says.
+.SH FILES
+An old file is named @, its TAI64N time, and .s, or .u until the processor is done with it.
+.SH SIGNALS
+.TP
+.B HUP
+Close the logs, read the configurations again, and go on.
+.TP
+.B ALRM
+Rotate each current that isn't empty.
+.TP
+.B TERM
+Write what was read so far, and exit.
+.SH EXIT STATUS
+0 at the end of the input or after TERM, and 111 for an error.
+.SH SEE ALSO
+runsv(8), logger(1), syslogd(8), logrotate(8)

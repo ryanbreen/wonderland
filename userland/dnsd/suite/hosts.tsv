@@ -1,0 +1,6 @@
+bad-address	run	unprivileged
+bad-port	run	unprivileged
+bad-port-range	run	unprivileged
+bad-ttl	run	unprivileged
+bad-option	run	unprivileged
+extra-operand	run	unprivileged

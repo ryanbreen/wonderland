@@ -24,6 +24,8 @@ grep egrep fgrep
 gzip gunzip uncompress zcat
 hexdump hd
 id groups logname whoami
+chpst envdir envuidgid setuidgid softlimit
+tcpsvd udpsvd
 ifup ifdown
 last lastb
 newgrp sg

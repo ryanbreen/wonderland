@@ -1,6 +1,8 @@
 //! SHA-crypt from Drepper, Unix crypt using SHA-256 and SHA-512, steps 1–22.
 //! Settings and cost bounds follow crypt(5). Passwords are limited to 1024 bytes.
 #![forbid(unsafe_code)]
+pub mod md5;
+
 const ALPHABET: &[u8; 64] = b"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 pub const MAX_PASSWORD: usize = 1024;
 /// SHA-512-crypt cost for newly set account passwords.

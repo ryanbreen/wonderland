@@ -1,0 +1,115 @@
+.TH HTTPD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+httpd \- serve files and programs over HTTP
+.SH SYNOPSIS
+.B httpd
+.RB [ \-ifv ]
+.RB [ \-c
+.IR file ]
+.RB [ \-p
+.RI [ address :] port ]
+.RB [ \-u
+.IR user [: group ]]
+.RB [ \-r
+.IR realm ]
+.RB [ \-h
+.IR home ]
+.br
+.B httpd
+.BI \-d " string\fR | \fP" \-e " string\fR | \fP" \-m " string"
+.SH DESCRIPTION
+Serve the files below a directory, one request for each connection. httpd runs in the background, once the port is bound.
+.PP
+The path in a request never leads above that directory: a path whose .. parts would do so gets the error 400. A symbolic link is followed wherever it leads, so only make links to what may be served. Files named httpd.conf are never served. A directory is served by its index.html, or by the program cgi-bin/index.cgi when there is none. For a client that accepts gzip, the file with .gz after its name is sent instead, when it exists.
+.SH OPTIONS
+.TP
+.BI \-c " file"
+Read this configuration, whose path starts at the served directory unless it is absolute. The default is httpd.conf there, or else /etc/httpd.conf.
+.TP
+.BI \-p " \fR[\fPaddress\fR:]\fPport"
+Listen here. The default is port 80 on every local IPv4 address, and with port 0 the system chooses one.
+.TP
+.BI \-u " user\fR[:\fPgroup\fR]\fP"
+Change to this user, with its groups, or with
+.I group
+alone, once the port is bound and the configuration is read. If that fails, httpd exits.
+.TP
+.BI \-r " realm"
+What a browser shows when it asks for a password.
+.TP
+.BI \-h " home"
+Serve this directory. The default is the working directory.
+.TP
+.B \-i
+Answer one request on standard input and output, for a nowait service of inetd(8).
+.TP
+.B \-f
+Stay in the foreground, and say on standard error where it listens.
+.TP
+.B \-v
+Log each response on standard error, and, with a second \-v, each URL.
+.TP
+.BI \-d " string"
+Print
+.I string
+with each %XX code decoded and each plus sign as a space.
+.TP
+.BI \-e " string"
+Print
+.I string
+as HTML text, with a character reference for everything but letters and digits.
+.TP
+.BI \-m " string"
+Print a hash of the password
+.I string
+for the configuration. Other users can see it on the command line for a moment.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH PROGRAMS
+A path below /cgi-bin/ runs the program there, as RFC 3875 describes. Its text is never sent. The program runs in its own directory, with no arguments, and without a shell between httpd and it. The body of the request is its standard input. What the client sent is only in the environment: REQUEST_METHOD, REQUEST_URI, QUERY_STRING, SCRIPT_NAME, PATH_INFO, CONTENT_TYPE, CONTENT_LENGTH, REMOTE_ADDR, REMOTE_PORT, REMOTE_USER, and an HTTP_ variable for each header field. The fields Authorization and Proxy, and names with an underscore, are left out. A Status line in the output sets the status.
+.SH CONFIGURATION
+# starts a comment. A line that means nothing is reported and passed over.
+.TP
+.BI / path : user : password
+Ask for a name and a password for everything below
+.IR path .
+The lines for the longest path decide, and a path matches in upper and lower case alike. The password is plain text, or a hash that starts with $1$, $5$, or $6$. The password * lets nobody in.
+.TP
+.BI A: address\fR,\fP " D:" address
+Allow or deny the clients at
+.IR address :
+an address, one with /bits or /mask, the first numbers of one, such as 10., or * for all. The first line that fits decides, and without one a client is allowed. If an address can't be read, everybody is denied.
+.TP
+.BI . extension : type
+The media type for files with this extension.
+.TP
+.BI *. extension :/ program
+Run this program for files with this extension. It gets the file's name as its argument, and the environment of a CGI program.
+.TP
+.BI I: file
+The index file, in place of index.html.
+.TP
+.BI H: home
+Serve this directory instead.
+.TP
+.BI E code : file
+Send this file with the error
+.IR code .
+.TP
+.BI P:/ path : host\fR[:\fPport\fR]\fP / new
+Pass requests below
+.I path
+to another HTTP server, with
+.I new
+in its place.
+.PP
+Each directory below the served one can have an httpd.conf of its own, with password, A, D, and type lines. Its paths start at that directory, and a client must be allowed by the files of every directory on the way. If such a file can't be read, for example because of \-u, requests below it get the error 403.
+.SH LIMITS
+httpd serves 128 clients at a time, and the others wait. A client has 60 seconds to send its request, whose first line and header may have 64 KiB. The methods for files are GET and HEAD. There is no TLS, so passwords cross the network in the clear.
+.SH EXIT STATUS
+0 once it runs in the background, or after \-i, \-d, \-e, or \-m, and 1 for an error.
+.SH SEE ALSO
+inetd(8), wget(1), curl(1)

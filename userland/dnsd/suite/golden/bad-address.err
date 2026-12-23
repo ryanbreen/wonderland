@@ -1,0 +1,2 @@
+{prog}: /etc/dnsd.conf: No such file or directory
+{prog}: bad address 'a..b'

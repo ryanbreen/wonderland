@@ -1,0 +1,58 @@
+.TH UDPSVD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+udpsvd \- run a program for each UDP client
+.SH SYNOPSIS
+.B udpsvd
+.RB [ \-hEv ]
+.RB [ \-c
+.IR n ]
+.RB [ \-u
+.IR user [: group ]]
+.RB [ \-l
+.IR name ]
+.I host port program
+.RI [ argument ...]
+.SH DESCRIPTION
+Wait for datagrams on
+.I host
+and
+.IR port ,
+and run
+.I program
+for each client that sends one, with a socket for this client alone as its standard input and output. The program reads the first datagram and all the later ones from the same client itself. A socket like this has no end of input, so the program must decide when it is done. A host of 0 is every local IPv4 address. The port is a number or a name from /etc/services, and with 0 the system chooses one, which \-v shows.
+.SH OPTIONS
+.TP
+.BI \-c " n"
+Run at most
+.I n
+programs at a time, and leave other datagrams waiting. The default is 30.
+.TP
+.BI \-u " user\fR[:\fPgroup\fR]\fP"
+Change to this user, with its groups, or with
+.I group
+alone, once the port is bound. If that fails, udpsvd exits.
+.TP
+.B \-h
+Look up the names of both hosts for the environment and the log.
+.TP
+.BI \-l " name"
+Take
+.I name
+as the local host's name, and don't look it up.
+.TP
+.B \-E
+Don't set the variables below.
+.TP
+.B \-v
+Log the start and the end of each program on standard error.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH ENVIRONMENT
+The program gets PROTO=UDP, UDPLOCALADDR and UDPREMOTEADDR as an address and a port, and UDPLOCALHOST and UDPREMOTEHOST with \-h.
+.SH EXIT STATUS
+1 for an error. Otherwise udpsvd runs until a signal ends it.
+.SH SEE ALSO
+tcpsvd(8), inetd(8), nc(1)

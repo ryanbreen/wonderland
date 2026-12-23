@@ -1,0 +1,5 @@
+no-buffer	run	unprivileged
+follow	run	unprivileged
+follow-all	run	unprivileged
+bad-option	run	unprivileged
+extra-operand	run	unprivileged

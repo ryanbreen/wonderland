@@ -145,6 +145,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // setarch runs a command that reads its own persona back.
         "setarch" => &["cat", "true"],
         "stdbuf" => &["printenv"],
+        "chpst" => &["printenv", "true", "false", "nice", "cat"],
+        "envdir" | "envuidgid" | "setuidgid" | "softlimit" => &["printenv", "true", "false"],
         _ => &[],
     };
     if program == "psh" {
@@ -157,7 +159,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         }
     }
     match (program, case.id.as_str()) {
-        ("inetd", "dispatch") => names.push("cat"),
+        ("inetd", "dispatch") | ("httpd", "program-body") => names.push("cat"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -189,7 +191,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
 }
 
 fn path_shell(program: &str, case: &Case) -> bool {
-    matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
+    matches!(program, "timeout" | "nohup" | "chpst" | "softlimit") && case.argv.iter().any(|a| a == "sh")
         || matches!(
             (program, case.id.as_str()),
             ("vi", "filter-lines") | ("ex", "filter")
@@ -217,6 +219,8 @@ fn shell(program: &str, case: &Case) -> bool {
             "dc" | "ed" | "gawk" => case.id == "shell",
             "top" => case.id == "inspect-shell",
             "run-parts" => case.id == "report",
+            "runsv" => case.fixture.is_some(),
+            "httpd" => case.id.starts_with("program") || case.id == "interpreter",
             "cron" | "crond" => case.id == "startup",
             "crontab" => case.id == "edit",
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),

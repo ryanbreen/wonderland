@@ -1,0 +1,30 @@
+.TH LOGREAD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+logread \- show the log that syslogd keeps in its buffer
+.SH SYNOPSIS
+.B logread
+.RB [ \-fF ]
+.SH DESCRIPTION
+Show the messages in the buffer that
+.B syslogd \-C
+keeps, oldest first. Each line has the time, the host, the facility and level, and the message. The buffer is the file /run/syslogd.buffer (/var/run/syslogd.buffer on macOS and FreeBSD), which only root and its group may read.
+.PP
+When the buffer is full, new messages take the place of the oldest ones. The buffer stays when syslogd ends, so its last messages can still be read, until a new syslogd starts an empty one.
+.SH OPTIONS
+.TP
+.B \-f
+Show only new messages, as they come.
+.TP
+.B \-F
+Show the messages in the buffer first, and then new ones as they come.
+.PP
+Both go on with the new buffer when syslogd starts again.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+0, or 1 when there is no buffer or it can't be read.
+.SH SEE ALSO
+syslogd(8), logger(1)

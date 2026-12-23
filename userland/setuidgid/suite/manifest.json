@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "program": "setuidgid",
+  "binary": "setuidgid",
+  "provenance": "setuidgid(8) from the daemontools manual pages, run by an ordinary account, which the kernel refuses a change of user.",
+  "cases": [
+    {"id":"refused","argv":["root","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"unknown","argv":["nouser","true"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-program","argv":["root"],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}},
+    {"id":"no-account","argv":[],"source":"gnu","env":{"BTEST_ROOT":"1","BTEST_UNPRIVILEGED":"1"}}
+  ]
+}

@@ -1,0 +1,24 @@
+.TH ENVDIR 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+envdir \- run a program with an environment from files
+.SH SYNOPSIS
+.B envdir
+.I dir program
+.RI [ argument ...]
+.SH DESCRIPTION
+Set a variable for each file in
+.IR dir ,
+and then run
+.IR program .
+The file's name is the variable's name, and its first line is the value, without spaces and tabs at the end. A NUL in the line becomes a newline. An empty file removes the variable from the environment. Names that start with a dot are passed over. A directory in
+.I dir
+is an error.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH EXIT STATUS
+The program's own status. Without it, 111.
+.SH SEE ALSO
+chpst(8), env(1)

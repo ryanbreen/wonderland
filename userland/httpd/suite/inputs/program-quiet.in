@@ -1,0 +1,2 @@
+GET /cgi-bin/quiet HTTP/1.0
+

@@ -1,0 +1,40 @@
+.TH RUNSV 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+runsv \- keep a service running
+.SH SYNOPSIS
+.B runsv
+.I dir
+.SH DESCRIPTION
+Go to
+.I dir
+and start ./run there. When ./run ends, run ./finish if it exists, and then start ./run again, at most once a second. ./finish gets two arguments: the exit code of ./run, or \-1 when a signal ended it, and the number of that signal, or 0.
+.PP
+If the file ./down exists, wait for a command before the first start.
+.PP
+If the directory ./log exists, run ./log/run as the service's log service, and connect the standard output of ./run and ./finish to its standard input. runsv keeps that pipe open, so neither side loses a line when the other one starts again. The log service ends after the service, when its input ends.
+.PP
+.B \-\-help
+and
+.B \-\-version
+print the usage or the version on standard output, and exit with 0.
+.SH CONTROL
+runsv keeps its files in ./supervise, and in ./log/supervise for the log service. Of these, pid and stat hold the process ID and the state for people to read, status holds both for programs, and lock keeps a second runsv away. sv(8) writes these characters to the named pipe ./supervise/control:
+.TP
+.BR u ", " d ", " o
+Up: start the service, and start it again whenever it ends. Down: send it TERM and CONT, and don't start it again. Once: start it, but not again.
+.TP
+.BR p ", " c ", " h ", " a ", " i ", " q ", " 1 ", " 2 ", " t ", " k
+Send the process STOP, CONT, HUP, ALRM, INT, QUIT, USR1, USR2, TERM, or KILL. KILL also ends a ./finish that hangs.
+.TP
+.B x
+Exit: take the service down, and end once it and its log service have ended.
+.PP
+Before it sends a signal, runsv looks for the program ./control/\fIC\fP, where
+.I C
+is the character. If it exists and exits with 0, runsv doesn't send the signal. For d and x, this is ./control/t in place of TERM, and ./control/d or ./control/x runs after that. ./control/u runs before each start of ./run. The log service has no such programs.
+.SH SIGNALS
+TERM does what x does.
+.SH EXIT STATUS
+0 after x or TERM, 1 for a wrong number of arguments, and 111 for an unknown option or when the directory can't be supervised.
+.SH SEE ALSO
+sv(8), svlogd(8), runsvdir(8), chpst(8), svok(8)
