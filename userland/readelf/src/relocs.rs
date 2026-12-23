@@ -43,7 +43,9 @@ pub(super) fn table(v: &View, index: usize, w: &mut dyn Write) -> Result {
         found.len(),
         symbols::entries(found.len())
     )?;
-    rows(v, v.e.sections.get(s.link as usize), &found, s.kind == 4, w)
+    let table = v.e.sections.get(s.link as usize);
+    let version = |i| v.versions.symbol(table?, i);
+    rows(v, &version, &found, s.kind == 4, w)
 }
 
 /// The relocations that the dynamic linker applies, found as it finds them.
@@ -51,7 +53,6 @@ fn dynamic(v: &View, w: &mut dyn Write) -> Result {
     let entries = v.e.dynamic().map_err(bad)?;
     let get = |tag| entries.iter().find(|e| e.0 == tag).map(|e| e.1);
     let symbols = v.e.dynamic_symbols().map_err(bad)?.unwrap_or_default();
-    let table = v.e.sections.iter().find(|s| s.kind == 11);
     let mut found = false;
     for (name, address, size, rela) in [
         ("REL", 17, 18, false),
@@ -79,7 +80,7 @@ fn dynamic(v: &View, w: &mut dyn Write) -> Result {
             .ok_or_else(|| bad("invalid dynamic relocation table"))?;
         rows(
             v,
-            table,
+            &|i| v.versions.dynamic(i),
             &v.e.rows(data, rela, &symbols).map_err(bad)?,
             rela,
             w,
@@ -93,7 +94,7 @@ fn dynamic(v: &View, w: &mut dyn Write) -> Result {
 
 fn rows(
     v: &View,
-    table: Option<&Section>,
+    version: symbols::Finder,
     rows: &[Relocation],
     rela: bool,
     w: &mut dyn Write,
@@ -134,7 +135,7 @@ fn rows(
                 w.write_all(&name)?;
             }
             let index = (r.info >> 32) as usize;
-            if let Some(version) = table.and_then(|table| v.versions.symbol(table, index)) {
+            if let Some(version) = version(index) {
                 let mut suffix = Vec::new();
                 version.suffix(&mut suffix, false);
                 w.write_all(&suffix)?;

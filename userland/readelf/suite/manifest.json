@@ -409,6 +409,49 @@
         "@args"
       ],
       "fixture": "kinds"
+    },
+    {
+      "id": "dynamic-versions",
+      "source": "gnu",
+      "argv": [
+        "-W",
+        "-D",
+        "-s",
+        "-r",
+        "-V",
+        "headless"
+      ],
+      "fixture": "headless"
+    },
+    {
+      "id": "gnu-compressed",
+      "source": "gnu",
+      "argv": [
+        "-z",
+        "-x",
+        ".zdebug_info",
+        "gnu.o"
+      ],
+      "fixture": "gnu"
+    },
+    {
+      "id": "gnu-dwarf",
+      "source": "gnu",
+      "argv": [
+        "-w",
+        "gnu.o"
+      ],
+      "fixture": "gnu"
+    },
+    {
+      "id": "dynamic-section",
+      "source": "gnu",
+      "argv": [
+        "-D",
+        "--dyn-syms",
+        "demo"
+      ],
+      "fixture": "versions"
     }
   ]
 }

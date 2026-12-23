@@ -242,6 +242,24 @@
         "@args"
       ],
       "fixture": "kinds"
+    },
+    {
+      "id": "other-target",
+      "source": "gnu",
+      "argv": [
+        "--target=elf32-big",
+        "kinds.o"
+      ],
+      "fixture": "kinds"
+    },
+    {
+      "id": "one-indirect",
+      "source": "gnu",
+      "argv": [
+        "--ifunc-chars=F",
+        "kinds.o"
+      ],
+      "fixture": "kinds"
     }
   ]
 }

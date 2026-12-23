@@ -31,8 +31,26 @@ pub fn compression_header(data: &[u8]) -> Result<(u32, u64, u64, &[u8])> {
     Ok((word(header, 0), long(header, 8), long(header, 16), stream))
 }
 
+/// The size of the original and the stream, in GNU's older form of compression: the
+/// name starts with .zdebug, and the contents with "ZLIB" and the size, high byte first.
+pub fn gnu_compression<'a>(name: &[u8], data: &'a [u8]) -> Option<(u64, &'a [u8])> {
+    let data = data.strip_prefix(b"ZLIB")?;
+    let (size, stream) = data.split_first_chunk()?;
+    name.starts_with(b".zdebug")
+        .then_some((u64::from_be_bytes(*size), stream))
+}
+
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     let (kind, size, _, stream) = compression_header(data)?;
+    expand(kind, size, stream)
+}
+
+/// Expand the stream of GNU's older form, which is always zlib's.
+pub fn decompress_gnu(size: u64, stream: &[u8]) -> Result<Vec<u8>> {
+    expand(ZLIB, size, stream)
+}
+
+fn expand(kind: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
     if size > LIMIT {
         return Err("compressed section is too large");
     }
@@ -67,12 +85,22 @@ fn data_relocation(machine: u16, kind: u32) -> Option<(usize, bool)> {
     })
 }
 
+impl Section<'_> {
+    /// Whether the contents are compressed, in either form.
+    pub fn compressed(&self) -> bool {
+        self.kind != 8
+            && (self.flags & COMPRESSED != 0 || gnu_compression(self.name, self.data).is_some())
+    }
+}
+
 impl<'a> Elf<'a> {
     /// The contents of a section, expanded if they are compressed.
     pub fn contents(&self, index: usize) -> Result<Cow<'a, [u8]>> {
         let section = self.sections.get(index).ok_or(BAD)?;
         if section.flags & COMPRESSED != 0 && section.kind != 8 {
             decompress(section.data).map(Cow::Owned)
+        } else if let Some((size, stream)) = gnu_compression(section.name, section.data) {
+            decompress_gnu(size, stream).map(Cow::Owned)
         } else {
             Ok(Cow::Borrowed(section.data))
         }
@@ -160,19 +188,24 @@ impl<'a> Elf<'a> {
             self.sections
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.name.starts_with(b".debug_") && s.kind != 8)
-                .filter_map(|(i, s)| Some((s.name, self.relocated(i, |n| self.spread(n)).ok()?)))
+                .map(|(i, s)| (i, s, bu_dwarfdump::plain(s.name)))
+                .filter(|(_, s, name)| name.starts_with(b".debug_") && s.kind != 8)
+                .filter_map(|(i, _, name)| {
+                    Some((name, self.relocated(i, |n| self.spread(n)).ok()?))
+                })
                 .collect(),
         )
     }
 }
 
-pub struct Debugging<'a>(Vec<(&'a [u8], Cow<'a, [u8]>)>);
+/// A section's name when it is not compressed, and its contents.
+type Expanded<'a> = (Cow<'a, [u8]>, Cow<'a, [u8]>);
+pub struct Debugging<'a>(Vec<Expanded<'a>>);
 impl Debugging<'_> {
     pub fn get(&self, name: &[u8]) -> &[u8] {
         self.0
             .iter()
-            .find(|(n, _)| *n == name)
+            .find(|(n, _)| **n == *name)
             .map_or(&[], |(_, data)| data)
     }
 }

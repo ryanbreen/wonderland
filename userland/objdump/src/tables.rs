@@ -1,6 +1,6 @@
 //! The reports on tables and bytes: -t, -T, -r, -R, -s, and -G.
 use crate::{names, source::Source, View};
-use bu_elf::{cli::*, contents::COMPRESSED, versions::Versions, Elf, Section};
+use bu_elf::{cli::*, versions::Versions, Elf, Section};
 use std::io::Write;
 
 pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) -> Result {
@@ -172,7 +172,7 @@ pub fn contents(v: &View, w: &mut dyn Write) -> Result {
             )?
         }
         writeln!(w)?;
-        if s.flags & COMPRESSED != 0 && !v.a.has("decompress") {
+        if s.compressed() && !v.a.has("decompress") {
             writeln!(w, " NOTE: This section is compressed, but its contents have NOT been expanded for this dump.")?
         }
         dump(w, &data[start..end], base.wrapping_add(start as u64), false)?

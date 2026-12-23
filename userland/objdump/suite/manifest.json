@@ -68,6 +68,33 @@
       "fixture": "input"
     },
     {
+      "id": "disassemble-d",
+      "source": "gnu",
+      "argv": [
+        "-d",
+        "demo"
+      ],
+      "fixture": "versions"
+    },
+    {
+      "id": "disassemble-all",
+      "source": "gnu",
+      "argv": [
+        "-D",
+        "demo"
+      ],
+      "fixture": "versions"
+    },
+    {
+      "id": "disassemble-source",
+      "source": "gnu",
+      "argv": [
+        "-S",
+        "demo"
+      ],
+      "fixture": "versions"
+    },
+    {
       "id": "archive",
       "source": "gnu",
       "argv": [
@@ -406,6 +433,40 @@
         "@args"
       ],
       "fixture": "kinds"
+    },
+    {
+      "id": "gnu-compressed",
+      "source": "gnu",
+      "argv": [
+        "-s",
+        "-Z",
+        "-j",
+        ".zdebug_info",
+        "gnu.o"
+      ],
+      "fixture": "gnu"
+    },
+    {
+      "id": "gnu-dwarf",
+      "source": "gnu",
+      "argv": [
+        "-W",
+        "-d",
+        "-l",
+        "gnu.o"
+      ],
+      "fixture": "gnu"
+    },
+    {
+      "id": "no-links-lines",
+      "source": "gnu",
+      "argv": [
+        "-WN",
+        "-d",
+        "-l",
+        "bare.o"
+      ],
+      "fixture": "debuglink"
     }
   ]
 }

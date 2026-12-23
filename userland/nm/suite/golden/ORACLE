@@ -23,3 +23,5 @@ mapping	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 
 with-versions	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 nm	binutils 2.44-3
 without-versions	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 nm	binutils 2.44-3
 arguments	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 nm	binutils 2.44-3
+other-target	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 nm	binutils 2.44-3
+one-indirect	sha256:1de27ee975be2ce9642d1c3fdd6fe6db6710a53b89ef154b7be77b355c1e54f7 nm	binutils 2.44-3

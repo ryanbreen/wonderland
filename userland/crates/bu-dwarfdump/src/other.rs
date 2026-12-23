@@ -219,9 +219,14 @@ pub(super) fn dump(obj: &Object, sec: &Section, code: u8, out: Out) -> Res {
         b's' => strings(sec, out)?,
         b'O' => return offsets(r, strs, obj.generic(), out),
         b'r' | b'T' => aranges(r, out)?,
-        b'p' | b't' => public(r, sec.name.starts_with(b".debug_gnu"), sec.relocated, out)?,
+        b'p' | b't' => public(
+            r,
+            plain(sec.name).starts_with(b".debug_gnu"),
+            sec.relocated,
+            out,
+        )?,
         b'm' => {
-            let legacy = sec.name == b".debug_macinfo";
+            let legacy = *plain(sec.name) == *b".debug_macinfo";
             macros(r, strs, obj.data(".debug_line", false), legacy, out)?;
             if legacy {
                 return Ok(());

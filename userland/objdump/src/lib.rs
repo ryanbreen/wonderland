@@ -400,7 +400,8 @@ fn object(
     let path = std::path::Path::new(OsStr::from_bytes(file));
     let positions = ["line-numbers", "source", "source-comment"];
     let positions = a.last(&positions).is_some();
-    let bare = positions && e.section(b".debug_line").is_none();
+    let lines = [&b".debug_line"[..], b".zdebug_line"];
+    let bare = positions && lines.iter().all(|name| e.section(name).is_none());
     let linked = if bare {
         debug::debuglink(e, path).0
     } else {

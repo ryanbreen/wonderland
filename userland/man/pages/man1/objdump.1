@@ -51,6 +51,7 @@ List the formats and machines that this command knows.
 .TP
 .B \-WK, \-WN
 Read the files that debugging links name (the default), or only the named file.
+Source lines (\-l and \-S) come from a linked file either way.
 .TP
 .B \-L, \-\-process\-links
 Give the other reports on the linked files too.
@@ -105,7 +106,9 @@ Choose how to show characters outside ASCII, as nm(1) does.
 .SH LIMITS
 This command reads little-endian ELF64 files.
 Disassembly covers the base, floating-point, and Advanced SIMD instructions of
-AArch64. SVE and SME instructions appear as .inst with their encoding, and
+AArch64, and two groups of SVE instructions: multiplication by an indexed
+element, and predicated multiply-accumulate. Other SVE and SME instructions
+appear as .inst with their encoding, and
 sections of other machines are not disassembled.
 Stabs are written as they are stored, without decoding their types.
 Private reports by name (\-P) have no form for ELF files.

@@ -9,6 +9,7 @@ mod integer;
 mod memory;
 mod narrow;
 mod simd;
+mod sve;
 mod sysops;
 mod sysregs;
 mod system;
@@ -153,7 +154,7 @@ fn op(name: &str, args: impl AsRef<str>) -> Option<Inst> {
                     | "rprfm"
             ) || part.starts_with(['x', 'w'])
                 || matches!(part, "sp" | "wsp")
-                || (part.starts_with(['s', 'h', 'b', 'q', 'd', 'v'])
+                || (part.starts_with(['s', 'h', 'b', 'q', 'd', 'v', 'z', 'p'])
                     && part.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
             {
                 Style::Register
@@ -220,7 +221,7 @@ fn condition(i: u32) -> String {
     }
 }
 
-// Arm ARM, top-level encoding groups. Leave SVE and SME to the caller.
+// Arm ARM, top-level encoding groups. Leave SME and most of SVE to the caller.
 fn classify(w: Word, pc: u64, o: Options) -> Option<Option<Inst>> {
     Some(match w.bits(25, 4) {
         0 if w.wide() => return None,
@@ -234,7 +235,7 @@ fn classify(w: Word, pc: u64, o: Options) -> Option<Option<Inst>> {
         0 if w.bits(21, 11) == 1 => Some(unallocated(w.0, " ; NYI")),
         0 if w.0 < 65536 => op("udf", format!("#{}", w.0)),
         0 | 1 | 3 => None,
-        2 => return None,
+        2 => return sve::decode(w).map(Some),
         8 | 9 => integer::immediate(w, pc, o.aliases),
         5 | 13 => integer::register(w, o.aliases),
         10 | 11 => system::branch(w, pc, o),

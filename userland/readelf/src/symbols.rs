@@ -1,11 +1,13 @@
 //! Symbol tables, from the sections, the dynamic segment, or an LTO object.
 use super::*;
-use bu_elf::Symbol;
+use bu_elf::{versions::Version, Symbol};
 
 pub(super) fn report(v: &View, ordinary: bool, w: &mut dyn Write) -> Result {
     let e = v.e;
-    let dynamic = v.a.has("use-dynamic");
-    if dynamic || e.sections.is_empty() {
+    // --dyn-syms alone reads the section, whatever -D says.
+    let using = v.a.has("use-dynamic");
+    let dynamic = using && ordinary;
+    if dynamic || !using && e.sections.is_empty() {
         let symbols = if dynamic {
             e.dynamic_symbols().map_err(bad)?
         } else {
@@ -23,7 +25,7 @@ pub(super) fn report(v: &View, ordinary: bool, w: &mut dyn Write) -> Result {
             symbols.len(),
             entries(symbols.len())
         )?;
-        return rows(v, e.sections.iter().find(|s| s.kind == 11), &symbols, w);
+        return rows(v, &|i| v.versions.dynamic(i), &symbols, w);
     }
     for (i, s) in e.sections.iter().enumerate() {
         if s.kind == 11 || s.kind == 2 && ordinary {
@@ -51,10 +53,13 @@ pub(super) fn table(v: &View, index: usize, w: &mut dyn Write) -> Result {
         symbols.len(),
         entries(symbols.len())
     )?;
-    rows(v, Some(s), &symbols, w)
+    rows(v, &|i| v.versions.symbol(s, i), &symbols, w)
 }
 
-fn rows(v: &View, table: Option<&Section>, symbols: &[Symbol], w: &mut dyn Write) -> Result {
+/// Finds the version of the symbol with an index.
+pub(super) type Finder<'a, 'f> = &'f dyn Fn(usize) -> Option<Version<'a>>;
+
+fn rows(v: &View, version: Finder, symbols: &[Symbol], w: &mut dyn Write) -> Result {
     let extra = v.a.last(&["extra-sym-info", "no-extra-sym-info"]) == Some("extra-sym-info");
     let columns = if extra {
         "Vis+Other Ndx(SecName) Name [+ Version Info]"
@@ -118,7 +123,7 @@ fn rows(v: &View, table: Option<&Section>, symbols: &[Symbol], w: &mut dyn Write
             _ => sym.name,
         };
         let mut suffix = Vec::new();
-        if let Some(version) = table.and_then(|table| v.versions.symbol(table, i)) {
+        if let Some(version) = version(i) {
             if sym.shndx != 0xfff1 || version.name != raw {
                 version.suffix(&mut suffix, true);
             }

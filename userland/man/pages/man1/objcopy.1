@@ -13,7 +13,8 @@ it is an executable. Loadable segments retain their original positions in
 executable images. The addresses in the dynamic section do not change, so
 an executable or a shared library may not load after its dynamic sections
 are removed or moved.
-For a regular archive, edit each object and rebuild the symbol index.
+For a regular archive, edit each object and rebuild the symbol index. A member
+that is not an object is reported and copied as it is.
 Section names may be patterns. An operand @FILE is replaced with the words
 in FILE.
 .SH FORMATS
@@ -31,7 +32,8 @@ Produce a flat image in load address order. Use \-\-gap\-fill=N for
 the padding byte and \-\-pad\-to=ADDRESS to extend the last range.
 .TP
 .B \-F FORMAT
-Name the format of both files.
+Name the format of both files. With binary, the copy has the input's bytes,
+even those of an archive. Of \-F, \-I, and \-O, the last to name a side decides.
 .TP
 .B \-i BREADTH, \-\-interleave[=BREADTH], \-b OFFSET, \-\-interleave\-width=WIDTH
 Take WIDTH bytes starting at OFFSET in each group of BREADTH bytes.
@@ -64,7 +66,8 @@ and code.
 Put TEXT before every section name, or before those of loaded sections.
 .TP
 .B \-\-set\-section\-flags=NAME=FLAGS, \-\-set\-section\-alignment=NAME=BYTES
-Replace the flags or the alignment of a section.
+Replace the flags or the alignment of a section. The flag large is for
+x86-64 objects only.
 .TP
 .B \-\-decompress\-debug\-sections, \-\-compress\-debug\-sections[=TYPE]
 Expand or compress debugging sections. TYPE is none, zlib, zlib\-gabi,

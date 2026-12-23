@@ -20,6 +20,14 @@ pub struct Section<'a> {
     pub addr: u64,
     pub relocated: bool,
 }
+/// The name that a section has when it is not compressed. GNU's older form of
+/// compression renames .debug_info to .zdebug_info. The titles keep the file's name.
+pub fn plain(name: &[u8]) -> Cow<'_, [u8]> {
+    match name.strip_prefix(b".zdebug") {
+        Some(rest) => [b".debug", rest].concat().into(),
+        None => name.into(),
+    }
+}
 pub struct Object<'a> {
     /// The file that the titles name, when a report covers more than one.
     pub origin: Option<&'a [u8]>,
@@ -266,7 +274,7 @@ impl Object<'_> {
         };
         self.sections
             .iter()
-            .find(|s| s.name == name.as_bytes())
+            .find(|s| *plain(s.name) == *name.as_bytes())
             .map_or(&[], |s| &s.data)
     }
 }
@@ -285,8 +293,8 @@ fn load_addresses(obj: &Object, opt: &Options, tool: Tool, code: u8) -> bool {
             || obj
                 .sections
                 .iter()
-                .take_while(|s| s.name != b".debug_info")
-                .any(|s| s.name == b".debug_addr"))
+                .take_while(|s| *plain(s.name) != *b".debug_info")
+                .any(|s| *plain(s.name) == *b".debug_addr"))
 }
 
 fn dump(
@@ -298,8 +306,9 @@ fn dump(
     warn: &mut dyn FnMut(&str),
 ) -> Res {
     let name = text(sec.name);
-    let base = name.strip_suffix(".dwo").unwrap_or(&name);
-    let code = match base {
+    let base = plain(sec.name);
+    let base = text(base.strip_suffix(b".dwo").unwrap_or(&base));
+    let code = match &*base {
         ".debug_info" | ".debug_types" => b'i',
         ".debug_abbrev" => b'a',
         ".debug_aranges" => b'r',

@@ -1,6 +1,5 @@
 //! The contents of the sections that -j, -x, -R, -p, --ctf, and --sframe name.
 use super::*;
-use bu_elf::contents::COMPRESSED;
 use std::borrow::Cow;
 
 const DUMPS: [&str; 6] = [
@@ -129,7 +128,7 @@ fn open<'a>(
         Some(name) => writeln!(w, "' in linked file {name}:")?,
         None => writeln!(w, "':")?,
     }
-    let packed = s.flags & COMPRESSED != 0 && !v.a.has("decompress");
+    let packed = s.compressed() && !v.a.has("decompress");
     if packed {
         writeln!(w, " NOTE: This section is compressed, but its contents have NOT been expanded for this dump.")?
     }

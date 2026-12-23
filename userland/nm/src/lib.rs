@@ -122,7 +122,8 @@ struct Row<'a> {
 const COMMON: u16 = 0xfff2;
 
 fn section_class(s: &Section) -> u8 {
-    if s.name.starts_with(b".debug") || s.name.starts_with(b".gnu.debug") {
+    let debugging = [&b".debug"[..], b".zdebug", b".gnu.debug"];
+    if debugging.iter().any(|n| s.name.starts_with(n)) {
         b'N'
     } else if s.kind == 8 {
         b'b'

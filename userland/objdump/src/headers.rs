@@ -1,6 +1,11 @@
 //! The reports on the file as a whole: -f, -p, and -h.
 use crate::View;
-use bu_elf::{cli::*, contents::COMPRESSED, versions::Versions, Elf, Section};
+use bu_elf::{
+    cli::*,
+    contents::{compression_header, gnu_compression},
+    versions::Versions,
+    Elf, Section,
+};
 use std::io::Write;
 
 pub fn format(e: &Elf) -> (&'static str, &'static str) {
@@ -182,14 +187,11 @@ pub fn sections(v: &View, w: &mut dyn Write) -> Result {
             .iter()
             .find(|p| p.kind == 1 && s.addr >= p.addr && s.addr - p.addr < p.memsz)
             .map_or(addr, |p| s.addr.wrapping_sub(p.addr).wrapping_add(p.paddr));
-        // Sections named .zdebug start with "ZLIB" and the size, high byte first.
-        let old = s.data.strip_prefix(b"ZLIB").and_then(|d| d.first_chunk());
-        let old = old.filter(|_| s.name.starts_with(b".zdebug"));
-        let packed = old.is_some() || s.flags & COMPRESSED != 0 && s.kind != 8;
-        let (size, align) = if let Some(size) = old {
-            (u64::from_be_bytes(*size), s.align)
+        let packed = s.compressed();
+        let (size, align) = if let Some((size, _)) = gnu_compression(s.name, s.data) {
+            (size, s.align)
         } else if packed {
-            let (_, size, align, _) = bu_elf::contents::compression_header(s.data).map_err(bad)?;
+            let (_, size, align, _) = compression_header(s.data).map_err(bad)?;
             (size, align)
         } else {
             (s.size, s.align)

@@ -4,6 +4,8 @@ use super::*;
 pub(super) const ALLOC: u64 = 2;
 const WRITE: u64 = 1;
 const GROUPED: u64 = 0x200;
+/// SHF_X86_64_LARGE, AMD64 psABI "Section Attribute Flags".
+const LARGE: u64 = 0x1000_0000;
 pub(super) const COMMON: u16 = 0xfff2;
 
 /// One relocation. The symbol is an index into the input's table.
@@ -227,7 +229,7 @@ struct Wanted {
     contents: bool,
 }
 
-fn wanted(args: &Args, value: &[u8], place: &[u8]) -> Result<Wanted> {
+fn wanted(args: &Args, machine: u16, value: &[u8], place: &[u8]) -> Result<Wanted> {
     let mut f = Wanted {
         flags: WRITE,
         ..Default::default()
@@ -246,6 +248,7 @@ fn wanted(args: &Args, value: &[u8], place: &[u8]) -> Result<Wanted> {
                 let text = b"Note - dropping 'share' flag as output format is not COFF";
                 args.report(&[place, text].concat());
             }
+            b"large" if machine == 62 => f.flags |= LARGE,
             b"large" => {
                 return Err(args.report(&[place, b"'large' flag is ELF x86-64 specific"].concat()));
             }
@@ -469,14 +472,14 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
 }
 
 /// Apply every option that changes a section in place, then the new names.
-pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<()> {
+pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, machine: u16, dest: &[u8]) -> Result<()> {
     contents(parts, args)?;
     append(parts, args, dest)?;
     for spec in args.values("set-section-flags") {
         let (name, value) = pair(spec)?;
         for p in parts.iter_mut().filter(|p| glob(name, &p.name)) {
             let place = [dest, b"[", &p.name[..], b"]: "].concat();
-            p.set_flags(wanted(args, value, &place)?)?
+            p.set_flags(wanted(args, machine, value, &place)?)?
         }
     }
     for spec in args.values("set-section-alignment") {
@@ -501,7 +504,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<
                 name = fields.next().unwrap().to_vec();
                 if let Some(value) = fields.next() {
                     let place = [dest, b"[", &p.name[..], b"]: "].concat();
-                    p.set_flags(wanted(args, value, &place)?)?
+                    p.set_flags(wanted(args, machine, value, &place)?)?
                 }
             }
         }

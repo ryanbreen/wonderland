@@ -38,19 +38,9 @@ pub(super) fn expand(p: &mut Part) -> Result<()> {
         p.data = crate::contents::decompress(&p.data).map_err(bad)?;
         p.flags &= !COMPRESSED;
         p.align = align;
-    } else if let Some((name, stream)) = p
-        .name
-        .strip_prefix(b".zdebug")
-        .zip(p.data.strip_prefix(b"ZLIB"))
-    {
-        let (size, stream) = stream
-            .split_first_chunk()
-            .ok_or_else(|| bad("invalid compressed section"))?;
-        let mut data = gabi(1, u64::from_be_bytes(*size), 1);
-        data.extend(stream);
-        let name = [b".debug", name].concat();
-        p.data = crate::contents::decompress(&data).map_err(bad)?;
-        p.name = name;
+    } else if let Some((size, stream)) = crate::contents::gnu_compression(&p.name, &p.data) {
+        p.data = crate::contents::decompress_gnu(size, stream).map_err(bad)?;
+        p.name = bu_dwarfdump::plain(&p.name).into_owned();
     }
     Ok(())
 }

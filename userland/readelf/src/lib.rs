@@ -216,7 +216,14 @@ fn view<'a, 'e>(
         "display-section",
     ];
     let versions = if all || a.last(&VERSIONED).is_some() {
-        e.versions().map_err(bad)?
+        // As with the symbols, the dynamic segment serves where no section does.
+        let sections = !a.has("use-dynamic") || e.sections.iter().any(|s| s.kind == 11);
+        let versions = if sections {
+            e.versions()
+        } else {
+            e.dynamic_versions()
+        };
+        versions.map_err(bad)?
     } else {
         Default::default()
     };

@@ -206,6 +206,7 @@ fn object<'a>(e: &Elf<'a>, origin: Option<&'a [u8]>) -> Result<dwarf::Object<'a>
     for (i, s) in e.sections.iter().enumerate() {
         let named = [
             &b".debug"[..],
+            b".zdebug",
             b".eh_frame",
             b".gnu_debug",
             b".gdb_index",

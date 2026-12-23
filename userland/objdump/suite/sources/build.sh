@@ -24,3 +24,10 @@ touch -d @1000000000 bare1.o
 touch -d @1100000000 bare2.o
 ar rcU dated.a bare1.o bare2.o
 ar rcD pair.a lines.o split.o
+objcopy --compress-debug-sections=zlib-gnu lines.o gnu.o
+objcopy --only-keep-debug lines.o lines.dbg
+objcopy -g --add-gnu-debuglink=lines.dbg lines.o bare.o
+printf 'Not an object.\n' >notes.txt
+ar rcD mixed.a lines.o notes.txt
+# The program of the versions fixture, which goes beside these files.
+strip --strip-section-headers -o headless demo

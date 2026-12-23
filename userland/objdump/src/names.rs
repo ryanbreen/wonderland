@@ -142,6 +142,7 @@ impl Labels {
             let placed = self.all.iter().filter(|l| l.section != 0xfff1);
             let place = match own.filter(|p| home == Some(section) && (heading || !p.before)) {
                 Some(place) => Some(place),
+                None if heading => None,
                 None => nearest(placed, address).filter(|p| !p.before),
             };
             if place.is_some() {

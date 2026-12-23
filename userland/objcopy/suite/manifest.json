@@ -533,6 +533,50 @@
       "tree": [
         "kinds.o"
       ]
+    },
+    {
+      "id": "raw-archive",
+      "source": "gnu",
+      "argv": [
+        "-F",
+        "binary",
+        "dated.a"
+      ],
+      "fixture": "dated",
+      "tree": [
+        "dated.a"
+      ]
+    },
+    {
+      "id": "raw-last",
+      "source": "gnu",
+      "argv": [
+        "-v",
+        "-I",
+        "elf64-littleaarch64",
+        "-F",
+        "binary",
+        "kinds.o",
+        "out"
+      ],
+      "fixture": "kinds",
+      "tree": [
+        "out"
+      ]
+    },
+    {
+      "id": "flat-archive",
+      "source": "gnu",
+      "argv": [
+        "-O",
+        "binary",
+        "dated.a",
+        "out"
+      ],
+      "fixture": "dated",
+      "tree": [
+        "dated.a"
+      ]
     }
   ]
 }

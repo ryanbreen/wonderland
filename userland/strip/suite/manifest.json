@@ -338,6 +338,34 @@
       "tree": [
         "kinds.o"
       ]
+    },
+    {
+      "id": "mixed",
+      "source": "gnu",
+      "argv": [
+        "-g",
+        "mixed.a"
+      ],
+      "fixture": "mixed",
+      "tree": [
+        "mixed.a"
+      ]
+    },
+    {
+      "id": "raw",
+      "source": "gnu",
+      "argv": [
+        "-v",
+        "-F",
+        "binary",
+        "-o",
+        "out",
+        "kinds.o"
+      ],
+      "fixture": "kinds",
+      "tree": [
+        "out"
+      ]
     }
   ]
 }

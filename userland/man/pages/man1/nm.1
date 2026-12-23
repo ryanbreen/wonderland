@@ -49,7 +49,7 @@ Print values in decimal, octal, or hexadecimal.
 .TP
 .B \-\-ifunc\-chars=CHARS
 Use the first character as the class of a global indirect function, and the
-second as the class of a local one. One character stands for both.
+second as the class of a local one. With one character, a local one is still i.
 .TP
 .B \-\-no\-demangle, \-\-recurse\-limit, \-\-no\-recurse\-limit
 Keep names as they are stored, or choose how deeply \-C may decode them.
@@ -60,7 +60,8 @@ Show characters outside ASCII as they are (default or locale), as code points
 terminal (highlight).
 .TP
 .B \-\-target=NAME
-Name the object format. Only the ELF formats of the input are accepted.
+Name the object format. An ELF file of another format than the one named is
+still read as what it is.
 .TP
 .B \-\-quiet
 Do not report files without symbols.

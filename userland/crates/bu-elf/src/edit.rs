@@ -151,9 +151,8 @@ fn target(machine: u16) -> Option<&'static [u8]> {
 /// Edit one object. `label` and `dest` are the names for messages.
 fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Result<Vec<u8>> {
     let unknown = |file: &[u8]| args.report(&[file, b": invalid bfd target"].concat());
-    let flat = |t: Option<&[u8]>| t == Some(b"binary");
-    let input = args.get("input-target").or(args.get("target"));
-    let output = args.get("output-target").or(args.get("target"));
+    let input = args.get("input-target");
+    let output = args.get("output-target");
     let known = |t: &[u8]| t == b"binary" || [0, 62, 183].iter().any(|&m| target(m) == Some(t));
     if input.is_some_and(|t| !known(t)) {
         return Err(unknown(label));
@@ -161,11 +160,25 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
     if output.is_some_and(|t| !known(t)) {
         return Err(unknown(dest));
     }
-    if cmd == "objcopy" && flat(input) {
-        return rewrite::from_binary(data, label, args, dest);
-    }
     if data.is_empty() {
         return Err(args.report(&[b"error: the input file '", label, b"' is empty"].concat()));
+    }
+    let announce = |own: &[u8]| {
+        let mut line = Vec::new();
+        for (word, file, format) in [
+            (b"copy from `".as_slice(), label, own),
+            (b" to `", dest, output.unwrap_or(own)),
+        ] {
+            line.extend([word, file, b"' [", format, b"]"].concat());
+        }
+        line.push(b'\n');
+        std::io::stdout().lock().write_all(&line)
+    };
+    if args.raw() {
+        if args.has("verbose") {
+            announce(b"binary")?;
+        }
+        return rewrite::from_binary(data, label, args, cmd == "strip", dest);
     }
     let elf = Elf::parse(data).map_err(bad)?;
     let own = target(elf.machine).ok_or_else(|| bad("unsupported ELF target"))?;
@@ -186,15 +199,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         );
     }
     if args.has("verbose") {
-        let mut line = Vec::new();
-        for (word, file, format) in [
-            (b"copy from `".as_slice(), label, own),
-            (b" to `", dest, output.unwrap_or(own)),
-        ] {
-            line.extend([word, file, b"' [", format, b"]"].concat());
-        }
-        line.push(b'\n');
-        std::io::stdout().lock().write_all(&line)?;
+        announce(own)?;
     }
     let notes = |s: &crate::Section| s.name.starts_with(b".gnu.build.attributes");
     if cmd == "objcopy" && args.has("merge-notes") && !elf.sections.iter().any(notes) {
@@ -245,8 +250,12 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     let preserve = args.has("preserve-dates");
     let dates = preserve.then_some(&meta);
     let in_place = (dest == input).then_some(&meta);
-    if cmd != "elfedit" && args.get("input-target") != Some(b"binary") {
+    if cmd != "elfedit" && !args.raw() {
         match bu_ar::Archive::detect(source, path(input))? {
+            bu_ar::Input::Archive(_) if args.flat() => {
+                // Raw binary has no place for the members' names.
+                return Err(args.report(&[dest, b": invalid operation"].concat()));
+            }
             bu_ar::Input::Archive(archive) => {
                 publish(
                     path(dest),
@@ -366,7 +375,7 @@ fn inplace_strip_preserves_identity_and_dates() {
     .unwrap();
     fs::write(
         &target,
-        rewrite::from_binary(b"data", b"asset", &import, b"").unwrap(),
+        rewrite::from_binary(b"data", b"asset", &import, false, b"").unwrap(),
     )
     .unwrap();
     let file = fs::File::open(&target).unwrap();

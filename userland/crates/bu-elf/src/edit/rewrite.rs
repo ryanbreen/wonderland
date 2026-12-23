@@ -156,9 +156,10 @@ pub(super) fn from_binary(
     input: &[u8],
     filename: &[u8],
     args: &Args,
+    strip: bool,
     dest: &[u8],
 ) -> Result<Vec<u8>> {
-    let machine: u16 = match args.get("output-target").or(args.get("target")) {
+    let machine: u16 = match args.get("output-target") {
         Some(b"elf64-littleaarch64") => 183,
         Some(b"elf64-x86-64") => 62,
         None | Some(b"elf64-little" | b"binary") => 0,
@@ -247,7 +248,7 @@ pub(super) fn from_binary(
         sections,
         programs: Vec::new(),
     };
-    transform(&elf, args, false, dest)
+    transform(&elf, args, strip, dest)
 }
 
 pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Vec<u8>> {
@@ -259,7 +260,7 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     parts::select(&mut parts, args, &mode)?;
     parts::ungroup(elf, &mut parts, args, &mode)?;
     let gone: Vec<bool> = parts.iter().map(|p| p.mapped && p.gone).collect();
-    parts::modify(&mut parts, args, dest)?;
+    parts::modify(&mut parts, args, elf.machine, dest)?;
     if args.flat() {
         return binary(&parts, args);
     }
@@ -418,8 +419,7 @@ impl Output {
         };
         let entry = args.start.map_or(entry, |change| change.apply(entry));
         data[24..32].copy_from_slice(&entry.to_le_bytes());
-        let target = ["output-target", "target", "input-target"];
-        if target.iter().find_map(|t| args.get(t)) == Some(b"elf64-little") {
+        if args.output() == Some(b"elf64-little") {
             // The generic target has no machine of its own.
             data[18..20].fill(0);
         }
@@ -585,7 +585,7 @@ mod tests {
                 .map(OsString::from),
         )
         .unwrap();
-        let bytes = from_binary(b"data", b"asset", &import, b"").unwrap();
+        let bytes = from_binary(b"data", b"asset", &import, false, b"").unwrap();
         let mut elf = Elf::parse(&bytes).unwrap();
         // Model a compiler which puts symbol and section names together.
         elf.sections[elf.shstrndx].data = elf.sections[3].data;
@@ -605,6 +605,19 @@ mod tests {
     }
 
     #[test]
+    fn large_is_a_section_flag_of_x86_64_alone() {
+        // The pinned reference has no x86-64 target, so no captured case holds this.
+        let flags = |target: &str| {
+            let words = ["-Ibinary", target, "--set-section-flags=.data=alloc,large"];
+            let args = Args::parse("objcopy", words.into_iter().map(OsString::from)).unwrap();
+            let bytes = from_binary(b"data", b"asset", &args, false, b"").ok()?;
+            Some(Elf::parse(&bytes).unwrap().section(b".data").unwrap().flags)
+        };
+        assert_eq!(flags("-Oelf64-x86-64"), Some(0x1000_0003));
+        assert_eq!(flags("-Oelf64-littleaarch64"), None);
+    }
+
+    #[test]
     fn preserve_references_when_localizing_a_global() {
         let import = Args::parse(
             "objcopy",
@@ -613,7 +626,7 @@ mod tests {
                 .map(OsString::from),
         )
         .unwrap();
-        let bytes = from_binary(&[0; 8], b"asset", &import, b"").unwrap();
+        let bytes = from_binary(&[0; 8], b"asset", &import, false, b"").unwrap();
         let mut elf = Elf::parse(&bytes).unwrap();
         let mut rel = [0; 24];
         rel[8] = 1;
@@ -671,7 +684,7 @@ mod tests {
     #[test]
     fn compressed_debugging_sections_expand_to_the_same_bytes() {
         let words = ["-Ibinary", "-Oelf64-littleaarch64"];
-        let bytes = from_binary(b"data", b"asset", &parse(&words), b"").unwrap();
+        let bytes = from_binary(b"data", b"asset", &parse(&words), false, b"").unwrap();
         let text = b"the same words, the same words, the same words; ".repeat(20);
         let mut elf = Elf::parse(&bytes).unwrap();
         elf.sections.push(Section {
@@ -708,7 +721,7 @@ mod tests {
     fn binary_symbols_take_a_prefix() {
         let words = ["-Ibinary", "-Oelf64-littleaarch64"];
         let args = parse(&[&words[..], &["--binary-symbol-prefix=logo"]].concat());
-        let bytes = from_binary(b"data", b"asset.png", &args, b"").unwrap();
+        let bytes = from_binary(b"data", b"asset.png", &args, false, b"").unwrap();
         let elf = Elf::parse(&bytes).unwrap();
         let symbols = elf.symbols(elf.section(b".symtab").unwrap()).unwrap();
         let names: Vec<_> = symbols.iter().map(|s| s.name).collect();
@@ -729,7 +742,7 @@ mod tests {
         // Reserve space before the payload for a single PT_LOAD header.
         let mut payload = vec![0; 56];
         payload.extend(b"loaded");
-        let mut bytes = from_binary(&payload, b"asset", &import, b"").unwrap();
+        let mut bytes = from_binary(&payload, b"asset", &import, false, b"").unwrap();
         let data = Elf::parse(&bytes).unwrap().shoff as usize + 64;
         bytes[16] = 2;
         bytes[32] = 64;

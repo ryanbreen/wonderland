@@ -44,6 +44,27 @@ fn invalid_masks_and_unhandled_classes_are_distinct() {
 }
 
 #[test]
+fn sve_multiplications_take_their_element_from_the_encoding() {
+    for (word, text) in [
+        (0x64652074, "fmul\tz20.h, z3.h, z5.h[4]"),
+        (0x64f22020, "fmul\tz0.d, z1.d, z2.d[1]"),
+        (0x646a2a25, "bfmul\tz5.h, z17.h, z2.h[5]"),
+        (0x65333735, "bfmls\tz21.h, p5/m, z25.h, z19.h"),
+        (0x65e64ccb, "fnmla\tz11.d, p3/m, z6.d, z6.d"),
+    ] {
+        let tokens = decode(word, 0, DEFAULT).unwrap().tokens;
+        let words = tokens.iter().map(|t| match t {
+            Token::Text(_, text) => text.as_str(),
+            Token::Target(_) => "",
+        });
+        assert_eq!(words.collect::<String>(), text);
+    }
+    // A BFloat16 has no negated form, and only half-words have a bfmul.
+    assert!(decode(0x65264ccb, 0, DEFAULT).is_none());
+    assert!(decode(0x64a82a0e, 0, DEFAULT).is_none());
+}
+
+#[test]
 fn mops_notes_distinguish_a_sequence_from_an_isolated_epilogue() {
     let opts = Options {
         notes: true,

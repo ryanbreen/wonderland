@@ -569,7 +569,7 @@ impl Context<'_> {
             };
             let ab = unit.header(
                 &mut body,
-                sec.name.starts_with(b".debug_types") || sec.name == b".trace_info",
+                plain(sec.name).starts_with(b".debug_types") || sec.name == b".trace_info",
                 if start == 0 { out } else { &mut sink },
             )?;
             let mut ar = Reader::at(abbrevs, ab)?;
@@ -684,8 +684,8 @@ pub(super) fn dump(
 }
 pub(super) fn units(obj: &Object, dwo: bool) -> Res<Vec<Unit>> {
     let Some(sec) = obj.sections.iter().find(|s| {
-        s.name
-            == if dwo {
+        *plain(s.name)
+            == *if dwo {
                 b".debug_info.dwo".as_slice()
             } else {
                 b".debug_info"

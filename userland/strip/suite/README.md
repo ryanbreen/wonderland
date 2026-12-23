@@ -10,4 +10,5 @@ No captured case holds these options:
 - `--merge-notes` is accepted, but the notes are not merged.
 
 The `failure` case strips a symbol that a relocation needs, in place. Its tree is the
-unchanged input.
+unchanged input. The `mixed` case edits an archive in place that has a member of text.
+The reference reports the member, keeps its bytes, replaces the archive, and succeeds.

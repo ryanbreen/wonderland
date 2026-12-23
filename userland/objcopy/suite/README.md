@@ -11,6 +11,9 @@ No captured case holds these options:
   tests each type.
 - `--binary-symbol-prefix` is not an option of the pinned reference.
   `binary_symbols_take_a_prefix` in `bu-elf` tests it.
+- The flag `large` of `--set-section-flags` needs an x86-64 object, for which the
+  pinned reference has no target. `large_is_a_section_flag_of_x86_64_alone` in `bu-elf`
+  tests it.
 - `--merge-notes` is accepted, but the notes are not merged.
 - `--change-leading-char` and `--remove-leading-char` have no effect on ELF files.
 - `--alt-machine-code` has no other codes for AArch64 in the reference.

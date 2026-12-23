@@ -261,6 +261,11 @@ impl Args {
                     };
                     args.opts.entry(singular).or_default().push(name);
                 }
+            } else if key == "target" {
+                // Of -F, -I, and -O, the last to name a side decides.
+                for side in ["input-target", "output-target"] {
+                    args.opts.entry(side).or_default().push(value.to_vec())
+                }
             } else {
                 args.opts.entry(key).or_default().push(value.to_vec())
             }
@@ -286,10 +291,17 @@ impl Args {
         args.interleave()?;
         Ok(args)
     }
-    /// Whether the output is raw binary. The output's format is the input's by default.
+    /// The format of the output, which is the input's by default.
+    pub fn output(&self) -> Option<&[u8]> {
+        self.get("output-target").or(self.get("input-target"))
+    }
+    /// Whether the output is raw binary.
     pub fn flat(&self) -> bool {
-        let keys = ["output-target", "target", "input-target"];
-        keys.iter().find_map(|k| self.get(k)) == Some(b"binary")
+        self.output() == Some(b"binary")
+    }
+    /// Whether the input is raw binary, whatever it looks like.
+    pub fn raw(&self) -> bool {
+        self.get("input-target") == Some(b"binary")
     }
     /// Refuse a value of the wrong form before any file is read.
     fn check(&self, option: &str, value: &[u8]) -> Result<()> {
