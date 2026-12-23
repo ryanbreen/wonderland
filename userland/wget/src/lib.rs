@@ -532,7 +532,7 @@ impl<'a> Job<'a> {
     ) -> Result<()> {
         let opt = self.opt;
         if opt.no_clobber && !opt.spider && opt.output.is_none() && target.exists() {
-            return web::keep(self, url, target, walk, depth);
+            return web::keep(self, url, target, walk, depth, None);
         }
         target.unwanted = opt.skims(url);
         let mut start = 0;

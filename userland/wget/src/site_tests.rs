@@ -525,6 +525,70 @@ fn links_of_a_kept_page_are_followed_without_directories() {
 }
 
 #[test]
+fn a_kept_page_needs_no_suffix() {
+    let page = "<a href=/one>1</a>";
+    for (name, requests) in [
+        ("index.html?lang=en", &["GET /robots.txt", "GET /one"][..]),
+        // The name does not say what these hold, so the server does.
+        ("about", &["HEAD /about", "GET /robots.txt", "GET /one"]),
+        (
+            "show?file=a.css",
+            &["HEAD /show?file=a.css", "GET /robots.txt", "GET /one"],
+        ),
+        ("notes", &["HEAD /notes"]),
+    ] {
+        let site = Site::new(move |line, _| match line {
+            "HEAD /notes" => status("200 OK", "Content-Type: text/plain\r\n"),
+            "GET /one" => html("1"),
+            _ if line.starts_with("HEAD ") => status("200 OK", "Content-Type: text/html\r\n"),
+            _ => status("404 Not Found", ""),
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join(name), page).unwrap();
+        let dir = format!("-P{}", site.origin);
+        let url = format!("http://{}/{name}", site.origin);
+        assert_eq!(wget(&["-qr", "-nd", "-nc", &dir, &url]), 0, "{name}");
+        assert_eq!(site.lines(), requests, "{name}");
+        assert_eq!(site.dir().join("one").exists(), name != "notes", "{name}");
+        assert_eq!(site.read(name), page);
+    }
+}
+
+#[test]
+fn a_reply_types_the_page_that_its_name_keeps() {
+    let site = Site::new(|line, _| match line {
+        "GET /get" => {
+            let fields =
+                "Content-Type: text/html\r\nContent-Disposition: attachment; filename=page";
+            status("200 OK", &format!("{fields}\r\n"))
+        }
+        "GET /one" => html("1"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("page"), "<a href=/one>").unwrap();
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/get", site.origin);
+    let args = ["-qr", "-nd", "-nc", "--content-disposition", &dir, &url];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(site.lines(), ["GET /get", "GET /robots.txt", "GET /one"]);
+}
+
+#[test]
+fn a_file_kept_from_ftp_has_no_links() {
+    let site = Site::pages(&[]);
+    std::fs::create_dir(site.dir()).unwrap();
+    let dir = format!("-P{}", site.origin);
+    for name in ["about", "page.html"] {
+        std::fs::write(site.dir().join(name), "<a href=one>").unwrap();
+        let url = format!("ftp://{}/{name}", site.origin);
+        let args = ["-qr", "-nd", "-nc", "-T2", &dir, &url];
+        assert_eq!(wget(&args), 0, "{name}");
+    }
+    assert!(site.lines().is_empty());
+}
+
+#[test]
 fn a_reply_to_the_head_method_has_no_body() {
     let site = Site::new(|line, _| match line {
         "HEAD /old" => status("302 Found", "Location: /new\r\n"),

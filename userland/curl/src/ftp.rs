@@ -5,12 +5,7 @@
 use super::*;
 use crate::transfer::{connect, destination, sending, transport, Connection, Report, TIME, URL};
 use bu_http::url::decode;
-use std::{
-    fs::File,
-    io::BufReader,
-    net::{SocketAddr, TcpStream},
-    time::Duration,
-};
+use std::{fs::File, io::BufReader, net::SocketAddr, time::Duration};
 
 const WEIRD: Error = (8, "Weird server reply");
 const MISSING: Error = (78, "The file does not exist");
@@ -141,7 +136,8 @@ impl Control<'_> {
             })?;
         self.reply()
     }
-    fn data(&mut self, timeout: Option<Duration>) -> Result<TcpStream> {
+    /// Open the data connection, which has the same deadline as this one.
+    fn data(&mut self, timeout: Option<Duration>) -> Result<Connection> {
         let mut peer = self.input.get_ref().tcp.peer_addr().map_err(transport)?;
         let mut line = self.send(b"EPSV", None)?;
         if line[0] == b'5' && peer.is_ipv4() {
@@ -149,9 +145,7 @@ impl Control<'_> {
         }
         let port = bu_ftp::passive_port(&line).map_err(|_| (13, "Weird server reply to PASV"))?;
         peer.set_port(port);
-        let stream = bu_inet::connect(peer, timeout).map_err(|_| (7, "Failed to connect"))?;
-        stream.set_read_timeout(timeout).map_err(transport)?;
-        Ok(stream)
+        self.input.get_ref().beside(peer, timeout)
     }
     fn binary(&mut self, on: bool) -> Result<()> {
         match self.send(b"TYPE", Some(if on { b"I" } else { b"A" }))?[0] {
@@ -283,13 +277,13 @@ fn session(
     }
     let file = decode(file);
     if let Some(bytes) = job.upload {
-        let data = c.data(timeout)?;
+        let mut data = c.data(timeout)?;
         c.binary(true)?;
         let upload = (25, "Failed FTP upload");
         if c.send(b"STOR", Some(&file))?[0] != b'1' {
             return Err(upload);
         }
-        bu_http::Paced::new(&data, job.rate, job.deadline)
+        bu_http::Paced::new(&mut data, job.rate, job.deadline)
             .write_all(bytes)
             .map_err(sending)?;
         drop(data);

@@ -56,6 +56,19 @@ impl Connection {
             })
             .transpose()
     }
+    /// Another connection for the same transfer, as FTP needs for its data.
+    pub(crate) fn beside(&self, peer: SocketAddr, timeout: Option<Duration>) -> Result<Self> {
+        let left = self.remaining().map_err(transport)?;
+        let time = left.into_iter().chain(timeout).min();
+        let tcp = bu_inet::connect(peer, time).map_err(|e| match transport(e) {
+            TIME => TIME,
+            _ => (7, "Failed to connect"),
+        })?;
+        Ok(Self {
+            tcp,
+            deadline: self.deadline.clone(),
+        })
+    }
 }
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
@@ -65,8 +78,12 @@ impl Read for Connection {
 }
 impl Write for Connection {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        self.tcp.set_write_timeout(self.remaining()?)?;
-        self.tcp.write(b)
+        let left = self.remaining()?;
+        self.tcp.set_write_timeout(left)?;
+        // The system's limit can start over each time the peer takes a little,
+        // so write no more than a small piece between looks at the clock.
+        let most = left.map_or(usize::MAX, |_| 16 * 1024);
+        self.tcp.write(&b[..b.len().min(most)])
     }
     fn flush(&mut self) -> io::Result<()> {
         self.tcp.flush()

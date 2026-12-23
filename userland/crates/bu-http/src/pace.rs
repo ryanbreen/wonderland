@@ -27,6 +27,10 @@ impl<W: Write> Paced<W> {
 }
 impl<W: Write> Write for Paced<W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let left = |end: Instant| end.saturating_duration_since(Instant::now());
+        if self.deadline.is_some_and(|end| left(end).is_zero()) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let Some(rate) = self.rate.filter(|rate| *rate > 0) else {
             return self.out.write(data);
         };
@@ -36,15 +40,8 @@ impl<W: Write> Write for Paced<W> {
         self.written += n as u64;
         let due =
             Duration::try_from_secs_f64(self.written as f64 / rate as f64).unwrap_or(Duration::MAX);
-        let mut pause = due.saturating_sub(self.start.elapsed());
-        if let Some(end) = self.deadline {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            pause = pause.min(left);
-        }
-        thread::sleep(pause);
+        let pause = due.saturating_sub(self.start.elapsed());
+        thread::sleep(self.deadline.map_or(pause, |end| pause.min(left(end))));
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {

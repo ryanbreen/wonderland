@@ -190,13 +190,15 @@ pub(super) fn welcome(url: &Url, opt: &Options, walk: &mut Walk) -> Result<bool>
     Ok(!spider::blocked(&walk.others[&origin], url.path()))
 }
 
-/// A file that -nc keeps. Its links still count.
+/// A file that -nc keeps. Its links still count. `reply` is the one that gave
+/// the file its name, if there was one.
 pub(super) fn keep(
     job: &mut Job<'_>,
     url: &Url,
     target: &Target,
     walk: &mut Walk,
     depth: usize,
+    reply: Option<&Response>,
 ) -> Result<()> {
     let opt = job.opt;
     if !opt.terse {
@@ -209,8 +211,10 @@ pub(super) fn keep(
         total: None,
         css: None,
     });
-    let kind = named(&target.name).unwrap_or(Kind::Other);
-    cached(target, walk, url, depth, opt, Some(kind))?;
+    // Only listings lead on from FTP.
+    if url.scheme != Scheme::Ftp {
+        cached(target, walk, url, depth, opt, reply.and_then(page))?;
+    }
     job.finish(url, target, 0)
 }
 
@@ -251,6 +255,14 @@ fn named(name: &OsStr) -> Option<Kind> {
     } else {
         name.ends_with(b".css").then_some(Kind::Css)
     }
+}
+
+/// What the name of a local copy says about it. The suffix comes before the
+/// query, unless -E added one at the end.
+fn copied(opt: &Options, name: &OsStr) -> Option<Kind> {
+    let path = split(name.as_bytes(), b'?').0;
+    let added = named(name).filter(|_| opt.adjust);
+    added.or_else(|| named(OsStr::from_bytes(path)))
 }
 
 /// The name that the reply gives a file: that of --content-disposition, or of
@@ -339,7 +351,7 @@ fn cached(
     if !walk.reads(opt, depth) || kind == Some(Kind::Other) {
         return Ok(());
     }
-    let kind = kind.or_else(|| named(&target.name));
+    let kind = kind.or_else(|| copied(opt, &target.name));
     if opt.output.is_some() {
         // With -O the page is somewhere inside the combined file.
         return if kind.is_some() || ask(url, opt, &mut walk.auth)? != Kind::Other {
@@ -484,7 +496,7 @@ pub(super) fn get(
             if name != target.name {
                 target.rename(opt, original, walk, name)?;
                 if opt.no_clobber && opt.output.is_none() && target.exists() {
-                    return keep(job, &url, target, walk, depth);
+                    return keep(job, &url, target, walk, depth, Some(&reply));
                 }
             }
         }

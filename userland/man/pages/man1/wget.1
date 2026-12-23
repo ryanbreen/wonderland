@@ -45,7 +45,8 @@ Save files below DIR, and make it if needed.
 .TP
 .B \-nc, \-\-no\-clobber
 Skip a download whose local file exists. A recursive run still follows the
-links of that file. With
+links of that file, and asks an HTTP server for its type if the name does not
+end in .html, .htm, or .css before any query. With
 .B \-O
 the run ends with status 1.
 .TP
