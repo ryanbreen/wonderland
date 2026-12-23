@@ -152,6 +152,7 @@ getconf
 getent
 getfacl
 getfattr
+getkeycodes
 getopt
 getsubids
 gettext
@@ -200,6 +201,7 @@ irqtop
 isosize
 join
 kbd_mode
+kbdinfo
 kbdrate
 kill
 killall
@@ -216,6 +218,7 @@ lesskey
 link
 ln
 loadkeys
+loadunimap
 locale
 localedef
 locate
@@ -318,6 +321,10 @@ printenv
 printf
 prtstat
 ps
+psfaddtable
+psfgettable
+psfstriptable
+psfxtable
 psh
 pslog
 pstree
@@ -383,6 +390,7 @@ sha224sum
 sha256sum
 sha384sum
 sha512sum
+showconsolefont
 showkey
 shred
 shuf
@@ -447,6 +455,8 @@ umount
 uname
 uncompress
 unexpand
+unicode_start
+unicode_stop
 uniq
 unix2dos
 unlink
@@ -574,6 +584,7 @@ crates/bu-part
 crates/bu-pcre
 crates/bu-probe
 crates/bu-proc
+crates/bu-psf
 crates/bu-quote
 crates/bu-regex
 crates/bu-roff

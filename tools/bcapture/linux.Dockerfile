@@ -93,3 +93,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends iputils-arping 
 RUN apt-get update && apt-get install -y --no-install-recommends xzdec \
     && dpkg-query -W -f='${Package}\t${Version}\n' xzdec >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# info, the reader of GNU Texinfo's Info files.
+RUN apt-get update && apt-get install -y --no-install-recommends info \
+    && dpkg-query -W -f='${Package}\t${Version}\n' info >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

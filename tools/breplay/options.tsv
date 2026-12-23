@@ -596,3 +596,13 @@ lzless,xzless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U
 lzmadec,xzdec	-d -k -c -q	-d,--decompress,--uncompress -k,--keep -c,--stdout,--to-stdout -q,--quiet -Q,--no-warn -h,--help -V,--version
 lzmainfo	@input	@input --help --version
 bzip2recover	@file	@file --help --version
+psfaddtable	@input	@input -h,--help -V,--version
+psfgettable	@file	@file @source-dest -h,--help -V,--version
+psfstriptable	@source-dest	@source-dest -h,--help -V,--version
+psfxtable	-i -o -it -ot -nt	-i:,-if: -o:,-of: -it: -ot: -nt -h,--help -V,--version
+kbdinfo	@input	@input -C:,--console: -h,--help -V,--version
+getkeycodes	@no-args	@no-args -h,--help -V,--version
+loadunimap	@file -o	@file -o:,--output: -C:,--console: -h,--help -V,--version
+showconsolefont	@no-args -i -v	@no-args -i,--info -v,--verbose -C:,--console: -h,--help -V,--version
+unicode_start	@no-args @file	@no-args @file @source-dest -h,--help -V,--version
+unicode_stop	@no-args	@no-args -h,--help -V,--version
