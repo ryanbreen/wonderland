@@ -28,15 +28,19 @@ fn link_group(
     o: &Options,
     e: &mut Entry,
     group: &mut Group,
-    r: &mut impl Read,
+    mut r: &mut dyn Read,
 ) -> Result<()> {
     if let Some(source) = &group.source {
         e.hard = true;
         e.link = source.clone();
-        return root.add(o, e, r);
+        if o.verbose {
+            cpio::pass::linked(&e.name, source);
+        }
+        return root.add(o, e, &mut r);
     }
     if e.stored == 0 && (group.aliases.len() as u64 + 1) < e.nlink {
         group.aliases.push(std::mem::take(&mut e.name));
+        root.skipped = false;
         group.empty = Some(Entry {
             mode: e.mode,
             uid: e.uid,
@@ -46,14 +50,21 @@ fn link_group(
         });
         return Ok(());
     }
-    root.add(o, e, r)?;
+    if let Some(first) = group
+        .aliases
+        .first()
+        .filter(|_| o.verbose && !e.name.is_empty())
+    {
+        cpio::pass::linked(&e.name, first);
+    }
+    root.add(o, e, &mut r)?;
     group.empty = None;
     group.source = Some(e.name.clone());
     e.hard = true;
     e.link = e.name.clone();
     for alias in group.aliases.drain(..) {
         e.name = alias;
-        root.add(o, e, r)?
+        root.add(o, e, &mut r)?
     }
     Ok(())
 }
@@ -113,8 +124,8 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
     for place in roots {
         finish = finish.and(place.root.finish());
     }
-    if stream.is_ok() && finish.is_ok() && !o.tar && !o.quiet {
-        cpio::blocks(r.pos)
+    if stream.is_ok() && finish.is_ok() && !o.tar {
+        o.blocks(r.pos)
     }
     failure.map_or(Ok(()), Err).and(stream).and(finish)
 }
@@ -150,7 +161,7 @@ fn skip_payload(
 }
 
 fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
-    if o.tar && o.absolute {
+    if o.absolute {
         extract::rooted(name, o.strip)
     } else {
         clean(name, o.strip, o.absolute)
@@ -192,6 +203,7 @@ fn members<R: Read>(
                 || o.files
                     .iter()
                     .any(|p| bu_walk::matches_bytes(p.name(), &e.name, false))
+                    != o.cpio.nonmatching
         };
         if o.op == b't' && selected {
             o.preview(&mut e)?;
@@ -231,13 +243,16 @@ fn members<R: Read>(
                     Some(alias) => alias,
                     None => {
                         let name = o.rewrite(std::mem::take(&mut e.name), 0)?;
-                        if o.tar {
+                        let Some(name) = o.renamed(name)? else {
+                            return Ok(());
+                        };
+                        let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
+                        if o.tar || name.starts_with(b"/") && !climbs {
                             o.unrooted(&name, false)?;
-                            let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
-                            if climbs && !o.absolute {
-                                let reason = "Member name contains '..'";
-                                return Err(extract::refused(&name, reason));
-                            }
+                        }
+                        if o.tar && climbs && !o.absolute {
+                            let reason = "Member name contains '..'";
+                            return Err(extract::refused(&name, reason));
                         }
                         destination(o, &name)?
                     }
@@ -297,7 +312,7 @@ fn members<R: Read>(
                     }
                 }
                 if !e.name.is_empty() && o.confirm("extract", &e.name)? {
-                    if o.verbose {
+                    if o.verbose && o.tar {
                         display::listing(
                             o,
                             &e,
@@ -305,21 +320,37 @@ fn members<R: Read>(
                             original.as_deref().unwrap_or(&e.name),
                         )?;
                     }
+                    let shown = e.name.clone();
+                    let mut swapped;
+                    let mut body: &mut dyn Read = if o.tar {
+                        &mut body
+                    } else {
+                        swapped = o.swapped(&e, &mut body);
+                        &mut swapped
+                    };
                     let Some(Place { root: dest, .. }) = place else {
-                        return o.extraction.stream(o, &e, &mut body);
+                        o.extraction.stream(o, &e, &mut body)?;
+                        return if o.tar {
+                            Ok(())
+                        } else {
+                            cpio::pass::done(o, &e, &shown)
+                        };
                     };
                     budget = budget
                         .checked_sub(charge(&e))
                         .ok_or_else(|| bad("extraction metadata limit exceeded"))?;
                     if !o.tar && e.nlink > 1 && e.kind() == FILE {
                         let group = links.entry(e.id).or_default();
-                        link_group(dest, o, &mut e, group, &mut body)?
+                        link_group(dest, o, &mut e, group, body)?
                     } else {
                         if o.tar {
                             // A previous directory's failure must not reject this member.
                             dest.restore_before(&e.name, failure);
                         }
                         dest.add(o, &e, &mut body)?
+                    }
+                    if !o.tar && !dest.skipped {
+                        cpio::pass::done(o, &e, &shown)?;
                     }
                 }
                 Ok(())

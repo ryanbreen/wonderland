@@ -241,6 +241,7 @@ fn run(
     let writing = matches!(opts.op, b'c' | b'r' | b'u' | b'A' | tar::DELETE);
     let result = match opts.op {
         b'c' => create::run(&opts, &mut rejected, &mut status),
+        b'p' => cpio::pass::run(&opts),
         b'r' | b'u' | b'A' | tar::DELETE => tar::edit::run(&mut opts, &mut rejected, &mut status),
         _ => filter::read(&opts, |stream, file| {
             status = read_archive(&opts, stream, file, steps)?;

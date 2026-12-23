@@ -45,12 +45,12 @@ fn component(parent: &File, name: &CStr, create: bool, follow: bool) -> Result<F
         result => result,
     }
 }
-fn unlink(parent: &File, name: &CStr, tar: bool) -> Result<()> {
+fn unlink(parent: &File, name: &CStr, directory: bool) -> Result<()> {
     let entry = entry(parent, name);
     match entry.remove(false) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e)
-            if tar
+            if directory
                 && matches!(
                     e.kind(),
                     io::ErrorKind::IsADirectory | io::ErrorKind::PermissionDenied
@@ -267,17 +267,16 @@ pub struct Root {
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
+    /// What messages put before a member's name.
+    pub prefix: Vec<u8>,
+    /// Whether the last member stayed out because a file is as new.
+    pub skipped: bool,
 }
 impl Root {
     pub fn new(dir: &Path, opts: &Options) -> Result<Self> {
         let privileged = bu_sys::user_ids().1 == 0;
-        if !opts.tar && opts.uid.is_some() {
-            if opts.no_owner {
-                return Err(bad("-R conflicts with --no-preserve-owner"));
-            }
-            if !privileged {
-                return Err(bad("-R requires privilege on copy-in"));
-            }
+        if !opts.tar && (opts.uid.is_some() || opts.gid.is_some()) && !privileged {
+            return Err(bad("-R requires privilege to write files"));
         }
         let root = File::open(dir)?;
         let mask = bu_sys::replace_umask(0);
@@ -290,11 +289,13 @@ impl Root {
             mask,
             privileged,
             parents: opts.tar || opts.parents,
-            follow: opts.tar && opts.absolute,
+            follow: opts.absolute || opts.op == b'p',
             files: BTreeSet::new(),
             symlinks: BTreeMap::new(),
             dirs: BTreeMap::new(),
             active: vec![],
+            prefix: vec![],
+            skipped: false,
         })
     }
     pub(super) fn enter_top(&mut self, top: &[u8]) -> Result<()> {
@@ -351,7 +352,8 @@ impl Root {
     /// The reference's message for a member below something that is not a
     /// directory. Captured from tar and cpio with a file in the way.
     fn below(&self, e: &Entry, err: io::Error) -> io::Error {
-        if err.kind() != io::ErrorKind::NotADirectory || e.hard {
+        let missing = !self.tar && e.kind() == FILE && err.kind() == io::ErrorKind::NotFound;
+        if err.kind() != io::ErrorKind::NotADirectory && !missing || e.hard {
             return err;
         }
         let action = match e.kind() {
@@ -369,6 +371,7 @@ impl Root {
         }
         report(&[
             b"cpio: ",
+            &reporting::named(&self.prefix),
             &reporting::named(&e.name),
             b": ",
             text.as_bytes(),
@@ -396,34 +399,65 @@ impl Root {
             tar::xattrs::restore(o, &self.root, e);
         }
     }
+    /// Whether cpio keeps the file that is there, which is as new as the member.
+    fn newer(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> Result<bool> {
+        if o.tar || o.unconditional || e.kind() == DIR {
+            return Ok(false);
+        }
+        #[cfg(target_os = "breenix")]
+        let existing = entry(parent, leaf).pin_nofollow();
+        #[cfg(not(target_os = "breenix"))]
+        let existing = entry(parent, leaf).status();
+        let newer = match existing {
+            #[cfg(target_os = "breenix")]
+            Ok(old) => old.metadata()?.mtime() >= e.mtime.0,
+            #[cfg(not(target_os = "breenix"))]
+            Ok(old) => old.st_mtime >= e.mtime.0,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+            Err(err) => return Err(err),
+        };
+        if newer {
+            report(&[
+                b"cpio: ",
+                &reporting::named(&self.prefix),
+                &reporting::named(&e.name),
+                b" not created: newer or same age version exists\n",
+            ]);
+        }
+        Ok(newer)
+    }
+    /// Whether this run made the file.
+    pub fn created(&self, name: &[u8]) -> bool {
+        self.files.contains(name)
+    }
+    /// Give the file at `source` the name of a member. Return false when a
+    /// newer file stays, and nothing when the two cannot be linked.
+    pub fn link(&mut self, o: &Options, e: &Entry, source: &Path) -> Result<Option<bool>> {
+        let (parent, leaf) = self
+            .parent(&e.name, self.parents)
+            .map_err(|err| self.below(e, err))?;
+        if self.newer(o, e, &parent, &leaf)? {
+            return Ok(Some(false));
+        }
+        let source = bu_sys::Entry {
+            parent: None,
+            name: source,
+        };
+        unlink(&parent, &leaf, true)?;
+        if source.link_to(&entry(&parent, &leaf)).is_err() {
+            return Ok(None);
+        }
+        self.symlinks.remove(&e.name);
+        self.files.insert(e.name.clone());
+        Ok(Some(true))
+    }
     pub fn add(&mut self, o: &Options, e: &Entry, r: &mut impl Read) -> Result<()> {
         let (parent, leaf) = self
             .parent(&e.name, self.parents)
             .map_err(|err| self.below(e, err))?;
-        if !o.tar && !o.unconditional && e.kind() != DIR {
-            #[cfg(target_os = "breenix")]
-            let existing = entry(&parent, &leaf).pin_nofollow();
-            #[cfg(not(target_os = "breenix"))]
-            let existing = entry(&parent, &leaf).status();
-            let newer = match existing {
-                #[cfg(target_os = "breenix")]
-                Ok(old) => old.metadata()?.mtime() >= e.mtime.0,
-                #[cfg(not(target_os = "breenix"))]
-                Ok(old) => old.st_mtime >= e.mtime.0,
-                Err(err) if err.kind() == io::ErrorKind::NotFound => false,
-                Err(err) => return Err(err),
-            };
-            if newer {
-                io::stderr().write_all(
-                    &[
-                        b"cpio: ",
-                        &reporting::named(&e.name)[..],
-                        b" not created: newer or same age version exists\n",
-                    ]
-                    .concat(),
-                )?;
-                return Ok(());
-            }
+        self.skipped = self.newer(o, e, &parent, &leaf)?;
+        if self.skipped {
+            return Ok(());
         }
         let mut mode = e.mode & 0o7777;
         if !self.privileged || !o.preserve || o.no_owner {
@@ -528,12 +562,12 @@ impl Root {
         if e.hard {
             let (source, old) = self.parent(&e.link, false)?;
             if !self.tar {
-                unlink(&parent, &leaf, false)?;
+                unlink(&parent, &leaf, true)?;
             }
             hard_link(&source, &old, &parent, &leaf)?;
         } else if e.kind() == FILE {
             if !self.tar {
-                unlink(&parent, &leaf, false)?;
+                unlink(&parent, &leaf, true)?;
             }
             let clear_old = existing.is_some() && e.has_xattrs;
             let mut file = match existing {
@@ -547,6 +581,8 @@ impl Root {
                     exact(r, &mut file, len)?
                 }
                 file.set_len(e.size)?
+            } else if o.sparse && !self.tar {
+                cpio::options::write_sparse(r, &mut file, e.stored)?
             } else {
                 exact(r, &mut file, e.stored)?
             }
@@ -560,7 +596,7 @@ impl Root {
                 return Err(bad("unknown special file"));
             }
             if !self.tar {
-                unlink(&parent, &leaf, false)?;
+                unlink(&parent, &leaf, true)?;
             }
             // Only the extraction thread creates files. Apply the masked mode
             // at creation to avoid a symlink-following chmod.
@@ -582,7 +618,7 @@ impl Root {
                 let (parent, leaf) = self.parent(&name, false)?;
                 let target = CString::new(link.target.as_slice())?;
                 if !self.tar {
-                    unlink(&parent, &leaf, false)?;
+                    unlink(&parent, &leaf, true)?;
                 }
                 if let Some(first) = link.installed.get() {
                     let (dir, old) = self.parent(first, false)?;

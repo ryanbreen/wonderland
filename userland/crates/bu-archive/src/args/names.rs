@@ -284,11 +284,7 @@ pub(super) fn resolve(tar: bool, word: &[u8]) -> Result<(&'static str, bool)> {
 }
 
 pub(super) fn unknown(tar: bool, letter: u8) -> io::Error {
-    let known: &[u8] = if tar { b"?" } else { b"ALEMIOWabflnprsS" };
-    let letter = String::from_utf8_lossy(&[letter]).into_owned();
-    if known.contains(&letter.as_bytes()[0]) {
-        return io::Error::other(format!("option '-{letter}' is not supported"));
-    }
+    let letter = char::from(letter);
     usage(tar, format!("invalid option -- '{letter}'"))
 }
 

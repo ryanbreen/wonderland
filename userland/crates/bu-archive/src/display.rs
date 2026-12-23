@@ -159,7 +159,8 @@ impl Options {
                 "member names"
             };
             let mut err = io::stderr().lock();
-            err.write_all(b"tar: Removing leading `")?;
+            err.write_all(if self.tar { b"tar" } else { b"cpio" })?;
+            err.write_all(b": Removing leading `")?;
             err.write_all(&reporting::named(prefix))?;
             writeln!(err, "' from {what}")?;
         }

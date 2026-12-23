@@ -71,18 +71,15 @@ pub struct Options {
     pub unconditional: bool,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
+    pub cpio: cpio::options::Settings,
 }
-fn fmt(value: &[u8], tar: bool) -> Result<Format> {
+fn fmt(value: &[u8]) -> Result<Format> {
     use Format::*;
-    Ok(match (tar, value) {
-        (true, b"gnu" | b"oldgnu") => Gnu,
-        (true, b"posix" | b"pax") => Pax,
-        (true, b"ustar") => Ustar,
-        (true, b"v7") => V7,
-        (false, b"newc") => Newc,
-        (false, b"crc") => Crc,
-        (false, b"odc") => Odc,
-        (false, b"bin") => Bin,
+    Ok(match value {
+        b"gnu" | b"oldgnu" => Gnu,
+        b"posix" | b"pax" => Pax,
+        b"ustar" => Ustar,
+        b"v7" => V7,
         _ => return Err(bad("unsupported archive format")),
     })
 }
@@ -185,13 +182,30 @@ fn help(tar: bool, out: &mut bu_diag::Reports) {
         ))
     } else {
         out.line(format_args!(
-            "Usage: cpio -o|-i|-t [OPTION]... [PATTERN]...
-Create from a name list, unpack from stdin, or list an archive.
-  -H bin|odc|newc|crc   select format     -0   read NUL-delimited names
-  -d   make parents   -m   keep times    -v   show processed names
-  --no-absolute-filenames   strip roots   -F FILE   use FILE as archive
-  --ignore-dirnlink   record 2 links for each directory
-  --reproducible   normalize inode and device numbers and directory links"
+            "Usage: cpio -o [OPTION]... <NAMES >ARCHIVE
+       cpio -i|-t [OPTION]... [PATTERN]... <ARCHIVE
+       cpio -p [OPTION]... DIRECTORY <NAMES
+Copy the files named on standard input into an archive, take members out of
+one or list them, or copy the named files to a directory.
+Any mode:
+  -v names   -V dots   --quiet   no block count   -D DIR   change to DIR
+  -B, -C N, --block-size=N   blocks of 5120 bytes, N bytes, or N times 512 bytes
+  -R [USER][:GROUP]   set the owner
+Archives:
+  -F FILE   use FILE   -I FILE   read FILE   -O FILE   write FILE   -A   append
+  -H bin|odc|newc|crc   select the format   -c   the same as -H odc
+  --reproducible   normalize inode and device numbers and directory links
+  --renumber-inodes, --ignore-devno, --ignore-dirnlink   the same, one at a time
+  --[no-]absolute-filenames   keep or strip leading slashes
+Reading files (-o and -p):
+  -0   names end with NUL   -a   reset access times   -L   follow links
+Writing files (-i and -p):
+  -d   make directories   -m   keep times   -u   replace newer files
+  --sparse   make holes   --no-preserve-owner   -l   make links (-p)
+Copy-in:
+  -t   list   -n   show owners as numbers   -f   take files that match no PATTERN
+  -E FILE   read patterns from FILE   -r   ask for new names   --to-stdout
+  -s, -S, -b   swap bytes, halfwords, or both   --only-verify-crc"
         ))
     }
 }
@@ -210,16 +224,14 @@ impl Options {
     }
 
     fn operation(&mut self, op: u8) -> Result<()> {
-        if !self.tar && matches!((self.op, op), (b'x', b't') | (b't', b'x')) {
-            self.op = b't'
-        } else if self.op != 0 && self.op != op {
+        if self.op != 0 && self.op != op {
             return Err(bad("conflicting archive operations"));
         } else {
             self.op = op
         }
         Ok(())
     }
-    fn operand(&mut self, mut name: Vec<u8>, literal: bool) -> Result<()> {
+    pub fn operand(&mut self, mut name: Vec<u8>, literal: bool) -> Result<()> {
         if self.tar && !literal && !self.no_unquote {
             names::unquote(&mut name);
         }
@@ -278,8 +290,12 @@ impl Options {
         }
         let delimiter = if self.null && !exclude { 0 } else { b'\n' };
         self.has_list |= !exclude;
+        let last = buf.iter().filter(|&&b| b == delimiter).count();
         for (index, line) in buf.split(|&b| b == delimiter).enumerate() {
             if line.is_empty() {
+                if !self.tar && index < last {
+                    eprintln!("cpio: blank line ignored");
+                }
                 continue;
             }
             if line.len() > PATH_LIMIT {
@@ -314,7 +330,7 @@ impl Options {
         }
         Ok(())
     }
-    fn enter(&mut self, name: &[u8]) {
+    pub fn enter(&mut self, name: &[u8]) {
         Rc::make_mut(&mut self.dir).push(path(name));
         if self.unusable.is_none() {
             let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
@@ -345,12 +361,8 @@ impl Options {
         used.then(|| display::open_error(&name, err))
     }
     fn file(&mut self, name: Vec<u8>) -> Result<()> {
-        if self.tar {
-            if self.volume.add_file(&name) {
-                return Ok(());
-            }
-        } else {
-            tar::volume::local(&name)?;
+        if self.volume.add_file(&name) {
+            return Ok(());
         }
         self.archive = name;
         Ok(())
@@ -401,7 +413,7 @@ impl Options {
                         .ok_or_else(|| bad("option requires an argument"))
                 };
                 match key {
-                    b"help" => {
+                    b"help" | b"usage" => {
                         help(tar, out);
                         return Ok(None);
                     }
@@ -409,6 +421,12 @@ impl Options {
                         let name = if tar { "tar" } else { "cpio" };
                         out.line(format_args!("{}", bu_diag::version_line(name, version)));
                         return Ok(None);
+                    }
+                    _ if !tar => {
+                        if !o.cpio_option(name, &mut arg)? {
+                            let text = format!("option '--{name}' is not supported");
+                            return Err(io::Error::other(text));
+                        }
                     }
                     b"create" => o.operation(b'c')?,
                     b"extract" | b"get" => o.operation(b'x')?,
@@ -505,7 +523,7 @@ impl Options {
                     b"label" if tar => o.volume.label = Some(arg()?),
                     b"posix" if tar => o.format = Some(Format::Pax),
                     b"old-archive" | b"portability" if tar => o.format = Some(Format::V7),
-                    b"format" => o.format = Some(fmt(&arg()?, tar)?),
+                    b"format" => o.format = Some(fmt(&arg()?)?),
                     b"xattrs" | b"xattrs-include" | b"xattrs-exclude" if tar => {
                         o.xattrs.enabled = true;
                         o.format = Some(Format::Pax);
@@ -581,22 +599,6 @@ impl Options {
                     b"clamp-mtime" if tar => o.metadata.clamp(),
                     b"remove-files" if tar => o.metadata.remove_files(),
                     b"atime-preserve" if tar => o.metadata.preserve(inline.take())?,
-                    b"null" if !tar => o.null = true,
-                    b"make-directories" if !tar => o.parents = true,
-                    b"preserve-modification-time" if !tar => o.times = true,
-                    b"no-absolute-filenames" if !tar => o.absolute = false,
-                    b"quiet" if !tar => o.quiet = true,
-                    b"only-verify-crc" if !tar => o.verify = true,
-                    b"no-preserve-owner" if !tar => o.no_owner = true,
-                    b"unconditional" if !tar => o.unconditional = true,
-                    b"renumber-inodes" if !tar => o.renumber = true,
-                    b"ignore-devno" if !tar => o.ignore_dev = true,
-                    b"ignore-dirnlink" if !tar => o.ignore_dirnlink = true,
-                    b"reproducible" if !tar => {
-                        o.ignore_dev = true;
-                        o.ignore_dirnlink = true;
-                        o.renumber = true
-                    }
                     _ => {
                         let text = format!("option '--{name}' is not supported");
                         return Err(io::Error::other(text));
@@ -609,7 +611,7 @@ impl Options {
                 let takes = if tar {
                     b"fCTXHINgbLFVK".contains(&c)
                 } else {
-                    b"HDFIOR".contains(&c)
+                    b"CDEFHIMORW".contains(&c)
                 };
                 let mut arg = || {
                     if !old && i + 1 < flags.len() {
@@ -618,10 +620,22 @@ impl Options {
                         args.pop_front().ok_or_else(|| long::missing(tar, old, c))
                     }
                 };
+                if !tar {
+                    if c == b'?' {
+                        help(tar, out);
+                        return Ok(None);
+                    }
+                    let name = cpio::options::letter(c).ok_or_else(|| long::unknown(tar, c))?;
+                    o.cpio_option(name, &mut arg)?;
+                    if takes {
+                        break;
+                    }
+                    continue;
+                }
                 match (tar, c) {
-                    (true, b'c') | (false, b'o') => o.operation(b'c')?,
+                    (true, b'c') => o.operation(b'c')?,
                     (true, b'r' | b'u' | b'A' | b'd') => o.operation(c)?,
-                    (true, b'x') | (false, b'i') => o.operation(b'x')?,
+                    (true, b'x') => o.operation(b'x')?,
                     (_, b't') => o.operation(b't')?,
                     (_, b'v') => o.verbose(),
                     (true, b'g') => o.listed(&arg()?),
@@ -633,9 +647,9 @@ impl Options {
                     (true, b'L') => o.volume.length(&arg()?)?,
                     (true, b'F') => o.volume.script(arg()?),
                     (true, b'V') => o.volume.label = Some(arg()?),
-                    (true, b'f') | (false, b'F' | b'I' | b'O') => o.file(arg()?)?,
-                    (true, b'C') | (false, b'D') => o.enter(&arg()?),
-                    (_, b'H') => o.format = Some(fmt(&arg()?, tar)?),
+                    (true, b'f') => o.file(arg()?)?,
+                    (true, b'C') => o.enter(&arg()?),
+                    (_, b'H') => o.format = Some(fmt(&arg()?)?),
                     (true, b'a') => o.auto = true,
                     (true, b'z') => o.compress(Codec::Gzip)?,
                     (true, b'j') => o.compress(Codec::Bzip)?,
@@ -664,19 +678,6 @@ impl Options {
                         o.no_owner = true;
                     }
                     (true, b'N') => o.selection.date(arg()?, false)?,
-                    (false, b'0') => o.null = true,
-                    (false, b'd') => o.parents = true,
-                    (false, b'm') => o.times = true,
-                    (false, b'u') => o.unconditional = true,
-                    (false, b'c') => o.format = Some(Format::Odc),
-                    (false, b'R') => {
-                        let v = arg()?;
-                        let mut fields = v.splitn(2, |&c| c == b':');
-                        o.uid = Some(number(digits(fields.next().unwrap_or_default(), 10)?)?);
-                        if let Some(gid) = fields.next() {
-                            o.gid = Some(number(digits(gid, 10)?)?)
-                        }
-                    }
                     _ => return Err(long::unknown(tar, c)),
                 }
                 if takes && !old {
@@ -684,16 +685,13 @@ impl Options {
                 }
             }
         }
+        if !tar {
+            o.finish_cpio()?;
+        }
         if o.op == 0 {
-            let text = if tar {
-                "You must specify one of the '-Acdtrux', '--delete' or '--test-label' options"
-            } else {
-                "You must specify one of -oipt options."
-            };
-            let name = if tar { "tar" } else { "cpio" };
-            return Err(io::Error::other(format!(
-                "{text}\nTry '{name} --help' or '/usr/bin/{name} --usage' for more information."
-            )));
+            return Err(tar::metadata::usage(
+                "You must specify one of the '-Acdtrux', '--delete' or '--test-label' options",
+            ));
         }
         if let Some(err) = o.enter_failure() {
             return Err(err);
@@ -763,14 +761,16 @@ impl Options {
         if o.incremental && o.op == b'c' && matches!(o.format, Some(Format::V7 | Format::Ustar)) {
             return Err(bad("GNU features wanted on incompatible archive format\nTry 'tar --help' or '/usr/bin/tar --usage' for more information."));
         }
-        if o.op == b'c' {
-            if !tar {
-                o.names(b"-", false)?
-            } else if o.files.is_empty() && !o.has_list {
-                return Err(tar::metadata::usage(
-                    "Cowardly refusing to create an empty archive",
-                ));
+        if !tar && matches!(o.op, b'c' | b'p') {
+            o.names(b"-", false)?;
+            if o.cpio.append {
+                o.resume()?;
             }
+        }
+        if tar && o.op == b'c' && o.files.is_empty() && !o.has_list {
+            return Err(tar::metadata::usage(
+                "Cowardly refusing to create an empty archive",
+            ));
         }
         if tar {
             if o.blocking.size == 0 {
