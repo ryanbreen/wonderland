@@ -774,6 +774,74 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "selectors",
+      "argv": [
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "selectors",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush-family",
+      "argv": [
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "family",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush-tos",
+      "argv": [
+        "rule",
+        "flush",
+        "tos",
+        "0x100"
+      ],
+      "source": "gnu",
+      "fixture": "selectors",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush-protocol",
+      "argv": [
+        "rule",
+        "flush",
+        "protocol",
+        "260"
+      ],
+      "source": "gnu",
+      "fixture": "selectors",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush-realms",
+      "argv": [
+        "route",
+        "flush",
+        "table",
+        "101",
+        "realms",
+        "1/0/"
+      ],
+      "source": "gnu",
+      "fixture": "selectors",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

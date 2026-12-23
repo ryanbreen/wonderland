@@ -111,7 +111,7 @@ const METRIC_NAMES: [(u16, &str, &str, Unit); 16] = [
     (17, "fastopen_no_cookie", "fastopen_no_cookie", Unit::Plain),
 ];
 
-pub const REALM: &str = "\"realm\" value is invalid\n";
+const REALM: &str = "\"realm\" value is invalid\n";
 
 struct Route<'a> {
     family: u8,
@@ -210,6 +210,24 @@ struct Wanted {
     /// The cached routes, in place of the ones they came from.
     cached: bool,
 }
+/// The length of an address alone, for `inside`: longer than any prefix.
+const WHOLE: u8 = u8::MAX;
+/// Whether a route's prefix, of a family and a length, lies within a filter's.
+/// A prefix of no length has no attribute.
+fn inside(p: &Option<Prefix>, family: u8, len: u8, bytes: Option<&[u8]>) -> bool {
+    p.as_ref().is_none_or(|p| {
+        p.suits(family) && (p.len == 0 || len >= p.len && bytes.is_some_and(|b| p.contains(b)))
+    })
+}
+/// Whether a route's prefix holds a filter's.
+fn around(p: &Option<Prefix>, family: u8, len: u8, bytes: Option<&[u8]>) -> bool {
+    p.as_ref().is_none_or(|p| {
+        p.suits(family)
+            && (p.every
+                || len == 0
+                || len <= p.len && bytes.is_some_and(|b| same(&p.bytes, b, len)))
+    })
+}
 /// Whether a filter names one address, so that a row need not repeat it.
 fn fixed(p: &Option<Prefix>) -> bool {
     p.as_ref()
@@ -218,30 +236,24 @@ fn fixed(p: &Option<Prefix>) -> bool {
 impl Wanted {
     fn passes(&self, r: &Route) -> Result<bool> {
         let hops = r.hops()?;
-        let to = r.to();
+        let (to, from) = (r.attrs.get(TO), r.attrs.get(FROM));
+        // The route's own gateway. Those of its next hops don't count: a flush
+        // would delete the other hops too. A route without one counts as one
+        // of its own family.
+        let via = gateway(&r.attrs);
+        let via_family = match via.map(<[u8]>::len) {
+            Some(4) => INET,
+            Some(_) => INET6,
+            None => r.family,
+        };
         Ok(matches!(r.family, INET | INET6)
             && (self.family == 0 || self.family == r.family)
             && self.cached == (r.flags & CLONED != 0)
             && self.table.is_none_or(|t| t == r.table)
-            && self
-                .root
-                .as_ref()
-                .is_none_or(|p| r.to_len >= p.len && p.contains(to))
-            && self
-                .within
-                .as_ref()
-                .is_none_or(|p| r.to_len <= p.len && same(&p.bytes, to, r.to_len))
-            && self.from_root.as_ref().is_none_or(|p| {
-                p.len == 0
-                    || r.from_len >= p.len && r.attrs.get(FROM).is_some_and(|f| p.contains(f))
-            })
-            && self.from_within.as_ref().is_none_or(|p| {
-                r.from_len == 0
-                    || r.from_len <= p.len
-                        && r.attrs
-                            .get(FROM)
-                            .is_some_and(|f| same(&p.bytes, f, r.from_len))
-            })
+            && inside(&self.root, r.family, r.to_len, to)
+            && around(&self.within, r.family, r.to_len, to)
+            && inside(&self.from_root, r.family, r.from_len, from)
+            && around(&self.from_within, r.family, r.from_len, from)
             && self.protocol.is_none_or(|p| p == r.protocol)
             && self.kind.is_none_or(|k| k == r.kind)
             && self.scope.is_none_or(|s| s == r.scope)
@@ -249,15 +261,8 @@ impl Wanted {
             && self
                 .metric
                 .is_none_or(|m| r.attrs.u32(METRIC).unwrap_or(0) == m)
-            // The route's own gateway. Those of its next hops don't count:
-            // a flush would delete the other hops too.
-            && self.via.as_ref().is_none_or(|p| {
-                gateway(&r.attrs).map_or(p.len == 0, |g| p.contains(g))
-            })
-            && self
-                .source
-                .as_ref()
-                .is_none_or(|p| p.len == 0 || r.attrs.get(SOURCE).is_some_and(|s| p.contains(s)))
+            && inside(&self.via, via_family, WHOLE, via)
+            && inside(&self.source, r.family, WHOLE, r.attrs.get(SOURCE))
             && self.device.is_none_or(|d| {
                 r.attrs.u32(DEVICE) == Some(d) || hops.iter().any(|h| h.device == d)
             })
@@ -306,26 +311,22 @@ impl Ip<'_> {
     fn table(&mut self, word: &[u8]) -> Result<u32> {
         self.numbered(Set::Table, word, "table id value is invalid\n")
     }
-    pub fn realms(&mut self, word: &[u8], why: &str) -> Result<u32> {
-        let mut one = |part: &[u8]| {
-            self.numbered(Set::Realm, part, "")
-                .map_err(|_| wrong(word, why))
+    /// Realms, 16 bits each with FROM above TO, and the bits that a filter
+    /// compares: FROM/TO, FROM/ for any TO, or TO alone. A number alone that
+    /// is too great for one realm holds both.
+    pub fn realms(&mut self, word: &[u8], why: &str) -> Result<(u32, u32)> {
+        let mut one = |part: &[u8], most: u32| {
+            let n = self.numbered(Set::Realm, part, "").ok();
+            n.filter(|&n| n <= most).ok_or_else(|| wrong(word, why))
         };
-        Ok(match word.iter().position(|&b| b == b'/') {
-            Some(i) => one(&word[..i])? << 16 | one(&word[i + 1..])? & 0xffff,
-            None => one(word)?,
-        })
-    }
-    /// The realms of a filter: FROM/TO, FROM/ for any TO, or TO alone.
-    fn wanted_realms(&mut self, word: &[u8]) -> Result<(u32, u32)> {
-        let why = "invalid realms\n";
-        if word.starts_with(b"/") {
-            return Err(wrong(word, why));
-        }
-        Ok(match word.strip_suffix(b"/") {
-            Some(from) => (self.realms(from, why)? << 16, 0xffff_0000),
-            None if word.contains(&b'/') => (self.realms(word, why)?, u32::MAX),
-            None => (self.realms(word, why)? & 0xffff, 0xffff),
+        let Some(i) = word.iter().position(|&b| b == b'/') else {
+            let n = one(word, u32::MAX)?;
+            return Ok((n, if n > 0xffff { u32::MAX } else { 0xffff }));
+        };
+        let from = one(&word[..i], 0xffff)? << 16;
+        Ok(match &word[i + 1..] {
+            b"" => (from, 0xffff_0000),
+            to => (from | one(to, 0xffff)?, u32::MAX),
         })
     }
     fn route_filter(&mut self, words: &mut Words) -> Result<Wanted> {
@@ -344,8 +345,8 @@ impl Ip<'_> {
                         continue;
                     }
                     wanted.table = match word {
-                        b"all" | b"0" => None,
-                        _ => Some(self.table(word)?),
+                        b"all" => None,
+                        _ => Some(self.table(word)?).filter(|&t| t != 0),
                     }
                 }
                 b"cache" | b"cached" | b"cloned" => wanted.cached = true,
@@ -354,26 +355,25 @@ impl Ip<'_> {
                     let why = "invalid \"protocol\"\n";
                     wanted.protocol = match word {
                         b"all" => None,
-                        _ => Some(self.numbered(Set::Protocol, word, why)? as u8),
+                        _ => Some(self.byte(Set::Protocol, word, why)?),
                     }
                 }
                 b"scope" => {
                     let word = words.value()?;
                     wanted.scope = match word {
                         b"all" => None,
-                        _ => Some(self.numbered(Set::Scope, word, "invalid \"scope\"\n")? as u8),
+                        _ => Some(self.byte(Set::Scope, word, "invalid \"scope\"\n")?),
                     }
                 }
                 b"type" => {
                     let word = words.value()?;
-                    let kind = kind_number(word).or_else(|| Some(number(word)? as u8));
+                    let kind = kind_number(word).or_else(|| u8::try_from(number(word)?).ok());
                     let why = "node type value is invalid\n";
                     wanted.kind = Some(kind.ok_or_else(|| wrong(word, why))?)
                 }
                 b"tos" | b"dsfield" => {
                     let word = words.value()?;
-                    wanted.tos =
-                        Some(self.numbered(Set::Field, word, "TOS value is invalid\n")? as u8)
+                    wanted.tos = Some(self.byte(Set::Field, word, "TOS value is invalid\n")?)
                 }
                 b"metric" | b"priority" | b"preference" => {
                     wanted.metric = Some(words.number("\"metric\" value is invalid\n")?)
@@ -389,7 +389,9 @@ impl Ip<'_> {
                     })
                 }
                 b"src" => wanted.source = Some(Prefix::parse(words.value()?, family)?),
-                b"realms" | b"realm" => wanted.realms = Some(self.wanted_realms(words.value()?)?),
+                b"realms" | b"realm" => {
+                    wanted.realms = Some(self.realms(words.value()?, "invalid realms\n")?)
+                }
                 b"from" => {
                     let mut word = words.value()?;
                     let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
@@ -412,9 +414,6 @@ impl Ip<'_> {
                         word = words.value()?
                     }
                     let p = Prefix::parse(word, family)?;
-                    if wanted.family == 0 && p.family != 0 {
-                        wanted.family = p.family
-                    }
                     match how {
                         Some(b"root") => wanted.root = Some(p),
                         Some(b"match") => wanted.within = Some(p),
@@ -726,7 +725,7 @@ impl Ip<'_> {
                 b"uid" => uid = Some(words.number("invalid UID\n")?),
                 b"tos" | b"dsfield" => {
                     let word = words.value()?;
-                    tos = self.numbered(Set::Field, word, "TOS value is invalid\n")? as u8
+                    tos = self.byte(Set::Field, word, "TOS value is invalid\n")?
                 }
                 b"ipproto" => {
                     let word = words.value()?;
@@ -1076,22 +1075,22 @@ impl<'a> Change<'a> {
                 b"proto" | b"protocol" => {
                     let word = words.value()?;
                     let why = "\"protocol\" value is invalid\n";
-                    self.protocol = Some(ip.numbered(Set::Protocol, word, why)? as u8)
+                    self.protocol = Some(ip.byte(Set::Protocol, word, why)?)
                 }
                 b"scope" => {
                     let word = words.value()?;
                     let why = "invalid \"scope\" value\n";
-                    self.scope = Some(ip.numbered(Set::Scope, word, why)? as u8)
+                    self.scope = Some(ip.byte(Set::Scope, word, why)?)
                 }
                 b"tos" | b"dsfield" => {
                     let word = words.value()?;
                     let why = "\"tos\" value is invalid\n";
-                    self.tos = ip.numbered(Set::Field, word, why)? as u8
+                    self.tos = ip.byte(Set::Field, word, why)?
                 }
                 b"metric" | b"priority" | b"preference" => {
                     self.metric = Some(words.number("\"metric\" value is invalid\n")?)
                 }
-                b"realms" | b"realm" => self.realms = Some(ip.realms(words.value()?, REALM)?),
+                b"realms" | b"realm" => self.realms = Some(ip.realms(words.value()?, REALM)?.0),
                 b"expires" => self.expires = Some(words.number("\"expires\" value is invalid\n")?),
                 b"pref" => {
                     let word = words.value()?;
@@ -1119,7 +1118,7 @@ impl<'a> Change<'a> {
                                 }
                                 b"onlink" => h.flags |= ONLINK,
                                 b"realms" | b"realm" => {
-                                    h.realms = Some(ip.realms(words.value()?, REALM)?)
+                                    h.realms = Some(ip.realms(words.value()?, REALM)?.0)
                                 }
                                 b"nexthop" => {
                                     hop = Some(NextHop::default());

@@ -103,7 +103,7 @@ fn state(word: &[u8]) -> Result<u16> {
         .iter()
         .find(|s| s.1.as_bytes().eq_ignore_ascii_case(word))
         .map(|s| s.0)
-        .or_else(|| number(word).map(|n| n as u16))
+        .or_else(|| Some(u8::try_from(number(word)?).ok()?.into()))
         .ok_or_else(|| wrong(word, "nud state is bad"))
 }
 
@@ -137,10 +137,6 @@ impl Ip<'_> {
             _ => 0,
         }
     }
-    fn neighbour_protocol(&mut self, words: &mut Words) -> Result<u8> {
-        let word = words.value()?;
-        Ok(self.numbered(Set::Protocol, word, "\"protocol\" value is invalid\n")? as u8)
-    }
     fn neighbour_filter(&mut self, words: &mut Words) -> Result<Wanted> {
         let family = self.neighbour_family();
         let mut wanted = Wanted::default();
@@ -157,7 +153,11 @@ impl Ip<'_> {
                     let bits = if word == b"all" { 0xff } else { state(word)? };
                     wanted.states = Some(wanted.states.unwrap_or(0) | bits)
                 }
-                b"protocol" => wanted.protocol = Some(self.neighbour_protocol(words)?),
+                b"protocol" => {
+                    let word = words.value()?;
+                    let n = self.byte(Set::Protocol, word, "invalid \"protocol\"\n")?;
+                    wanted.protocol = Some(n).filter(|&n| n != 0)
+                }
                 b"help" => return Err(usage()),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
@@ -361,7 +361,10 @@ impl Ip<'_> {
                 b"use" => bits |= USE,
                 b"extern_learn" => bits |= LEARNED,
                 b"managed" => more |= MANAGED,
-                b"protocol" => protocol = Some(self.neighbour_protocol(&mut words)?),
+                b"protocol" => {
+                    let (word, why) = (words.value()?, "\"protocol\" value is invalid\n");
+                    protocol = Some(self.byte(Set::Protocol, word, why)?)
+                }
                 b"dev" => dev = Some(words.value()?),
                 b"help" => return Err(usage()),
                 _ => {

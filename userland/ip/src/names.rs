@@ -1,7 +1,7 @@
 //! Names for the numbers of tables, protocols, scopes, and groups: the ones
 //! ip-route(8), ip-address(8), and ip-link(8) predefine, and the ones an
 //! administrator adds in the iproute2 configuration directories.
-use crate::args::{number, wrong};
+use crate::args::{digits, number, wrong};
 use bu_netcfg::{fields, lines, optional, Net, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,7 +128,14 @@ impl Names {
         list.iter()
             .rfind(|(_, s)| s == word)
             .map(|(n, _)| *n)
-            .or_else(|| number(word))
+            .or_else(|| match set {
+                // A tos is hexadecimal with or without 0x before it.
+                Set::Field => {
+                    let bare = word.strip_prefix(b"0x").or(word.strip_prefix(b"0X"));
+                    digits(bare.unwrap_or(word), 16)
+                }
+                _ => number(word),
+            })
             .ok_or_else(|| wrong(word, why))
     }
 }

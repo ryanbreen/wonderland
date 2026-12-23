@@ -25,9 +25,11 @@ fn the_version_is_our_own() {
 #[test]
 fn help_goes_to_standard_output() {
     for option in ["-h", "--help"] {
-        let (out, err, status) = ss(option);
-        assert!(out.starts_with("Usage: ss [OPTION]..."), "{option}: {out}");
-        assert!(out.contains("--inet-sockopt"), "{option}: {out}");
-        assert_eq!((err.as_str(), status), ("", Some(0)), "{option}");
+        let want = include_str!("help.txt");
+        assert_eq!(
+            ss(option),
+            (want.into(), String::new(), Some(0)),
+            "{option}"
+        );
     }
 }

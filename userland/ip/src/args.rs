@@ -127,18 +127,19 @@ pub fn unsupported() -> io::Error {
 /// A number as strtoul(3) reads it in base 0: decimal, 0x hexadecimal, or
 /// octal after a leading zero.
 pub fn number(word: &[u8]) -> Option<u32> {
+    match word {
+        [b'0', b'x' | b'X', rest @ ..] => digits(rest, 16),
+        [b'0', rest @ ..] if !rest.is_empty() => digits(rest, 8),
+        _ => digits(word, 10),
+    }
+}
+/// A number in one base, with no sign.
+pub fn digits(word: &[u8], radix: u32) -> Option<u32> {
     let s = std::str::from_utf8(word).ok()?;
-    let (digits, radix) = if let Some(h) = s.strip_prefix("0x").or(s.strip_prefix("0X")) {
-        (h, 16)
-    } else if s.len() > 1 && s.starts_with('0') {
-        (&s[1..], 8)
-    } else {
-        (s, 10)
-    };
-    if digits.starts_with('+') {
+    if s.starts_with('+') {
         return None;
     }
-    u32::from_str_radix(digits, radix).ok()
+    u32::from_str_radix(s, radix).ok()
 }
 /// Two numbers joined by `by`, or one for both.
 pub fn pair(word: &[u8], by: u8) -> Option<(u32, u32)> {
@@ -149,12 +150,15 @@ pub fn pair(word: &[u8], by: u8) -> Option<(u32, u32)> {
 }
 
 /// An address and prefix length. `whole` is off when a length was given.
+/// `default`, `any`, and `all` have no family unless the command line names
+/// one, and then `any` and `all` take every address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prefix {
     pub family: u8,
     pub bytes: Vec<u8>,
     pub len: u8,
     pub whole: bool,
+    pub every: bool,
 }
 pub fn octets(ip: IpAddr) -> Vec<u8> {
     match ip {
@@ -207,6 +211,7 @@ impl Prefix {
             bytes,
             len,
             whole: length.is_none(),
+            every: false,
         })
     }
     fn expected(word: &[u8], family: u8, what: &str) -> io::Error {
@@ -238,6 +243,7 @@ impl Prefix {
                 bytes: vec![0; size],
                 len: 0,
                 whole: false,
+                every: kind == 0 && word != b"default",
             });
         }
         Self::read(word, family).ok_or_else(|| Self::expected(word, family, "prefix"))
@@ -249,8 +255,12 @@ impl Prefix {
             .ok_or_else(|| Self::expected(word, family, "address"))
     }
     pub fn contains(&self, bytes: &[u8]) -> bool {
-        // `all` has no family of its own.
-        self.len == 0 && self.family == 0 || same(&self.bytes, bytes, self.len)
+        self.family == 0 || same(&self.bytes, bytes, self.len)
+    }
+    /// Whether this may choose an address of a family. A length of 0 takes
+    /// every address of its own family and none of another.
+    pub fn suits(&self, family: u8) -> bool {
+        self.family == 0 || self.family == family
     }
 }
 /// An IPv4 address with trailing octets left out: 127, or 127.5.

@@ -345,6 +345,11 @@ impl Ip<'_> {
     fn numbered(&mut self, set: Set, word: &[u8], why: &str) -> Result<u32> {
         self.names.number(self.net, set, word, why)
     }
+    /// The same for a field of one byte. A greater number is refused: cut
+    /// short, it would stand for another one.
+    fn byte(&mut self, set: Set, word: &[u8], why: &str) -> Result<u8> {
+        u8::try_from(self.numbered(set, word, why)?).map_err(|_| wrong(word, why))
+    }
     /// Delete what `list` finds until it finds nothing, as each flush does.
     fn flush(
         &mut self,

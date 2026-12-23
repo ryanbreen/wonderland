@@ -1,5 +1,6 @@
 //! What no captured case can show: our own version text, a kernel without
-//! netlink(7), and a write to a file of sysctl(8).
+//! netlink(7), and a write to a file of sysctl(8). One test also tries more
+//! refused numbers than are worth a case each.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -92,4 +93,85 @@ fn flushing_the_route_cache_deletes_no_route() {
     let refused = format!("Cannot open \"/{FLUSH}\": No such file or directory\n");
     let got = ip(&root.0, &["route", "flush", "table", "cache"]);
     assert_eq!(got, (String::new(), refused, Some(1)));
+}
+
+#[test]
+fn a_number_too_great_for_its_field_is_refused() {
+    // The empty transcript refuses every request to the kernel. The messages
+    // are those of iproute2 6.15.0 for the same arguments.
+    let root = Root::new("numbers", &[("kernel", "")]);
+    for (command, word, why) in [
+        (
+            "route flush table 101 proto",
+            "260",
+            "invalid \"protocol\"\n",
+        ),
+        ("route flush table 101 scope", "256", "invalid \"scope\"\n"),
+        (
+            "route flush table 101 type",
+            "257",
+            "node type value is invalid\n",
+        ),
+        (
+            "route flush table 101 tos",
+            "0x100",
+            "TOS value is invalid\n",
+        ),
+        (
+            "route flush table 101 realms",
+            "1/65541",
+            "invalid realms\n",
+        ),
+        ("route flush table 101 realms", "65537/", "invalid realms\n"),
+        ("route flush table 101 realms", "1//", "invalid realms\n"),
+        (
+            "route del 127.9.0.0/16 proto",
+            "256",
+            "\"protocol\" value is invalid\n",
+        ),
+        (
+            "route del 127.9.0.0/16 scope",
+            "509",
+            "invalid \"scope\" value\n",
+        ),
+        (
+            "route del 127.9.0.0/16 tos",
+            "0x110",
+            "\"tos\" value is invalid\n",
+        ),
+        (
+            "route add 127.9.0.0/16 realms",
+            "65536/5",
+            "\"realm\" value is invalid\n",
+        ),
+        ("route get 127.9.0.1 tos", "0x110", "TOS value is invalid\n"),
+        ("rule flush dsfield", "0x110", "TOS value is invalid\n"),
+        (
+            "rule del protocol",
+            "256",
+            "\"protocol\" value is invalid\n",
+        ),
+        ("rule add realms", "1/65537", "invalid realms\n"),
+        ("addr flush scope", "510", "invalid \"scope\"\n"),
+        ("addr flush proto", "256", "\"proto\" value is invalid\n"),
+        ("addr add 127.9.0.1/8 scope", "256", "invalid scope value."),
+        (
+            "addr add 127.9.0.1/8 proto",
+            "257",
+            "\"proto\" value is invalid\n",
+        ),
+        ("neigh flush nud", "384", "nud state is bad"),
+        ("neigh flush protocol", "260", "invalid \"protocol\"\n"),
+        (
+            "neigh add 127.9.0.1 protocol",
+            "260",
+            "\"protocol\" value is invalid\n",
+        ),
+        ("link add name test5 type vlan id", "65543", "id is invalid"),
+    ] {
+        let args: Vec<_> = command.split(' ').chain([word]).collect();
+        let want = format!("Error: argument \"{word}\" is wrong: {why}\n");
+        let got = ip(&root.0, &args);
+        assert_eq!(got, (String::new(), want, Some(255)), "{args:?}");
+    }
 }

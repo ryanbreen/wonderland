@@ -155,23 +155,24 @@ impl Ip<'_> {
             match key {
                 b"to" => {
                     let p = Prefix::parse(words.value()?, wanted.family)?;
+                    // Without a family, `all` is no filter.
                     if p.family != 0 {
-                        wanted.family = p.family
+                        wanted.family = p.family;
+                        wanted.to = Some(p)
                     }
-                    wanted.to = Some(p)
                 }
                 b"scope" => {
                     let word = words.value()?;
                     wanted.scope = match word {
                         b"all" => None,
-                        _ => Some(self.numbered(Set::Scope, word, "invalid \"scope\"\n")? as u8),
+                        _ => Some(self.byte(Set::Scope, word, "invalid \"scope\"\n")?),
                     }
                 }
                 b"label" => wanted.label = Some(words.value()?.into()),
                 b"proto" => {
                     let word = words.value()?;
                     let why = "\"proto\" value is invalid\n";
-                    wanted.protocol = Some(self.numbered(Set::AddressProtocol, word, why)? as u8)
+                    wanted.protocol = Some(self.byte(Set::AddressProtocol, word, why)?)
                 }
                 b"dynamic" => wanted.clear |= PERMANENT,
                 b"-dynamic" => wanted.set |= PERMANENT,
@@ -457,7 +458,7 @@ impl Ip<'_> {
                 b"anycast" => anycast = Some(Prefix::address(words.value()?, family)?.bytes),
                 b"scope" => {
                     let word = words.value()?;
-                    scope = Some(self.numbered(Set::Scope, word, "invalid scope value.")? as u8)
+                    scope = Some(self.byte(Set::Scope, word, "invalid scope value.")?)
                 }
                 b"dev" => dev = Some(words.value()?),
                 b"label" => label = Some(words.value()?),
@@ -469,7 +470,7 @@ impl Ip<'_> {
                 b"proto" => {
                     let word = words.value()?;
                     let why = "\"proto\" value is invalid\n";
-                    protocol = Some(self.numbered(Set::AddressProtocol, word, why)? as u8)
+                    protocol = Some(self.byte(Set::AddressProtocol, word, why)?)
                 }
                 b"home" | b"nodad" | b"optimistic" | b"mngtmpaddr" | b"noprefixroute"
                 | b"autojoin" => bits |= flag(key).unwrap_or(0),

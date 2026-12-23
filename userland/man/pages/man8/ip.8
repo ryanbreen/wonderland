@@ -119,8 +119,9 @@ List routes. root PREFIX selects the routes within PREFIX, match the ones that
 hold it, and exact only its own, which is the default. TABLE is a name, a
 number, all, or cache, which selects the routes that the kernel cached. via
 compares the gateway of the route itself, not the gateways of its next hops.
-FAMILY is inet or inet6. REALMS is FROM/TO, FROM/ for any TO, or
-TO alone.
+FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even
+::/0. The IPv6 routes of one table need \-6. REALMS is FROM/TO, FROM/ for any TO,
+or TO alone.
 .TP
 .B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
@@ -156,8 +157,8 @@ ones unless nud names them.
 .TP
 .B rule show \fR[SELECTOR]... [table TABLE]
 List the rules that choose a routing table. A PREFIX without a word before it
-stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tos, a
-tunnel, or an ipproto select every rule. An action, such as goto, or realms is an
+stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tunnel, or
+an ipproto select every rule. TOS is hexadecimal, here and for routes. An action, such as goto, or realms is an
 error here and in flush. protocol PROTO selects by who added the rule, and only
 in flush.
 .TP

@@ -1109,8 +1109,10 @@ impl<'a> Changes<'a> {
         while let Some(key) = words.next() {
             match (kind, key) {
                 (b"vlan", b"id") => {
-                    let id = words.number("id is invalid\n")?;
-                    self.data.push((1, (id as u16).to_ne_bytes().into()))
+                    let word = words.value()?;
+                    let id = number(word).and_then(|n| u16::try_from(n).ok());
+                    let id = id.ok_or_else(|| wrong(word, "id is invalid"))?;
+                    self.data.push((1, id.to_ne_bytes().into()))
                 }
                 (b"vlan", b"protocol") => {
                     let word = words.value()?;

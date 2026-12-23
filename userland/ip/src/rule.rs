@@ -170,7 +170,7 @@ impl<'a> Spec<'a> {
                 }
                 b"tos" | b"dsfield" => {
                     let word = words.value()?;
-                    self.tos = Some(ip.numbered(Set::Field, word, "TOS value is invalid\n")? as u8)
+                    self.tos = Some(ip.byte(Set::Field, word, "TOS value is invalid\n")?)
                 }
                 b"dscp" => {
                     let word = words.value()?;
@@ -190,7 +190,7 @@ impl<'a> Spec<'a> {
                     let (mark, other) = pair(word, b'/').ok_or_else(bad)?;
                     self.mark = Some((mark, mask.then_some(other)))
                 }
-                b"realms" => self.realms = Some(ip.realms(words.value()?, crate::route::REALM)?),
+                b"realms" => self.realms = Some(ip.realms(words.value()?, "invalid realms\n")?.0),
                 b"protocol" => {
                     let word = words.value()?;
                     let why = if filter {
@@ -201,7 +201,7 @@ impl<'a> Spec<'a> {
                     self.protocol = if filter && word == b"all" {
                         None
                     } else {
-                        Some(ip.numbered(Set::Protocol, word, why)? as u8)
+                        Some(ip.byte(Set::Protocol, word, why)?)
                     }
                 }
                 b"table" | b"lookup" => {
@@ -266,7 +266,7 @@ impl<'a> Spec<'a> {
         Ok(())
     }
     /// Whether a filter takes a rule. A prefix of no length, and a zero in
-    /// place of any number but a priority, a port, or a user, take every rule.
+    /// place of a table, a mark, a tunnel, or an ipproto, take every rule.
     fn admits(&self, r: &Rule) -> bool {
         let a = &r.attrs;
         let within = |want: &Option<Prefix>, attr: u16, len: u8| {
@@ -286,7 +286,7 @@ impl<'a> Spec<'a> {
             && within(&self.from, FROM, r.from_len)
             && within(&self.to, TO, r.to_len)
             && self.priority.is_none_or(|p| p == r.priority())
-            && self.tos.is_none_or(|t| t == 0 || t == r.tos)
+            && self.tos.is_none_or(|t| t == r.tos)
             && self.dscp.is_none_or(|(d, m)| {
                 m == 0 || a.u8(CODE_POINT) == Some(d) && a.u8(CODE_POINT_MASK).unwrap_or(0x3f) == m
             })
