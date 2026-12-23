@@ -25,3 +25,4 @@ return-w	Homebrew bc	bc 1.08.2
 negative-exp	Homebrew bc	bc 1.08.2
 stray	Homebrew bc	bc 1.08.2
 random-range	Homebrew bc	bc 1.08.2
+interactive	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 bc	bc 1.07.1-4+b1
