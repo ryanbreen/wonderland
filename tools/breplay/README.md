@@ -226,7 +226,8 @@ resolver. On Linux it can read `/etc/hosts`.
 getent's `loopback` case reads `/etc/hosts` on both hosts, because
 `-s files` looks up the address there. nc's `listen` case may bind and
 accept on its loopback port under the macOS profile; the client that drives
-it waits for nc's `Listening on` line before it connects.
+it waits for nc's `Listening on` line before it connects. ping6's cases send
+their requests to `::1`, and the macOS profile lets them reach loopback alone.
 
 `{uname:s}` and the fields `n`, `r`, `v`, and `m` in an expected stdout are
 filled in from the host's uname(1). btest fills them from uname(2).

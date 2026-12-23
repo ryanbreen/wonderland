@@ -155,7 +155,8 @@ answers on a kernel without SELinux, and bcapture records them: chcon's
 refusal to write a context (`failed to change context of ...: Operation
 not permitted`), since that attribute needs CAP_SYS_ADMIN, and runcon's
 exit status 125 after its own diagnostic. bcapture also records iptunnel's
-exit status 255 after a diagnostic, which stands for a refused tunnel. In a
+exit status 255 after a diagnostic, which stands for a refused tunnel, and
+swapon's and swapoff's, which stands for an area they could not use. In a
 `BTEST_UNPRIVILEGED`
 case, bcapture records the privilege refusals of four network
 commands, which are the behavior those cases pin: nameif's `cannot change
@@ -186,7 +187,9 @@ without those three capabilities, in a fixture directory that user owns. A
 `etc/shadow` read-only over the image's, as btest's root directory for the
 case supplies them on the guest (see `userland/btest/README.md`). It mounts
 the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
-has them, for getsubids. For chmem and chcpu, which have no option for another
+has them, for getsubids, newuidmap, and newgidmap. For swapon and swapoff it
+mounts the fixture's `etc/fstab` and `proc/swaps`, so neither command sees the
+Docker host's swap areas, and without SYS_ADMIN neither can change one. For chmem and chcpu, which have no option for another
 sysfs, it mounts the case's own copy of the fixture's `sys` over `/sys`,
 writable, so the reference reads and changes the fixture and never the
 machine's sysfs.

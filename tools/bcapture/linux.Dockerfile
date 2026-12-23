@@ -98,3 +98,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends xzdec \
 RUN apt-get update && apt-get install -y --no-install-recommends info \
     && dpkg-query -W -f='${Package}\t${Version}\n' info >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# ping6, which is iputils's ping by another name. Its package conflicts with
+# inetutils-ping, ping's own reference, so it is unpacked beside it.
+RUN apt-get update && cd /tmp && apt-get download iputils-ping \
+    && dpkg-deb -x iputils-ping_*.deb /opt/iputils \
+    && printf 'iputils-ping %s\n' "$(dpkg-deb -f iputils-ping_*.deb Version)" > /opt/iputils/version \
+    && test -x /opt/iputils/usr/bin/ping6 \
+    && apt-get install -y --no-install-recommends libidn2-0 \
+    && rm -rf /tmp/iputils-ping_*.deb /var/lib/apt/lists/*

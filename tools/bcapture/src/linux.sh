@@ -8,6 +8,8 @@ case "$1" in
             exit
         fi ;;
     klogd) printf '/opt/records/klogd\tsysklogd 1.5.1-r5\n'; exit ;;
+    # Debian's ping package is one of two. ping6 is the other's, unpacked here.
+    ping6) printf '/opt/iputils/usr/bin/ping6\t'; cat /opt/iputils/version; exit ;;
     crond) set -- cron ;;
     tftpd) set -- in.tftpd ;;
     last|lastb|lastlog|mesg|utmpdump|write|runlevel|init|shutdown|halt|reboot|poweroff)

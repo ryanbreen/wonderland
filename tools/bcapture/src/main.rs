@@ -486,9 +486,15 @@ impl Oracle {
                         }
                         mount(&file, &format!("/{file_name}"));
                     }
-                    // getsubids reads the subordinate ID files, subuid(5) and
-                    // subgid(5), which a fixture may supply beside the three.
-                    for file_name in ["etc/subuid", "etc/subgid"] {
+                    // getsubids, newuidmap, and newgidmap read the subordinate
+                    // ID files, subuid(5) and subgid(5), and swapon and swapoff
+                    // fstab(5) and the kernel's list of swap areas (proc(5)). A
+                    // fixture may supply these beside the three.
+                    let more: &[&str] = match self.name() {
+                        "swapon" | "swapoff" => &["etc/fstab", "proc/swaps"],
+                        _ => &["etc/subuid", "etc/subgid"],
+                    };
+                    for file_name in more {
                         let Ok(file) = scratch.join(file_name).canonicalize() else {
                             continue;
                         };
@@ -1008,10 +1014,15 @@ fn capture(
     // after a diagnostic.
     let iptunnel_failure =
         oracle.name() == "iptunnel" && status.code() == Some(255) && !raw.is_empty();
+    // swapon and swapoff exit 255 for an area they cannot use or find, after a
+    // diagnostic.
+    let swap_failure =
+        matches!(oracle.name(), "swapon" | "swapoff") && status.code() == Some(255) && raw.starts_with(b"swapo");
     if !matches!(oracle, Oracle::Brew(_))
         && !sigpipe
         && !runcon_failure
         && !iptunnel_failure
+        && !swap_failure
         && !matches!(status.code(), Some(0..=123))
     {
         return Err(format!(

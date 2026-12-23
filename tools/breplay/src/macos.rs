@@ -131,6 +131,15 @@ pub fn command(
             profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
         }
     }
+    if program == "ping6" {
+        // Every case names this host's own address. Finding the source address
+        // binds a UDP socket.
+        profile.push_str(
+            r#"(allow network-outbound (remote ip "localhost:*"))
+            (allow network-inbound (local ip "localhost:*"))
+            (allow network-bind (local ip "*:*"))"#,
+        );
+    }
     if program == "syslogd" && case.id == "inet" {
         // -r binds a loopback UDP port, and --input sends each line to it.
         profile.push_str(
