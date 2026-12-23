@@ -41,6 +41,15 @@ userland/setfont/fonts/generate.py. The DejaVu fonts license, which includes
 the Bitstream Vera and Arev fonts terms, is in
 userland/setfont/fonts/LICENSE-DejaVu and applies to those two files.
 
+Root certificates, in the history only
+--------------------------------------
+
+Earlier commits hold userland/crates/bu-tls/tests/data/ca-certificates.der, test
+data that is no longer in the tree. It is a copy of Mozilla's list of root
+certificates, in the form that https://curl.se/ca/cacert.pem gives it, converted to
+DER. Mozilla publishes that list under the Mozilla Public License, Version 2.0
+(https://mozilla.org/MPL/2.0/), and those terms, not this repository's, apply to it.
+
 Hyphenation patterns
 --------------------
 
