@@ -15,9 +15,8 @@ no tag run there (`hosts.tsv`), and the others need root.
 
 The host tests (`cargo test -p swapon`) cover what needs privilege or a real
 area, with the system call replaced: the flags for a priority and a discard
-policy, the checks of an area's owner, mode, size, and holes, the page size
-and `-f`, `-a` with areas in use, the kernel's errors, one that has no swap
-support among them, and the help and version output.
+policy, the checks of an area's mode, size, and holes, the page size and `-f`,
+`-a` with areas in use, a call that fails, and the help and version output.
 
 These answers are Wonderland's own:
 

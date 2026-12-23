@@ -18,8 +18,8 @@ The reference prints its usage after every other refusal, and bcapture does
 not record usage text. The host tests (`cargo test -p bu-subid`) cover those,
 for newgidmap too: a process that is another user's or is gone, a process ID
 that is a path, the map that is written, ranges that meet, a caller that no
-account names, files that cannot be read, a kernel without the map, and
-`--help` and `--version`.
+account names, files that cannot be read, a map that the kernel refuses,
+`--help`, and `--version`.
 
 These answers are Wonderland's own:
 

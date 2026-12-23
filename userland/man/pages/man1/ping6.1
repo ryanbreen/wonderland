@@ -19,8 +19,10 @@ are one program.
 .PP
 .I host
 is a name or an IPv6 address. A link\-local address needs the interface as
-well: fe80::1%eth0, or
-.BR "\-I eth0" .
+well. Add a percent sign and its name to the address, as in
+.BR %eth0 ,
+or use
+.BR \-I .
 .PP
 The interrupt signal prints the totals and stops. The quit signal prints the
 totals so far and goes on.

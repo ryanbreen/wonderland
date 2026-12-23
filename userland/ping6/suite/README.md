@@ -13,8 +13,8 @@ so after a capture each is replaced by `{time}`, which matches any number
 
 ping6 is ping with IPv6 as its default, one program, so this suite covers
 `ping -6` as well. The host tests (`cargo test -p ping`, and bu-sys's for the
-socket) cover the option values, the reports, the schedule of `-A`, `-f`,
-`-l`, and `-w`, the ICMPv6 errors, and the help and version output.
+socket) cover the option values, the figures, the schedule of `-A`, `-f`,
+`-c`, and `-w`, and a reply whose data changed.
 
 A guest needs IPv6 sockets for the cases that send. Without them ping6 prints
 the error of socket(2), and only the cases that end before a socket is opened
