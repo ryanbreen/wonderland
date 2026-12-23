@@ -252,7 +252,7 @@ impl Zip {
         } else {
             &[]
         };
-        let text = cause.to_string();
+        let text = bu_diag::file_error(cause);
         let own: &[&[u8]] = &[text.as_bytes()];
         for line in if lines.is_empty() { own } else { lines } {
             if let Err(e) = self.report.warn(&[line]) {
@@ -672,6 +672,7 @@ impl Zip {
         if let Some(m) = meta {
             item.path = Some(p.to_owned());
             item.read = Some(m.clone());
+            item.named = fs::symlink_metadata(p).ok();
             if m.is_symlink() {
                 item.length = m.len();
             } else if !dir {
@@ -864,7 +865,8 @@ impl Zip {
             match source.and_then(|s| self.verify(s)) {
                 Ok(good) => good,
                 Err(e) => {
-                    self.report.show(&[e.to_string().as_bytes(), b"\n"])?;
+                    self.report
+                        .show(&[bu_diag::file_error(&e).as_bytes(), b"\n"])?;
                     false
                 }
             }
@@ -1100,6 +1102,7 @@ impl Zip {
     /// this leaves empty.
     fn remove(&mut self) -> Result<u8> {
         let mut status = 0;
+        let mut changes = Changes::default();
         for item in self.archive.items.iter().rev() {
             let Some(p) = item.path.as_deref().filter(|_| item.is_new()) else {
                 continue;
@@ -1109,15 +1112,8 @@ impl Zip {
                     Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
                     other => other,
                 }
-            } else if self
-                .metadata(p)
-                .is_ok_and(|now| item.read.as_ref().is_none_or(|read| changed(read, &now)))
-            {
-                // A log can have been rotated or extended since it was read.
-                Err(io::Error::other("changed after it was read"))
             } else {
-                // This can also be a link whose file is gone by now.
-                fs::remove_file(p)
+                changes.remove(item, p, self.o.has("y"))
             };
             if let Err(e) = result {
                 let cause = bu_diag::file_error(&e);
@@ -1131,11 +1127,53 @@ impl Zip {
     }
 }
 
-/// Whether the file read is no longer the one found, or has other data.
-fn changed(read: &fs::Metadata, now: &fs::Metadata) -> bool {
-    let id = |m: &fs::Metadata| (m.dev(), m.ino());
-    let data = |m: &fs::Metadata| (m.len(), m.mtime(), m.mtime_nsec());
-    id(read) != id(now) || read.is_file() && data(read) != data(now)
+/// The change times that -m itself gave to files, by device and inode: to
+/// delete one name of a file changes the file for its other names.
+#[derive(Default)]
+struct Changes(BTreeMap<(u64, u64), (i64, i64)>);
+
+impl Changes {
+    /// Whether the object read is no longer the one found, or was written to.
+    /// A writer can set the modification time back, but not the change time.
+    fn since(&self, read: &fs::Metadata, now: &fs::Metadata) -> bool {
+        let id = |m: &fs::Metadata| (m.dev(), m.ino());
+        let data = |m: &fs::Metadata| (m.len(), m.mtime(), m.mtime_nsec());
+        let time = |m: &fs::Metadata| (m.ctime(), m.ctime_nsec());
+        let ours = self.0.get(&id(read)).copied();
+        id(read) != id(now)
+            || read.file_type() != now.file_type()
+            || (read.is_file() || read.is_symlink()) && data(read) != data(now)
+            || read.is_file() && ours.unwrap_or(time(read)) != time(now)
+    }
+
+    /// Delete the name of an entry's file, if it still leads to what was read.
+    fn remove(&mut self, item: &Item, p: &Path, links: bool) -> Result<()> {
+        // A log can have been rotated or extended since it was read.
+        let changed = || Err(io::Error::other("changed after it was read"));
+        let (Some(read), Some(named)) = (&item.read, &item.named) else {
+            return changed();
+        };
+        let now = fs::symlink_metadata(p)?;
+        if self.since(named, &now) {
+            return changed();
+        }
+        if now.is_symlink() && !links {
+            match fs::metadata(p) {
+                Ok(file) if self.since(read, &file) => return changed(),
+                // Its file was an entry too, and is gone by now.
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        let shared = now.is_file() && now.nlink() > 1;
+        let file = if shared { File::open(p).ok() } else { None };
+        fs::remove_file(p)?;
+        if let Some(left) = file.and_then(|f| f.metadata().ok()) {
+            let time = (left.ctime(), left.ctime_nsec());
+            self.0.insert((left.dev(), left.ino()), time);
+        }
+        Ok(())
+    }
 }
 
 /// Put a finished file in place, also from another file system.

@@ -150,6 +150,38 @@ fn moving_keeps_a_file_that_changed_after_it_was_read() {
         assert!(made.windows(6).any(|w| w == b"first\n"));
         fs::remove_file(dir.0.join("a.zip")).unwrap();
     }
+    // Neither the length nor the modification time shows these two changes.
+    let old = "touch -t 202001010000 log";
+    for (change, left) in [
+        (format!("printf 'other\\n' > log && {old}"), true),
+        ("rm log && ln -s nowhere log".into(), false),
+    ] {
+        dir.write("log", b"first\n");
+        let mut set = Command::new("sh");
+        set.args(["-c", old]).current_dir(&dir.0);
+        assert!(set.status().unwrap().success());
+        let test = format!("{change} #");
+        let out = dir.zip(&["-m0", "-T", "-TT", &test, "a.zip", "log"]);
+        assert_eq!(out.status.code(), Some(18), "{change}");
+        assert_eq!(dir.exists("log"), left);
+        if left {
+            assert_eq!(dir.read("log"), b"other\n");
+        }
+        // A link that leads nowhere stays too.
+        fs::remove_file(dir.0.join("log")).unwrap();
+        fs::remove_file(dir.0.join("a.zip")).unwrap();
+    }
+    // To delete one name of a file changes the file, but this is no other
+    // program's doing: all its names can go.
+    dir.write("a", b"first\n");
+    fs::hard_link(dir.0.join("a"), dir.0.join("b")).unwrap();
+    symlink("a", dir.0.join("c")).unwrap();
+    fs::hard_link(dir.0.join("a"), dir.0.join("d")).unwrap();
+    let out = dir.zip(&["-m", "names.zip", "a", "b", "c", "d"]);
+    assert!(out.status.success(), "{}", text(&out.stdout));
+    for name in ["a", "b", "c", "d"] {
+        assert!(dir.0.join(name).symlink_metadata().is_err(), "{name}");
+    }
     // A link and its file can both go, in either order.
     for (link, file) in [("a", "b"), ("b", "a")] {
         dir.write(file, b"first\n");

@@ -121,7 +121,11 @@ impl Args {
 fn extract_first(mut reader: impl Read) -> Result<()> {
     // A pipe can deliver the signature in pieces; read up to four bytes first.
     let mut head = Vec::with_capacity(4);
-    reader.by_ref().take(4).read_to_end(&mut head)?;
+    match reader.by_ref().take(4).read_to_end(&mut head) {
+        // Nothing can be read from a directory, so it has no signature.
+        Err(e) if e.kind() != io::ErrorKind::IsADirectory => return Err(e),
+        _ => {}
+    }
     let gzip = head.starts_with(&[31, 139]);
     if !gzip && head != b"PK\x03\x04" {
         return Err(fail(
@@ -143,6 +147,58 @@ fn extract_first(mut reader: impl Read) -> Result<()> {
         }
     }
     w.flush()
+}
+
+/// zipnote's reason for a file without an end record.
+fn no_end(name: &[u8]) -> io::Error {
+    let lines: &[&[u8]] = &[
+        b"zipnote warning: missing end signature--probably not a zip file (did you\n",
+        b"zipnote warning: remember to use binary mode when you transferred it?)\n",
+        b"zipnote warning: (if you are trying to read a damaged archive try -F)\n",
+        b"zipnote error: Zip file structure invalid (",
+        name,
+        b")\n",
+    ];
+    fail(io::stderr(), lines, 3)
+}
+
+/// The archive `name` can't be opened, or is a directory.
+fn cannot_open(cmd: &str, a: &Args, name: &[u8], cause: &io::Error) -> io::Error {
+    if cmd == "zipnote" && cause.kind() == io::ErrorKind::IsADirectory {
+        return no_end(name);
+    }
+    if cmd != "zipinfo" {
+        let cause = bu_diag::file_error(cause);
+        let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
+        return fail(io::stderr(), &line, 1);
+    }
+    let given = a.paths[0].as_slice();
+    let mut text = Vec::new();
+    // The reference tries both names, and tells why a file is closed to it.
+    for name in [given, &[given, b".zip"].concat()] {
+        let file = fs::metadata(path(name)).is_ok_and(|m| m.is_file());
+        if let (true, Err(e)) = (file, File::open(path(name))) {
+            text.extend([b"error:  cannot open zipfile [ ", name, b" ]\n        "].concat());
+            text.extend(bu_diag::file_error(&e).bytes().chain([b'\n']));
+        }
+    }
+    // The listing forms -1 and -2 keep stdout for names only.
+    let out: Box<dyn Write> = if a.has(b'1') || a.has(b'2') {
+        Box::new(io::stderr())
+    } else {
+        Box::new(io::stdout())
+    };
+    let lines: &[&[u8]] = &[
+        &text,
+        b"zipinfo:  cannot find or open ",
+        given,
+        b", ",
+        given,
+        b".zip or ",
+        given,
+        b".ZIP.\n",
+    ];
+    fail(out, lines, 9)
 }
 
 fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
@@ -168,16 +224,9 @@ _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
             input = args.next()
         }
         return match input {
-            Some(p) if p != b"-" => extract_first(File::open(path(&p)).map_err(|e| {
-                if e.kind() == io::ErrorKind::NotFound {
-                    fail(
-                        io::stderr(),
-                        &[b"funzip error: cannot find input file\n"],
-                        2,
-                    )
-                } else {
-                    e
-                }
+            Some(p) if p != b"-" => extract_first(File::open(path(&p)).map_err(|_| {
+                let line: &[u8] = b"funzip error: cannot find input file\n";
+                fail(io::stderr(), &[line], 2)
             })?),
             _ => extract_first(io::stdin().lock()),
         }
@@ -194,28 +243,12 @@ _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
     }
     let dest = path(&name);
     let mut ar = {
-        let file = File::open(dest).map_err(|e| {
-            if cmd != "zipinfo" || e.kind() != io::ErrorKind::NotFound {
-                return e;
-            }
-            // The listing forms -1 and -2 keep stdout for names only.
-            let given = a.paths[0].as_slice();
-            let out: Box<dyn Write> = if a.has(b'1') || a.has(b'2') {
-                Box::new(io::stderr())
-            } else {
-                Box::new(io::stdout())
-            };
-            let lines: &[&[u8]] = &[
-                b"zipinfo:  cannot find or open ",
-                given,
-                b", ",
-                given,
-                b".zip or ",
-                given,
-                b".ZIP.\n",
-            ];
-            fail(out, lines, 9)
-        })?;
+        let file = File::open(dest)
+            .and_then(|f| match f.metadata()?.is_dir() {
+                true => Err(io::ErrorKind::IsADirectory.into()),
+                false => Ok(f),
+            })
+            .map_err(|e| cannot_open(cmd, &a, &name, &e))?;
         Archive::open(Source::new(file)?).map_err(|e| {
             if cmd != "zipnote"
                 || e.kind() != io::ErrorKind::InvalidData
@@ -223,15 +256,7 @@ _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
             {
                 return e;
             }
-            let lines: &[&[u8]] = &[
-                b"zipnote warning: missing end signature--probably not a zip file (did you\n",
-                b"zipnote warning: remember to use binary mode when you transferred it?)\n",
-                b"zipnote warning: (if you are trying to read a damaged archive try -F)\n",
-                b"zipnote error: Zip file structure invalid (",
-                &name,
-                b")\n",
-            ];
-            fail(io::stderr(), lines, 3)
+            no_end(&name)
         })?
     };
     match cmd {
@@ -271,7 +296,7 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
         Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Exit>()) {
             Some(exit) => exit.0.into(),
             None => {
-                eprintln!("{cmd}: {e}");
+                eprintln!("{cmd}: {}", bu_diag::file_error(&e));
                 ExitCode::FAILURE
             }
         },
