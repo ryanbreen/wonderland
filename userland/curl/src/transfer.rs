@@ -1,5 +1,5 @@
 use super::*;
-use crate::connect::{failure, Line, Place, Pool, Speech, OLDER, REFUSED};
+use crate::connect::{failure, Again, Line, Place, Pool, Speech, OLDER, REFUSED};
 use bu_http::{
     cookies::{Dialect, Jar},
     date, h2,
@@ -800,6 +800,7 @@ impl Session<'_> {
         let mut auth = opts.auth(&origin, login.clone())?;
         let mut answered = false;
         let mut speech = Speech::read(opts);
+        let mut refusals = 0;
         loop {
             if url.scheme == Scheme::Ftp {
                 return Err((1, "unsupported protocol"));
@@ -823,8 +824,8 @@ impl Session<'_> {
             let mut line = match kept {
                 Some(line) => line,
                 None => {
-                    info.connects += 1;
-                    Line::open(opts, &url, place, speech, deadline, &mut headers)?
+                    let (headers, connects) = (&mut headers, &mut info.connects);
+                    Line::open(opts, &url, place, speech, deadline, headers, connects)?
                 }
             };
             line.settle(deadline);
@@ -850,9 +851,18 @@ impl Session<'_> {
             let limits = (self.rate, deadline);
             let reply = match line.exchange(&req, bytes, limits, &mut headers) {
                 Ok(reply) => reply,
-                // The server can close a connection at any time between two
-                // requests, so this one gets a new connection.
-                Err((true, error)) if reused && error != TIME => {
+                // As the reference does it, whatever the request asks for: once
+                // when a kept connection ends, and up to five times when an
+                // HTTP/2 server did not take the request.
+                Err((Again::Silent, error)) if reused && error != TIME => {
+                    self.lines.0.clear();
+                    continue;
+                }
+                Err((Again::Refused, _)) => {
+                    if refusals == 5 {
+                        return Err((56, "Connection died, tried 5 times before giving up"));
+                    }
+                    refusals += 1;
                     self.lines.0.clear();
                     continue;
                 }
@@ -886,7 +896,7 @@ impl Session<'_> {
                 && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok()
             {
                 answered = true;
-                if line.skip(reply) {
+                if line.skip(reply)? {
                     self.lines.keep(line);
                 }
                 continue;
@@ -928,7 +938,7 @@ impl Session<'_> {
                     }
                     info.hops += 1;
                     answered = false;
-                    if line.skip(reply) {
+                    if line.skip(reply)? {
                         self.lines.keep(line);
                     }
                     continue;
@@ -988,7 +998,7 @@ impl Session<'_> {
                     reply.copy_body(&mut line, &mut sink)
                 };
                 info.size = copied.map_err(failure)?;
-                if line.idle(lasts) {
+                if line.finish(lasts)? {
                     self.lines.keep(line);
                 }
             }

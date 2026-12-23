@@ -6,6 +6,7 @@ pub mod hpack;
 #[cfg(test)]
 mod tests;
 
+use crate::Pace;
 use hpack::Decoder;
 use std::{
     fmt,
@@ -26,7 +27,7 @@ const IDLE: usize = 1000;
 pub const DATA: u8 = 0;
 pub const HEADERS: u8 = 1;
 const PRIORITY: u8 = 2;
-const RST_STREAM: u8 = 3;
+pub const RST_STREAM: u8 = 3;
 pub const SETTINGS: u8 = 4;
 const PUSH_PROMISE: u8 = 5;
 const PING: u8 = 6;
@@ -45,6 +46,9 @@ const PRIORITIZED: u8 = 32;
 pub enum Fault {
     /// The server ended this stream with this code (section 7).
     Stream(u32, u32),
+    /// The server says that it did nothing with this stream, so the request can
+    /// go out again (section 8.7).
+    Refused(u32),
     /// The server broke a rule or one of the limits.
     Protocol(&'static str),
 }
@@ -86,6 +90,7 @@ impl fmt::Display for Fault {
                 "HTTP/2 stream {id} was not closed cleanly: {} (err {code})",
                 Self::name(*code)
             ),
+            Self::Refused(id) => write!(f, "HTTP/2 stream {id} was refused"),
             Self::Protocol(reason) => write!(f, "HTTP/2: {reason}"),
         }
     }
@@ -241,7 +246,14 @@ fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     Some(block)
 }
 
-/// Ask, write the body, then read the reply. After that, the connection takes
+/// What is left of a body when the reply begins.
+struct Rest {
+    body: Vec<u8>,
+    at: usize,
+    pace: Pace,
+}
+
+/// Ask, send the body, then read the reply. After that, the connection takes
 /// another request.
 pub struct Exchange<S: Read> {
     io: BufReader<S>,
@@ -264,6 +276,7 @@ pub struct Exchange<S: Read> {
     sent: bool,
     ended: bool,
     replied: bool,
+    rest: Option<Rest>,
     /// The reply to a HEAD request has a length but no body.
     head: bool,
     /// The bytes that content-length still promises.
@@ -303,6 +316,7 @@ impl<S: Read + Write> Exchange<S> {
         self.used[1] = 0;
         self.ended = false;
         self.replied = false;
+        self.rest = None;
         self.expected = None;
         self.idle = 0;
         headers(&mut out, self.id, &block, !body);
@@ -334,6 +348,7 @@ impl<S: Read + Write> Exchange<S> {
             sent: false,
             ended: false,
             replied: false,
+            rest: None,
             head,
             expected: None,
             idle: 0,
@@ -346,15 +361,80 @@ impl<S: Read + Write> Exchange<S> {
         stream.write_all(bytes)?;
         stream.flush()
     }
+    /// Send the body, up to its end or to the start of the reply. A server can
+    /// want to send a part of the reply before it takes more of the body, so
+    /// what is left goes out as the reply is read.
+    pub fn send(&mut self, body: &[u8], mut pace: Pace) -> io::Result<()> {
+        let mut left = body;
+        while !(left.is_empty() || self.replied) {
+            if self.room() == 0 {
+                self.step()?;
+            } else {
+                let n = pace.write(left, |data| self.part(data))?;
+                left = &left[n..];
+            }
+        }
+        if left.is_empty() {
+            return self.finish();
+        }
+        // After the end of the reply, the rest is of no use to the server. The
+        // stream stays half open, so the connection is not idle.
+        if !self.ended {
+            let body = left.to_vec();
+            self.rest = Some(Rest { body, at: 0, pace });
+        }
+        Ok(())
+    }
+    /// How much of the body the server has room for, in one frame.
+    fn room(&self) -> usize {
+        self.stream.min(self.connection).clamp(0, FRAME as i64) as usize
+    }
+    fn part(&mut self, data: &[u8]) -> io::Result<usize> {
+        let size = data.len().min(self.room());
+        let mut out = Vec::with_capacity(size + 9);
+        frame(&mut out, DATA, 0, self.id, &data[..size]);
+        self.push(&out)?;
+        self.idle = 0;
+        self.stream -= size as i64;
+        self.connection -= size as i64;
+        Ok(size)
+    }
     /// End the body.
-    pub fn finish(&mut self) -> io::Result<()> {
-        if !self.sent && !self.ended {
+    fn finish(&mut self) -> io::Result<()> {
+        if !self.sent {
             let mut out = Vec::new();
             frame(&mut out, DATA, END, self.id, &[]);
-            self.push(&out)?;
+            match self.push(&out) {
+                // The reply is here, so only the connection is of no more use.
+                Err(_) if self.ended => {}
+                result => {
+                    result?;
+                    self.sent = true;
+                }
+            }
         }
-        self.sent = true;
         Ok(())
+    }
+    /// Send some of what is left of the body, if there is room for it.
+    fn feed(&mut self) -> bool {
+        if self.room() == 0 {
+            return false;
+        }
+        let Some(mut rest) = self.rest.take() else {
+            return false;
+        };
+        let data = &rest.body[rest.at..];
+        // A server that takes no more of the body can still reply, and
+        // without a reply, reading fails too.
+        let Ok(n) = rest.pace.write(data, |data| self.part(data)) else {
+            return false;
+        };
+        rest.at += n;
+        if rest.at < rest.body.len() {
+            self.rest = Some(rest);
+            return true;
+        }
+        self.finish().is_ok()
     }
 
     /// Handle the next frame, or tell the server why this is the end.
@@ -399,7 +479,18 @@ impl<S: Read + Write> Exchange<S> {
             RST_STREAM => {
                 let code = <[u8; 4]>::try_from(&next.payload[..]);
                 let code = code.map_err(|_| Fault::Protocol("invalid reset"))?;
-                return Err(Fault::Stream(self.id, u32::from_be_bytes(code)).into());
+                match u32::from_be_bytes(code) {
+                    // The reply is complete, and the server wants no more of
+                    // the body (section 8.1).
+                    0 if self.replied && self.expected.is_none_or(|left| left == 0) => {
+                        self.rest = None;
+                        self.sent = true;
+                        self.ended = true;
+                    }
+                    0 if self.replied => return Err(io::ErrorKind::UnexpectedEof.into()),
+                    7 if !self.replied => return Err(Fault::Refused(self.id).into()),
+                    code => return Err(Fault::Stream(self.id, code).into()),
+                }
             }
             SETTINGS => self.settings(&next)?,
             PUSH_PROMISE => ensure(false, "a pushed reply")?,
@@ -422,8 +513,12 @@ impl<S: Read + Write> Exchange<S> {
                 };
                 // An open stream goes on, unless the server says otherwise.
                 self.leaving = true;
+                let fault = Fault::Stream(self.id, number(4));
+                if number(0) & 0x7fff_ffff < self.id && !self.replied && !fault.older() {
+                    return Err(Fault::Refused(self.id).into());
+                }
                 if number(0) & 0x7fff_ffff < self.id || number(4) != 0 {
-                    return Err(Fault::Stream(self.id, number(4)).into());
+                    return Err(fault.into());
                 }
             }
             WINDOW_UPDATE => {
@@ -572,37 +667,12 @@ impl<S: Read + Write> Read for Exchange<S> {
             if !out.is_empty() {
                 self.push(&out)?;
             }
-            self.step()?;
+            if !self.feed() {
+                self.step()?;
+            }
         }
         let n = (&self.out[self.at..]).read(buf)?;
         self.at += n;
         Ok(n)
-    }
-}
-impl<S: Read + Write> Write for Exchange<S> {
-    /// Send part of the body, as much as the server has room for.
-    fn write(&mut self, body: &[u8]) -> io::Result<usize> {
-        loop {
-            if self.ended || self.sent || body.is_empty() {
-                // The server has replied, and the rest is of no use to it. The
-                // stream stays half open, so the connection is not idle.
-                return Ok(body.len());
-            }
-            let room = self.stream.min(self.connection).clamp(0, FRAME as i64);
-            let size = body.len().min(room as usize);
-            if size > 0 {
-                let mut out = Vec::with_capacity(size + 9);
-                frame(&mut out, DATA, 0, self.id, &body[..size]);
-                self.push(&out)?;
-                self.idle = 0;
-                self.stream -= size as i64;
-                self.connection -= size as i64;
-                return Ok(size);
-            }
-            self.step()?;
-        }
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.io.get_mut().flush()
     }
 }

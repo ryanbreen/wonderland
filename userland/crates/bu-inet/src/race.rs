@@ -161,6 +161,9 @@ fn a_silent_address_does_not_hold_up_the_next() {
     // A refusal starts the next attempt at once and is what a failure reports.
     let error = race(&[good, good], Duration::from_secs(60), limit).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+    // The lookup of a name can use up the time.
+    let error = race(&[silent], HEAD_START, Some(Duration::ZERO)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     let limit = Some(Duration::from_millis(100));
     let error = race(&[silent, silent], Duration::from_millis(10), limit).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);

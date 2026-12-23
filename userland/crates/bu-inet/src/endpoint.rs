@@ -26,10 +26,15 @@ pub fn fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 /// The first name /etc/hosts gives an address.
 pub fn hosts_name(ip: IpAddr) -> Option<Vec<u8>> {
-    config("/etc/hosts").ok()?.split(|b| *b == b'\n').find_map(|line| {
-        let mut words = fields(line);
-        (words.next().and_then(crate::parse_ip) == Some(ip)).then(|| words.next().map(Vec::from)).flatten()
-    })
+    config("/etc/hosts")
+        .ok()?
+        .split(|b| *b == b'\n')
+        .find_map(|line| {
+            let mut words = fields(line);
+            (words.next().and_then(crate::parse_ip) == Some(ip))
+                .then(|| words.next().map(Vec::from))
+                .flatten()
+        })
 }
 pub fn service(name: &[u8], proto: &[u8]) -> io::Result<u16> {
     if let Ok(p) = std::str::from_utf8(name).unwrap_or("").parse() {
@@ -100,7 +105,11 @@ pub fn endpoints(host: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
 pub fn reason(error: &io::Error) -> String {
     use io::ErrorKind::*;
     // EMSGSIZE, for which std has no kind.
-    let too_long = if cfg!(any(target_os = "linux", target_os = "breenix")) { 90 } else { 40 };
+    let too_long = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+        90
+    } else {
+        40
+    };
     if error.raw_os_error() == Some(too_long) {
         return "Message too long".into();
     }
@@ -137,6 +146,8 @@ pub fn try_addresses<T>(
 }
 pub fn connect(addr: SocketAddr, timeout: Option<Duration>) -> io::Result<TcpStream> {
     let s = match timeout {
+        // The system takes no limit of zero, which is one that has passed.
+        Some(Duration::ZERO) => return Err(io::ErrorKind::TimedOut.into()),
         Some(t) => TcpStream::connect_timeout(&addr, t)?,
         None => TcpStream::connect(addr)?,
     };

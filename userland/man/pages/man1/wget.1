@@ -174,6 +174,11 @@ the next two options is given. With
 .B \-c
 another try continues the file, and otherwise it starts over. Output that
 went to standard output is not repeated.
+.IP
+A server can close the connection of the last file just as the next request
+goes out. That is a failed try where N or one of the next two options is given.
+Otherwise the request goes out once more, unless it is one such as POST, which
+the server could then act on twice.
 .TP
 .BI "\-\-waitretry=" TIME
 Pause for one second before the second try, two before the third, and so on,

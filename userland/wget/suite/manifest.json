@@ -858,6 +858,40 @@
       }
     },
     {
+      "id": "kept-lost-once",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "-t",
+        "1",
+        "--post-data=abc",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/lost"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-lost-tries",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "-t",
+        "2",
+        "--post-data=abc",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/lost"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "kept-post",
       "argv": [
         "-q",

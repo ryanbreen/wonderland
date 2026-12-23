@@ -218,6 +218,8 @@ struct Reply {
     body: String,
     /// End the connection after the reply.
     last: bool,
+    /// Over HTTP/2, reset the stream after the body instead of its end.
+    cut: bool,
 }
 /// None ends the connection without a reply.
 fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<Reply>> {
@@ -233,6 +235,7 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             text(body)?
         ),
         last: request.target == "/last",
+        cut: request.target == "/cut",
     };
     match &request.target[..] {
         // Some servers give up on a connection just when it is used again.
@@ -276,7 +279,9 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<bool> {
         return Ok(false);
     };
     if request.upgrade {
-        stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n")?;
+        stream.write_all(
+            b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n",
+        )?;
         preface(stream)?;
         let way = Way {
             text: way.text.clone(),
@@ -316,7 +321,12 @@ fn two_requests(stream: &mut dyn Stream, mut way: Way, waiting: Option<Reply>) -
         let mut out = Vec::new();
         h2::headers(&mut out, id, &block, bare);
         if !bare {
-            h2::frame(&mut out, h2::DATA, h2::END, id, reply.body.as_bytes());
+            let end = if reply.cut { 0 } else { h2::END };
+            h2::frame(&mut out, h2::DATA, end, id, reply.body.as_bytes());
+        }
+        if reply.cut {
+            // INTERNAL_ERROR (RFC 9113 section 7).
+            h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, 2]);
         }
         stream.write_all(&out).and_then(|()| stream.flush())
     };
@@ -360,6 +370,14 @@ fn two_requests(stream: &mut dyn Stream, mut way: Way, waiting: Option<Reply>) -
             _ => ended = false,
         }
         if let Some((id, request, body)) = open.take_if(|_| ended) {
+            if request.target == "/refused" && way.requests > 0 {
+                // REFUSED_STREAM: nothing was done with the request.
+                let mut out = Vec::new();
+                h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, 7]);
+                stream.write_all(&out)?;
+                stream.flush()?;
+                continue;
+            }
             let Some(reply) = reply(&request, &mut way, body)? else {
                 return Ok(());
             };

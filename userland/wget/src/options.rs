@@ -578,13 +578,16 @@ impl Options {
     pub fn tree(&self) -> bool {
         self.directories.unwrap_or(self.walks())
     }
+    /// Whether an option says something about the tries.
+    pub fn counts(&self) -> bool {
+        self.tries.is_some() || self.retry_wait.is_some() || !self.retry_codes.is_empty()
+    }
     /// How often to try one file. Only a request for retries turns them on.
     pub fn attempts(&self) -> u64 {
-        let asked = self.retry_wait.is_some() || !self.retry_codes.is_empty();
         match self.tries {
             Some(0) => u64::MAX,
             Some(tries) => tries,
-            None if asked => 20,
+            None if self.counts() => 20,
             None => 1,
         }
     }

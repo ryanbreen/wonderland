@@ -234,9 +234,9 @@ pub(crate) fn ftp(
     info: &mut Report,
 ) -> Result<()> {
     let path = route::Path::default();
-    let connection = connect::reach(opts, job.url, &path, job.deadline, &mut Vec::new())?;
+    let (end, connects) = (job.deadline, &mut info.connects);
+    let connection = connect::reach(opts, job.url, &path, end, &mut Vec::new(), connects)?;
     connection.settle(job.deadline);
-    info.connects += 1;
     info.remote.clone_from(&connection.remote);
     let timeout = super::transfer::duration(opts.get("connect-timeout"))?;
     let mut control = Control {

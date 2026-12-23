@@ -10,7 +10,7 @@ mod pace;
 #[cfg(test)]
 mod tests;
 pub mod url;
-pub use pace::Paced;
+pub use pace::{Pace, Paced};
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 fn bad() -> io::Error {

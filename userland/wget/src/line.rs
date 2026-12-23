@@ -251,18 +251,20 @@ impl Body<'_> {
 }
 
 /// Send a request, over the connection of the last one if it leads to the
-/// same server, and read the header of the reply.
+/// same server, and read the header of the reply. `again` lets the request go
+/// out once more if the server ends that connection without a reply, as it can
+/// at any time between two requests.
 pub(super) fn send<'a>(
     url: &Url,
     opt: &'a Options,
-    head: bool,
+    (head, again): (bool, bool),
     request: &Request,
     body: Option<&[u8]>,
 ) -> Result<(Response, Body<'a>)> {
     let kept = opt.line.take();
     let mut kept = kept.filter(|line| line.leads(url) && line.fit());
     loop {
-        let again = kept.is_some();
+        let again = again && kept.is_some();
         let mut line = match kept.take() {
             Some(line) => line,
             None => Line::open(url, opt)?,
@@ -271,7 +273,6 @@ pub(super) fn send<'a>(
         let begun = sent.and_then(|()| Ok(!line.input.fill_buf()?.is_empty()));
         match begun {
             Ok(true) => {}
-            // The server closed the connection just before the request came.
             Ok(false) if again => continue,
             Err(e) if again && !matches!(e.kind(), WouldBlock | TimedOut) => continue,
             Ok(false) => return Err(io::Error::new(UnexpectedEof, "No data received.")),

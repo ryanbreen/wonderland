@@ -4,7 +4,7 @@ use super::*;
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{agent, duration, field, sending, transport, TIME};
 use bu_http::url::Scheme;
-use bu_http::{h2, Paced, Response};
+use bu_http::{h2, Pace, Paced, Response};
 use bu_inet::{socks, Family};
 use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Trust, Version};
 use std::{
@@ -91,12 +91,22 @@ impl Connection {
         Ok(new)
     }
 }
+/// macOS takes no time limit for a socket whose peer is gone. Nothing waits on
+/// such a socket, and what the peer sent before is still there to read.
+fn limited(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        set => set,
+    }
+}
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         let left = self.remaining()?;
         match &*self.socket {
-            Socket::Tcp(tcp) => tcp.set_read_timeout(left).and_then(|()| (&*tcp).read(b)),
-            Socket::Unix(unix) => unix.set_read_timeout(left).and_then(|()| (&*unix).read(b)),
+            Socket::Tcp(tcp) => limited(tcp.set_read_timeout(left)).and_then(|()| (&*tcp).read(b)),
+            Socket::Unix(unix) => {
+                limited(unix.set_read_timeout(left)).and_then(|()| (&*unix).read(b))
+            }
         }
     }
 }
@@ -108,10 +118,12 @@ impl Write for Connection {
         let most = left.map_or(usize::MAX, |_| 16 * 1024);
         let b = &b[..b.len().min(most)];
         match &*self.socket {
-            Socket::Tcp(tcp) => tcp.set_write_timeout(left).and_then(|()| (&*tcp).write(b)),
-            Socket::Unix(unix) => unix
-                .set_write_timeout(left)
-                .and_then(|()| (&*unix).write(b)),
+            Socket::Tcp(tcp) => {
+                limited(tcp.set_write_timeout(left)).and_then(|()| (&*tcp).write(b))
+            }
+            Socket::Unix(unix) => {
+                limited(unix.set_write_timeout(left)).and_then(|()| (&*unix).write(b))
+            }
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -131,10 +143,11 @@ fn family(opts: &Options) -> Family {
         None => Family::Any,
     }
 }
-/// The addresses that --resolve gives a name, with the last entry winning.
+/// The addresses that --resolve gives a name. The last entry for a name or for
+/// the wildcard counts, and one for the name goes before the wildcard.
 fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
     const WRONG: Error = (49, "Couldn't parse CURLOPT_RESOLVE entry");
-    let mut found = Vec::new();
+    let (mut own, mut any) = (Vec::new(), Vec::new());
     for entry in opts.all("resolve") {
         let entry = entry.strip_prefix(b"+").unwrap_or(entry);
         let removes = entry.starts_with(b"-");
@@ -146,8 +159,14 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
             None => split(entry.strip_prefix(b"-").unwrap_or(entry), b':'),
         };
         let (number, list) = split(rest, b':');
-        let named = host.eq_ignore_ascii_case(name);
-        if !(named || host == b"*" && found.is_empty()) || number != port.to_string().as_bytes() {
+        let found = if host.eq_ignore_ascii_case(name) {
+            &mut own
+        } else if host == b"*" {
+            &mut any
+        } else {
+            continue;
+        };
+        if number != port.to_string().as_bytes() {
             continue;
         }
         found.clear();
@@ -160,7 +179,7 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
             found.push(SocketAddr::new(ip, port));
         }
     }
-    Ok(found)
+    Ok(if own.is_empty() { any } else { own })
 }
 /// The addresses of a name in the order to try.
 pub(crate) fn resolve(
@@ -314,28 +333,32 @@ fn tunnel(
 }
 
 /// Connect to a server. The headers of a proxy that opens a tunnel go to
-/// `headers`. The time limit for connecting stays until `settle`.
+/// `headers`. `connects` counts a connection that opened, even if what comes
+/// next fails. The time limit for connecting stays until `settle`.
 pub(crate) fn reach(
     opts: &Options,
     url: &Url,
     path: &Path,
     deadline: Option<Instant>,
     headers: &mut Vec<u8>,
+    connects: &mut usize,
 ) -> Result<Connection> {
     let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
     if let Some(connection) = local(opts, end) {
+        *connects += usize::from(connection.is_ok());
         return connection;
     }
     let (host, port) = route::direct(opts, url)?;
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        return open(opts, server, DNS, end);
+        return open(opts, server, DNS, end).inspect(|_| *connects += 1);
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
     let mut stream = open(opts, (&first.host, first.port), dns, end)?;
+    *connects += 1;
     for (at, proxy) in path.proxies.iter().enumerate() {
         let next = path.proxies.get(at + 1);
         let next = next.map_or(server, |next| (&next.host[..], next.port));
@@ -578,6 +601,16 @@ impl Place {
     }
 }
 
+/// Whether a request that failed can go out again over another connection.
+pub(crate) enum Again {
+    /// The server says that it did not take the request.
+    Refused,
+    /// The server said nothing before the connection ended. One that was in
+    /// use before can end at any time between two requests.
+    Silent,
+    No,
+}
+
 /// A connection that can carry one request after another.
 pub(crate) struct Line {
     pub(crate) place: Place,
@@ -600,8 +633,9 @@ impl Line {
         speech: Speech,
         deadline: Option<Instant>,
         headers: &mut Vec<u8>,
+        connects: &mut usize,
     ) -> Result<Self> {
-        let connection = reach(opts, url, &place.path, deadline, headers)?;
+        let connection = reach(opts, url, &place.path, deadline, headers, connects)?;
         let secure = url.scheme == Scheme::Https;
         let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
@@ -639,18 +673,18 @@ impl Line {
     pub(crate) fn old(&self) -> bool {
         matches!(self.talk, Talk::One(_))
     }
-    /// Send a request and read the header of its reply. The first value of an
-    /// error tells whether the server had not begun to answer.
+    /// Send a request and read the header of its reply.
     pub(crate) fn exchange(
         &mut self,
         request: &[u8],
         body: Option<&[u8]>,
         (rate, deadline): (Option<u64>, Option<Instant>),
         headers: &mut Vec<u8>,
-    ) -> std::result::Result<Response, (bool, Error)> {
+    ) -> std::result::Result<Response, (Again, Error)> {
         let head = request.starts_with(b"HEAD ");
-        let silent = |error| (true, error);
-        let sent = |e: io::Error| (true, unsent(e));
+        let silent = |error| (Again::Silent, error);
+        let sent = |e: io::Error| silent(sending(e));
+        let no = |e: io::Error| (Again::No, failure(e));
         match &mut self.talk {
             Talk::One(input) => {
                 let stream = input.get_mut();
@@ -663,7 +697,7 @@ impl Line {
                     return Err(silent((52, "Empty reply from server")));
                 }
                 let reply = Response::read_switch(input, head, headers);
-                let reply = reply.map_err(|e| (false, failure(e)))?;
+                let reply = reply.map_err(no)?;
                 if reply.status != 101 {
                     return Ok(reply);
                 }
@@ -671,54 +705,52 @@ impl Line {
             Talk::Two(input) => {
                 let two = input.get_mut();
                 let asked = two.ask(request, self.secure, body.is_some());
-                asked.map_err(sent)?;
-                if let Some(body) = body {
-                    let mut paced = Paced::new(&mut *two, rate, deadline);
-                    let written = paced.write_all(body).and_then(|()| two.finish());
-                    written.map_err(sent)?;
-                }
-                input.fill_buf().map_err(|e| silent(failure(e)))?;
-                let reply = Response::read_two(input, head, headers);
-                return reply.map_err(|e| (false, failure(e)));
+                let sent = asked.and_then(|()| match body {
+                    Some(body) => two.send(body, Pace::new(rate, deadline)),
+                    None => Ok(()),
+                });
+                let begun = sent.and_then(|()| input.fill_buf().map(drop));
+                begun.map_err(unanswered)?;
+                return Response::read_two(input, head, headers).map_err(no);
             }
         }
         // The server took the Upgrade, and the reply comes over HTTP/2.
         let wrong = (56, "the server changed to an unknown protocol");
         let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
         if !request.split(|b| *b == b'\n').any(asks) {
-            return Err((false, wrong));
+            return Err((Again::No, wrong));
         }
         let empty: Wire = Box::new(io::empty());
         let old = Talk::One(BufReader::new(empty));
         if let Talk::One(input) = std::mem::replace(&mut self.talk, old) {
             let two = h2::Exchange::upgraded(input, head);
-            let two = two.map_err(|e| (false, failure(e)))?;
+            let two = two.map_err(no)?;
             self.talk = Talk::Two(Box::new(BufReader::new(two)));
         }
-        let reply = Response::read_two(self, head, headers);
-        reply.map_err(|e| (false, failure(e)))
+        Response::read_two(self, head, headers).map_err(no)
     }
     /// Read a body that no one wants, unless it is long. Then the connection
     /// may be good for the next request, which the result tells.
-    pub(crate) fn skip(&mut self, reply: Response) -> bool {
+    pub(crate) fn skip(&mut self, reply: Response) -> Result<bool> {
         let lasts = reply.lasts() || !self.old();
         if !lasts || reply.length().is_some_and(|n| n > SPARE) {
-            return false;
+            return Ok(false);
         }
-        let mut body = Vec::new();
         let mut rest = reply.body(&mut *self).take(SPARE + 1);
-        let read = rest.read_to_end(&mut body);
-        read.is_ok_and(|n| n as u64 <= SPARE) && self.idle(lasts)
+        let read = io::copy(&mut rest, &mut io::sink()).map_err(failure)?;
+        Ok(read <= SPARE && self.finish(lasts)?)
     }
-    /// Whether the last reply left the connection ready for another request.
-    /// `lasts` is what the reply said, for HTTP/1.1. Bytes after its end
-    /// belong to no request.
-    pub(crate) fn idle(&mut self, lasts: bool) -> bool {
+    /// End a reply after its body, and tell whether the connection is ready
+    /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes
+    /// after its end belong to no request.
+    pub(crate) fn finish(&mut self, lasts: bool) -> Result<bool> {
         match &mut self.talk {
-            Talk::One(input) => lasts && input.buffer().is_empty(),
-            // The end of a stream can come after the last of its bytes.
+            Talk::One(input) => Ok(lasts && input.buffer().is_empty()),
+            // The end of a stream can come after the last of its bytes. Until
+            // then, the server can still say that the reply failed.
             Talk::Two(input) => {
-                input.fill_buf().is_ok_and(<[u8]>::is_empty) && input.get_ref().idle()
+                let over = input.fill_buf().map_err(failure)?.is_empty();
+                Ok(over && input.get_ref().idle())
             }
         }
     }
@@ -767,10 +799,9 @@ impl Pool {
 /// The error of an exchange, which TLS or HTTP/2 can be behind.
 pub(crate) fn failure(error: io::Error) -> Error {
     if let Some(fault) = h2::Fault::of(&error) {
-        let code = if matches!(fault, h2::Fault::Stream(..)) {
-            92
-        } else {
-            16
+        let code = match fault {
+            h2::Fault::Stream(..) | h2::Fault::Refused(_) => 92,
+            h2::Fault::Protocol(_) => 16,
         };
         return message(code, fault.to_string());
     }
@@ -779,15 +810,62 @@ pub(crate) fn failure(error: io::Error) -> Error {
         None => transport(error),
     }
 }
-fn unsent(error: io::Error) -> Error {
-    if h2::Fault::of(&error).is_some() {
-        failure(error)
-    } else {
-        sending(error)
+/// The error of an exchange over HTTP/2 without a reply. Only the server's own
+/// word tells that it did nothing with the request.
+fn unanswered(error: io::Error) -> (Again, Error) {
+    let fault = h2::Fault::of(&error);
+    if matches!(fault, Some(h2::Fault::Refused(_))) {
+        return (Again::Refused, failure(error));
     }
+    let known = fault.is_some() || Fault::of(&error).is_some();
+    let error = match failure(error) {
+        error if known || error == TIME => error,
+        _ => (16, "Error in the HTTP2 framing layer"),
+    };
+    (Again::No, error)
 }
 /// The end of the error of a server that takes a request only over HTTP/1.1.
 pub(crate) const OLDER: &str = "HTTP_1_1_REQUIRED (err 13)";
+
+#[test]
+fn a_reply_outlives_its_server() {
+    let (near, mut far) = UnixStream::pair().unwrap();
+    far.write_all(b"ok").unwrap();
+    drop(far);
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut connection = Connection::new(Socket::Unix(near), Some(end), Vec::new());
+    let mut text = Vec::new();
+    connection.read_to_end(&mut text).unwrap();
+    assert_eq!(text, b"ok");
+}
+
+/// The reference's answers, from its -v.
+#[test]
+fn the_last_entry_of_resolve_counts() {
+    for (entries, want) in [
+        ("*:80:127.0.0.1", "127.0.0.1"),
+        ("*:80:127.0.0.1 -*:80", ""),
+        ("*:80:127.0.0.1 *:80:127.0.0.2", "127.0.0.2"),
+        ("*:80:127.0.0.1 x.test:80:127.0.0.2", "127.0.0.2"),
+        ("x.test:80:127.0.0.2 *:80:127.0.0.1", "127.0.0.2"),
+        ("*:80:127.0.0.1 -x.test:80", "127.0.0.1"),
+        ("x.test:80:127.0.0.2 *:80:127.0.0.1 -x.test:80", "127.0.0.1"),
+        ("x.test:80:127.0.0.2 *:80:127.0.0.1 -*:80", "127.0.0.2"),
+        ("x.test:80:127.0.0.1 -X.TEST:80", ""),
+        ("x.test:80:127.0.0.1 +x.test:80:127.0.0.2", "127.0.0.2"),
+        ("x.test:80:127.0.0.1 x.test:81:127.0.0.2", "127.0.0.1"),
+        ("-*:80 *:80:127.0.0.2", "127.0.0.2"),
+    ] {
+        let args = entries.split(' ').flat_map(|e| ["--resolve", e]);
+        let args: Vec<_> = ["-q"].into_iter().chain(args).map(OsString::from).collect();
+        let Ok(opts) = parse(&args) else {
+            panic!("bad options")
+        };
+        let found = given(&opts, b"x.test", 80).unwrap();
+        let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
+        assert_eq!(found.join(" "), want, "{entries}");
+    }
+}
 
 #[test]
 fn a_colon_ends_the_name_of_a_certificate() {

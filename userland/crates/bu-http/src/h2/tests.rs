@@ -157,7 +157,14 @@ fn broken_servers() {
     assert_eq!(fault(server(&reset)), Fault::Stream(1, 13));
     assert!(fault(server(&reset)).older());
     let refused = [(GOAWAY, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 11][..])];
-    assert_eq!(fault(server(&refused)), Fault::Stream(1, 11));
+    assert_eq!(fault(server(&refused)), Fault::Refused(1));
+    let refused = [(RST_STREAM, 0, 1, &[0, 0, 0, 7][..])];
+    assert_eq!(fault(server(&refused)), Fault::Refused(1));
+    // The server may have done something with these.
+    let kept = [(GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 2][..])];
+    assert_eq!(fault(server(&kept)), Fault::Stream(1, 2));
+    let reset = [(RST_STREAM, 0, 1, &[0, 0, 0, 2][..])];
+    assert_eq!(fault(server(&reset)), Fault::Stream(1, 2));
     let error = fetch(server(&[open, (DATA, 0, 1, b"ab")])).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
 }
@@ -179,8 +186,7 @@ fn a_body_waits_for_the_window() {
     let script = Script(io::Cursor::new(script), Vec::new());
     let mut exchange = Exchange::new(script);
     exchange.ask(ASK, false, true).unwrap();
-    exchange.write_all(&body).unwrap();
-    exchange.finish().unwrap();
+    exchange.send(&body, Pace::new(None, None)).unwrap();
     let mut head = Vec::new();
     let reply = Response::read_two(&mut BufReader::new(&mut exchange), false, &mut head).unwrap();
     assert_eq!((reply.status, reply.version), (204, "2"));
@@ -196,6 +202,118 @@ fn a_body_waits_for_the_window() {
         }
     }
     assert_eq!((total, ended), (body.len(), true));
+}
+
+/// A server that sends each part of the body back, and takes more of it only
+/// after that. Once neither side can go on, there is nothing to read.
+#[derive(Default)]
+struct Echo {
+    got: Vec<u8>,
+    out: io::Cursor<Vec<u8>>,
+    /// The part that waits for the client's window, and the end of the body.
+    held: Vec<u8>,
+    ended: bool,
+    connection: i64,
+    stream: i64,
+}
+impl Echo {
+    fn take(&mut self, next: Frame) {
+        let mut out = Vec::new();
+        let number = || i64::from(u32::from_be_bytes(next.payload[..4].try_into().unwrap()));
+        match next.kind {
+            SETTINGS if next.flags & END == 0 => frame(&mut out, SETTINGS, 0, 0, &[]),
+            HEADERS => {
+                self.stream = WINDOW;
+                headers(&mut out, 1, &block(&[(":status", "200")]), false);
+            }
+            WINDOW_UPDATE if next.stream == 0 => self.connection += number(),
+            WINDOW_UPDATE => self.stream += number(),
+            DATA => {
+                self.held.extend(&next.payload);
+                self.ended = next.flags & END != 0;
+            }
+            _ => {}
+        }
+        let room = self.connection.min(self.stream).max(0) as usize;
+        let ready: Vec<u8> = self.held.drain(..room.min(self.held.len())).collect();
+        self.connection -= ready.len() as i64;
+        self.stream -= ready.len() as i64;
+        for part in ready.chunks(FRAME) {
+            frame(&mut out, DATA, 0, 1, part);
+            let more = (part.len() as u32).to_be_bytes();
+            frame(&mut out, WINDOW_UPDATE, 0, 0, &more);
+            frame(&mut out, WINDOW_UPDATE, 0, 1, &more);
+        }
+        if self.ended && self.held.is_empty() {
+            self.ended = false;
+            frame(&mut out, DATA, END, 1, &[]);
+        }
+        self.out.get_mut().extend(out);
+    }
+}
+impl Read for Echo {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        match self.out.read(out)? {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            n => Ok(n),
+        }
+    }
+}
+impl Write for Echo {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.got.extend(data);
+        if self.got.starts_with(PREFACE) {
+            self.got.drain(..PREFACE.len());
+            self.connection = FIRST_WINDOW;
+        }
+        while let Ok(next) = Frame::read(&mut &self.got[..]) {
+            self.got.drain(..9 + next.payload.len());
+            self.take(next);
+        }
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_body_goes_out_while_its_reply_comes_in() {
+    // More than both windows of the client.
+    let body: Vec<u8> = (0..3 * WINDOW as usize).map(|n| (n / 999) as u8).collect();
+    let mut exchange = Exchange::new(Echo::default());
+    exchange.ask(ASK, false, true).unwrap();
+    exchange.send(&body, Pace::new(None, None)).unwrap();
+    let mut input = BufReader::new(exchange);
+    let reply = Response::read_two(&mut input, false, &mut Vec::new()).unwrap();
+    let mut back = Vec::new();
+    reply.copy_body(&mut input, &mut back).unwrap();
+    assert!(back == body);
+    assert!(input.get_ref().idle());
+}
+
+#[test]
+fn a_server_can_decline_the_rest_of_a_body() {
+    let head = block(&[(":status", "200"), ("content-length", "2")]);
+    let open = (HEADERS, END_HEADERS, 1, &head[..]);
+    let enough = (RST_STREAM, 0, 1, &[0; 4][..]);
+    for (part, kind) in [
+        (&b"ab"[..], None),
+        (b"a", Some(io::ErrorKind::UnexpectedEof)),
+    ] {
+        let script = server(&[open, (DATA, 0, 1, part), enough]);
+        let mut exchange = Exchange::new(Script(io::Cursor::new(script), Vec::new()));
+        exchange.ask(ASK, false, true).unwrap();
+        exchange.send(&[7; 100_000], Pace::new(None, None)).unwrap();
+        let mut out = Vec::new();
+        Read::by_ref(&mut exchange)
+            .take(1)
+            .read_to_end(&mut out)
+            .unwrap();
+        let result = exchange.read_to_end(&mut out);
+        assert_eq!(result.err().map(|e| e.kind()), kind);
+        assert_eq!(exchange.idle(), kind.is_none());
+    }
 }
 
 #[test]

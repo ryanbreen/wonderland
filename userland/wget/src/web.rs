@@ -13,6 +13,8 @@ struct Ask<'a> {
     head: bool,
     /// The verb and the body of a request that is not a plain GET.
     body: Option<(&'a [u8], Option<&'a [u8]>)>,
+    /// The request is one of the tries that --tries counts.
+    counted: bool,
 }
 impl<'a> Ask<'a> {
     fn verb(&self) -> &'a [u8] {
@@ -21,6 +23,17 @@ impl<'a> Ask<'a> {
             Some((verb, _)) => verb,
             None => b"GET",
         }
+    }
+    /// Whether to send the request again when a kept connection is lost. That
+    /// is another try where the options count them. Otherwise a server that
+    /// did act on the request must not do so twice, so it has to be one that
+    /// can be repeated (RFC 9110 section 9.2.2).
+    fn repeats(&self, opt: &Options) -> bool {
+        let safe = matches!(
+            self.verb(),
+            b"GET" | b"HEAD" | b"PUT" | b"DELETE" | b"OPTIONS" | b"TRACE"
+        );
+        safe && !(self.counted && opt.counts())
     }
 }
 
@@ -35,7 +48,8 @@ fn exchange<'a>(
     for answers in 0.. {
         let request = request(url, opt, auth, ask)?;
         let body = ask.body.and_then(|(_, body)| body).filter(|_| !ask.head);
-        let (reply, input) = send(url, opt, ask.verb() == b"HEAD", &request, body)?;
+        let how = (ask.verb() == b"HEAD", ask.repeats(opt));
+        let (reply, input) = send(url, opt, how, &request, body)?;
         if !opt.no_cookies {
             opt.cookies.jar().store(url, &reply, now());
         }
@@ -423,6 +437,7 @@ pub(super) fn get(
             since: since.as_deref(),
             head,
             body: body.as_ref().map(|(verb, body)| (*verb, body.as_deref())),
+            counted: true,
         };
         let (reply, mut input) = exchange(&url, opt, &mut walk.auth, &ask)?;
         let partial = reply.status == 206;

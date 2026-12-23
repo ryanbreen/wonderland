@@ -139,8 +139,8 @@ for every one.
 .TP
 .B \-\-resolve HOST:PORT:ADDRESS
 Choose a connection address without changing the origin. Commas separate
-several addresses. A * stands for any host, and - in front with no address takes
-an earlier entry back.
+several addresses. A * stands for any host without an entry of its own, and - in
+front with no address takes an earlier entry for the same host or * back.
 .TP
 .B \-\-connect-to HOST1:PORT1:HOST2:PORT2
 For requests to the first host and port, connect to the second instead. The
@@ -366,7 +366,16 @@ proxy.
 .SH LIMITS
 Up to five connections stay open for later requests. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, and no server
-push.
+push. Over HTTP/1.1, the whole body of a request goes out before its reply is
+read.
+.PP
+A server can close an open connection just as the next request goes out. If
+that ends an HTTP/1.1 connection without a word, the request goes out once more over
+a new one, whatever its method is. The server can then see a POST twice if it
+did act on the first. An HTTP/2 request goes out again, up to five times, only when the
+server says that it did not take it. No option turns this off. A run of curl with one
+URL and no redirect starts with a new connection, so it sends the request once
+over HTTP/1.1.
 .PP
 These have no support: globbing, HTTP/3, NTLM, Negotiate, and Kerberos logins,
 parallel transfers, HTTPS proxies, private keys with a password, certificate
