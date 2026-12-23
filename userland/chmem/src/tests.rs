@@ -78,6 +78,43 @@ fn the_zone_chooses_what_is_written() {
 }
 
 #[test]
+fn a_range_without_both_ends_changes_nothing() {
+    // The reference takes the end that is there for a size or a block.
+    let tree = Tree::new("ends", &[("online", None), ("online", None), ("offline", None)]);
+    for (options, range) in [
+        ("-d", "0x08000000-"),
+        ("-d --", "-0x08000000"),
+        ("-d -b", "1-"),
+        ("-d -b --", "-1"),
+        ("-e -b", "0--2"),
+        ("-d -b --", "-"),
+    ] {
+        let expected = (1, String::new(), format!("chmem: Invalid parameter: {range}\n"));
+        assert_eq!(tree.go(&format!("{options} {range}")), expected);
+    }
+    assert_eq!(tree.states(), ["online", "online", "offline"]);
+}
+
+#[test]
+fn a_zone_takes_offline_only_blocks_known_to_be_in_it() {
+    // The reference ignores the zone when the first block has no valid_zones.
+    let first = [("online", None), ("online", Some("Normal\n"))];
+    let tree = Tree::new("first", &first);
+    let none = "chmem: Could only disable 0B of memory\n";
+    assert_eq!(tree.go("-v -d -z DMA32 128"), (1, String::new(), none.into()));
+    let (status, out, err) = tree.go("-v -d -z DMA32 -b 0-1");
+    assert_eq!((status, out.as_str(), err.matches("disable failed: Zone mismatch\n").count()), (1, "", 2));
+    assert_eq!(tree.states(), ["online", "online"]);
+    // The blocks that are known to be in the zone still go.
+    assert_eq!(tree.go("-d -z Normal 256").0, PARTIAL);
+    assert_eq!(tree.states(), ["online", "offline"]);
+    // No block has the file.
+    let tree = Tree::new("unknown", &[("online", None), ("online", None)]);
+    assert_eq!(tree.go("-d -z Normal 128"), (1, String::new(), none.into()));
+    assert_eq!(tree.states(), ["online", "online"]);
+}
+
+#[test]
 fn part_of_the_memory_is_status_64_and_none_is_1() {
     let tree = Tree::new("part", &[("offline", None), ("offline", None)]);
     let (status, _, err) = tree.go("-e 1g");

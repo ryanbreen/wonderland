@@ -20,10 +20,16 @@ all root, and hosts declare it privileged.
 The cases with a tree record what was written to the `state` files. A plain
 file keeps the end of a longer old state, where sysfs takes each write whole.
 
-chmem differs from the reference in two places, which the host tests (`cargo
+chmem differs from the reference in four places, which the host tests (`cargo
 test -p chmem`) cover:
 
 - With no memory blocks, `--help` and `--version` still answer. The reference
   reports that it cannot read them.
 - An empty operand is refused as a size or a block number. The reference ends
   on a signal, or names it `(null)`.
+- A range without both its ends (`0x08000000-`, `3-`) is refused. The reference
+  takes the end that is there for a size or a block, so `-d 0x08000000-` takes
+  other memory offline.
+- `-d -z` takes offline only blocks whose `valid_zones` names the zone. The
+  reference ignores the zone, for every block, when the first block has no such
+  file. For `-e` both do that, as `zone-ignored` records.

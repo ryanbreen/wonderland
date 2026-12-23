@@ -233,7 +233,8 @@ pub fn run<'a>(args: &'a [OsString], me: u32, kernel: &mut dyn Clamps, out: &mut
         };
     };
     let (kind, tasks) = if all {
-        match kernel.tasks(pid) {
+        // /proc has no process 0, which stands for this one.
+        match kernel.tasks(if pid == 0 { me } else { pid }) {
             Ok(tasks) => ("tid", tasks),
             Err(e) => return fail(err, format_args!("cannot obtain the list of tasks: {}", bu_diag::file_error(&e))),
         }

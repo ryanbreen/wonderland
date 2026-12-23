@@ -11,11 +11,15 @@ of /var/log/wtmp (utmp(5)). The total is for all users, or for each
 named.
 .PP
 A session ends at its logout, at a shutdown, or at run level 0 or 6. One that
-is still open counts up to now. A session that the records leave without an
-end, because the system restarted, the terminal was used again, or the time
-jumped, counts for nothing unless an option below says otherwise. When the
-clock was set, and the records show the old time and the new, the change
-does not count.
+is still open counts up to now. When the clock was set, and the records show
+the old time and the new, the change does not count.
+.PP
+The records can leave a session without an end, because the system restarted,
+the terminal was used again, or the time jumped. Open sessions are counted at
+each midnight that the records pass, and that time stays in the total. Only
+the time after the last such midnight is left out, unless an option below says
+otherwise. For a login at 22:00 and a restart at 02:00 the next day, ac counts
+2 hours, or 4 with \-\-reboots.
 .SH OPTIONS
 .TP
 .BR \-d ", " \-\-daily\-totals

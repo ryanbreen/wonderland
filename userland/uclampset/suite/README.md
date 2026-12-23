@@ -15,8 +15,10 @@ What uclampset does on a kernel with clamps was observed by running the
 reference and Wonderland's uclampset on one, in a virtual machine. The host
 tests (`cargo test -p uclampset`) hold the results over a stand-in kernel.
 
-uclampset differs from the reference in two places:
+uclampset differs from the reference in three places:
 
 - `-R` with a value sets reset-on-fork, as the manual says, and chrt(1) shows
   it. On the kernel observed, the reference's `-R` leaves it unset.
+- `-a -p 0` acts on uclampset's own threads, 0 being the caller. The reference
+  looks for a process 0 and cannot list its tasks.
 - The usage that a call with nothing to change prints is Wonderland's own text.

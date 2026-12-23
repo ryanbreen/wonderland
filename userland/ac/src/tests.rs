@@ -50,6 +50,15 @@ fn an_open_session_counts_up_to_now() {
 }
 
 #[test]
+fn a_reboot_discards_only_the_time_since_midnight() {
+    // As ac(1) says, and as the reference counts it.
+    let records = [login(DAY + 22 * HOUR, "bob", "tty1"), record(BOOT, DAY + 26 * HOUR, "reboot", "~")];
+    let now = DAY + 27 * HOUR;
+    assert_eq!(go("reboot", &records, "", "UTC0", now).1, "\ttotal        2.00\n");
+    assert_eq!(go("reboot-counted", &records, "--reboots", "UTC0", now).1, "\ttotal        4.00\n");
+}
+
+#[test]
 fn days_begin_at_local_midnight_across_a_clock_change() {
     // New York's clocks went back on 2023-11-05, a day of 25 hours.
     let start = 1_699_156_800; // 2023-11-05 04:00 UTC, midnight there

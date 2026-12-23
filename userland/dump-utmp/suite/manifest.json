@@ -14,6 +14,7 @@
     {"id":"raw","argv":["-R","plain"],"source":"gnu","fixture":"utmp"},
     {"id":"raw-reverse","argv":["--raw","-r","-n","2","plain"],"source":"gnu","fixture":"utmp"},
     {"id":"stdin","argv":["-"],"source":"gnu","fixture":"utmp"},
+    {"id":"stdin-cut","argv":["-R","-"],"source":"gnu","fixture":"utmp"},
     {"id":"partial","argv":["partial"],"source":"gnu","fixture":"utmp"},
     {"id":"empty","argv":["empty","plain"],"source":"gnu","fixture":"utmp"},
     {"id":"missing","argv":["missing","plain"],"source":"gnu","fixture":"utmp"},

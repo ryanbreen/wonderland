@@ -161,14 +161,16 @@ fn block_number(text: &str, what: &str) -> Result<u64, String> {
 }
 
 /// Read the operand: one word is a size or a block number, and two joined by
-/// a hyphen are a range. Hyphens with nothing beside them count for nothing.
+/// a hyphen are a range, which needs both its ends: half of one is not a size.
 fn target(operand: &OsStr, by_block: bool, block_size: u64) -> Result<Target, String> {
     let text = operand.to_string_lossy();
-    let mut words = text.split('-').filter(|w| !w.is_empty());
-    let (first, second) = (words.next().unwrap_or(""), words.next());
-    if words.next().is_some() {
-        return Err(format!("Invalid parameter: {text}"));
-    }
+    let (first, second) = match text.split_once('-') {
+        None => (&*text, None),
+        Some((first, last)) if first.is_empty() || last.is_empty() || last.contains('-') => {
+            return Err(format!("Invalid parameter: {text}"));
+        }
+        Some((first, last)) => (first, Some(last)),
+    };
     let unaligned = |what: &str| Err(format!("{what} must be aligned to memory block size ({})", human(block_size)));
     let aligned = |n: u64| n.checked_rem(block_size) == Some(0);
     let (start, end) = match (second, by_block) {
@@ -326,7 +328,8 @@ pub fn run(args: &[OsString], root: &Path, out: &mut dyn Write, err: &mut dyn Wr
     if let Some(word) = zone {
         match lsmem::zone_name(word.as_bytes()) {
             b"Unknown" | b"None" => return usage(err, format_args!("unknown memory zone: {}", word.to_string_lossy())),
-            zone if blocks[0].zones.is_some() => request.zone = Some(zone),
+            // Memory goes offline only where the zone is known to match.
+            zone if !enable || blocks[0].zones.is_some() => request.zone = Some(zone),
             _ => {
                 let _ = fail(err, "zone ignored, no valid_zones sysfs attribute present");
             }

@@ -7,7 +7,7 @@ const ENOENT: i32 = 2;
 const ESRCH: i32 = 3;
 const EINVAL: i32 = 22;
 
-/// Process 7 has the threads 7 and 8; this process is 50.
+/// Process 7 has the threads 7 and 8; this process is 50, with 50 and 51.
 struct Fake {
     tasks: BTreeMap<u32, SchedAttr>,
     files: Option<(u32, u32)>,
@@ -17,7 +17,7 @@ impl Fake {
     fn new() -> Self {
         let mut attr = SchedAttr::default();
         attr.util_max = 1024;
-        Fake { tasks: [(0, attr), (7, attr), (8, attr)].into(), files: Some((1024, 1024)) }
+        Fake { tasks: [0, 7, 8, 50, 51].map(|task| (task, attr)).into(), files: Some((1024, 1024)) }
     }
 }
 
@@ -41,10 +41,9 @@ impl Clamps for Fake {
         Ok(())
     }
     fn tasks(&mut self, pid: u32) -> io::Result<Vec<u32>> {
-        if pid == 7 {
-            Ok(vec![7, 8])
-        } else {
-            Err(io::Error::from_raw_os_error(ENOENT))
+        match pid {
+            7 | 50 => Ok(vec![pid, pid + 1]),
+            _ => Err(io::Error::from_raw_os_error(ENOENT)),
         }
     }
     fn name(&mut self, _: u32) -> io::Result<Vec<u8>> {
@@ -95,6 +94,20 @@ fn all_tasks_covers_each_thread() {
         "sleep (7) util_clamp: min: 10 max: 20\nsleep (8) util_clamp: min: 10 max: 20\n"
     );
     assert_eq!(go(&mut k, "-a -m 30 -p 7").2, "uclampset: failed to set tid 7's uclamp values: Invalid argument\n");
+}
+
+#[test]
+fn all_tasks_of_pid_0_are_its_own() {
+    // The reference looks for the threads of a process 0, and finds none.
+    let mut k = Fake::new();
+    assert_eq!(
+        go(&mut k, "-a -v -m 10 -p 0"),
+        (
+            "Exit(0)".into(),
+            "sleep (50) util_clamp: min: 10 max: 1024\nsleep (51) util_clamp: min: 10 max: 1024\n".into(),
+            String::new()
+        )
+    );
 }
 
 #[test]

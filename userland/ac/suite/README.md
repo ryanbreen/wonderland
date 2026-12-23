@@ -22,6 +22,12 @@ The rules were checked further against the reference on 12,000 random histories
 in three time zones, on both sides of clock changes, with random options: every
 output, message, and status was the same.
 
+A file that does not open is reported in the reference's own words, `couldn't
+open file 'missing': No such file or directory`, with no `ac:` prefix. That is
+this command's one exception to the `cmd: message` convention, which
+CONTRIBUTING.md allows: ac keeps the reference's bytes, as the golden
+`missing.err` records them.
+
 ac differs from the reference in two places:
 
 - `-a` without `-d` changes nothing. The reference leaves whole days between

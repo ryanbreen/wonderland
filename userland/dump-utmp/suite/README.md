@@ -9,6 +9,15 @@ tells from the 384-byte form by the file. `fields` has every record type, the
 longest names, IDs that do not print, and times and types out of the usual
 range. Every case is unprivileged.
 
+`stdin-cut` is the first 1,152 bytes of `stdin`: two whole records and part of a
+third, at a length that three 384-byte records would have too.
+
+A file that does not open is reported in the reference's own words, `couldn't
+open file 'missing': No such file or directory`, with no `dump-utmp:` prefix.
+That is this command's one exception to the `cmd: message` convention, which
+CONTRIBUTING.md allows: dump-utmp keeps the reference's bytes, as the golden
+`missing.err` records them.
+
 dump-utmp differs from the reference in these places, which the host tests
 (`cargo test -p dump-utmp`) cover:
 

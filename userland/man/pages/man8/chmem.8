@@ -35,7 +35,9 @@ Set the memory online.
 .TP
 .BR \-z ", " \-\-zone " " \fIzone\fR
 Change only blocks that can be in this zone: DMA, DMA32, Normal, Highmem,
-Movable, or Device. Case does not matter.
+Movable, or Device. Case does not matter. A block whose zones the system does
+not tell is never taken offline with this option. When it does not tell those
+of the first block, \-\-enable ignores the option with a warning.
 .TP
 .BR \-v ", " \-\-verbose
 Report each block.
