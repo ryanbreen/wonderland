@@ -2,7 +2,7 @@
   "program": "diff",
   "binary": "diff",
   "format": 1,
-  "provenance": "In paginate, {time} stands for each field of the page header's date.",
+  "provenance": "In paginate, bcapture writes {time} for each field of the page header's date (tools/bcapture/src/tokens.rs).",
   "cases": [
     {
       "id": "normal",

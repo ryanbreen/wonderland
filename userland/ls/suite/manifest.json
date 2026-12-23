@@ -2,7 +2,7 @@
   "format": 1,
   "program": "ls",
   "binary": "ls",
-  "provenance": "proc-self-fd uses bcapture --linux with stdin redirected from /dev/null inside the container to match btest. Only the pipe inode numbers and PID use {time}. In numeric, kibibytes, and hyperlink, {time} stands for the inode number, the user and group IDs, and the block count, and {uname:n} for the host name.",
+  "provenance": "bcapture --linux redirects stdin from /dev/null inside the container to match btest, and writes the tokens (tools/bcapture/src/tokens.rs). {time} stands for the pipe inode numbers and the PID in proc-self-fd, for the inode number, the owner, and the author in numeric, and for the block count in kibibytes, whose unit tests/block_unit.rs checks. {uname:n} stands for the host name in hyperlink.",
   "cases": [
     {
       "id": "versions",
