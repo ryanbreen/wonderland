@@ -1,0 +1,608 @@
+//! Requests and replies over HTTP/2 (RFC 9113), one after the other. The
+//! caller writes the request of HTTP/1.1 and reads a reply that looks like one
+//! of HTTP/1.1, so the rest of a client needs only one form. Everything that a server sizes
+//! or repeats has a limit here.
+pub mod hpack;
+#[cfg(test)]
+mod tests;
+
+use hpack::Decoder;
+use std::{
+    fmt,
+    io::{self, BufReader, Read, Write},
+};
+
+/// What a client sends first (section 3.4).
+pub const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+/// The largest payload of a frame, which neither side can raise here.
+const FRAME: usize = 16384;
+/// What the server may send ahead of the reader.
+const WINDOW: i64 = 10 << 20;
+/// The window that each side starts with (section 6.9.2).
+const FIRST_WINDOW: i64 = 65535;
+/// Frames in a row that do not move the reply along, such as pings.
+const IDLE: usize = 1000;
+
+pub const DATA: u8 = 0;
+pub const HEADERS: u8 = 1;
+const PRIORITY: u8 = 2;
+const RST_STREAM: u8 = 3;
+pub const SETTINGS: u8 = 4;
+const PUSH_PROMISE: u8 = 5;
+const PING: u8 = 6;
+const GOAWAY: u8 = 7;
+const WINDOW_UPDATE: u8 = 8;
+const CONTINUATION: u8 = 9;
+
+/// The flag that ends a stream, and the same bit as an acknowledgment.
+pub const END: u8 = 1;
+pub const END_HEADERS: u8 = 4;
+const PADDED: u8 = 8;
+const PRIORITIZED: u8 = 32;
+
+/// Why an exchange failed. It is inside the `io::Error`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// The server ended this stream with this code (section 7).
+    Stream(u32, u32),
+    /// The server broke a rule or one of the limits.
+    Protocol(&'static str),
+}
+impl Fault {
+    /// Whether the server wants the request over HTTP/1.1.
+    pub fn older(self) -> bool {
+        matches!(self, Self::Stream(_, 13))
+    }
+    /// The fault behind an error, if one of these caused it.
+    pub fn of(error: &io::Error) -> Option<Self> {
+        error.get_ref()?.downcast_ref().copied()
+    }
+    /// The name of an error code.
+    pub fn name(code: u32) -> &'static str {
+        const NAMES: [&str; 14] = [
+            "NO_ERROR",
+            "PROTOCOL_ERROR",
+            "INTERNAL_ERROR",
+            "FLOW_CONTROL_ERROR",
+            "SETTINGS_TIMEOUT",
+            "STREAM_CLOSED",
+            "FRAME_SIZE_ERROR",
+            "REFUSED_STREAM",
+            "CANCEL",
+            "COMPRESSION_ERROR",
+            "CONNECT_ERROR",
+            "ENHANCE_YOUR_CALM",
+            "INADEQUATE_SECURITY",
+            "HTTP_1_1_REQUIRED",
+        ];
+        NAMES.get(code as usize).copied().unwrap_or("unknown")
+    }
+}
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stream(id, code) => write!(
+                f,
+                "HTTP/2 stream {id} was not closed cleanly: {} (err {code})",
+                Self::name(*code)
+            ),
+            Self::Protocol(reason) => write!(f, "HTTP/2: {reason}"),
+        }
+    }
+}
+impl std::error::Error for Fault {}
+impl From<Fault> for io::Error {
+    fn from(fault: Fault) -> Self {
+        Self::new(io::ErrorKind::InvalidData, fault)
+    }
+}
+fn ensure(ok: bool, reason: &'static str) -> Result<(), Fault> {
+    if ok {
+        Ok(())
+    } else {
+        Err(Fault::Protocol(reason))
+    }
+}
+
+/// Append a frame, whose payload has at most FRAME bytes.
+pub fn frame(out: &mut Vec<u8>, kind: u8, flags: u8, stream: u32, payload: &[u8]) {
+    out.extend(&(payload.len() as u32).to_be_bytes()[1..]);
+    out.extend([kind, flags]);
+    out.extend(stream.to_be_bytes());
+    out.extend(payload);
+}
+/// Append a header block as one HEADERS frame and what does not fit there.
+pub fn headers(out: &mut Vec<u8>, stream: u32, block: &[u8], end: bool) {
+    let mut parts = block.chunks(FRAME).peekable();
+    let mut kind = HEADERS;
+    while let Some(part) = parts.next() {
+        let last = if parts.peek().is_none() {
+            END_HEADERS
+        } else {
+            0
+        };
+        let end = u8::from(end && kind == HEADERS) * END;
+        frame(out, kind, last | end, stream, part);
+        kind = CONTINUATION;
+    }
+}
+
+/// A frame as it arrived.
+pub struct Frame {
+    pub kind: u8,
+    pub flags: u8,
+    pub stream: u32,
+    pub payload: Vec<u8>,
+}
+impl Frame {
+    pub fn read(input: &mut impl Read) -> io::Result<Self> {
+        let mut head = [0; 9];
+        input.read_exact(&mut head)?;
+        let size = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
+        ensure(size <= FRAME, "frame too large")?;
+        let mut payload = vec![0; size];
+        input.read_exact(&mut payload)?;
+        Ok(Self {
+            kind: head[3],
+            flags: head[4],
+            stream: u32::from_be_bytes([head[5] & 127, head[6], head[7], head[8]]),
+            payload,
+        })
+    }
+    /// The payload of DATA or HEADERS without its padding and priority.
+    pub fn content(&self) -> Result<&[u8], Fault> {
+        let mut rest = &self.payload[..];
+        let bad = Fault::Protocol("invalid padding");
+        let mut padding = 0;
+        if self.flags & PADDED != 0 {
+            let (&size, tail) = rest.split_first().ok_or(bad)?;
+            padding = usize::from(size);
+            rest = tail;
+        }
+        if self.kind == HEADERS && self.flags & PRIORITIZED != 0 {
+            rest = rest.get(5..).ok_or(bad)?;
+        }
+        let end = rest.len().checked_sub(padding).ok_or(bad)?;
+        Ok(&rest[..end])
+    }
+}
+/// The rest of a header block after its HEADERS frame.
+pub fn block(input: &mut impl Read, first: &Frame) -> io::Result<Vec<u8>> {
+    let mut block = first.content()?.to_vec();
+    let mut last = first.flags & END_HEADERS != 0;
+    let mut frames = 0;
+    while !last {
+        let next = Frame::read(input)?;
+        frames += 1;
+        let fits = block.len() + next.payload.len() <= hpack::LIST && frames <= IDLE;
+        ensure(fits, "header fields too large")?;
+        let follows = next.kind == CONTINUATION && next.stream == first.stream;
+        ensure(follows, "a header block was interrupted")?;
+        block.extend(&next.payload);
+        last = next.flags & END_HEADERS != 0;
+    }
+    Ok(block)
+}
+
+/// This client's settings: no pushed replies, its window, and its limit for
+/// the fields of a reply.
+fn settings() -> Vec<u8> {
+    [(2u16, 0u32), (4, WINDOW as u32), (6, hpack::LIST as u32)]
+        .iter()
+        .flat_map(|(id, value)| [&id.to_be_bytes()[..], &value.to_be_bytes()].concat())
+        .collect()
+}
+/// The HTTP2-Settings field that asks a server to change to HTTP/2 with an
+/// Upgrade (RFC 7540 section 3.2.1).
+pub fn upgrade_field() -> String {
+    let text = crate::auth::base64(&settings());
+    let text = String::from_utf8_lossy(&text).replace('+', "-");
+    text.replace('/', "_").trim_end_matches('=').to_owned()
+}
+/// The first bytes of a client, with the window of the connection too.
+fn opening() -> Vec<u8> {
+    let mut out = PREFACE.to_vec();
+    frame(&mut out, SETTINGS, 0, 0, &settings());
+    let more = (WINDOW - FIRST_WINDOW) as u32;
+    frame(&mut out, WINDOW_UPDATE, 0, 0, &more.to_be_bytes());
+    out
+}
+
+/// The header block for a request with the header of HTTP/1.1. The fields
+/// about one connection stay behind (section 8.2.2).
+fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
+    let mut lines = request.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_end);
+    let mut words = lines.next()?.split(|b| *b == b' ');
+    let (verb, path) = (words.next()?, words.next()?);
+    let mut fields = Vec::new();
+    let mut authority = None;
+    for line in lines.take_while(|line| !line.is_empty()) {
+        let (name, value) = crate::url::split(line, b':');
+        let (name, value) = (name.to_ascii_lowercase(), value.trim_ascii());
+        match &name[..] {
+            b"host" => authority = Some(value),
+            b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding"
+            | b"upgrade" | b"http2-settings" => {}
+            b"te" if value != b"trailers" => {}
+            _ => fields.push((name, value)),
+        }
+    }
+    let mut block = Vec::new();
+    let scheme: &[u8] = if secure { b"https" } else { b"http" };
+    hpack::encode(&mut block, b":method", verb);
+    hpack::encode(&mut block, b":scheme", scheme);
+    if let Some(authority) = authority {
+        hpack::encode(&mut block, b":authority", authority);
+    }
+    hpack::encode(&mut block, b":path", path);
+    for (name, value) in fields {
+        hpack::encode(&mut block, &name, value);
+    }
+    Some(block)
+}
+
+/// Ask, write the body, then read the reply. After that, the connection takes
+/// another request.
+pub struct Exchange<S: Read> {
+    io: BufReader<S>,
+    hpack: Decoder,
+    /// The number of the stream.
+    id: u32,
+    /// The server takes no more streams.
+    leaving: bool,
+    /// What this side may still send on the stream and on the connection, and
+    /// the window that the server gives to a new stream.
+    stream: i64,
+    connection: i64,
+    initial: i64,
+    /// What the server may still send on the connection and on the stream, and
+    /// what the reader has used up of each.
+    credit: [i64; 2],
+    used: [i64; 2],
+    settled: bool,
+    /// Each side is done with the stream.
+    sent: bool,
+    ended: bool,
+    replied: bool,
+    /// The reply to a HEAD request has a length but no body.
+    head: bool,
+    /// The bytes that content-length still promises.
+    expected: Option<u64>,
+    idle: usize,
+    out: Vec<u8>,
+    at: usize,
+}
+impl<S: Read + Write> Exchange<S> {
+    /// Start a connection, which takes a request with `ask`.
+    pub fn new(io: S) -> Self {
+        Self {
+            sent: true,
+            ended: true,
+            out: Vec::new(),
+            ..Self::with(BufReader::new(io), false)
+        }
+    }
+    /// Whether another request can follow: the reply was read to its end, and
+    /// the server still takes requests.
+    pub fn idle(&self) -> bool {
+        self.sent && self.ended && !self.leaving && self.at == self.out.len()
+    }
+    /// Send the header of a request on a connection that is idle. `body` tells
+    /// whether a body follows.
+    pub fn ask(&mut self, request: &[u8], secure: bool, body: bool) -> io::Result<()> {
+        if !self.idle() || self.id > u32::MAX / 4 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let bad = || io::Error::from(io::ErrorKind::InvalidInput);
+        let block = translate(request, secure).ok_or_else(bad)?;
+        let mut out = if self.id == 0 { opening() } else { Vec::new() };
+        // The numbers of a client are odd.
+        self.id = (self.id + 1) | 1;
+        self.stream = self.initial;
+        self.credit[1] = WINDOW;
+        self.used[1] = 0;
+        self.ended = false;
+        self.replied = false;
+        self.expected = None;
+        self.idle = 0;
+        headers(&mut out, self.id, &block, !body);
+        self.head = request.starts_with(b"HEAD ");
+        self.sent = !body;
+        self.push(&out)
+    }
+    /// Go on after the server agreed to an Upgrade. It has the request, which
+    /// becomes the first stream.
+    pub fn upgraded(io: BufReader<S>, head: bool) -> io::Result<Self> {
+        let mut new = Self::with(io, head);
+        new.id = 1;
+        new.sent = true;
+        new.push(&opening())?;
+        Ok(new)
+    }
+    fn with(io: BufReader<S>, head: bool) -> Self {
+        Self {
+            io,
+            hpack: Decoder::default(),
+            id: 0,
+            leaving: false,
+            stream: FIRST_WINDOW,
+            connection: FIRST_WINDOW,
+            initial: FIRST_WINDOW,
+            credit: [WINDOW; 2],
+            used: [0; 2],
+            settled: false,
+            sent: false,
+            ended: false,
+            replied: false,
+            head,
+            expected: None,
+            idle: 0,
+            out: Vec::new(),
+            at: 0,
+        }
+    }
+    fn push(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let stream = self.io.get_mut();
+        stream.write_all(bytes)?;
+        stream.flush()
+    }
+    /// End the body.
+    pub fn finish(&mut self) -> io::Result<()> {
+        if !self.sent && !self.ended {
+            let mut out = Vec::new();
+            frame(&mut out, DATA, END, self.id, &[]);
+            self.push(&out)?;
+        }
+        self.sent = true;
+        Ok(())
+    }
+
+    /// Handle the next frame, or tell the server why this is the end.
+    fn step(&mut self) -> io::Result<()> {
+        let result = self.receive();
+        if let Some(Fault::Protocol(reason)) = result.as_ref().err().and_then(Fault::of) {
+            let mut out = Vec::new();
+            let mut payload = vec![0; 7];
+            payload.push(1);
+            payload.extend(reason.as_bytes());
+            frame(&mut out, GOAWAY, 0, 0, &payload);
+            let _ = self.push(&out);
+        }
+        result
+    }
+    fn receive(&mut self) -> io::Result<()> {
+        let next = Frame::read(&mut self.io)?;
+        let first = std::mem::replace(&mut self.settled, true);
+        let settles = next.kind == SETTINGS && next.flags & END == 0;
+        ensure(
+            first || settles,
+            "the server did not start with its settings",
+        )?;
+        self.idle += 1;
+        ensure(self.idle <= IDLE, "too many frames without a reply")?;
+        // An earlier stream has ended, and what still comes for it means
+        // nothing, except that its data and fields have to come before.
+        let past = next.stream < self.id && next.stream % 2 == 1;
+        if past && matches!(next.kind, RST_STREAM | WINDOW_UPDATE) {
+            return Ok(());
+        }
+        let own = next.stream == self.id;
+        let ours = own || !matches!(next.kind, DATA | HEADERS | RST_STREAM);
+        ensure(ours, "a frame for an unknown stream")?;
+        match next.kind {
+            DATA => self.data(&next)?,
+            HEADERS => {
+                let block = block(&mut self.io, &next)?;
+                let fields = self.hpack.decode(&block)?;
+                self.fields(&fields, next.flags & END != 0)?;
+            }
+            RST_STREAM => {
+                let code = <[u8; 4]>::try_from(&next.payload[..]);
+                let code = code.map_err(|_| Fault::Protocol("invalid reset"))?;
+                return Err(Fault::Stream(self.id, u32::from_be_bytes(code)).into());
+            }
+            SETTINGS => self.settings(&next)?,
+            PUSH_PROMISE => ensure(false, "a pushed reply")?,
+            PING => {
+                ensure(next.payload.len() == 8 && next.stream == 0, "invalid ping")?;
+                if next.flags & END == 0 {
+                    let mut out = Vec::new();
+                    frame(&mut out, PING, END, 0, &next.payload);
+                    self.push(&out)?;
+                }
+            }
+            GOAWAY => {
+                ensure(
+                    next.payload.len() >= 8 && next.stream == 0,
+                    "invalid goodbye",
+                )?;
+                let number = |at: usize| {
+                    let bytes = &next.payload[at..at + 4];
+                    bytes.iter().fold(0, |n, b| n << 8 | u32::from(*b))
+                };
+                // An open stream goes on, unless the server says otherwise.
+                self.leaving = true;
+                if number(0) & 0x7fff_ffff < self.id || number(4) != 0 {
+                    return Err(Fault::Stream(self.id, number(4)).into());
+                }
+            }
+            WINDOW_UPDATE => {
+                let more = <[u8; 4]>::try_from(&next.payload[..]);
+                let more = more.map_err(|_| Fault::Protocol("invalid window"))?;
+                let more = i64::from(u32::from_be_bytes(more) & 0x7fff_ffff);
+                let window = match next.stream {
+                    0 => &mut self.connection,
+                    id if id == self.id => &mut self.stream,
+                    _ => return Err(Fault::Protocol("a frame for an unknown stream").into()),
+                };
+                *window += more;
+                ensure(more > 0 && *window < 1 << 31, "invalid window")?;
+            }
+            CONTINUATION => ensure(false, "a stray header block")?,
+            PRIORITY => ensure(next.payload.len() == 5, "invalid priority")?,
+            // Section 4.1: unknown kinds mean nothing.
+            _ => {}
+        }
+        Ok(())
+    }
+    fn data(&mut self, next: &Frame) -> Result<(), Fault> {
+        ensure(self.replied && !self.ended, "a body out of place")?;
+        let size = next.payload.len() as i64;
+        self.credit = self.credit.map(|credit| credit - size);
+        self.used = self.used.map(|used| used + size);
+        let fits = self.credit.iter().all(|credit| *credit >= 0);
+        ensure(fits, "the server exceeded the window")?;
+        let content = next.content()?;
+        if let Some(left) = &mut self.expected {
+            let rest = left.checked_sub(content.len() as u64);
+            *left = rest.ok_or(Fault::Protocol("a body of another length"))?;
+        }
+        if !content.is_empty() {
+            self.idle = 0;
+        }
+        self.out.extend(content);
+        self.end(next.flags & END != 0)
+    }
+    fn end(&mut self, ended: bool) -> Result<(), Fault> {
+        self.ended = ended;
+        let whole = self.expected.is_none_or(|left| left == 0);
+        ensure(!ended || whole, "a body of another length")
+    }
+    fn settings(&mut self, next: &Frame) -> io::Result<()> {
+        let bad = "invalid settings";
+        ensure(next.stream == 0, bad)?;
+        if next.flags & END != 0 {
+            return Ok(ensure(next.payload.is_empty(), bad)?);
+        }
+        ensure(next.payload.len() % 6 == 0, bad)?;
+        for entry in next.payload.chunks_exact(6) {
+            let value = entry[2..].iter().fold(0, |n, b| n << 8 | i64::from(*b));
+            match entry[1] {
+                _ if entry[0] != 0 => {}
+                2 => ensure(value == 0, bad)?,
+                4 => {
+                    // The change counts for the open stream too, which can
+                    // leave it below zero (section 6.9.2).
+                    self.stream += value - self.initial;
+                    self.initial = value;
+                    ensure(value < 1 << 31 && self.stream < 1 << 31, bad)?;
+                }
+                5 => ensure((1 << 14..1 << 24).contains(&value), bad)?,
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        frame(&mut out, SETTINGS, END, 0, &[]);
+        self.push(&out)
+    }
+    /// The fields of a reply, of an interim one, or of a trailer.
+    fn fields(&mut self, fields: &[hpack::Field], ended: bool) -> Result<(), Fault> {
+        ensure(!self.ended, "a header out of place")?;
+        let legal = |(name, value): &hpack::Field| {
+            crate::token(name)
+                && !name.iter().any(u8::is_ascii_uppercase)
+                && !value.iter().any(|b| b.is_ascii_control() && *b != 9)
+        };
+        if self.replied {
+            // A trailer has nothing that a client here needs.
+            ensure(ended && fields.iter().all(legal), "invalid trailer")?;
+            return self.end(true);
+        }
+        let bad = "invalid header";
+        let ((name, status), rest) = fields.split_first().ok_or(Fault::Protocol(bad))?;
+        let digits = status.len() == 3 && status.iter().all(u8::is_ascii_digit);
+        let real = (b'1'..=b'5').contains(&status[0]) && status != b"101";
+        ensure(name == b":status" && digits && real, bad)?;
+        ensure(rest.iter().all(legal), bad)?;
+        self.out.extend(b"HTTP/2 ");
+        self.out.extend(status);
+        self.out.extend(b" \r\n");
+        let mut length = None;
+        for (name, value) in rest {
+            let value = value.trim_ascii();
+            // These belong to HTTP/1.1 (section 8.2.2).
+            ensure(name != b"transfer-encoding" && name != b"connection", bad)?;
+            if name == b"content-length" {
+                let number = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
+                ensure(value.iter().all(u8::is_ascii_digit), bad)?;
+                ensure(
+                    number.is_some() && length.is_none_or(|n| Some(n) == number),
+                    bad,
+                )?;
+                length = number;
+            }
+            for part in [&name[..], b": ", value, b"\r\n"] {
+                self.out.extend(part);
+            }
+        }
+        self.out.extend(b"\r\n");
+        if status[0] == b'1' {
+            return ensure(!ended, bad);
+        }
+        self.idle = 0;
+        self.replied = true;
+        if !self.head && status != b"304" && status != b"204" {
+            self.expected = length;
+        }
+        self.end(ended)
+    }
+}
+impl<S: Read + Write> Read for Exchange<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.at == self.out.len() && !buf.is_empty() {
+            self.out.clear();
+            self.at = 0;
+            if self.ended {
+                return Ok(0);
+            }
+            let mut out = Vec::new();
+            for (at, stream) in [0, self.id].into_iter().enumerate() {
+                if self.used[at] >= WINDOW / 2 {
+                    let used = std::mem::take(&mut self.used[at]);
+                    frame(
+                        &mut out,
+                        WINDOW_UPDATE,
+                        0,
+                        stream,
+                        &(used as u32).to_be_bytes(),
+                    );
+                    self.credit[at] += used;
+                }
+            }
+            if !out.is_empty() {
+                self.push(&out)?;
+            }
+            self.step()?;
+        }
+        let n = (&self.out[self.at..]).read(buf)?;
+        self.at += n;
+        Ok(n)
+    }
+}
+impl<S: Read + Write> Write for Exchange<S> {
+    /// Send part of the body, as much as the server has room for.
+    fn write(&mut self, body: &[u8]) -> io::Result<usize> {
+        loop {
+            if self.ended || self.sent || body.is_empty() {
+                // The server has replied, and the rest is of no use to it. The
+                // stream stays half open, so the connection is not idle.
+                return Ok(body.len());
+            }
+            let room = self.stream.min(self.connection).clamp(0, FRAME as i64);
+            let size = body.len().min(room as usize);
+            if size > 0 {
+                let mut out = Vec::with_capacity(size + 9);
+                frame(&mut out, DATA, 0, self.id, &body[..size]);
+                self.push(&out)?;
+                self.idle = 0;
+                self.stream -= size as i64;
+                self.connection -= size as i64;
+                return Ok(size);
+            }
+            self.step()?;
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.io.get_mut().flush()
+    }
+}

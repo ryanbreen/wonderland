@@ -7,6 +7,7 @@ use bu_http::{
 };
 mod convert;
 mod ftp;
+mod line;
 mod links;
 mod options;
 #[cfg(test)]
@@ -17,6 +18,7 @@ mod tests;
 mod web;
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
+use line::{connect, limits};
 use options::Options;
 use std::{
     ffi::{OsStr, OsString},
@@ -43,21 +45,6 @@ fn human(bytes: u64) -> String {
     format!("{scaled:.digits$}{suffix}")
 }
 
-/// A time limit of zero stands for none.
-fn limits(opt: &Options) -> (Option<Duration>, Option<Duration>) {
-    let connect = opt.connect_timeout.unwrap_or(Duration::from_secs(60));
-    let some = |time: Duration| Some(time).filter(|t| !t.is_zero());
-    (some(connect), opt.read_timeout.and_then(some))
-}
-fn connect(opt: &Options, u: &Url) -> Result<TcpStream> {
-    let (limit, read) = limits(opt);
-    let mut addresses = bu_inet::endpoints(&u.host, u.port)?;
-    addresses.retain(|addr| addr.is_ipv4() || !opt.ipv4);
-    let stream = bu_inet::try_addresses(&addresses, |addr| bu_inet::connect(addr, limit))?;
-    stream.set_read_timeout(read)?;
-    stream.set_write_timeout(read)?;
-    Ok(stream)
-}
 fn parse_time(s: &str) -> Option<SystemTime> {
     let t = Zone::utc()
         .parse(s, Timestamp::new(0, 0).ok()?)

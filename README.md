@@ -158,9 +158,9 @@ Some of these names are large programs in their own right:
   mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, and
   extended attributes.
-- **`curl`** and **`wget`** share a TLS 1.3 client written here, ciphers and certificate
-  checks included. `curl` also sends multipart forms and keeps cookies, and `wget`
-  downloads recursively.
+- **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
+  certificate checks included. `curl` also speaks HTTP/2, goes through SOCKS proxies,
+  sends multipart forms, and keeps cookies, and `wget` downloads recursively.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, and several open files at once, and it
@@ -308,12 +308,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 7,907 cases. bcapture records the 7,024 marked
+The suites' manifests hold 7,966 cases. bcapture records the 7,083 marked
 `"source":"gnu"`, and the 883 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 7,375 rows, for 561 commands: 7,269 name a pinned reference program
+ORACLE files hold 7,434 rows, for 561 commands: 7,328 name a pinned reference program
 (296 of them with a `manual:` note, for a case bcapture did not record), 93 record our
 own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 567 of 7,907 cases have no
+(`none`): Breenix-only cases with no reference golden. 567 of 7,966 cases have no
 ORACLE row (567 of the 883 marked `manual`).
 <!-- goldens: end -->
 

@@ -7,6 +7,7 @@ mod download;
 mod ntp;
 mod site;
 mod submission;
+mod web;
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener, UdpSocket},
@@ -103,6 +104,26 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             | "offline-site" | "keep" | "given-name" | "last-name" | "log" | "retry-busy" | "slow"
             | "cookies" | "cookies-sent" | "packed",
         ) => 49417,
+        // These name how a request reached the server. The second port has no
+        // TLS after 1.2.
+        (
+            "curl",
+            "kept" | "kept-redirect" | "kept-lost" | "kept-last" | "http2" | "http2-post"
+            | "http2-kept" | "http2-head" | "http2-prior" | "http2-upgrade" | "http1" | "no-alpn"
+            | "alpn" | "tls-new" | "tls-most" | "certificate" | "certificate-key" | "certificate-der"
+            | "certificate-absent" | "socks4" | "socks4a" | "socks5" | "socks5-name"
+            | "socks5-login" | "socks5-basic" | "socks-scheme" | "socks-tls" | "preproxy"
+            | "tunnel" | "tunnel-tls" | "addresses" | "field-order",
+        ) => 49433,
+        ("curl", "tls-older" | "tls-least" | "certificate-older" | "tls-too-old") => 49434,
+        (
+            "wget",
+            "kept" | "kept-redirect" | "kept-lost" | "not-kept" | "kept-post" | "tls-new"
+            | "certificate" | "certificate-key" | "certificate-der" | "family" | "family-other",
+        ) => 49433,
+        ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
+        ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
+        | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
@@ -124,7 +145,7 @@ impl Peer {
             return Ok(p);
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
-        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49451 | 49453 | 49454)
+        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -150,6 +171,7 @@ impl Peer {
                     }
                     49421..=49430 => advisory::serve(stream, listener, port),
                     49416 | 49417 => site::serve(stream, listener, port),
+                    49433 | 49434 => web::serve(stream, listener, port),
                     49386 => clients::spider(stream, listener),
                     49387 => clients::probe(stream),
                     49405 => bu_tls::fixture::serve(stream),

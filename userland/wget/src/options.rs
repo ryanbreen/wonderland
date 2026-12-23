@@ -1,5 +1,7 @@
 //! The command line.
 use super::*;
+use bu_inet::Family;
+use line::{Line, Protocol, Security};
 use std::cell::{RefCell, RefMut};
 
 pub(super) const HELP: &str = "Usage: wget [OPTIONS] URL...
@@ -12,7 +14,9 @@ Retrieve files over HTTP, HTTPS, or FTP.
   -c, --continue               resume a partial file
   -nc, --no-clobber            skip files that exist
   -i, --input-file=FILE        read one URL per line (- for stdin)
-  -4, --inet4-only             connect only to IPv4 addresses
+  -4, --inet4-only             connect only to IPv4 addresses (-6 for IPv6)
+      --prefer-family=KIND     try addresses of KIND first (IPv4, IPv6, or none)
+      --no-http-keep-alive     open a connection for each request
   -S, --server-response        show server replies
   -t, --tries=N                try each file N times (0 or inf for no limit)
   -T, --timeout=TIME           limit each connection and each read to TIME
@@ -50,6 +54,10 @@ Retrieve files over HTTP, HTTPS, or FTP.
       --post-file=FILE         send the contents of FILE with POST instead
       --method=VERB            send VERB, with --body-data or --body-file
       --ca-certificate=FILE    trust the authorities in FILE
+      --ca-directory=DIR       trust the authorities in the files of DIR
+      --certificate=FILE       show the server the certificate in FILE
+      --private-key=FILE       prove it with the key in FILE
+      --secure-protocol=NAME   take only this version of TLS (TLSv1_3, or auto)
       --no-check-certificate   disable TLS identity checks (unsafe)";
 
 /// What each long option is called for short, and whether it takes a value.
@@ -62,6 +70,9 @@ const TABLE: &[(&str, &str, bool)] = &[
     ("body-data", "", true),
     ("body-file", "", true),
     ("ca-certificate", "", true),
+    ("ca-directory", "", true),
+    ("certificate", "", true),
+    ("certificate-type", "", true),
     ("compression", "", true),
     ("connect-timeout", "", true),
     ("content-disposition", "", false),
@@ -79,6 +90,7 @@ const TABLE: &[(&str, &str, bool)] = &[
     ("http-user", "", true),
     ("include-directories", "I", true),
     ("inet4-only", "4", false),
+    ("inet6-only", "6", false),
     ("input-file", "i", true),
     ("keep-session-cookies", "", false),
     ("level", "l", true),
@@ -93,6 +105,7 @@ const TABLE: &[(&str, &str, bool)] = &[
     ("no-cookies", "", false),
     ("no-directories", "nd", false),
     ("no-host-directories", "nH", false),
+    ("no-http-keep-alive", "", false),
     ("no-parent", "np", false),
     ("no-verbose", "nv", false),
     ("output-document", "O", true),
@@ -101,6 +114,9 @@ const TABLE: &[(&str, &str, bool)] = &[
     ("password", "", true),
     ("post-data", "", true),
     ("post-file", "", true),
+    ("prefer-family", "", true),
+    ("private-key", "", true),
+    ("private-key-type", "", true),
     ("quiet", "q", false),
     ("quota", "Q", true),
     ("random-wait", "", false),
@@ -111,6 +127,7 @@ const TABLE: &[(&str, &str, bool)] = &[
     ("relative", "L", false),
     ("retry-on-http-error", "", true),
     ("save-cookies", "", true),
+    ("secure-protocol", "", true),
     ("server-response", "S", false),
     ("span-hosts", "H", false),
     ("spider", "", false),
@@ -139,7 +156,7 @@ pub(super) struct Options {
     pub timestamp: bool,
     pub mirror: bool,
     pub spider: bool,
-    pub insecure: bool,
+    pub security: Security,
     pub show: bool,
     /// Link depth. The default is five, and 0 means unlimited.
     pub level: Option<usize>,
@@ -163,7 +180,6 @@ pub(super) struct Options {
     pub referer: Option<OsString>,
     pub fresh: bool,
     pub decode: bool,
-    pub authority: Option<OsString>,
     pub prefix: Option<OsString>,
     /// Some(true) for -x, and Some(false) for -nd.
     pub directories: Option<bool>,
@@ -185,7 +201,13 @@ pub(super) struct Options {
     pub given_name: bool,
     pub last_name: bool,
     pub redirects: Option<usize>,
-    pub ipv4: bool,
+    /// Both -4 and -6 are an error.
+    pub families: (bool, bool),
+    pub family: Family,
+    /// --no-http-keep-alive.
+    pub single_use: bool,
+    /// The connection of the last request, if it can take another.
+    pub line: RefCell<Option<Line>>,
     /// Tries for each file, where 0 means unlimited.
     pub tries: Option<u64>,
     /// The longest pause before another try, in seconds.
@@ -322,7 +344,8 @@ impl Options {
             "continue" => self.resume = true,
             "convert-links" => self.convert = true,
             "force-directories" => self.directories = Some(true),
-            "inet4-only" => self.ipv4 = true,
+            "inet4-only" => (self.families.0, self.family) = (true, Family::V4),
+            "inet6-only" => (self.families.1, self.family) = (true, Family::V6),
             "keep-session-cookies" => self.keep_session = true,
             // GNU's -m stands for -r -N -l inf, so a later -l changes the depth.
             "mirror" => {
@@ -330,11 +353,12 @@ impl Options {
                 self.level = Some(0);
             }
             "no-cache" => self.fresh = true,
-            "no-check-certificate" => self.insecure = true,
+            "no-check-certificate" => self.security.insecure = true,
             "no-clobber" => self.no_clobber = true,
             "no-cookies" => self.no_cookies = true,
             "no-directories" => self.directories = Some(false),
             "no-host-directories" => self.no_host = true,
+            "no-http-keep-alive" => self.single_use = true,
             "no-parent" => self.no_parent = true,
             "no-verbose" => self.terse = true,
             "page-requisites" => self.requisites = true,
@@ -365,12 +389,20 @@ impl Options {
             b"inf" => Ok(0),
             _ => number(raw).ok_or_else(|| wrong("number", ".")),
         };
+        let der = || match &raw.to_ascii_uppercase()[..] {
+            b"PEM" => Ok(false),
+            b"DER" | b"ASN1" => Ok(true),
+            _ => Err(wrong("value", ".")),
+        };
         match name {
             "accept" => list(raw, &mut self.accept),
             "append-output" => self.log = Some((value, true)),
             "body-data" => self.body_data = Some(value),
             "body-file" => self.body_file = Some(value),
-            "ca-certificate" => self.authority = Some(value),
+            "ca-certificate" => self.security.authority = Some(value),
+            "ca-directory" => self.security.directory = Some(value),
+            "certificate" => self.security.certificate.0 = Some(value),
+            "certificate-type" => self.security.certificate.1 = der()?,
             "compression" => {
                 self.decode = match raw {
                     b"auto" | b"gzip" => true,
@@ -420,6 +452,20 @@ impl Options {
             "password" => self.password = Some(value),
             "post-data" => self.post_data = Some(value),
             "post-file" => self.post_file = Some(value),
+            "prefer-family" => {
+                let family = match &raw.to_ascii_lowercase()[..] {
+                    b"ipv4" => Family::First4,
+                    b"ipv6" => Family::First6,
+                    b"none" => Family::Any,
+                    _ => return Err(wrong("value", ".")),
+                };
+                // -4 and -6 are stronger, wherever they stand.
+                if self.families == (false, false) {
+                    self.family = family
+                }
+            }
+            "private-key" => self.security.key.0 = Some(value),
+            "private-key-type" => self.security.key.1 = der()?,
             "quota" => self.quota = bytes()?,
             "read-timeout" => self.read_timeout = Some(time()?),
             "referer" => self.referer = Some(value),
@@ -431,6 +477,9 @@ impl Options {
                 }
             }
             "save-cookies" => self.save_cookies = Some(value),
+            "secure-protocol" => {
+                self.security.protocol = Protocol::read(raw).ok_or_else(|| wrong("value", "."))?
+            }
             "timeout" => {
                 self.connect_timeout = Some(time()?);
                 self.read_timeout = self.connect_timeout
@@ -458,6 +507,10 @@ impl Options {
         let body = self.body_data.is_some() || self.body_file.is_some();
         let single = self.single && self.input.is_none() && !self.walks();
         [
+            (
+                self.families == (true, true),
+                "Cannot specify both --inet4-only and --inet6-only.",
+            ),
             (
                 self.post_data.is_some() && self.post_file.is_some(),
                 "You cannot specify both --post-data and --post-file.",

@@ -1,10 +1,9 @@
 use super::*;
 use bu_http::{Paced, Request, Response};
+use line::{send, Body};
 use links::Links;
 use spider::Walk;
-use std::io::ErrorKind::{InvalidData, NotFound, PermissionDenied, UnexpectedEof};
-
-type Body = BufReader<Box<dyn Read>>;
+use std::io::ErrorKind::{InvalidData, NotFound};
 
 /// What a request asks for besides the URL.
 #[derive(Default)]
@@ -27,15 +26,16 @@ impl<'a> Ask<'a> {
 
 /// One request and reply. A 401 is answered here when the walk's login
 /// applies, so callers see the reply to an authorized request.
-fn exchange(
+fn exchange<'a>(
     url: &Url,
-    opt: &Options,
+    opt: &'a Options,
     auth: &mut auth::Auth,
     ask: &Ask,
-) -> Result<(Response, Body)> {
+) -> Result<(Response, Body<'a>)> {
     for answers in 0.. {
         let request = request(url, opt, auth, ask)?;
-        let (reply, input) = send(url, opt, ask, request)?;
+        let body = ask.body.and_then(|(_, body)| body).filter(|_| !ask.head);
+        let (reply, input) = send(url, opt, ask.verb() == b"HEAD", &request, body)?;
         if !opt.no_cookies {
             opt.cookies.jar().store(url, &reply, now());
         }
@@ -43,6 +43,7 @@ fn exchange(
             return Ok((reply, input));
         }
         auth.answer(url, &reply, answers)?;
+        input.skip(reply);
     }
     unreachable!("a refused login ends the loop")
 }
@@ -50,6 +51,9 @@ fn exchange(
 fn request(url: &Url, opt: &Options, auth: &mut auth::Auth, ask: &Ask) -> Result<Request> {
     let verb = ask.verb();
     let mut request = Request::new(verb, &url.authority, &url.target)?;
+    if opt.single_use {
+        request.set(b"Connection", b"Close")?;
+    }
     match opt.agent.as_ref().map(|a| a.as_bytes()) {
         Some(b"") => request.remove(b"User-Agent"),
         Some(agent) => request.set(b"User-Agent", agent)?,
@@ -93,48 +97,6 @@ fn request(url: &Url, opt: &Options, auth: &mut auth::Auth, ask: &Ask) -> Result
     Ok(request)
 }
 
-fn send(url: &Url, opt: &Options, ask: &Ask, request: Request) -> Result<(Response, Body)> {
-    let tcp = connect(opt, url)?;
-    let body = ask.body.and_then(|(_, body)| body).filter(|_| !ask.head);
-    let stream: Box<dyn Read> = if url.scheme == Scheme::Https {
-        if opt.insecure {
-            opt.say(format_args!(
-                "wget: WARNING: server identity checking is disabled"
-            ))
-        }
-        let mut tls = match opt.authority.as_ref().filter(|_| !opt.insecure) {
-            Some(name) => {
-                let roots = std::fs::read(name).ok();
-                let roots = roots.and_then(|text| bu_tls::Authorities::read(&text));
-                let roots = roots.ok_or_else(|| {
-                    let name = bu_quote::locale(name);
-                    let text = format!("cannot load CA certificates from {name}");
-                    io::Error::new(PermissionDenied, text)
-                })?;
-                bu_tls::Client::connect_trusting(tcp, &url.host, &roots)
-            }
-            None => bu_tls::Client::connect(tcp, &url.host, !opt.insecure),
-        }
-        .map_err(|e| io::Error::new(PermissionDenied, e))?;
-        request.send(&mut tls, body)?;
-        Box::new(tls)
-    } else {
-        request.send(&tcp, body)?;
-        Box::new(tcp)
-    };
-    let mut input = BufReader::new(stream);
-    if input.fill_buf()?.is_empty() {
-        return Err(io::Error::new(UnexpectedEof, "No data received."));
-    }
-    let head = ask.verb() == b"HEAD";
-    let reply = if opt.show {
-        Response::read(&mut input, head, opt.messages.writer())?
-    } else {
-        Response::read(&mut input, head, io::sink())?
-    };
-    Ok((reply, input))
-}
-
 struct Limited<W>(W, u64, Option<Links>);
 impl<W: Write> Write for Limited<W> {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
@@ -152,9 +114,10 @@ impl<W: Write> Write for Limited<W> {
         self.0.flush()
     }
 }
-fn limited(reply: Response, mut input: impl BufRead, limit: u64) -> Result<Vec<u8>> {
+fn limited(reply: Response, mut input: Body, limit: u64) -> Result<Vec<u8>> {
     let mut out = Limited(Vec::new(), limit, None);
     reply.copy_body(&mut input, &mut out)?;
+    input.keep();
     Ok(out.0)
 }
 
@@ -168,8 +131,14 @@ pub(super) fn robots(base: &Url, opt: &Options, auth: &mut auth::Auth) -> Result
         };
         match reply.status {
             200 => return limited(reply, input, 512 * 1024),
-            301 | 302 | 303 | 307 | 308 => url = redirect(&url, &reply)?,
-            400..=499 => return Ok(Vec::new()),
+            301 | 302 | 303 | 307 | 308 => {
+                url = redirect(&url, &reply)?;
+                input.skip(reply)
+            }
+            400..=499 => {
+                input.skip(reply);
+                return Ok(Vec::new());
+            }
             _ => break,
         }
     }
@@ -330,11 +299,12 @@ fn header(
             head,
             ..Ask::default()
         };
-        let (reply, _) = exchange(&url, opt, auth, &ask)?;
+        let (reply, input) = exchange(&url, opt, auth, &ask)?;
         if !matches!(reply.status, 301 | 302 | 303 | 307 | 308) {
             return Ok((reply, url));
         }
         url = redirect(&url, &reply)?;
+        input.skip(reply);
         hops += 1;
     }
     Err(exceeded(limit))
@@ -493,10 +463,12 @@ pub(super) fn get(
                     *target = Target::new(opt, &local, walk, target.unwanted)?;
                     since = target.modified.and_then(format_date);
                 }
+                input.skip(reply);
                 hops += 1;
                 continue;
             }
             304 if since.is_some() && target.offset == 0 => {
+                input.skip(reply);
                 job.done = Some(unchanged(&url));
                 return cached(target, walk, &url, depth, opt, None);
             }
@@ -508,7 +480,11 @@ pub(super) fn get(
                 return cached(target, walk, &url, depth, opt, None);
             }
             200..=299 => {}
-            _ => return Err(refusal(&reply, &url)),
+            _ => {
+                let error = refusal(&reply, &url);
+                input.skip(reply);
+                return Err(error);
+            }
         }
         if head {
             if opt.terse {
@@ -516,6 +492,7 @@ pub(super) fn get(
                 let (time, url) = (clock(), show(&url));
                 opt.say(format_args!("{time} URL: {url} {} {reason}", reply.status));
             }
+            input.skip(reply);
             return Ok(());
         }
         if !partial {
@@ -575,6 +552,7 @@ pub(super) fn get(
             return Err(io::Error::new(InvalidData, "incomplete partial response"));
         }
         let links = out.2;
+        input.keep();
         writer.flush()?;
         drop(writer);
         job.received = job.received.saturating_add(n);

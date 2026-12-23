@@ -5,12 +5,16 @@ curl \- transfer data over HTTP or HTTPS
 .B curl
 [OPTIONS] URL ...
 .SH DESCRIPTION
-Fetch each URL over IPv4 using HTTP/1.1. With no output option, the body
-goes to standard output. A URL without a scheme uses HTTP.
+Fetch each URL. With no output option, the body goes to standard output. A
+URL without a scheme uses HTTP.
 URL globbing is unsupported. Percent-encode literal braces and brackets, or
 use
 .BR \-g .
-HTTPS uses TLS 1.3 with the same trust anchors and name checks as wget.
+.PP
+HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses
+HTTP/1.1. A connection serves the next URL or redirect too if it leads to the
+same server or proxy. If the server closes such a connection before it answers,
+the request goes out once more on a new one.
 .SH CONFIGURATION
 .TP
 .B \-K, \-\-config FILE
@@ -29,7 +33,21 @@ As the first argument, do not read that file.
 .SH REQUESTS
 .TP
 .B \-4, \-\-ipv4
-Use IPv4. This is the only address family available.
+Connect only to IPv4 addresses.
+.TP
+.B \-6, \-\-ipv6
+Connect only to IPv6 addresses. Without either option, try all addresses of a
+server, one of each kind in turn, and take the first that answers. In a URL,
+an IPv6 address stands in brackets.
+.TP
+.B \-\-happy\-eyeballs\-timeout\-ms N
+Try the next address when one has not answered for N milliseconds (default
+200). One that fails gives way at once.
+.TP
+.B \-\-http1.1, \-\-http2, \-\-http2\-prior\-knowledge
+Speak only HTTP/1.1, ask for HTTP/2 even without TLS, or speak HTTP/2 from the
+first byte. The last of these counts. A server that does not take HTTP/2
+answers the second in HTTP/1.1.
 .TP
 .B \-I, \-\-head
 Request just the headers with HEAD.
@@ -120,29 +138,53 @@ minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
 .TP
 .B \-\-resolve HOST:PORT:ADDRESS
-Choose a connection address without changing the origin.
+Choose a connection address without changing the origin. Commas separate
+several addresses. A * stands for any host, and - in front with no address takes
+an earlier entry back.
 .TP
 .B \-\-connect-to HOST1:PORT1:HOST2:PORT2
 For requests to the first host and port, connect to the second instead. The
 URL, the certificate check, and the headers keep the first. An empty part
 matches anything, or changes nothing.
 .TP
-.B \-x, \-\-proxy [http://][USER:PASSWORD@]HOST[:PORT]
-Send requests through an HTTP proxy, on port 1080 unless the argument says
-otherwise. HTTPS goes through a CONNECT tunnel, so the proxy sees only the
-name of the server.
+.B \-x, \-\-proxy [SCHEME://][USER:PASSWORD@]HOST[:PORT]
+Send requests through a proxy, on port 1080 unless the argument says otherwise.
+SCHEME is http (the default), socks4, socks4a, socks5, or socks5h. HTTPS goes
+through a CONNECT tunnel of an HTTP proxy, so the proxy sees only the name of
+the server.
+.B \-p, \-\-proxytunnel
+does the same for HTTP.
 .B \-U, \-\-proxy-user USER:PASSWORD
 gives its login, which goes out with Basic. A Proxy-Authorization field from
 .B \-H
-reaches only a proxy for HTTP, never the server at the end of a tunnel. FTP,
-TFTP, and other kinds of proxy are unsupported.
+reaches only a proxy for HTTP, never the server at the end of a tunnel. FTP and
+TFTP cannot use a proxy, and TLS to a proxy is unsupported.
 .IP
 Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY,
 all_proxy, and ALL_PROXY name the proxy. An empty argument turns them off.
 .TP
+.B \-\-socks4, \-\-socks4a, \-\-socks5, \-\-socks5\-hostname [USER:PASSWORD@]HOST[:PORT]
+Send requests through a SOCKS proxy, as
+.B \-x
+does with a scheme. With the second and the fourth, the proxy looks up the name
+of the server, so that this machine asks no name server about it.
+.B \-\-socks5\-basic
+insists on a login with a name and a password, which a proxy sees in clear text.
+GSSAPI is unsupported. A proxy that refuses the login or the connection ends the
+transfer with status 97.
+.TP
+.B \-\-preproxy [SCHEME://]HOST[:PORT]
+Reach the proxy of
+.B \-x
+through this SOCKS proxy.
+.TP
+.B \-\-unix\-socket FILE, \-\-abstract\-unix\-socket NAME
+Connect to this Unix socket instead of any server or proxy. The URL still gives
+the request and the name in the certificate. Abstract names exist only on Linux.
+.TP
 .B \-\-noproxy LIST
 Use no proxy for these hosts, the names below them, and addresses in ranges
-such as 127.0.0.0/8. Commas separate them, and * is every host. This replaces
+such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. This replaces
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect-timeout SECONDS, \-m SECONDS
@@ -192,12 +234,46 @@ Send this token with Bearer instead of a login, to the original origin only.
 .B \-\-location-trusted
 Follow redirects, and send the login, the token, and the cookies given on the
 command line to every server they lead to. Use it only when you trust them all.
+.SH TLS
+HTTPS uses TLS 1.3 or 1.2, whichever is the newest that the server takes. The
+certificate of the server must name the host of the URL and lead to an authority
+that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
+the system decides, with its own authorities and those that its owner added, and
+the certificate must pass the checks here as well. The limits in
+.BR wget (1)
+apply.
+.PP
+Without the options below, the variable CURL_CA_BUNDLE can name a file of
+authorities to trust instead. If it is unset or empty, SSL_CERT_FILE can name a
+file and SSL_CERT_DIR a directory. One that names no usable file ends the
+transfer with status 77.
 .TP
-.B \-\-cacert FILE
-Trust the certificate authorities in FILE, and no others.
+.B \-\-cacert FILE, \-\-capath DIR
+Trust the certificate authorities in FILE or in the files of DIR, and no
+others. The names of the files in DIR do not matter.
+.TP
+.B \-E, \-\-cert FILE, \-\-key FILE
+Show the certificate in the first file to a server that asks for one, with the
+intermediate ones that follow it there, and prove it with the private key in the
+second. One file can hold both. Keys can be RSA of 2048, 3072, 4096, or 8192
+bits, or EC on P-256 or P-384. A key with a password is unsupported, so what follows a colon in the name
+of the certificate is dropped. Put a backslash before a colon of the name.
+.TP
+.B \-\-cert\-type TYPE, \-\-key\-type TYPE
+PEM (the default) or DER.
 .TP
 .B \-\-tlsv1.2, \-\-tlsv1.3
-Require at least this version. Every connection uses TLS 1.3 already.
+Require at least this version.
+.BR \-1 ,
+.BR \-\-tlsv1.0 ,
+and
+.B \-\-tlsv1.1
+mean the first of these, as older versions are unsupported.
+.B \-\-tls\-max VERSION
+allows nothing newer than 1.2 or 1.3.
+.TP
+.B \-\-no\-alpn
+Do not offer HTTP versions in TLS, which leaves HTTP/1.1.
 .TP
 .B \-k, \-\-insecure
 Skip peer certificate checks. This permits impersonation.
@@ -274,7 +350,8 @@ Change nothing, as this curl never shows a progress meter.
 .B \-w, \-\-write-out FORMAT
 Print transfer details on standard output. Use %{http_code},
 %{response_code}, %{url_effective}, %{size_download}, %{num_redirects},
-%{content_type}, %{remote_ip}, %{exitcode}, or %{time_total}.
+%{content_type}, %{remote_ip}, %{http_version}, %{num_connects}, %{exitcode},
+or %{time_total}.
 Unknown names produce a warning. Before any response the status is 000.
 Use \en for a newline.
 .SH EXIT STATUS
@@ -282,11 +359,21 @@ The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 5 for the
 lookup of a proxy, 6 for lookup, 7 for connection, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
-52 for an empty reply, 56 for a refused proxy tunnel, 60 for TLS verification,
-61 for an unknown compression, and 77 for the file of \-\-cacert.
+35 for a failed start of TLS, 52 for an empty reply, 56 for a refused proxy
+tunnel, 58 for a client certificate, 60 for TLS verification, 61 for an unknown
+compression, 77 for a file of authorities, 92 for HTTP/2, and 97 for a SOCKS
+proxy.
 .SH LIMITS
-These have no support: globbing, HTTP/2 and later, NTLM, Negotiate, and
-Kerberos logins, client certificates, SOCKS, parallel transfers, and
+Up to five connections stay open for later requests. An HTTP/2 connection
+carries one request at a time, a reply header of up to 64 KiB, and no server
+push.
+.PP
+These have no support: globbing, HTTP/3, NTLM, Negotiate, and Kerberos logins,
+parallel transfers, HTTPS proxies, private keys with a password, certificate
+revocation lists, and
 .BR \-\-next .
+.SH REFERENCES
+RFC 1928, RFC 1929, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
+and RFC 9113.
 .SH SEE ALSO
 .BR wget (1)

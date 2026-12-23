@@ -37,6 +37,27 @@ fn decode(body: &[u8]) -> Option<Vec<u8>> {
     (pending == 0 && bits == 2 * padding && padding <= 2).then_some(out)
 }
 
+/// The blocks of a PEM file: the label and the bytes of each, or no bytes for
+/// one that is not plain base64, as when it is encrypted.
+pub(crate) fn blocks(input: &[u8]) -> Vec<(&[u8], Option<Vec<u8>>)> {
+    let mut found = Vec::new();
+    let mut open: Option<(&[u8], usize)> = None;
+    let mut offset = 0;
+    for row in input.split_inclusive(|&b| b == b'\n') {
+        let line = row.trim_ascii();
+        let label = |edge: &[u8]| line.strip_prefix(edge)?.strip_suffix(b"-----");
+        if let Some(name) = label(b"-----BEGIN ") {
+            open = Some((name, offset + row.len()));
+        } else if let Some(name) = label(b"-----END ") {
+            if let Some((_, start)) = open.take().filter(|(begun, _)| *begun == name) {
+                found.push((name, decode(&input[start..offset])));
+            }
+        }
+        offset += row.len();
+    }
+    found
+}
+
 pub(crate) fn import(input: &[u8], anchors: &mut Vec<Vec<u8>>) {
     let mut insert = |raw: Vec<u8>| {
         if anchors.len() < 2048
@@ -57,43 +78,24 @@ pub(crate) fn import(input: &[u8], anchors: &mut Vec<Vec<u8>>) {
         }
         return;
     }
-    let mut start = None;
-    let mut offset = 0;
-    for row in input.split_inclusive(|&b| b == b'\n') {
-        match row.trim_ascii() {
-            b"-----BEGIN CERTIFICATE-----" => start = Some(offset + row.len()),
-            b"-----END CERTIFICATE-----" => {
-                if let Some(raw) = start.take().and_then(|s| decode(&input[s..offset])) {
-                    insert(raw);
-                }
-            }
-            _ => {}
+    for (label, raw) in blocks(input) {
+        if let Some(raw) = raw.filter(|_| label == b"CERTIFICATE") {
+            insert(raw);
         }
-        offset += row.len();
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn anchors() -> io::Result<Vec<Vec<u8>>> {
     let directory = std::path::Path::new("/etc/ssl/certs");
     let result = load(directory);
-    #[cfg(any(target_os = "breenix", target_os = "macos"))]
-    if result.is_err() {
+    #[cfg(target_os = "breenix")]
+    if result.is_err() && !directory.try_exists()? {
         let mut roots = Vec::new();
-        #[cfg(target_os = "breenix")]
-        if !directory.try_exists()? {
-            import(
-                include_bytes!("../../../../../libs/libbreenix/src/x509/ca-certificates.der"),
-                &mut roots,
-            );
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let mut pem = Vec::new();
-            fs::File::open("/etc/ssl/cert.pem")?
-                .take(8 * 1024 * 1024)
-                .read_to_end(&mut pem)?;
-            import(&pem, &mut roots);
-        }
+        import(
+            include_bytes!("../../../../../libs/libbreenix/src/x509/ca-certificates.der"),
+            &mut roots,
+        );
         if !roots.is_empty() {
             return Ok(roots);
         }
@@ -101,7 +103,7 @@ pub(crate) fn anchors() -> io::Result<Vec<Vec<u8>>> {
     result
 }
 
-fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
+pub(crate) fn load(directory: &std::path::Path) -> io::Result<Vec<Vec<u8>>> {
     let mut roots = Vec::new();
     let mut budget = 8 * 1024 * 1024;
     if let Ok(entries) = fs::read_dir(directory) {

@@ -1,50 +1,121 @@
-//! RFC 8446 §§5 and 7. Both suites use SHA-256. The AEAD inputs are at
-//! most one TLS record, and a traffic key is retired before 2^24 records.
+//! The record layers of TLS 1.3 (RFC 8446 sections 5 and 7) and of TLS 1.2
+//! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905). The
+//! AEAD inputs are at most one TLS record.
 use super::*;
 
-pub(super) const AES: u16 = 0x1301;
-pub(super) const CHACHA: u16 = 0x1303;
+/// A cipher and a hash. TLS 1.3 names the two alone, and TLS 1.2 also names
+/// the kind of certificate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Suite {
+    pub(super) id: u16,
+    pub(super) kind: Kind,
+    /// The bits of the SHA-2 hash.
+    pub(super) bits: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Aes128,
+    Aes256,
+    ChaCha,
+}
+impl Kind {
+    fn key(self) -> usize {
+        if self == Self::Aes128 {
+            16
+        } else {
+            32
+        }
+    }
+    /// The part of the nonce that comes from the keys in TLS 1.2. The rest
+    /// is in each record.
+    fn salt(self) -> usize {
+        if self == Self::ChaCha {
+            12
+        } else {
+            4
+        }
+    }
+}
+const fn suite(id: u16, kind: Kind, bits: usize) -> Suite {
+    Suite { id, kind, bits }
+}
+pub(super) const AES: Suite = suite(0x1301, Kind::Aes128, 256);
+/// The TLS 1.3 suites (RFC 8446 appendix B.4), in the order of preference.
+pub(super) const MODERN: [Suite; 3] = [
+    suite(0x1303, Kind::ChaCha, 256),
+    AES,
+    suite(0x1302, Kind::Aes256, 384),
+];
+/// The ECDHE suites with an AEAD (RFC 5289 section 3.2 and RFC 7905 section
+/// 2), and whether the server's certificate has an elliptic curve key.
+pub(super) const OLDER: [(Suite, bool); 6] = [
+    (suite(0xcca9, Kind::ChaCha, 256), true),
+    (suite(0xcca8, Kind::ChaCha, 256), false),
+    (suite(0xc02b, Kind::Aes128, 256), true),
+    (suite(0xc02f, Kind::Aes128, 256), false),
+    (suite(0xc02c, Kind::Aes256, 384), true),
+    (suite(0xc030, Kind::Aes256, 384), false),
+];
 
-pub(super) fn hash(bytes: &[u8]) -> [u8; 32] {
-    let mut d = bu_hash::new("sha2", Some(256)).unwrap();
+pub(super) fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {
+    let mut d = bu_hash::new("sha2", Some(bits)).unwrap();
     d.update(bytes);
-    d.finish().try_into().unwrap()
+    d.finish()
 }
 
-// RFC 2104. Every key in this schedule fits a single SHA-256 block.
-pub(super) fn hmac(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut inner = vec![0x36; 64];
-    let mut outer = vec![0x5c; 64];
+// RFC 2104. Each key here fits one block of the hash.
+pub(super) fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
+    let block = if bits > 256 { 128 } else { 64 };
+    let mut inner = vec![0x36; block];
+    let mut outer = vec![0x5c; block];
     for (i, b) in key.iter().enumerate() {
         inner[i] ^= b;
         outer[i] ^= b;
     }
     inner.extend(msg);
-    outer.extend(hash(&inner));
-    hash(&outer)
+    outer.extend(hash(bits, &inner));
+    hash(bits, &outer)
 }
 
 // HKDF-Expand-Label. All requested lengths fit T(1) of RFC 5869 §2.3.
-fn label<const N: usize>(key: &[u8; 32], name: &[u8], context: &[u8]) -> [u8; N] {
-    let mut info = vec![0, N as u8, (6 + name.len()) as u8];
+fn label(bits: usize, key: &[u8], name: &[u8], context: &[u8], size: usize) -> Vec<u8> {
+    let mut info = vec![0, size as u8, (6 + name.len()) as u8];
     info.extend(b"tls13 ");
     info.extend(name);
     info.push(context.len() as u8);
     info.extend(context);
     info.push(1);
-    hmac(key, &info)[..N].try_into().unwrap()
+    let mut out = hmac(bits, key, &info);
+    out.truncate(size);
+    out
 }
-pub(super) fn derive(key: &[u8; 32], name: &[u8], messages: &[u8]) -> [u8; 32] {
-    label(key, name, &hash(messages))
+pub(super) fn derive(bits: usize, key: &[u8], name: &[u8], messages: &[u8]) -> Vec<u8> {
+    label(bits, key, name, &hash(bits, messages), bits / 8)
+}
+
+/// The pseudorandom function of TLS 1.2 (RFC 5246 section 5).
+pub(super) fn prf(bits: usize, secret: &[u8], name: &[u8], seed: &[u8], size: usize) -> Vec<u8> {
+    let seed = [name, seed].concat();
+    let mut a = seed.clone();
+    let mut out = Vec::new();
+    while out.len() < size {
+        a = hmac(bits, secret, &a);
+        out.extend(hmac(bits, secret, &[&a[..], &seed].concat()));
+    }
+    out.truncate(size);
+    out
 }
 
 pub(super) enum Cipher {
-    Aes(Box<aes::Aes128>),
+    Aes(aes::Aes),
     ChaCha([u8; 32]),
 }
 impl Cipher {
-    pub(super) fn aes(key: &[u8; 16]) -> Self {
-        Self::Aes(Box::new(aes::Aes128::new(key)))
+    pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
+        match kind {
+            Kind::ChaCha => Self::ChaCha(key.try_into().unwrap()),
+            _ => Self::Aes(aes::Aes::new(key)),
+        }
     }
     fn xor(&self, nonce: &[u8; 12], data: &mut [u8]) {
         match self {
@@ -96,12 +167,30 @@ impl Cipher {
         self.xor(nonce, data);
         self.tag(nonce, aad, data)
     }
+    /// Check the tag that follows the data, and decrypt what is before it.
+    fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut Vec<u8>) -> io::Result<()> {
+        let n = data
+            .len()
+            .checked_sub(16)
+            .ok_or_else(|| invalid("short TLS record"))?;
+        if !ct_eq(&self.tag(nonce, aad, &data[..n]), &data[n..]) {
+            return Err(invalid("TLS authentication failed"));
+        }
+        data.truncate(n);
+        self.xor(nonce, data);
+        Ok(())
+    }
 }
 
+/// RFC 8446 section 5.5 limits AES-GCM to 2^24.5 full records.
+const WORN: u64 = 1 << 24;
+
+/// One direction of a connection.
 pub(super) struct Traffic {
-    suite: u16,
-    secret: [u8; 32],
-    iv: [u8; 12],
+    pub(super) suite: Suite,
+    /// What the next keys come from. TLS 1.2 has none, and keeps its keys.
+    secret: Option<Vec<u8>>,
+    iv: Vec<u8>,
     cipher: Cipher,
     seq: u64,
 }
@@ -115,65 +204,112 @@ pub(super) fn frame(r: &mut impl Read) -> io::Result<([u8; 5], Vec<u8>)> {
     Ok((header, body))
 }
 impl Traffic {
-    pub(super) fn new(suite: u16, secret: [u8; 32]) -> Self {
-        let cipher = match suite {
-            AES => Cipher::aes(&label(&secret, b"key", &[])),
-            CHACHA => Cipher::ChaCha(label(&secret, b"key", &[])),
-            _ => unreachable!("validated suite"),
-        };
+    pub(super) fn new(suite: Suite, secret: Vec<u8>) -> Self {
+        let bits = suite.bits;
+        let key = label(bits, &secret, b"key", &[], suite.kind.key());
         Self {
             suite,
-            secret,
-            iv: label(&secret, b"iv", &[]),
-            cipher,
+            iv: label(bits, &secret, b"iv", &[], 12),
+            cipher: Cipher::new(suite.kind, &key),
+            secret: Some(secret),
             seq: 0,
         }
     }
+    /// The client's and the server's keys of TLS 1.2 (RFC 5246 section 6.3).
+    pub(super) fn older(suite: Suite, master: &[u8], randoms: &[u8]) -> (Self, Self) {
+        let (key, salt) = (suite.kind.key(), suite.kind.salt());
+        let size = 2 * (key + salt);
+        let block = prf(suite.bits, master, b"key expansion", randoms, size);
+        let (keys, salts) = block.split_at(2 * key);
+        let side = |n: usize| Self {
+            suite,
+            secret: None,
+            iv: salts[n * salt..][..salt].to_vec(),
+            cipher: Cipher::new(suite.kind, &keys[n * key..][..key]),
+            seq: 0,
+        };
+        (side(0), side(1))
+    }
     pub(super) fn update(&mut self) {
-        *self = Self::new(self.suite, label(&self.secret, b"traffic upd", &[]))
-    }
-    pub(super) fn finished(&self, messages: &[u8]) -> [u8; 32] {
-        hmac(
-            &label::<32>(&self.secret, b"finished", &[]),
-            &hash(messages),
-        )
-    }
-    fn nonce(&mut self) -> io::Result<[u8; 12]> {
-        ensure(self.seq < 1 << 24)?;
-        let mut nonce = self.iv;
-        for (b, n) in nonce[4..].iter_mut().zip(self.seq.to_be_bytes()) {
-            *b ^= n
+        if let Some(secret) = &self.secret {
+            let bits = self.suite.bits;
+            let next = label(bits, secret, b"traffic upd", &[], bits / 8);
+            *self = Self::new(self.suite, next)
         }
-        self.seq += 1;
-        Ok(nonce)
+    }
+    /// Whether these keys have sealed enough records.
+    pub(super) fn worn(&self) -> bool {
+        self.seq >= WORN
+    }
+    pub(super) fn finished(&self, messages: &[u8]) -> Vec<u8> {
+        let bits = self.suite.bits;
+        let secret = self.secret.as_deref().unwrap_or_default();
+        let key = label(bits, secret, b"finished", &[], bits / 8);
+        hmac(bits, &key, &hash(bits, messages))
+    }
+    /// The nonce of the next record, and what precedes its data in TLS 1.2.
+    fn nonce(&mut self) -> io::Result<([u8; 12], [u8; 8])> {
+        let count = self.seq.to_be_bytes();
+        let mut nonce = [0; 12];
+        nonce[..self.iv.len()].copy_from_slice(&self.iv);
+        for (b, n) in nonce[4..].iter_mut().zip(count) {
+            *b ^= n;
+        }
+        self.seq = self
+            .seq
+            .checked_add(1)
+            .ok_or_else(|| invalid("too many TLS records"))?;
+        Ok((nonce, count))
+    }
+    /// The bytes at the front of a TLS 1.2 record that hold part of a nonce.
+    fn explicit(&self) -> usize {
+        12 - self.iv.len()
     }
     pub(super) fn send(&mut self, w: &mut impl Write, kind: u8, plain: &[u8]) -> io::Result<()> {
-        ensure(plain.len() <= 16384)?;
-        let len = ((plain.len() + 17) as u16).to_be_bytes();
-        let hdr = [23, 3, 3, len[0], len[1]];
+        // The last record under worn keys asks for new ones, which TLS 1.2
+        // cannot do.
+        ensure(plain.len() <= 16384 && self.seq <= WORN)?;
+        let (nonce, count) = self.nonce()?;
         let mut data = plain.to_vec();
-        data.push(kind);
-        let nonce = self.nonce()?;
-        let tag = self.cipher.seal(&nonce, &hdr, &mut data);
-        w.write_all(&hdr)?;
-        w.write_all(&data)?;
-        w.write_all(&tag)?;
+        let mut out;
+        if self.secret.is_some() {
+            data.push(kind);
+            out = vec![23, 3, 3];
+            out.extend(((data.len() + 16) as u16).to_be_bytes());
+            let tag = self.cipher.seal(&nonce, &out, &mut data);
+            out.extend(&data);
+            out.extend(tag);
+        } else {
+            let tag = self
+                .cipher
+                .seal(&nonce, &associated(count, kind, data.len()), &mut data);
+            let front = &count[..self.explicit()];
+            out = vec![kind, 3, 3];
+            out.extend(((front.len() + data.len() + 16) as u16).to_be_bytes());
+            out.extend(front);
+            out.extend(&data);
+            out.extend(tag);
+        }
+        // One write for each record, so none waits for an acknowledgment.
+        w.write_all(&out)?;
         w.flush()
     }
     pub(super) fn recv(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
         loop {
             let (hdr, mut data) = frame(r)?;
+            if self.secret.is_none() {
+                return self.recv_older(hdr, data);
+            }
             if handshake && hdr[0] == 20 && data == [1] {
                 continue;
             }
-            ensure(hdr[..3] == [23, 3, 3] && (17..=16401).contains(&data.len()))?;
-            let n = data.len() - 16;
-            let nonce = self.nonce()?;
-            if !ct_eq(&self.cipher.tag(&nonce, &hdr, &data[..n]), &data[n..]) {
-                return Err(invalid("TLS authentication failed"));
+            // A server that gives up before it has keys sends a plain alert.
+            if handshake && hdr[0] == 21 && data.len() == 2 {
+                return Ok((21, data));
             }
-            data.truncate(n);
-            self.cipher.xor(&nonce, &mut data);
+            ensure(hdr[..3] == [23, 3, 3] && (17..=16401).contains(&data.len()))?;
+            let (nonce, _) = self.nonce()?;
+            self.cipher.open(&nonce, &hdr, &mut data)?;
             while data.last() == Some(&0) {
                 data.pop();
             }
@@ -183,4 +319,24 @@ impl Traffic {
             return Ok((kind, data));
         }
     }
+    fn recv_older(&mut self, hdr: [u8; 5], mut data: Vec<u8>) -> io::Result<(u8, Vec<u8>)> {
+        let front = self.explicit();
+        ensure(hdr[1..3] == [3, 3] && (front + 16..=front + 16400).contains(&data.len()))?;
+        let (mut nonce, count) = self.nonce()?;
+        if front > 0 {
+            // The server chooses this part (RFC 5288 section 3).
+            nonce[4..].copy_from_slice(&data[..front]);
+            data.drain(..front);
+        }
+        let aad = associated(count, hdr[0], data.len() - 16);
+        self.cipher.open(&nonce, &aad, &mut data)?;
+        Ok((hdr[0], data))
+    }
+}
+/// The associated data of a TLS 1.2 record (RFC 5246 section 6.2.3.3).
+fn associated(count: [u8; 8], kind: u8, size: usize) -> Vec<u8> {
+    let mut out = count.to_vec();
+    out.extend([kind, 3, 3]);
+    out.extend((size as u16).to_be_bytes());
+    out
 }

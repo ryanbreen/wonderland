@@ -597,6 +597,619 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "kept",
+      "argv": [
+        "-s",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-redirect",
+      "argv": [
+        "-sL",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/hop"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-lost",
+      "argv": [
+        "-s",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/lost"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-last",
+      "argv": [
+        "-s",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/last",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "field-order",
+      "argv": [
+        "-s",
+        "-u",
+        "u:p",
+        "-e",
+        "http://from.test/",
+        "-b",
+        "a=1",
+        "-H",
+        "X-One: 1",
+        "-d",
+        "abc",
+        "http://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2",
+      "argv": [
+        "-sk",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2-post",
+      "argv": [
+        "-sk",
+        "-H",
+        "X-One: 1",
+        "-d",
+        "abc",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2-kept",
+      "argv": [
+        "-skL",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49433/hop",
+        "https://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2-head",
+      "argv": [
+        "-skI",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2-prior",
+      "argv": [
+        "-s",
+        "--http2-prior-knowledge",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http2-upgrade",
+      "argv": [
+        "-s",
+        "--http2",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "http1",
+      "argv": [
+        "-sk",
+        "--http1.1",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-alpn",
+      "argv": [
+        "-sk",
+        "--no-alpn",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "alpn",
+      "argv": [
+        "-sk",
+        "--no-alpn",
+        "--alpn",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-new",
+      "argv": [
+        "-sk",
+        "--tlsv1.3",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-most",
+      "argv": [
+        "-sk",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-older",
+      "argv": [
+        "-sk",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://127.0.0.1:49434/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-least",
+      "argv": [
+        "-sk",
+        "-1",
+        "--tlsv1.0",
+        "--tlsv1.1",
+        "--tlsv1.2",
+        "https://127.0.0.1:49434/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-too-old",
+      "argv": [
+        "-sk",
+        "--tlsv1.3",
+        "https://127.0.0.1:49434/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "certificate",
+      "argv": [
+        "-sk",
+        "--cert",
+        "both.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "identity"
+    },
+    {
+      "id": "certificate-key",
+      "argv": [
+        "-sk",
+        "--http1.1",
+        "-E",
+        "cert.pem",
+        "--key",
+        "key.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "identity"
+    },
+    {
+      "id": "certificate-der",
+      "argv": [
+        "-sk",
+        "--cert",
+        "cert.der",
+        "--cert-type",
+        "DER",
+        "--key",
+        "key.der",
+        "--key-type",
+        "DER",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "identity"
+    },
+    {
+      "id": "certificate-older",
+      "argv": [
+        "-sk",
+        "--cert",
+        "both.pem",
+        "https://127.0.0.1:49434/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "identity"
+    },
+    {
+      "id": "certificate-absent",
+      "argv": [
+        "-sk",
+        "--cert",
+        "none.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks4",
+      "argv": [
+        "-s",
+        "--socks4",
+        "ann@127.0.0.1:49433",
+        "http://127.0.0.2:81/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks4a",
+      "argv": [
+        "-s",
+        "--socks4a",
+        "127.0.0.1:49433",
+        "http://origin.test:81/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks5",
+      "argv": [
+        "-s",
+        "--socks5",
+        "127.0.0.1:49433",
+        "http://127.0.0.2:81/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks5-name",
+      "argv": [
+        "-s",
+        "--socks5-hostname",
+        "127.0.0.1:49433",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "http://origin.test/a",
+        "http://origin.test/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks5-login",
+      "argv": [
+        "-s",
+        "--socks5-hostname",
+        "a%20b:c%3ad@127.0.0.1:49433",
+        "http://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks5-basic",
+      "argv": [
+        "-s",
+        "--socks5-basic",
+        "-U",
+        "u:p",
+        "--socks5-hostname",
+        "127.0.0.1:49433",
+        "http://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks-scheme",
+      "argv": [
+        "-s",
+        "-x",
+        "socks5h://127.0.0.1:49433",
+        "http://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "socks-tls",
+      "argv": [
+        "-sk",
+        "--socks5-hostname",
+        "127.0.0.1:49433",
+        "https://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "preproxy",
+      "argv": [
+        "-s",
+        "--preproxy",
+        "socks5h://127.0.0.1:49433",
+        "-x",
+        "http://proxy.test:3128",
+        "http://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tunnel",
+      "argv": [
+        "-s",
+        "-p",
+        "-x",
+        "127.0.0.1:49433",
+        "http://origin.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tunnel-tls",
+      "argv": [
+        "-sk",
+        "-x",
+        "127.0.0.1:49433",
+        "-w",
+        "%{num_connects} %{http_version}\\n",
+        "https://origin.test/a",
+        "https://origin.test/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "addresses",
+      "argv": [
+        "-s",
+        "--happy-eyeballs-timeout-ms",
+        "100",
+        "--resolve",
+        "two.test:49433:[::1],127.0.0.1",
+        "-w",
+        "%{remote_ip}\\n",
+        "http://two.test:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "authorities",
+      "argv": [
+        "-sSf",
+        "--cacert",
+        "other.pem",
+        "--capath",
+        "certs",
+        "https://127.0.0.1:49405/secure"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "authority-variable",
+      "argv": [
+        "-sSf",
+        "https://127.0.0.1:49405/secure"
+      ],
+      "source": "gnu",
+      "env": {
+        "CURL_CA_BUNDLE": "ca.pem",
+        "SSL_CERT_FILE": "other.pem",
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "authority-second",
+      "argv": [
+        "-sSf",
+        "https://127.0.0.1:49405/secure"
+      ],
+      "source": "gnu",
+      "env": {
+        "SSL_CERT_FILE": "ca.pem",
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "authority-wins",
+      "argv": [
+        "-sSf",
+        "--cacert",
+        "ca.pem",
+        "https://127.0.0.1:49405/secure"
+      ],
+      "source": "gnu",
+      "env": {
+        "CURL_CA_BUNDLE": "none.pem",
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "authorities"
+    },
+    {
+      "id": "only-ipv4",
+      "argv": [
+        "-s",
+        "-4",
+        "http://[::1]:49380/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "only-ipv6",
+      "argv": [
+        "-s",
+        "-6",
+        "http://127.0.0.1:49380/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unix-absent",
+      "argv": [
+        "-s",
+        "--unix-socket",
+        "none.sock",
+        "http://localhost/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "abstract-absent",
+      "argv": [
+        "-s",
+        "--abstract-unix-socket",
+        "none",
+        "http://localhost/"
+      ],
+      "source": "gnu"
     }
   ]
 }

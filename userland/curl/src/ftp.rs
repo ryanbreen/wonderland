@@ -3,9 +3,12 @@
 //! log in, PWD, one CWD for each directory of the path, then EPSV (or PASV),
 //! TYPE, and the transfer.
 use super::*;
-use crate::transfer::{connect, destination, sending, transport, Connection, Report, TIME, URL};
+use crate::{
+    connect::{self, Connection},
+    transfer::{destination, sending, transport, Report, TIME, URL},
+};
 use bu_http::url::decode;
-use std::{fs::File, io::BufReader, net::SocketAddr, time::Duration};
+use std::{fs::File, io::BufReader, time::Duration};
 
 const WEIRD: Error = (8, "Weird server reply");
 const MISSING: Error = (78, "The file does not exist");
@@ -138,7 +141,7 @@ impl Control<'_> {
     }
     /// Open the data connection, which has the same deadline as this one.
     fn data(&mut self, timeout: Option<Duration>) -> Result<Connection> {
-        let mut peer = self.input.get_ref().tcp.peer_addr().map_err(transport)?;
+        let mut peer = self.input.get_ref().peer().map_err(transport)?;
         let mut line = self.send(b"EPSV", None)?;
         if line[0] == b'5' && peer.is_ipv4() {
             line = self.send(b"PASV", None)?;
@@ -230,8 +233,11 @@ pub(crate) fn ftp(
     dump: &mut Option<Box<dyn Write>>,
     info: &mut Report,
 ) -> Result<()> {
-    let connection = connect(opts, job.url, job.deadline)?;
-    info.remote = connection.tcp.peer_addr().ok().map(|a| a.ip());
+    let path = route::Path::default();
+    let connection = connect::reach(opts, job.url, &path, job.deadline, &mut Vec::new())?;
+    connection.settle(job.deadline);
+    info.connects += 1;
+    info.remote.clone_from(&connection.remote);
     let timeout = super::transfer::duration(opts.get("connect-timeout"))?;
     let mut control = Control {
         input: BufReader::new(connection),
@@ -420,14 +426,10 @@ pub(crate) fn tftp(opts: &Options, job: &Job, info: &mut Report) -> Result<()> {
         return Err(WEIRD);
     }
     let name = decode(job.url.path().strip_prefix(b"/").unwrap_or_default());
-    let dns = (6, "Could not resolve host");
-    let mut addresses: Vec<SocketAddr> =
-        bu_inet::endpoints(&job.url.host, job.url.port).map_err(|_| dns)?;
-    addresses.retain(SocketAddr::is_ipv4);
-    if addresses.is_empty() {
-        return Err(dns);
-    }
-    info.remote = addresses.first().map(SocketAddr::ip);
+    let (host, port) = route::direct(opts, job.url)?;
+    let addresses = connect::resolve(opts, (&host, port), connect::DNS)?;
+    let ip = addresses.first().map(|a| a.ip().to_string());
+    info.remote = ip.unwrap_or_default().into();
     if let Some(bytes) = job.upload {
         bu_tftp::put(&addresses, &name, true, bytes).map_err(tftp_error)?;
         return Lazy::new(opts, job.path, 0).finish();
