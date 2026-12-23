@@ -606,6 +606,12 @@ fn run_case(
         .mode(0o700)
         .create(dir)
         .op("create case directory")?;
+    // On macOS and FreeBSD a file takes the group of its directory, which for a
+    // directory in /tmp is not the caller's. test -G and the set-group-ID bit
+    // need the caller's group.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    std::os::unix::fs::chown(dir, None, Some(bu_sys::effective_gid()))
+        .op("set case directory group")?;
     if let Some(name) = &case.fixture {
         let spec = fs::read_to_string(suite.join("fixtures").join(format!("{name}.json")))
             .op("read fixture")?;

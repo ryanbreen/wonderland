@@ -93,6 +93,8 @@ case $0 in
     cat > /tmp/input || exit 125
     exec < /tmp/input
     ;;
+# ls lists its own descriptors in some cases, and replay gives it /dev/null.
+/usr/bin/ls) exec < /dev/null ;;
 esac
 # A closed-stdout case gets a read-only descriptor, as in btest and breplay:
 # a write(2) to it fails with EBADF.

@@ -12,6 +12,7 @@ use wait_timeout::ChildExt;
 mod accounts;
 mod battery;
 mod cross;
+mod tokens;
 use cross::Support;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -1191,7 +1192,7 @@ fn run() -> Result<()> {
         } else if !case.tree.is_empty() {
             return Err(format!("{id}: missing output tree").into());
         }
-        let mut stdout = result.out;
+        let mut stdout = tokens::replace(&suite.binary, id, result.out)?;
         if suite.binary == "ldd" && id == "versions" {
             // Static inspection has no runtime load addresses. Preserve the
             // complete dependency list and version block, including paths.

@@ -217,6 +217,11 @@ byte-oriented cases.
 With `--linux`, a case can also set `LC_ALL` to `fr_FR.UTF-8`, which the image has
 for message catalogs, or to an empty string.
 
+Some cases print fields that change from run to run or from file system to
+file system. For the cases listed in `src/tokens.rs`, bcapture writes a token
+in place of each such field, `{time}` for a number or `{uname:n}` for the host
+name, and refuses a capture without the field.
+
 Each run stages the suite's GNU cases before replacing files in
 `golden/`. Review the byte streams, normalized `{prog}:` diagnostics,
 newline-terminated status and `ORACLE` together. The latter maps each
