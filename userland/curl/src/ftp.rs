@@ -3,7 +3,7 @@
 //! log in, PWD, one CWD for each directory of the path, then EPSV (or PASV),
 //! TYPE, and the transfer.
 use super::*;
-use crate::transfer::{connect, destination, transport, Connection, Report, TIME, URL};
+use crate::transfer::{connect, destination, sending, transport, Connection, Report, TIME, URL};
 use bu_http::url::decode;
 use std::{
     fs::File,
@@ -283,14 +283,15 @@ fn session(
     }
     let file = decode(file);
     if let Some(bytes) = job.upload {
-        let mut data = c.data(timeout)?;
+        let data = c.data(timeout)?;
         c.binary(true)?;
         let upload = (25, "Failed FTP upload");
         if c.send(b"STOR", Some(&file))?[0] != b'1' {
             return Err(upload);
         }
-        data.write_all(bytes)
-            .map_err(|_| (55, "Failed sending data"))?;
+        bu_http::Paced::new(&data, job.rate, job.deadline)
+            .write_all(bytes)
+            .map_err(sending)?;
         drop(data);
         if c.reply()?[0] != b'2' {
             return Err(upload);

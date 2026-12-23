@@ -290,6 +290,38 @@ fn ftp_upload_appends_the_file_name() {
 }
 
 #[test]
+fn ftp_upload_keeps_to_the_rate() {
+    let dir = scratch("ftp-rate");
+    let (url, peer) = ftp_peer();
+    let start = std::time::Instant::now();
+    let target = format!("{url}/x");
+    let out = curl(
+        &["-sS", "--limit-rate", "42", "-T", "hello.txt", &target],
+        &dir,
+    );
+    // 21 bytes at 42 bytes a second.
+    assert!(start.elapsed() >= Duration::from_millis(490));
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(peer.join().unwrap().1, b"hello from the bench\n");
+    // The time limit also ends a slow upload.
+    let (url, peer) = ftp_peer();
+    let target = format!("{url}/x");
+    let slow = [
+        "-sS",
+        "-m",
+        "1",
+        "--limit-rate",
+        "4",
+        "-T",
+        "hello.txt",
+        &target,
+    ];
+    assert_eq!(curl(&slow, &dir).status.code(), Some(28));
+    drop(peer);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn http_put_and_method_conflicts() {
     let dir = scratch("http-put");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

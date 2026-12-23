@@ -98,7 +98,11 @@ Ask for a gzip or deflate body, and decompress it.
 .B \-z, \-\-time-cond DATE|FILE
 Fetch only what changed after the date, or after the file did. With a dash in
 front, fetch only what did not. Dates are in GMT, as in "1 Jan 2026 12:00:00".
-Otherwise write nothing, and leave the output file alone.
+Otherwise write nothing, and leave the output file alone, but
+.B \-i
+and
+.B \-I
+still write the header.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
@@ -146,7 +150,7 @@ Limit TCP and TLS setup time or total transfer time, respectively.
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
-stand for powers of 1024.
+stand for powers of 1024. TFTP has no limit.
 .TP
 .B \-\-retry N
 Try up to N more times after a timeout, an FTP reply from 400 to 499, or an

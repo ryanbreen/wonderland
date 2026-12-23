@@ -159,7 +159,7 @@ fn tunnel(
     }
     Ok(head)
 }
-fn sending(e: io::Error) -> Error {
+pub(crate) fn sending(e: io::Error) -> Error {
     if transport(e) == TIME {
         TIME
     } else {
@@ -611,9 +611,15 @@ impl Since {
         }
         at.map(|at| Self { at, unmodified })
     }
-    /// Whether the reply has nothing that the user wants.
+    /// Whether the reply has nothing that the user wants. A server that
+    /// checks If-Unmodified-Since itself answers 412.
     fn excludes(self, status: u16, modified: Option<i64>) -> bool {
-        status == 304 || status == 200 && modified.is_some_and(|m| (m > self.at) == self.unmodified)
+        match status {
+            304 => true,
+            412 => self.unmodified,
+            200 => modified.is_some_and(|m| (m > self.at) == self.unmodified),
+            _ => false,
+        }
     }
 }
 fn now() -> i64 {
@@ -1011,7 +1017,11 @@ impl Session<'_> {
                 .is_some_and(|since| since.excludes(status, info.modified));
             if unwanted && !include {
                 // Leave the file that this one would have replaced.
-                return Ok(());
+                return if status >= 400 && opts.has("fail-with-body") {
+                    http_error()
+                } else {
+                    Ok(())
+                };
             }
             if offset > 0 {
                 check_range(&reply, offset)?;

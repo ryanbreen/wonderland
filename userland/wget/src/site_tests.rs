@@ -505,6 +505,60 @@ fn links_of_a_kept_page_are_followed() {
 }
 
 #[test]
+fn links_of_a_kept_page_are_followed_without_directories() {
+    let site = Site::pages(&[("/", ""), ("/one", "1")]);
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("index.html"), "<a href=one>").unwrap();
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qr", "-nd", "-nc", &dir, &url]), 0);
+    assert_eq!(site.lines(), ["GET /robots.txt", "GET /one"]);
+    assert_eq!(site.read("one"), "1");
+    assert_eq!(site.read("index.html"), "<a href=one>");
+    // A page of this run with the same name is no copy of /a/, so its links
+    // do not start from there.
+    let site = Site::pages(&[("/", "<a href=a/><a href=b>"), ("/a/", ""), ("/b", "b")]);
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/", site.origin);
+    assert_eq!(wget(&["-qr", "-nd", "-nc", &dir, &url]), 0);
+    assert_eq!(site.lines(), ["GET /", "GET /robots.txt", "GET /b"]);
+}
+
+#[test]
+fn a_reply_to_the_head_method_has_no_body() {
+    let site = Site::new(|line, _| match line {
+        "HEAD /old" => status("302 Found", "Location: /new\r\n"),
+        "HEAD /new" => {
+            let fields = "Content-Encoding: gzip\r\nContent-Length: 5";
+            format!("HTTP/1.1 200 OK\r\n{fields}\r\n\r\n")
+        }
+        _ => status("404 Not Found", ""),
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/old", site.origin);
+    for option in ["--compression=none", "--compression=gzip"] {
+        assert_eq!(wget(&["-q", "--method=head", option, &dir, &url]), 0);
+        assert_eq!(site.read("old"), "");
+    }
+}
+
+#[test]
+fn page_requisites_are_not_examples_in_text() {
+    let site = Site::pages(&[
+        (
+            "/",
+            "<code>src=\"demo.png\"</code><script>s = 'src=\"no.js\"'</script>\
+             <img title='src=no.gif' alt=\"src='no\" name='src=' src=a.png><p style='background:url(b.png)'>",
+        ),
+        ("/a.png", "a"),
+        ("/b.png", "b"),
+    ]);
+    assert_eq!(wget(&["-qp", &format!("http://{}/", site.origin)]), 0);
+    let lines = ["GET /", "GET /robots.txt", "GET /a.png", "GET /b.png"];
+    assert_eq!(site.lines(), lines);
+}
+
+#[test]
 fn a_page_read_for_links_replaces_no_file() {
     let site = Site::pages(&[("/", "<a href=x.pdf>"), ("/x.pdf", "pdf")]);
     std::fs::create_dir(site.dir()).unwrap();

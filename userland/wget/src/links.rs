@@ -165,11 +165,15 @@ impl Links {
             return Some(n);
         };
         let mut rest = rest.trim_ascii_start();
+        // The quote around the attribute ends whatever is in it.
+        let outer = self.quote.map(|(q, _)| q);
         let quote = rest.first().copied().filter(|b| matches!(b, b'\'' | b'"'));
+        let quote = quote.filter(|q| outer != Some(*q));
         if quote.is_some() {
             rest = &rest[1..];
         }
         let end = rest.iter().position(|b| match quote {
+            _ if outer == Some(*b) => true,
             Some(q) => *b == q,
             None => b.is_ascii_whitespace() || *b == b'>' || css && *b == b')',
         });

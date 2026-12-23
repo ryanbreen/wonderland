@@ -158,7 +158,7 @@ impl Walk {
         let base = Rc::new(base.unwrap_or_else(|| page.clone()));
         let all = !opt.requisites || self.descend(opt, depth);
         for (link, mark) in links.found.iter().zip(&links.marks) {
-            if all || mark.inline {
+            if all || mark.real && mark.inline {
                 self.enqueue(&base, link, depth, opt)?;
             }
         }
@@ -171,6 +171,10 @@ impl Walk {
         saved.page |= page;
         saved.nested = nested;
         Ok(())
+    }
+    /// Whether this walk saved the file, and so has read its links.
+    pub fn saved(&self, file: &File) -> Result<bool> {
+        Ok(self.saved.contains_key(&identity(file)?))
     }
     /// Whether another page of this walk needs the file kept as it is. Plain
     /// pages with one local name replace each other, as `/` and `/index.html`

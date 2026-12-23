@@ -15,6 +15,15 @@ struct Ask<'a> {
     /// The verb and the body of a request that is not a plain GET.
     body: Option<(&'a [u8], Option<&'a [u8]>)>,
 }
+impl<'a> Ask<'a> {
+    fn verb(&self) -> &'a [u8] {
+        match self.body {
+            _ if self.head => b"HEAD",
+            Some((verb, _)) => verb,
+            None => b"GET",
+        }
+    }
+}
 
 /// One request and reply. A 401 is answered here when the walk's login
 /// applies, so callers see the reply to an authorized request.
@@ -39,11 +48,7 @@ fn exchange(
 }
 
 fn request(url: &Url, opt: &Options, auth: &mut auth::Auth, ask: &Ask) -> Result<Request> {
-    let verb = match ask.body {
-        _ if ask.head => b"HEAD",
-        Some((verb, _)) => verb,
-        None => b"GET",
-    };
+    let verb = ask.verb();
     let mut request = Request::new(verb, &url.authority, &url.target)?;
     match opt.agent.as_ref().map(|a| a.as_bytes()) {
         Some(b"") => request.remove(b"User-Agent"),
@@ -121,10 +126,11 @@ fn send(url: &Url, opt: &Options, ask: &Ask, request: Request) -> Result<(Respon
     if input.fill_buf()?.is_empty() {
         return Err(io::Error::new(UnexpectedEof, "No data received."));
     }
+    let head = ask.verb() == b"HEAD";
     let reply = if opt.show {
-        Response::read(&mut input, ask.head, opt.messages.writer())?
+        Response::read(&mut input, head, opt.messages.writer())?
     } else {
-        Response::read(&mut input, ask.head, io::sink())?
+        Response::read(&mut input, head, io::sink())?
     };
     Ok((reply, input))
 }
@@ -204,9 +210,7 @@ pub(super) fn keep(
         css: None,
     });
     let kind = named(&target.name).unwrap_or(Kind::Other);
-    if target.file.is_some() {
-        cached(target, walk, url, depth, opt, Some(kind))?;
-    }
+    cached(target, walk, url, depth, opt, Some(kind))?;
     job.finish(url, target, 0)
 }
 
@@ -336,7 +340,7 @@ fn cached(
         return Ok(());
     }
     let kind = kind.or_else(|| named(&target.name));
-    let Some(saved) = &target.file else {
+    if opt.output.is_some() {
         // With -O the page is somewhere inside the combined file.
         return if kind.is_some() || ask(url, opt, &mut walk.auth)? != Kind::Other {
             Err(io::Error::other(
@@ -345,12 +349,17 @@ fn cached(
         } else {
             Ok(())
         };
-    };
+    }
     let mut file = entry(&target.parent, &target.name).open_read_nofollow()?;
-    let meta = file.metadata()?;
-    let saved = saved.metadata()?;
-    if (meta.dev(), meta.ino()) != (saved.dev(), saved.ino()) {
-        return Err(io::Error::other("local file changed"));
+    if let Some(saved) = &target.file {
+        let meta = file.metadata()?;
+        let saved = saved.metadata()?;
+        if (meta.dev(), meta.ino()) != (saved.dev(), saved.ino()) {
+            return Err(io::Error::other("local file changed"));
+        }
+    } else if walk.saved(&file)? {
+        // With -nd -nc this is another page of the same name.
+        return Ok(());
     }
     let mut scan = |kind: Kind| -> Result<Option<Links>> {
         let Some(mut links) = kind.links() else {
@@ -474,7 +483,7 @@ pub(super) fn get(
             let name = rename(opt, &reply, &url, &target.name, hops > 0)?;
             if name != target.name {
                 target.rename(opt, original, walk, name)?;
-                if opt.no_clobber && target.exists() {
+                if opt.no_clobber && opt.output.is_none() && target.exists() {
                     return keep(job, &url, target, walk, depth);
                 }
             }

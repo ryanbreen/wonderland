@@ -181,6 +181,35 @@ fn files_that_stay() {
 }
 
 #[test]
+fn a_failed_time_condition_keeps_the_file() {
+    for body in ["", "changed"] {
+        let site = Site::new(move |head| {
+            assert!(head.contains("If-Unmodified-Since: "));
+            reply("412 Precondition Failed", "", body)
+        });
+        let cache = site.dir.join("cache");
+        fs::write(&cache, "old").unwrap();
+        for (args, code) in [(&[][..], 0), (&["-f"], 22), (&["--fail-with-body"], 22)] {
+            let common = ["-s", "-z", "-cache", "-o", "cache", &site.url("/")];
+            let out = site.curl(&[args, &common].concat());
+            assert_eq!(out.status.code(), Some(code), "{args:?}");
+            assert_eq!(fs::read_to_string(&cache).unwrap(), "old", "{args:?}");
+        }
+    }
+    // Without a leading dash the 412 answers some other condition.
+    let site = Site::new(|_| reply("412 Precondition Failed", "", "why"));
+    let out = site.curl(&[
+        "-s",
+        "-z",
+        "1 Jan 2026",
+        "-H",
+        "If-Match: x",
+        &site.url("/"),
+    ]);
+    assert_eq!(out.stdout, b"why");
+}
+
+#[test]
 fn retries_wait_and_end() {
     let site = Site::new(|_| reply("503 Busy", "Retry-After: 1\r\n", ""));
     let out = site.curl(&["--retry", "1", "-f", &site.url("/")]);
