@@ -1,4 +1,6 @@
 use super::*;
+use buffer::{Kind, Saved};
+use editor::save_failure;
 #[test]
 fn character_deletion_and_undo_preserve_invalid_bytes() {
     let mut b = Buffer {
@@ -6,7 +8,7 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
         pos: 4,
         ..Buffer::default()
     };
-    b.replace(b.prev()..b.pos, b"");
+    b.change(b.prev()..b.pos, b"", Kind::Delete, false);
     assert_eq!(b.data, b"a\xff");
     b.undo(false);
     assert_eq!(b.data, b"a\xff\xc3\xa9");
@@ -64,26 +66,23 @@ fn save_replaces_target_without_modifying_old_inode() {
 }
 
 fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
-    let mut shared = Shared::default();
-    let mut e = Editor {
-        o,
-        b,
-        shared: &mut shared,
-        mode: Mode::Edit,
-        prompt: vec![],
-        status: Vec::new(),
-        meta: false,
-        chain: false,
-        typing: false,
+    // The text stays as the test gives it, with no newline put at its end.
+    let o = Config {
+        noeol: true,
+        ..o.clone()
     };
+    let mut e = Editor::new(o, vec![std::mem::take(b)]);
     let mut d = Decoder::default();
     d.push(input);
+    let mut closed = false;
     while let Some(k) = d.take_distinct_lf(true) {
-        if e.key(k, 20, 80) {
-            return true;
+        closed = matches!(e.key(k), Outcome::Quit);
+        if closed {
+            break;
         }
     }
-    false
+    *b = e.bufs.swap_remove(0);
+    closed
 }
 #[test]
 fn review_replace() {
@@ -164,7 +163,12 @@ fn review_keys() {
         data: b"one two\nthree\n".to_vec(),
         ..Default::default()
     };
-    keys(&mut b, &Config::default(), b"\x0a\x01\x1b[1;5CX\x11one\r");
+    // Justifying leaves the cursor after the paragraph, as the reference does.
+    keys(
+        &mut b,
+        &Config::default(),
+        b"\x0a\x10\x01\x1b[1;5CX\x11one\r",
+    );
     assert_eq!(b.data, b"one Xtwo three\n");
     assert_eq!(b.pos, 0);
 }
@@ -285,7 +289,7 @@ fn save_writes_in_place_over_a_file_owned_by_another_user() {
     let owner = fs::metadata(&doc).unwrap().uid();
     let o = Config::default();
     let mut b = Buffer::open(doc.clone(), &o).unwrap();
-    b.replace(0..b.data.len(), b"x");
+    b.change(0..b.data.len(), b"x", Kind::Replacement, false);
     // The account saving is not the file's owner, so a rename would hand the
     // file to the account or fail to restore its owner.
     let method = b
@@ -348,7 +352,7 @@ fn a_full_disk_during_an_in_place_write_keeps_and_names_the_copy() {
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
     // The target was overwritten part way, so the copy is the only full text.
     assert_eq!(fs::read(s.0.join("work/doc")).unwrap(), b"new\n");
-    let status = save_failure(&e);
+    let status = save_failure(Path::new("doc"), &e);
     assert!(
         status.ends_with(copy.as_os_str().as_bytes()),
         "{}",
@@ -378,7 +382,7 @@ fn an_interrupted_in_place_write_keeps_the_copy() {
     let e = result.err().expect("the injected failure must surface");
     let copy = only_copy(&s);
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
-    assert!(save_failure(&e).ends_with(copy.as_os_str().as_bytes()));
+    assert!(save_failure(Path::new("doc"), &e).ends_with(copy.as_os_str().as_bytes()));
 }
 
 #[test]
@@ -393,7 +397,7 @@ fn a_failed_reopen_after_the_copy_is_synced_keeps_and_names_it() {
     assert_eq!(e.kind(), io::ErrorKind::NotFound);
     let copy = only_copy(&s);
     assert_eq!(fs::read(&copy).unwrap(), b"new old\n");
-    assert!(save_failure(&e).ends_with(copy.as_os_str().as_bytes()));
+    assert!(save_failure(Path::new("doc"), &e).ends_with(copy.as_os_str().as_bytes()));
 }
 
 #[test]

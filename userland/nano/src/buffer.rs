@@ -1,11 +1,75 @@
 use super::*;
 use std::ops::Range;
 
+/// What an undo step did, which the status line names.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Kind {
+    Addition,
+    Backspace,
+    Delete,
+    Cut,
+    Zap,
+    Paste,
+    Break,
+    Join,
+    Replacement,
+    Justification,
+    Insertion,
+    Indent,
+    Unindent,
+    Comment,
+    Uncomment,
+    Filter,
+}
+impl Kind {
+    pub fn name(self) -> &'static str {
+        use Kind::*;
+        match self {
+            Addition => "addition",
+            Backspace | Delete => "deletion",
+            Cut => "cut",
+            Zap => "erasure",
+            Paste => "paste",
+            Break => "line break",
+            Join => "line join",
+            Replacement => "replacement",
+            Justification => "justification",
+            Insertion => "insertion",
+            Indent => "indent",
+            Unindent => "unindent",
+            Comment => "comment",
+            Uncomment => "uncomment",
+            Filter => "filtering",
+        }
+    }
+}
 pub(super) struct Change {
     start: usize,
     before: Vec<u8>,
     after: Vec<u8>,
+    /// The cursor before the change, and after it.
     cursor: usize,
+    then: usize,
+    kind: Kind,
+    /// `after` ends with a newline that the text needed at its end.
+    ended: bool,
+}
+/// How a file ends its lines.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(super) enum Format {
+    #[default]
+    Unix,
+    Dos,
+    Mac,
+}
+/// What of a buffer a save writes, and what it does with the text there.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(super) enum Part {
+    #[default]
+    All,
+    Selection,
+    Append,
+    Prepend,
 }
 /// How a save reached the disk.
 pub(super) enum Saved {
@@ -140,78 +204,136 @@ pub(super) struct Buffer {
     pub pos: usize,
     pub path: PathBuf,
     pub mark: Option<usize>,
-    pub dos: bool,
+    /// The mark was set by a shifted key, and goes with the next other move.
+    pub soft: bool,
+    pub format: Format,
     pub saved: Option<usize>,
-    pub top: usize,
+    pub top: view::Spot,
+    pub aim: Aim,
     pub undo: Vec<Change>,
     pub redo: Vec<Change>,
+    pub anchors: Vec<usize>,
+    pub syntax: Option<usize>,
+    pub lock: Option<files::Lock>,
+    /// The text always ends with a newline, unless it is empty.
+    pub ends: bool,
+    /// The status when the buffer is first shown, if not the size of the file.
+    pub greeting: Option<Vec<u8>>,
+}
+/// Split off the line endings that files of other systems have: the first
+/// one of a file gives its format.
+pub(super) fn decode(data: &mut Vec<u8>) -> Format {
+    let format = match data.iter().position(|c| matches!(c, 10 | 13)) {
+        Some(i) if data[i] == 13 && data.get(i + 1) == Some(&10) => Format::Dos,
+        Some(i) if data[i] == 13 => Format::Mac,
+        _ => Format::Unix,
+    };
+    let mut to = 0;
+    for i in 0..data.len() {
+        let c = data[i];
+        let ends = matches!(data.get(i + 1), Some(10) | None);
+        if c == 13 && ends && !(format == Format::Mac && i + 1 == data.len()) {
+            continue;
+        }
+        data[to] = if c == 13 && format == Format::Mac {
+            10
+        } else {
+            c
+        };
+        to += 1;
+    }
+    data.truncate(to);
+    format
+}
+/// The lines a text has, with one that lacks its newline.
+pub(super) fn lines(data: &[u8]) -> usize {
+    data.iter().filter(|&&c| c == 10).count() + usize::from(data.last().is_some_and(|&c| c != 10))
+}
+/// "N lines", and the format the text came from.
+pub(super) fn size_note(data: &[u8], format: Format) -> String {
+    let n = lines(data);
+    format!(
+        "{n} line{}{}",
+        if n == 1 { "" } else { "s" },
+        match format {
+            Format::Unix => "",
+            Format::Dos => " (converted from DOS format)",
+            Format::Mac => " (converted from Mac format)",
+        }
+    )
 }
 impl Buffer {
-    pub fn open(path: PathBuf, o: &Config) -> io::Result<Self> {
-        let mut disk = None;
-        let mut data = if path.as_os_str() == "-" && !o.restricted {
-            let mut bytes = vec![];
-            io::stdin().read_to_end(&mut bytes)?;
-            bytes
-        } else if path.as_os_str().is_empty() {
-            vec![]
-        } else {
-            match fs::File::open(&path) {
-                Ok(mut f) => {
-                    disk = Some(f.metadata()?);
-                    let mut v = Vec::new();
-                    f.read_to_end(&mut v)?;
-                    v
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
-                Err(e) => return Err(e),
-            }
-        };
-        let dos = !o.raw
-            && data
-                .split_inclusive(|&c| c == 10)
-                .filter(|l| l.ends_with(b"\n"))
-                .all(|l| l.ends_with(b"\r\n"))
-            && data.contains(&10);
-        if !o.raw {
-            let mut write = 0;
-            for i in 0..data.len() {
-                if data.get(i..i + 2) != Some(b"\r\n") {
-                    data[write] = data[i];
-                    write += 1;
-                }
-            }
-            data.truncate(write);
-        }
-        Ok(Self {
-            disk,
-            data,
-            dos,
+    /// A buffer without a file, and with nothing to save.
+    pub fn empty() -> Self {
+        Self {
             saved: Some(0),
-            path: if path.as_os_str() == "-" && !o.restricted {
-                PathBuf::new()
-            } else {
-                path
-            },
             ..Self::default()
-        })
+        }
+    }
+    pub fn open(path: PathBuf, o: &Config) -> io::Result<Self> {
+        let mut b = Self::empty();
+        if path.as_os_str() == "-" && !o.restricted {
+            io::stdin().read_to_end(&mut b.data)?;
+        } else if !path.as_os_str().is_empty() {
+            files::allowed(&path, o, true)?;
+            if o.no_read {
+                b.greeting = Some(vec![]);
+            } else {
+                match fs::File::open(&path) {
+                    Ok(mut f) => {
+                        let meta = f.metadata()?;
+                        if meta.is_dir() {
+                            return Err(files::directory(&path));
+                        }
+                        b.disk = Some(meta);
+                        f.read_to_end(&mut b.data)?;
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        b.greeting = Some(match files::has_directory(&path) {
+                            Ok(()) => "New File".into(),
+                            Err(e) => files::read_failure(&e),
+                        });
+                    }
+                    Err(e) => return Err(files::reading(&path, &e)),
+                }
+            }
+            b.path = path;
+        }
+        if !o.raw {
+            b.format = decode(&mut b.data);
+        }
+        if b.greeting.is_none() {
+            b.greeting = Some(format!("Read {}", size_note(&b.data, b.format)).into());
+        }
+        b.syntax = syntax::choose(o, &b.path, &b.data);
+        Ok(b)
+    }
+    /// Give the text the newline at its end that it needs without -L.
+    pub fn finish(&mut self, o: &Config) {
+        self.ends = !o.noeol;
+        if self.ends && self.data.last().is_some_and(|&c| c != 10) {
+            self.data.push(10)
+        }
     }
     pub fn dirty(&self) -> bool {
         self.saved != Some(self.undo.len())
     }
-    fn encoded(&self, o: &Config) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for &c in &self.data {
-            if self.dos && !o.unix && c == 10 {
-                bytes.push(13)
+    /// Text as it goes to the file: with its line endings, and one at its end.
+    pub fn encoded(&self, text: &[u8], o: &Config) -> Vec<u8> {
+        let end: &[u8] = match self.format {
+            Format::Dos => b"\r\n",
+            Format::Mac => b"\r",
+            Format::Unix => b"\n",
+        };
+        let mut bytes = Vec::with_capacity(text.len());
+        for line in text.split_inclusive(|&c| c == 10) {
+            let (body, whole) = line
+                .strip_suffix(b"\n")
+                .map_or((line, false), |b| (b, true));
+            bytes.extend(body);
+            if whole || !o.noeol {
+                bytes.extend(end)
             }
-            bytes.push(c)
-        }
-        if !o.noeol && !bytes.is_empty() && !bytes.ends_with(b"\n") {
-            if self.dos && !o.unix {
-                bytes.push(13)
-            }
-            bytes.push(10)
         }
         bytes
     }
@@ -234,7 +356,7 @@ impl Buffer {
                 .open(path)
             {
                 Ok(mut file) => {
-                    file.write_all(&self.encoded(o))?;
+                    file.write_all(&self.encoded(&self.data, o))?;
                     return file.sync_all();
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -262,6 +384,50 @@ impl Buffer {
     pub fn save(&mut self, path: &Path, o: &Config) -> io::Result<Saved> {
         self.save_by(path, o, bu_sys::user_ids().1, &env::temp_dir())
     }
+    /// Write a part of the text, or add it to another file. The buffer keeps
+    /// its name and its changes.
+    pub fn save_part(&self, path: &Path, part: Part, o: &Config) -> io::Result<usize> {
+        let old = match part {
+            Part::Append | Part::Prepend => match fs::read(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
+                other => other?,
+            },
+            _ => vec![],
+        };
+        let text = &self.data[self.region().unwrap_or(0..self.data.len())];
+        let mut bytes = self.encoded(text, o);
+        if part == Part::Prepend {
+            bytes.extend(&old)
+        } else {
+            bytes.splice(0..0, old);
+        }
+        store(
+            path,
+            &bytes,
+            o,
+            bu_sys::user_ids().1,
+            &env::temp_dir(),
+            overwrite,
+        )?;
+        Ok(lines(text))
+    }
+    /// The marked text, or the cursor's line, or the rest of that line. The
+    /// newline goes with a whole line, and alone at the end of one.
+    pub fn cut_range(&self, whole: bool) -> Range<usize> {
+        self.region().unwrap_or_else(|| {
+            let start = if whole { self.start() } else { self.pos };
+            let end = self.end();
+            if !whole && start < end {
+                start..end
+            } else {
+                start..(end + 1).min(self.data.len())
+            }
+        })
+    }
+    /// The marked text.
+    pub fn region(&self) -> Option<Range<usize>> {
+        self.mark.map(|m| m.min(self.pos)..m.max(self.pos))
+    }
     /// Save as the account `euid`, making any in-place copy under `copies`.
     pub(super) fn save_by(
         &mut self,
@@ -284,115 +450,118 @@ impl Buffer {
         if o.view || o.restricted && !self.path.as_os_str().is_empty() && self.path != path {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let bytes = self.encoded(o);
-        let new = o.restricted && self.path.as_os_str().is_empty();
-        if o.backup && !o.restricted && path.try_exists()? {
-            let mut backup = path.as_os_str().to_owned();
-            backup.push("~");
-            let old = fs::read(path)?;
-            let tmp = path.with_file_name(format!(".nano-backup-{}", std::process::id()));
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut file = fs::File::options()
-                .mode(0o600)
-                .write(true)
-                .create_new(true)
-                .open(&tmp)?;
-            if let Err(e) = file
-                .write_all(&old)
-                .and_then(|_| file.set_permissions(fs::metadata(path)?.permissions()))
-                .and_then(|_| fs::rename(&tmp, &backup))
-            {
-                let _ = fs::remove_file(tmp);
-                return Err(e);
-            }
-        }
-        use std::os::unix::fs::MetadataExt;
-        let existing = path.try_exists()?;
-        if new && existing {
+        if o.restricted && self.path.as_os_str().is_empty() && path.try_exists()? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        let target = if existing {
-            fs::canonicalize(path)?
-        } else {
-            path.to_owned()
-        };
-        let meta = if existing {
-            let meta = fs::metadata(&target)?;
-            if !meta.is_file() {
-                return Err(io::Error::other("not a regular file"));
-            }
-            // Replacing a directory entry must still require file write access.
-            fs::File::options().write(true).open(&target)?;
-            Some(meta)
-        } else {
-            None
-        };
-        // A rename would give another account's file to this one, and would
-        // split a file with several links, so those files are written in place.
-        let rename = meta
-            .as_ref()
-            .is_none_or(|m| (euid == 0 || m.uid() == euid) && m.nlink() == 1);
-        let (file, method) = match rename.then(|| rename_into(&target, &bytes, meta.as_ref())) {
-            Some(Ok(Some(file))) => (file, Saved::Replaced),
-            Some(Err(e)) => return Err(e),
-            None | Some(Ok(None)) => (
-                write_in_place(&target, &bytes, copies, overwrite)?,
-                Saved::InPlace,
-            ),
-        };
-        self.disk = Some(file.metadata()?);
+        let bytes = self.encoded(&self.data, o);
+        let (meta, method) = store(path, &bytes, o, euid, copies, overwrite)?;
+        self.disk = Some(meta);
         self.path = path.to_owned();
         self.saved = Some(self.undo.len());
         Ok(method)
     }
-    pub fn replace(&mut self, range: Range<usize>, text: &[u8]) {
+    /// Keep the mark and the anchors on their characters.
+    fn shift(&mut self, range: &Range<usize>, added: usize) {
+        let moved = |at: usize| {
+            if at >= range.end && at > range.start {
+                at - range.len() + added
+            } else {
+                at.min(range.start)
+            }
+        };
+        self.mark = self.mark.map(moved);
+        let line = |data: &[u8], at: usize| {
+            data[..at]
+                .iter()
+                .rposition(|&c| c == 10)
+                .map_or(0, |i| i + 1)
+        };
+        for a in &mut self.anchors {
+            *a = line(&self.data, moved(*a).min(self.data.len()))
+        }
+        self.anchors.sort_unstable();
+        self.anchors.dedup();
+    }
+    /// Put `text` in place of a range, and the cursor after it, as one step
+    /// to undo. A change that goes on with the last one joins its step.
+    pub fn change(&mut self, range: Range<usize>, text: &[u8], kind: Kind, goes_on: bool) {
         if self.saved.is_some_and(|s| s > self.undo.len()) {
             self.saved = None
         }
         let start = range.start;
-        let before = self.data.splice(range, text.iter().copied()).collect();
+        let then = start + text.len();
+        let before: Vec<u8> = self
+            .data
+            .splice(range.clone(), text.iter().copied())
+            .collect();
+        let ended = self.ends && self.data.last().is_some_and(|&c| c != 10);
+        if ended {
+            self.data.push(10)
+        }
+        self.shift(&range, text.len());
+        self.redo.clear();
+        let cursor = std::mem::replace(&mut self.pos, then);
+        if goes_on && self.saved != Some(self.undo.len()) {
+            if let Some(last) = self.undo.last_mut().filter(|c| c.kind == kind) {
+                let end = last.after.len() - usize::from(last.ended);
+                if before.is_empty() && start == last.start + end && !ended {
+                    last.after.splice(end..end, text.iter().copied());
+                    last.then = then;
+                    return;
+                }
+                if text.is_empty() && last.after.is_empty() {
+                    if start == last.start {
+                        last.before.extend(before);
+                        return;
+                    }
+                    if range.end == last.start {
+                        last.before.splice(0..0, before);
+                        (last.start, last.then) = (start, then);
+                        return;
+                    }
+                }
+            }
+        }
+        let mut after = text.to_vec();
+        if ended {
+            after.push(10)
+        }
         self.undo.push(Change {
             start,
             before,
-            after: text.to_vec(),
-            cursor: self.pos,
+            after,
+            cursor,
+            then,
+            kind,
+            ended,
         });
-        self.redo.clear();
-        self.pos = start + text.len();
-        self.mark = None;
     }
-    pub fn type_byte(&mut self, c: u8, continued: bool) {
-        if continued {
-            if let Some(last) = self.undo.last_mut() {
-                self.data.insert(self.pos, c);
-                last.after.push(c);
-                self.pos += 1;
-                return;
-            }
+    /// Move the cursor, now and when the last change is done again.
+    pub fn rest_at(&mut self, pos: usize) {
+        self.pos = pos;
+        if let Some(c) = self.undo.last_mut() {
+            c.then = pos
         }
-        self.insert(&[c]);
     }
     pub fn insert(&mut self, text: &[u8]) {
-        self.replace(self.pos..self.pos, text)
+        self.change(self.pos..self.pos, text, Kind::Paste, false)
     }
-    pub fn undo(&mut self, redo: bool) {
-        let (src, dst) = if redo {
-            (&mut self.redo, &mut self.undo)
+    /// Undo or redo one step; what it was.
+    pub fn undo(&mut self, redo: bool) -> Option<Kind> {
+        let c = if redo { &mut self.redo } else { &mut self.undo }.pop()?;
+        let (old, new) = if redo {
+            (&c.before, &c.after)
         } else {
-            (&mut self.undo, &mut self.redo)
+            (&c.after, &c.before)
         };
-        if let Some(c) = src.pop() {
-            let (old, new) = if redo {
-                (&c.before, &c.after)
-            } else {
-                (&c.after, &c.before)
-            };
-            self.data
-                .splice(c.start..c.start + old.len(), new.iter().copied());
-            self.pos = if redo { c.start + new.len() } else { c.cursor };
-            self.mark = None;
-            dst.push(c)
-        }
+        let range = c.start..c.start + old.len();
+        self.data.splice(range.clone(), new.iter().copied());
+        self.shift(&range, new.len());
+        self.pos = if redo { c.then } else { c.cursor };
+        self.mark = None;
+        let kind = c.kind;
+        if redo { &mut self.undo } else { &mut self.redo }.push(c);
+        Some(kind)
     }
     pub fn prev(&self) -> usize {
         self.pos
@@ -420,127 +589,172 @@ impl Buffer {
             .position(|&c| c == 10)
             .map_or(self.data.len(), |i| i + self.pos)
     }
-    pub fn row(&self) -> usize {
-        self.data[..self.pos].iter().filter(|&&c| c == 10).count()
-    }
-    pub fn goto(&mut self, row: usize, col: usize) {
-        self.pos = if row == 0 {
-            0
-        } else {
-            self.data
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| **c == 10)
-                .nth(row - 1)
-                .map_or(self.data.len(), |(i, _)| i + 1)
+    /// Go to a line and column counted from 1, or from the end if negative.
+    /// Line 0 is the cursor's own.
+    pub fn go(&mut self, line: isize, col: isize) {
+        let mut starts = vec![0];
+        starts.extend(
+            (0..self.data.len())
+                .filter(|&i| self.data[i] == 10)
+                .map(|i| i + 1),
+        );
+        let here = starts.partition_point(|&s| s <= self.pos) - 1;
+        let row = match line {
+            0 => here,
+            1.. => (line as usize - 1).min(starts.len() - 1),
+            _ => starts.len().saturating_sub(line.unsigned_abs()),
         };
-        self.pos += self.data[self.pos..self.end()]
-            .units()
-            .take(col)
-            .map(|u| u.width())
-            .sum::<usize>();
+        self.pos = starts[row];
+        let line = &self.data[self.pos..self.end()];
+        let col = match col {
+            0.. => (col as usize).saturating_sub(1),
+            _ => (line.units().count() + 1).saturating_sub(col.unsigned_abs()),
+        };
+        self.pos += line.units().take(col).map(|u| u.width()).sum::<usize>();
+        self.aim = Aim::Center;
     }
-    pub fn justify(&mut self, width: usize) {
-        let mut start = self.start();
-        let mut end = self.end();
-        if self.data[start..end].trim_ascii().is_empty() {
-            return;
-        }
-        while start > 0 {
-            let prev = self.data[..start - 1]
-                .iter()
-                .rposition(|&c| c == 10)
-                .map_or(0, |i| i + 1);
-            if self.data[prev..start - 1].trim_ascii().is_empty() {
-                break;
-            }
-            start = prev;
-        }
-        while end < self.data.len() {
-            let next = self.data[end + 1..].split(|&c| c == 10).next().unwrap();
-            if next.trim_ascii().is_empty() {
-                break;
-            }
-            end += next.len() + 1;
-        }
-        let paragraph = &self.data[start..end];
-        let mut text = paragraph[..paragraph.len() - paragraph.trim_ascii_start().len()].to_vec();
-        let mut x = bu_screen::columns(&text);
-        for (i, w) in paragraph
-            .split(u8::is_ascii_whitespace)
-            .filter(|w| !w.is_empty())
-            .enumerate()
-        {
-            let n = bu_screen::columns(w);
-            if i > 0 {
-                if x + 1 + n > width {
-                    text.push(10);
-                    x = 0
-                } else {
-                    text.push(32);
-                    x += 1
-                }
-            }
-            text.extend(w);
-            x += n;
-        }
-        if text != paragraph {
-            self.replace(start..end, &text)
-        }
-    }
-    pub fn vertical(&mut self, by: isize) {
-        let col = self.data[self.start()..self.pos].units().count();
-        self.goto(self.row().saturating_add_signed(by), col)
-    }
-    pub fn search(&mut self, pattern: &[u8], regex: bool, case: bool) -> Option<Range<usize>> {
-        self.find_from(pattern, regex, case, self.next(), true)
-    }
-    pub fn find_from(
-        &mut self,
+    /// The next match from a position on, or the last one before it.
+    pub fn seek(
+        &self,
         pattern: &[u8],
         regex: bool,
         case: bool,
-        start: usize,
-        wrap: bool,
-    ) -> Option<Range<usize>> {
+        from: usize,
+        backward: bool,
+    ) -> Result<Option<Range<usize>>, Vec<u8>> {
         if pattern.is_empty() {
-            return None;
+            return Ok(None);
         }
-
-        let found = if regex {
-            let r = bu_regex::Regex::new_bytes(
-                pattern,
-                bu_regex::Options {
-                    icase: !case,
-                    newline: true,
-                    ..Default::default()
-                },
-            )
-            .ok()?;
-            r.find_at_bytes(&self.data, start).ok()?.or_else(|| {
-                if !wrap {
-                    None
-                } else {
-                    r.find_bytes(&self.data).ok().flatten()
-                }
-            })?
+        let compiled = if regex {
+            Some(syntax::regex(pattern, !case).map_err(|e| {
+                [&b"Bad regex \""[..], pattern, format!("\": {e}").as_bytes()].concat()
+            })?)
         } else {
-            let find = |i: usize| {
-                self.data[i..]
-                    .windows(pattern.len())
-                    .position(|w| {
-                        if case {
-                            w == pattern
-                        } else {
-                            w.eq_ignore_ascii_case(pattern)
-                        }
-                    })
-                    .map(|n| i + n)
-            };
-            let i = find(start).or_else(|| if wrap { find(0) } else { None })?;
-            i..i + pattern.len()
+            None
         };
-        self.pos = found.start;
-        Some(found)
+        let find = |i: usize| match &compiled {
+            Some(r) => r.find_at_bytes(&self.data, i).ok().flatten(),
+            None => self.data[i..]
+                .windows(pattern.len())
+                .position(|w| {
+                    if case {
+                        w == pattern
+                    } else {
+                        w.eq_ignore_ascii_case(pattern)
+                    }
+                })
+                .map(|n| i + n..i + n + pattern.len()),
+        };
+        if !backward {
+            return Ok(find(from));
+        }
+        let mut last = None;
+        let mut at = 0;
+        while let Some(r) = find(at).filter(|r| r.start < from) {
+            at = r.start + self.data[r.start..].units().next().map_or(1, |u| u.width());
+            last = Some(r);
+            if at > self.data.len() {
+                break;
+            }
+        }
+        Ok(last)
     }
+    fn word(&self, at: usize, o: &Config) -> bool {
+        let Some(u) = self.data[at..].units().next() else {
+            return false;
+        };
+        let bytes = &self.data[at..at + u.width()];
+        let punctuation = |c: char| !c.is_whitespace() && !c.is_control();
+        u.scalar()
+            .is_some_and(|c| c.is_alphanumeric() || o.word_bounds && punctuation(c))
+            || o.word_chars
+                .units()
+                .scan(0, |i, w| {
+                    *i += w.width();
+                    Some(&o.word_chars[*i - w.width()..*i])
+                })
+                .any(|w| w == bytes)
+    }
+    /// The start of the next word, or the end of this one.
+    pub fn next_word(&self, o: &Config) -> usize {
+        let mut at = self.pos;
+        let width = |at: usize| self.data[at..].units().next().map_or(0, |u| u.width());
+        let skip = |mut at: usize, word: bool| {
+            while at < self.data.len() && self.word(at, o) == word {
+                at += width(at)
+            }
+            at
+        };
+        for word in if o.after_ends {
+            [false, true]
+        } else {
+            [true, false]
+        } {
+            at = skip(at, word)
+        }
+        at
+    }
+    pub fn previous_word(&self, o: &Config) -> usize {
+        let mut at = self.pos;
+        for word in [false, true] {
+            while at > 0 {
+                let before = at - self.data[..at].units().next_back().map_or(0, |u| u.width());
+                if self.word(before, o) != word {
+                    break;
+                }
+                at = before
+            }
+        }
+        at
+    }
+}
+/// Write a file whole: beside it and renamed, or in place when that would
+/// change its owner or part its links. The old text goes to a backup first
+/// when there is to be one.
+fn store(
+    path: &Path,
+    bytes: &[u8],
+    o: &Config,
+    euid: u32,
+    copies: &Path,
+    overwrite: impl FnOnce(&mut fs::File, &[u8]) -> io::Result<()>,
+) -> io::Result<(fs::Metadata, Saved)> {
+    use std::os::unix::fs::MetadataExt;
+    let existing = path.try_exists()?;
+    if existing && o.backup && !o.restricted {
+        files::back_up(path, o)?
+    }
+    let target = if existing {
+        fs::canonicalize(path)?
+    } else {
+        path.to_owned()
+    };
+    let meta = if existing {
+        let meta = fs::metadata(&target)?;
+        if meta.is_dir() {
+            return Err(io::ErrorKind::IsADirectory.into());
+        }
+        if !meta.is_file() {
+            return Err(io::Error::other("not a regular file"));
+        }
+        // Replacing a directory entry must still require file write access.
+        fs::File::options().write(true).open(&target)?;
+        Some(meta)
+    } else {
+        None
+    };
+    // A rename would give another account's file to this one, and would
+    // split a file with several links, so those files are written in place.
+    let rename = meta
+        .as_ref()
+        .is_none_or(|m| (euid == 0 || m.uid() == euid) && m.nlink() == 1);
+    let (file, method) = match rename.then(|| rename_into(&target, bytes, meta.as_ref())) {
+        Some(Ok(Some(file))) => (file, Saved::Replaced),
+        Some(Err(e)) => return Err(e),
+        None | Some(Ok(None)) => (
+            write_in_place(&target, bytes, copies, overwrite)?,
+            Saved::InPlace,
+        ),
+    };
+    Ok((file.metadata()?, method))
 }
