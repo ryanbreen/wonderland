@@ -15,6 +15,10 @@ fn numbers(program: &str, id: &str) -> Fields {
         ("ls", "proc-self-fd") => &[(2, &[3]), (3, &[3]), (4, &[3])],
         // The date and the time in the page header.
         ("diff", "paginate") => &[(2, &[0, 1, 2, 3, 4])],
+        // Every socket open in the network, the command's own too.
+        ("ss", "summary") => &[(0, &[0])],
+        // The seconds left to a route.
+        ("ip", "route6-change") => &[(0, &[2])],
         _ => &[],
     }
 }
@@ -35,6 +39,21 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
                 .get(field)
                 .ok_or(format!("{id}: no number {field} on line {line}"))?;
             text.splice(run.clone(), *b"{time}");
+        }
+    }
+    if program == "ss" {
+        // The milliseconds since a connection last sent or received.
+        for text in &mut lines {
+            for name in [&b" lastsnd:"[..], b" lastrcv:", b" lastack:"] {
+                if let Some(at) = text.windows(name.len()).position(|w| w == name) {
+                    let start = at + name.len();
+                    let count = text[start..]
+                        .iter()
+                        .take_while(|b| b.is_ascii_digit())
+                        .count();
+                    text.splice(start..start + count, *b"{time}");
+                }
+            }
         }
     }
     let mut out = lines.concat();
@@ -91,6 +110,12 @@ mod tests {
                 "paginate",
                 format!("\n\n2026-12-23 09:36{header}9,10c9\n"),
                 format!("\n\n{{time}}-{{time}}-{{time}} {{time}}:{{time}}{header}9,10c9\n"),
+            ),
+            (
+                "ss",
+                "tcp-info",
+                "\t cubic lastsnd:1012 lastack:9\n".into(),
+                "\t cubic lastsnd:{time} lastack:{time}\n".into(),
             ),
             // Every other case keeps its bytes.
             ("ls", "sizes", "12 f2\n".into(), "12 f2\n".into()),
