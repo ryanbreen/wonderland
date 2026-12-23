@@ -45,6 +45,10 @@ namespace columns are refused.
 On macOS another account's process is listed without its CPU time,
 memory, or arguments, which only its owner and root may read: those fields
 show as zero, and its command as its bracketed name.
+.SH HOSTS
+On FreeBSD ps reads the process table with sysctl(3). Fields that FreeBSD does
+not keep, such as signals, the wait channel, the processor, and I/O counts,
+show as zero or a hyphen. The kernel's idle process has the state I.
 .SH EXAMPLE
 .EX
 ps -eo pid,ppid,comm --sort=-pid

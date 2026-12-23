@@ -125,6 +125,10 @@ proc(5) for every kind. They don't hold the details that \-m, \-i, \-\-tos,
 \-\-cgroup, and \-\-inet\-sockopt show, the queue of a listening socket, or
 the other end of a Unix socket, and ss leaves those out or shows 0.
 .PP
-macOS has neither, so ss has nothing to read there.
+On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves
+out raw and packet sockets and the details that Breenix lacks. The number after
+ino: is not an inode there, but it is the same for a socket wherever ss, lsof(8),
+and fuser(1) show it. macOS has neither, so there ss says that the tables are
+not available and fails.
 .SH SEE ALSO
 ip(8), netstat(8), services(5)

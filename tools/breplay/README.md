@@ -92,7 +92,7 @@ The split filters and the zless, zstdless, xzless, and lzless preprocessors use 
 looks up executable metadata without launching the named programs. It
 uses the command's default search path unless the fixture supplies PATH.
 
-On Linux and macOS, process selectors use btest's two named workers.
+Process selectors use btest's two named workers.
 Each has a private executable, an acknowledgement pipe, and an exit pipe.
 The host supplies its own account and root ancestor for guest-specific
 fields. Commands that can change a worker require a reviewed argument

@@ -19,6 +19,11 @@ heading or omit the boot average.
 Disk tables (-d) and disk totals (-D) are refused. -p DEVICE looks DEVICE
 up in /proc/diskstats and exits 1 with "Disk/Partition DEVICE not found"
 when no line names it; the partition report itself is refused.
+.SH HOSTS
+On FreeBSD the memory columns are those of free(1), blocks in and out are what
+the disks read and wrote, and time waiting for a disk is not counted. FreeBSD
+has no slabinfo(5), so \-m fails. macOS lacks the counters, so there vmstat
+fails.
 .SH EXAMPLE
 .EX
 vmstat -w 1 5

@@ -280,9 +280,17 @@ fn unix(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
     Ok(list)
 }
 
-/// A table under /proc/net. One that is missing has no sockets.
+/// A table under /proc/net, or the running system's own on macOS and FreeBSD.
+/// One that is missing has no sockets.
 fn table(net: &Net, name: &str) -> Result<Vec<u8>> {
     const LIMIT: u64 = 64 << 20;
+    let proc = bu_proc::Proc::new(&net.root);
+    if proc.native() {
+        return match proc.read(format!("net/{name}")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+            answer => answer,
+        };
+    }
     let mut data = vec![];
     match std::fs::File::open(net.root.join("proc/net").join(name)) {
         Ok(f) => f.take(LIMIT + 1).read_to_end(&mut data)?,

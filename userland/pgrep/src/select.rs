@@ -167,11 +167,11 @@ fn pidfile(path: &OsStr, require_lock: bool) -> io::Result<Vec<u32>> {
         if require_lock {
             // Probe a separate description so the caller's stdin lock and
             // current file position are unchanged (proc_pid_fd(5)). macOS
-            // has no proc(5), and its /dev/stdin shares the description, so
-            // reopen the file stdin names.
-            #[cfg(not(target_os = "macos"))]
+            // and FreeBSD have no proc(5), and their /dev/stdin shares the
+            // description, so reopen the file stdin names.
+            #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
             let probe = fs::File::open(format!("/proc/{}/fd/0", std::process::id()))?;
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "freebsd"))]
             let probe = match Proc::new("/").read_link("self/fd/0") {
                 Ok(path) if path.is_absolute() => fs::File::open(path)?,
                 _ => return Err(io::Error::other(Unlocked)),

@@ -39,6 +39,10 @@ process and Z to edit colors. W saves the settings.
 .SH LIMITS
 Unavailable fields such as WCHAN, CGROUPS and namespace IDs cannot be sort
 keys. A placeholder in a column is not a measurement.
+.SH HOSTS
+On macOS and FreeBSD top reads the system without proc(5). On FreeBSD buffers
+are the buffer cache, the cache is the inactive pages, and the kernel's idle
+process is listed with the time that no other process used.
 .SH EXAMPLE
 .EX
 top -b -n 1 -o %MEM
