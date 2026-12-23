@@ -181,7 +181,10 @@ without those three capabilities, in a fixture directory that user owns. A
 `etc/shadow` read-only over the image's, as btest's root directory for the
 case supplies them on the guest (see `userland/btest/README.md`). It mounts
 the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
-has them, for getsubids.
+has them, for getsubids. For chmem and chcpu, which have no option for another
+sysfs, it mounts the case's own copy of the fixture's `sys` over `/sys`,
+writable, so the reference reads and changes the fixture and never the
+machine's sysfs.
 
 Use `--debian` for util-linux rev and column. For column, build a local
 image from the pinned Debian base with the bsdextrautils binary package
