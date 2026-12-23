@@ -6,7 +6,7 @@ use std::os::unix::ffi::OsStrExt;
 // Commands with side effects must name only our worker. Reject additional
 // operands, unanchored patterns, and broader selectors before expansion.
 pub fn allowed(program: &str, case: &Case) -> bool {
-    if cfg!(target_os = "freebsd") || case.script.is_some() {
+    if case.script.is_some() {
         return false;
     }
     let args: Vec<_> = case.argv.iter().map(|a| a.as_bytes()).collect();

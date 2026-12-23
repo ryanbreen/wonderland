@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 use std::ffi::OsStr;
 
 #[path = "../tests/data/reports.rs"]

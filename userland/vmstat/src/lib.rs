@@ -2,10 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_proc::{Counters, Proc};
 use bu_time::{Timestamp, Zone};
-use std::{
-    fs,
-    time::{Duration, Instant, SystemTime},
-};
+use std::time::{Duration, Instant, SystemTime};
 
 struct Sample {
     mem: Counters,
@@ -48,7 +45,7 @@ impl Sample {
             ),
             (
                 &mem,
-                "MemTotal MemFree MemAvailable Buffers Cached SReclaimable SwapTotal SwapFree",
+                "MemTotal MemFree MemAvailable Buffers Cached SwapTotal SwapFree",
             ),
             (&vm, "pgpgin pgpgout pswpin pswpout"),
         ] {
@@ -71,7 +68,8 @@ impl Sample {
         self.vm[k.as_bytes()]
     }
     fn cache(&self) -> u64 {
-        self.m("Cached") + self.m("SReclaimable")
+        // FreeBSD has no SReclaimable.
+        self.m("Cached") + self.mem.get(b"SReclaimable".as_slice()).unwrap_or(&0)
     }
     fn swapped(&self) -> u64 {
         self.m("SwapTotal").saturating_sub(self.m("SwapFree"))
@@ -221,7 +219,7 @@ fn columns(out: &mut dyn Write, cells: &[String], wide: bool) -> io::Result<()> 
     Ok(())
 }
 fn slabs(proc: &Proc, out: &mut dyn Write) -> io::Result<()> {
-    let report = fs::read(proc.procfs().join("slabinfo"))?;
+    let report = proc.read("slabinfo")?;
     let rows = report
         .strip_prefix(b"slabinfo - version: 2.1\n")
         .ok_or_else(|| io::Error::other("unsupported slabinfo version"))?;
@@ -323,7 +321,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
     let mut out = io::stdout().lock();
     match mode {
         "partition" => {
-            let stats = fs::read(proc.procfs().join("diskstats")).map_err(|_| {
+            let stats = proc.read("diskstats").map_err(|_| {
                 io::Error::other("disk counters unavailable (/proc/diskstats)")
             })?;
             let name = partition.ok_or_else(|| io::Error::other("missing partition"))?;
@@ -392,7 +390,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
         let secs = if prev.is_some() {
             now.duration_since(last).as_secs_f64()
         } else {
-            fs::read_to_string(proc.procfs().join("uptime"))?
+            String::from_utf8_lossy(&proc.read("uptime")?)
                 .split_whitespace()
                 .next()
                 .and_then(|s| s.parse::<f64>().ok())

@@ -374,6 +374,23 @@ no-read case requires the incomplete-operation diagnostic and unchanged
 state. The delay operands cr2, cr3, and nl1 have no native flags. Those
 cases require the invalid-argument diagnostic and unchanged state.
 
+### Processes, sockets, and counters
+
+The guest does not mount procfs(4), and the commands do not need it. ps, top,
+fuser, ss, and the others read sysctl(3) through `bu-sys`, and `bu-proc`
+presents the answers in the formats of Linux's proc(5). A root other than `/`
+still reads its proc directory.
+
+* The type-specific part of a descriptor's record, and the socket tables
+  under net.inet and net.local, were laid out by observation. A probe opened
+  files, pipes, and sockets, and looked for the addresses, inodes, queues, and
+  states that std, stat(1), and netstat(1) gave for them. The unit tests of
+  `procinfo` repeat the comparison, so run them after an upgrade of the guest.
+* A pipe can be read and written at both ends, as pipe(2) documents, so
+  lsfd's `descriptor` case has FreeBSD output.
+* FreeBSD has no namespaces, no slab table, and no counterpart of the memory
+  fields that `pmap -XX` prints. The cases that need them are unsupported.
+
 ### ABI probes
 
 The guest reported FreeBSD 15.2-RELEASE amd64. The [test record](freebsd-15.2/probes.tsv)
