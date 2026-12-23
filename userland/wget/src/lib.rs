@@ -332,6 +332,7 @@ impl Target {
                     }
                     match entry(&self.parent, &name).create_new(0o666) {
                         Ok(f) => {
+                            job.made = Some(spider::identity(&f)?);
                             self.file = Some(f);
                             self.name = name;
                             break;
@@ -402,6 +403,8 @@ struct Job<'a> {
     /// Bytes of file data received, for --quota.
     received: u64,
     done: Option<Done>,
+    /// The device and inode of the file made for the current URL.
+    made: Option<(u64, u64)>,
     /// A file was asked for, so --wait applies to the next.
     begun: bool,
     saved: convert::Saved,
@@ -414,6 +417,7 @@ impl<'a> Job<'a> {
             status: 0,
             received: 0,
             done: None,
+            made: None,
             begun: false,
             saved: convert::Saved::default(),
         }
@@ -422,6 +426,16 @@ impl<'a> Job<'a> {
     /// and URLs given as operands are still fetched.
     fn spent(&self) -> bool {
         self.opt.quota != 0 && self.received > self.opt.quota
+    }
+    /// Whether -nc keeps the local file. A file that an earlier try for the
+    /// same URL made is not one to keep.
+    fn keeps(&self, target: &Target) -> bool {
+        let opt = self.opt;
+        if !opt.no_clobber || opt.spider || opt.output.is_some() {
+            return false;
+        }
+        let status = entry(&target.parent, &target.name).status();
+        status.is_ok_and(|s| self.made != Some((s.st_dev, s.st_ino)))
     }
     fn fail(&mut self, code: u8, error: io::Error) {
         match refused(&error) {
@@ -531,7 +545,8 @@ impl<'a> Job<'a> {
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        if opt.no_clobber && !opt.spider && opt.output.is_none() && target.exists() {
+        self.made = None;
+        if self.keeps(target) {
             return web::keep(self, url, target, walk, depth, None);
         }
         target.unwanted = opt.skims(url);

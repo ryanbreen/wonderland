@@ -658,6 +658,87 @@ fn a_reply_types_the_page_that_its_name_keeps() {
 }
 
 #[test]
+fn another_try_replaces_no_kept_file() {
+    // The type lookup fails once, after the reply that names the kept file.
+    const PAGE: &str = "<a href=/one>1</a>";
+    for option in ["-nH", "-nd", "-c"] {
+        let gets = std::cell::Cell::new(0);
+        let site = Site::new(move |line, fields| match line {
+            "GET /get" => {
+                gets.set(gets.get() + 1);
+                let given = "Content-Disposition: attachment; filename=docs\r\n";
+                match gets.get() {
+                    2 => status("503 Service Unavailable", ""),
+                    3 if fields.contains("Range: ") => {
+                        status("416 Range Not Satisfiable", "Content-Range: bytes */7\r\n")
+                    }
+                    3 => {
+                        let kind = "Content-Type: text/html\r\nContent-Length: 7";
+                        format!("HTTP/1.1 200 OK\r\n{given}{kind}\r\n\r\nchanged")
+                    }
+                    _ => format!("HTTP/1.1 200 OK\r\n{given}Content-Length: 7\r\n\r\nchanged"),
+                }
+            }
+            "GET /one" => html("1"),
+            _ => status("404 Not Found", ""),
+        });
+        std::fs::create_dir(site.dir()).unwrap();
+        std::fs::write(site.dir().join("docs"), PAGE).unwrap();
+        let dir = format!("-P{}", site.origin);
+        let url = format!("http://{}/get", site.origin);
+        let retry = ["-t2", "--waitretry=0", "--retry-on-http-error=503"];
+        let args = [
+            &["-qr", "-nc", "-nH", option, "--content-disposition"][..],
+            &retry,
+            &[&dir, &url],
+        ]
+        .concat();
+        let code = wget(&args);
+        assert_eq!(site.read("docs"), PAGE, "{option}");
+        assert_eq!(code, 0, "{option}");
+        let lines = "GET /get, HEAD /get, GET /get, GET /get, GET /robots.txt, GET /one";
+        assert_eq!(site.lines().join(", "), lines, "{option}");
+    }
+}
+
+#[test]
+fn a_redirect_replaces_no_kept_file() {
+    // Without its first directory, /docs/ has the name of the site's index.
+    let site = Site::new(|line, _| match line {
+        "GET /docs" => status("301 Moved Permanently", "Location: /docs/\r\n"),
+        "GET /docs/" => html("changed"),
+        _ => status("404 Not Found", ""),
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("index.html"), "mine").unwrap();
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/docs", site.origin);
+    let args = ["-qr", "-nc", "-nH", "--cut-dirs=1", &dir, &url];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(site.read("index.html"), "mine");
+}
+
+#[test]
+fn another_try_finishes_its_own_file() {
+    // The first reply ends early, so the file is not one that -nc keeps.
+    let gets = std::cell::Cell::new(0);
+    let site = Site::new(move |line, _| match line {
+        "GET /docs" => status("301 Moved Permanently", "Location: /docs/\r\n"),
+        "GET /docs/" => {
+            gets.set(gets.get() + 1);
+            let page = html("complete");
+            let end = if gets.get() == 1 { 4 } else { 0 };
+            page[..page.len() - end].to_owned()
+        }
+        _ => status("404 Not Found", ""),
+    });
+    let url = format!("http://{}/docs", site.origin);
+    let args = ["-qr", "-nc", "-t2", "--waitretry=0", &url];
+    assert_eq!(wget(&args), 0);
+    assert_eq!(site.read("docs/index.html"), "complete");
+}
+
+#[test]
 fn a_file_kept_from_ftp_has_no_links() {
     let site = Site::pages(&[]);
     std::fs::create_dir(site.dir()).unwrap();

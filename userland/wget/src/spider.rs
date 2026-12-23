@@ -231,7 +231,7 @@ impl Walk {
             .collect()
     }
 }
-fn identity(file: &File) -> Result<(u64, u64)> {
+pub fn identity(file: &File) -> Result<(u64, u64)> {
     let meta = file.metadata()?;
     Ok((meta.dev(), meta.ino()))
 }

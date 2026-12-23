@@ -444,6 +444,10 @@ pub(super) fn get(
     let mut hops = 0;
     let mut renamed = false;
     while hops <= limit {
+        if job.keeps(target) {
+            // Only its links count, so do not ask for the rest of it.
+            target.offset = 0;
+        }
         let ask = Ask {
             offset: target.offset,
             since: since.as_deref(),
@@ -518,9 +522,10 @@ pub(super) fn get(
             let name = rename(opt, &reply, &url, &target.name, hops > 0)?;
             if name != target.name {
                 target.rename(opt, original, walk, name)?;
-                if opt.no_clobber && opt.output.is_none() && target.exists() {
-                    return keep(job, &url, target, walk, depth, Some(&reply));
-                }
+            }
+            // A redirect or an earlier try can lead to a file to keep, too.
+            if job.keeps(target) {
+                return keep(job, &url, target, walk, depth, Some(&reply));
             }
         }
         let expected = if partial {
