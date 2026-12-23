@@ -11,7 +11,10 @@ kernel refuses that account a change, and the suite pins the refusal. bcapture
 records it, and the reference's exit status 255 (`tools/bcapture/README.md`).
 breplay lets the suite read `/proc` for the interface list. macOS and FreeBSD lack
 the tunnel requests, so `hosts.tsv` declares the cases that make one unsupported
-there.
+there. A Linux kernel answers a request for a tunnel only when it has that kind's
+base interface (`tunl0`, `gre0`, or `sit0`), which comes with a module. On a host
+without the module, iptunnel and the reference both print `ioctl: No such device`,
+so `hosts.tsv` names the interface that each of those cases needs.
 
 The host tests (`cargo test -p iptunnel`) cover the bytes of each request, what
 `show` prints for each kind of tunnel and which tunnels it selects, the counters,

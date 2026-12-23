@@ -661,7 +661,15 @@ fn open(o: &Options, name: &str, err: &mut dyn Write) -> Result<Socket, Stop> {
             return Err(stop);
         }
         writeln!(err, "{name}: {}", stop.reason.display())?;
-        Err(Stop::new(stop.status, "=> missing cap_net_raw+p capability or setuid?"))
+        // icmp6(4) on FreeBSD has only raw sockets, which are root's.
+        Err(Stop::new(
+            stop.status,
+            if cfg!(target_os = "freebsd") {
+                "=> FreeBSD lets only root open an ICMP socket"
+            } else {
+                "=> missing cap_net_raw+p capability or setuid?"
+            },
+        ))
     })
 }
 
@@ -684,10 +692,9 @@ fn start(name: &str, o: &Options, root: bool, out: &mut dyn Write, err: &mut dyn
     for warning in &o.warnings {
         writeln!(err, "{name}: {warning}")?;
     }
-    let socket = open(o, name, err)?;
+    // A wrong host or interface is reported as such, even to a user who may
+    // not open the socket.
     let mut target = resolve(&o.host)?;
-    let shown = scoped(target.address);
-    let names = wants_names(o, target.numeric, name, err)?;
     let device = match &o.device {
         None => None,
         Some(name) => {
@@ -695,6 +702,9 @@ fn start(name: &str, o: &Options, root: bool, out: &mut dyn Write, err: &mut dyn
             Some(Device { name, index: interface_index(name.as_encoded_bytes()).map_err(unknown)? })
         }
     };
+    let socket = open(o, name, err)?;
+    let shown = scoped(target.address);
+    let names = wants_names(o, target.numeric, name, err)?;
     if let Some(pattern) = o.pattern.as_ref().filter(|_| !o.quiet) {
         write!(out, "PATTERN: 0x")?;
         pattern.iter().try_for_each(|byte| write!(out, "{byte:02x}"))?;

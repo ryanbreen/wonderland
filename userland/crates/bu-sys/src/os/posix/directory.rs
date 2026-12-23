@@ -59,6 +59,23 @@ pub struct Entry<'a> {
     pub name: &'a Path,
 }
 
+/// FreeBSD open(2) refuses a symbolic link under O_NOFOLLOW with EMLINK, which
+/// reads as "Too many links". Linux and macOS say that the name is not a
+/// directory when one was asked for, and otherwise report a loop.
+fn refused_link(error: io::Error, flags: u32) -> io::Error {
+    // intro(2) numbers both.
+    const EMLINK: i32 = 31;
+    const ENOTDIR: i32 = 20;
+    if !cfg!(target_os = "freebsd") || error.raw_os_error() != Some(EMLINK) {
+        return error;
+    }
+    io::Error::from_raw_os_error(if flags & abi::O_DIRECTORY != 0 {
+        ENOTDIR
+    } else {
+        crate::errno::ELOOP
+    })
+}
+
 impl Entry<'_> {
     /// The directory number, and a name that stays terminated while held.
     fn parts(&self) -> io::Result<(i32, CString)> {
@@ -173,7 +190,7 @@ impl Entry<'_> {
         // call, and takes the creation mode as a promoted integer. Std has no
         // open relative to a directory.
         let fd = unsafe { openat(dir, name.as_ptr(), flags as i32, mode & 0o7777) };
-        checked(fd)?;
+        checked(fd).map_err(|e| refused_link(e, flags))?;
         // SAFETY: the open succeeded, so fd is a new descriptor with no other
         // owner. Std takes ownership of a number only through this call.
         Ok(unsafe { File::from_raw_fd(fd) })
