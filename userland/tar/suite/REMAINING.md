@@ -86,11 +86,8 @@ Count `-h` with `--dereference`, `-l` with `--check-links`, and
 - `--show-defaults` — Implement reporting built-in archive settings.
 - `--warning` — Implement selecting diagnostic classes.
 
-## Tested refusals outside the numerator
+## Later additions
 
-Each case has the same ID as its option without the leading dashes.
-
-- `--acls` — Refuse because the filesystem lacks ACL support.
-- `--selinux` — Refuse because the system lacks SELinux contexts.
-- `--rmt-command` — Refuse because remote tape transport is unavailable.
-- `--rsh-command` — Refuse because remote tape transport is unavailable.
+`--acls`, `--selinux`, `--rmt-command`, and `--rsh-command` were tested refusals outside
+the numerator. The first two now store, list, and restore labels, and the last two are
+accepted, as in the reference, without an effect on a local archive.

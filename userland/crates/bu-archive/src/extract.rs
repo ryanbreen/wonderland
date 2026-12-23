@@ -7,6 +7,7 @@ mod incremental;
 mod links;
 pub(crate) mod policy;
 mod replace;
+pub(crate) use replace::message as refused;
 pub(crate) mod zip;
 use std::{
     cell::OnceCell,
@@ -62,6 +63,35 @@ fn unlink(parent: &File, name: &CStr, tar: bool) -> Result<()> {
     }
 }
 
+/// The place -P gives a member of tar: the name as it is, apart from repeated slashes
+/// and inner parent components. Removing components makes it relative.
+pub fn rooted(name: &[u8], strip: usize) -> Result<Vec<u8>> {
+    let root = name.starts_with(b"/");
+    let mut parts: Vec<&[u8]> = vec![];
+    for part in name.split(|&c| c == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." if parts.last().is_some_and(|p| *p != b"..") => drop(parts.pop()),
+            b".." if root => {}
+            _ => parts.push(part),
+        }
+    }
+    let name = parts[strip.min(parts.len())..].join(&b'/');
+    let name = [
+        if root && strip == 0 {
+            b"/"
+        } else {
+            b"".as_slice()
+        },
+        &name,
+    ]
+    .concat();
+    if name.len() > PATH_LIMIT || name.contains(&0) {
+        return Err(bad("invalid extraction path"));
+    }
+    Ok(name)
+}
+
 pub fn clean(name: &[u8], strip: usize, absolute: bool) -> Result<Vec<u8>> {
     let mut parts = vec![];
     for part in name.split(|&c| c == b'/').filter(|p| !p.is_empty()) {
@@ -89,6 +119,8 @@ struct Attr {
     mode: u32,
     owner: Option<(u32, u32)>,
     time: Option<(i64, i64)>,
+    /// Access control lists to set after the mode, with --acls.
+    acls: Option<tar::acls::Labels>,
 }
 impl Attr {
     // Do not follow the final link when restoring ownership or timestamps.
@@ -120,15 +152,20 @@ impl Attr {
                     mode: self.mode & !0o6000,
                     owner: None,
                     time: self.time,
+                    acls: self.acls.clone(),
                 };
-                safe.apply(file)?;
+                safe.apply(file, name)?;
                 return Err(failure);
             }
         }
-        self.apply(file)
+        self.apply(file, tar_name.unwrap_or_default())
     }
-    fn apply(&self, file: &File) -> Result<()> {
+    fn apply(&self, file: &File, name: &[u8]) -> Result<()> {
         file.set_permissions(Permissions::from_mode(self.mode))?;
+        if let Some(acls) = &self.acls {
+            let name = if name.is_empty() { b"." } else { name };
+            acls.restore_acls(name, file, self.mode, file.metadata()?.is_dir());
+        }
         if let Some(t) = self.time {
             bu_sys::datetime::set_fd_times(file.as_raw_fd(), t, t)?
         }
@@ -224,6 +261,8 @@ pub struct Root {
     mask: u32,
     privileged: bool,
     parents: bool,
+    /// Follow the directory links on disk, with -P.
+    follow: bool,
     files: BTreeSet<Vec<u8>>,
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     dirs: BTreeMap<Vec<u8>, Attr>,
@@ -251,6 +290,7 @@ impl Root {
             mask,
             privileged,
             parents: opts.tar || opts.parents,
+            follow: opts.tar && opts.absolute,
             files: BTreeSet::new(),
             symlinks: BTreeMap::new(),
             dirs: BTreeMap::new(),
@@ -279,27 +319,32 @@ impl Root {
         Ok(())
     }
     fn parent(&self, name: &[u8], create: bool) -> Result<(File, CString)> {
-        let mut pieces = name.split(|&c| c == b'/');
+        let rooted = self.follow && name.starts_with(b"/");
+        let mut pieces = name[usize::from(rooted)..].split(|&c| c == b'/');
         let leaf = pieces
             .next_back()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| bad("empty member"))?;
-        let mut dir = self.root.try_clone()?;
-        let mut prefix = vec![];
+        let (mut dir, mut prefix) = if rooted {
+            (File::open("/")?, b"/".to_vec())
+        } else {
+            (self.root.try_clone()?, vec![])
+        };
         for part in pieces {
-            if !prefix.is_empty() {
+            if !prefix.is_empty() && prefix != b"/" {
                 prefix.push(b'/')
             }
             prefix.extend_from_slice(part);
             if self.symlinks.contains_key(&prefix) {
                 return Err(bad("symbolic link in member path"));
             }
-            dir = directory(&dir, &CString::new(part)?, create).inspect_err(|err| {
-                if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
-                    let shown = reporting::named(&prefix);
-                    report(&[b"cpio: `", &shown, b"' exists but is not a directory\n"]);
-                }
-            })?;
+            dir =
+                component(&dir, &CString::new(part)?, create, self.follow).inspect_err(|err| {
+                    if create && !self.tar && err.kind() == io::ErrorKind::NotADirectory {
+                        let shown = reporting::named(&prefix);
+                        report(&[b"cpio: `", &shown, b"' exists but is not a directory\n"]);
+                    }
+                })?;
         }
         Ok((dir, CString::new(leaf)?))
     }
@@ -329,6 +374,15 @@ impl Root {
             text.as_bytes(),
             b"\n",
         ])
+    }
+    fn absent(&self, name: &[u8]) -> bool {
+        let found = self.parent(name, false).and_then(|(parent, leaf)| {
+            #[cfg(target_os = "breenix")]
+            return entry(&parent, &leaf).pin_nofollow().map(drop);
+            #[cfg(not(target_os = "breenix"))]
+            entry(&parent, &leaf).status().map(drop)
+        });
+        found.is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
     }
     fn restore_directory(&self, name: &[u8], attr: &Attr) -> Result<()> {
         let (parent, leaf) = self.parent(name, false)?;
@@ -393,6 +447,7 @@ impl Root {
             mode,
             owner: restore_owner.then_some(owner),
             time: (o.tar && !o.extraction.touch || o.times).then_some(e.mtime),
+            acls: o.labels.acls.then(|| e.labels.clone()),
         };
         if e.hard && e.name == e.link && self.files.contains(&e.name) {
             return Ok(());
@@ -400,6 +455,11 @@ impl Root {
         let pending = if e.hard {
             let link = self.symlinks.get(&e.link).cloned();
             if link.is_none() && !self.files.contains(&e.link) {
+                if self.tar && self.absent(&e.link) {
+                    let target = bu_quote::locale(OsStr::from_bytes(&e.link));
+                    let reason = format!("Cannot hard link to {target}: No such file or directory");
+                    return Err(replace::message(&e.name, &reason));
+                }
                 return Err(bad("hard link target is not an extracted file"));
             }
             link

@@ -106,7 +106,9 @@ impl<W: Write> Writer<'_, W> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
         let mut data = None;
-        let collect = self.o.xattrs.enabled && matches!(e.kind(), FILE | DIR) && !e.hard;
+        let labels = self.o.labels.acls || self.o.labels.selinux;
+        let collect =
+            (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
         if e.stored > 0 || collect {
             let mut file = match self.o.metadata.open(p) {
                 Err(e) if self.o.ignore_failed => {
@@ -120,7 +122,10 @@ impl<W: Write> Writer<'_, W> {
                 return Err(bad("source changed before reading"));
             }
             if collect {
-                e.xattrs = self.o.xattrs.collect(&file)?;
+                if self.o.xattrs.enabled {
+                    e.xattrs = self.o.xattrs.collect(&file)?;
+                }
+                e.labels = tar::acls::Labels::collect(self.o, &file, source.mode())?;
             }
             let has_data = e.stored > 0;
             if has_data && self.o.sparse && matches!(self.format, Format::Gnu | Format::Pax) {
@@ -231,10 +236,25 @@ impl<W: Write> Writer<'_, W> {
             return Err(bad("archive name too long"));
         }
         let p = root.base.join(path(name));
+        let cut = if self.o.tar {
+            self.o.unrooted(name, false)?
+        } else {
+            0
+        };
         let m = match self.o.source_metadata(&p) {
             Err(e) if self.o.ignore_failed => return self.reject_source(name, "stat", e),
             Err(e) if self.o.tar && e.kind() == io::ErrorKind::NotFound => {
                 return Err(tar::edit::missing(name, "stat")?);
+            }
+            Err(e) if !self.o.tar => {
+                let reason = bu_diag::file_error(&e);
+                return Err(report(&[
+                    b"cpio: ",
+                    name,
+                    b": Cannot stat: ",
+                    reason.as_bytes(),
+                    b"\n",
+                ]));
             }
             other => other?,
         };
@@ -292,7 +312,12 @@ impl<W: Write> Writer<'_, W> {
             return Ok(());
         }
         let mut archive_name = name;
-        if !self.o.absolute {
+        if self.o.tar {
+            archive_name = &name[cut..];
+            if archive_name.is_empty() {
+                archive_name = b".";
+            }
+        } else if !self.o.absolute {
             while let Some(rest) = archive_name.strip_prefix(b"/") {
                 archive_name = rest
             }
@@ -341,9 +366,12 @@ impl<W: Write> Writer<'_, W> {
             if track_link {
                 if let Some(old) = self.links.get(&id) {
                     e.hard = true;
-                    e.link = self.o.rewrite(old.first.clone(), 2)?;
+                    let cut = self.o.unrooted(&old.first, true)?;
+                    e.link = self.o.rewrite(old.first[cut..].to_vec(), 2)?;
                     e.stored = 0;
                     e.size = 0
+                } else {
+                    self.o.unrooted(name, true)?;
                 }
             }
         } else {
@@ -423,7 +451,7 @@ impl<W: Write> Writer<'_, W> {
                 self.links
                     .entry(id)
                     .or_insert_with(|| Link {
-                        first: archive_name.to_vec(),
+                        first: name.to_vec(),
                         expected: m.nlink(),
                         stored: 0,
                     })
@@ -524,6 +552,7 @@ pub(super) fn run(
                     .truncate(true)
                     .read(o.tar && o.verify)
                     .open(path(&o.archive))
+                    .map_err(|err| o.unopened(err))
             }
         })
         .transpose()?;

@@ -18,6 +18,8 @@ or a dash selects the standard stream for the operation.
 Create, list, or extract, respectively. Traditional forms such as
 .B tar xvf bundle.tar
 also work.
+.B \-\-get
+is another name for \-x.
 .TP
 .B \-r, \-\-append
 Add files at the end of a named archive. Earlier copies remain in place.
@@ -52,7 +54,12 @@ matches the label. Use \-v to print the label while testing.
 .SH OPTIONS
 .TP
 .B \-f FILE, \-\-file=FILE
-Read or write FILE. Remote archives are unsupported.
+Read or write FILE. A name with a colon before any slash means an archive
+on another host, which is unsupported.
+.TP
+.B \-\-rmt\-command=PROGRAM, \-\-rsh\-command=PROGRAM
+Name the programs that would reach an archive on another host. They have
+no effect on local archives.
 .TP
 .B \-\-force\-local
 Treat a colon in an archive name as part of a local path. This applies
@@ -63,7 +70,9 @@ Show names while copying. Add modes, ownership, sizes, and times to listings.
 Repeat the flag when creating or extracting to get the detailed listing.
 .TP
 .B \-C DIR, \-\-directory=DIR
-Resolve subsequent input names under DIR or unpack there.
+Resolve subsequent input names under DIR or unpack there. Each DIR is
+relative to the one before it. On extraction the members selected by the
+names after a \-C go into its directory.
 .TP
 .B \-T FILE, \-\-files\-from=FILE
 Read one member name per line. Use a dash for standard input.
@@ -103,6 +112,11 @@ Omit matching paths. Use a single pattern or a file of patterns.
 Rewrite paths with a substitution such as s,^old/,new/,.
 Use g for repeated matches, i to fold case, and x for extended expressions.
 .TP
+.B \-P, \-\-absolute\-names
+Keep leading slashes and parent components in names and hard link targets.
+Without it, tar removes a prefix that ends with the last parent component
+or slash, and reports each prefix once.
+.TP
 .B \-\-strip\-components=N
 Drop N leading path components on extraction. Skip names with no component left.
 .TP
@@ -114,7 +128,11 @@ with this flag retains set-ID bits.
 Use numeric ownership in headers, listings, and privileged extraction.
 .TP
 .B \-\-format=FORMAT
-Write gnu (default), ustar, pax (also posix), or v7.
+Write gnu (default), ustar, pax (also posix), or v7. Short forms are
+.B \-\-posix
+for pax, and
+.BR \-\-old\-archive ", " \-\-portability ", and " \-o
+for v7. On extraction \-o means \-\-no\-same\-owner instead.
 .TP
 .B \-S, \-\-sparse
 Store the data extents of sparse files in GNU or pax archives.
@@ -434,7 +452,7 @@ The decoder has a 128 MiB memory budget.
 .TP
 .B \-a, \-\-auto\-compress
 On creation, choose a filter by suffix, such as .tgz, .tar.bz2,
-.tar.xz, or .tar.lzma. Unknown suffixes give plain output.
+.tar.xz, .tar.lz, .tar.zst, or .tar.lzma. Unknown suffixes give plain output.
 Use \-\-no\-auto\-compress to cancel this choice.
 .TP
 .B \-Z, \-\-compress, \-\-uncompress
@@ -443,8 +461,11 @@ Read Unix compress data internally. Writing requires compress on PATH.
 .B \-\-zstd
 Read or write Zstandard frames in process.
 .TP
-.B \-\-lzip, \-\-lzop
-Run the corresponding program on PATH.
+.B \-\-lzip
+Read or write lzip members in process.
+.TP
+.B \-\-lzop
+Run lzop from PATH.
 .TP
 .B \-I COMMAND, \-\-use\-compress\-program=COMMAND
 Pass archive bytes through COMMAND. When reading, append \-d.
@@ -487,11 +508,14 @@ Once tar saves an existing file, it extracts the replacement even with
 Enable backups and set the simple suffix. The default comes from
 SIMPLE_BACKUP_SUFFIX or uses a tilde. A suffix cannot contain a slash.
 .SH EXTRACTION
-Leading slashes are removed. Parent components are rejected by default.
-With \-P, internal parent references can cancel preceding components
-but cannot escape the destination. By default, directory traversal rejects
-symbolic links. Extract hard links after their targets. Symbolic links
-are created after data writes. Normally tar restores directory modes and
+Leading slashes are removed. A member whose name has a parent component is
+refused, and tar goes on and ends with status 2. By default, directory
+traversal rejects symbolic links.
+With \-P, a member goes exactly where its name says, including to an absolute
+path, above the directory, or through an existing link to a directory. Use it
+only with an archive you trust.
+Extract hard links after their targets. Symbolic links are created after data
+writes. Normally tar restores directory modes and
 times as it leaves each subtree. A directory awaiting a symbolic link
 stays writable until the link is installed.
 .TP
@@ -575,7 +599,19 @@ Archive read errors still cause failure.
 .TP
 .BR \-\-no\-xattrs ", " \-\-no\-acls ", " \-\-no\-selinux
 Disable extended attributes, access control lists, or security contexts,
-respectively. The latter two facilities are unavailable on this system.
+respectively.
+.TP
+.B \-\-acls
+Use pax format to store the access control lists of files and directories,
+including a directory's default list, and restore them on extraction. A list
+is stored with numeric IDs where a name is unknown. With \-tv, a plus sign
+after the mode marks members with a list, and \-tvv prints it. A host without
+these lists stores and restores none.
+.TP
+.B \-\-selinux
+Store, list, and restore SELinux security contexts in pax format in the same way.
+With \-tv, a dot after the mode marks members with a context. Restoring one
+usually needs privileges, and a failure is a warning.
 .TP
 .B \-\-xattrs
 Use pax format to store the extended attributes visible on regular files
@@ -616,6 +652,8 @@ tar -xGf changes.tar -C restore
 .SH EXIT STATUS
 Status 0 indicates success. Status 1 indicates a difference or a label
 mismatch. Status 2 indicates an error, including a requested member
-missing from the archive.
+missing from the archive. Status 64 indicates an option that tar does not
+have, that is ambiguous, or that lacks its value.
+A long option can be shortened to any prefix that fits no other option.
 .SH SEE ALSO
 bzip2(1), cpio(1), gzip(1), xz(1)

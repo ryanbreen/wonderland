@@ -172,34 +172,38 @@
     {
       "id": "acls",
       "argv": [
-        "-t",
-        "--acls"
+        "--acls",
+        "-tvvf",
+        "-"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "selinux",
       "argv": [
-        "-t",
-        "--selinux"
+        "--selinux",
+        "-tvvf",
+        "-"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "rmt-command",
       "argv": [
-        "-t",
-        "--rmt-command=unused"
+        "-tf",
+        "-",
+        "--rmt-command=rmt"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "rsh-command",
       "argv": [
-        "-t",
-        "--rsh-command=unused"
+        "-tf",
+        "-",
+        "--rsh-command=ssh"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "remote",
@@ -843,7 +847,7 @@
         "dest",
         "etc/motd"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2016-6321-requested-name",
       "tree": [
         "dest",
@@ -858,7 +862,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2001-1267-parent",
       "tree": [
         "dest",
@@ -873,7 +877,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2002-0399-rooted-parent",
       "tree": [
         "dest",
@@ -903,7 +907,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2005-1918-inner-parent",
       "tree": [
         "dest",
@@ -918,7 +922,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2007-4131-double-slash",
       "tree": [
         "dest",
@@ -933,7 +937,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2007-4131-link-target",
       "tree": [
         "dest",
@@ -1055,7 +1059,7 @@
         "-C",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2007-4476-long-prefix",
       "tree": [
         "dest",
@@ -1117,6 +1121,32 @@
     {"id": "paths-utf8", "argv": ["-tf", "-"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "broken-pipe-list", "argv": ["-tf", "a.tar"], "source": "gnu", "fixture": "broken-pipe", "stdout_prefix_bytes": 40},
     {"id": "broken-pipe-verbose", "argv": ["-tvf", "a.tar"], "source": "gnu", "fixture": "broken-pipe", "stdout_prefix_bytes": 40},
-    {"id": "broken-pipe-gzip", "argv": ["-tzf", "-"], "source": "gnu", "stdout_prefix_bytes": 40}
+    {"id": "broken-pipe-gzip", "argv": ["-tzf", "-"], "source": "gnu", "stdout_prefix_bytes": 40},
+    {"id": "zstd", "argv": ["--zstd", "-tvf", "-"], "source": "gnu"},
+    {"id": "lzip", "argv": ["--lzip", "-tvf", "-"], "source": "gnu"},
+    {"id": "lzop", "argv": ["--lzop", "-tvf", "-"], "source": "gnu"},
+    {"id": "lzip-other", "argv": ["--lzip", "-tf", "-"], "source": "gnu"},
+    {"id": "absolute-list", "argv": ["-tvPf", "-"], "source": "gnu"},
+    {"id": "leading-list", "argv": ["-tvf", "-"], "source": "gnu"},
+    {"id": "absolute-extract", "argv": ["-xvPf", "-", "--no-same-owner", "-C", "dest"], "source": "gnu", "fixture": "outside", "tree": ["data", "dest"]},
+    {"id": "same", "argv": ["-dvf", "-"], "source": "gnu", "fixture": "same"},
+    {"id": "in-order", "argv": ["-tsf", "-", "d/one", "d/two"], "source": "gnu"},
+    {"id": "check-device", "argv": ["--check-device", "-g", "new.snar", "-cvf", "/dev/null", "one"], "source": "gnu", "fixture": "places"},
+    {"id": "no-check-device", "argv": ["--no-check-device", "-g", "new.snar", "-cvf", "/dev/null", "one"], "source": "gnu", "fixture": "places"},
+    {"id": "directories", "argv": ["-xvf", "-", "--no-same-owner", "-C", "one", "left", "-C", "../two", "right", "link"], "source": "gnu", "fixture": "places", "tree": ["one", "two"]},
+    {"id": "abbreviated", "argv": ["-tvf", "-", "--strip=1", "--show-tr", "--full-t", "--utc"], "source": "gnu"},
+    {"id": "old-archive", "argv": ["-cof", "-", "--mtime=@0", "--owner=0", "--group=0", "--mode=755", "one"], "source": "gnu", "fixture": "places"},
+    {"id": "absent-archive", "argv": ["-tf", "absent.tar"], "source": "gnu"},
+    {"id": "absent-directory", "argv": ["-tf", "-", "-C", "absent"], "source": "gnu"},
+    {"id": "absent-list", "argv": ["-cf", "-", "-T", "absent"], "source": "gnu"},
+    {"id": "long-unknown", "argv": ["--bogus"], "source": "gnu"},
+    {"id": "long-ambiguous", "argv": ["--ver"], "source": "gnu"},
+    {"id": "long-value", "argv": ["--list=1"], "source": "gnu"},
+    {"id": "long-missing", "argv": ["--file"], "source": "gnu"},
+    {"id": "short-unknown", "argv": ["-y"], "source": "gnu"},
+    {"id": "short-value", "argv": ["-f"], "source": "gnu"},
+    {"id": "old-value", "argv": ["cf"], "source": "gnu"},
+    {"id": "no-operation", "argv": [], "source": "gnu"},
+    {"id": "strip-bad", "argv": ["-xf", "-", "--strip-components=x"], "source": "gnu"}
   ]
 }

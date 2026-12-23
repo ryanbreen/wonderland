@@ -1,0 +1,3 @@
+{prog}: Removing leading `/' from member names
+{prog}: Removing leading `../' from member names
+{prog}: Removing leading `../' from hard link targets
