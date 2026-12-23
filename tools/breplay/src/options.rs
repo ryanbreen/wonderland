@@ -321,6 +321,10 @@ impl Inventory {
                     | "pipesz"
                     | "runcon"
                     | "setarch"
+                    | "enosys"
+                    | "nsenter"
+                    | "setpriv"
+                    | "unshare"
             );
         let mut operand = None;
         let mut args = case.argv.iter().map(|s| s.as_bytes());

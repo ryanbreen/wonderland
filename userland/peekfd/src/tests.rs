@@ -211,3 +211,56 @@ fn bad_arguments_start_nothing() {
     }
     assert_eq!(run_on(&mut Fake::default(), "-h"), (0, HELP.into(), String::new()));
 }
+
+/// The real calls, on a real process: a shell that waits for a line before it
+/// writes, runs another program, and ends.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_real_process_is_shown_until_it_ends() {
+    struct Live(std::process::Child);
+    impl Kernel for Live {
+        fn threads(&mut self, pid: i32) -> io::Result<Vec<i32>> {
+            System.threads(pid)
+        }
+        fn attach(&mut self, thread: i32) -> io::Result<()> {
+            System.attach(thread)
+        }
+        fn detach(&mut self, thread: i32, signal: i32) -> io::Result<()> {
+            System.detach(thread, signal)
+        }
+        fn set_options(&mut self, thread: i32, follow: bool) -> io::Result<()> {
+            System.set_options(thread, follow)
+        }
+        fn resume(&mut self, thread: i32, signal: i32) -> io::Result<()> {
+            // It is traced now, so let it go on.
+            if let Some(mut input) = self.0.stdin.take() {
+                input.write_all(b"go\n")?;
+            }
+            System.resume(thread, signal)
+        }
+        fn wait(&mut self, thread: Option<i32>) -> io::Result<(i32, Stop)> {
+            System.wait(thread)
+        }
+        fn registers(&mut self, thread: i32) -> io::Result<Registers> {
+            System.registers(thread)
+        }
+        fn read_memory(&mut self, thread: i32, address: u64, len: usize) -> Vec<u8> {
+            System.read_memory(thread, address, len)
+        }
+    }
+    use std::process::Stdio;
+    let script = "read line; echo first; (echo child; exit 0); exec sh -c 'echo \"$0\" >&2' last";
+    let child = std::process::Command::new("sh")
+        .args(["-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id().to_string();
+    let args: Vec<OsString> = ["-t", "-n", "-c", &pid, "1", "2"].map(OsString::from).into();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(run(&args, &mut Live(child), &mut out, &mut err), 0);
+    assert_eq!(String::from_utf8(out).unwrap(), "first\nchild\nlast\n");
+    assert!(err.is_empty());
+}

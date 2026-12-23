@@ -217,6 +217,10 @@ impl Kernel for System {
         Ok((bu_sys::privilege::ids(false)?[1], bu_sys::privilege::ids(true)?[1]))
     }
     fn unshare(&mut self, flags: u32) -> io::Result<()> {
+        // With no namespace to make, a sandbox can still refuse the call.
+        if flags == 0 {
+            return Ok(());
+        }
         bu_sys::namespace::unshare(flags)
     }
     fn fork(&mut self) -> io::Result<Fork> {
@@ -473,6 +477,9 @@ impl<'a> Plan<'a> {
 
     /// Find the ranges that `auto`, `subids`, and `all` stand for.
     fn resolve(&mut self, kernel: &mut dyn Kernel) -> Result<(), Stop> {
+        if self.users.requests.is_empty() && self.groups.requests.is_empty() {
+            return Ok(());
+        }
         let caller = own_ids(kernel)?.0;
         for (ids, file, map) in [
             (&mut self.users, "/etc/subuid", "/proc/self/uid_map"),
@@ -591,7 +598,8 @@ impl<'a> Plan<'a> {
 
     /// Make the namespaces, and run the program in them.
     fn execute(&self, words: &[&OsStr], kernel: &mut dyn Kernel) -> Result<u8, Stop> {
-        let own = own_ids(kernel)?;
+        // Only a user namespace maps them.
+        let own = if self.flags & NEWUSER != 0 { own_ids(kernel)? } else { (0, 0) };
         let gate = |kernel: &mut dyn Kernel| kernel.gate().map_err(|e| failure("pipe failed", &e));
         let fork = |kernel: &mut dyn Kernel| kernel.fork().map_err(|e| failure("fork failed", &e));
         let mut helper = None;

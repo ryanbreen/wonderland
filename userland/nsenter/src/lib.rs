@@ -75,7 +75,7 @@ Options:
      --keep-caps            keep the capabilities of the user namespace
  -r, --root[=DIR]           set the root directory, by default the target's
  -w, --wd[=DIR]             set the working directory, by default the target's
- -W, --wdns DIR             set the working directory inside the namespaces
+ -W, --wdns=DIR             set the working directory inside the namespaces
  -e, --env                  use the environment of the target
  -F, --no-fork              do not fork for a PID namespace
  -c, --join-cgroup          join the cgroup of the target
