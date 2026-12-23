@@ -167,7 +167,21 @@ impl Url {
         } else {
             split(authority, b':')
         };
+        // A zone names an interface of this host, so no server hears of it
+        // (RFC 6874 sections 2 and 4). A bare "%" is common practice.
+        let (host, zone) = if authority.starts_with(b"[") {
+            split(host, b'%')
+        } else {
+            (host, &b""[..])
+        };
+        let zone = zone
+            .strip_prefix(b"25")
+            .filter(|z| !z.is_empty())
+            .unwrap_or(zone);
         if matches!(host, b"" | b"." | b"..")
+            || !zone
+                .iter()
+                .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(c))
             || host
                 .iter()
                 .any(|c| !(c.is_ascii_alphanumeric() || b".-_:".contains(c)))
@@ -187,10 +201,18 @@ impl Url {
                 .filter(|p| *p != 0)
                 .ok_or_else(invalid)?
         };
+        let mut place = host.to_ascii_lowercase();
+        let mut authority = authority.to_ascii_lowercase();
+        if !zone.is_empty() {
+            let port = split(&authority, b']').1;
+            authority = [b"[", &place[..], b"]", port].concat();
+            place.push(b'%');
+            place.extend(zone);
+        }
         Ok(Self {
             scheme,
-            host: host.to_ascii_lowercase(),
-            authority: authority.to_ascii_lowercase(),
+            host: place,
+            authority,
             port,
             login,
             target: path(&raw[end..], braces)?,

@@ -1,52 +1,98 @@
-//! TLS server identity. Check proof of possession independently of the
-//! caller's policy on path and hostname verification (RFC 8446 §4.4.3).
+//! TLS server identity, for both versions. Check proof of possession
+//! independently of the caller's policy on path and hostname verification
+//! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
 mod der;
 mod signature;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use der::Der;
-use signature::{Algorithm, Key};
+pub(crate) use der::Der;
+use signature::Algorithm;
+pub(crate) use signature::{pkcs1, pss, Key};
 use std::io;
 use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
-pub(crate) use store::{anchors, import};
+#[cfg(not(target_os = "macos"))]
+pub(crate) use store::anchors;
+pub(crate) use store::{blocks, import, load};
+
+/// The key of the certificate of the peer or of a client.
+pub(crate) fn leaf_key(raw: &[u8]) -> Option<Key<'_>> {
+    Some(Certificate::parse(raw)?.key)
+}
+
+/// What the server signed, and how.
+pub(crate) struct Proof<'a> {
+    /// TLS 1.3 ties each curve to one hash and has no PKCS #1 v1.5.
+    pub(crate) modern: bool,
+    pub(crate) scheme: u16,
+    pub(crate) message: &'a [u8],
+    pub(crate) signature: &'a [u8],
+}
+
+/// Who decides if a server is the one asked for.
+#[derive(Clone, Copy)]
+pub(crate) enum Judge<'a> {
+    /// These authorities.
+    Roots(&'a [Vec<u8>]),
+    /// The operating system, which knows more than a list of authorities.
+    #[cfg(target_os = "macos")]
+    System,
+    Anyone,
+}
 
 pub(crate) fn verify(
     chain: &[Vec<u8>],
     host: &[u8],
-    roots: Option<&[Vec<u8>]>,
-    scheme: u16,
-    message: &[u8],
-    signature: &[u8],
+    judge: Judge,
+    proof: &Proof<'_>,
 ) -> io::Result<()> {
-    let bad = |s| io::Error::new(io::ErrorKind::InvalidData, s);
+    let bad = |s| io::Error::new(io::ErrorKind::InvalidData, crate::Fault::Untrusted(s));
     let leaf = chain
         .first()
         .and_then(|der| Certificate::parse(der))
-        .ok_or_else(|| bad("invalid server certificate"))?;
-    let algorithm = match scheme {
-        0x0403 if matches!(leaf.key, Key::Ec(key) if key.len() == 65) => Algorithm::Ec(256),
-        0x0503 if matches!(leaf.key, Key::Ec(key) if key.len() == 97) => Algorithm::Ec(384),
-        0x0804 => Algorithm::Pss(256),
-        0x0805 => Algorithm::Pss(384),
-        0x0806 => Algorithm::Pss(512),
-        _ => return Err(bad("unsupported CertificateVerify algorithm")),
+        .ok_or_else(|| bad("the server's certificate has an unsupported form or key"))?;
+    let older = !proof.modern;
+    let algorithm = match (proof.scheme, leaf.key) {
+        (0x0403, Key::Ec(key)) if older || key.len() == 65 => Algorithm::Ec(256),
+        (0x0503, Key::Ec(key)) if older || key.len() == 97 => Algorithm::Ec(384),
+        (0x0804, _) => Algorithm::Pss(256),
+        (0x0805, _) => Algorithm::Pss(384),
+        (0x0806, _) => Algorithm::Pss(512),
+        (0x0401, _) if older => Algorithm::Pkcs1(256),
+        (0x0501, _) if older => Algorithm::Pkcs1(384),
+        (0x0601, _) if older => Algorithm::Pkcs1(512),
+        _ => return Err(crate::invalid("unsupported signature of the server")),
     };
-    if !leaf.key.verifies(algorithm, message, signature) {
-        return Err(bad("invalid TLS CertificateVerify signature"));
+    if !leaf.key.verifies(algorithm, proof.message, proof.signature) {
+        return Err(crate::invalid("the server's signature is wrong"));
     }
-    if let Some(anchors) = roots {
+    if !matches!(judge, Judge::Anyone) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
             .as_secs() as i64;
         if !leaf.matches(host) {
-            return Err(bad("certificate name mismatch"));
+            return Err(bad("the certificate is for another name"));
         }
-        if !path(&leaf, &chain[1..], anchors, now) {
-            return Err(bad("invalid or untrusted certificate chain"));
+        if now > leaf.end || now < leaf.start {
+            return Err(bad("the certificate has expired or is not valid yet"));
+        }
+        let trusted = match judge {
+            Judge::Roots(anchors) => path(&leaf, &chain[1..], anchors, now),
+            #[cfg(target_os = "macos")]
+            Judge::System => {
+                let name = match crate::address(host) {
+                    Some(ip) => ip.to_string(),
+                    None => String::from_utf8_lossy(host).into_owned(),
+                };
+                bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?
+            }
+            Judge::Anyone => true,
+        };
+        if !trusted {
+            return Err(bad("no trusted authority vouches for the certificate"));
         }
     }
     Ok(())
@@ -174,9 +220,7 @@ impl<'a> Certificate<'a> {
 
     fn matches(&self, host: &[u8]) -> bool {
         let host = host.strip_suffix(b".").unwrap_or(host);
-        let ip = std::str::from_utf8(host)
-            .ok()
-            .and_then(|s| s.parse::<IpAddr>().ok());
+        let ip = crate::address(host);
         let Some(san) = self.san else {
             return false;
         };
