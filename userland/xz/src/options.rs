@@ -1,28 +1,118 @@
-//! xz(1), options, custom compressor filter chains, and environment.
+//! xz(1), options, custom compressor filter chains, and environment. The words
+//! of the errors are the reference's.
 use super::*;
+use bu_opt::{Arg, OptionValue, Spec};
 use bu_xz::{FinderKind, Search};
-pub(super) type Usage<T> = Result<T, &'static str>;
-pub(super) fn number(s: &[u8]) -> Usage<usize> {
-    if s.is_empty() {
-        return Err("Invalid number");
+pub(super) type Usage<T> = Result<T, String>;
+
+const TABLE: &[Spec] = &[
+    Spec::new("compress", Some('z'), Arg::Flag),
+    Spec::new("decompress", Some('d'), Arg::Flag),
+    Spec::new("uncompress", None, Arg::Flag),
+    Spec::new("test", Some('t'), Arg::Flag),
+    Spec::new("list", Some('l'), Arg::Flag),
+    Spec::new("keep", Some('k'), Arg::Flag),
+    Spec::new("force", Some('f'), Arg::Flag),
+    Spec::new("stdout", Some('c'), Arg::Flag),
+    Spec::new("to-stdout", None, Arg::Flag),
+    Spec::new("single-stream", None, Arg::Flag),
+    Spec::new("no-sync", None, Arg::Flag),
+    Spec::new("no-sparse", None, Arg::Flag),
+    Spec::new("suffix", Some('S'), Arg::Required),
+    Spec::new("files", None, Arg::Optional),
+    Spec::new("files0", None, Arg::Optional),
+    Spec::new("format", Some('F'), Arg::Required),
+    Spec::new("check", Some('C'), Arg::Required),
+    Spec::new("ignore-check", None, Arg::Flag),
+    Spec::new("block-size", None, Arg::Required),
+    Spec::new("block-list", None, Arg::Required),
+    Spec::new("flush-timeout", None, Arg::Required),
+    Spec::new("memlimit-compress", None, Arg::Required),
+    Spec::new("memlimit-decompress", None, Arg::Required),
+    Spec::new("memlimit-mt-decompress", None, Arg::Required),
+    Spec::new("memlimit", Some('M'), Arg::Required),
+    Spec::new("memory", None, Arg::Required),
+    Spec::new("no-adjust", None, Arg::Flag),
+    Spec::new("threads", Some('T'), Arg::Required),
+    Spec::short_only("0", '0'),
+    Spec::short_only("1", '1'),
+    Spec::short_only("2", '2'),
+    Spec::short_only("3", '3'),
+    Spec::short_only("4", '4'),
+    Spec::short_only("5", '5'),
+    Spec::short_only("6", '6'),
+    Spec::short_only("7", '7'),
+    Spec::short_only("8", '8'),
+    Spec::short_only("9", '9'),
+    Spec::new("extreme", Some('e'), Arg::Flag),
+    Spec::new("fast", None, Arg::Flag),
+    Spec::new("best", None, Arg::Flag),
+    Spec::new("lzma1", None, Arg::Optional),
+    Spec::new("lzma2", None, Arg::Optional),
+    Spec::new("x86", None, Arg::Optional),
+    Spec::new("powerpc", None, Arg::Optional),
+    Spec::new("ia64", None, Arg::Optional),
+    Spec::new("arm", None, Arg::Optional),
+    Spec::new("armthumb", None, Arg::Optional),
+    Spec::new("arm64", None, Arg::Optional),
+    Spec::new("sparc", None, Arg::Optional),
+    Spec::new("riscv", None, Arg::Optional),
+    Spec::new("delta", None, Arg::Optional),
+    Spec::new("quiet", Some('q'), Arg::Flag),
+    Spec::new("verbose", Some('v'), Arg::Flag),
+    Spec::new("no-warn", Some('Q'), Arg::Flag),
+    Spec::new("robot", None, Arg::Flag),
+    Spec::new("info-memory", None, Arg::Flag),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("long-help", Some('H'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+const CHAIN: &str = "Unsupported filter chain or filter options";
+/// The largest dictionary that the reference writes.
+const DICT: u64 = 1536 << 20;
+
+/// Read a count with an optional suffix. xz(1), OPTIONS, integer suffixes.
+fn number(name: &str, text: &[u8], min: u64, max: u64) -> Usage<u64> {
+    if text == b"max" {
+        return Ok(max);
     }
-    s.iter().try_fold(0usize, |v, b| {
-        if b.is_ascii_digit() {
-            v.checked_mul(10)
-                .and_then(|v| v.checked_add((b - b'0') as usize))
-                .ok_or("Value is too large")
-        } else {
-            Err("Invalid number")
-        }
-    })
+    let end = text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (digits, suffix) = text.split_at(end);
+    let shown = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
+    if digits.is_empty() {
+        let text = shown(text);
+        return Err(format!(
+            "{text}: Value is not a non-negative decimal integer"
+        ));
+    }
+    let shift = match suffix.split_first() {
+        None => Some(0),
+        Some((unit, b"" | b"i" | b"iB" | b"B")) => match unit.to_ascii_lowercase() {
+            b'k' => Some(10),
+            b'm' => Some(20),
+            b'g' => Some(30),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(shift) = shift else {
+        return Err(format!(
+            "{}: Invalid multiplier suffix\n\
+             Valid suffixes are 'KiB' (2^10), 'MiB' (2^20), and 'GiB' (2^30).",
+            shown(suffix)
+        ));
+    };
+    digits
+        .iter()
+        .try_fold(0u64, |n, b| {
+            n.checked_mul(10)?.checked_add(u64::from(b - b'0'))
+        })
+        .and_then(|n| n.checked_mul(1 << shift))
+        .filter(|n| (min..=max).contains(n))
+        .ok_or_else(|| format!("Value of the option '{name}' must be in the range [{min}, {max}]"))
 }
-fn bounded(s: &[u8], min: usize, max: usize) -> Usage<usize> {
-    let n = number(s)?;
-    if (min..=max).contains(&n) {
-        Ok(n)
-    } else {
-        Err("Value outside the allowed range")
-    }
+fn small(name: &str, text: &[u8], min: usize, max: usize) -> Usage<usize> {
+    number(name, text, min as u64, max as u64).map(|n| n as usize)
 }
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 pub(super) fn ram() -> usize {
@@ -44,29 +134,23 @@ pub(super) fn ram() -> usize {
         })
         .map_or(512 * MIB, |n| n.saturating_mul(1024))
 }
-fn bytes(s: &[u8]) -> Usage<usize> {
-    let cut = s.iter().take_while(|b| b.is_ascii_digit()).count();
-    let scale = match &s[cut..] {
-        b"" => 1,
-        b"KiB" | b"K" | b"k" => 1024,
-        b"MiB" | b"M" | b"m" => MIB,
-        b"GiB" | b"G" | b"g" => 1024 * MIB,
-        _ => return Err("Invalid size suffix"),
-    };
-    number(&s[..cut])?
-        .checked_mul(scale)
-        .ok_or("Size is too large")
+/// xz(1), --threads: without a limit, -T0 keeps to a quarter of the memory.
+pub(super) fn soft_limit() -> usize {
+    ram() / 4
 }
-fn memory(s: &[u8]) -> Usage<usize> {
-    match s {
-        b"max" => Ok(0),
-        _ => {
-            if let Some(n) = s.strip_suffix(b"%") {
-                Ok(ram() / 100 * bounded(n, 1, 100)?)
-            } else {
-                bytes(s)
-            }
-        }
+fn memory(name: &str, text: &[u8]) -> Usage<usize> {
+    if let Some(share) = text.strip_suffix(b"%") {
+        let share = small(&format!("{name}%"), share, 1, 100)?;
+        return Ok((ram() as u64 * share as u64 / 100) as usize);
+    }
+    small(name, text, 0, usize::MAX)
+}
+/// A limit in a message.
+pub(super) fn limit(n: usize) -> String {
+    if n < MIB {
+        format!("{n} B")
+    } else {
+        format!("{} MiB", n.div_ceil(MIB))
     }
 }
 
@@ -74,86 +158,89 @@ fn memory(s: &[u8]) -> Usage<usize> {
 struct Chain {
     count: usize,
     last: bool,
+    /// Whether a filter came after the one that must be last.
+    after: bool,
 }
 impl Chain {
-    fn add(&mut self, o: &mut Options, key: &[u8], args: &[u8]) -> Usage<()> {
-        if self.last || self.count == 4 {
-            return Err("Unsupported filter chain or filter options");
+    fn add(&mut self, o: &mut Options, key: &str, args: &[u8]) -> Usage<()> {
+        if self.count == 4 {
+            return Err("Maximum number of filters is four".into());
         }
-        if key == b"delta" {
-            if self.count == 3 {
-                return Err("Maximum number of filters is four");
-            }
-            o.delta[self.count] = if args.is_empty() {
-                1
-            } else {
-                bounded(
-                    args.strip_prefix(b"dist=").ok_or("Invalid Delta option")?,
-                    1,
-                    256,
-                )?
+        self.after |= self.last;
+        let mut settings = vec![];
+        let shown = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
+        for pair in args.split(|b| *b == b',').filter(|p| !p.is_empty()) {
+            let at = pair.iter().position(|b| *b == b'=');
+            let Some(at) = at.filter(|&at| at + 1 < pair.len()) else {
+                return Err(format!(
+                    "{}: Options must be 'name=value' pairs separated with commas",
+                    shown(args)
+                ));
             };
+            settings.push((&pair[..at], &pair[at + 1..]));
+        }
+        let unknown = |name: &[u8]| Err(format!("{}: Invalid option name", shown(name)));
+        if key == "delta" {
+            let mut dist = 1;
+            for (name, value) in settings {
+                match name {
+                    b"dist" => dist = small("dist", value, 1, 256)?,
+                    _ => return unknown(name),
+                }
+            }
+            if self.count == 3 || self.after {
+                self.after = true;
+            } else {
+                o.delta[self.count] = dist;
+            }
         } else {
             self.last = true;
-            o.lzma1 = key == b"lzma1";
+            o.lzma1 = key == "lzma1";
             o.level = 6;
             o.extreme = false;
             let (mut lc, mut lp, mut pb) = (3, 0, 2);
             let mut search = Search::default();
-            for pair in args.split(|b| *b == b',').filter(|p| !p.is_empty()) {
-                let split = pair
-                    .iter()
-                    .position(|b| *b == b'=')
-                    .ok_or("Invalid filter option")?;
-                let v = &pair[split + 1..];
-                match &pair[..split] {
+            for (name, value) in settings {
+                let wrong = || format!("{}: Invalid option value", shown(value));
+                match name {
                     b"preset" => {
-                        o.extreme = v.ends_with(b"e");
-                        o.level = bounded(v.strip_suffix(b"e").unwrap_or(v), 0, 9)? as u8;
+                        let (&[level @ b'0'..=b'9'] | &[level @ b'0'..=b'9', b'e']) = value else {
+                            let text = shown(value);
+                            return Err(format!("Unsupported LZMA1/LZMA2 preset: {text}"));
+                        };
+                        o.extreme = value.len() == 2;
+                        o.level = level - b'0';
                         search = Search::default();
                         (lc, lp, pb) = (3, 0, 2);
                     }
-                    b"dict" => {
-                        search.dict = bytes(v)?;
-                        if !(4096..=u32::MAX as usize).contains(&search.dict) {
-                            return Err("Invalid dictionary size");
-                        }
-                    }
-                    b"lc" => lc = bounded(v, 0, 4)?,
-                    b"lp" => lp = bounded(v, 0, 4)?,
-                    b"pb" => pb = bounded(v, 0, 4)?,
+                    b"dict" => search.dict = number("dict", value, 4096, DICT)? as usize,
+                    b"lc" => lc = small("lc", value, 0, 4)?,
+                    b"lp" => lp = small("lp", value, 0, 4)?,
+                    b"pb" => pb = small("pb", value, 0, 4)?,
                     b"mode" => {
-                        search.fast = Some(match v {
+                        search.fast = Some(match value {
                             b"fast" => true,
                             b"normal" => false,
-                            _ => return Err("Invalid compression mode"),
+                            _ => return Err(wrong()),
                         })
                     }
                     b"mf" => {
-                        search.finder = Some(match v {
+                        search.finder = Some(match value {
                             b"bt2" => FinderKind::Bt2,
                             b"bt3" => FinderKind::Bt3,
                             b"bt4" => FinderKind::Bt4,
                             b"hc3" => FinderKind::Hc3,
                             b"hc4" => FinderKind::Hc4,
-                            _ => return Err("Invalid match finder"),
+                            _ => return Err(wrong()),
                         })
                     }
-                    b"depth" => search.depth = bounded(v, 0, u32::MAX as usize)?,
-                    b"nice" => search.nice = bounded(v, 2, 273)?,
-                    _ => return Err("Invalid LZMA option"),
+                    b"depth" => search.depth = small("depth", value, 0, u32::MAX as usize)?,
+                    b"nice" => search.nice = small("nice", value, 2, 273)?,
+                    _ => return unknown(name),
                 }
             }
             if lc + lp > 4 {
-                return Err("The sum of lc and lp must not exceed 4");
-            }
-            let minimum = match search.finder {
-                Some(FinderKind::Bt2) => 2,
-                Some(FinderKind::Hc3 | FinderKind::Bt3) => 3,
-                _ => 4,
-            };
-            if search.nice != 0 && search.nice < minimum {
-                return Err("Nice length too small for match finder");
+                return Err("The sum of lc and lp must not exceed 4".into());
             }
             o.search = search;
             // LZMA specification, properties byte.
@@ -162,80 +249,175 @@ impl Chain {
         self.count += 1;
         Ok(())
     }
+    /// Whether xz can write with these filters.
+    fn check(&self, o: &Options) -> Usage<()> {
+        if self.count == 0 {
+            return Ok(());
+        }
+        if o.format == Format::Lzma && (self.count != 1 || !o.lzma1) {
+            return Err("The .lzma format supports only the LZMA1 filter".into());
+        }
+        if self.after || !self.last {
+            return Err(CHAIN.into());
+        }
+        if o.lzma1 && !matches!(o.format, Format::Raw | Format::Lzma) {
+            return Err("LZMA1 cannot be used with the .xz format".into());
+        }
+        let (_, nice, finder, _) = o.settings();
+        let least = match finder {
+            FinderKind::Bt2 => 2,
+            FinderKind::Hc3 | FinderKind::Bt3 => 3,
+            _ => 4,
+        };
+        if nice < least {
+            return Err(CHAIN.into());
+        }
+        Ok(())
+    }
 }
 fn splits(value: &[u8]) -> Usage<Vec<usize>> {
+    if value.is_empty() {
+        return Err(": Invalid argument to --block-list".into());
+    }
     let mut list = vec![];
     for item in value.split(|b| *b == b',') {
         if list.last() == Some(&0) {
-            return Err("Only the last block size may be zero");
+            return Err("0 can only be used as the last element in --block-list".into());
         }
-        let item = item.strip_prefix(b"0:").unwrap_or(item);
-        let n = if item.is_empty() {
-            *list.last().ok_or("Missing block size")?
-        } else {
-            bytes(item)?
+        let item = match item {
+            [b'0', b':', rest @ ..] => rest,
+            [chain @ b'1'..=b'9', b':', ..] => {
+                let n = chain - b'0';
+                return Err(format!(
+                    "filter chain {n} used by --block-list but not specified with --filters{n}="
+                ));
+            }
+            _ => item,
+        };
+        let n = match list.last() {
+            Some(&last) if item.is_empty() => last,
+            _ => small("block-list", item, 0, usize::MAX)?,
         };
         list.push(n)
     }
     Ok(list)
 }
+/// The filters as --lzma2 and --delta would give them.
+fn filters(o: &Options) -> String {
+    let mut text = String::new();
+    for dist in o.delta.iter().filter(|&&d| d != 0) {
+        text.push_str(&format!("--delta=dist={dist} "));
+    }
+    let dict = match o.dict() {
+        n if n % MIB == 0 => format!("{}MiB", n / MIB),
+        n if n % 1024 == 0 => format!("{}KiB", n / 1024),
+        n => n.to_string(),
+    };
+    let (fast, nice, finder, depth) = o.settings();
+    let (lc, lp, pb) = (o.prop % 9, o.prop / 9 % 5, o.prop / 45);
+    let id = if legacy(o) { 1 } else { 2 };
+    let mode = if fast { "fast" } else { "normal" };
+    let mf = match finder {
+        FinderKind::Hc3 => "hc3",
+        FinderKind::Hc4 => "hc4",
+        FinderKind::Bt2 => "bt2",
+        FinderKind::Bt3 => "bt3",
+        FinderKind::Bt4 => "bt4",
+    };
+    text + &format!(
+        "--lzma{id}=dict={dict},lc={lc},lp={lp},pb={pb},mode={mode},nice={nice},mf={mf},depth={depth}"
+    )
+}
+fn legacy(o: &Options) -> bool {
+    o.format == Format::Lzma || o.lzma1
+}
 
 impl Command {
-    fn arg(&mut self, k: u8, v: &[u8]) -> Usage<()> {
-        match k {
-            b'S' => {
-                if v.is_empty() || v.contains(&b'/') {
-                    return Err("Invalid filename suffix");
+    /// Do what one option says. An unread value is a flag's.
+    fn option(&mut self, option: &OptionValue, chain: &mut Chain) -> Usage<()> {
+        let value = option.value.map(OsStrExt::as_bytes);
+        let text = value.unwrap_or_default();
+        let shown = || String::from_utf8_lossy(text).into_owned();
+        match option.name {
+            "compress" => self.mode = Mode::Compress,
+            "decompress" | "uncompress" => self.mode = Mode::Decode,
+            "test" => self.mode = Mode::Test,
+            "list" => self.mode = Mode::List,
+            "force" => self.force = true,
+            "stdout" | "to-stdout" => self.stdout = true,
+            "keep" => self.keep = true,
+            "quiet" => self.verbose = (self.verbose - 1).max(-2),
+            "verbose" => self.verbose = (self.verbose + 1).min(2),
+            "no-warn" => self.no_warn = true,
+            "help" => self.info = b'h',
+            "long-help" => self.info = b'H',
+            "version" => self.info = b'V',
+            "info-memory" => self.info = b'M',
+            "robot" => self.robot = true,
+            "single-stream" => (self.opt.single, self.keep) = (true, true),
+            "ignore-check" => self.opt.ignore_check = true,
+            "no-sparse" => self.sparse = false,
+            "no-sync" => self.sync = false,
+            "no-adjust" => self.no_adjust = true,
+            "suffix" => {
+                if text.is_empty() || text.contains(&b'/') {
+                    return Err(format!("{}: Invalid filename suffix", shown()));
                 }
-                self.suffix = Some(OsString::from_vec(v.to_vec()));
+                self.suffix = Some(OsString::from_vec(text.to_vec()));
             }
-            b'F' => {
-                self.opt.format = match v {
+            key @ ("files" | "files0") => {
+                if self.names.is_some() {
+                    let text = "Only one file can be specified with '--files' or '--files0'.";
+                    return Err(text.into());
+                }
+                let list = option.value.map(OsStr::to_owned);
+                if let Some(Err(e)) = list.as_ref().map(File::open) {
+                    return Err(format!("{}: {}", shown(), bu_diag::file_error(&e)));
+                }
+                self.names = Some((list, if key == "files" { b'\n' } else { 0 }));
+            }
+            "format" => {
+                self.opt.format = match text {
                     b"auto" => Format::Auto,
                     b"xz" => Format::Xz,
                     b"lzma" | b"alone" => Format::Lzma,
                     b"raw" => Format::Raw,
                     b"lzip" => Format::Lzip,
-                    _ => return Err("Unsupported file format"),
+                    _ => return Err(format!("{}: Unknown file format type", shown())),
                 }
             }
-            b'C' => {
-                self.opt.check = match v {
+            "check" => {
+                self.opt.check = match text {
                     b"none" => 0,
                     b"crc32" => 1,
                     b"crc64" => 4,
                     b"sha256" => 10,
-                    _ => return Err("Unsupported integrity check"),
+                    _ => return Err(format!("{}: Unsupported integrity check type", shown())),
                 }
             }
-            b'M' => {
-                let n = memory(v)?;
+            "memlimit" | "memory" => {
+                let n = memory("memlimit", text)?;
                 self.decode = n;
                 self.compress = n;
                 self.opt.mt_memory = n;
             }
-            b'T' => {
-                self.opt.threads = bounded(v.strip_prefix(b"+").unwrap_or(v), 0, 16384)?;
-                self.opt.threaded_one = v == b"+1";
+            key @ "memlimit-compress" => self.compress = memory(key, text)?,
+            key @ "memlimit-decompress" => self.decode = memory(key, text)?,
+            key @ "memlimit-mt-decompress" => self.opt.mt_memory = memory(key, text)?,
+            key @ "threads" => {
+                self.opt.threads = small(key, text.strip_prefix(b"+").unwrap_or(text), 0, 16384)?;
+                self.opt.threaded_one = text == b"+1";
             }
-            _ => return Err("Unrecognized option"),
-        }
-        Ok(())
-    }
-    fn flag(&mut self, k: u8, chain: &mut Chain) -> Usage<()> {
-        match k {
-            b'z' => self.mode = Mode::Compress,
-            b'd' => self.mode = Mode::Decode,
-            b't' => self.mode = Mode::Test,
-            b'l' => self.mode = Mode::List,
-            b'f' => self.force = true,
-            b'c' => self.stdout = true,
-            b'k' => self.keep = true,
-            b'q' => self.verbose = (self.verbose - 1).max(-2),
-            b'v' => self.verbose = (self.verbose + 1).min(2),
-            b'Q' => self.no_warn = true,
-            b'h' | b'H' | b'V' => self.info = k,
-            b'0'..=b'9' | b'e' => {
+            key @ "block-size" => self.opt.block_size = small(key, text, 0, isize::MAX as usize)?,
+            "block-list" => self.blocks = splits(text)?,
+            key @ "flush-timeout" => {
+                self.timeout = number(key, text, 0, u64::MAX)?.min(i32::MAX as u64) as usize
+            }
+            key @ ("lzma1" | "lzma2" | "delta") => chain.add(&mut self.opt, key, text)?,
+            "x86" | "powerpc" | "ia64" | "arm" | "armthumb" | "sparc" | "arm64" | "riscv" => {
+                return Err(bu_xz::BCJ.into())
+            }
+            preset => {
                 if chain.count != 0 {
                     self.opt.search = Search::default();
                     self.opt.delta = [0; 3];
@@ -243,133 +425,41 @@ impl Command {
                     self.opt.lzma1 = false;
                     *chain = Chain::default();
                 }
-                if k == b'e' {
-                    self.opt.extreme = true
-                } else {
-                    self.opt.level = k - b'0'
+                match preset {
+                    "extreme" => self.opt.extreme = true,
+                    "fast" => self.opt.level = 0,
+                    "best" => self.opt.level = 9,
+                    digit => self.opt.level = digit.as_bytes()[0] - b'0',
                 }
             }
-            _ => return Err("Unrecognized option"),
         }
         Ok(())
     }
-    fn parse_args(
-        &mut self,
-        mut args: impl Iterator<Item = OsString>,
-        chain: &mut Chain,
-        environment: bool,
-    ) -> Usage<()> {
-        while let Some(arg) = args.next() {
-            let raw = arg.as_bytes();
-            if raw == b"--" {
-                if environment {
-                    break;
-                }
-                self.files.extend(args);
-                break;
-            }
-            if raw == b"-" || !raw.starts_with(b"-") {
-                if environment {
-                    continue;
-                }
-                self.files.push(arg);
-                continue;
-            }
-            if let Some(long) = raw.strip_prefix(b"--") {
-                let mut parts = long.splitn(2, |b| *b == b'=');
-                let key = parts.next().unwrap();
-                let attached = parts.next();
-                let mut value = || {
-                    attached
-                        .map(|v| OsString::from_vec(v.to_vec()))
-                        .or_else(|| args.next())
-                        .ok_or("Option requires an argument")
-                };
-                match key {
-                    b"x86" | b"powerpc" | b"ia64" | b"arm" | b"armthumb" | b"sparc" | b"arm64"
-                    | b"riscv" => return Err(bu_xz::BCJ),
-                    b"lzma1" | b"lzma2" | b"delta" => {
-                        chain.add(&mut self.opt, key, attached.unwrap_or_default())?
-                    }
-                    b"files" | b"files0" => {
-                        if self.names.is_some() {
-                            return Err("Only one file list may be specified");
-                        }
-                        self.names = Some((
-                            attached.map(|v| OsString::from_vec(v.to_vec())),
-                            if key == b"files" { b'\n' } else { 0 },
-                        ));
-                    }
-                    b"format" => self.arg(b'F', value()?.as_bytes())?,
-                    b"check" => self.arg(b'C', value()?.as_bytes())?,
-                    b"threads" => self.arg(b'T', value()?.as_bytes())?,
-                    b"suffix" => self.arg(b'S', value()?.as_bytes())?,
-                    b"memlimit" | b"memory" => self.arg(b'M', value()?.as_bytes())?,
-                    b"memlimit-compress" => self.compress = memory(value()?.as_bytes())?,
-                    b"memlimit-decompress" => self.decode = memory(value()?.as_bytes())?,
-                    b"memlimit-mt-decompress" => self.opt.mt_memory = memory(value()?.as_bytes())?,
-                    b"block-size" => self.opt.block_size = bytes(value()?.as_bytes())?,
-                    b"block-list" => self.blocks = splits(value()?.as_bytes())?,
-                    b"flush-timeout" => {
-                        self.timeout = bounded(value()?.as_bytes(), 0, i32::MAX as usize)?
-                    }
-                    _ if attached.is_some() => return Err("Unexpected option argument"),
-                    b"single-stream" => {
-                        self.opt.single = true;
-                        self.keep = true
-                    }
-                    b"ignore-check" => self.opt.ignore_check = true,
-                    b"no-sparse" => self.sparse = false,
-                    b"no-adjust" => self.no_adjust = true,
-                    b"robot" => self.robot = true,
-                    b"info-memory" => self.info = b'M',
-                    _ => self.flag(
-                        match key {
-                            b"compress" => b'z',
-                            b"decompress" | b"uncompress" => b'd',
-                            b"test" => b't',
-                            b"list" => b'l',
-                            b"keep" => b'k',
-                            b"force" => b'f',
-                            b"stdout" | b"to-stdout" => b'c',
-                            b"fast" => b'0',
-                            b"best" => b'9',
-                            b"extreme" => b'e',
-                            b"quiet" => b'q',
-                            b"verbose" => b'v',
-                            b"no-warn" => b'Q',
-                            b"help" => b'h',
-                            b"long-help" => b'H',
-                            b"version" => b'V',
-                            _ => return Err("Unrecognized option"),
-                        },
-                        chain,
-                    )?,
-                }
-            } else {
-                for (i, &k) in raw.iter().enumerate().skip(1) {
-                    if b"SFCTM".contains(&k) {
-                        if i + 1 < raw.len() {
-                            self.arg(k, &raw[i + 1..])?
-                        } else {
-                            self.arg(
-                                k,
-                                args.next().ok_or("Option requires an argument")?.as_bytes(),
-                            )?
-                        }
-                        break;
-                    }
-                    self.flag(k, chain)?
-                }
-            }
+    /// Take options in order, as far as one that asks for a report.
+    fn read(&mut self, name: &str, args: &[OsString], chain: &mut Chain) -> Usage<Vec<OsString>> {
+        let (parsed, result) = bu_opt::getopt_partial(TABLE, args);
+        for option in &parsed.options {
+            self.option(option, chain).map_err(|e| self.loud(e))?;
             if self.info != 0 {
-                break;
+                return Ok(vec![]);
             }
         }
-        Ok(())
+        result.map_err(|e| {
+            let hint = self.loud(format!("\nTry '{name} --help' for more information."));
+            format!("{}{hint}", e.to_string_lossy())
+        })?;
+        Ok(parsed.operands.into_iter().map(OsStr::to_owned).collect())
+    }
+    /// An error, or nothing when -qq silences it.
+    fn loud(&self, error: impl Into<String>) -> String {
+        if self.verbose > -2 {
+            error.into()
+        } else {
+            String::new()
+        }
     }
     pub(super) fn parse(name: &str, argv: impl Iterator<Item = OsString>) -> Usage<Self> {
-        let legacy = matches!(name, "lzma" | "unlzma" | "lzcat");
+        let old = matches!(name, "lzma" | "unlzma" | "lzcat");
         let mut c = Self {
             mode: if matches!(name, "xz" | "lzma") {
                 Mode::Compress
@@ -377,118 +467,173 @@ impl Command {
                 Mode::Decode
             },
             opt: Options {
-                format: if legacy { Format::Lzma } else { Format::Auto },
+                format: if old { Format::Lzma } else { Format::Auto },
                 ..Options::default()
             },
             stdout: name.ends_with("cat"),
             sparse: true,
+            sync: true,
             ..Self::default()
         };
         let mut chain = Chain::default();
         for var in ["XZ_DEFAULTS", "XZ_OPT"] {
             if let Some(v) = env::var_os(var) {
-                c.parse_args(
-                    v.as_bytes()
-                        .split(|b| b.is_ascii_whitespace())
-                        .filter(|s| !s.is_empty())
-                        .map(|v| OsString::from_vec(v.to_vec())),
-                    &mut chain,
-                    true,
-                )?;
+                let words: Vec<_> = v
+                    .as_bytes()
+                    .split(|b| b.is_ascii_whitespace())
+                    .filter(|s| !s.is_empty())
+                    .map(|v| OsString::from_vec(v.to_vec()))
+                    .collect();
+                c.read(name, &words, &mut chain)?;
             }
         }
-        c.parse_args(argv.skip(1), &mut chain, false)?;
+        let args: Vec<_> = argv.skip(1).collect();
+        c.files = c.read(name, &args, &mut chain)?;
         if c.info != 0 {
             return Ok(c);
         }
-        if c.robot && c.mode != Mode::List {
-            return Err(
-                "In robot mode, only listing, memory information, and version are supported",
-            );
-        }
-        if c.files.is_empty() && c.names.is_none() {
-            c.files.push("-".into())
-        }
-        if c.names.as_ref().is_some_and(|(file, _)| file.is_none())
-            && c.files.iter().any(|p| p == "-")
-        {
-            return Err("Cannot read data and filenames from standard input");
-        }
-        let o = &mut c.opt;
-        o.passthrough = c.stdout && c.force && c.mode == Mode::Decode;
-        if o.format == Format::Raw && chain.count == 0 && c.verbose >= 0 {
-            eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
-        }
-        if c.mode == Mode::Compress || o.format == Format::Raw {
-            if chain.count != 0
-                && (!chain.last
-                    || (o.format == Format::Lzma && (chain.count != 1 || !o.lzma1))
-                    || (o.lzma1 && !matches!(o.format, Format::Raw | Format::Lzma)))
-            {
-                return Err("Unsupported filter chain or filter options");
-            }
-            if o.format == Format::Raw
-                && !c.stdout
-                && c.mode != Mode::Test
-                && c.suffix.is_none()
-                && (c.names.is_some() || c.files.iter().any(|p| p != "-"))
-            {
-                return Err("With --format=raw, --suffix=.SUF is required unless writing to standard output");
-            }
-        }
-        if c.mode == Mode::Compress {
-            if o.format == Format::Lzip {
-                return Err("Compression of lzip files (.lz) is not supported");
-            }
-            if o.dict() > 1536 * MIB {
-                return Err("Invalid dictionary size");
-            }
-            if c.timeout > 0 || matches!(o.format, Format::Lzma | Format::Raw) {
-                o.threads = 1;
-                o.threaded_one = false
-            }
-            if c.timeout > 0 && (o.lzma1 || o.format == Format::Lzma) {
-                return Err("The LZMA1 filter does not support flushing");
-            }
-            o.memory = c.compress;
-            if c.compress != 0 {
-                let need = o.worker_memory();
-                if need > c.compress {
-                    if c.no_adjust || o.format == Format::Raw {
-                        return Err(c.memory_error(name, need));
-                    }
-                    o.threads = 1;
-                    o.threaded_one = false;
-                    let old = o.dict();
-                    if o.encoder_memory() > c.compress {
-                        let mut n = old.min(c.compress / 6) / MIB;
-                        while n != 0 {
-                            o.search.dict = n * MIB;
-                            if o.encoder_memory() <= c.compress {
-                                break;
-                            }
-                            n -= 1;
-                        }
-                        if n == 0 {
-                            return Err(
-                                "Memory usage limit is too low for the given filter setup.",
-                            );
-                        }
-                        if c.verbose >= 0 {
-                            eprintln!("{name}: Adjusted the dictionary size from {} MiB to {} MiB to fit the memory usage limit of {} MiB",old.div_ceil(MIB),n,c.compress.div_ceil(MIB))
-                        }
-                    }
-                }
-            }
-        } else {
-            o.memory = c.decode
-        }
+        c.finish(name, &chain).map_err(|e| c.loud(e))?;
         Ok(c)
     }
-    fn memory_error(&self, name: &str, need: usize) -> &'static str {
-        if self.verbose > -2 {
-            eprintln!("{name}: Memory usage limit is too low for the given filter setup.\n{name}: {} MiB of memory is required. The limit is {} MiB.",need.div_ceil(MIB),self.compress.div_ceil(MIB))
+    /// Check the options together, and fit compression into its memory limit.
+    fn finish(&mut self, name: &str, chain: &Chain) -> Usage<()> {
+        if self.robot && self.mode != Mode::List {
+            let text = "Compression and decompression with --robot are not supported yet.";
+            return Err(text.into());
         }
-        ""
+        if self.files.is_empty() && self.names.is_none() {
+            self.files.push("-".into())
+        }
+        let (stdout, force, mode) = (self.stdout, self.force, self.mode);
+        let o = &mut self.opt;
+        o.passthrough = stdout && force && mode == Mode::Decode;
+        let named = self.names.is_some() || self.files.iter().any(|p| p != "-");
+        if o.format == Format::Raw
+            && self.suffix.is_none()
+            && named
+            && !stdout
+            && matches!(mode, Mode::Compress | Mode::Decode)
+        {
+            let text = "With --format=raw, --suffix=.SUF is required unless writing to stdout";
+            return Err(text.into());
+        }
+        if o.format == Format::Raw && chain.count == 0 && self.verbose >= 0 {
+            eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
+        }
+        if mode == Mode::Compress || o.format == Format::Raw {
+            chain.check(o)?;
+        }
+        if mode != Mode::Compress {
+            o.memory = self.decode;
+            if o.mt_memory == 0 {
+                o.mt_memory = soft_limit();
+            }
+            if o.format == Format::Raw && mode != Mode::List && self.verbose > 1 {
+                eprintln!("{name}: Filter chain: {}", filters(&self.opt));
+                self.needs(name, self.opt.dict() + MIB / 2, self.decode);
+            }
+            return Ok(());
+        }
+        if o.format == Format::Lzip {
+            return Err("Compression of lzip files (.lz) is not supported".into());
+        }
+        if self.timeout > 0 || matches!(o.format, Format::Lzma | Format::Raw) {
+            (o.threads, o.threaded_one) = (1, false)
+        }
+        if self.timeout > 0 && (o.lzma1 || o.format == Format::Lzma) {
+            return Err("Filter chain 0 is incompatible with --flush-timeout".into());
+        }
+        self.fit(name)
+    }
+    /// With -vv, say how much memory something needs.
+    fn needs(&self, name: &str, need: usize, most: usize) {
+        let bound = match most {
+            0 | usize::MAX => "The limiter is disabled".into(),
+            n => format!("The limit is {}", limit(n)),
+        };
+        let need = need.div_ceil(MIB);
+        eprintln!("{name}: {need} MiB of memory is required. {bound}.");
+    }
+    /// xz(1), --memlimit-compress: use fewer threads first, then one thread
+    /// without the threaded format, then a smaller dictionary.
+    fn fit(&mut self, name: &str) -> Usage<()> {
+        let most = match self.compress {
+            0 => usize::MAX,
+            n => n,
+        };
+        let details = self.verbose > 1;
+        let o = &mut self.opt;
+        // Without a limit, only a thread count that xz chose is kept low.
+        o.memory = if self.compress == 0 && o.threads == 0 {
+            soft_limit()
+        } else {
+            most
+        };
+        let threaded = o.threaded();
+        let longest = self.blocks.iter().max();
+        if let (Some(&n), Some(1..)) = (longest, self.blocks.last()) {
+            if o.block_size == 0 && threaded {
+                o.block_size = n;
+            }
+        }
+        let (each, threads) = (o.worker_memory(), o.requested());
+        let fitting = (o.memory / each).min(threads);
+        let need = each.saturating_mul(if threaded { threads } else { 1 });
+        let (one, budget) = (o.encoder_memory(), o.memory);
+        if details {
+            eprintln!("{name}: Filter chain: {}", filters(&self.opt));
+            if threaded {
+                eprintln!("{name}: Using up to {threads} threads.");
+            }
+            self.needs(name, need, most);
+            // The window, and the decoder's own tables.
+            let decoder = (self.opt.dict() + MIB / 2).div_ceil(MIB);
+            eprintln!("{name}: Decompression will need {decoder} MiB of memory.");
+        }
+        if threaded && fitting > 0 {
+            if details && fitting < threads {
+                eprintln!("{name}: Reduced the number of threads from {threads} to {fitting} to not exceed the memory usage limit of {} MiB", budget.div_ceil(MIB));
+            }
+            return Ok(());
+        }
+        if threaded && self.compress == 0 {
+            // One thread of the threaded format is always allowed.
+            return Ok(());
+        }
+        let shown = most.div_ceil(MIB);
+        if threaded && !self.no_adjust {
+            if self.verbose >= 0 {
+                eprintln!("{name}: Switching to single-threaded mode to not exceed the memory usage limit of {shown} MiB");
+            }
+            (self.opt.threads, self.opt.threaded_one) = (1, false);
+        } else if threaded {
+            return Err(self.too_low(each));
+        }
+        if one <= most {
+            return Ok(());
+        }
+        if self.no_adjust || self.opt.format == Format::Raw {
+            return Err(self.too_low(one));
+        }
+        let old = self.opt.dict();
+        for dict in (1..=old / MIB).rev() {
+            self.opt.search.dict = dict * MIB;
+            if self.opt.encoder_memory() <= most {
+                if self.verbose >= 0 {
+                    let id = if legacy(&self.opt) { 1 } else { 2 };
+                    eprintln!("{name}: Adjusted LZMA{id} dictionary size from {} MiB to {dict} MiB to not exceed the memory usage limit of {shown} MiB", old.div_ceil(MIB));
+                }
+                return Ok(());
+            }
+        }
+        Err(self.too_low(self.opt.encoder_memory()))
+    }
+    fn too_low(&self, need: usize) -> String {
+        format!(
+            "Memory usage limit is too low for the given filter setup.\n\
+             {} MiB of memory is required. The limit is {}.",
+            need.div_ceil(MIB),
+            limit(self.compress)
+        )
     }
 }

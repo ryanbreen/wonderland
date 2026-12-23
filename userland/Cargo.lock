@@ -7059,6 +7059,7 @@ name = "xz"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-sys",
  "bu-xz",
 ]

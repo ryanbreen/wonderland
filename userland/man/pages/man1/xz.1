@@ -51,11 +51,15 @@ Stop after one stream and keep the original.
 .B \-\-no\-sparse
 Write zero runs in full when unpacking to a file.
 .TP
+.B \-\-no\-sync
+Do not wait for an output file to reach the disk before removing its source.
+.TP
 .B \-0 through \-9, \-e
 Choose a compression preset (default 6) and optionally increase search effort.
 .TP
 .B \-T N, \-\-threads=N
-Use up to N workers within the memory budget. Zero chooses automatically.
+Use up to N workers within the memory budget. Zero, the default, uses one for
+each processor, as far as they fit into a quarter of the memory.
 One uses a single stream encoder, while +1 retains threaded block headers.
 .TP
 .B \-\-block\-size=SIZE, \-\-block\-list=SIZES
@@ -70,7 +74,8 @@ Zero disables the timer.
 .B \-M SIZE, \-\-memlimit=SIZE
 Set memory budgets in bytes, KiB, MiB, GiB, or a percentage of RAM.
 Zero restores defaults. Decoding grows history on demand up to the
-dictionary size. The default worker budget is 256 MiB.
+dictionary size. To fit a limit, compression first uses fewer threads, and
+then a smaller dictionary.
 .TP
 .B \-\-memlimit\-compress=SIZE, \-\-memlimit\-decompress=SIZE
 Set a budget for one direction only.
@@ -93,7 +98,8 @@ The sum of lc and lp must be at most four.
 .TP
 .B \-q, \-v, \-Q
 Reduce messages, increase detail, or suppress warning exit status.
-Use \-qq to silence errors during conversion and \-lvv for block details.
+Use \-qq to silence errors, \-lvv for block details, and \-vv to see the
+filter chain, threads, and memory that compression uses.
 .TP
 .B \-\-robot
 Use machine-readable output for listings, memory, and version reports.
@@ -103,6 +109,9 @@ Show brief help, extended help, the version, or memory limits.
 .SH ENVIRONMENT
 Read whitespace-separated options from XZ_DEFAULTS, then XZ_OPT,
 then the command line. Environment operands are ignored.
+.PP
+Long options can be shortened as far as they stay unique. Sizes take the
+suffixes KiB, MiB, and GiB, or only their first letter, and max means the most.
 .SH LIMITATIONS
 BCJ filters (\-\-x86, \-\-powerpc, \-\-ia64, \-\-arm, \-\-armthumb, \-\-arm64, \-\-sparc, and \-\-riscv) are refused with an error, because the .xz format document does not specify their conversions.
 .SH EXIT STATUS
