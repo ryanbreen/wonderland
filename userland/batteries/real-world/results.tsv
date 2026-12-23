@@ -1,0 +1,6 @@
+# Written by run.py compare; README.md says what each column means.
+# Last run 2026-12-23: Wonderland 8a2c0c6b8528 against Debian's curl 8.14.1-2+deb13u7, wget 1.25.0-2.
+script	exit	output	speed	reference ms	ours ms	ratio	spread	cpu ratio	note
+batteries/real-world/proof/fetch-page	0	differs: stdout, stderr, requests	ok	30.7	13.2	0.43	0.37-0.46	0.17	-
+batteries/real-world/proof/mirror-file	0	differs: stderr, files, requests	ok	296.7	347.0	1.17	1.10-1.20	1.97	-
+batteries/real-world/proof/zone-release	0	differs: files, requests	slow	115.0	404.4	3.52	2.60-4.02	4.78	-

@@ -18,8 +18,13 @@ to the battery, separated by "; ". The mapping:
                                      (Cargo metadata dependency closure);
                                      psh is the step shell, so a change it
                                      depends on selects every battery
+  a real-world script (batteries/real-world/README.md)
+                                     that script, named as run.py names it;
+                                     a change to a command also selects
+                                     every script whose table lists it
   anything else                      nothing
 """
+import csv
 import json
 import subprocess
 import sys
@@ -39,6 +44,16 @@ def headers(directory=BATTERIES):
         commands = {line[4:] for line in lines[start + 1:end]}
         fixture = any(line.startswith("# fixture: ") for line in lines[:start])
         found[script.parent.name] = (commands, fixture)
+    return found
+
+
+def real_world():
+    """The same for each real-world script: the commands its table lists, and no fixture."""
+    found = {}
+    for path in sorted((ROOT / "userland").glob("*/real-world/scripts.tsv")):
+        with path.open(encoding="utf-8") as table:
+            for row in csv.DictReader(table, delimiter="\t", quoting=csv.QUOTE_NONE):
+                found[f"{path.parents[1].name}/real-world/{row['name']}"] = (set(row["commands"].split()), False)
     return found
 
 
@@ -104,17 +119,21 @@ def reasons(paths, workspace, batteries):
             if reason not in why.setdefault(name, []):
                 why[name].append(reason)
 
+    stepped = {name for name in batteries if "/real-world/" not in name}
     with_fixture = {name for name, (_, fixture) in batteries.items() if fixture}
     for path in paths:
         parts = path.split("/")
         if parts[:2] == ["userland", "batteries"] and len(parts) > 3 and parts[2] in batteries:
             pick([parts[2]], f"{path} is the battery's own file")
             continue
+        if "/real-world/" in path:
+            pick({n for n in batteries if path.startswith(f"userland/{n}/")}, f"{path} is the script's own file")
+            continue
         package = owner(path, workspace) if parts[0] == "userland" else None
         if package is None:
             continue
         if package == "battery":
-            pick(batteries, f"{path} changes the runner")
+            pick(stepped, f"{path} changes the runner")
             continue
         affected = dependents(package, workspace)
         if package == "fixtured":
@@ -122,9 +141,9 @@ def reasons(paths, workspace, batteries):
         elif affected & {"fixtured", "bu-fixture"}:
             pick(with_fixture, f"{path} changes {package}, which the fixture server uses")
         if package == "psh":
-            pick(batteries, f"{path} changes psh, the step shell")
+            pick(stepped, f"{path} changes psh, the step shell")
         elif "psh" in affected:
-            pick(batteries, f"{path} changes {package}, which psh, the step shell, uses")
+            pick(stepped, f"{path} changes {package}, which psh, the step shell, uses")
         for name, (commands, _) in sorted(batteries.items()):
             used = commands & affected
             if package in used:
@@ -148,7 +167,7 @@ def main(argv):
         diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", f"{args[1]}...HEAD"],
                               check=True, capture_output=True, text=True).stdout
         args = diff.split() + args[2:]
-    for name, why in sorted(reasons(args, packages(metadata()), headers()).items()):
+    for name, why in sorted(reasons(args, packages(metadata()), headers() | real_world()).items()):
         print(f"{name}\t{'; '.join(why)}")
     return 0
 
