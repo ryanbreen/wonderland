@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "src",
+      "mode": "0755"
+    },
+    {
+      "kind": "file",
+      "path": "src/f",
+      "mode": "0644",
+      "text": "abc",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "symlink",
+      "path": "alias",
+      "target": "src"
+    },
+    {
+      "kind": "directory",
+      "path": "out",
+      "mode": "0755"
+    }
+  ]
+}

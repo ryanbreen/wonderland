@@ -82,7 +82,7 @@ impl Engine {
                         Some(existing) if existing.is_dir() && id(&existing) != id(&m) => None,
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let mode = m.mode() & 0o1777;
+                            let mode = self.options.directory_mode(&m);
                             fs::DirBuilder::new()
                                 .mode(if self.options.preserve.mode {
                                     0o700

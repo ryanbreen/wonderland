@@ -302,7 +302,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "archive" => {
                 opts.recursive = true;
                 follow = Some(Follow::Physical);
-                opts.preserve = Preserve::ALL
+                opts.preserve = Preserve::ALL;
+                opts.default_mode = false;
             }
             "recursive" | "r" => opts.recursive = true,
             "no-dereference" => follow = Some(Follow::Physical),
@@ -319,6 +320,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     o.name != "no-preserve",
                 ) {
                     return d.error(e, 1);
+                }
+                if o.name == "no-preserve" {
+                    opts.default_mode |= s.split(',').any(|part| matches!(part, "mode" | "all"));
+                } else if opts.preserve.mode {
+                    opts.default_mode = false;
                 }
             }
             "parents" => parents = true,

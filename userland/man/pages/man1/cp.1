@@ -18,7 +18,8 @@ to retain link relationships without following links.
 .TP
 .B \-p, \-\-preserve[=LIST]
 Keep mode, ownership and timestamps. LIST can also name links or all. Use
---no-preserve=LIST to drop attributes.
+--no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
+directories get the default permissions instead of those of the source.
 .TP
 .B \-\-parents, \-x
 Recreate the source path under DEST. Use -x to stay on one filesystem.

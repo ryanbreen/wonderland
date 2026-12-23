@@ -402,7 +402,13 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         if let Some(path) = source {
             File::open(path)
                 .map_err(|e| failure("open", path, e))?
-                .read_exact(&mut order.seed)?
+                .read_exact(&mut order.seed)
+                .map_err(|e| match e.kind() {
+                    io::ErrorKind::UnexpectedEof => {
+                        io::Error::other(format!("{}: end of file", bu_quote::locale(path)))
+                    }
+                    _ => failure("read", path, e),
+                })?
         } else if !matches!(bu_sys::random_bytes(&mut order.seed), Ok(16)) {
             return Err(io::Error::other("cannot obtain random bytes"));
         }

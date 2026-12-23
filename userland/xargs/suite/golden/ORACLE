@@ -16,3 +16,8 @@ long-word	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4
 missing-input	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e xargs	xargs (GNU findutils) 4.9.0
 together	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 xargs	findutils 4.10.0-3
 fit	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 xargs	findutils 4.10.0-3
+slot	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
+exit-if-large	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
+exit-too-large	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
+prompt	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3
+open-terminal	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xargs	findutils 4.10.0-3

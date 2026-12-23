@@ -111,8 +111,13 @@ impl DisplayDate<'_> {
             self.zone.parse(input, self.now)
         };
         if self.debug {
+            let seconds = input.strip_prefix('@').and_then(|s| s.parse::<i64>().ok());
             if let Some(fields) = calendar {
                 self.trace(fields, result.ok());
+            } else if let (Some(n), Ok(time)) = (seconds, result) {
+                eprintln!("date: parsed number of seconds part: number of seconds: {n}");
+                eprintln!("date: input timezone: '@timespec' - always UTC");
+                self.trace_result(time);
             } else {
                 eprintln!("date: parsing {}", bu_quote::locale(input));
                 if let Ok(time) = result {
@@ -140,11 +145,9 @@ impl DisplayDate<'_> {
             seconds % 60
         );
         let zone = if self.utc {
-            "TZ=\"UTC0\" environment value".to_owned()
+            "TZ=\"UTC0\" environment value or -u".to_owned()
         } else {
-            std::env::var("TZ")
-                .map(|tz| format!("TZ=\"{tz}\" environment value"))
-                .unwrap_or_else(|_| "system default".into())
+            self.zone_source()
         };
         eprintln!("date: parsed date part: {date}");
         if fields.clock.is_some() {
@@ -159,22 +162,7 @@ impl DisplayDate<'_> {
         if let Some(t) = time {
             eprintln!("date: starting date/time: '{date} {clock}'");
             eprintln!("date: '{date} {clock}' = {} epoch-seconds", t.seconds());
-            eprintln!("date: timezone: {zone}");
-            eprintln!(
-                "date: final: {}.{:09} (epoch-seconds)",
-                t.seconds(),
-                t.nanoseconds()
-            );
-            if let Ok(value) = Zone::utc().format(t, "%F %T") {
-                eprintln!("date: final: (Y-M-D) {value} (UTC)");
-            }
-            if let Ok(value) = self.zone.format(t, "%F %T (UTC%:z)") {
-                eprintln!("date: final: (Y-M-D) {}", value.replace(":00)", ")"));
-            }
-            eprintln!(
-                "date: output format: {}",
-                bu_quote::locale(OsStr::from_bytes(self.format))
-            );
+            self.trace_result(t);
         } else if let Some((year, month, day)) = fields.normalized() {
             eprintln!("date: error: invalid date/time value:");
             eprintln!("date:     user provided time: '{date} {clock}'");
@@ -196,6 +184,40 @@ impl DisplayDate<'_> {
             eprintln!("date:        missing timezone");
         }
     }
+    /// Where the time zone comes from, in the reference's words.
+    fn zone_source(&self) -> String {
+        if self.utc {
+            return "Universal Time".to_owned();
+        }
+        std::env::var("TZ")
+            .map(|tz| format!("TZ=\"{tz}\" environment value"))
+            .unwrap_or_else(|_| "system default".into())
+    }
+
+    /// The end of every trace that resolves to a time.
+    fn trace_result(&self, t: Timestamp) {
+        eprintln!("date: timezone: {}", self.zone_source());
+        eprintln!(
+            "date: final: {}.{:09} (epoch-seconds)",
+            t.seconds(),
+            t.nanoseconds()
+        );
+        if let Ok(value) = Zone::utc().format(t, "%F %T") {
+            eprintln!("date: final: (Y-M-D) {value} (UTC)");
+        }
+        if let Ok(value) = self.zone.format(t, "%F %T (UTC%:z)") {
+            eprintln!("date: final: (Y-M-D) {}", value.replace(":00)", ")"));
+        }
+        self.trace_format();
+    }
+
+    fn trace_format(&self) {
+        eprintln!(
+            "date: output format: {}",
+            bu_quote::locale(OsStr::from_bytes(self.format))
+        );
+    }
+
     fn show(&self, time: Timestamp, out: &mut impl Write) -> io::Result<()> {
         for chunk in self.format.utf8_chunks() {
             let text = self
@@ -377,6 +399,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let Ok(time) = time else {
         return DIAG.error("time out of range", 1);
     };
+    if debug && matches!(mode, "now" | "reference" | "resolution") {
+        display.trace_format();
+    }
     let status = if matches!(mode, "set" | "numeric") {
         set_clock(time)
     } else {

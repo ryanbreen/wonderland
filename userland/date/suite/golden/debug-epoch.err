@@ -1,0 +1,7 @@
+{prog}: parsed number of seconds part: number of seconds: 5
+{prog}: input timezone: '@timespec' - always UTC
+{prog}: timezone: TZ="UTC" environment value
+{prog}: final: 5.000000000 (epoch-seconds)
+{prog}: final: (Y-M-D) 1970-01-01 00:00:05 (UTC)
+{prog}: final: (Y-M-D) 1970-01-01 00:00:05 (UTC+00)
+{prog}: output format: ‘%F’
