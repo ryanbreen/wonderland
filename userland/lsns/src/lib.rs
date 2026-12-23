@@ -1,5 +1,5 @@
 //! lsns(8): list the namespaces of the system's processes, and those that
-//! only a mount keeps.
+//! only a mount or a child namespace keeps.
 //!
 //! `/proc/PID/ns/TYPE` names each namespace of a process by its inode number
 //! (namespaces(7)), and an `nsfs` mount in `/proc/self/mountinfo` names one
@@ -107,9 +107,14 @@ impl Relations {
     }
 }
 
+/// A namespace by its number, with its type and what the kernel knows of it.
+pub type Known = (u64, &'static str, Relations);
+
 /// What the command asks of the kernel about an open namespace file.
 pub trait Kernel {
-    fn relations(&mut self, path: &Path, kind: &str) -> Relations;
+    /// The namespace at `path`, then the owners and parents above it, as far
+    /// up as the caller may see. Empty when it does not open.
+    fn chain(&mut self, path: &Path, kind: &'static str) -> Vec<Known>;
     /// The number the network namespace has here, `unassigned`, or nothing.
     fn network_id(&mut self, path: &Path) -> String;
 }
@@ -117,20 +122,32 @@ pub trait Kernel {
 struct System;
 
 impl Kernel for System {
-    fn relations(&mut self, path: &Path, kind: &str) -> Relations {
+    fn chain(&mut self, path: &Path, kind: &'static str) -> Vec<Known> {
         use bu_sys::namespace;
         // A process can end, and another user's namespace may not open. The
         // row then shows no relation.
-        let Ok(file) = File::open(path) else { return Relations::default() };
+        let Ok(file) = File::open(path) else { return Vec::new() };
         let inode = |file: &File| file.metadata().map_or(0, |status| status.ino());
-        let owner = namespace::owner(&file).ok();
-        let parent = if matches!(kind, "user" | "pid") { namespace::parent(&file).ok() } else { None };
-        let user = if kind == "user" { Some(&file) } else { owner.as_ref() };
-        Relations {
-            parent: parent.as_ref().map_or(0, inode),
-            owner: owner.as_ref().map_or(0, inode),
-            uid: user.and_then(|user| namespace::owner_uid(user).ok()),
+        let mut chain: Vec<Known> = Vec::new();
+        let mut next = vec![(file, kind)];
+        while let Some((file, kind)) = next.pop() {
+            let id = inode(&file);
+            if chain.iter().any(|known| known.0 == id) {
+                continue;
+            }
+            let owner = namespace::owner(&file).ok();
+            let parent = if matches!(kind, "user" | "pid") { namespace::parent(&file).ok() } else { None };
+            let user = if kind == "user" { Some(&file) } else { owner.as_ref() };
+            let relations = Relations {
+                parent: parent.as_ref().map_or(0, inode),
+                owner: owner.as_ref().map_or(0, inode),
+                uid: user.and_then(|user| namespace::owner_uid(user).ok()),
+            };
+            chain.push((id, kind, relations));
+            next.extend(owner.map(|file| (file, "user")));
+            next.extend(parent.map(|file| (file, kind)));
         }
+        chain
     }
     fn network_id(&mut self, path: &Path) -> String {
         match File::open(path).and_then(|file| bu_sys::namespace::network_id(&file)) {
@@ -194,7 +211,8 @@ fn processes(proc: &Proc) -> io::Result<Vec<Process>> {
     Ok(found)
 }
 
-/// Every namespace of a process or of an nsfs mount, by number.
+/// Every namespace of a process or of an nsfs mount, and those above them, by
+/// number.
 fn namespaces(root: &Path, processes: &[Process], kernel: &mut dyn Kernel) -> BTreeMap<u64, Namespace> {
     let mut found = BTreeMap::new();
     let new = |id, kind| Namespace { id, kind, count: 0, process: None, mounts: Vec::new(), relations: Relations::default() };
@@ -215,10 +233,17 @@ fn namespaces(root: &Path, processes: &[Process], kernel: &mut dyn Kernel) -> BT
             }
         }
     }
+    let mut above = Vec::new();
     for space in found.values_mut() {
         if let Some(path) = space.path(root, processes).or_else(|| space.mounts.first().cloned()) {
-            space.relations = kernel.relations(&path, space.kind);
+            let mut chain = kernel.chain(&path, space.kind).into_iter();
+            space.relations = chain.next().map_or_else(Relations::default, |known| known.2);
+            above.extend(chain);
         }
+    }
+    // A child keeps its parent and its owner, even with no process in them.
+    for (id, kind, relations) in above {
+        found.entry(id).or_insert_with(|| Namespace { relations, ..new(id, kind) });
     }
     found
 }

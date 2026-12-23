@@ -43,7 +43,8 @@ impl Fake {
         Self { root, attached: BTreeMap::new(), taken: 0, calls: Vec::new() }
     }
     fn number(&self, device: &Path) -> io::Result<u32> {
-        let node = self.root.join(device.strip_prefix("/").unwrap());
+        // The directory of a relative path has no devices.
+        let node = self.root.join(device.strip_prefix("/").map_err(|_| io::ErrorKind::NotFound)?);
         fs::metadata(node)?;
         number(device).map(|(_, n)| n).ok_or_else(|| io::Error::from_raw_os_error(25))
     }
@@ -216,6 +217,54 @@ fn no_overlap_allows_only_separate_ranges() {
     fake.output("-L --sizelimit 1024 loop2 @/img");
     fake.output("-L -o 2048 loop0 @/img");
     assert_eq!(fake.attached.len(), 3);
+}
+
+/// A caller that asked for a device it cannot write through does not get one
+/// that it can.
+#[test]
+fn no_overlap_finds_only_a_read_only_device_for_a_read_only_request() {
+    let mut fake = Fake::new("reuse");
+    fake.output("loop1 @/img");
+    let refused = "losetup: @/img: /dev/loop1 shows this data, but is not read-only\n";
+    assert_eq!(fake.message("-r -L -f --show @/img"), refused);
+    assert_eq!((fake.attached.len(), fake.attached[&1].flags), (1, 0));
+    fake.output("-d loop1");
+    fake.output("-r loop2 @/img");
+    assert_eq!(fake.output("-r -L -f --show @/img"), "/dev/loop2\n");
+    // A file that takes no writes gets such a device without -r.
+    assert_eq!(fake.output("-L -f --show @/img"), "/dev/loop2\n");
+}
+
+#[test]
+fn json_goes_with_every_list() {
+    let mut fake = Fake::new("json");
+    let empty = "{\n   \"loopdevices\": [\n\n   ]\n}\n";
+    for line in ["-J", "-a -J", "-j @/img -J"] {
+        assert_eq!(fake.output(line), empty, "{line}");
+    }
+    fake.output("loop1 @/img");
+    let table = fake.output("-J");
+    assert!(table.contains("\"name\": \"/dev/loop1\""), "{table}");
+    for line in ["-a -J", "-j @/img -J", "-J loop1"] {
+        assert_eq!(fake.output(line), table, "{line}");
+    }
+}
+
+/// Only a bare name is one in /dev. A path is the caller's own, which can lead
+/// to another device than the one of that name.
+#[test]
+fn a_relative_path_is_not_a_device_name() {
+    let mut fake = Fake::new("relative");
+    fake.output("loop0 @/img");
+    let none = "No such file or directory\n";
+    assert_eq!(fake.message("-d ./loop0"), format!("losetup: ./loop0: detach failed: {none}"));
+    assert_eq!(fake.message("-d dir/loop0"), format!("losetup: dir/loop0: detach failed: {none}"));
+    assert_eq!(fake.message("-c ./loop0"), format!("losetup: ./loop0: set capacity failed: {none}"));
+    assert_eq!(fake.message("./loop0"), format!("losetup: ./loop0: {none}"));
+    assert_eq!(fake.message("./loop1 @/img"), format!("losetup: ./loop1: failed to set up loop device: {none}"));
+    assert_eq!(fake.attached.keys().collect::<Vec<_>>(), [&0]);
+    // Nor does a file with a device's name have that device's values.
+    assert_eq!(fake.message("@/loop0"), format!("losetup: @/loop0: {none}"));
 }
 
 #[test]

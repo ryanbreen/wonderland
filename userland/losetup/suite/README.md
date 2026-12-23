@@ -22,4 +22,9 @@ printed on a real loop device.
 
 - `-b` together with `--direct-io` applies both. The reference applies one.
 - Devices are listed in the order of their numbers.
+- A device name with a slash in it is a path as it stands. The reference puts `/dev/`
+  before `./loop0` too, and so works on another device than the one named.
+- `-J` prints JSON with `-a`, `-j`, and a device too. The reference prints its older
+  lines there.
+- `-r -L -f` refuses to use a device that is not read-only.
 - An offset past the end of the file gets the warning for a file too small.

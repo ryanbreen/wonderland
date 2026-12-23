@@ -21,6 +21,7 @@ struct Fake {
 }
 
 const EPERM: i32 = 1;
+const EACCES: i32 = 13;
 
 impl Fake {
     fn call(&mut self, name: &'static str, detail: impl std::fmt::Display) -> io::Result<()> {
@@ -55,8 +56,12 @@ impl Kernel for Fake {
             _ => b"label".into(),
         })
     }
-    fn exists(&mut self, path: &str) -> bool {
-        !path.ends_with("time")
+    fn exists(&mut self, path: &str) -> io::Result<bool> {
+        // Only a failure is worth a line in the log.
+        if self.refuse.iter().any(|(refused, _)| refused.strip_prefix("exists ") == Some(path)) {
+            self.call("exists", path)?;
+        }
+        Ok(!path.ends_with("time"))
     }
     fn same(&mut self, one: &str, other: &str) -> io::Result<bool> {
         assert_eq!(one, "/proc/self/ns/user");
@@ -101,11 +106,17 @@ impl Kernel for Fake {
     fn setuid(&mut self, uid: u32) -> io::Result<()> {
         self.call("setuid", uid)
     }
+    fn retain_capabilities(&mut self) -> io::Result<()> {
+        self.call("retain", "")
+    }
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)> {
         self.call("caps", "").map_err(|e| ("capset failed", e))
     }
-    fn selinux(&mut self) -> bool {
-        self.selinux
+    fn selinux(&mut self) -> io::Result<bool> {
+        match self.refuse.iter().find(|(refused, _)| *refused == "selinux") {
+            Some((_, errno)) => Err(io::Error::from_raw_os_error(*errno)),
+            None => Ok(self.selinux),
+        }
     }
     fn set_label(&mut self, label: &[u8]) -> io::Result<()> {
         self.call("label", String::from_utf8_lossy(label))
@@ -206,6 +217,34 @@ fn a_user_namespace_gets_new_credentials() {
     );
 }
 
+/// A change from root to another user empties the permitted set, unless the
+/// kernel is told before it: capabilities(7).
+#[test]
+fn kept_capabilities_outlast_the_change_of_user() {
+    assert_eq!(
+        calls(Fake::default(), "-t 5 -U -S 1 --keep-caps true")[2..],
+        ["setns 1 0x10000000", "setgroups", "setgid 0", "retain", "setuid 1", "caps", EXEC]
+    );
+    // Root loses nothing.
+    assert_eq!(calls(Fake::default(), "-t 5 -U --keep-caps true")[5..], ["setuid 0", "caps", EXEC]);
+}
+
+/// The program would run in a namespace or a context of the caller's that it
+/// was to leave.
+#[test]
+fn what_cannot_be_looked_up_is_not_taken_for_absent() {
+    for (call, line, message) in [
+        ("exists /proc/self/ns/net", "-t 5 -a true", "stat of /proc/self/ns/net failed"),
+        ("exists /proc/self/ns/time", "-t 5 -a true", "stat of /proc/self/ns/time failed"),
+        ("selinux", "-t 5 -u -Z true", "cannot tell whether SELinux is running"),
+    ] {
+        let mut kernel = Fake { refuse: vec![(call, EACCES)], ..Fake::default() };
+        let expected = (1, String::new(), format!("nsenter: {message}: Permission denied\n"));
+        assert_eq!(run_on(&mut kernel, line), expected, "{line}");
+        assert!(!kernel.log.iter().any(|call| call.starts_with("setns") || call.starts_with("exec")), "{line}");
+    }
+}
+
 #[test]
 fn directories_are_open_before_the_namespaces_change() {
     assert_eq!(
@@ -285,6 +324,7 @@ fn a_refused_step_runs_nothing() {
         ("setgid", "-t 5 -u -G 5 true", "setgid() failed"),
         ("setuid", "-t 5 -u -S 5 true", "setuid() failed"),
         ("caps", "-t 5 -U --keep-caps true", "capset failed"),
+        ("retain", "-t 5 -U -S 1 --keep-caps true", "prctl(PR_SET_KEEPCAPS) failed"),
     ] {
         let mut kernel = Fake { refuse: vec![(call, EPERM)], ..Fake::default() };
         let expected = (1, String::new(), format!("nsenter: {message}: Operation not permitted\n"));

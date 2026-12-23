@@ -111,7 +111,7 @@ Options:
      --show                    print the name of the device set up
  -v, --verbose                 accepted for compatibility
 
- -J, --json                    print the --list table as JSON
+ -J, --json                    print the devices as JSON
  -l, --list                    print a table (the default)
  -n, --noheadings              leave out the table's headings
  -O, --output COLUMNS          choose the columns, or add some with +COLUMNS
@@ -204,9 +204,16 @@ fn number(device: &Path) -> Option<(&str, u32)> {
     Some((name, digits.parse().ok().filter(|_| plain)?))
 }
 
-/// A device name on the command line: `loop0` is /dev/loop0.
+/// The same for a device in /dev alone. A path that ends in `loop0` elsewhere
+/// can lead to any device.
+fn standard(device: &Path) -> Option<(&str, u32)> {
+    number(device).filter(|_| device.parent() == Some(Path::new("/dev")))
+}
+
+/// A device name on the command line: `loop0` is /dev/loop0, and a path is
+/// itself.
 fn device_path(name: &OsStr) -> PathBuf {
-    Path::new("/dev").join(name)
+    if name.as_bytes().contains(&b'/') { name.into() } else { Path::new("/dev").join(name) }
 }
 
 /// The system whose `/sys` and `/dev` are under `root`.
@@ -227,14 +234,14 @@ struct Device {
 
 impl Loops<'_> {
     fn under(&self, path: &Path) -> PathBuf {
-        self.root.join(path.strip_prefix("/").unwrap_or(path))
+        path.strip_prefix("/").map_or_else(|_| path.into(), |path| self.root.join(path))
     }
 
     fn device(&mut self, path: PathBuf) -> Device {
         let node = fs::metadata(self.under(&path)).ok();
-        let sys = match number(&path) {
+        let sys = match standard(&path) {
             Some((name, _)) => self.root.join("sys/block").join(name),
-            // A device node with another name.
+            // A device node with another name or in another place.
             None => {
                 let id = node.as_ref().filter(|node| node.file_type().is_block_device()).map(MetadataExt::rdev);
                 let (major, minor) = bu_mount::device(id.unwrap_or(0));
@@ -478,7 +485,8 @@ impl<'a> Options<'a> {
     }
 
     fn show(&self, devices: &[Device], table: bool, out: &mut dyn Write) -> Result<(), Failure> {
-        let written = if table {
+        // JSON has one form, that of the table.
+        let written = if table || self.format == Format::Json {
             let columns = match &self.columns {
                 Some(columns) => columns.clone(),
                 None => columns(OsStr::new(&DEFAULT.join(",")))?,
@@ -541,6 +549,10 @@ impl Work<'_> {
                 continue;
             }
             if find && (start, limit) == (other, its_limit) {
+                if o.has("read-only") && !device.flag("ro", loopdev::READ_ONLY) {
+                    let (file, device) = (file.to_string_lossy(), device.path.display());
+                    return fail(format!("{file}: {device} shows this data, but is not read-only"));
+                }
                 return Ok(Some(device.path));
             }
             return fail(format!("{}: overlapping loop device exists", file.to_string_lossy()));
@@ -583,7 +595,7 @@ impl Work<'_> {
             let device = match &device {
                 Some(device) => {
                     // A failure shows when the device does not open.
-                    if let Some((_, n)) = number(device) {
+                    if let Some((_, n)) = standard(device) {
                         let _ = self.loops.kernel.add_device(n);
                     }
                     device.clone()

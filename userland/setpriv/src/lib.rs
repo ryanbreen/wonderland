@@ -153,7 +153,7 @@ pub trait Kernel: Accounts {
     fn death_signal(&mut self) -> io::Result<i32>;
     fn set_death_signal(&mut self, signal: i32) -> io::Result<()>;
     fn set_tracer(&mut self, pid: i32) -> io::Result<()>;
-    fn selinux(&mut self) -> bool;
+    fn selinux(&mut self) -> io::Result<bool>;
     fn apparmor(&mut self) -> bool;
     /// The SELinux context the next program runs in.
     fn set_label(&mut self, label: &OsStr) -> io::Result<()>;
@@ -247,7 +247,7 @@ impl Kernel for System {
     fn set_tracer(&mut self, pid: i32) -> io::Result<()> {
         bu_sys::privilege::set_tracer(pid)
     }
-    fn selinux(&mut self) -> bool {
+    fn selinux(&mut self) -> io::Result<bool> {
         bu_privilege::selinux()
     }
     fn apparmor(&mut self) -> bool {
@@ -608,7 +608,7 @@ impl<'a> Plan<'a> {
             kernel.set_no_new_privs().map_err(|e| failure("disallow granting new privileges failed", &e))?;
         }
         if let Some(label) = self.label {
-            if !kernel.selinux() {
+            if !kernel.selinux().map_err(|e| failure("cannot tell whether SELinux is running", &e))? {
                 return Err("SELinux is not running".into());
             }
             kernel.set_label(label).map_err(|e| failure("cannot set the SELinux label", &e))?;
@@ -716,13 +716,24 @@ fn failure(action: &str, error: &io::Error) -> String {
     format!("{action}: {}", bu_diag::file_error(error))
 }
 
-/// How many capabilities the kernel has: the first number it does not know.
-/// A kernel that cannot say gets all the names, and refuses their use itself.
-fn count(kernel: &mut dyn Kernel) -> u32 {
-    match (0..63).find(|&bit| kernel.holds(Set::Bounding, bit).is_err()) {
-        Some(0) => CAPABILITIES.len() as u32,
-        known => known.unwrap_or(63),
+/// How many capabilities the kernel has: the first number it does not know,
+/// for which PR_CAPBSET_READ(2const) gives EINVAL. After any other error the
+/// ones past it are unknown. A kernel without the call gets all the names, and
+/// refuses their use itself.
+fn count(kernel: &mut dyn Kernel) -> io::Result<u32> {
+    // errno(3): the same number on every host here.
+    const EINVAL: i32 = 22;
+    for bit in 0..63 {
+        match kernel.holds(Set::Bounding, bit) {
+            Ok(_) => {}
+            Err(e) if bit == 0 && (e.raw_os_error() == Some(EINVAL) || e.kind() == io::ErrorKind::Unsupported) => {
+                return Ok(CAPABILITIES.len() as u32);
+            }
+            Err(e) if e.raw_os_error() == Some(EINVAL) => return Ok(bit),
+            Err(e) => return Err(e),
+        }
     }
+    Ok(63)
 }
 
 fn capability_name(bit: u32) -> String {
@@ -809,19 +820,33 @@ pub fn run(args: &[OsString], kernel: &mut dyn Kernel, out: &mut dyn Write, err:
     let given = |name: &str| parsed.options.iter().filter(|option| option.name == name).count();
     let (total, dumps, lists) = (parsed.options.len() + parsed.operands.len(), given("dump"), given("list-caps"));
     let count = count(kernel);
+    let unknown = |e: &io::Error| failure("cannot read the capability bounding set", e);
     if dumps > 0 {
         if total > dumps {
             return fail("--dump is incompatible with all other options", 1);
         }
-        return dump(dumps, count, kernel, out, err).unwrap_or(1);
+        // The dump meets the same error again, and shows it.
+        return dump(dumps, count.unwrap_or(CAPABILITIES.len() as u32), kernel, out, err).unwrap_or(1);
     }
     if lists > 0 {
         if total > 1 {
             return fail("--list-caps must be specified alone", 1);
         }
+        let count = match count {
+            Ok(count) => count,
+            Err(e) => return fail(&unknown(&e), 1),
+        };
         let text: String = (0..count).map(|bit| capability_name(bit) + "\n").collect();
         return u8::from(out.write_all(text.as_bytes()).is_err());
     }
+    let count = match count {
+        Ok(count) => count,
+        // Only a change of capabilities needs the number.
+        Err(e) if ["inh-caps", "ambient-caps", "bounding-set"].iter().any(|name| given(name) > 0) => {
+            return fail(&unknown(&e), REFUSED);
+        }
+        Err(_) => 0,
+    };
     let mut plan = match Plan::new(&parsed.options, count, kernel) {
         Ok(plan) => plan,
         Err(message) => return fail(&message, 1),

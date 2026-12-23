@@ -11,12 +11,15 @@ number, so the cases print it alone, or only the types. breplay lets the suite r
 that list them unsupported there.
 
 The host tests (`cargo test -p lsns`) cover the trees by owner and by
-parent, persistent namespaces and their mounts, network namespace IDs, each
-column, the processes of one namespace, and the filter, on a made-up process
-table whose expected text the reference printed for the same arrangement.
+parent, persistent namespaces and their mounts, a namespace that only its child
+keeps, network namespace IDs, each column, the processes of one namespace, and the
+filter, on a made-up process table whose expected text the reference printed for the
+same arrangement, apart from the exceptions.
 
 ## Exceptions
 
+- A namespace that only a child namespace keeps has a row in every list, and `-P`
+  finds it. The reference shows it in a tree by owner or by parent alone.
 - No column is cut to the width of a terminal, so `-u` changes nothing.
 - `-Q` also works with a NAMESPACE operand.
 - A process whose namespaces cannot be read is skipped, and a kernel without

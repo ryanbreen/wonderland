@@ -8,6 +8,10 @@ use super::*;
 #[derive(Default)]
 struct Fake {
     refuse: Option<i32>,
+    /// The kernel has process descriptors, but no pidfs.
+    shared: bool,
+    /// Each process ends, and another takes its ID, once its descriptor is open.
+    ends: bool,
 }
 
 impl Kernel for Fake {
@@ -19,8 +23,11 @@ impl Kernel for Fake {
             _ => Err(io::Error::from_raw_os_error(ESRCH)),
         }
     }
-    fn inode(&mut self, process: &i32) -> io::Result<u64> {
-        Ok(1766834 + *process as u64)
+    fn inode(&mut self, process: &i32) -> io::Result<Option<u64>> {
+        Ok((!self.shared).then_some(1766834 + *process as u64))
+    }
+    fn alive(&mut self, _: &i32) -> io::Result<bool> {
+        Ok(!self.ends)
     }
     fn namespace(&mut self, _: &i32, pid: i32, kind: &str) -> io::Result<u64> {
         match (pid, kind) {
@@ -67,13 +74,37 @@ fn an_inode_number_guards_against_another_process() {
     assert_eq!(call(&["--utsns", "8:1"]), (1, String::new(), gone.into()));
 }
 
+/// The descriptor names the process that was checked. Its ID does so only while
+/// that process is there.
+#[test]
+fn a_namespace_is_that_of_the_process_that_was_checked() {
+    let gone = "getino: failed to obtain a valid file descriptor for PID 8: No such process\n";
+    let mut kernel = Fake { ends: true, ..Fake::default() };
+    for operand in ["8:1766842", "8"] {
+        assert_eq!(with(&mut kernel, &["--utsns", operand]), (1, String::new(), gone.into()), "{operand}");
+    }
+    // The inode number of the descriptor stays right.
+    assert_eq!(with(&mut kernel, &["8:1766842"]).1, "1766842\n");
+}
+
+/// Before pidfs, every process descriptor had the same inode number.
+#[test]
+fn a_kernel_without_pidfs_cannot_tell_processes_apart() {
+    let mut kernel = Fake { shared: true, ..Fake::default() };
+    let refused = "getino: the kernel gives PID 8 no inode number of its own, which needs pidfs (Linux 6.9)\n";
+    for args in [&["8"][..], &["--pidfs", "8"], &["8:33"], &["--utsns", "8:33"]] {
+        assert_eq!(with(&mut kernel, args), (1, String::new(), refused.into()), "{args:?}");
+    }
+    assert_eq!(with(&mut kernel, &["--utsns", "8"]).1, "4026532555\n");
+}
+
 #[test]
 fn the_first_failure_ends_the_run() {
     let missing = "getino: failed to obtain a valid file descriptor for PID 9: No such process\n";
     assert_eq!(call(&["8", "9", "1"]), (1, "1766842\n".into(), missing.into()));
     let refused = "getino: failed to read the uts namespace of PID 1: Permission denied\n";
     assert_eq!(call(&["--utsns", "1"]), (1, String::new(), refused.into()));
-    let mut old = Fake { refuse: Some(if cfg!(target_os = "linux") { 38 } else { 78 }) };
+    let mut old = Fake { refuse: Some(if cfg!(target_os = "linux") { 38 } else { 78 }), ..Fake::default() };
     assert_eq!(
         with(&mut old, &["8"]).2,
         "getino: failed to obtain a valid file descriptor for PID 8: Function not implemented\n"

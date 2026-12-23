@@ -14,8 +14,8 @@ call, and declares the rest unsupported on hosts.
 The host tests (`cargo test -p nsenter`) cover the order in which namespaces are
 entered, a user namespace first and last, the parent of a user namespace, a
 socket's network, `follow`, `--env`, `--join-cgroup`, `--follow-context`, a kernel
-without pidfds, the child of a PID namespace, exit statuses 126 and 127, and each
-call that can be refused.
+without pidfds, a namespace or an SELinux state that cannot be looked up, the child
+of a PID namespace, exit statuses 126 and 127, and each call that can be refused.
 
 ## Exceptions
 

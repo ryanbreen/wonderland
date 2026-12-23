@@ -116,6 +116,9 @@ impl Kernel for Fake {
     fn setuid(&mut self, uid: u32) -> io::Result<()> {
         self.call("setuid", uid)
     }
+    fn retain_capabilities(&mut self) -> io::Result<()> {
+        self.call("retain", "")
+    }
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)> {
         self.call("caps", "").map_err(|e| ("capset failed", e))
     }
@@ -166,6 +169,9 @@ fn one_process_maps_itself_and_prepares_the_program() {
             "mount proc /proc proc 0xe",
             "setgroups",
             "setgid 2",
+            // A change from root to another user empties the permitted set,
+            // unless the kernel is told before it: capabilities(7).
+            "retain",
             "setuid 1",
             "caps",
             "exec true",
@@ -292,6 +298,7 @@ fn a_refused_step_runs_nothing() {
         ("setgid", "-G 5 true", "setgid() failed"),
         ("setuid", "-S 5 true", "setuid() failed"),
         ("caps", "-r --keep-caps true", "capset failed"),
+        ("retain", "-U -S 1 --keep-caps true", "prctl(PR_SET_KEEPCAPS) failed"),
         ("death", "--kill-child true", "prctl failed"),
         ("write", "-U --setgroups deny true", "write failed /proc/self/setgroups"),
         ("write", "-T --monotonic 1 true", "failed to write to /proc/self/timens_offsets"),

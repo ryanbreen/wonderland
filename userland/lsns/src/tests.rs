@@ -17,34 +17,53 @@ const INNER_USER: u64 = 4026532951;
 const INNER_MNT: u64 = 4026532952;
 const INNER_PID: u64 = 4026532953;
 
-struct Fake(PathBuf);
+/// No process or mount has it, but in a system with a middle INNER_USER is its
+/// child.
+const MIDDLE_USER: u64 = 4026532900;
+
+struct Fake {
+    root: PathBuf,
+    middle: bool,
+}
 
 impl Kernel for Fake {
-    fn relations(&mut self, path: &Path, kind: &str) -> Relations {
-        let id = match path.strip_prefix(self.0.join("proc")) {
+    fn chain(&mut self, path: &Path, kind: &'static str) -> Vec<Known> {
+        let id = match path.strip_prefix(self.root.join("proc")) {
             Ok(_) => identity(fs::read_link(path).unwrap().as_os_str().as_bytes()).unwrap().1,
             Err(_) if path == Path::new("/run/n1") => HELD_NET,
             Err(_) => HELD_UTS,
         };
         assert!(id == HELD_NET || id == HELD_UTS || path.to_str().unwrap().ends_with(kind));
-        let parent = match id {
-            INNER_USER => USER,
-            INNER_PID => PID,
-            _ => 0,
-        };
-        let owner = match id {
-            USER => 0,
-            INNER_MNT | INNER_PID => INNER_USER,
-            _ => USER,
-        };
-        Relations { parent, owner, uid: Some(0) }
+        let above = if self.middle { MIDDLE_USER } else { USER };
+        let mut chain: Vec<Known> = Vec::new();
+        let mut next = vec![(id, kind)];
+        while let Some((id, kind)) = next.pop() {
+            let parent = match id {
+                INNER_USER => above,
+                MIDDLE_USER => USER,
+                INNER_PID => PID,
+                _ => 0,
+            };
+            let owner = match id {
+                USER => 0,
+                INNER_USER => above,
+                INNER_MNT | INNER_PID => INNER_USER,
+                _ => USER,
+            };
+            chain.push((id, kind, Relations { parent, owner, uid: Some(0) }));
+            next.extend([(owner, "user"), (parent, kind)].into_iter().filter(|(id, _)| *id != 0));
+        }
+        chain
     }
     fn network_id(&mut self, _: &Path) -> String {
         "unassigned".into()
     }
 }
 
-struct System(PathBuf);
+struct System {
+    root: PathBuf,
+    middle: bool,
+}
 
 impl System {
     fn new(name: &str) -> Self {
@@ -78,12 +97,12 @@ impl System {
 31 20 0:4 net:[{HELD_NET}] /run/n2 rw - nsfs nsfs rw\n32 20 0:4 uts:[{HELD_UTS}] /run/u1 rw - nsfs nsfs rw\n"
         );
         fs::write(root.join("proc/1/mountinfo"), mounts).unwrap();
-        Self(root)
+        Self { root, middle: false }
     }
     fn call(&self, args: &[&str]) -> (u8, String, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let status = run(&args, &self.0, &mut Fake(self.0.clone()), &mut out, &mut err);
+        let status = run(&args, &self.root, &mut Fake { root: self.root.clone(), middle: self.middle }, &mut out, &mut err);
         // Whether the tree is ASCII depends on the locale of the test run.
         let out = String::from_utf8(out).unwrap().replace("├─", "|-").replace("└─", "`-").replace("│ ", "| ");
         (status, out, String::from_utf8(err).unwrap())
@@ -98,7 +117,7 @@ impl System {
 }
 impl Drop for System {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -163,6 +182,21 @@ fn a_persistent_namespace_has_no_process() {
     );
     assert_eq!(system.table("-P -W -t net -n -o NSFS"), "/run/n1,/run/n2\n");
     assert!(system.table("-P -J -o NSFS,PID").contains("\"nsfs\": \"/run/n1,/run/n2\",\n         \"pid\": null\n"));
+}
+
+/// Its number shows as a parent, so it has a row of its own.
+#[test]
+fn a_namespace_that_only_a_child_keeps_has_a_row() {
+    let mut system = System::new("child");
+    system.middle = true;
+    assert_eq!(system.table("-P -t user -o NS,TYPE,NPROCS,PID,USER,PNS,ONS"), "        NS TYPE  NPROCS PID USER        PNS        ONS
+4026532900 user       0     root 4026531837 4026531837
+");
+    assert_eq!(system.table("-n -t user -o NS"), "4026531837\n4026532900\n4026532951\n");
+    assert_eq!(system.table("4026532900"), "");
+    assert_eq!(system.table("--tree=parent -t user -n -o NS"), "4026531837\n`-4026532900\n  `-4026532951\n");
+    // A process belongs to its own namespace, not to those above it.
+    assert_eq!(system.table("-p 103 -t user -n -o NS"), "4026532951\n");
 }
 
 #[test]
@@ -244,7 +278,7 @@ fn a_filter_picks_rows() {
 #[test]
 fn a_system_without_namespaces_is_an_error() {
     let system = System::new("none");
-    fs::remove_file(system.0.join("proc/self")).unwrap();
+    fs::remove_file(system.root.join("proc/self")).unwrap();
     let (status, out, err) = system.call(&[]);
     assert_eq!((status, out.as_str()), (1, ""));
     assert!(err.ends_with("/proc/self/ns: No such file or directory\n"), "{err}");

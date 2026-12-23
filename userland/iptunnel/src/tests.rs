@@ -163,7 +163,10 @@ fn show_selects_by_address_device_and_key() {
         ("show key 7", &["a"]),
         ("show ikey 6", &[]),
         ("show remote any ttl 9", &["gre0", "a", "b"]),
+        // The reference shows the base device alone, whatever else is given.
         ("show mode gre", &["gre0"]),
+        ("show mode gre remote 127.0.0.2", &["gre0"]),
+        ("show a mode gre", &["a"]),
         ("show gre0", &["gre0"]),
     ] {
         assert_eq!(names(&mut fake, line), expected, "{line}");
@@ -196,5 +199,6 @@ fn help_and_version() {
     assert_eq!(call(&mut Fake::default(), "-h"), (0, USAGE.into(), String::new()));
     assert_eq!(call(&mut Fake::default(), "--version show").0, 0);
     assert_eq!(call(&mut Fake::default(), "help"), (3, String::new(), USAGE.into()));
+    assert_eq!(call(&mut Fake::default(), "add a b"), (3, String::new(), USAGE.into()));
     assert_eq!(call(&mut Fake::default(), "-f"), (3, String::new(), USAGE.into()));
 }

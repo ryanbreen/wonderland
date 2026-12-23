@@ -181,9 +181,10 @@ pub fn keep_capabilities() -> Result<(), (&'static str, io::Error)> {
     held.try_for_each(|bit| set_ambient(bit, true)).map_err(|e| ("prctl(PR_CAP_AMBIENT) failed", e))
 }
 
-/// Whether the kernel runs SELinux.
-pub fn selinux() -> bool {
-    Path::new("/sys/fs/selinux/enforce").exists()
+/// Whether the kernel runs SELinux, which then has its filesystem mounted. An
+/// error means that this is not known.
+pub fn selinux() -> io::Result<bool> {
+    Path::new("/sys/fs/selinux/enforce").try_exists()
 }
 
 /// Set the SELinux context for the next execve(2): proc(5).

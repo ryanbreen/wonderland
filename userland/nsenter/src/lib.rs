@@ -112,7 +112,8 @@ pub trait Kernel {
     fn open_to_write(&mut self, path: &str) -> io::Result<Handle>;
     fn write(&mut self, file: Handle, bytes: &[u8]) -> io::Result<()>;
     fn read(&mut self, path: &str) -> io::Result<Vec<u8>>;
-    fn exists(&mut self, path: &str) -> bool;
+    /// Whether there is such a file. An error means that this is not known.
+    fn exists(&mut self, path: &str) -> io::Result<bool>;
     /// Whether two paths lead to one file.
     fn same(&mut self, one: &str, other: &str) -> io::Result<bool>;
     /// The owner and group of a file.
@@ -135,9 +136,11 @@ pub trait Kernel {
     fn clear_groups(&mut self) -> io::Result<()>;
     fn setgid(&mut self, gid: u32) -> io::Result<()>;
     fn setuid(&mut self, uid: u32) -> io::Result<()>;
+    /// Let the permitted capabilities outlast a change of user from root.
+    fn retain_capabilities(&mut self) -> io::Result<()>;
     /// Make the permitted capabilities ambient. The error names the call.
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)>;
-    fn selinux(&mut self) -> bool;
+    fn selinux(&mut self) -> io::Result<bool>;
     /// The SELinux context the next program runs in.
     fn set_label(&mut self, label: &[u8]) -> io::Result<()>;
     fn fork(&mut self) -> io::Result<Fork>;
@@ -174,8 +177,8 @@ impl Kernel for System {
     fn read(&mut self, path: &str) -> io::Result<Vec<u8>> {
         std::fs::read(path)
     }
-    fn exists(&mut self, path: &str) -> bool {
-        std::fs::metadata(path).is_ok()
+    fn exists(&mut self, path: &str) -> io::Result<bool> {
+        std::path::Path::new(path).try_exists()
     }
     fn same(&mut self, one: &str, other: &str) -> io::Result<bool> {
         let id = |path: &str| std::fs::metadata(path).map(|data| (data.dev(), data.ino()));
@@ -222,10 +225,13 @@ impl Kernel for System {
     fn setuid(&mut self, uid: u32) -> io::Result<()> {
         bu_sys::process::setuid(uid)
     }
+    fn retain_capabilities(&mut self) -> io::Result<()> {
+        bu_sys::privilege::keep_capabilities(true)
+    }
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)> {
         bu_privilege::keep_capabilities()
     }
-    fn selinux(&mut self) -> bool {
+    fn selinux(&mut self) -> io::Result<bool> {
         bu_privilege::selinux()
     }
     fn set_label(&mut self, label: &[u8]) -> io::Result<()> {
@@ -379,14 +385,15 @@ impl<'a> Plan<'a> {
             .transpose()
     }
 
-    /// Enter every namespace that the kernel has. The user namespace counts
+    /// Enter every namespace that the kernel has: it has no file for a type that
+    /// it lacks, and any other failure to find one is an error. The user namespace counts
     /// only if it is another one: joining it again would bring back
     /// capabilities that the caller has dropped.
     fn enter_all(&mut self, kernel: &mut dyn Kernel) -> Result<(), String> {
         let theirs = format!("/proc/{}/ns/user", self.target.unwrap_or(0));
         for (index, (_, _, link)) in NAMESPACES.iter().enumerate() {
             let own = format!("/proc/self/{link}");
-            if self.enter[index] || !kernel.exists(&own) {
+            if self.enter[index] || !kernel.exists(&own).map_err(|e| failure(format!("stat of {own} failed"), &e))? {
                 continue;
             }
             self.enter[index] = index != USER
@@ -456,7 +463,7 @@ impl<'a> Plan<'a> {
             let path = format!("{CGROUPS}/{}/cgroup.procs", String::from_utf8_lossy(group));
             opened.cgroup = Some(kernel.open_to_write(&path).map_err(|e| failure(format!("cannot open {path}"), &e))?);
         }
-        if self.context && kernel.selinux() {
+        if self.context && kernel.selinux().map_err(|e| failure("cannot tell whether SELinux is running", &e))? {
             let path = format!("/proc/{}/attr/current", self.target.ok_or(NO_TARGET)?);
             let label = kernel.read(&path).map_err(|e| failure(format!("cannot open {path}"), &e))?;
             opened.context = Some(label);
@@ -583,10 +590,15 @@ impl<'a> Plan<'a> {
             }
             kernel.setgid(gid).map_err(|e| error(failure("setgid() failed", &e)))?;
         }
+        let keep = self.keep && self.enter[USER];
         if let Some(uid) = uid {
+            // Leaving root would empty the permitted set: capabilities(7).
+            if keep && uid != 0 {
+                kernel.retain_capabilities().map_err(|e| error(failure("prctl(PR_SET_KEEPCAPS) failed", &e)))?;
+            }
             kernel.setuid(uid).map_err(|e| error(failure("setuid() failed", &e)))?;
         }
-        if self.keep && self.enter[USER] {
+        if keep {
             kernel.keep_capabilities().map_err(|(call, e)| error(failure(call, &e)))?;
         }
         if let Some(label) = &opened.context {

@@ -16,5 +16,8 @@ file, and a kernel that refuses.
 
 ## Exceptions
 
-An error number above 4095 is refused. The reference takes it, and the call fails
-with 4095.
+- Without a program, the diagnostic is the bare hint `Try 'enosys --help' for more
+  information.`, with no `enosys: ` line before it. Those are the reference's bytes,
+  as the goldens of `no-program` and `no-arguments` record them.
+- An error number above 4095 is refused. The reference takes it, and the call fails
+  with 4095.

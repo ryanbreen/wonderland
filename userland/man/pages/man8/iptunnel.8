@@ -18,8 +18,10 @@ does the same with its tunnel object.
 A word can be cut short: a for add, d for del, and s for show. list is the same
 as show. With \-s, show also prints each tunnel's counters.
 .PP
-show without NAME prints every tunnel, and with parameters only those that
-match them. add without NAME lets the kernel name the device. A change needs
+show without NAME prints every tunnel, and with an address, a device, or a key
+only those that match it. With a mode and no NAME, show prints only the base
+device of that mode (tunl0, gre0, or sit0), and ignores the other parameters.
+add without NAME lets the kernel name the device. A change needs
 the CAP_NET_ADMIN capability.
 .SH PARAMETERS
 .TP
@@ -54,8 +56,8 @@ A diagnostic from the kernel starts with "ioctl:" and has no program name, as
 in net\-tools. "ioctl: No such device" means that there is no such tunnel, or
 that the kernel lacks the kind.
 .SH EXIT STATUS
-0 on success. 1 for bad usage or an address that is not one. 255 when a tunnel
-is refused.
+0 on success. 1 for an address that is not one, 3 for bad usage, and 255 when a
+tunnel is refused.
 .SH EXAMPLE
 .EX
 iptunnel add tun1 mode gre remote REMOTE local LOCAL ttl 64

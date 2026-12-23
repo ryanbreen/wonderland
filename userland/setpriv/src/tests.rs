@@ -15,6 +15,8 @@ struct Fake {
     bounding: u64,
     ambient: u64,
     capabilities: u32,
+    /// The capability whose lookup fails, with the error number.
+    unreadable: Option<(u32, i32)>,
     signal: i32,
     merged: bool,
 }
@@ -29,6 +31,7 @@ impl Default for Fake {
             bounding: ALL,
             ambient: 0,
             capabilities: 41,
+            unreadable: None,
             signal: 0,
             merged: true,
         }
@@ -37,7 +40,9 @@ impl Default for Fake {
 
 const ALL: u64 = (1 << 41) - 1;
 const EPERM: i32 = 1;
+const EACCES: i32 = 13;
 const EINVAL: i32 = 22;
+const ENOSYS: i32 = if cfg!(target_os = "linux") { 38 } else { 78 };
 
 impl Fake {
     fn call(&self, name: &'static str, detail: impl std::fmt::Debug) -> io::Result<()> {
@@ -101,6 +106,9 @@ impl Kernel for Fake {
     }
     fn holds(&mut self, set: Set, capability: u32) -> io::Result<bool> {
         self.check("holds")?;
+        if let Some((_, errno)) = self.unreadable.filter(|(unreadable, _)| *unreadable == capability) {
+            return Err(io::Error::from_raw_os_error(errno));
+        }
         if capability >= self.capabilities {
             return Err(io::Error::from_raw_os_error(EINVAL));
         }
@@ -128,8 +136,8 @@ impl Kernel for Fake {
     fn set_tracer(&mut self, pid: i32) -> io::Result<()> {
         self.call("tracer", pid)
     }
-    fn selinux(&mut self) -> bool {
-        true
+    fn selinux(&mut self) -> io::Result<bool> {
+        self.check("selinux").map(|()| true)
     }
     fn apparmor(&mut self) -> bool {
         true
@@ -279,8 +287,41 @@ fn capabilities_go_by_the_kernels_count() {
     let mut kernel = Fake { capabilities: 42, ..Fake::default() };
     assert!(run_on(&mut kernel, "--list-caps").1.ends_with("\nbpf\ncheckpoint_restore\ncap_41\n"));
     // A kernel that cannot say gets the names of capabilities(7).
-    let mut kernel = Fake { refuse: Some(("holds", 38)), ..Fake::default() };
+    let mut kernel = Fake { refuse: Some(("holds", ENOSYS)), ..Fake::default() };
     assert_eq!(run_on(&mut kernel, "--list-caps").1.lines().count(), 41);
+}
+
+/// Only EINVAL says that a capability does not exist. After any other error the
+/// ones past it are unknown, and a program that ran would keep them.
+#[test]
+fn a_capability_that_cannot_be_read_ends_the_run() {
+    let message = "setpriv: cannot read the capability bounding set: Operation not permitted\n";
+    for unreadable in [0, 7] {
+        for (line, status) in [
+            ("--bounding-set=-all true", 127),
+            ("--ambient-caps=-all true", 127),
+            ("--inh-caps=-all --reuid 5 true", 127),
+            ("--list-caps", 1),
+        ] {
+            let mut kernel = Fake { unreadable: Some((unreadable, EPERM)), ..Fake::default() };
+            assert_eq!(run_on(&mut kernel, line), (status, String::new(), message.into()), "{line}");
+            assert!(kernel.log.borrow().is_empty(), "{line}");
+        }
+    }
+    // The rest needs no count, and the dump shows what it can.
+    let mut kernel = Fake { unreadable: Some((7, EPERM)), ..Fake::default() };
+    run_on(&mut kernel, "--nnp true");
+    assert!(kernel.log.borrow().last().unwrap().starts_with("exec"));
+    let (status, out, _) = run_on(&mut kernel, "-d");
+    assert_eq!(status, 1);
+    assert!(out.contains("\nCapability bounding set: [unknown]\n"));
+}
+
+#[test]
+fn a_label_needs_an_answer_about_selinux() {
+    let mut kernel = Fake { refuse: Some(("selinux", EACCES)), ..Fake::default() };
+    let expected = "setpriv: cannot tell whether SELinux is running: Permission denied\n";
+    assert_eq!(run_on(&mut kernel, "--selinux-label x true"), (127, String::new(), expected.into()));
 }
 
 #[test]

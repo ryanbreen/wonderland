@@ -10,7 +10,8 @@ losetup \- set up and control loop devices
 .SH DESCRIPTION
 A loop device shows a file as a block device, so the file can hold a file
 system or a partition table. losetup sets devices up, detaches them, and lists
-them. LOOPDEV can be written loop0 for /dev/loop0.
+them. LOOPDEV can be written loop0 for /dev/loop0. A name with a slash in it,
+such as ./loop0, is a path as it stands.
 .PP
 With no option, and with \-a or \-l, losetup prints a table of the devices in
 use. With LOOPDEV alone it prints one line about that device.
@@ -37,7 +38,7 @@ Read the size of the file again, after it has changed.
 List the devices that show FILE. With \-o, only those that start at that offset.
 .TP
 \fB\-L\fR, \fB\-\-nooverlap\fR
-Refuse a file whose data another device already shows. With \-f, use the device that shows exactly this data.
+Refuse a file whose data another device already shows. With \-f, use the device that shows exactly this data. With \-r too, that device must be read\-only.
 .TP
 \fB\-o\fR, \fB\-\-offset\fR \fINUM\fR
 Start NUM bytes into the file. NUM can have a suffix, such as K, M, G, KiB, or KB.
@@ -67,7 +68,7 @@ Print the name of the device after \-f FILE sets it up.
 Accepted for compatibility.
 .TP
 \fB\-J\fR, \fB\-\-json\fR
-Print the table as JSON.
+Print the table as JSON, also with \-a, \-j, or LOOPDEV.
 .TP
 \fB\-l\fR, \fB\-\-list\fR
 Print the table.

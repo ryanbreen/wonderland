@@ -177,6 +177,8 @@ pub trait Kernel: Accounts {
     fn clear_groups(&mut self) -> io::Result<()>;
     fn setgid(&mut self, gid: u32) -> io::Result<()>;
     fn setuid(&mut self, uid: u32) -> io::Result<()>;
+    /// Let the permitted capabilities outlast a change of user from root.
+    fn retain_capabilities(&mut self) -> io::Result<()>;
     /// Make the permitted capabilities ambient. The error names the call.
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)>;
     /// Run a program and wait for it.
@@ -284,6 +286,9 @@ impl Kernel for System {
     }
     fn setuid(&mut self, uid: u32) -> io::Result<()> {
         bu_sys::process::setuid(uid)
+    }
+    fn retain_capabilities(&mut self) -> io::Result<()> {
+        bu_sys::privilege::keep_capabilities(true)
     }
     fn keep_capabilities(&mut self) -> Result<(), (&'static str, io::Error)> {
         bu_privilege::keep_capabilities()
@@ -724,10 +729,15 @@ impl<'a> Plan<'a> {
             kernel.clear_groups().map_err(|e| failure("setgroups failed", &e))?;
             kernel.setgid(gid).map_err(|e| failure("setgid() failed", &e))?;
         }
+        let keep = self.keep && self.flags & NEWUSER != 0;
         if let Some(uid) = self.uid {
+            // Leaving root would empty the permitted set: capabilities(7).
+            if keep && uid != 0 {
+                kernel.retain_capabilities().map_err(|e| failure("prctl(PR_SET_KEEPCAPS) failed", &e))?;
+            }
             kernel.setuid(uid).map_err(|e| failure("setuid() failed", &e))?;
         }
-        if self.keep && self.flags & NEWUSER != 0 {
+        if keep {
             kernel.keep_capabilities().map_err(|(call, e)| failure(call, &e))?;
         }
         if self.uid.is_some() || self.gid.is_some() {

@@ -8,11 +8,15 @@
 //! observed as a black box (tools/bcapture/getino.Dockerfile).
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
+use bu_sys::namespace::{filesystem_type, PIDFS_MAGIC};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     process::ExitCode,
 };
 
@@ -74,10 +78,13 @@ pub trait Kernel {
     /// A held process, so its ID keeps its meaning.
     type Process;
     fn open(&mut self, pid: i32) -> io::Result<Self::Process>;
-    /// The inode number of the process descriptor.
-    fn inode(&mut self, process: &Self::Process) -> io::Result<u64>;
+    /// The inode number of the process descriptor, or None where the kernel
+    /// gives a process no number of its own.
+    fn inode(&mut self, process: &Self::Process) -> io::Result<Option<u64>>;
     /// The inode number of a namespace of the process.
     fn namespace(&mut self, process: &Self::Process, pid: i32, kind: &str) -> io::Result<u64>;
+    /// Whether the held process has not ended, so that its ID is still its own.
+    fn alive(&mut self, process: &Self::Process) -> io::Result<bool>;
 }
 
 struct System;
@@ -86,8 +93,17 @@ impl Kernel for System {
     fn open(&mut self, pid: i32) -> io::Result<File> {
         bu_sys::namespace::open_process(pid).map(File::from)
     }
-    fn inode(&mut self, process: &File) -> io::Result<u64> {
-        process.metadata().map(|m| m.ino())
+    fn inode(&mut self, process: &File) -> io::Result<Option<u64>> {
+        // Elsewhere all process descriptors share one inode.
+        if filesystem_type(process.as_fd())? != PIDFS_MAGIC {
+            return Ok(None);
+        }
+        process.metadata().map(|m| Some(m.ino()))
+    }
+    fn alive(&mut self, process: &File) -> io::Result<bool> {
+        // A process descriptor turns readable when its process ends:
+        // pidfd_open(2).
+        Ok(!bu_sys::terminal::poll_inputs(&[process.as_fd()], 0)?[0])
     }
     fn namespace(&mut self, _: &File, pid: i32, kind: &str) -> io::Result<u64> {
         // The link leads to a file on nsfs, whose inode names the namespace.
@@ -159,23 +175,39 @@ pub fn run<K: Kernel>(args: &[OsString], kernel: &mut K, out: &mut dyn Write, er
             Ok(process) => process,
             Err(e) => return fail(unavailable(&bu_diag::file_error(&e))),
         };
+        const GONE: &str = "No such process";
         let own = match kernel.inode(&process) {
             Ok(inode) => inode,
             Err(e) => return fail(unavailable(&bu_diag::file_error(&e))),
         };
+        if own.is_none() && (kind.is_none() || expected.is_some()) {
+            return fail(format!(
+                "the kernel gives PID {pid} no inode number of its own, which needs pidfs (Linux 6.9)"
+            ));
+        }
         // Another inode number means that the PID names another process now.
-        if expected.is_some_and(|inode| inode != own) {
-            return fail(unavailable("No such process"));
+        if expected.is_some() && expected != own {
+            return fail(unavailable(GONE));
         }
         let inode = match kind {
-            None => own,
-            Some(kind) => match kernel.namespace(&process, pid, kind) {
-                Ok(inode) => inode,
-                Err(e) => {
-                    let reason = bu_diag::file_error(&e);
-                    return fail(format!("failed to read the {kind} namespace of PID {pid}: {reason}"));
+            None => own.unwrap_or_default(),
+            Some(kind) => {
+                let found = kernel.namespace(&process, pid, kind);
+                // The PID was this process's own all along if the process is
+                // still there. If not, the answer can be about another one.
+                match kernel.alive(&process) {
+                    Ok(true) => {}
+                    Ok(false) => return fail(unavailable(GONE)),
+                    Err(e) => return fail(unavailable(&bu_diag::file_error(&e))),
                 }
-            },
+                match found {
+                    Ok(inode) => inode,
+                    Err(e) => {
+                        let reason = bu_diag::file_error(&e);
+                        return fail(format!("failed to read the {kind} namespace of PID {pid}: {reason}"));
+                    }
+                }
+            }
         };
         let written = if print_pid { writeln!(out, "{pid}:{inode}") } else { writeln!(out, "{inode}") };
         if let Err(e) = written {

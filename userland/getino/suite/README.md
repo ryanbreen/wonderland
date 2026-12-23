@@ -16,10 +16,12 @@ namespaces, so `hosts.tsv` declares the cases that reach the kernel unsupported
 there.
 
 The host tests (`cargo test -p getino`) cover each namespace, `-p`, `PID:INODE`
-with the right and the wrong inode number, a kernel without the pidfd requests,
-where getino reads `/proc/PID/ns`, and a kernel that refuses.
+with the right and the wrong inode number, a process that ends meanwhile, a kernel
+without pidfs, and a kernel that refuses.
 
 ## Exceptions
 
-A namespace that the caller may not read is an error that names the namespace and
-the reason.
+- A namespace that the caller may not read is an error that names the namespace and
+  the reason.
+- On a kernel without pidfs, the inode number of a pidfd is an error that says so,
+  since it would not name one process.

@@ -13,9 +13,9 @@ hosts.
 
 What `--dump` prints depends on the container, so the host tests (`cargo test -p
 setpriv`) hold its text at each level. They also cover the order of the changes, a
-kernel that cannot keep capabilities, the securebits, the death signal, the
-tracer, labels, Landlock rules, filters, the clean environment, exit statuses 126
-and 127, and each call that can be refused.
+kernel that cannot keep capabilities or say which it has, the securebits, the death
+signal, the tracer, labels, Landlock rules, filters, the clean environment, exit
+statuses 126 and 127, and each call that can be refused.
 
 ## Exceptions
 
