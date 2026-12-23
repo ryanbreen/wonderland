@@ -107,7 +107,7 @@ pub enum Host {
     /// Of either IP version, or of one.
     Inet {
         version: Option<u8>,
-        prefixes: Option<Vec<(IpAddr, u8)>>,
+        prefix: Option<(IpAddr, u8)>,
         port: Option<u32>,
     },
     Unix(Vec<u8>),
@@ -165,16 +165,14 @@ impl Host {
             (
                 Host::Inet {
                     version,
-                    prefixes,
+                    prefix,
                     port,
                 },
                 End::Inet(ip, p),
             ) => {
                 version.is_none_or(|v| (v == 4) == ip.is_ipv4())
                     && port.is_none_or(|n| n == u32::from(*p))
-                    && prefixes
-                        .as_ref()
-                        .is_none_or(|list| list.iter().any(|q| within(q, *ip, *version)))
+                    && prefix.is_none_or(|q| within(&q, *ip, *version))
             }
             (Host::Unix(pattern), End::Unix(name, _)) => {
                 let mut shown = name.clone();
@@ -197,7 +195,7 @@ impl Host {
             (
                 Host::Inet {
                     version: None,
-                    prefixes: None,
+                    prefix: None,
                     port: None,
                 },
                 _,
@@ -262,6 +260,8 @@ fn no_address(word: &[u8], family: &str) -> std::io::Error {
 pub struct Parser<'a> {
     pub net: &'a mut Net,
     pub kinds: u16,
+    /// The IP version that an option chose.
+    version: Option<u8>,
     pub interfaces: &'a [(u32, Vec<u8>)],
     words: std::iter::Peekable<std::vec::IntoIter<Vec<u8>>>,
     /// Whether the last test was of a port, so that a stray word is taken for
@@ -272,6 +272,7 @@ impl<'a> Parser<'a> {
     pub fn new(
         net: &'a mut Net,
         kinds: u16,
+        version: Option<u8>,
         interfaces: &'a [(u32, Vec<u8>)],
         text: &[u8],
     ) -> Self {
@@ -279,6 +280,7 @@ impl<'a> Parser<'a> {
         Self {
             net,
             kinds,
+            version,
             interfaces,
             words,
             ports: false,
@@ -484,10 +486,10 @@ impl<'a> Parser<'a> {
             b"inet6" => Some(6),
             _ => None,
         };
-        let prefixes = if any(&host) {
+        let prefix = if any(&host) {
             None
         } else {
-            Some(self.prefixes(&host, version)?)
+            Some(self.prefix(&host, version.or(self.version))?)
         };
         let port = match port.filter(|p| !any(p.strip_prefix(b":").unwrap_or(p))) {
             Some(p) => Some(self.port(&p)?),
@@ -495,22 +497,14 @@ impl<'a> Parser<'a> {
         };
         Ok(Host::Inet {
             version,
-            prefixes,
+            prefix,
             port,
         })
     }
-    /// ADDRESS[/LENGTH], or every address of a host name.
-    fn prefixes(&self, host: &[u8], version: Option<u8>) -> Result<Vec<(IpAddr, u8)>> {
-        let bad = || {
-            no_address(
-                host,
-                if version == Some(6) {
-                    "inet6"
-                } else {
-                    "an inet"
-                },
-            )
-        };
+    /// ADDRESS[/LENGTH], or the address of a host name: the first of the IP
+    /// version asked for. Without one, an IPv4 address goes before any other.
+    fn prefix(&self, host: &[u8], version: Option<u8>) -> Result<(IpAddr, u8)> {
+        let bad = || no_address(host, "an inet");
         let mut parts = host.splitn(2, |&b| b == b'/');
         let text = parts.next().unwrap_or_default();
         let length = parts
@@ -531,25 +525,17 @@ impl<'a> Parser<'a> {
             None if length.is_none() => self.net.host_addresses(host),
             None => vec![],
         };
-        let mut out = vec![];
-        for ip in list {
-            // The first address of a name that fits is the one it stands for.
-            if !out.is_empty() {
-                break;
-            }
-            let most = if ip.is_ipv4() { 32 } else { 128 };
-            let len = length.unwrap_or(most);
-            if len > most {
-                return Err(bad());
-            }
-            if version.is_none_or(|v| (v == 4) == ip.is_ipv4()) {
-                out.push((ip, len as u8))
-            }
-        }
-        if out.is_empty() {
+        let ip = match version {
+            Some(v) => list.iter().find(|ip| (v == 4) == ip.is_ipv4()),
+            None => list.iter().find(|ip| ip.is_ipv4()).or(list.first()),
+        };
+        let ip = *ip.ok_or_else(bad)?;
+        let most = if ip.is_ipv4() { 32 } else { 128 };
+        let len = length.unwrap_or(most);
+        if len > most {
             return Err(bad());
         }
-        Ok(out)
+        Ok((ip, len as u8))
     }
 }
 /// A number in decimal, or in hexadecimal after 0x.

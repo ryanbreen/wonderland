@@ -610,11 +610,170 @@
       }
     },
     {
-      "id": "version",
+      "id": "rule-all",
       "argv": [
-        "-V"
+        "rule",
+        "show",
+        "from",
+        "all",
+        "to",
+        "0/0",
+        "table",
+        "0"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rule-port",
+      "argv": [
+        "-j",
+        "rule",
+        "show",
+        "sport",
+        "10"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rule-code",
+      "argv": [
+        "rule",
+        "show",
+        "dscp",
+        "5/0x7"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "rule-action",
+      "argv": [
+        "rule",
+        "show",
+        "realms",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-gateway",
+      "argv": [
+        "route",
+        "show",
+        "via",
+        "127.0.0.0/8"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-cache",
+      "argv": [
+        "-4",
+        "-j",
+        "route",
+        "show",
+        "table",
+        "cache"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-main",
+      "argv": [
+        "-4",
+        "-d",
+        "route",
+        "show",
+        "table",
+        "all",
+        "type",
+        "unicast"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "route-get-six",
+      "argv": [
+        "-6",
+        "-d",
+        "route",
+        "get",
+        "::1"
+      ],
+      "source": "gnu",
+      "fixture": "filters",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "flush",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "flush-action",
+      "argv": [
+        "rule",
+        "flush",
+        "from",
+        "127.5.0.0/16",
+        "realms",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "link-names",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

@@ -147,7 +147,7 @@ impl Ip<'_> {
         while let Some(key) = words.next() {
             match key {
                 b"dev" => wanted.device = Some(self.index(words.value()?)?),
-                b"master" => wanted.master = Some(self.index(words.value()?)?),
+                b"master" => wanted.master = Some(self.master(words)?),
                 b"vrf" => return Err(wrong(words.value()?, "Not a valid VRF name\n")),
                 b"nomaster" => wanted.alone = true,
                 b"unused" => wanted.unused = true,
@@ -178,6 +178,10 @@ impl Ip<'_> {
                 r.u32(MASTER, m);
             }
             self.ask(r)?
+        } else if self.opt.family == INET6 || wanted.proxy || wanted.master.is_some() {
+            // The ARP table holds IPv4 neighbours alone, with no proxies, and
+            // a kernel without netlink has no bridge to be their master.
+            vec![]
         } else {
             self.fallback_neighbours()?
         };

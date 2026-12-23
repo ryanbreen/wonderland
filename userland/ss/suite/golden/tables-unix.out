@@ -1,5 +1,0 @@
-Netid State  Recv-Q Send-Q Local Address:Port    Peer Address:Port   
-p_raw UNCONN 0      0                arp:lo                  *       
-p_dgr UNCONN 0      0                [0]:*                   *       
-u_dgr ESTAB  0      0      /tmp/datagram 6179001            * 0      
-u_dgr ESTAB  0      0                  * 6179002            * 6179001

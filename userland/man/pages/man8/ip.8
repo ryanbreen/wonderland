@@ -114,10 +114,13 @@ Delete a link, or a group of links.
 Give a link other names, or take them away.
 .SH ROUTES
 .TP
-.B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via ADDRESS] [src PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS]
+.B route show \fR[[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS]
 List routes. root PREFIX selects the routes within PREFIX, match the ones that
 hold it, and exact only its own, which is the default. TABLE is a name, a
-number, all, or cache.
+number, all, or cache, which selects the routes that the kernel cached. via
+compares the gateway of the route itself, not the gateways of its next hops.
+FAMILY is inet or inet6. REALMS is FROM/TO, FROM/ for any TO, or
+TO alone.
 .TP
 .B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
@@ -132,7 +135,8 @@ lock before the number keeps the kernel from changing it. HOP is via ADDRESS,
 dev IFACE, weight N, onlink, and realms REALMS.
 .TP
 .B route flush \fR[the words of show]
-Delete every route that show would list. It needs at least one word.
+Delete every route that show would list. It needs at least one word. With table
+cache it empties the IPv4 routing cache, and deletes no other route.
 .SH NEIGHBOURS
 .TP
 .B neigh show \fR[[to] PREFIX] [dev IFACE] [nud STATE] [master DEVICE | nomaster] [proxy] [unused] [protocol PROTO]
@@ -151,11 +155,16 @@ ones unless nud names them.
 .SH RULES
 .TP
 .B rule show \fR[SELECTOR]... [table TABLE]
-List the rules that choose a routing table.
+List the rules that choose a routing table. A PREFIX without a word before it
+stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tos, a
+tunnel, or an ipproto select every rule. An action, such as goto, or realms is an
+error here and in flush. protocol PROTO selects by who added the rule, and only
+in flush.
 .TP
 .B rule add\fR|\fBdel \fR[SELECTOR]... [priority N] [table TABLE | goto N | nop | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]
 SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE,
-fwmark N[/MASK], tos TOS, dscp N, ipproto PROTO, sport and dport N[\-N],
+fwmark N[/MASK], tos TOS, dscp N[/MASK], ipproto PROTO,
+sport and dport N[\-N] or N[/MASK],
 uidrange N\-N, tun_id N, or l3mdev.
 .TP
 .B rule flush \fR[SELECTOR]...

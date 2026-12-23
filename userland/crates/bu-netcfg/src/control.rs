@@ -71,6 +71,21 @@ impl Net {
         let found = bu_inet::endpoints(name, 0).unwrap_or_default();
         found.into_iter().map(|a| a.ip()).collect()
     }
+    /// Empty the kernel's cache of IPv4 routes, as ip-sysctl's route/flush does.
+    pub fn flush_route_cache(&self) -> Result<()> {
+        const FLUSH: &str = "proc/sys/net/ipv4/route/flush";
+        if !self.fixture() {
+            live()?;
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(self.root.join(FLUSH))
+            .and_then(|mut f| f.write_all(b"1\n"))
+            .map_err(|e| {
+                let why = kernel::strerror(e.raw_os_error().unwrap_or(0));
+                refuse(format!("Cannot open \"/{FLUSH}\": {why}\n"), 1)
+            })
+    }
     pub fn finish(&self) -> Result<()> {
         if self.replay.as_ref().is_some_and(|r| {
             !r.requests.is_empty()

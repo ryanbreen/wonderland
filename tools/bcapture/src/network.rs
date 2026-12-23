@@ -328,7 +328,13 @@ pub fn capture(dir: &Path, suite: &Suite, oracle: &Oracle) -> Result<Captures> {
             let (left, ours) = (state(&want, "reference.state")?, state(&got, "ours.state")?);
             agree(&case.id, "the network differs afterwards", &left, &ours)?;
             done.goldens.insert(case.id.clone(), golden);
-            kernel = String::from_utf8(read(got.join("kernel"))?)?;
+            // A command that refuses its arguments asks the kernel nothing.
+            let record = got.join("kernel");
+            kernel = if record.is_file() {
+                String::from_utf8(read(record)?)?
+            } else {
+                String::new()
+            };
         } else {
             let run = bench.run("look", name, &listed, &cases)?;
             let at = run.path().join("work");

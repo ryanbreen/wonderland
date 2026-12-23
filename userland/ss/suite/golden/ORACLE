@@ -27,5 +27,6 @@ expression	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47
 device	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1
 tables	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1
 tables-local	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1
-version	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss -V	iproute2 6.15.0-1; manual: the reference prints its own version; it exited 0, and the text is each implementation's own
-help	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss -h	iproute2 6.15.0-1; manual: the reference prints its own usage; it exited 0, and the text is each implementation's own
+name	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1
+name-six	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1
+name-other	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ss	iproute2 6.15.0-1

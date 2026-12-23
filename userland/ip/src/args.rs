@@ -105,6 +105,17 @@ pub fn unknown(word: &[u8], object: &str) -> io::Error {
         255,
     )
 }
+/// The name of an interface for `option`: not empty, with no blank or slash,
+/// and at most `most` bytes.
+pub fn interface<'a>(word: &'a [u8], option: &str, most: usize) -> Result<&'a [u8]> {
+    let bad = |b: &u8| *b == b'/' || b.is_ascii_whitespace();
+    if word.is_empty() || word.len() > most || word.iter().any(bad) {
+        return Err(wrong(word, &format!("{option} not a valid ifname")));
+    }
+    Ok(word)
+}
+/// The longest interface name, one less than IFNAMSIZ of netdevice(7).
+pub const LONGEST: usize = 15;
 pub fn no_device(name: &[u8]) -> io::Error {
     say(&[b"Cannot find device \"", name, b"\""], 1)
 }

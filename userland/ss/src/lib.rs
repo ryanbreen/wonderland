@@ -259,10 +259,10 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     } else {
         vec![]
     };
-    let first = Parser::new(net, kinds, &interfaces, &text).parse()?;
+    let first = Parser::new(net, kinds, chosen.version, &interfaces, &text).parse()?;
     let filter = Filter::And(
         first.into(),
-        Parser::new(net, kinds, &interfaces, &expression)
+        Parser::new(net, kinds, chosen.version, &interfaces, &expression)
             .parse()?
             .into(),
     );

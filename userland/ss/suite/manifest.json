@@ -443,18 +443,43 @@
       }
     },
     {
-      "id": "version",
+      "id": "name",
       "argv": [
-        "-V"
+        "-nlt",
+        "src",
+        "localhost"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     },
     {
-      "id": "help",
+      "id": "name-six",
       "argv": [
-        "-h"
+        "-nlt6",
+        "src",
+        "localhost"
       ],
-      "source": "manual"
+      "source": "gnu",
+      "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "name-other",
+      "argv": [
+        "-nlt6",
+        "src",
+        "127.0.0.1"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

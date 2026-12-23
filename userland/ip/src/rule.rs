@@ -140,14 +140,32 @@ impl<'a> Spec<'a> {
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, filter: bool) -> Result<()> {
         let family = match ip.opt.family {
             f @ (INET | INET6) => f,
+            _ if filter => INET,
             _ => 0,
+        };
+        // Only a selector chooses rules. What a rule does with a packet is no
+        // filter: a list or a flush takes such a word for a prefix, and
+        // refuses it.
+        let action = |word: &[u8]| {
+            matches!(
+                word,
+                b"realms"
+                    | b"suppress_prefixlength"
+                    | b"sup_pl"
+                    | b"suppress_ifgroup"
+                    | b"sup_group"
+                    | b"goto"
+                    | b"nop"
+                    | b"help"
+            )
         };
         while let Some(key) = words.next() {
             match key {
+                _ if filter && action(key) => self.to = Some(Prefix::parse(key, family)?),
                 b"not" => self.not = true,
                 b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),
                 b"to" => self.to = Some(Prefix::parse(words.value()?, family)?),
-                b"preference" | b"pref" | b"order" | b"priority" => {
+                b"preference" | b"pref" | b"order" | b"priority" | b"prio" => {
                     self.priority = Some(words.number("preference value is invalid\n")?)
                 }
                 b"tos" | b"dsfield" => {
@@ -175,22 +193,45 @@ impl<'a> Spec<'a> {
                 b"realms" => self.realms = Some(ip.realms(words.value()?, crate::route::REALM)?),
                 b"protocol" => {
                     let word = words.value()?;
-                    let why = "\"protocol\" value is invalid\n";
-                    self.protocol = Some(ip.numbered(Set::Protocol, word, why)? as u8)
+                    let why = if filter {
+                        "invalid \"protocol\"\n"
+                    } else {
+                        "\"protocol\" value is invalid\n"
+                    };
+                    self.protocol = if filter && word == b"all" {
+                        None
+                    } else {
+                        Some(ip.numbered(Set::Protocol, word, why)? as u8)
+                    }
                 }
                 b"table" | b"lookup" => {
                     let word = words.value()?;
-                    self.table = Some(ip.numbered(Set::Table, word, "invalid table ID\n")?)
+                    let why = if filter {
+                        "table id value is invalid\n"
+                    } else {
+                        "invalid table ID\n"
+                    };
+                    self.table = Some(ip.numbered(Set::Table, word, why)?)
                 }
-                b"iif" | b"dev" => self.input = Some(words.value()?),
-                b"oif" => self.output = Some(words.value()?),
+                b"iif" | b"dev" => {
+                    let what = "\"iif\"/\"dev\"";
+                    self.input = Some(interface(words.value()?, what, LONGEST)?)
+                }
+                b"oif" => self.output = Some(interface(words.value()?, "\"oif\"", LONGEST)?),
                 b"l3mdev" => self.l3mdev = true,
                 b"uidrange" => {
                     let word = words.value()?;
                     let range = pair(word, b'-').filter(|_| word.contains(&b'-'));
                     self.users = Some(range.ok_or_else(|| wrong(word, "invalid UID range\n"))?)
                 }
-                b"tun_id" => self.tunnel = Some(words.number("invalid \"tun_id\"\n")?),
+                b"tun_id" => {
+                    let why = if filter {
+                        "\"tun_id\" value is invalid\n"
+                    } else {
+                        "invalid \"tun_id\"\n"
+                    };
+                    self.tunnel = Some(words.number(why)?)
+                }
                 b"ipproto" => {
                     let word = words.value()?;
                     let why = "Invalid \"ipproto\" value\n";
@@ -213,9 +254,10 @@ impl<'a> Spec<'a> {
                 }
                 b"nop" => self.action = Some(NOP),
                 b"help" => return Err(usage()),
+                _ if filter => self.to = Some(Prefix::parse(key, family)?),
                 _ => {
                     let word = if key == b"type" { words.value()? } else { key };
-                    let kind = crate::route::kind_number(word).filter(|_| !filter);
+                    let kind = crate::route::kind_number(word);
                     let why = "Failed to parse rule type";
                     self.action = Some(kind.ok_or_else(|| wrong(word, why))?)
                 }
@@ -223,25 +265,36 @@ impl<'a> Spec<'a> {
         }
         Ok(())
     }
+    /// Whether a filter takes a rule. A prefix of no length, and a zero in
+    /// place of any number but a priority, a port, or a user, take every rule.
     fn admits(&self, r: &Rule) -> bool {
         let a = &r.attrs;
         let within = |want: &Option<Prefix>, attr: u16, len: u8| {
-            want.as_ref()
-                .is_none_or(|p| len >= p.len && a.get(attr).is_some_and(|b| p.contains(b)))
+            want.as_ref().is_none_or(|p| {
+                p.len == 0 || len >= p.len && a.get(attr).is_some_and(|b| p.contains(b))
+            })
         };
-        let ports = |want: Option<Ports>, attr: u16| {
-            want.is_none_or(|p| r.ports(attr) == Some((p.first, p.last)))
+        // One port has a mask, of every bit when none is given. A range has none.
+        let ports = |want: Option<Ports>, attr: u16, mask: u16| {
+            want.is_none_or(|p| {
+                r.ports(attr) == Some((p.first, p.last))
+                    && (p.first != p.last
+                        || a.u16(mask).unwrap_or(u16::MAX) == p.mask.unwrap_or(u16::MAX))
+            })
         };
         (!self.not || r.flags & INVERT != 0)
             && within(&self.from, FROM, r.from_len)
             && within(&self.to, TO, r.to_len)
             && self.priority.is_none_or(|p| p == r.priority())
-            && self.tos.is_none_or(|t| t == r.tos)
-            && self.dscp.is_none_or(|(d, _)| a.u8(CODE_POINT) == Some(d))
-            && self.mark.is_none_or(|(m, mask)| {
-                a.u32(MARK).unwrap_or(0) == m && mask.is_none_or(|k| a.u32(MARK_MASK) == Some(k))
+            && self.tos.is_none_or(|t| t == 0 || t == r.tos)
+            && self.dscp.is_none_or(|(d, m)| {
+                m == 0 || a.u8(CODE_POINT) == Some(d) && a.u8(CODE_POINT_MASK).unwrap_or(0x3f) == m
             })
-            && self.table.is_none_or(|t| t == r.table)
+            && self.mark.is_none_or(|(m, mask)| {
+                (m == 0 || a.u32(MARK) == Some(m))
+                    && mask.is_none_or(|k| k == 0 || a.u32(MARK_MASK) == Some(k))
+            })
+            && self.table.is_none_or(|t| t == 0 || t == r.table)
             && self.input.is_none_or(|i| a.text(INPUT) == Some(i))
             && self.output.is_none_or(|o| a.text(OUTPUT) == Some(o))
             && (!self.l3mdev || a.u8(L3MDEV).unwrap_or(0) != 0)
@@ -249,10 +302,18 @@ impl<'a> Spec<'a> {
                 a.get(USERS)
                     .is_some_and(|u| (word(u, 0), word(u, 4)) == (Some(x), Some(y)))
             })
-            && self.transport.is_none_or(|t| a.u8(TRANSPORT) == Some(t))
-            && self.tunnel.is_none_or(|t| tunnel(a) == Some(t.into()))
-            && ports(self.source_ports, SOURCE_PORTS)
-            && ports(self.destination_ports, DESTINATION_PORTS)
+            && self
+                .transport
+                .is_none_or(|t| t == 0 || a.u8(TRANSPORT) == Some(t))
+            && self
+                .tunnel
+                .is_none_or(|t| t == 0 || tunnel(a) == Some(t.into()))
+            && ports(self.source_ports, SOURCE_PORTS, SOURCE_PORT_MASK)
+            && ports(
+                self.destination_ports,
+                DESTINATION_PORTS,
+                DESTINATION_PORT_MASK,
+            )
     }
     fn request(&self, kind: u16, flags: u16, family: u8) -> Request {
         let table = self.table.unwrap_or(0);
@@ -338,6 +399,14 @@ impl<'a> Spec<'a> {
             }
         }
         r
+    }
+}
+/// A number in hexadecimal. Zero has no 0x before it.
+fn hex(n: u32) -> String {
+    if n == 0 {
+        "0".into()
+    } else {
+        format!("{n:#x}")
     }
 }
 fn tunnel(attrs: &Attrs) -> Option<u64> {
@@ -485,12 +554,12 @@ impl Ip<'_> {
             say(
                 &mut row,
                 "fwmark",
-                format!("fwmark {mark:#x}"),
-                format!("{mark:#x}").into(),
+                format!("fwmark {}", hex(mark)),
+                hex(mark).into(),
             );
             if mask != u32::MAX {
-                row.text(format!("/{mask:#x}"));
-                row.put("fwmask", format!("{mask:#x}"))
+                row.text(format!("/{}", hex(mask)));
+                row.put("fwmask", hex(mask))
             }
         }
         for (attr, name, gone, bit) in [
@@ -544,17 +613,19 @@ impl Ip<'_> {
             let Some((a, b)) = r.ports(attr) else {
                 continue;
             };
-            row.text(format!(" {} {a}", keys[0]));
             if a == b {
+                let mask = r.attrs.u16(mask);
+                // Beside a mask the port is in hexadecimal too, but not in JSON.
+                row.text(match mask.filter(|&m| m != u16::MAX) {
+                    Some(m) => format!(" {} {}/{}", keys[0], hex(a.into()), hex(m.into())),
+                    None => format!(" {} {a}", keys[0]),
+                });
                 row.put(keys[0], u32::from(a));
-                if let Some(m) = r.attrs.u16(mask) {
-                    if m != u16::MAX {
-                        row.text(format!("/{m:#x}"))
-                    }
-                    row.put(keys[1], format!("{m:#x}"))
+                if let Some(m) = mask {
+                    row.put(keys[1], hex(m.into()))
                 }
             } else {
-                row.text(format!("-{b}"));
+                row.text(format!(" {} {a}-{b}", keys[0]));
                 row.put(keys[2], u32::from(a));
                 row.put(keys[3], u32::from(b))
             }
@@ -625,13 +696,14 @@ impl Ip<'_> {
             }
         }
         if let Some(d) = r.attrs.u8(CODE_POINT) {
-            row.text(format!(" dscp {d}"));
+            let mask = r.attrs.u8(CODE_POINT_MASK);
+            row.text(match mask.filter(|&m| m != 0x3f) {
+                Some(m) => format!(" dscp {}/{}", hex(d.into()), hex(m.into())),
+                None => format!(" dscp {d}"),
+            });
             row.put("dscp", d.to_string());
-            if let Some(m) = r.attrs.u8(CODE_POINT_MASK) {
-                if m != 0x3f {
-                    row.text(format!("/{m:#x}"))
-                }
-                row.put("dscp_mask", format!("{m:#x}"))
+            if let Some(m) = mask {
+                row.put("dscp_mask", hex(m.into()))
             }
         }
         Ok(())

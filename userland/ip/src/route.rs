@@ -191,20 +191,29 @@ struct Wanted {
     family: u8,
     /// None for every table.
     table: Option<u32>,
-    chosen: bool,
     root: Option<Prefix>,
     within: Option<Prefix>,
-    from: Option<Prefix>,
+    /// The same two for the source prefix that a route is for.
+    from_root: Option<Prefix>,
+    from_within: Option<Prefix>,
     protocol: Option<u8>,
     kind: Option<u8>,
     scope: Option<u8>,
     tos: Option<u8>,
     metric: Option<u32>,
-    via: Option<Vec<u8>>,
+    via: Option<Prefix>,
     source: Option<Prefix>,
     device: Option<u32>,
     input: Option<u32>,
-    realms: Option<u32>,
+    /// Realms, and the bits of them that must agree.
+    realms: Option<(u32, u32)>,
+    /// The cached routes, in place of the ones they came from.
+    cached: bool,
+}
+/// Whether a filter names one address, so that a row need not repeat it.
+fn fixed(p: &Option<Prefix>) -> bool {
+    p.as_ref()
+        .is_some_and(|p| p.family != 0 && usize::from(p.len) == p.bytes.len() * 8)
 }
 impl Wanted {
     fn passes(&self, r: &Route) -> Result<bool> {
@@ -212,7 +221,7 @@ impl Wanted {
         let to = r.to();
         Ok(matches!(r.family, INET | INET6)
             && (self.family == 0 || self.family == r.family)
-            && r.flags & CLONED == 0
+            && self.cached == (r.flags & CLONED != 0)
             && self.table.is_none_or(|t| t == r.table)
             && self
                 .root
@@ -222,8 +231,16 @@ impl Wanted {
                 .within
                 .as_ref()
                 .is_none_or(|p| r.to_len <= p.len && same(&p.bytes, to, r.to_len))
-            && self.from.as_ref().is_none_or(|p| {
-                r.from_len >= p.len && r.attrs.get(FROM).is_some_and(|f| p.contains(f))
+            && self.from_root.as_ref().is_none_or(|p| {
+                p.len == 0
+                    || r.from_len >= p.len && r.attrs.get(FROM).is_some_and(|f| p.contains(f))
+            })
+            && self.from_within.as_ref().is_none_or(|p| {
+                r.from_len == 0
+                    || r.from_len <= p.len
+                        && r.attrs
+                            .get(FROM)
+                            .is_some_and(|f| same(&p.bytes, f, r.from_len))
             })
             && self.protocol.is_none_or(|p| p == r.protocol)
             && self.kind.is_none_or(|k| k == r.kind)
@@ -232,18 +249,22 @@ impl Wanted {
             && self
                 .metric
                 .is_none_or(|m| r.attrs.u32(METRIC).unwrap_or(0) == m)
-            && self.via.as_deref().is_none_or(|v| {
-                gateway(&r.attrs) == Some(v) || hops.iter().any(|h| gateway(&h.attrs) == Some(v))
+            // The route's own gateway. Those of its next hops don't count:
+            // a flush would delete the other hops too.
+            && self.via.as_ref().is_none_or(|p| {
+                gateway(&r.attrs).map_or(p.len == 0, |g| p.contains(g))
             })
             && self
                 .source
                 .as_ref()
-                .is_none_or(|p| r.attrs.get(SOURCE).is_some_and(|s| p.contains(s)))
+                .is_none_or(|p| p.len == 0 || r.attrs.get(SOURCE).is_some_and(|s| p.contains(s)))
             && self.device.is_none_or(|d| {
                 r.attrs.u32(DEVICE) == Some(d) || hops.iter().any(|h| h.device == d)
             })
             && self.input.is_none_or(|d| r.attrs.u32(INPUT) == Some(d))
-            && self.realms.is_none_or(|f| r.attrs.u32(REALMS) == Some(f)))
+            && self
+                .realms
+                .is_none_or(|(n, mask)| r.attrs.u32(REALMS).unwrap_or(0) & mask == n))
     }
 }
 
@@ -295,6 +316,18 @@ impl Ip<'_> {
             None => one(word)?,
         })
     }
+    /// The realms of a filter: FROM/TO, FROM/ for any TO, or TO alone.
+    fn wanted_realms(&mut self, word: &[u8]) -> Result<(u32, u32)> {
+        let why = "invalid realms\n";
+        if word.starts_with(b"/") {
+            return Err(wrong(word, why));
+        }
+        Ok(match word.strip_suffix(b"/") {
+            Some(from) => (self.realms(from, why)? << 16, 0xffff_0000),
+            None if word.contains(&b'/') => (self.realms(word, why)?, u32::MAX),
+            None => (self.realms(word, why)? & 0xffff, 0xffff),
+        })
+    }
     fn route_filter(&mut self, words: &mut Words) -> Result<Wanted> {
         let family = self.route_family();
         let mut wanted = Wanted {
@@ -306,12 +339,16 @@ impl Ip<'_> {
             match key {
                 b"table" => {
                     let word = words.value()?;
-                    wanted.chosen = true;
+                    if word == b"cache" {
+                        wanted.cached = true;
+                        continue;
+                    }
                     wanted.table = match word {
                         b"all" | b"0" => None,
                         _ => Some(self.table(word)?),
                     }
                 }
+                b"cache" | b"cached" | b"cloned" => wanted.cached = true,
                 b"proto" | b"protocol" => {
                     let word = words.value()?;
                     let why = "invalid \"protocol\"\n";
@@ -343,17 +380,29 @@ impl Ip<'_> {
                 }
                 b"dev" | b"oif" => wanted.device = Some(self.index(words.value()?)?),
                 b"iif" => wanted.input = Some(self.index(words.value()?)?),
-                b"via" => wanted.via = Some(Prefix::parse(words.value()?, family)?.bytes),
-                b"src" => wanted.source = Some(Prefix::parse(words.value()?, family)?),
-                b"realms" | b"realm" => {
-                    wanted.realms = Some(self.realms(words.value()?, "invalid realms\n")?)
+                b"via" => {
+                    let word = words.value()?;
+                    wanted.via = Some(match word {
+                        b"inet" => Prefix::parse(words.value()?, INET)?,
+                        b"inet6" => Prefix::parse(words.value()?, INET6)?,
+                        _ => Prefix::parse(word, family)?,
+                    })
                 }
+                b"src" => wanted.source = Some(Prefix::parse(words.value()?, family)?),
+                b"realms" | b"realm" => wanted.realms = Some(self.wanted_realms(words.value()?)?),
                 b"from" => {
                     let mut word = words.value()?;
-                    if matches!(word, b"root" | b"match" | b"exact") {
+                    let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
+                    if how.is_some() {
                         word = words.value()?
                     }
-                    wanted.from = Some(Prefix::parse(word, family)?)
+                    let p = Prefix::parse(word, family)?;
+                    if how != Some(b"match") {
+                        wanted.from_root = Some(p.clone())
+                    }
+                    if how != Some(b"root") {
+                        wanted.from_within = Some(p)
+                    }
                 }
                 b"help" => return Err(usage()),
                 _ => {
@@ -388,6 +437,9 @@ impl Ip<'_> {
             self.learn()?;
             let mut header = [0; HEADER];
             header[0] = wanted.family;
+            if wanted.cached {
+                header[8..].copy_from_slice(&CLONED.to_ne_bytes())
+            }
             let mut r = Request::new(GET, DUMP, &header);
             if let Some(t) = wanted.table {
                 r.u32(TABLE, t);
@@ -419,6 +471,16 @@ impl Ip<'_> {
         if !self.net.netlink() {
             return Err(unsupported());
         }
+        if wanted.cached && wanted.family != INET6 {
+            // The kernel empties the whole IPv4 cache, or none of it.
+            self.net.flush_route_cache()?;
+            if self.opt.stats > 0 {
+                writeln!(self.w, "*** IPv4 routing cache is flushed.")?
+            }
+            if wanted.family == INET {
+                return Ok(());
+            }
+        }
         self.flush("entries", |ip, first| {
             let mut list = vec![];
             for m in ip.routes(&wanted)? {
@@ -435,13 +497,7 @@ impl Ip<'_> {
     }
 
     fn route_echo(&mut self, m: &Message) -> Result<()> {
-        self.route_row(
-            m,
-            &Wanted {
-                table: Some(MAIN),
-                ..Wanted::default()
-            },
-        )
+        self.route_row(m, &Wanted::default())
     }
     fn route_row(&mut self, m: &Message, wanted: &Wanted) -> Result<()> {
         let r = Route::parse(m)?;
@@ -477,7 +533,8 @@ impl Ip<'_> {
             let name = name.unwrap_or_else(|| format!("{:#04x}", r.tos).into());
             row.word("tos", "tos", &name)
         }
-        if wanted.via.is_none() {
+        // A filter leaves out no gateway of another family than the route's.
+        if r.attrs.get(GATEWAY).is_none() || !fixed(&wanted.via) {
             self.route_gateway(&mut row, &r.attrs)
         }
         if let Some(d) = r.attrs.u32(DEVICE).filter(|_| wanted.device.is_none()) {
@@ -486,7 +543,8 @@ impl Ip<'_> {
             row.paint(Some(Paint::Name), [&name[..], b" "].concat());
             row.put("dev", name)
         }
-        if !matches!(r.table, 0 | MAIN) && (wanted.table.is_none() || !wanted.chosen) {
+        let main = r.table == 0 || r.table == MAIN && !details;
+        if !main && wanted.table.is_none() {
             let name = self.name(Set::Table, r.table)?;
             row.word("table", "table", &name)
         }
@@ -500,7 +558,7 @@ impl Ip<'_> {
                 row.word("scope", "scope", &name)
             }
         }
-        if let Some(s) = r.attrs.get(SOURCE).filter(|_| wanted.source.is_none()) {
+        if let Some(s) = r.attrs.get(SOURCE).filter(|_| !fixed(&wanted.source)) {
             // -resolve leaves the source as it is.
             let text = bu_inet::presentation(address(s).ok_or_else(invalid)?).to_string();
             row.text("src ");
@@ -523,7 +581,8 @@ impl Ip<'_> {
         if let Some(u) = r.attrs.u32(USER) {
             row.number("uid", "uid", u)
         }
-        if cached {
+        // Only an IPv4 row says that it comes from the cache.
+        if cached && r.family == INET {
             let list: Vec<_> = CACHED
                 .iter()
                 .filter(|c| r.flags & c.0 != 0)
@@ -535,7 +594,7 @@ impl Ip<'_> {
             }
             row.put("cache", Json::words(list))
         }
-        if wanted.realms.is_none() {
+        if wanted.realms.is_none_or(|(_, mask)| mask != u32::MAX) {
             self.route_realms(&mut row, &r.attrs)?;
         }
         // struct rta_cacheinfo holds the time left in hundredths of a second.
@@ -545,12 +604,35 @@ impl Ip<'_> {
             row.text(format!("expires {seconds}sec "));
             row.put("expires", seconds.max(0) as u32)
         }
+        if self.opt.stats > 0 {
+            // Its first two fields: the users, and the time since the last use.
+            let used = r.attrs.get(CACHE).and_then(|c| word(c, 0).zip(word(c, 4)));
+            let (users, age) = used.unwrap_or_default();
+            if users != 0 {
+                row.number("users", "users", users)
+            }
+            if age != 0 {
+                row.text(format!("age {}sec ", age / 100));
+                row.put("age", age / 100)
+            }
+        }
         if let Some(data) = r.attrs.get(METRICS) {
             metrics(&mut row, &Attrs::parse(data)?)
         }
         if let Some(i) = r.attrs.u32(INPUT) {
             let name = self.link_name(i)?;
             row.word("iif", "iif", &name)
+        }
+        if let Some(p) = r.attrs.u8(PREFERENCE) {
+            // RFC 4191, section 2.1.
+            let name = match p {
+                0 => "medium".into(),
+                1 => "high".into(),
+                3 => "low".into(),
+                n => n.to_string(),
+            };
+            row.text(format!("pref {name}"));
+            row.put("pref", name)
         }
         let mut hops = vec![];
         for h in r.hops()? {
@@ -568,17 +650,6 @@ impl Ip<'_> {
         }
         if !hops.is_empty() {
             row.put("nexthops", Json::Array(hops))
-        }
-        if let Some(p) = r.attrs.u8(PREFERENCE) {
-            // RFC 4191, section 2.1.
-            let name = match p {
-                0 => "medium".into(),
-                1 => "high".into(),
-                3 => "low".into(),
-                n => n.to_string(),
-            };
-            row.text(format!("pref {name}"));
-            row.put("pref", name)
         }
         self.out.emit(self.w, row)
     }
@@ -678,6 +749,11 @@ impl Ip<'_> {
         let to = to.ok_or_else(|| say(&[b"need at least a destination address"], 1))?;
         if !self.net.netlink() {
             return Err(unsupported());
+        }
+        // The kernel takes this flag for IPv4 alone, and names the table of an
+        // IPv6 answer without it.
+        if to.family == INET6 {
+            flags &= !LOOKUP_TABLE
         }
         let from_len = from.as_ref().map_or(0, |f| f.len);
         let mut header = vec![to.family, to.len, from_len, tos, 0, 0, 0, 0];

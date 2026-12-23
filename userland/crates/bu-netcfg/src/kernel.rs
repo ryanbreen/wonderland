@@ -26,11 +26,8 @@ impl Request {
     /// A request of `kind`. NLM_F_REQUEST is set here. A request that is not
     /// a dump asks for an acknowledgement, which ends its answer.
     pub fn new(kind: u16, flags: u16, family_header: &[u8]) -> Self {
-        let ack = if flags & DUMP == DUMP && question(kind) {
-            0
-        } else {
-            ACK
-        };
+        // No change has both flags of a dump: they are REPLACE and EXCLUSIVE.
+        let ack = if flags & DUMP == DUMP { 0 } else { ACK };
         let mut b = vec![0; 4];
         b.extend(kind.to_ne_bytes());
         b.extend((flags | ack | 1).to_ne_bytes());
@@ -93,9 +90,10 @@ impl Request {
 }
 
 /// Whether a request only asks: rtnetlink(7) numbers each object's NEW, DEL,
-/// GET, and SET from a multiple of four, and sock_diag(7) has one request.
-fn question(kind: u16) -> bool {
-    kind & 3 == 2 || kind == 20
+/// GET, and SET from a multiple of four, and every request of sock_diag(7)
+/// asks. Its number is that of rtnetlink's RTM_NEWADDR.
+fn question(protocol: u32, request: &[u8]) -> bool {
+    protocol == Netlink::SockDiag as u32 || u16::from_ne_bytes([request[4], request[5]]) & 3 == 2
 }
 
 /// One message of an answer.
@@ -324,7 +322,7 @@ impl Transcript {
     /// answers in order, then the last one again. A change must be the next
     /// one recorded.
     fn answer(&mut self, protocol: u32, request: &[u8]) -> Result<Vec<u8>> {
-        let ask = question(u16::from_ne_bytes([request[4], request[5]]));
+        let ask = question(protocol, request);
         let same = |e: &Exchange| e.protocol == protocol && e.request == request;
         let at = if ask {
             self.0
@@ -353,8 +351,7 @@ impl Transcript {
 }
 impl Exchange {
     fn change(&self) -> bool {
-        self.request.len() >= HEADER
-            && !question(u16::from_ne_bytes([self.request[4], self.request[5]]))
+        self.request.len() >= HEADER && !question(self.protocol, &self.request)
     }
 }
 fn request_hex(data: &[u8]) -> String {
@@ -537,6 +534,33 @@ mod tests {
         t.answer(0, &Request::new(16, 0, &[2; 4]).bytes()).unwrap();
         t.answer(0, &Request::new(17, 0, &[3; 4]).bytes()).unwrap();
         assert!(t.complete());
+    }
+
+    #[test]
+    fn a_new_address_is_a_change_and_a_socket_query_is_not() {
+        // RTM_NEWADDR and SOCK_DIAG_BY_FAMILY have one number.
+        let list = |protocol: Netlink| {
+            let exchange = |id: u8| Exchange {
+                protocol: protocol as u32,
+                request: Request::new(20, 0, &[id; 4]).bytes(),
+                answer: vec![id],
+                used: false,
+            };
+            Transcript(vec![exchange(1), exchange(2)], vec![])
+        };
+        let ask = |id: u8| Request::new(20, 0, &[id; 4]).bytes();
+        let route = Netlink::Route as u32;
+        let mut t = list(Netlink::Route);
+        assert!(!t.complete() && t.answer(route, &ask(2)).is_err());
+        t.answer(route, &ask(1)).unwrap();
+        assert!(!t.complete() && t.answer(route, &ask(1)).is_err());
+        t.answer(route, &ask(2)).unwrap();
+        assert!(t.complete());
+        let mut t = list(Netlink::SockDiag);
+        assert!(t.complete());
+        for id in [2, 1, 2] {
+            assert_eq!(t.answer(Netlink::SockDiag as u32, &ask(id)).unwrap(), [id]);
+        }
     }
 
     #[test]

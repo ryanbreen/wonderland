@@ -74,28 +74,28 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 7,590 cases. bcapture records the 6,701 marked
-`"source":"gnu"`, and the 889 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 7,601 cases. bcapture records the 6,715 marked
+`"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 7,055 rows, for 560 commands.
+The ORACLE files hold 7,066 rows, for 560 commands.
 
-- 6,961 rows name a pinned reference program:
-  - 6,403 by a container image's SHA-256 ID (`sha256:...`);
+- 6,972 rows name a pinned reference program:
+  - 6,414 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
-  299 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 6,662 name the reference without a note.
+  296 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 6,676 name the reference without a note.
 - 81 rows, in 12 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 13 of 7,055 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, and
+- 13 of 7,066 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `nano`, and
   `vi`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 13 of 13 say why after
   `manual:`.
 
-570 of 7,590 cases have no ORACLE row (570 of the 889 marked `manual`).
+570 of 7,601 cases have no ORACLE row (570 of the 886 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

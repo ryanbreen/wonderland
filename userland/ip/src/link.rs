@@ -160,10 +160,7 @@ impl Filter {
                 self.group =
                     Some(ip.numbered(Set::Group, words.value()?, "Invalid \"group\" value\n")?)
             }
-            b"master" => {
-                let name = words.value()?;
-                self.master = Some(ip.index(name)?)
-            }
+            b"master" => self.master = Some(ip.master(words)?),
             b"nomaster" => self.alone = true,
             b"type" => self.kind = Some(words.value()?.into()),
             // No VRF device can be named: neither Breenix nor the reference
@@ -276,6 +273,13 @@ impl Ip<'_> {
     /// The index of a link that a command names.
     pub fn index(&mut self, name: &[u8]) -> Result<u32> {
         let m = self.find(name)?.ok_or_else(|| no_device(name))?;
+        Ok(Link::parse(&m)?.index)
+    }
+    /// The index of the link that `master` names.
+    pub fn master(&mut self, words: &mut Words) -> Result<u32> {
+        let name = words.value()?;
+        let m = self.find(name)?;
+        let m = m.ok_or_else(|| wrong(name, "Device does not exist\n"))?;
         Ok(Link::parse(&m)?.index)
     }
     pub fn remember(&mut self, m: &Message) -> Result<()> {
@@ -751,7 +755,7 @@ impl Ip<'_> {
                     if dev.is_some() {
                         return Err(garbage("dev", name));
                     }
-                    dev = Some(name)
+                    dev = Some(interface(name, "\"dev\"", usize::MAX)?)
                 }
             }
         }
@@ -968,7 +972,7 @@ impl<'a> Changes<'a> {
         Ok(())
     }
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, new: bool) -> Result<()> {
-        let mut renamed = false;
+        let (mut name, mut named) = (None, false);
         while let Some(key) = words.next() {
             match key {
                 b"up" => self.flag(UP, true),
@@ -1000,21 +1004,19 @@ impl<'a> Changes<'a> {
                 b"address" => self.address = Some(hardware(words.value()?)?),
                 b"broadcast" | b"brd" => self.broadcast = Some(hardware(words.value()?)?),
                 b"alias" => self.attrs.push((ALIAS, words.value()?.into())),
-                b"name" if new && self.dev.is_none() => self.dev = Some(words.value()?),
                 b"name" => {
-                    let name = words.value()?;
-                    if name.len() > 15 || name.iter().any(|b| b"/ \t\n".contains(b)) {
-                        return Err(wrong(name, "\"name\" not a valid ifname"));
+                    let word = interface(words.value()?, "\"name\"", LONGEST)?;
+                    once(&mut name, "name", word, word)?;
+                    if !new {
+                        self.attrs.push((NAME, [word, b"\0"].concat()))
                     }
-                    renamed = true;
-                    self.attrs.push((NAME, [name, b"\0"].concat()))
                 }
                 b"group" => {
                     let word = words.value()?;
                     self.group = Some(ip.numbered(Set::Group, word, "Invalid \"group\" value\n")?)
                 }
                 b"master" => {
-                    let index = ip.index(words.value()?)?;
+                    let index = ip.master(words)?;
                     self.attrs.push((MASTER, index.to_ne_bytes().into()))
                 }
                 b"nomaster" => self.attrs.push((MASTER, vec![0; 4])),
@@ -1081,12 +1083,22 @@ impl<'a> Changes<'a> {
                     if self.dev.is_some() {
                         return Err(garbage("dev", name));
                     }
-                    self.dev = Some(name)
+                    self.dev = Some(interface(name, "\"dev\"", usize::MAX)?);
+                    named = true
                 }
             }
         }
-        if let Some(name) = self.dev.filter(|n| new && !renamed && n.len() < 16) {
-            self.attrs.push((NAME, [name, b"\0"].concat()))
+        if new {
+            if named && name.is_some() {
+                let text = b"both \"name\" and \"dev\" cannot be used when creating devices.";
+                return Err(say(&[text], 255));
+            }
+            // The kernel refuses a name that is too long. Leaving it out would
+            // make a link with a name of the kernel's choice.
+            self.dev = name.or(self.dev);
+            if let Some(name) = self.dev {
+                self.attrs.push((NAME, [name, b"\0"].concat()))
+            }
         }
         Ok(())
     }
