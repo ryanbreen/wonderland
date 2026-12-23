@@ -64,18 +64,29 @@ class Prompt(unittest.TestCase):
         end = time.monotonic() + 20
         while self.child.poll() is None:
             self.assertLess(time.monotonic(), end, "the command did not end")
-            if select.select([self.master], [], [], 0.05)[0]:
-                os.read(self.master, 4096)
+            self.read(0.05)
+        while self.read(0):
+            pass
         return self.child.returncode
 
+    def read(self, timeout):
+        """Add what the terminal shows within the timeout to self.seen."""
+        if not select.select([self.master], [], [], timeout)[0]:
+            return b""
+        try:
+            data = os.read(self.master, 4096)
+        except OSError:  # The end of a session can hang the terminal up.
+            return b""
+        self.seen.extend(data)
+        return data
+
     def until(self, marker):
+        """What the terminal shows after the last marker, up to this one."""
         end = time.monotonic() + 20
-        seen = bytearray()
-        while marker not in seen:
-            ready, _, _ = select.select([self.master], [], [], max(0, end - time.monotonic()))
-            self.assertTrue(ready, (marker, bytes(seen)))
-            seen.extend(os.read(self.master, 4096))
-        return bytes(seen)
+        self.seen = bytearray()
+        while marker not in self.seen:
+            self.assertTrue(self.read(max(0, end - time.monotonic())), (marker, bytes(self.seen)))
+        return bytes(self.seen)
 
     def done(self, status=0):
         self.assertEqual(self.wait(), status)
@@ -100,10 +111,13 @@ class Prompt(unittest.TestCase):
     def test_quit(self):
         for key in (b"q", b"e"):
             with self.subTest(key):
-                self.launch("bzmore", "one", "two")
+                self.launch("bzmore", "one", "two", "three")
                 self.until(b"--More--(Next file: two) ")
+                self.seen.clear()
                 os.write(self.master, key)
                 self.done()
+                # Neither the heading of a file, nor its pager, nor a prompt.
+                self.assertEqual(self.seen.strip(), b"")
 
     def test_interrupt_at_the_prompt_restores_the_terminal(self):
         self.launch("xzmore", "one.xz", "two.xz")

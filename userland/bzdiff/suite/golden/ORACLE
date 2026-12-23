@@ -17,3 +17,4 @@ brief	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee bz
 missing	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee bzdiff	bzip2 1.0.8-6
 missing-second	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee bzdiff	bzip2 1.0.8-6
 found	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee bzdiff	bzip2 1.0.8-6
+missing-plain	sha256:d1b19f8cacbe37a3c0395dc212b8a13ee85c17e3e9e5f9664133d79937f68aee bzdiff	bzip2 1.0.8-6

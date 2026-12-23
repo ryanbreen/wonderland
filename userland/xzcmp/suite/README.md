@@ -11,3 +11,7 @@ This command writes `cannot open FILE: REASON`, which the host tests (`cargo
 test -p xzdiff`) cover. They also cover detached option values, options after
 operands, and compressed data under a plain name, none of which the reference
 takes.
+
+When cmp stops at the first difference, the reference does not notice damage
+after it. This command checks both files to their end, reports the damage, and
+returns 2, which `cargo test -p xzcmp` covers.

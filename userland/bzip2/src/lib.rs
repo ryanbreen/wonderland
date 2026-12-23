@@ -175,9 +175,7 @@ impl Options {
             if prefix.is_empty() {
                 return Ok(false);
             }
-            if !b"BZh".starts_with(&prefix)
-                && !matches!(&prefix[..], [b'B', b'Z', b'h', b'1'..=b'9'])
-            {
+            if is_plain(&prefix) {
                 out.write_all(&prefix)?;
                 io::copy(&mut input, &mut out)?;
                 return Ok(false);
@@ -567,6 +565,12 @@ fn preserve(path: &Path, out: &File, meta: &Metadata) -> io::Result<()> {
 
 /// In-process bzip2 -cdf for the search, comparison, and paging commands. Data
 /// without a bzip2 signature is copied unchanged.
+/// Whether `filter` copies data that begin with these four bytes, or with all
+/// there are, unchanged. A part of the signature is a file cut short.
+pub fn is_plain(head: &[u8]) -> bool {
+    !b"BZh".starts_with(head) && !matches!(head, [b'B', b'Z', b'h', b'1'..=b'9'])
+}
+
 pub fn filter(input: impl Read, output: impl Write) -> io::Result<()> {
     let mut opts = Options {
         name: "bzip2",

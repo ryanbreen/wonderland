@@ -185,6 +185,14 @@
       ],
       "source": "gnu",
       "fixture": "pair"
+    },
+    {
+      "id": "missing-plain",
+      "argv": [
+        "alone.bz2"
+      ],
+      "source": "gnu",
+      "fixture": "alone"
     }
   ]
 }

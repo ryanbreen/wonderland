@@ -6,8 +6,10 @@ The daily options are `-s -n -i -l`. See
 The reference is bzip2 1.0.8 in the pinned Debian image. The cases run our cmp.
 
 A missing file is described on standard output with status 1, as the goldens
-record. bcapture leaves the usage text for a wrong number of operands, which
-goes there too, to host tests.
+record. There is one exception. When the only operand is a bzip2 file and its
+plain file is missing, cmp reports that file on standard error with status 2
+(case `missing-plain`). bcapture leaves the usage text for a wrong number of
+operands, which goes to standard output, to host tests.
 
 The reference copies the second of two compressed files to a temporary file
 with a random name, so no case prints that name, and none lists the differences

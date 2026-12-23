@@ -282,13 +282,19 @@ impl Search {
             // As in the references, grep still answers for an input that
             // does not open: `-c` counts 0 lines in it.
             let (opened, result) = match input {
-                Ok(input) => (true, input.copy(stream)),
+                Ok(input) => (true, input.feed(stream)),
                 Err(failure) => {
                     drop(stream);
                     (false, Err(failure))
                 }
             };
-            let status = grep_status(child.wait()?);
+            let mut status = grep_status(child.wait()?);
+            // bzgrep -L succeeds whether or not it lists the file, even one
+            // that does not open (cases without-match, without-match-none, and
+            // without-match-missing).
+            if self.kind == Kind::Bzip2 && self.without_match && status < 2 {
+                status = 0;
+            }
             return Ok(match result {
                 Err(failure) if !failure.is_closed_pipe() => {
                     failure.report();
@@ -298,9 +304,6 @@ impl Search {
                         2
                     }
                 }
-                // bzgrep -L succeeds whether or not it lists the file (cases
-                // without-match and without-match-none).
-                _ if self.kind == Kind::Bzip2 && self.without_match && status < 2 => 0,
                 _ => status,
             });
         }

@@ -1,14 +1,17 @@
 //! What the pinned image cannot show for xzgrep: a GREP of several words, an
-//! lz4 command, and messages whose text in 5.8.1 depends on its shell.
+//! lz4 command, and messages whose text in 5.8.1 depends on its shell. The
+//! reference also misses damage that follows an early match.
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 /// alpha, bravo, and charlie, one to a line.
 const LINES: &[u8] = include_bytes!("../suite/inputs/stdin.in");
+/// 4 MiB of lines of 79 a's, which is more than a pipe holds.
+const LONG: &[u8] = include_bytes!("long.xz");
 
 struct Dir(PathBuf);
 impl Dir {
@@ -58,6 +61,34 @@ fn lz4_reads_the_file_from_standard_input() {
     assert_eq!(out.status.code(), Some(0));
     // A host with its own lz4 calls these bytes damaged instead.
     assert_eq!(missing.status.code(), Some(2));
+}
+
+#[test]
+fn damage_after_an_early_match_is_trouble() {
+    let dir = Dir::new("late");
+    fs::write(dir.0.join("long.xz"), LONG).unwrap();
+    fs::write(dir.0.join("cut.xz"), [LONG, &LINES[..44]].concat()).unwrap();
+    for option in ["-q", "-l", "-m1"] {
+        let out = dir.run("", &[option, "a", "long.xz"]);
+        assert_eq!(out.stderr, b"");
+        assert_eq!(out.status.code(), Some(0));
+        let out = dir.run("", &[option, "a", "cut.xz"]);
+        assert_eq!(out.stderr, b"xz: cut.xz: Unexpected end of input\n");
+        assert_eq!(out.status.code(), Some(2));
+    }
+}
+
+#[test]
+fn plain_data_need_not_end() {
+    let mut endless = Command::new("yes").stdout(Stdio::piped()).spawn().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_xzgrep"))
+        .env_remove("GREP")
+        .args(["-q", "y"])
+        .stdin(endless.stdout.take().unwrap())
+        .status()
+        .unwrap();
+    endless.wait().unwrap();
+    assert_eq!(status.code(), Some(0));
 }
 
 #[test]

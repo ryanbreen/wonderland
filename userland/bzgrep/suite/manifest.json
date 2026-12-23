@@ -377,6 +377,16 @@
       ],
       "source": "gnu",
       "fixture": "zeros"
+    },
+    {
+      "id": "without-match-missing",
+      "argv": [
+        "-L",
+        "alpha",
+        "missing.bz2"
+      ],
+      "source": "gnu",
+      "fixture": "texts"
     }
   ]
 }

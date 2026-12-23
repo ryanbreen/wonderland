@@ -92,7 +92,7 @@ impl Stream {
                 Ok(()) => true,
                 Err(e) => e.kind() == io::ErrorKind::BrokenPipe,
             },
-            Self::Helper(input) => match input.copy(output) {
+            Self::Helper(input) => match input.feed(output) {
                 Ok(()) => true,
                 Err(failure) if failure.is_closed_pipe() => true,
                 Err(failure) => {

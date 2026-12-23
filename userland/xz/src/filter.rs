@@ -21,6 +21,12 @@ pub fn expand(input: impl Read + Send + 'static, output: impl Write) -> io::Resu
     )
 }
 
+/// Whether `expand` copies data that begin with these 13 bytes, or with all
+/// there are, unchanged.
+pub fn is_plain(head: &[u8]) -> bool {
+    command().is_ok_and(|cmd| bu_xz::check_format(head, cmd.opt).is_err())
+}
+
 /// Report a failure of `expand` in xz's words. A dash is standard input.
 pub fn report(name: &OsStr, error: io::Error) {
     // Without a command the memory limit is unknown, and is not the fault.

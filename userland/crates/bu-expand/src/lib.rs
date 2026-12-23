@@ -184,6 +184,33 @@ pub struct Input {
     format: Format,
     name: OsString,
     source: Source,
+    /// What `feed` has read of the source.
+    head: Vec<u8>,
+}
+
+/// An output that takes and discards everything once its reader is gone.
+struct Drain<W>(Option<W>);
+impl<W: Write> Drain<W> {
+    fn attempt<T>(&mut self, gone: T, act: impl FnOnce(&mut W) -> io::Result<T>) -> io::Result<T> {
+        let Some(output) = &mut self.0 else {
+            return Ok(gone);
+        };
+        match act(output) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                self.0 = None;
+                Ok(gone)
+            }
+            result => result,
+        }
+    }
+}
+impl<W: Write> Write for Drain<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.attempt(buf.len(), |output| output.write(buf))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.attempt((), W::flush)
+    }
 }
 
 impl Input {
@@ -211,6 +238,7 @@ impl Input {
                 format,
                 name: name.to_owned(),
                 source,
+                head: Vec::new(),
             }),
             Err(error) => Err(Failure {
                 format,
@@ -221,16 +249,51 @@ impl Input {
         }
     }
 
+    /// Write the expanded data to a command that may stop reading before their
+    /// end, as grep -q does. Compressed data are then still checked to their
+    /// end. Plain data have nothing to check and need not end, so the closed
+    /// pipe stops them.
+    pub fn feed(mut self, output: impl Write) -> Result<(), Failure> {
+        match self.is_plain() {
+            Ok(true) => self.copy(output),
+            Ok(false) => self.copy(Drain(Some(output))),
+            Err(error) => Err(Failure {
+                format: self.format,
+                name: self.name,
+                opening: false,
+                error,
+            }),
+        }
+    }
+
+    fn is_plain(&mut self) -> io::Result<bool> {
+        // As much as each decoder looks at to know its format.
+        let (size, is_plain): (u64, fn(&[u8]) -> bool) = match self.format {
+            Gzip => return Ok(matches!(&self.source, Source::Gzip(input) if input.is_plain())),
+            Bzip2 => (4, bzip2::is_plain),
+            Xz => (13, xz::filter::is_plain),
+            Zstd => (4, bu_zstd::is_plain),
+            Lzop | Lz4 => return Ok(false),
+        };
+        match &self.source {
+            Source::File(file) => file.take(size).read_to_end(&mut self.head)?,
+            Source::Stdin => io::stdin().take(size).read_to_end(&mut self.head)?,
+            Source::Gzip(_) | Source::Nothing => 0,
+        };
+        Ok(is_plain(&self.head))
+    }
+
     /// Write the expanded data. What precedes a fault in the input is written.
     pub fn copy(self, output: impl Write) -> Result<(), Failure> {
         let (format, name) = (self.format, self.name);
+        let head = io::Cursor::new(self.head);
         let result = match self.source {
             Source::Nothing => Ok(()),
             // Standard input has no name to choose a format by, so only the
             // family's own formats reach here.
-            Source::Stdin => decode(format, io::stdin(), output),
+            Source::Stdin => decode(format, head.chain(io::stdin()), output),
             Source::File(file) if format == Lz4 => lz4(file, output),
-            Source::File(file) => decode(format, file, output),
+            Source::File(file) => decode(format, head.chain(file), output),
             Source::Gzip(input) => {
                 return input.expand(output).map_err(|(path, error)| Failure {
                     format,

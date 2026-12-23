@@ -1,16 +1,18 @@
 //! What bzgrep 1.0.8 gets wrong or bcapture does not record: names that a
-//! shell would split or run, detached option values, damaged data, and the
-//! answer to a missing pattern.
+//! shell would split or run, detached option values, damaged data, even after
+//! grep has its answer, and the answer to a missing pattern.
 use std::{
     ffi::OsStr,
     fs,
     os::unix::ffi::OsStrExt,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 /// alpha, bravo, and charlie, one to a line.
 const LINES: &[u8] = include_bytes!("../suite/inputs/stdin.in");
+/// 4 MiB of lines of 79 a's, which is more than a pipe holds.
+const LONG: &[u8] = include_bytes!("long.bz2");
 
 struct Dir(PathBuf);
 impl Dir {
@@ -85,6 +87,37 @@ fn damaged_data_is_trouble() {
         out.stderr,
         b"bzip2: cut.bz2: Compressed file ends unexpectedly\n"
     );
+}
+
+#[test]
+fn damage_after_an_early_match_is_trouble() {
+    let dir = Dir::new("late");
+    dir.put(b"long.bz2", LONG);
+    dir.put(b"cut.bz2", &[LONG, &LINES[..32]].concat());
+    for option in [&b"-q"[..], b"-l", b"-m1"] {
+        let out = dir.run(&[option, b"a", b"long.bz2"]);
+        assert_eq!(out.stderr, b"");
+        assert_eq!(out.status.code(), Some(0));
+        let out = dir.run(&[option, b"a", b"cut.bz2"]);
+        assert_eq!(
+            out.stderr,
+            b"bzip2: cut.bz2: Compressed file ends unexpectedly\n"
+        );
+        assert_eq!(out.status.code(), Some(2));
+    }
+}
+
+#[test]
+fn plain_data_need_not_end() {
+    let mut endless = Command::new("yes").stdout(Stdio::piped()).spawn().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_bzgrep"))
+        .env_remove("GREP")
+        .args(["-q", "y"])
+        .stdin(endless.stdout.take().unwrap())
+        .status()
+        .unwrap();
+    endless.wait().unwrap();
+    assert_eq!(status.code(), Some(0));
 }
 
 #[test]

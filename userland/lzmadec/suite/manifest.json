@@ -279,6 +279,24 @@
       ],
       "source": "gnu",
       "fixture": "other"
+    },
+    {
+      "id": "dictionaries",
+      "argv": [
+        "5-mib",
+        "zero",
+        "4-gib"
+      ],
+      "source": "gnu",
+      "fixture": "headers"
+    },
+    {
+      "id": "huge",
+      "argv": [
+        "huge"
+      ],
+      "source": "gnu",
+      "fixture": "headers"
     }
   ]
 }

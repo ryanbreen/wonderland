@@ -106,16 +106,12 @@ fn recognize(head: &[u8], format: Format) -> Result<(), &'static str> {
     if properties >= 9 * 5 * 5 || properties % 9 + properties / 9 % 5 > 4 {
         return Err(FORMAT);
     }
+    // Any dictionary size and any length will do (cases dictionaries and huge).
     if head.len() < 13 {
-        return Err(CUT);
+        Err(CUT)
+    } else {
+        Ok(())
     }
-    let options = Options {
-        format,
-        // Test the whole header instead of trusting the format's name.
-        passthrough: true,
-        ..Options::default()
-    };
-    bu_xz::check_format(head, options).map_err(|_| FORMAT)
 }
 
 fn expand(input: impl Read, format: Format) -> Result<(), Fault> {

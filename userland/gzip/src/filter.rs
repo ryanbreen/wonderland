@@ -1,6 +1,7 @@
 //! In-process gzip -cdfq for the search, comparison, and paging commands.
 //! Keep the normal format dispatch, integrity checks, and byte diagnostics.
 use super::*;
+use std::os::unix::fs::FileExt;
 
 fn options() -> Options {
     let mut opts = Options::default();
@@ -51,6 +52,19 @@ impl Input {
             }
         };
         Ok(Self { state, path, file })
+    }
+
+    /// Whether `expand` copies the data unchanged. False if only reading a
+    /// pipe could tell.
+    pub fn is_plain(&self) -> bool {
+        let mut magic = [0; 2];
+        self.file
+            .as_ref()
+            .is_some_and(|file| match file.read_at(&mut magic, 0) {
+                Ok(2) => !matches!(magic, [31, 30 | 31 | 139 | 157 | 160] | [b'P', b'K']),
+                Ok(_) => true,
+                Err(_) => false,
+            })
     }
 
     /// Write the expanded data, or give the path to report with an error.
