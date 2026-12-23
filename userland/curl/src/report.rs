@@ -227,8 +227,10 @@ fn piece(url: &[u8], name: &str) -> Option<Vec<u8>> {
         "fragment" => parts.fragment,
         "host" => Some(parts.host).filter(|host| !host.is_empty()),
         "password" => login(true),
-        "path" if parts.path.is_empty() => Some(b"/".to_vec()),
-        "path" => Some(parts.path),
+        "path" => match Url::parse_typed(&[b"http://h", &parts.path[..]].concat()) {
+            Ok(url) => Some(url.path().to_vec()),
+            Err(_) => Some(parts.path),
+        },
         "port" => parts.number().map(|port| port.to_string().into()),
         "query" => parts.query,
         "scheme" => Some(parts.scheme),

@@ -96,8 +96,7 @@ pub(crate) fn show(name: &str, next: Option<Text>) {
             Some(word) => match section(MANUAL, word) {
                 Some(text) => page(&text),
                 None => {
-                    let word = String::from_utf8_lossy(word);
-                    console::detail(&format!("the manual does not mention {word}"));
+                    console::say(b"Incorrect option name to show help for, see curl -h\n");
                     return;
                 }
             },
@@ -131,6 +130,10 @@ fn section(manual: &[u8], option: &[u8]) -> Option<Vec<u8>> {
     Some(format!(".TP\n{part}\n").into_bytes())
 }
 
+#[cfg(test)]
+pub(crate) fn explains(option: &str) -> bool {
+    section(MANUAL, option.as_bytes()).is_some()
+}
 #[test]
 fn the_manual_explains_options() {
     let manual =

@@ -250,6 +250,10 @@ Each run stages the suite's GNU cases before replacing files in
 `golden/`. Review the byte streams, normalized `{prog}:` diagnostics,
 newline-terminated status and `ORACLE` together. The latter maps each
 case ID to the oracle and version in tab-separated fields.
+For a curl or wget case with `BTEST_TIME`, a time, a speed, or a local port in
+what the client tells about a transfer becomes `{time}`, and the random end of a
+form's boundary becomes `{random:22}`.
+
 Manual files stay untouched. A suite with only manual cases has
 no case to capture and returns an error. A manual case that bcapture
 cannot drive still gets an ORACLE row, written by hand: the reference

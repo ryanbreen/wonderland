@@ -135,6 +135,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
+        ("curl", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
     })
@@ -161,8 +162,16 @@ impl Peer {
             p.listener = Some(listener.try_clone()?);
             p.worker = Some(thread::spawn(move || {
                 let shared = crate::ftp::Shared::new(crate::ftp::files(), data);
-                while crate::ftp::session(listener.accept()?.0, &shared)? {}
-                Ok(())
+                use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+                loop {
+                    match crate::ftp::session(listener.accept()?.0, &shared) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(()),
+                        // A client that has what it needs can leave at any time.
+                        Err(e) if [BrokenPipe, ConnectionReset, NotConnected].contains(&e.kind()) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
             }));
             return Ok(p);
         }

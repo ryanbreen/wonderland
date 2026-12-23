@@ -1200,8 +1200,13 @@ fn run() -> Result<()> {
             return Err(format!("{id}: missing output tree").into());
         }
         let mut stdout = result.out;
+        let mut stderr = result.err;
         if fields {
             stdout = tokens::replace(&suite.binary, id, stdout)?
+        }
+        if matches!(&suite.binary[..], "curl" | "wget") && case.env.contains_key("BTEST_TIME") {
+            stdout = tokens::transfer(&stdout);
+            stderr = tokens::transfer(&stderr);
         }
         if suite.binary == "ldd" && id == "versions" {
             // Static inspection has no runtime load addresses. Preserve the
@@ -1237,7 +1242,7 @@ fn run() -> Result<()> {
             }
         }
         stage(format!("{id}.out"), &stdout)?;
-        stage(format!("{id}.err"), &result.err)?;
+        stage(format!("{id}.err"), &stderr)?;
         stage(
             format!("{id}.status"),
             format!("{}\n", result.status).as_bytes(),

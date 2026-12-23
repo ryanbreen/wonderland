@@ -1,0 +1,3 @@
+{prog}: unknown variable function in ':nope'
+{prog}: option --expand-data: variable expansion failure
+{prog}: try 'curl --help' or 'curl --manual' for more information

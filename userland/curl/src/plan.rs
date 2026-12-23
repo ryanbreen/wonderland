@@ -93,7 +93,8 @@ impl Plan {
             return Err(2);
         }
         if urls.is_empty() {
-            console::complain((2, "no URL specified"));
+            // This shows even with -s.
+            console::say(b"curl: (2) no URL specified\n");
             console::hint();
             return Err(2);
         }

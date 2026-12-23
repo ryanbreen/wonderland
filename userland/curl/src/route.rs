@@ -2,7 +2,7 @@
 //! way. Also which protocols a transfer may use.
 use super::*;
 use bu_http::{
-    auth::basic_field,
+    auth::{basic_field, Gate, Login},
     url::{Scheme, Url},
 };
 use std::{net::IpAddr, os::unix::ffi::OsStrExt};
@@ -23,11 +23,23 @@ pub(crate) struct Proxy {
     pub(crate) login: Option<Vec<u8>>,
     /// It speaks HTTP/1.0.
     pub(crate) old: bool,
+    /// The login waits until the proxy asks for it, as Basic would show it.
+    pub(crate) waits: bool,
 }
 impl Proxy {
-    /// The Proxy-Authorization value.
+    /// The Proxy-Authorization value that goes out unasked.
     pub(crate) fn field(&self) -> Option<Vec<u8>> {
-        self.login.as_deref().map(basic_field)
+        let login = self.login.as_deref().filter(|_| !self.waits);
+        login.map(basic_field)
+    }
+    /// The login that waits.
+    pub(crate) fn gate(&self) -> Option<Gate> {
+        let login = self.login.as_deref().filter(|_| self.waits)?;
+        let (user, password) = split(login, b':');
+        Some(Gate::new(Login {
+            user: user.to_vec(),
+            password: password.to_vec(),
+        }))
     }
 }
 
@@ -111,6 +123,7 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         let login = opts.get("proxy-user").map(<[u8]>::to_vec);
         let mut last = proxy(&raw, way, login)?;
         last.old = opts.last(&PROXIES.map(|(name, _)| name)) == Some("proxy1.0");
+        last.waits = opts.has("proxy-digest") || opts.has("proxy-anyauth");
         proxies.push(last);
     }
     Ok(Path {
@@ -159,6 +172,7 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
         port,
         login: login.or(own),
         old: false,
+        waits: false,
     })
 }
 

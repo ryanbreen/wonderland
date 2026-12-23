@@ -188,15 +188,21 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
     let mut input = BufReader::new(&stream);
     let mut out = &stream;
     let peer = stream.peer_addr()?.ip().to_canonical();
-    out.write_all(b"220 Fixture FTP server ready.\r\n")?;
+    if out.write_all(b"220 Fixture FTP server ready.\r\n").is_err() {
+        return Ok(false);
+    }
     let mut cwd = String::new();
     let mut binary = false;
     let mut data = Data::None;
     let (mut user, mut rest, mut talked) = (String::new(), 0, false);
     loop {
         let mut line = Vec::new();
-        if input.by_ref().take(4096).read_until(b'\n', &mut line)? == 0 {
-            return Ok(talked);
+        match input.by_ref().take(4096).read_until(b'\n', &mut line) {
+            Ok(0) => return Ok(talked),
+            Ok(_) => {}
+            // Leaving with the greeting unread resets the connection.
+            Err(_) if !talked => return Ok(false),
+            Err(e) => return Err(e),
         }
         talked = true;
         let line = String::from_utf8_lossy(&line);

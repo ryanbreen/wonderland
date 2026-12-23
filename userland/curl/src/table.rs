@@ -392,6 +392,21 @@ const TABLE: &[Rule] = &[
 ];
 
 #[test]
+fn the_manual_explains_every_option() {
+    let explained = |name: String| super::help::explains(&name);
+    for rule in TABLE {
+        let long = ["", "no-", "disable-"]
+            .iter()
+            .any(|no| explained(format!("--{no}{}", rule.name)));
+        assert!(long, "--{}", rule.name);
+        assert!(
+            rule.short == 0 || explained(format!("-{}", rule.short as char)),
+            "-{}",
+            rule.short as char
+        );
+    }
+}
+#[test]
 fn names_and_letters_are_unique() {
     for (at, one) in TABLE.iter().enumerate() {
         for two in &TABLE[at + 1..] {

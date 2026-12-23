@@ -274,9 +274,14 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         if let Some(why) = why.and_then(|()| transient(opts, &info)) {
             let seconds = info.wait.or(fixed).unwrap_or(pause);
             let wait = Duration::from_secs(seconds);
-            // Whole milliseconds, so a pause as long as the limit fits in it.
+            // Whole milliseconds, as the reference counts them.
             let spent = Duration::from_millis(start.elapsed().as_millis() as u64);
-            if limit.is_none_or(|limit| spent.saturating_add(wait) <= limit) {
+            // The pause that a server asks for has to fit in what is left.
+            let fits = |limit| match info.wait {
+                Some(_) => spent.saturating_add(wait) <= limit,
+                None => spent < limit,
+            };
+            if limit.is_none_or(fits) {
                 let plural = if seconds == 1 { "" } else { "s" };
                 let word = if left == 1 { "retry" } else { "retries" };
                 console::warn(&format!(
@@ -679,6 +684,8 @@ impl Try<'_, '_> {
         let login = login::login(opts, &origin)?;
         let mut auth = login::auth(opts, &origin, login.clone())?;
         let mut answered = false;
+        // The login of a proxy that has to ask, and whether it did.
+        let (mut gate, mut opened) = (None, false);
         let mut speech = Speech::read(opts);
         let mut refusals = 0;
         let mut asks = true;
@@ -782,7 +789,8 @@ impl Try<'_, '_> {
                 tag: tag.as_deref(),
                 referer: referer.as_deref().filter(|text| !text.is_empty()),
             };
-            let (req, chunked) = request::build(opts, &ask, &mut auth)?;
+            gate = gate.or_else(|| line.place.path.reader()?.gate());
+            let (req, chunked) = request::build(opts, &ask, &mut auth, gate.as_mut())?;
             if trace::on() {
                 self.identify(&req, login.as_ref().map(|_| ()).is_some());
             }
@@ -855,11 +863,15 @@ impl Try<'_, '_> {
                 && (opts.has("digest") || opts.has("anyauth"))
                 && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok();
             let refused = status == 417 && asks && request::expects(&req);
-            self.tell(
-                &headers,
-                next.is_some() || digest || refused,
-                body.is_some(),
-            );
+            let any = opts.has("proxy-anyauth");
+            let gated = status == 407
+                && !opened
+                && gate
+                    .as_mut()
+                    .is_some_and(|g| g.challenge(&reply, any).is_ok());
+            opened |= gated;
+            let again = digest || refused || gated;
+            self.tell(&headers, next.is_some() || again, body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
                 // -J names the file once the last header is there.
@@ -869,7 +881,7 @@ impl Try<'_, '_> {
                     self.put(&text)?;
                 }
             }
-            if refused || digest {
+            if again {
                 (asks, answered) = (asks && !refused, answered || digest);
                 self.over(line, reply)?;
                 continue;
@@ -1030,6 +1042,10 @@ impl Try<'_, '_> {
                     let own = self.info.url.as_ref();
                     let own = own.and_then(|url| login::find(self.opts, url).ok()?);
                     own.map_or(Vec::new(), |(user, _)| user)
+                }
+                ("Proxy", "Digest") => {
+                    let own = self.opts.get("proxy-user").unwrap_or_default();
+                    split(own, b':').0.to_vec()
                 }
                 ("Server", "Bearer") if self.opts.has("oauth2-bearer") => Vec::new(),
                 // The user wrote the field.

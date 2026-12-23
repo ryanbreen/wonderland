@@ -255,6 +255,21 @@ fn reply(request: &Request, port: u16) -> Reply {
             "Content-Type: text/plain; charset=utf-8\r\nX-Two: one\r\nx-two: \"2\"\r\n".into(),
             b"fields\n".into(),
         ),
+        "http://locked.test/" => match request.field("proxy-authorization") {
+            None => (
+                "407 Proxy Authentication Required",
+                "Proxy-Authenticate: Basic realm=\"r\"\r\n\
+                 Proxy-Authenticate: Digest realm=\"r\", qop=\"auth\", nonce=\"n\"\r\n"
+                    .into(),
+                b"denied\n".into(),
+            ),
+            // A digest has a random part, so a golden shows only its kind.
+            Some(login) => {
+                let kind = login.split(' ').next().unwrap_or_default();
+                let whole = login.contains("uri=\"http://locked.test/\"");
+                plain(format!("{kind}, whole target: {whole}\n").as_bytes())
+            }
+        },
         // A proxy request holds a whole URL or, for CONNECT, a host.
         _ if target.starts_with("/echo") || !target.starts_with('/') || target == "/auth" => {
             plain(&request.echo())
