@@ -40,6 +40,9 @@ place is named:
   says that there is none, with status 1.
 - `--index-search` prints the node that the entry names when the output is not a
   terminal. The reference prints the whole manual.
+- `-a` prints every manual with the name, and follows the words, `-n`, `-O`, and
+  `--index-search` in each of them. When several manuals match, the reference prints
+  the first one from its top, whatever the words.
 - `-a -w` prints each file once. The reference prints a file twice when its
   directory is relative.
 - The welcome line, the help page, and the head of the merged `dir` page are in

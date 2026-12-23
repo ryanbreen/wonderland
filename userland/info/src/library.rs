@@ -60,6 +60,14 @@ impl Place {
         }
     }
 
+    pub fn same_node(&self, other: &Self) -> bool {
+        match (&self.source, &other.source) {
+            (Source::Directory, Source::Directory) => true,
+            (Source::Node(a, i), Source::Node(b, j)) => i == j && a.path == b.path,
+            _ => false,
+        }
+    }
+
     pub fn manual(&self) -> Option<&Rc<Manual>> {
         match &self.source {
             Source::Directory => None,

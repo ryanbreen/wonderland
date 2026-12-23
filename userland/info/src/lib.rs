@@ -149,17 +149,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return finish(paths(&library, &settings, &words), 0);
     }
 
-    let mut start = begin(&library, &settings, &words);
+    let start = begin(&library, &settings, &words);
     if settings.output.is_none() && bu_sys::isatty_fd(1) {
         if start.places.is_empty() {
             say(start.error.as_deref().unwrap_or_default());
             return ExitCode::from(start.status);
         }
-        if let Some(text) = &settings.index {
-            start.places.truncate(1);
-            return reader::run(&library, start.places, start.error, settings.vi, Some(text));
-        }
-        return reader::run(&library, start.places, start.error, settings.vi, None);
+        // Several places have a menu, and not the search, to choose from.
+        let index = settings.index.as_deref();
+        let index = index.filter(|_| start.places.len() == 1);
+        return reader::run(&library, start.places, start.error, settings.vi, index);
     }
     print(&library, &settings, start)
 }
@@ -174,7 +173,8 @@ fn finish(result: io::Result<()>, status: u8) -> ExitCode {
     }
 }
 
-/// Find the first manual, and then the nodes that the options and words name.
+/// Find the manual, or with --all each of them, and then the nodes in it that
+/// the options and words name.
 fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     let failed = |error: String, status: u8| Start {
         places: Vec::new(),
@@ -221,11 +221,44 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
             }
         }
     }
-    let first = firsts.first().cloned().unwrap_or(directory);
     if firsts.is_empty() {
-        firsts.push(first.clone());
+        firsts.push(directory);
     }
+    let mut places: Vec<Place> = Vec::new();
+    let mut lacking = None;
+    for first in firsts {
+        let start = proceed(library, settings, words, rest, first);
+        if start.error.is_some() {
+            lacking.get_or_insert(start);
+            continue;
+        }
+        for place in start.places {
+            // Two manuals can lead to one place in a third.
+            if !settings.all || !places.iter().any(|p| p.same_node(&place)) {
+                places.push(place);
+            }
+        }
+    }
+    // A manual without the node matters only when no other has it.
+    match lacking {
+        Some(start) if places.is_empty() => start,
+        _ => Start {
+            places,
+            ..Start::default()
+        },
+    }
+}
 
+/// From the first place in a manual, find the nodes that the options and the
+/// words after the manual's name.
+fn proceed(
+    library: &Library,
+    settings: &Settings,
+    words: &[String],
+    rest: &[String],
+    first: Place,
+) -> Start {
+    let mut firsts = vec![first.clone()];
     if settings.usage {
         if let Some(manual) = first.manual() {
             let named = split(words.first().map_or("", String::as_str));

@@ -125,3 +125,49 @@ fn a_damaged_manual_is_an_error() {
         assert!(text(&run.stderr).starts_with("info: "), "{name}");
     }
 }
+
+#[test]
+fn all_goes_on_in_each_manual() {
+    // The reference prints the top of the first manual, whatever the words.
+    let dir = Dir::new("all");
+    for (name, body) in [("more", "Steep it."), ("last", "Pour it.")] {
+        fs::create_dir(dir.0.join(name)).unwrap();
+        let mut tea = TEA.replace("Boil it.", body);
+        if name == "last" {
+            tea = tea.replace("Water", "Milk");
+        }
+        fs::write(dir.0.join(name).join("tea.info"), tea).unwrap();
+    }
+    let all = ["-a", "-d", "more", "-d", "last", "-o", "-", "tea"];
+    let run = |rest: &[&str]| {
+        let run = dir.run(&[&all[..], rest].concat());
+        let (out, err) = (text(&run.stdout), text(&run.stderr));
+        (run.status.code(), out.to_string(), err.to_string())
+    };
+    let node = |name: &str, body: &str| {
+        format!("File: tea.info,  Node: {name},  Next: Index,  Prev: Top,  Up: Top\n\n{body}\n\n")
+    };
+    let both = node("Water", "Steep it.") + &node("Water", "Boil it.");
+    // The manuals without the entry are left out.
+    assert_eq!(run(&["Water"]), (Some(0), both.clone(), String::new()));
+    let milk = node("Milk", "Pour it.");
+    assert_eq!(run(&["milk"]), (Some(0), milk.clone(), String::new()));
+    let (status, out, err) = run(&["sugar"]);
+    assert_eq!(status, Some(1));
+    assert!(out.starts_with("File: tea.info,  Node: Top,"));
+    assert_eq!(err, "info: No menu item 'sugar' in node '(tea.info)Top'\n");
+    // The other ways to a node are the same.
+    assert_eq!(
+        run(&["-n", "Water"]),
+        (Some(0), both.clone(), String::new())
+    );
+    let kettle = run(&["--index-search=kettle"]);
+    assert_eq!(
+        kettle,
+        (
+            Some(0),
+            node("Water", "Steep it.") + &milk + &node("Water", "Boil it."),
+            String::new()
+        )
+    );
+}
