@@ -48,6 +48,8 @@ pub mod procctl;
 pub mod procinfo;
 pub mod sched;
 pub mod swap;
+#[cfg(target_os = "freebsd")]
+mod sysctl;
 pub mod sysinfo;
 pub mod trace;
 pub mod tunnel;

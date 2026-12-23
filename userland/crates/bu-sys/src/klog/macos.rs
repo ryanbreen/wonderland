@@ -1,7 +1,8 @@
-//! macOS and FreeBSD backend. Neither host has syslog(2), adjtimex(2), the
-//! Linux scheduling and I/O priority calls, CPU affinity, or rtc(4), so each
-//! of those reports that it is unsupported, and the suites declare those
-//! cases. A slew goes through adjtime(2), which both hosts have.
+//! macOS backend. The host has no syslog(2), adjtimex(2), scheduling or I/O
+//! priority calls of Linux's, CPU affinity, or rtc(4), so each of those reports
+//! that it is unsupported, and the suites declare those cases. A slew goes
+//! through adjtime(2). FreeBSD's backend uses all of it but the scheduling.
+#![cfg_attr(target_os = "freebsd", allow(dead_code))]
 use crate::Timespec;
 use std::{
     io::{ErrorKind, Result},

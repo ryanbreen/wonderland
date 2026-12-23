@@ -5,7 +5,9 @@
 mod breenix;
 #[cfg(target_os = "linux")]
 mod linux;
-// The XSI removal calls are the same on FreeBSD. Only the memory and
+#[cfg(target_os = "freebsd")]
+mod freebsd;
+// The XSI calls that create and remove are the same on FreeBSD. The memory and
 // boot-time readers are macOS's own.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod macos;
@@ -14,7 +16,9 @@ mod macos;
 use breenix as backend;
 #[cfg(target_os = "linux")]
 use linux as backend;
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+#[cfg(target_os = "freebsd")]
+use freebsd as backend;
+#[cfg(target_os = "macos")]
 use macos as backend;
 #[cfg(target_os = "breenix")]
 pub use breenix::{cpu_affinity, set_cpu_affinity};
@@ -57,7 +61,8 @@ fn operation(kind: Ipc, query: &Query) -> i32 {
 
 /// msgctl(2), semctl(2), and shmctl(2). Return the highest index or object
 /// identifier and the native ABI record. No caller-supplied pointer or opcode.
-/// macOS and FreeBSD have no index scan, so they answer only `Remove`.
+/// macOS has no index scan, so it answers only `Remove`. FreeBSD answers from
+/// the tables that sysctl(3) publishes, and has no `ByIndex`.
 pub fn ipc_ctl(kind: Ipc, id: i32, query: Query) -> Result<(u64, [u64; 16])> {
     // Aligned storage covers the output records (the largest is msqid_ds,
     // 120 bytes on Linux and Breenix).
@@ -88,6 +93,14 @@ pub fn ipc_missing(error: &std::io::Error) -> bool {
 /// msgctl(2), shmctl(2), and semctl(2). Return identifiers with sequence
 /// numbers so a reused slot cannot redirect a later IPC_RMID.
 pub fn ipc_entries(kind: Ipc) -> Result<Vec<(i32, [u64; 16])>> {
+    #[cfg(target_os = "freebsd")]
+    return backend::entries(kind);
+    #[cfg(not(target_os = "freebsd"))]
+    scan(kind)
+}
+
+#[cfg(not(target_os = "freebsd"))]
+fn scan(kind: Ipc) -> Result<Vec<(i32, [u64; 16])>> {
     let (last, _) = ipc_ctl(kind, 0, Query::Limits)?;
     let mut rows = Vec::new();
     for index in 0..=last as i32 {

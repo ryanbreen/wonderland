@@ -1,0 +1,199 @@
+//! FreeBSD backend. sched_setscheduler(2) and its family are POSIX's, with
+//! FreeBSD's own policy numbers, and CPU affinity is cpuset_getaffinity(2) and
+//! cpuset_setaffinity(2). The numbers are the rust-lang libc crate's. The
+//! kernel log, clock discipline, I/O priority, and rtc(4) have no counterpart
+//! here.
+use crate::Timespec;
+use std::io::{Error, Result};
+
+pub use super::macos::{adjtimex, ioprio, published_rate, rtc, rtc_alarm, seek, slew, syslog};
+
+mod c {
+    // struct sched_param is one int, the priority.
+    extern "C" {
+        pub fn sched_getscheduler(pid: i32) -> i32;
+        pub fn sched_getparam(pid: i32, priority: *mut i32) -> i32;
+        pub fn sched_setparam(pid: i32, priority: *const i32) -> i32;
+        pub fn sched_setscheduler(pid: i32, policy: i32, priority: *const i32) -> i32;
+        pub fn sched_get_priority_min(policy: i32) -> i32;
+        pub fn sched_get_priority_max(policy: i32) -> i32;
+        pub fn sched_rr_get_interval(pid: i32, interval: *mut i64) -> i32;
+        pub fn cpuset_getaffinity(
+            level: i32,
+            which: i32,
+            id: i64,
+            size: usize,
+            mask: *mut u8,
+        ) -> i32;
+        pub fn cpuset_setaffinity(
+            level: i32,
+            which: i32,
+            id: i64,
+            size: usize,
+            mask: *const u8,
+        ) -> i32;
+    }
+}
+
+fn checked(value: i32) -> Result<i32> {
+    if value < 0 {
+        return Err(Error::last_os_error());
+    }
+    Ok(value)
+}
+fn invalid() -> Error {
+    // intro(2): EINVAL.
+    Error::from_raw_os_error(22)
+}
+
+/// Linux's SCHED_OTHER, SCHED_FIFO, and SCHED_RR are 0, 1, and 2. Its other
+/// policies, and its flag that resets the policy on fork, do not exist here.
+const POLICIES: [i32; 3] = [2, 1, 3];
+
+fn native(policy: u32) -> Result<i32> {
+    POLICIES.get(policy as usize).copied().ok_or_else(invalid)
+}
+
+pub fn sched_getscheduler(pid: u32) -> Result<u32> {
+    // SAFETY: the call takes and returns integers.
+    let policy = checked(unsafe { c::sched_getscheduler(pid as i32) })?;
+    let found = POLICIES.iter().position(|&p| p == policy);
+    found.map(|n| n as u32).ok_or_else(invalid)
+}
+
+pub fn sched_getparam(pid: u32) -> Result<i32> {
+    let mut priority = 0;
+    // SAFETY: the call writes one int to the private value.
+    checked(unsafe { c::sched_getparam(pid as i32, &mut priority) })?;
+    Ok(priority)
+}
+
+pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {
+    // SAFETY: the call reads one int, which outlives it.
+    checked(unsafe { c::sched_setparam(pid as i32, &priority) }).map(drop)
+}
+
+pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
+    // The kernel lets only root ask, even for the policy already in force.
+    // SCHED_OTHER takes no priority, so then there is nothing to change.
+    if policy == 0 && priority == 0 && sched_getscheduler(pid)? == 0 {
+        return Ok(());
+    }
+    let policy = native(policy)?;
+    // SAFETY: the call reads one int, which outlives it.
+    checked(unsafe { c::sched_setscheduler(pid as i32, policy, &priority) }).map(drop)
+}
+
+pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
+    let policy = native(policy)?;
+    // SAFETY: both calls take and return integers.
+    unsafe {
+        Ok((
+            checked(c::sched_get_priority_min(policy))?,
+            checked(c::sched_get_priority_max(policy))?,
+        ))
+    }
+}
+
+pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
+    let mut time = [0i64; 2];
+    // SAFETY: the call writes one struct timespec, two 64-bit integers.
+    checked(unsafe { c::sched_rr_get_interval(pid as i32, time.as_mut_ptr()) })?;
+    Ok(Timespec {
+        tv_sec: time[0],
+        tv_nsec: time[1],
+    })
+}
+
+/// cpuset_t: CPU_SETSIZE is 1024 bits, and a shorter mask can fail (ERANGE).
+type Set = [u8; 128];
+/// CPU_LEVEL_ROOT is every processor that the process may ever use, and
+/// CPU_LEVEL_WHICH the mask of the object itself.
+const ROOT: i32 = 1;
+const WHICH: i32 = 3;
+
+/// CPU_WHICH_TID (1) or CPU_WHICH_PID (2), and the ID. Thread IDs start past
+/// the highest process ID, 99999, and -1 is the caller.
+fn object(id: u32) -> (i32, i64) {
+    match id {
+        0 => (2, -1),
+        1..=99999 => (2, id.into()),
+        _ => (1, id.into()),
+    }
+}
+
+fn affinity(level: i32, id: u32) -> Result<Set> {
+    let mut set = [0; 128];
+    let (which, id) = object(id);
+    // SAFETY: the call writes at most the size of the private set.
+    checked(unsafe { c::cpuset_getaffinity(level, which, id, set.len(), set.as_mut_ptr()) })?;
+    Ok(set)
+}
+
+pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
+    let set = affinity(WHICH, pid)?;
+    let len = mask.len().min(set.len());
+    if set[len..].iter().any(|&b| b != 0) {
+        return Err(invalid());
+    }
+    mask[..len].copy_from_slice(&set[..len]);
+    Ok(len)
+}
+
+/// Linux leaves out the processors that the machine lacks, and refuses a set
+/// that is then empty. FreeBSD refuses any of them.
+pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
+    let mut set = affinity(ROOT, pid)?;
+    for (n, byte) in set.iter_mut().enumerate() {
+        *byte &= mask.get(n).copied().unwrap_or(0);
+    }
+    if set.iter().all(|&b| b == 0) {
+        return Err(invalid());
+    }
+    let (which, id) = object(pid);
+    // SAFETY: the call reads the whole set, which outlives it.
+    checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, set.len(), set.as_ptr()) }).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thread_keeps_to_one_processor() {
+        // The set belongs to a process, so a child would keep the change. A
+        // thread's own set is changed and read by its ID.
+        extern "C" {
+            fn pthread_getthreadid_np() -> i32;
+        }
+        std::thread::spawn(|| {
+            // SAFETY: the call takes nothing and returns the caller's ID.
+            let id = unsafe { pthread_getthreadid_np() } as u32;
+            let mut mask = [0; 8];
+            assert_eq!(sched_getaffinity(id, &mut mask).unwrap(), 8);
+            let all = u64::from_ne_bytes(mask);
+            assert_ne!(all, 0);
+            let first = all & all.wrapping_neg();
+            // Processors that do not exist are left out.
+            let wanted = first | !all;
+            sched_setaffinity(id, &wanted.to_ne_bytes()).unwrap();
+            sched_getaffinity(id, &mut mask).unwrap();
+            assert_eq!(u64::from_ne_bytes(mask), first);
+            assert!(sched_setaffinity(id, &(!all).to_ne_bytes()).is_err() || all == u64::MAX);
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn policies_have_linux_numbers() {
+        assert_eq!(sched_getscheduler(0).unwrap(), 0);
+        for policy in 0..3 {
+            let (low, high) = sched_priority_range(policy).unwrap();
+            assert!(low < high);
+        }
+        assert!(sched_priority_range(3).is_err());
+        sched_setscheduler(0, 0, 0).unwrap();
+        assert!(sched_getparam(0).is_ok());
+    }
+}

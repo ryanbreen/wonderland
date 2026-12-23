@@ -1,5 +1,6 @@
-//! macOS backend, also FreeBSD's for the XSI calls. Neither has Linux's
-//! index scan of the IPC tables, so only removal by identifier is offered.
+//! macOS backend, and FreeBSD's for the XSI calls that create and remove. macOS
+//! has no index scan of the IPC tables, so there only removal by identifier is
+//! offered.
 use super::Ipc;
 use std::io::{Error, ErrorKind, Result};
 
@@ -51,6 +52,7 @@ pub fn create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
     Ok(id as i32)
 }
 
+#[cfg(target_os = "macos")]
 pub fn semaphore(_id: i32, _index: u64, _op: i32) -> Result<u64> {
     // The four query numbers differ from Linux's, and only a scan uses them.
     Err(ErrorKind::Unsupported.into())

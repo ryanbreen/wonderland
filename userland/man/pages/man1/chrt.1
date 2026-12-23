@@ -22,6 +22,11 @@ Request a reset on fork or report the scheduling settings.
 Deadline (-d), extended scheduling (-e), runtime (-T), deadline (-D),
 period (-P), utilization clamps (-U and -X), reclaim (-G) and overrun (-O)
 are refused because they require sched_setattr.
+.SH HOSTS
+FreeBSD has the FIFO, round robin, and normal policies only, and no reset on
+fork. Asking for another policy fails, and \-m says that it is not supported.
+Only root may change a policy there. macOS has none of these calls, so chrt
+fails.
 .SH EXAMPLE
 .EX
 chrt -m

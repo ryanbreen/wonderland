@@ -404,9 +404,18 @@ fn info(
                 "segments allocated {}\npages allocated {}",
                 r[0], r[1]
             ));
+            // FreeBSD does not publish these two for a segment.
+            let pages = |n: u64| {
+                if n == u64::MAX {
+                    "unknown".into()
+                } else {
+                    n.to_string()
+                }
+            };
             out.line(format_args!(
                 "pages resident  {}\npages swapped   {}",
-                r[2], r[3]
+                pages(r[2]),
+                pages(r[3])
             ));
             out.line(format_args!(
                 "Swap performance: {} attempts\t {} successes",

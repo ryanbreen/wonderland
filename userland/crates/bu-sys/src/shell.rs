@@ -274,6 +274,14 @@ pub fn foreground_group(fd: i32) -> i32 {
     extern "C" {
         fn tcgetpgrp(fd: i32) -> i32;
     }
+    // On FreeBSD a pipe answers too, with 0, so ask first whether the
+    // descriptor is a terminal.
+    // SAFETY: the descriptor's number is only borrowed for one query, which
+    // reports a closed one as no terminal.
+    #[cfg(target_os = "freebsd")]
+    if !std::io::IsTerminal::is_terminal(&unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }) {
+        return -1;
+    }
     // SAFETY: tcgetpgrp(3) takes one integer and checks it. Std has no job
     // control.
     unsafe { tcgetpgrp(fd) }
