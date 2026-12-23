@@ -13,3 +13,7 @@ for operands. Ours answer all four when one is the only argument.
 
 -it with -ot is refused even when the font has a table (`replace-and-get`), which
 is what the reference does, although its manual does not say so.
+
+An output that is also an input, by the same name, a link, or a standard stream, is
+refused before anything is emptied. The host tests in `crates/bu-psf/src/tool.rs` and
+psfstriptable's `tests/cli.rs` hold this.

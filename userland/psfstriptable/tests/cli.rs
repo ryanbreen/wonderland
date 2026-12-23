@@ -53,3 +53,24 @@ fn a_usage_error_gives_the_usage_line() {
         );
     }
 }
+
+#[test]
+fn a_font_on_standard_input_is_not_emptied() {
+    let path = std::env::temp_dir().join(format!("psfstriptable-{}", std::process::id()));
+    let font = [&b"\x36\x04\x00\x01"[..], &[0; 256]].concat();
+    std::fs::write(&path, &font).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_psfstriptable"))
+        .arg("-")
+        .arg(&path)
+        .stdin(std::fs::File::open(&path).unwrap())
+        .output()
+        .unwrap();
+    let kept = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(out.status.code(), Some(73));
+    let name = path.display();
+    let message =
+        format!("psfstriptable: Unable to open file: {name}: Same file as standard input\n");
+    assert_eq!(text(&out.stderr), message);
+    assert_eq!(kept, font);
+}

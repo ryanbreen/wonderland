@@ -20,3 +20,7 @@ Two results differ from the reference on purpose, and are host tests:
 - A range of glyphs with nothing usable after it, as in `0-1` or `0-1 65-66`. The
   reference exits 1 without a message. Ours says that a Unicode range is needed
   and exits 65, as both do for `0-1 U+0041`.
+
+An output that is also an input, by the same name, a link, or a standard stream, is
+refused before anything is emptied. The host tests in `crates/bu-psf/src/tool.rs` and
+psfstriptable's `tests/cli.rs` hold this.

@@ -57,6 +57,8 @@ form it was read in. A font without either form's header is refused.
 .PP
 Every file is opened before any is read, so an output file is emptied even
 when the font turns out to be bad.
+An output file that is also an input file
+under any name is refused, with status 73, and nothing is changed.
 .PP
 A glyph's single characters are written before its sequences, whatever their
 order in \fIintable\fR, because the format cannot tell a character after a

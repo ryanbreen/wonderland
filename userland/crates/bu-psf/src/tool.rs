@@ -5,7 +5,10 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
-    os::unix::ffi::OsStrExt,
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     process::ExitCode,
 };
 
@@ -113,7 +116,8 @@ impl Tool {
     }
 
     /// Every file is opened before any is read, so an output is emptied even
-    /// when the font turns out to be bad.
+    /// when the font turns out to be bad. An output that is another of the
+    /// files is refused before any is emptied.
     fn run(&self, job: &Job) -> Result<(), Failure> {
         let font = open(&job.font)?;
         let table = match &job.table {
@@ -122,6 +126,18 @@ impl Tool {
         };
         let font_out = job.font_out.as_deref().map(create).transpose()?;
         let table_out = job.table_out.as_deref().map(create).transpose()?;
+        let mut inputs = vec![(&font, &*job.font)];
+        if let (NewTable::Read(path), Some(table)) = (&job.table, &table) {
+            inputs.push((table, path));
+        }
+        let outputs = [(&font_out, &job.font_out), (&table_out, &job.table_out)]
+            .into_iter()
+            .filter_map(|(out, path)| Some((out.as_ref()?, path.as_deref()?)));
+        let outputs: Vec<Opened> = outputs.collect();
+        distinct(&inputs, &outputs)?;
+        for (out, path) in outputs {
+            empty(out).map_err(unopened(CANT_CREATE, path))?;
+        }
 
         let bytes = contents(font, &job.font)?;
         let mut font = decode(&bytes).map_err(|fault| {
@@ -173,13 +189,62 @@ fn open(path: &OsStr) -> Result<Option<File>, Failure> {
     File::open(path).map(Some).map_err(unopened(NO_INPUT, path))
 }
 
-/// None is standard output.
+/// None is standard output. The file keeps what it has until `empty`.
 fn create(path: &OsStr) -> Result<Option<File>, Failure> {
     if path == "-" {
         return Ok(None);
     }
-    let file = File::create(path).map_err(unopened(CANT_CREATE, path))?;
-    Ok(Some(file))
+    let mut options = File::options();
+    let file = options.write(true).create(true).truncate(false).open(path);
+    file.map(Some).map_err(unopened(CANT_CREATE, path))
+}
+
+/// A device or a pipe has no length to change.
+fn empty(out: &Option<File>) -> io::Result<()> {
+    match out {
+        Some(file) if file.metadata()?.is_file() => file.set_len(0),
+        _ => Ok(()),
+    }
+}
+
+/// An open file, or None for a standard stream, and its name.
+type Opened<'a> = (&'a Option<File>, &'a OsStr);
+
+/// What tells a regular file from others, whatever its names. Nothing else can
+/// lose its contents.
+fn identity(file: &Option<File>, stream: impl AsFd) -> io::Result<Option<(u64, u64)>> {
+    let meta = match file {
+        Some(file) => file.metadata()?,
+        None => File::from(stream.as_fd().try_clone_to_owned()?).metadata()?,
+    };
+    Ok(meta.is_file().then(|| (meta.dev(), meta.ino())))
+}
+
+/// Refuse an output that is an input or the other output. Both outputs may be
+/// standard output, which gets one after the other.
+fn distinct(inputs: &[Opened], outputs: &[Opened]) -> Result<(), Failure> {
+    let mut seen = Vec::new();
+    for (file, path) in inputs {
+        let this = identity(file, io::stdin()).map_err(unopened(NO_INPUT, path))?;
+        let name = file
+            .as_ref()
+            .map_or("standard input".into(), |_| shown(path));
+        seen.push((this, name, false));
+    }
+    for (file, path) in outputs {
+        let this = identity(file, io::stdout()).map_err(unopened(CANT_CREATE, path))?;
+        let name = file
+            .as_ref()
+            .map_or("standard output".into(), |_| shown(path));
+        let stdout = file.is_none();
+        let same = |(other, _, also): &&(_, String, bool)| *other == this && !(stdout && *also);
+        if let (Some(_), Some((_, other, _))) = (this, seen.iter().find(same)) {
+            let message = format!("Unable to open file: {name}: Same file as {other}");
+            return Err((CANT_CREATE, message));
+        }
+        seen.push((this, name, stdout));
+    }
+    Ok(())
 }
 
 fn contents(input: Option<File>, path: &OsStr) -> Result<Vec<u8>, Failure> {
@@ -227,4 +292,78 @@ fn listing(table: &Table) -> Vec<u8> {
         out.push_str(&format!("0x{glyph:03x}\t{}\n", names.join(" ")));
     }
     out.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::PathBuf};
+
+    const TOOL: Tool = Tool {
+        name: "tool",
+        version: "0",
+        help: "",
+    };
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn an_output_is_never_one_of_the_other_files() {
+        let dir = Dir(std::env::temp_dir().join(format!("bu-psf-{}", std::process::id())));
+        let path = |name: &str| dir.0.join(name);
+        let _ = fs::remove_dir_all(&dir.0);
+        fs::create_dir(&dir.0).unwrap();
+        let font = [&b"\x36\x04\x00\x01"[..], &[7; 256]].concat();
+        fs::write(path("font"), &font).unwrap();
+        fs::write(path("table"), "1 U+0041\n").unwrap();
+        fs::write(path("out"), "kept").unwrap();
+        fs::hard_link(path("font"), path("hard")).unwrap();
+        fs::hard_link(path("table"), path("hard-table")).unwrap();
+        std::os::unix::fs::symlink("font", path("soft")).unwrap();
+        let run = |table: Option<&str>, font_out: Option<&str>, table_out: Option<&str>| {
+            let name = |name: &str| path(name).into_os_string();
+            TOOL.run(&Job {
+                font: name("font"),
+                table: table.map_or(NewTable::Keep, |t| NewTable::Read(name(t))),
+                font_out: font_out.map(name),
+                table_out: table_out.map(name),
+            })
+        };
+        for (table, font_out, table_out, other) in [
+            (None, Some("font"), None, "font"),
+            (None, Some("hard"), None, "font"),
+            (None, Some("soft"), None, "font"),
+            (None, None, Some("hard"), "font"),
+            (None, Some("out"), Some("font"), "font"),
+            (Some("table"), Some("table"), None, "table"),
+            (Some("table"), Some("hard-table"), None, "table"),
+            (None, Some("out"), Some("out"), "out"),
+        ] {
+            let same = font_out.filter(|_| table_out.is_none() || table_out == font_out);
+            let same = path(same.or(table_out).unwrap());
+            let message = format!(
+                "Unable to open file: {}: Same file as {}",
+                same.display(),
+                path(other).display()
+            );
+            let names = (table, font_out, table_out);
+            assert_eq!(
+                run(table, font_out, table_out),
+                Err((73, message)),
+                "{names:?}"
+            );
+            assert_eq!(fs::read(path("font")).unwrap(), font, "{names:?}");
+            assert_eq!(fs::read(path("table")).unwrap(), b"1 U+0041\n", "{names:?}");
+            assert_eq!(fs::read(path("out")).unwrap(), b"kept", "{names:?}");
+        }
+        // Different files, and what is not a regular file, are still written.
+        assert_eq!(run(Some("table"), Some("out"), None), Ok(()));
+        assert!(fs::read(path("out")).unwrap().starts_with(&font[..2]));
+        assert_eq!(run(None, Some("/dev/null"), Some("/dev/null")), Ok(()));
+    }
 }

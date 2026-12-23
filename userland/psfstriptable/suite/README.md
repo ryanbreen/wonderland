@@ -10,3 +10,7 @@ messages' in `tests/cli.rs`. The usage line and the version line are there too,
 because bcapture does not record usage text and the version is Wonderland's own.
 The reference answers -V with its version, and takes --help, --version, and -h
 for operands. Ours answer all four when one is the only argument.
+
+An output that is also an input, by the same name, a link, or a standard stream, is
+refused before anything is emptied. The host tests in `crates/bu-psf/src/tool.rs` and
+psfstriptable's `tests/cli.rs` hold this.
