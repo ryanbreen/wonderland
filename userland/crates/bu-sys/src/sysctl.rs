@@ -47,14 +47,19 @@ pub(crate) fn read(mib: &[i32]) -> io::Result<Vec<u8>> {
     Err(io::Error::from_raw_os_error(ENOMEM))
 }
 
-pub(crate) fn named(name: &CStr) -> io::Result<Vec<u8>> {
+/// The numbers of a name.
+pub(crate) fn mib(name: &CStr) -> io::Result<Vec<i32>> {
     let (mut mib, mut count) = ([0; 24], 24);
     // SAFETY: sysctlnametomib(3) reads the terminated name and writes at most
     // `count` integers to the private array.
     if unsafe { sysctlnametomib(name.as_ptr(), mib.as_mut_ptr(), &mut count) } < 0 {
         return Err(io::Error::last_os_error());
     }
-    read(&mib[..count])
+    Ok(mib[..count].to_vec())
+}
+
+pub(crate) fn named(name: &CStr) -> io::Result<Vec<u8>> {
+    read(&mib(name)?)
 }
 
 /// An unsigned integer variable of 4 or 8 bytes.
