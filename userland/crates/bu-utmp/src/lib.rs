@@ -95,6 +95,25 @@ impl Layout {
             .find(|l| data.len().is_multiple_of(l.size()))
             .ok_or_else(invalid)
     }
+    /// The width to read any data at: [`Self::detect`]'s, or for a length that
+    /// fits neither width, such as a file with a partial record at its end,
+    /// the one that gives more records a type utmp(5) names.
+    pub fn guess(data: &[u8]) -> Self {
+        Self::detect(data).unwrap_or_else(|_| {
+            let typed = |layout: Self| {
+                data.chunks_exact(layout.size())
+                    .filter(|r| r[1] == 0 && (1..=9).contains(&r[0]))
+                    .count()
+            };
+            if typed(Self::Wide) == typed(Self::Compat) {
+                Self::native()
+            } else if typed(Self::Wide) > typed(Self::Compat) {
+                Self::Wide
+            } else {
+                Self::Compat
+            }
+        })
+    }
 }
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid login record")
@@ -262,8 +281,7 @@ fn named(path: &OsStr, data: io::Result<Vec<u8>>) -> io::Result<Vec<Record>> {
             ));
         }
     };
-    // A length that fits neither record width is read at the native width.
-    let layout = Layout::detect(&data).unwrap_or_else(|_| Layout::native());
+    let layout = Layout::guess(&data);
     Ok(data
         .chunks_exact(layout.size())
         .map(|b| Record::decode(b, layout))
@@ -292,6 +310,16 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].user, b"zeta");
         assert!(named(OsStr::new("short"), Ok(vec![7])).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_partial_file_is_read_at_the_width_its_records_have() {
+        for layout in [Layout::Compat, Layout::Wide] {
+            let row = Record { kind: USER, user: b"zeta".to_vec(), seconds: 5, ..Default::default() };
+            let mut data = row.encode(layout).unwrap().repeat(3);
+            data.truncate(layout.size() * 2 + 100);
+            assert!(Layout::guess(&data) == layout);
+        }
     }
 
     #[test]
