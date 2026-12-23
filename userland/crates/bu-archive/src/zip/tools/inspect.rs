@@ -220,7 +220,10 @@ impl Archive {
                 }
                 let version = e.creator & 255;
                 let system = if e.creator >> 8 == 3 { "unx" } else { "fat" };
-                let kind = if e.attr & 1 != 0 { 't' } else { 'b' };
+                let mut kind = if e.attr & 1 != 0 { 't' } else { 'b' };
+                if e.flags & crypt::ENCRYPTED != 0 {
+                    kind.make_ascii_uppercase();
+                }
                 let mut ext = if e.extra.is_empty() { '-' } else { 'x' };
                 if e.flags & 8 != 0 {
                     ext = if ext == 'x' { 'X' } else { 'l' }
