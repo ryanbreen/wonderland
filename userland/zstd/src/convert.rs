@@ -6,7 +6,8 @@ use crate::{
 use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
     io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write},
@@ -144,8 +145,10 @@ fn failed(name: &[u8], e: &io::Error) -> Failure {
 }
 
 pub struct Run<'a> {
-    pub o: &'a Options,
-    pub dictionary: Option<Dictionary>,
+    o: &'a Options,
+    dictionary: Option<Dictionary>,
+    /// With --rm, the device and inode of each output made so far.
+    made: RefCell<BTreeSet<(u64, u64)>>,
 }
 
 /// A yes or no from standard input.
@@ -155,14 +158,19 @@ fn agreed(question: &[u8]) -> bool {
     io::stdin().read_line(&mut answer).is_ok() && answer.starts_with(['y', 'Y'])
 }
 
-impl Run<'_> {
+impl<'a> Run<'a> {
+    pub fn new(o: &'a Options, dictionary: Option<Dictionary>) -> Self {
+        let made = RefCell::default();
+        Self {
+            o,
+            dictionary,
+            made,
+        }
+    }
     fn say(&self, level: i32, text: impl AsRef<[u8]>) {
         if self.o.display >= level {
             let _ = io::stderr().write_all(text.as_ref());
         }
-    }
-    fn mirrors(&self) -> bool {
-        self.o.dir.as_ref().is_some_and(|dir| dir.mirror)
     }
     fn restores(&self) -> bool {
         self.o.mode != Mode::Compress
@@ -171,6 +179,11 @@ impl Run<'_> {
     /// Convert every input, and return the exit status.
     pub fn all(&self, files: &[OsString]) -> u8 {
         let many = files.len() > 1;
+        if self.o.remove && matches!(self.o.output, Output::Beside) {
+            if let Err(e) = self.distinct(files) {
+                return self.tell(e);
+            }
+        }
         let mut one = None;
         if let (Output::File(path), false) = (&self.o.output, self.o.mode == Mode::Test) {
             if many && !self.joins(path) {
@@ -197,7 +210,8 @@ impl Run<'_> {
             }
         }
         if let Some(target) = one {
-            if done == 0 {
+            // An incomplete output is of no use, and an older one may be.
+            if status != 0 {
                 return status;
             }
             if let Err(e) = self.keep(target, None) {
@@ -222,6 +236,46 @@ impl Run<'_> {
             self.say(2, report::total(self.restores(), done, sums));
         }
         status
+    }
+
+    /// Refuse inputs that would become one output, since --rm would then remove
+    /// data that no output holds.
+    fn distinct(&self, files: &[OsString]) -> Attempt<()> {
+        let mut outputs = BTreeMap::new();
+        for file in files.iter().filter(|f| *f != "-" && !self.excluded(f)) {
+            // An input without an output fails by itself, and stays.
+            let Ok(output) = self.beside(file) else {
+                continue;
+            };
+            let output: PathBuf = output
+                .components()
+                .filter(|c| *c != Component::CurDir)
+                .collect();
+            let name = output.as_os_str().as_bytes().to_vec();
+            match outputs.insert(output, file) {
+                Some(other) if other != file => {
+                    return Err(line(&[
+                        b"zstd: ",
+                        other.as_bytes(),
+                        b" and ",
+                        file.as_bytes(),
+                        b" would both become ",
+                        &name,
+                        b"; nothing is done, because --rm would lose one \n",
+                    ]))
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether --exclude-compressed skips a file.
+    fn excluded(&self, path: &OsStr) -> bool {
+        let mut skipped = SUFFIXES.iter().map(|(suffix, _)| suffix).chain(COMPRESSED);
+        self.o.exclude_compressed
+            && !self.restores()
+            && skipped.any(|s| path.as_bytes().ends_with(s.as_bytes()))
     }
 
     fn tell(&self, e: Failure) -> u8 {
@@ -320,13 +374,39 @@ impl Run<'_> {
         Ok(root.join(parts.collect::<PathBuf>()))
     }
 
+    /// Make the directories of a mirrored output. A link below the chosen
+    /// directory could lead out of it, so none is followed.
+    fn enclose(&self, root: &Path, dest: &Path) -> Attempt<()> {
+        let error = |dir: &Path, e| failed(dir.as_os_str().as_bytes(), &e);
+        fs::create_dir_all(root).map_err(|e| error(root, e))?;
+        let mut dir = root.to_owned();
+        let inner = dest.parent().and_then(|p| p.strip_prefix(root).ok());
+        for part in inner.into_iter().flat_map(Path::components) {
+            dir.push(part);
+            match fs::create_dir(&dir) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+                        return Err(error(&dir, io::ErrorKind::NotADirectory.into()));
+                    }
+                }
+                made => made.map_err(|e| error(&dir, e))?,
+            }
+        }
+        Ok(())
+    }
+
     /// Open an output, after asking to replace an existing one.
     fn target(&self, path: PathBuf, input: Option<&Metadata>) -> Attempt<Target> {
         let name = path.as_os_str().as_bytes().to_vec();
         let error = |e| failed(&name, &e);
         let existing = fs::symlink_metadata(&path).ok();
-        // A device takes the data itself. Anything else is replaced as a whole.
-        let device = fs::metadata(&path).ok().filter(|m| {
+        // A device takes the data itself. Anything else is replaced as a whole,
+        // and so is a link in the directory chosen for the outputs.
+        let found = match self.o.dir {
+            Some(_) => existing.clone(),
+            None => fs::metadata(&path).ok(),
+        };
+        let device = found.filter(|m| {
             let kind = m.file_type();
             kind.is_char_device() || kind.is_block_device() || kind.is_fifo()
         });
@@ -349,6 +429,13 @@ impl Run<'_> {
             if input.is_some_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
                 return Err(line(&[
                     b"zstd: Refusing to open an output file which will overwrite the input file \n",
+                ]));
+            }
+            if self.made.borrow().contains(&(old.dev(), old.ino())) {
+                return Err(line(&[
+                    b"zstd: ",
+                    &name,
+                    b" holds another input, which --rm has removed; not overwritten \n",
                 ]));
             }
             if !self.o.force {
@@ -431,11 +518,7 @@ impl Run<'_> {
                     .map_err(|e| failed(name, &e))?,
             )
         } else {
-            let skipped = SUFFIXES.iter().map(|(suffix, _)| suffix).chain(COMPRESSED);
-            if self.o.exclude_compressed
-                && !self.restores()
-                && skipped.into_iter().any(|s| name.ends_with(s.as_bytes()))
-            {
+            if self.excluded(path) {
                 return Ok((0, 0));
             }
             let ignored =
@@ -464,9 +547,8 @@ impl Run<'_> {
         let dest = match (&self.o.output, beside) {
             (Output::File(path), _) => PathBuf::from(path),
             (_, Some(dest)) => {
-                if let Some(dir) = dest.parent().filter(|_| self.mirrors()) {
-                    let error = |e| failed(dir.as_os_str().as_bytes(), &e);
-                    fs::create_dir_all(dir).map_err(error)?;
+                if let Some(dir) = self.o.dir.as_ref().filter(|dir| dir.mirror) {
+                    self.enclose(Path::new(&dir.path), &dest)?;
                 }
                 dest
             }
@@ -480,10 +562,12 @@ impl Run<'_> {
             }
         };
         let label = dest.as_os_str().as_bytes().to_vec();
-        let mut target = self.target(dest, meta.as_ref())?;
+        let mut target = self.target(dest.clone(), meta.as_ref())?;
         let sizes = self.finish(input, Sink::One(&mut target), (name, &label), size, place)?;
         self.keep(target, meta.as_ref())?;
         if self.o.remove && !stdin {
+            let made = fs::symlink_metadata(&dest).map_err(|e| failed(&label, &e))?;
+            self.made.borrow_mut().insert((made.dev(), made.ino()));
             fs::remove_file(path).map_err(|e| failed(name, &e))?;
         }
         Ok(sizes)

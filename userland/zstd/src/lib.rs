@@ -79,7 +79,7 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     if o.display >= 3 {
         eprintln!("{}", bu_diag::version_line(name, version));
     }
-    Ok(convert::Run { o: &o, dictionary }.all(&files))
+    Ok(convert::Run::new(&o, dictionary).all(&files))
 }
 
 fn warn(o: &Options, file: &OsStr, end: &str) {

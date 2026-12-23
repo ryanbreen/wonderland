@@ -151,7 +151,7 @@ const OPTIONS: &[Entry] = &[
     Entry("m", "move", Flag, "delete files once packed"),
     Entry("MM", "must-match", Flag, "stop at a missing file"),
     Entry("n", "suffixes", Value, "suffixes to store"),
-    Entry("nw", "no-wild", Flag, "take names literally"),
+    Entry("nw", "no-wild", Flag, "take names and patterns literally"),
     Entry("o", "latest-time", Flag, "use the newest entry's time"),
     Entry("O", "output-file", Value, "write a new archive"),
     Entry("p", "paths", Flag, "store names with directories"),
@@ -341,7 +341,9 @@ impl Options {
         self.flags.contains(name)
     }
     pub fn matches(&self, pattern: &[u8], name: &[u8]) -> bool {
-        if self.has("ws") {
+        if self.has("nw") {
+            pattern == name
+        } else if self.has("ws") {
             matches_within(pattern, name)
         } else {
             bu_walk::matches_bytes(pattern, name, false)

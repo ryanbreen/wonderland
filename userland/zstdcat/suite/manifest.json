@@ -33,8 +33,6 @@
     {"id": "dictionary", "argv": ["-D", "dict", "one.zst"], "source": "gnu", "fixture": "dictionary"},
     {"id": "patch", "argv": ["--patch-from=one", "patch.zst"], "source": "gnu", "fixture": "dictionary"},
     {"id": "wide", "argv": ["--long=31"], "source": "gnu"},
-    {"id": "names", "argv": ["-r", "--filelist", "names"], "source": "gnu", "fixture": "tree"},
-    {"id": "help", "argv": ["-H"], "source": "manual"},
-    {"id": "version", "argv": ["-V"], "source": "manual"}
+    {"id": "names", "argv": ["-r", "--filelist", "names"], "source": "gnu", "fixture": "tree"}
   ]
 }

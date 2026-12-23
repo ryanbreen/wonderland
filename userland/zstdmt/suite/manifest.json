@@ -13,8 +13,6 @@
     {"id": "decode", "argv": ["-dc", "text.zst"], "source": "gnu", "fixture": "files"},
     {"id": "test", "argv": ["-t", "text.zst"], "source": "gnu", "fixture": "files"},
     {"id": "damaged", "argv": ["-t", "sum.zst"], "source": "gnu", "fixture": "files"},
-    {"id": "missing", "argv": ["absent"], "source": "gnu"},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["-V"], "source": "manual"}
+    {"id": "missing", "argv": ["absent"], "source": "gnu"}
   ]
 }

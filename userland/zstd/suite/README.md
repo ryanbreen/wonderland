@@ -2,8 +2,7 @@
 
 This describes the suites of zstd, unzstd, zstdcat, and zstdmt. The GNU rows come from
 `bcapture --linux` with the image and zstd package in `golden/ORACLE`; the first and
-the last also need `--cross-decode zstd`. The `help` and `version` rows hold our own
-text.
+the last also need `--cross-decode zstd`.
 
 The interface follows
 [zstd(1)](https://manpages.debian.org/trixie/zstd/zstd.1.en.html), and the frames
@@ -21,9 +20,23 @@ zstd writes many diagnostics without the `zstd: ` prefix, and starts others with
 `remove-after-failure` here, and `checksum` in unzstd's suite, prove that `--rm`
 leaves an input whole when its conversion fails.
 
-`tests/command.rs` and the tests of `bu-zstd` hold what a capture cannot: help behind
-a bad option, listings that name the version, patches of large files, holes in
-restored files, and every compression level.
+`unknown-size` and `gzip-size` show that `--stream-size=0` means an unknown size, and
+that formats other than zstd ignore the option.
+
+`tests/command.rs`, `tests/about.rs` of the other three commands, and the tests of
+`bu-zstd` hold what a capture cannot: our own help and version text, listings that name
+the version, patches of large files, holes in restored files, and every compression
+level.
+
+`tests/command.rs` also holds the refusals that the reference lacks, since it loses
+data or leaves the chosen directory there:
+
+- an input that fails while several join with `-o` leaves an older output as it was;
+- `--rm` stops before the first input when two of them share an output;
+- `--output-dir-mirror` follows no link below its directory, and no output directory
+  leads to a device through a link;
+- `-T`, `-B`, and `-M` need their number attached. The reference reads `-T 2` as `-T0`
+  and a file named `2`.
 
 We leave out dictionary training (`--train` and its companions, `--maxdict`, and
 `--dictID`), the benchmark (`-b`, `-e`, `-i`, and `-S`), and `--trace`. The

@@ -79,7 +79,7 @@ Read named pipes, which are skipped otherwise.
 Stop when a name matches nothing or a file cannot be read.
 .TP
 .B \-nw, \-\-no\-wild
-Take names literally.
+Take names and patterns literally.
 .TP
 .B \-ws, \-\-wild\-stop\-dirs
 Stop * at a slash. Write ** to go across.
@@ -121,6 +121,7 @@ escape writes such characters as #U and their number, and utf8 stores names in U
 .TP
 .B \-O file, \-\-out, \-\-output\-file
 Write a new archive, and leave the old one alone.
+The file cannot be the old archive or one of its volumes.
 .TP
 .B \-DF, \-\-difference\-archive
 Write only new and changed files to \-\-out.
@@ -131,6 +132,7 @@ Add to the archive.
 .B \-s size, \-\-split\-size
 Split the archive into volumes of this size, at least 64k. They are named .z01, .z02, and so on, and the last one .zip.
 \-s 0 with \-\-out joins them.
+Nothing is written when a volume would replace one of the files to add.
 .TP
 .B \-sv, \-\-split\-verbose
 Report each volume.
@@ -146,6 +148,7 @@ Test the new archive before it replaces the old one.
 .TP
 .B \-TT command, \-\-unzip\-command
 Use this command for \-T. The archive's name goes in place of {}, or at the end.
+The volumes of a split archive stand beside it.
 .TP
 .B \-m, \-\-move
 Delete the files after the archive is in place.
@@ -187,6 +190,9 @@ The test of the new archive failed.
 .TP
 .B 12
 There was nothing to do.
+.TP
+.B 15
+The archive cannot be put in its place.
 .TP
 .B 16
 The options are wrong.

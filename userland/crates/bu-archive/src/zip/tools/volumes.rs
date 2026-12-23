@@ -88,6 +88,13 @@ impl Source {
     pub fn metadata(&self) -> Result<fs::Metadata> {
         self.files[self.files.len() - 1].1.metadata()
     }
+    /// Whether a file is one of the volumes.
+    pub fn holds(&self, other: &fs::Metadata) -> bool {
+        self.files.iter().any(|(_, f)| {
+            f.metadata()
+                .is_ok_and(|m| (m.dev(), m.ino()) == (other.dev(), other.ino()))
+        })
+    }
     pub fn is(&self, other: &fs::Metadata) -> bool {
         self.metadata()
             .is_ok_and(|m| (m.dev(), m.ino()) == (other.dev(), other.ino()))
@@ -135,8 +142,7 @@ pub(super) struct Volumes {
 }
 impl Volumes {
     pub fn create(temp: &Path, size: u64) -> Result<Self> {
-        let (guard, mut out) =
-            bu_sys::ScratchFile::create_with_mode(temp.with_extension("v1"), 0o666)?;
+        let (guard, mut out) = bu_sys::ScratchFile::create_with_mode(volume(temp, 1), 0o666)?;
         out.write_all(MARKER)?;
         Ok(Self {
             size,
@@ -156,7 +162,7 @@ impl Volumes {
         if count >= usize::from(u16::MAX) - 1 {
             return Err(bad("too many volumes; choose a larger size"));
         }
-        let name = self.temp.with_extension(format!("v{}", count + 1));
+        let name = volume(&self.temp, count + 1);
         let (guard, out) = bu_sys::ScratchFile::create_with_mode(name, 0o666)?;
         self.guards.push(guard);
         self.out = out;
@@ -182,23 +188,72 @@ impl Volumes {
                 .collect::<Result<_>>()?,
         )
     }
-    /// Give every volume its final name, the one that ends the archive last.
-    pub fn keep(self, archive: &Path, mtime: Option<std::time::SystemTime>) -> Result<()> {
+    /// The final names, with the one that ends the archive last.
+    pub fn names(&self, archive: &Path) -> Vec<PathBuf> {
+        let mut names: Vec<_> = (1..self.guards.len()).map(|n| volume(archive, n)).collect();
+        names.push(archive.to_owned());
+        names
+    }
+    /// Name the last volume so that a command given its path finds the others
+    /// beside it, as it will find those of the archive.
+    pub fn stage(&mut self, archive: &Path) -> Result<PathBuf> {
+        let name = self
+            .temp
+            .with_extension(archive.extension().unwrap_or_default());
+        let (guard, _) = bu_sys::ScratchFile::create(name.clone())?;
         let last = self.guards.len() - 1;
+        fs::rename(self.guards[last].path(), &name)?;
+        self.guards[last] = guard;
+        Ok(name)
+    }
+    /// Give every volume its final name.
+    pub fn keep(self, archive: &Path, mtime: Option<std::time::SystemTime>) -> Result<()> {
         if let Some(t) = mtime {
             self.out.set_modified(t)?;
         }
-        for (i, guard) in self.guards.iter().enumerate() {
-            let name = if i == last {
-                archive.to_owned()
-            } else {
-                volume(archive, i + 1)
-            };
+        for guard in &self.guards {
             File::open(guard.path())?.sync_all()?;
-            fs::rename(guard.path(), name)?;
         }
-        Ok(())
+        let names = self.names(archive);
+        place(self.guards.into_iter().zip(names).collect())
     }
+}
+
+/// Put a set of files in place, or leave everything as it was. Files that had
+/// the names wait under others until the whole set is there.
+pub(super) fn place(files: Vec<(bu_sys::ScratchFile, PathBuf)>) -> Result<()> {
+    let mut saved = Vec::new();
+    let mut result = Ok(());
+    for (i, (guard, name)) in files.into_iter().enumerate() {
+        let old = name.with_file_name(format!(".zip-{}-old{i}", std::process::id()));
+        let moved = match (fs::symlink_metadata(&name), fs::symlink_metadata(&old)) {
+            (Err(e), _) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            (Err(e), _) => Err(e),
+            (Ok(_), Ok(_)) => Err(bad("reserved temporary path")),
+            (Ok(_), Err(_)) => fs::rename(&name, &old).map(|()| Some(old)),
+        };
+        result = moved.and_then(|old| {
+            let made = super::update::install(guard, &name);
+            if made.is_ok() || old.is_some() {
+                saved.push((name, old));
+            }
+            made
+        });
+        if result.is_err() {
+            break;
+        }
+    }
+    let good = result.is_ok();
+    for (name, old) in saved.into_iter().rev() {
+        let settled = match old {
+            Some(old) if good => fs::remove_file(old),
+            Some(old) => fs::rename(old, name),
+            None if good => Ok(()),
+            None => fs::remove_file(name),
+        };
+        result = result.and(settled);
+    }
+    result
 }
 impl Write for Volumes {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {

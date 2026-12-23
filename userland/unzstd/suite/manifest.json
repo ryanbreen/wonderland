@@ -74,8 +74,6 @@
     {"id": "unknown-suffix", "argv": ["-f", "text", "text.gz"], "source": "gnu", "fixture": "formats", "tree": ["text"]},
     {"id": "mirror", "argv": ["-r", "--output-dir-mirror", "out", "d"], "source": "gnu", "fixture": "tree", "tree": ["out"]},
     {"id": "compress", "argv": ["-z", "-19", "text"], "source": "gnu", "fixture": "plain", "tree": ["text.zst"]},
-    {"id": "bad-option", "argv": ["-q", "--nosuch"], "source": "gnu"},
-    {"id": "help", "argv": ["-h"], "source": "manual"},
-    {"id": "version", "argv": ["--version"], "source": "manual"}
+    {"id": "bad-option", "argv": ["-q", "--nosuch"], "source": "gnu"}
   ]
 }

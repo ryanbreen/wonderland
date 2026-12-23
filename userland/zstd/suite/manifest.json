@@ -89,7 +89,9 @@
     {"id": "memory", "argv": ["-d", "--progress", "--no-sparse", "-M4MB", "unsized.zst"], "source": "gnu", "fixture": "frames", "tree": ["unsized"]},
     {"id": "list", "argv": ["-l", "text.zst", "skip.zst", "unsized.zst", "b.zst"], "source": "gnu", "fixture": "frames"},
     {"id": "remove-after-failure", "argv": ["-d", "--rm", "sum.zst"], "source": "gnu", "fixture": "frames", "tree": ["sum.zst", "sum"]},
-    {"id": "help", "argv": ["--help"], "source": "manual"},
-    {"id": "version", "argv": ["-V"], "source": "manual"}
+    {"id": "damaged", "argv": ["-dc", "bad.zst"], "source": "gnu", "fixture": "wording"},
+    {"id": "no-directory", "argv": ["-d", "text.zst", "-o", "absent/text"], "source": "gnu", "fixture": "wording"},
+    {"id": "unknown-size", "argv": ["--stream-size=0", "-c"], "source": "gnu"},
+    {"id": "gzip-size", "argv": ["--format=gzip", "--stream-size=10", "-c"], "source": "gnu"}
   ]
 }

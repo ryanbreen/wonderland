@@ -1,7 +1,7 @@
 # zip cases
 
 The GNU rows come from `bcapture --linux --cross-decode unzip` with the image and
-zip package in `golden/ORACLE`. The `help` and `version` rows hold our own text.
+zip package in `golden/ORACLE`.
 
 The interface follows
 [zip(1)](https://manpages.debian.org/trixie/zip/zip.1.en.html), and the archives
@@ -19,12 +19,17 @@ standard output.
 
 - logs (`-lf`, `-la`, and `-li`), which hold the time;
 - `-FI`, since a fixture cannot hold a named pipe;
-- `-h2`, `-so`, `-L`, and `-sc`, which print our own text or end with status 9;
+- `-h`, `-h2`, `-so`, `-L`, `-v` alone, and `-sc`, which print our own text or end with
+  status 9;
 - a failed `-T` with `-m`, where the reference stops on a memory error of its own;
 - `-m` with a file that cannot be read, which the capture's superuser can always read;
 - the archive that `-FF` writes, which the reference leaves with mode 0600;
 - splitting into several volumes, and joining them with `-s 0`, where the reference
-  damages the data of an entry that crosses volumes.
+  damages the data of an entry that crosses volumes;
+- `-TT` with several volumes, which gets a path that has them all beside it;
+- an archive that would replace one of its inputs or, with `-O`, the archive that it
+  reads. We refuse it with status 15 or 16, and the reference loses the file;
+- a volume that cannot be placed. We put back what the others replaced.
 
 The reference rejects `-AC`, `-AS`, and `-B` on Unix, and reads `-ic` as `-i c`.
 We leave out `-e` and `-P`, whose old encryption is weak, and `-sp` and `-sb`, which

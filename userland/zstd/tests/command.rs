@@ -1,8 +1,9 @@
 //! What the suites cannot capture: text that names this program, frames that
-//! depend on the encoder and on a second file, and holes in a restored file.
+//! depend on the encoder and on a second file, holes in a restored file, and
+//! refusals where the reference loses data.
 use std::{
     fs,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{symlink, MetadataExt},
     path::PathBuf,
     process::{Command, Output},
 };
@@ -21,6 +22,17 @@ impl Scratch {
     }
     fn write(&self, name: &str, data: &[u8]) {
         fs::write(self.0.join(name), data).unwrap();
+    }
+    fn read(&self, name: &str) -> Vec<u8> {
+        fs::read(self.0.join(name)).unwrap()
+    }
+    fn exists(&self, name: &str) -> bool {
+        self.0.join(name).symlink_metadata().is_ok()
+    }
+    fn directories(&self, names: &[&str]) {
+        for name in names {
+            fs::create_dir(self.0.join(name)).unwrap();
+        }
     }
 }
 impl Drop for Scratch {
@@ -104,4 +116,127 @@ fn a_bad_option_is_followed_by_help_unless_quiet() {
         text(&["-q", "--nosuch"]),
         "Incorrect parameter: --nosuch \n"
     );
+}
+
+#[test]
+fn a_failed_join_keeps_the_previous_output() {
+    let dir = Scratch::new("join");
+    dir.write("first", b"first\n");
+    dir.write("result", b"earlier\n");
+    let out = dir.zstd(&["-f", "-o", "result", "first", "absent"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(dir.read("result"), b"earlier\n");
+    let out = dir.zstd(&["-f", "-o", "new", "absent", "first"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!dir.exists("new"));
+}
+
+#[test]
+fn removal_refuses_inputs_that_share_an_output() {
+    let dir = Scratch::new("shared");
+    dir.directories(&["a", "b", "out"]);
+    dir.write("a/log", b"first\n");
+    dir.write("b/log", b"second\n");
+    let flat = ["-f", "--output-dir-flat=out", "a/log", "b/log"];
+    let out = dir.zstd(&[&["--rm"], &flat[..]].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(dir.read("a/log"), b"first\n");
+    assert_eq!(dir.read("b/log"), b"second\n");
+    assert!(!dir.exists("out/log.zst"));
+    // Without --rm nothing is lost, and the reference's warning is enough.
+    let out = dir.zstd(&flat);
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("Two files have same filename: log"));
+
+    // Names that differ can restore to the same one.
+    assert!(dir.zstd(&["-q", "a/log"]).status.success());
+    assert!(dir.zstd(&["-q", "--format=gzip", "b/log"]).status.success());
+    fs::rename(dir.0.join("b/log.gz"), dir.0.join("a/log.gz")).unwrap();
+    fs::remove_file(dir.0.join("a/log")).unwrap();
+    let out = dir.zstd(&["-df", "--rm", "a/log.zst", "a/log.gz"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(dir.exists("a/log.zst") && dir.exists("a/log.gz") && !dir.exists("a/log"));
+
+    // A link hides that the outputs are one file until the first exists.
+    symlink("a", dir.0.join("link")).unwrap();
+    let out = dir.zstd(&["-df", "--rm", "a/log.zst", "link/log.gz"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(dir.read("a/log"), b"first\n");
+    assert!(dir.exists("a/log.gz"));
+}
+
+#[test]
+fn mirrored_outputs_stay_in_the_chosen_directory() {
+    let dir = Scratch::new("mirror");
+    dir.directories(&["d", "d/e", "other", "real"]);
+    dir.write("d/name", b"first\n");
+    dir.write("d/e/name", b"second\n");
+    symlink("real", dir.0.join("out")).unwrap();
+    symlink("../other", dir.0.join("real/d")).unwrap();
+    let args = [
+        "-f",
+        "--rm",
+        "--output-dir-mirror=out",
+        "d/name",
+        "d/e/name",
+    ];
+    assert_eq!(dir.zstd(&args).status.code(), Some(1));
+    assert_eq!(fs::read_dir(dir.0.join("other")).unwrap().count(), 0);
+    assert!(dir.exists("d/name") && dir.exists("d/e/name"));
+
+    // The chosen directory can be a link itself.
+    fs::remove_file(dir.0.join("real/d")).unwrap();
+    assert!(dir.zstd(&args).status.success());
+    assert!(dir.exists("real/d/name.zst") && dir.exists("real/d/e/name.zst"));
+}
+
+#[test]
+fn an_output_directory_does_not_lead_to_a_device() {
+    let dir = Scratch::new("device");
+    dir.directories(&["out"]);
+    dir.write("name", b"first\n");
+    symlink("/dev/null", dir.0.join("out/name.zst")).unwrap();
+    let args = ["-f", "--rm", "--output-dir-flat", "out", "name"];
+    assert!(dir.zstd(&args).status.success());
+    assert_eq!(dir.zstd(&["-dc", "out/name.zst"]).stdout, b"first\n");
+}
+
+#[test]
+fn a_number_apart_from_its_option_is_refused() {
+    let dir = Scratch::new("apart");
+    dir.write("2", b"first\n");
+    dir.write("data", b"second\n");
+    for option in ["-T", "-B", "-M", "-qT"] {
+        let out = dir.zstd(&["--rm", option, "2", "data"]);
+        assert_eq!(out.status.code(), Some(1), "{option}");
+        assert!(dir.exists("2") && dir.exists("data"), "{option}");
+        assert!(!dir.exists("2.zst") && !dir.exists("data.zst"), "{option}");
+    }
+    assert!(dir
+        .zstd(&["-q", "-T2", "-B1M", "-M8M", "data"])
+        .status
+        .success());
+}
+
+#[test]
+fn help_and_version_name_the_command() {
+    let dir = Scratch::new("about");
+    let text = |args: &[&str]| {
+        let out = dir.zstd(args);
+        assert!(out.status.success() && out.stderr.is_empty());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for option in ["-h", "-H", "--help"] {
+        let help = text(&[option]);
+        assert!(help.starts_with("Usage: zstd [OPTION]... [-o OUTPUT] [INPUT]...\n"));
+        assert!(help.contains("\n  -TN, --threads=N "));
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    for option in ["-V", "--version"] {
+        assert_eq!(text(&[option]), format!("zstd (Wonderland) {version}\n"));
+    }
+    // Scripts read the number alone.
+    assert_eq!(text(&["-q", "-V"]), format!("{version}\n"));
 }

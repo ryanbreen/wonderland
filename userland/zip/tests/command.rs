@@ -1,10 +1,11 @@
 //! What the suite cannot capture: logs that hold the time, a named pipe, text
-//! that names this program, prompts that the reference repeats without end, and
-//! failures that leave its own archives in another state.
+//! that names this program, prompts that the reference repeats without end,
+//! failures that leave its own archives in another state, and refusals where it
+//! loses files.
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{symlink, PermissionsExt},
     path::PathBuf,
     process::{Command, Output, Stdio},
 };
@@ -42,6 +43,14 @@ impl Scratch {
     }
     fn exists(&self, name: &str) -> bool {
         self.0.join(name).exists()
+    }
+    fn names(&self) -> Vec<String> {
+        let entries = fs::read_dir(&self.0).unwrap();
+        let mut names: Vec<_> = entries
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
     }
 }
 impl Drop for Scratch {
@@ -125,7 +134,7 @@ fn moving_keeps_a_file_that_cannot_be_read() {
     dir.write("a", b"first\n");
     dir.write("b", b"second\n");
     let b = dir.0.join("b");
-    fs::set_permissions(&b, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&b, fs::Permissions::from_mode(0o0)).unwrap();
     if fs::read(&b).is_ok() {
         // The superuser can read everything.
         return;
@@ -194,8 +203,113 @@ fn information_about_the_program() {
     let options = text(&dir.zip(&["-so"]).stdout);
     assert!(options.contains(" TT  unzip-command       req   "));
     assert!(text(&dir.zip(&["-h2"]).stdout).contains("Patterns:\n"));
+    for option in ["-h", "-H", "--help"] {
+        assert!(text(&dir.zip(&[option]).stdout).starts_with("Usage: zip "));
+    }
+    let version = concat!("zip (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");
+    for option in ["-v", "--version"] {
+        assert!(text(&dir.zip(&[option]).stdout).starts_with(version));
+    }
     assert!(text(&dir.zip(&["-L"]).stdout).contains("MIT"));
     let out = dir.zip(&["-sc", "-X", "a.zip", "text"]);
     assert_eq!(out.status.code(), Some(9));
     assert!(text(&out.stdout).starts_with("command line:\n'zip'  '-sc'"));
+}
+
+/// Data for three volumes of 64k.
+fn large() -> Vec<u8> {
+    (0..150_000u32).map(|n| (n / 7) as u8).collect()
+}
+
+#[test]
+fn an_archive_never_replaces_its_own_input() {
+    let dir = Scratch::new("overlap");
+    dir.write("backup.z01", b"first\n");
+    dir.write("payload", &large());
+    for remove in ["-m", "-q"] {
+        let args = [
+            "-0",
+            remove,
+            "-s",
+            "64k",
+            "backup.zip",
+            "backup.z01",
+            "payload",
+        ];
+        assert_eq!(dir.zip(&args).status.code(), Some(15));
+        assert_eq!(dir.names(), ["backup.z01", "payload"]);
+        assert_eq!(dir.read("backup.z01"), b"first\n");
+    }
+    // Another spelling of the new archive's name hides that it is an input.
+    dir.write("a", b"first\n");
+    assert!(dir.zip(&["-q", "base.zip", "a"]).status.success());
+    dir.write("out.zip", b"second\n");
+    let args = ["-m", "base.zip", "out.zip", "-O", "./out.zip"];
+    assert_eq!(dir.zip(&args).status.code(), Some(15));
+    assert_eq!(dir.read("out.zip"), b"second\n");
+    // The last volume would have the first one's name.
+    fs::remove_file(dir.0.join("backup.z01")).unwrap();
+    let args = ["-0", "-m", "-s", "64k", "backup.z01", "payload"];
+    assert_eq!(dir.zip(&args).status.code(), Some(15));
+    assert!(dir.exists("payload") && !dir.exists("backup.z01"));
+}
+
+#[test]
+fn a_volume_that_cannot_be_placed_leaves_the_others_alone() {
+    let dir = Scratch::new("blocked");
+    dir.write("big", &large());
+    dir.write("archive.z01", b"earlier\n");
+    fs::create_dir(dir.0.join("archive.z02")).unwrap();
+    let args = ["-0", "-m", "-s", "64k", "archive.zip", "big"];
+    assert_eq!(dir.zip(&args).status.code(), Some(15));
+    assert_eq!(dir.read("archive.z01"), b"earlier\n");
+    assert_eq!(dir.names(), ["archive.z01", "archive.z02", "big"]);
+
+    fs::remove_dir(dir.0.join("archive.z02")).unwrap();
+    assert!(dir.zip(&args).status.success());
+    assert_eq!(dir.names(), ["archive.z01", "archive.z02", "archive.zip"]);
+    assert_eq!(dir.read("archive.z01").len(), 65536);
+}
+
+#[test]
+fn a_new_archive_never_replaces_the_one_it_reads() {
+    let dir = Scratch::new("alias");
+    dir.write("a", b"first\n");
+    dir.write("b", &large());
+    assert!(dir.zip(&["-q0", "base.zip", "a", "b"]).status.success());
+    let base = dir.read("base.zip");
+    symlink("base.zip", dir.0.join("link.zip")).unwrap();
+    for out in ["./base.zip", "link.zip"] {
+        let args = ["-U", "base.zip", "a", "-O", out];
+        assert_eq!(dir.zip(&args).status.code(), Some(16), "{out}");
+        assert_eq!(dir.read("base.zip"), base);
+    }
+    let args = ["-q0", "-s", "64k", "split.zip", "a", "b"];
+    assert!(dir.zip(&args).status.success());
+    let first = dir.read("split.z01");
+    for args in [
+        ["-s", "0", "split.zip", "-O", "split.z01"],
+        ["-s", "64k", "split.zip", "-O", "split.other"],
+    ] {
+        assert_eq!(dir.zip(&args).status.code(), Some(15));
+        assert_eq!(dir.read("split.z01"), first);
+    }
+}
+
+#[test]
+fn a_test_command_reads_every_new_volume() {
+    let dir = Scratch::new("tester");
+    dir.write("big", &large());
+    let zip = env!("CARGO_BIN_EXE_zip");
+    let join = format!("'{zip}' -q -s 0 {{}} -O joined.zip");
+    let args = [
+        "-X0", "-m", "-T", "-TT", &join, "-s", "64k", "new.zip", "big",
+    ];
+    let out = dir.zip(&args);
+    assert!(out.status.success(), "{}", text(&out.stdout));
+    assert_eq!(dir.names(), ["joined.zip", "new.z01", "new.z02", "new.zip"]);
+    assert!(dir
+        .read("joined.zip")
+        .windows(1000)
+        .any(|w| w == &large()[..1000]));
 }

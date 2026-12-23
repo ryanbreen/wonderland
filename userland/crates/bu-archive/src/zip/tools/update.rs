@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(super) const NOT_FOUND: &str = "File not found or no read permission";
+const NO_OUTPUT: &str = "Could not create output file";
 const BAD_TEST: &str =
     "Zip file invalid, could not spawn unzip, or wrong unzip (original files unmodified)";
 
@@ -214,7 +215,12 @@ impl Zip {
                 return Err(report.fail(&[b"Invalid command arguments (", text, b")"], 16));
             }
         }
-        if o.out.is_some() && name == target && name != b"-" {
+        // Another spelling, or a link, can lead to the same archive.
+        let same = name == target || {
+            let id = |name: &[u8]| fs::metadata(path(name)).map(|m| (m.dev(), m.ino()));
+            id(&name).is_ok_and(|old| id(&target).is_ok_and(|new| new == old))
+        };
+        if o.out.is_some() && same && name != b"-" && target != b"-" {
             let text: &[u8] =
                 b"Invalid command arguments (--out path must be different than in path: ";
             return Err(report.fail(&[text, &name, b")"], 16));
@@ -405,7 +411,7 @@ impl Zip {
             self.here = true;
             self.visit(Path::new("."), &operands, true)?;
         } else if operands.is_empty() && matches!(self.o.mode, Mode::Update | Mode::Freshen) {
-            self.named(b"**")?;
+            self.named(None)?;
         } else {
             for name in operands {
                 self.operand(&name)?;
@@ -433,7 +439,7 @@ impl Zip {
             Ok(_) => self.visit(p, &[], self.o.has("r")),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // The name can still be a pattern for entries.
-                if self.o.has("nw") || !self.named(name)? {
+                if !self.named(Some(name))? {
                     self.miss(b"name not matched: ", name)?;
                 }
                 Ok(())
@@ -448,14 +454,15 @@ impl Zip {
             fs::metadata(p)
         }
     }
-    /// Add the files whose entries match, and tell whether any entry does.
-    fn named(&mut self, pattern: &[u8]) -> Result<bool> {
+    /// Add the files whose entries match, or those of every entry, and tell
+    /// whether there is such an entry.
+    fn named(&mut self, pattern: Option<&[u8]>) -> Result<bool> {
         let names: Vec<_> = self
             .archive
             .items
             .iter()
             .map(|i| i.entry.name.clone())
-            .filter(|n| self.o.matches(pattern, n))
+            .filter(|n| pattern.is_none_or(|p| self.o.matches(p, n)))
             .collect();
         for name in &names {
             let p = path(name.strip_suffix(b"/").unwrap_or(name));
@@ -509,7 +516,10 @@ impl Zip {
                 let tails = (0..=name.len()).filter(|&i| i == 0 || name[i - 1] == b'/');
                 tails
                     .map(|i| &name[i..])
-                    .any(|tail| options::matches_within(pattern, tail))
+                    .any(|tail| match self.o.has("nw") {
+                        true => pattern == tail,
+                        false => options::matches_within(pattern, tail),
+                    })
             });
         let top = name == b"./" || name == b"/";
         let special = !dir && !meta.is_file() && !meta.is_symlink();
@@ -944,14 +954,22 @@ impl Zip {
                     .archive
                     .write(Output::Volumes(&mut volumes, &mut scratch), &all)?;
                 self.take_report();
+                self.vacant(&volumes.names(&target))?;
                 if self.o.has("T") {
-                    self.test(&target, Some(&volumes))?;
+                    let staged = match self.o.tester {
+                        Some(_) => volumes.stage(&target)?,
+                        None => target.clone(),
+                    };
+                    self.test(&staged, Some(&volumes))?;
                 }
                 let time = self.newest().filter(|_| self.o.has("o"));
-                volumes.keep(&target, time)?;
+                volumes
+                    .keep(&target, time)
+                    .map_err(|e| self.report.fail_file(&e, NO_OUTPUT, &self.target, 15))?;
             } else {
                 status = self.archive.write(Output::File(&mut file), &all)?;
                 self.take_report();
+                self.vacant(std::slice::from_ref(&target))?;
                 file.sync_all()?;
                 if self.o.has("T") {
                     self.test(guard.path(), None)?;
@@ -972,6 +990,40 @@ impl Zip {
         let (entries, bytes) = self.added();
         self.report.close_log(entries, bytes)?;
         Ok(status)
+    }
+    /// Check the names of the new files before the first one is put in place:
+    /// none may belong to an input, to the archive that -O keeps, to a
+    /// directory, or to two of the files.
+    fn vacant(&mut self, names: &[PathBuf]) -> Result<()> {
+        let mut found = BTreeSet::new();
+        for (i, name) in names.iter().enumerate() {
+            let text = name.as_os_str().as_bytes();
+            if names[..i].contains(name) {
+                let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is two volumes)"];
+                return Err(self.report.fail(why, 15));
+            }
+            let old = match fs::symlink_metadata(name) {
+                Ok(old) if old.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                old => old,
+            };
+            let old = old.map_err(|e| self.report.fail_file(&e, NO_OUTPUT, text, 15))?;
+            let read = self.archive.source.as_ref().is_some_and(|s| s.holds(&old));
+            if read && self.o.out.is_some() {
+                let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is being read)"];
+                return Err(self.report.fail(why, 15));
+            }
+            found.insert((old.dev(), old.ino()));
+        }
+        let inputs = self.archive.items.iter().filter(|i| i.is_new());
+        for input in inputs.filter_map(|i| i.path.as_deref()) {
+            if fs::symlink_metadata(input).is_ok_and(|m| found.contains(&(m.dev(), m.ino()))) {
+                let text = input.as_os_str().as_bytes();
+                let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is also an input)"];
+                return Err(self.report.fail(why, 15));
+            }
+        }
+        Ok(())
     }
     /// The report goes with the archive while it is written.
     fn take_report(&mut self) {
@@ -1001,7 +1053,7 @@ impl Zip {
                 report.fail_file(&e, "Temporary file failure", temp, 10)
             } else {
                 let target = target.as_os_str().as_bytes();
-                report.fail_file(&e, "Could not create output file", target, 15)
+                report.fail_file(&e, NO_OUTPUT, target, 15)
             }
         })
     }
@@ -1034,7 +1086,7 @@ impl Zip {
 }
 
 /// Put a finished file in place, also from another file system.
-fn install(guard: bu_sys::ScratchFile, target: &Path) -> Result<()> {
+pub(super) fn install(guard: bu_sys::ScratchFile, target: &Path) -> Result<()> {
     let Err(e) = fs::rename(guard.path(), target) else {
         return Ok(());
     };

@@ -100,7 +100,9 @@
     {"id": "strip", "argv": ["-J", "adjusted.zip"], "source": "gnu", "fixture": "damaged", "tree": ["adjusted.zip"]},
     {"id": "fix", "argv": ["-F", "sfx.zip", "--out", "out.zip"], "source": "gnu", "fixture": "damaged", "tree": ["sfx.zip", "out.zip"]},
     {"id": "salvage", "argv": ["-FF", "cut.zip", "--out", "out.zip"], "source": "gnu", "fixture": "damaged", "tree": ["cut.zip"]},
-    {"id": "help", "argv": ["-h"], "source": "manual"},
-    {"id": "version", "argv": ["-v"], "source": "manual"}
+    {"id": "literal-delete", "argv": ["-nw", "-d", "all.zip", "[b]", "c", "-x", "[c]"], "source": "gnu", "fixture": "literal", "tree": ["all.zip"]},
+    {"id": "literal-missing", "argv": ["-nw", "-X0", "all.zip", "[b]"], "source": "gnu", "fixture": "literal", "tree": ["all.zip"]},
+    {"id": "literal-tree", "argv": ["-nw", "-R", "-sf", "out.zip", "[b]"], "source": "gnu", "fixture": "literal"},
+    {"id": "volumes-test", "argv": ["-X0", "-s", "64k", "-T", "-TT", "test -s", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]}
   ]
 }

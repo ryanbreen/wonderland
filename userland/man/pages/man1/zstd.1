@@ -32,12 +32,14 @@ Write to standard output.
 .TP
 .B \-o file
 Write to this file. The results of several inputs follow each other in it.
+When one of them fails, the file stays as it was.
 .TP
 .B \-\-output\-dir\-flat dir
 Write the results into one directory.
 .TP
 .B \-\-output\-dir\-mirror dir
 Write the results into a copy of the input's directory tree.
+Symbolic links below dir are not followed.
 .TP
 .B \-\-filelist file
 Read names from a file, one on each line.
@@ -55,6 +57,7 @@ Keep the inputs. This is the default.
 .B \-\-rm
 Remove each input after its result is complete.
 An input whose conversion fails stays, and so do all inputs with \-c.
+Inputs that would share one result are refused before any is converted.
 .TP
 .B \-\-sparse, \-\-no\-sparse
 Leave holes for long runs of zeros in restored files, or write them out.
@@ -82,8 +85,9 @@ Restoring takes the same option when N is above 27.
 .B \-\-adapt[=min=N,max=N]
 Raise or lower the level as fast as the output is taken.
 .TP
-.B \-T N, \-\-threads=N
+.B \-TN, \-\-threads=N
 Compress pieces of the input in N threads. 0 takes one for each core.
+The number of \-T, \-B, or \-M stands right behind the letter.
 .TP
 .B \-\-single\-thread
 Compress in one thread.
@@ -91,7 +95,7 @@ Compress in one thread.
 .B \-\-auto\-threads=physical, \-\-auto\-threads=logical
 Choose the cores that \-T0 counts.
 .TP
-.B \-B N
+.B \-BN
 Set the size of the piece for each thread.
 .TP
 .B \-\-rsyncable
@@ -126,7 +130,9 @@ Store the size of the original, or leave it out.
 Leave out the number of the dictionary.
 .TP
 .B \-\-stream\-size=N
-State the exact size of standard input. A different size is an error.
+State the exact size of standard input, which the frame then holds.
+Another size is an error. 0 means that the size is unknown.
+The other formats ignore this option.
 .TP
 .B \-\-size\-hint=N
 State the likely size of standard input.
@@ -134,7 +140,7 @@ State the likely size of standard input.
 .B \-\-target\-compressed\-block\-size=N
 Aim for blocks of N bytes.
 .TP
-.B \-M N, \-\-memory=N
+.B \-MN, \-\-memory=N
 Refuse to restore a frame whose window needs more memory. The default is 128 MiB.
 .SH MESSAGES
 .TP

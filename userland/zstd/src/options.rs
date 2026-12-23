@@ -185,10 +185,10 @@ Compression:
       --zstd=NAME=N[,...]    set wlog, clog, hlog, slog, mml, tlen, strat,
                              ovlog, lhlog, lmml, lblog, or lhrlog
       --show-default-cparams show the settings that the level selects
-  -T, --threads=N            use N threads; 0 is one for each core
+  -TN, --threads=N           use N threads; 0 is one for each core
       --single-thread        use one thread
       --auto-threads=KIND    for -T0, count physical or logical cores
-  -B N                       size of each thread's piece of work
+  -BN                        size of each thread's piece of work
       --rsyncable            keep outputs similar when inputs are
   -D DICT                    use a dictionary, for -d also
       --patch-from=FILE      use FILE as a dictionary, for -d also
@@ -198,11 +198,12 @@ Frames:
   -C, --[no-]check           store or verify a checksum (the default)
       --[no-]content-size    store the original size (the default)
       --no-dictID            leave out the dictionary's ID
-      --stream-size=N        the exact size of standard input
+      --stream-size=N        the exact size of standard input, for zstd frames;
+                             0 is unknown
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
-  -M, --memory=N             memory limit for -d (default 128MiB)
+  -MN, --memory=N            memory limit for -d (default 128MiB)
 
 Messages:
   -q, --quiet                show errors only; twice shows nothing
@@ -257,6 +258,16 @@ fn number(text: &mut &[u8], most: u64) -> Result<u64> {
         return Err(too_large());
     }
     Ok(n)
+}
+/// The number behind -T, -M, or -B. The reference reads a missing one as zero,
+/// and then takes the number in `-T 2` for a file, which --rm removes.
+fn attached(flag: u8, text: &mut &[u8]) -> Result<u64> {
+    if !text.first().is_some_and(u8::is_ascii_digit) {
+        let flag = char::from(flag);
+        let text = format!("zstd: -{flag} needs a number right behind it, as in -{flag}2 \n");
+        return Err(refuse(1, text));
+    }
+    number(text, SMALL)
 }
 const SMALL: u64 = u32::MAX as u64;
 /// Sizes of streams may go past 32 bits. The bound leaves room for suffixes.
@@ -400,9 +411,9 @@ impl Options {
                         b'v' => o.display += 1,
                         b'f' => o.force = true,
                         b'r' => o.recursive = true,
-                        b'T' => threads = Some(number(&mut s, SMALL)?),
-                        b'M' => o.memory = number(&mut s, SMALL)?,
-                        b'B' => o.job = number(&mut s, SMALL)? as usize,
+                        b'T' => threads = Some(attached(flag, &mut s)?),
+                        b'M' => o.memory = attached(flag, &mut s)?,
+                        b'B' => o.job = attached(flag, &mut s)? as usize,
                         b'h' | b'H' => return help(name),
                         b'V' => return o.version(name, version),
                         _ => return Err(incorrect(&[b'-', flag])),
