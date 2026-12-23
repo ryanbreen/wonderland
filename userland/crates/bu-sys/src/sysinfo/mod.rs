@@ -90,6 +90,25 @@ pub fn ipc_missing(error: &std::io::Error) -> bool {
     backend::missing(error)
 }
 
+/// How many bits of a key tell objects of this kind apart: 32, but 64 for a
+/// FreeBSD segment, whose backend says more.
+pub fn ipc_key_bits(kind: Ipc) -> u32 {
+    match kind {
+        Ipc::Memory if cfg!(target_os = "freebsd") => 64,
+        _ => 32,
+    }
+}
+
+/// The key in the record of one object, as the unsigned number that
+/// `ipc_key_bits` holds.
+pub fn ipc_key(record: &[u64; 16]) -> u64 {
+    let low = u64::from(record[0] as u32);
+    #[cfg(target_os = "freebsd")]
+    return low | record[backend::KEY_HIGH] << 32;
+    #[cfg(not(target_os = "freebsd"))]
+    low
+}
+
 /// msgctl(2), shmctl(2), and semctl(2). Return identifiers with sequence
 /// numbers so a reused slot cannot redirect a later IPC_RMID.
 pub fn ipc_entries(kind: Ipc) -> Result<Vec<(i32, [u64; 16])>> {

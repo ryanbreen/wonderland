@@ -131,7 +131,12 @@ fn affinity(level: i32, id: u32) -> Result<Set> {
 }
 
 pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
-    let set = affinity(WHICH, pid)?;
+    fill(mask, &affinity(WHICH, pid)?)
+}
+
+/// As sched_getaffinity(2) does on Linux, refuse a buffer that cannot hold
+/// every processor in the set.
+fn fill(mask: &mut [u8], set: &Set) -> Result<usize> {
     let len = mask.len().min(set.len());
     if set[len..].iter().any(|&b| b != 0) {
         return Err(invalid());
@@ -169,20 +174,37 @@ mod tests {
         std::thread::spawn(|| {
             // SAFETY: the call takes nothing and returns the caller's ID.
             let id = unsafe { pthread_getthreadid_np() } as u32;
-            let mut mask = [0; 8];
-            assert_eq!(sched_getaffinity(id, &mut mask).unwrap(), 8);
-            let all = u64::from_ne_bytes(mask);
-            assert_ne!(all, 0);
-            let first = all & all.wrapping_neg();
+            let mut all = [0; 128];
+            assert_eq!(sched_getaffinity(id, &mut all).unwrap(), 128);
+            let first = all.iter().position(|&b| b != 0).unwrap();
+            let lowest = all[first] & all[first].wrapping_neg();
             // Processors that do not exist are left out.
-            let wanted = first | !all;
-            sched_setaffinity(id, &wanted.to_ne_bytes()).unwrap();
-            sched_getaffinity(id, &mut mask).unwrap();
-            assert_eq!(u64::from_ne_bytes(mask), first);
-            assert!(sched_setaffinity(id, &(!all).to_ne_bytes()).is_err() || all == u64::MAX);
+            let absent = all.map(|b| !b);
+            let mut wanted = absent;
+            wanted[first] |= lowest;
+            sched_setaffinity(id, &wanted).unwrap();
+            let mut found = [0; 128];
+            sched_getaffinity(id, &mut found).unwrap();
+            let mut one = [0; 128];
+            one[first] = lowest;
+            assert_eq!(found, one);
+            assert!(sched_setaffinity(id, &absent).is_err());
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn a_short_buffer_must_hold_the_whole_set() {
+        let mut set: Set = [0; 128];
+        set[0] = 5;
+        assert_eq!(fill(&mut [0; 8], &set).unwrap(), 8);
+        // Processor 127.
+        set[15] = 0x80;
+        assert!(fill(&mut [0; 8], &set).is_err());
+        let mut mask = [0; 1024];
+        assert_eq!(fill(&mut mask, &set).unwrap(), 128);
+        assert_eq!((mask[0], mask[15]), (5, 0x80));
     }
 
     #[test]

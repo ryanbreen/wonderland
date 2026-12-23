@@ -20,10 +20,11 @@ Show creator information, limits, process IDs, times or a usage summary.
 .B \-b, \-\-human
 Display byte counts directly or use scaled units.
 .SH HOSTS
-On FreeBSD the objects come from kern.ipc in sysctl(3). FreeBSD does not say
-how much of a shared memory segment is resident or swapped, so \-u shows those
-as unknown once a segment exists. macOS publishes no list of the objects, so
-ipcs fails.
+On FreeBSD the objects come from kern.ipc in sysctl(3). A segment's key has
+64 bits there, and one that needs more than 32 is shown in full. FreeBSD does
+not say how much of a shared memory segment is resident or swapped, so \-u shows
+those as unknown once a segment exists. macOS publishes no list of the objects,
+so ipcs fails.
 .SH EXAMPLE
 .EX
 ipcs -m

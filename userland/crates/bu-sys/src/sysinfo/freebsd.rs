@@ -4,9 +4,14 @@
 //! sizes, the identifiers, and the mark of a used slot were observed on 15.2
 //! against ipcs(1). The records come back in Linux's layout, so ipcs, ipcrm,
 //! and lsipc read the same words on each host.
+//!
+//! key_t is a long (the libc crate's). On 15.2 amd64, a segment keeps all 64
+//! bits, so the keys 42 and 0x10000002a name two segments. A queue or a set of
+//! semaphores keeps the low 32 bits, with the sign extended, so there the two
+//! keys are one.
 use super::Ipc;
 use crate::sysctl::{named, number, u16_at, u32_at, u64_at};
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 
 pub use super::macos::{create, missing};
 
@@ -42,6 +47,10 @@ fn table(kind: Ipc) -> Result<Vec<(i32, [u64; 16])>> {
         .collect())
 }
 
+/// Where a segment's record has the high half of its key: the last word of
+/// Linux's struct ipc64_perm, which Linux leaves unused.
+pub const KEY_HIGH: usize = 5;
+
 /// The slot as Linux's msgctl(2), shmctl(2), and semctl(2) write it.
 fn linux(kind: Ipc, s: &[u8]) -> [u64; 16] {
     let pair = |low: usize, high: usize| {
@@ -53,7 +62,8 @@ fn linux(kind: Ipc, s: &[u8]) -> [u64; 16] {
     // SHM_DEST is 01000 on Linux.
     let removed = matches!(kind, Ipc::Memory) && mode & REMOVED != 0;
     let mode = u64::from(mode & 0o777) | if removed { 0o1000 } else { 0 };
-    // Key and owner, the owner's group and the creator, the creator's group.
+    // The key's low half and the owner, the owner's group and the creator, the
+    // creator's group.
     r[0] = pair(24, 8);
     r[1] = pair(12, 0);
     r[2] = u64::from(u32_at(s, 4)) | mode << 32;
@@ -64,6 +74,7 @@ fn linux(kind: Ipc, s: &[u8]) -> [u64; 16] {
             r[12] = pair(72, 76);
         }
         Ipc::Memory => {
+            r[KEY_HIGH] = u32_at(s, 28).into();
             r[6..10].copy_from_slice(&[word(32), word(56), word(64), word(72)]);
             r[10] = pair(44, 40);
             r[11] = u32_at(s, 48).into();
@@ -141,7 +152,10 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
             *record = row.ok_or_else(|| Error::from_raw_os_error(EINVAL))?.1;
         }
         3 => limits(kind, record)?,
-        _ => usage(kind, record)?,
+        // Linux's MSG_INFO, SHM_INFO, and SEM_INFO.
+        12 | 14 | 19 => usage(kind, record)?,
+        // The table is read whole, so nothing is looked up by its slot.
+        _ => return Err(ErrorKind::Unsupported.into()),
     }
     Ok(0)
 }
@@ -172,9 +186,14 @@ pub fn semaphore(id: i32, index: u64, op: i32) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ipc_create, ipc_ctl, ipc_entries, semaphore_status, Ipc, Query};
+    use super::super::{
+        ipc_create, ipc_ctl, ipc_entries, ipc_key, ipc_key_bits, semaphore_status, Ipc, Query,
+    };
 
     extern "C" {
+        fn msgget(key: i64, flags: i32) -> i32;
+        fn semget(key: i64, count: i32, flags: i32) -> i32;
+        fn shmget(key: i64, size: usize, flags: i32) -> i32;
         fn semop(id: i32, ops: *mut [u16; 3], count: usize) -> i32;
         fn shmat(id: i32, address: *const u8, flags: i32) -> *mut u8;
         fn shmdt(address: *const u8) -> i32;
@@ -229,6 +248,50 @@ mod tests {
         assert_eq!(semaphore_status(id, 1).unwrap(), [4, 0, 0, me]);
         ipc_ctl(Ipc::Semaphore, id, Query::Remove).unwrap();
         assert!(row(Ipc::Semaphore, id).is_none());
+    }
+
+    #[test]
+    fn a_record_has_the_whole_key() {
+        // IPC_CREAT and IPC_EXCL.
+        const NEW: i32 = 0o3600;
+        let low = i64::from(std::process::id()) + 1;
+        let wide = low | 1 << 32;
+        // SAFETY: these calls take scalar arguments only.
+        let make = |kind, key| unsafe {
+            match kind {
+                Ipc::Queue => msgget(key, NEW),
+                Ipc::Semaphore => semget(key, 1, NEW),
+                Ipc::Memory => shmget(key, 4096, NEW),
+            }
+        };
+        for (kind, keys) in [
+            (Ipc::Memory, [low, wide, -low]),
+            // The kernel keeps the low half of these.
+            (Ipc::Queue, [low, -low, wide + 1]),
+            (Ipc::Semaphore, [low, -low, wide + 1]),
+        ] {
+            let ids = keys.map(|key| make(kind, key));
+            let rows = ipc_entries(kind).unwrap();
+            for id in ids {
+                ipc_ctl(kind, id, Query::Remove).unwrap();
+            }
+            let mask = u64::MAX >> (64 - ipc_key_bits(kind));
+            for (id, key) in ids.into_iter().zip(keys) {
+                let same: Vec<_> = rows
+                    .iter()
+                    .filter(|(_, r)| ipc_key(r) == key as u64 & mask)
+                    .map(|(n, _)| *n)
+                    .collect();
+                assert_eq!(same, [id], "{key:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slot_number_is_refused() {
+        for kind in [Ipc::Queue, Ipc::Memory, Ipc::Semaphore] {
+            assert!(ipc_ctl(kind, 0, Query::ByIndex).is_err());
+        }
     }
 
     #[test]
