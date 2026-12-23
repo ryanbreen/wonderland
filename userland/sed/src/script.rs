@@ -4,6 +4,47 @@ use bu_regex::{Options, Regex};
 use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, String>;
+const UNTERMINATED: &str = "unterminated expression";
+const PRECEDING: &str = "Invalid preceding regular expression";
+
+/// Name the command whose field has no closing delimiter.
+fn unterminated(e: String, name: &str) -> String {
+    if e == UNTERMINATED {
+        name.into()
+    } else {
+        e
+    }
+}
+fn regex_error(e: bu_regex::Error, source: &[u8]) -> String {
+    use bu_regex::Error::*;
+    let open = source.iter().rposition(|&b| b == b'{').unwrap_or(0);
+    let body = source.get(open + 1..).unwrap_or_default();
+    match e {
+        Parenthesis if source.ends_with(b"\\)") => "Unmatched ) or \\)",
+        Parenthesis => "Unmatched ( or \\(",
+        Escape => "Trailing backslash",
+        Reference => "Invalid back reference",
+        Repetition => PRECEDING,
+        Brace => "Unmatched \\{",
+        // Without a closing brace the interval is unfinished, whatever it holds.
+        Bounds if !body.contains(&b'}') => "Unmatched \\{",
+        Bounds
+            if body
+                .split(|b| !b.is_ascii_digit())
+                .any(|n| n.len() > 5 || (n.len() == 5 && n > b"32767".as_slice())) =>
+        {
+            "Regular expression too big"
+        }
+        Bounds => "Invalid content of \\{\\}",
+        Bracket => "Unmatched [, [^, [:, [., or [=",
+        Class => "Invalid character class name",
+        Collation => "Invalid collation character",
+        Range => "Invalid range end",
+        Limit => "Regular expression too big",
+        Pattern | Offset => return e.to_string(),
+    }
+    .into()
+}
 
 pub enum Address {
     Line(usize, usize),
@@ -37,12 +78,16 @@ pub struct Instruction {
     pub end: Option<Address>,
     pub invert: bool,
     pub action: Action,
+    /// Where the command ends in the script.
+    at: usize,
     pub display: String,
 }
 #[derive(Default)]
 pub struct Program {
     pub code: Vec<Instruction>,
     pub patterns: Vec<Regex>,
+    /// How an error found while running names the script.
+    pub end: Vec<u8>,
 }
 
 struct Parser<'a> {
@@ -54,6 +99,8 @@ struct Parser<'a> {
     labels: HashMap<ByteString, usize>,
     branches: Vec<(usize, ByteString)>,
     raw_error: Option<Vec<u8>>,
+    /// The error names an expression but no character in it.
+    unplaced: bool,
 }
 impl Parser<'_> {
     fn peek(&self) -> Option<u8> {
@@ -164,7 +211,9 @@ impl Parser<'_> {
         }
         while let Some(c) = self.peek() {
             self.pos += 1;
+            // POSIX makes a backslash in a bracket expression an ordinary member.
             if c == b'\\'
+                && !self.config.posix
                 && matches!(
                     self.peek(),
                     Some(b'n' | b'r' | b't' | b'a' | b'f' | b'v' | b'x' | b'o' | b'd')
@@ -180,16 +229,19 @@ impl Parser<'_> {
             if c == b'[' {
                 if let Some(kind @ (b':' | b'.' | b'=')) = self.peek() {
                     let start = self.pos + 1;
-                    let len = self.src[start..]
+                    let Some(len) = self.src[start..]
                         .windows(2)
                         .position(|pair| pair == [kind, b']'])
-                        .ok_or("unterminated expression")?;
+                    else {
+                        self.pos = self.src.len();
+                        break;
+                    };
                     value.extend(&self.src[self.pos..start + len + 2]);
                     self.pos = start + len + 2;
                 }
             }
         }
-        Err("unterminated expression".into())
+        Err(UNTERMINATED.into())
     }
     fn field(&mut self, delimiter: u8, regex: bool, replacement: bool) -> Result<ByteString> {
         // A UTF-8 lead byte starts a multibyte delimiter even if the
@@ -210,9 +262,13 @@ impl Parser<'_> {
                 return Ok(value);
             }
             if c == b'\n' {
+                self.pos -= 1;
                 break;
             }
             if c == b'\\' {
+                if self.peek().is_none() {
+                    break;
+                }
                 if self.eat(delimiter) {
                     if replacement && delimiter == b'&' {
                         value.push(b'\\')
@@ -235,7 +291,77 @@ impl Parser<'_> {
                 value.push(c);
             }
         }
-        Err("unterminated expression".into())
+        Err(UNTERMINATED.into())
+    }
+    /// Refuse the extended expressions that the shared parser accepts for grep, and in
+    /// --posix mode turn each operator that POSIX does not define into its character.
+    fn dialect(&self, source: ByteString) -> Result<ByteString> {
+        let (ere, posix) = (self.config.extended, self.config.posix);
+        let mut out = ByteString::default();
+        let mut at = 0;
+        // An operand is missing at the start, after ( and |, and in GNU mode after ^.
+        let mut bare = true;
+        let mut depth = 0;
+        while let Some(&c) = source.get(at) {
+            let next = source.get(at + 1).copied();
+            let start = at;
+            at += 1;
+            let mut opens = false;
+            match c {
+                b'\\' => {
+                    at += usize::from(next.is_some());
+                    if posix
+                        && next.is_some_and(|n| {
+                            b"wWsSbB<>`'".contains(&n) || (!ere && b"+?|".contains(&n))
+                        })
+                    {
+                        out.push(next.unwrap());
+                        bare = false;
+                        continue;
+                    }
+                    opens = !ere && (next == Some(b'(') || next == Some(b'|'));
+                    if let (true, false, Some(sign @ (b'+' | b'?'))) = (bare, ere, next) {
+                        out.push(sign);
+                        bare = false;
+                        continue;
+                    }
+                    if bare && !ere && next == Some(b'{') {
+                        return Err(PRECEDING.into());
+                    }
+                }
+                b'[' => {
+                    at += usize::from(source.get(at) == Some(&b'^'));
+                    at += usize::from(source.get(at) == Some(&b']'));
+                    while let Some(&m) = source.get(at) {
+                        at += 1;
+                        if m == b']' {
+                            break;
+                        }
+                        if let (b'[', Some(&kind @ (b':' | b'.' | b'='))) = (m, source.get(at)) {
+                            if let Some(n) = source[at + 1..]
+                                .windows(2)
+                                .position(|pair| pair == [kind, b']'])
+                            {
+                                at += n + 3;
+                            }
+                        }
+                    }
+                }
+                b'(' if ere => {
+                    depth += 1;
+                    opens = true;
+                }
+                b'|' if ere => opens = true,
+                b'^' => opens = bare,
+                b')' if ere && depth == 0 => return Err("Unmatched ) or \\)".into()),
+                b')' if ere => depth -= 1,
+                b'*' | b'+' | b'?' | b'{' if ere && bare => return Err(PRECEDING.into()),
+                _ => {}
+            }
+            bare = opens;
+            out.extend_from_slice(&source[start..at]);
+        }
+        Ok(out)
     }
     fn pattern(&mut self, source: ByteString, icase: bool, newline: bool) -> Result<Option<usize>> {
         if source.is_empty() {
@@ -244,9 +370,7 @@ impl Parser<'_> {
             }
             return Ok(None);
         }
-        if self.config.extended && matches!(source.first(), Some(b'*' | b'+' | b'?')) {
-            return Err("Invalid preceding regular expression".into());
-        }
+        let source = self.dialect(source)?;
         let regex = Regex::new_bytes(
             &source,
             Options {
@@ -258,7 +382,7 @@ impl Parser<'_> {
                 latin1_icase: false,
             },
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| regex_error(e, &source))?;
         let index = self.program.patterns.len();
         self.program.patterns.push(regex);
         Ok(Some(index))
@@ -278,7 +402,7 @@ impl Parser<'_> {
         }
         if second && !self.config.posix && matches!(self.peek(), Some(b'+' | b'~')) {
             let kind = self.take()?;
-            let n = self.number()?.ok_or("expected number")?;
+            let n = self.number()?.unwrap_or(0);
             return Ok(Some(if kind == b'+' {
                 Address::Relative(n)
             } else {
@@ -288,11 +412,13 @@ impl Parser<'_> {
         let delim = if self.eat(b'/') {
             b'/'
         } else if self.eat(b'\\') {
-            self.take()?
+            self.take().map_err(|_| "unterminated address regex")?
         } else {
             return Ok(None);
         };
-        let source = self.field(delim, true, false)?;
+        let source = self
+            .field(delim, true, false)
+            .map_err(|e| unterminated(e, "unterminated address regex"))?;
         let (mut i, mut m) = (false, false);
         while !self.config.posix {
             self.space();
@@ -322,9 +448,13 @@ impl Parser<'_> {
         Ok(name)
     }
     fn substitute(&mut self) -> Result<Action> {
-        let delim = self.take()?;
-        let source = self.field(delim, true, false)?;
-        let replacement = self.field(delim, false, true)?;
+        let unfinished = |e| unterminated(e, "unterminated `s' command");
+        let delim = self
+            .take()
+            .map_err(|_| UNTERMINATED.into())
+            .map_err(unfinished)?;
+        let source = self.field(delim, true, false).map_err(unfinished)?;
+        let replacement = self.field(delim, false, true).map_err(unfinished)?;
         let mut sub = Substitute {
             replacement,
             ..Default::default()
@@ -336,8 +466,11 @@ impl Parser<'_> {
                 break;
             }
             if let Some(n) = self.number()? {
-                if n == 0 || sub.nth != 0 {
-                    return Err("invalid number option to 's' command".into());
+                if sub.nth != 0 {
+                    return Err("multiple number options to `s' command".into());
+                }
+                if n == 0 {
+                    return Err("number option to `s' command may not be zero".into());
                 }
                 sub.nth = n;
                 continue;
@@ -346,6 +479,8 @@ impl Parser<'_> {
                 b'g' if !sub.global => sub.global = true,
                 b'p' if sub.evaluate => sub.after = true,
                 b'p' if !sub.print => sub.print = true,
+                b'g' => return Err("multiple `g' options to `s' command".into()),
+                b'p' => return Err("multiple `p' options to `s' command".into()),
                 b'i' | b'I' if !self.config.posix => i = true,
                 b'm' | b'M' if !self.config.posix => m = true,
                 b'w' => {
@@ -359,20 +494,26 @@ impl Parser<'_> {
                 _ => return Err("unknown option to `s'".into()),
             }
         }
+        // The separator is read before the expression is compiled, so an error counts it.
+        let end = self.pos;
+        self.pos += usize::from(sub.write.is_none() && matches!(self.peek(), Some(b';' | b'\n')));
         sub.pattern = self.pattern(source, i, m)?;
         if let Some(id) = sub.pattern {
             let mut bytes = sub.replacement.iter().copied();
             while let Some(c) = bytes.next() {
-                if c == b'\\'
-                    && bytes
-                        .next()
-                        .and_then(|d| char::from(d).to_digit(10))
-                        .is_some_and(|n| n as usize > self.program.patterns[id].group_count())
-                {
-                    return Err("invalid reference on substitution RHS".into());
+                let Some(n) = (c == b'\\')
+                    .then(|| bytes.next())
+                    .flatten()
+                    .and_then(|d| char::from(d).to_digit(10))
+                else {
+                    continue;
+                };
+                if n as usize > self.program.patterns[id].group_count() {
+                    return Err(format!("invalid reference \\{n} on `s' command's RHS"));
                 }
             }
         }
+        self.pos = end;
         Ok(Action::Replace(sub))
     }
     fn instruction(&mut self) -> Result<()> {
@@ -380,7 +521,12 @@ impl Parser<'_> {
         let mut start = self.address(false)?;
         self.space();
         let end = if start.is_some() && self.eat(b',') {
-            Some(self.address(true)?.ok_or("unexpected `, '")?)
+            let end = self.address(true)?;
+            if end.is_none() {
+                self.pos += usize::from(self.peek().is_some());
+                return Err("unexpected `,'".into());
+            }
+            end
         } else {
             None
         };
@@ -394,11 +540,16 @@ impl Parser<'_> {
         if matches!(start, Some(Address::Line(0, 0)))
             && (self.config.posix || !matches!(end, Some(Address::Pattern(_))))
         {
+            self.space();
+            self.pos += usize::from(self.peek().is_some());
             return Err("invalid usage of line address 0".into());
         }
         self.space();
         let invert = self.eat(b'!');
         self.space();
+        if invert && self.eat(b'!') {
+            return Err("multiple `!'s".into());
+        }
         let command_start = self.pos;
         let byte = self.take()?;
         if !byte.is_ascii() {
@@ -432,7 +583,7 @@ impl Parser<'_> {
             ':' => {
                 let name = self.word();
                 if name.is_empty() {
-                    return Err("missing label".into());
+                    return Err("\":\" lacks a label".into());
                 }
                 self.labels.entry(name).or_insert(index);
                 Action::Simple(c)
@@ -458,9 +609,13 @@ impl Parser<'_> {
             }
             's' => self.substitute()?,
             'y' => {
-                let delim = self.take()?;
-                let from = self.field(delim, false, false)?;
-                let to = self.field(delim, false, false)?;
+                let unfinished = |e| unterminated(e, "unterminated `y' command");
+                let delim = self
+                    .take()
+                    .map_err(|_| UNTERMINATED.into())
+                    .map_err(unfinished)?;
+                let from = self.field(delim, false, false).map_err(unfinished)?;
+                let to = self.field(delim, false, false).map_err(unfinished)?;
                 if from.units().count() != to.units().count() {
                     return Err("strings for `y' command are different lengths".into());
                 }
@@ -471,12 +626,18 @@ impl Parser<'_> {
                     self.external()?
                 }
                 self.space();
-                if c != 'e' && matches!(self.peek(), None | Some(b'\n')) {
+                let next = self.peek();
+                if c != 'e'
+                    && (matches!(next, None | Some(b'\n'))
+                        || self.config.posix && next != Some(b'\\'))
+                {
+                    self.pos += usize::from(next.is_some_and(|n| n != b'\n'));
                     return Err("expected \\ after \x60a', \x60c' or \x60i'".into());
                 }
-                if c == 'a' && self.src[self.pos..] == [b'\\'] {
+                if c != 'e' && self.src[self.pos..] == [b'\\'] {
+                    // The script ends before the text, so there is no line to write.
                     self.pos += 1;
-                    Action::Simple('a')
+                    Action::Simple(c)
                 } else {
                     Action::Text(c, self.line(true)?)
                 }
@@ -509,7 +670,12 @@ impl Parser<'_> {
         }
         let ended = self.src[self.pos - 1] == b'\n';
         self.space();
-        if !ended && c != '{' && !matches!(self.peek(), None | Some(b'\n' | b';' | b'}' | b'#')) {
+        // A label ends at a space, and another command may follow it.
+        if !ended
+            && !"{:btT".contains(c)
+            && !matches!(self.peek(), None | Some(b'\n' | b';' | b'}' | b'#'))
+        {
+            self.pos += 1;
             return Err("extra characters after command".into());
         }
         self.program.code.push(Instruction {
@@ -517,6 +683,7 @@ impl Parser<'_> {
             end,
             invert,
             action,
+            at: self.pos,
             display,
         });
         Ok(())
@@ -531,7 +698,9 @@ impl Parser<'_> {
                 _ => self.instruction()?,
             }
         }
-        if !self.blocks.is_empty() {
+        if let Some(&open) = self.blocks.last() {
+            self.pos = self.program.code[open].at;
+            self.unplaced = true;
             return Err("unmatched `{'".into());
         }
         for (index, name) in &self.branches {
@@ -571,39 +740,44 @@ pub fn compile(
         labels: HashMap::new(),
         branches: vec![],
         raw_error: None,
+        unplaced: false,
     };
     if let Err(reason) = parser.parse() {
         let detail = parser.raw_error.unwrap_or_else(|| reason.into_bytes());
         if detail.starts_with(b"can't find label") {
             return Err((4, detail));
         }
-        let mut start = 0;
-        let mut expression = 0;
-        for (len, path) in sources {
-            if path.is_none() {
-                expression += 1;
-            }
-            if parser.pos <= start + len {
-                let prefix = if let Some(path) = path {
-                    let line = 1 + script[start..parser.pos]
-                        .iter()
-                        .filter(|&&b| b == b'\n')
-                        .count();
-                    [
-                        b"file ".as_slice(),
-                        path.as_slice(),
-                        format!(" line {line}: ").as_bytes(),
-                    ]
-                    .concat()
-                } else {
-                    format!("-e expression #{expression}, char {}: ", parser.pos - start)
-                        .into_bytes()
-                };
-                return Err((1, [prefix, detail].concat()));
-            }
-            start += len + 1;
-        }
-        return Err((1, detail));
+        let prefix = place(script, sources, parser.pos, !parser.unplaced);
+        return Err((1, [prefix, detail].concat()));
     }
+    parser.program.end = place(script, sources, script.len(), false);
     Ok(parser.program)
+}
+/// The source that holds `pos`, as an error names it.
+fn place(
+    script: &[u8],
+    sources: &[(usize, Option<ByteString>)],
+    pos: usize,
+    exact: bool,
+) -> Vec<u8> {
+    let mut start = 0;
+    let mut expression = 0;
+    for (len, path) in sources {
+        expression += usize::from(path.is_none());
+        if pos <= start + len {
+            let Some(path) = path else {
+                let at = if exact { pos - start } else { 0 };
+                return format!("-e expression #{expression}, char {at}: ").into_bytes();
+            };
+            let line = 1 + script[start..pos].iter().filter(|&&b| b == b'\n').count();
+            return [
+                b"file ".as_slice(),
+                path.as_slice(),
+                format!(" line {line}: ").as_bytes(),
+            ]
+            .concat();
+        }
+        start += len + 1;
+    }
+    Vec::new()
 }

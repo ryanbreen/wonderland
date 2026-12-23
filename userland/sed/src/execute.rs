@@ -7,6 +7,7 @@ use crate::{
 use bu_bytes::{ByteSlice, ByteString};
 use std::{
     io::{self, Write},
+    os::unix::process::CommandExt,
     process::{Command, Stdio},
 };
 
@@ -18,10 +19,14 @@ impl<'a> Patterns<'a> {
     fn get(&mut self, id: Option<usize>) -> io::Result<&'a bu_regex::Regex> {
         self.last = id.or(self.last);
         let index = self.last.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "no previous regular expression",
-            )
+            io::Error::other(crate::streams::FileFailure(
+                [
+                    &self.program.end,
+                    b"no previous regular expression".as_slice(),
+                ]
+                .concat(),
+                1,
+            ))
         })?;
         Ok(&self.program.patterns[index])
     }
@@ -102,6 +107,7 @@ impl Range {
 
 fn shell(command: &ByteString) -> io::Result<Vec<u8>> {
     Ok(Command::new("/bin/sh")
+        .arg0("sh")
         .arg("-c")
         .arg(command.as_os_str())
         .stderr(Stdio::inherit())
@@ -284,6 +290,11 @@ pub fn run(
                 }
                 // Even an empty write supplies a pending record separator.
                 Action::Simple('a') => queue.empty = true,
+                Action::Simple('i') => {}
+                Action::Simple('c') => {
+                    print = false;
+                    break;
+                }
                 Action::Text('a', text) => {
                     queue.text.extend_from_slice(text);
                     queue.text.push(b'\n');
@@ -321,6 +332,7 @@ pub fn run(
                         evaluate(&mut space)?
                     } else {
                         let mut child = Command::new("/bin/sh")
+                            .arg0("sh")
                             .arg("-c")
                             .arg(command.as_os_str())
                             .stdout(Stdio::piped())
