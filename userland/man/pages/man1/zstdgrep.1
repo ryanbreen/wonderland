@@ -8,7 +8,11 @@ zstdgrep \- search the decoded contents of Zstandard files
 Feed each decoded stream to grep. With no files, read standard input.
 Use \-F for fixed strings, \-i for case folding, \-n for line numbers, \-c for counts, or \-q to test for a match.
 Supply patterns with \-e or \-f when they would be ambiguous as operands.
+The other options work as grep(1) describes. NUL modes are available with
+\-z and \-Z. The options that choose files and directories, such as \-r and
+\-\-include, are accepted, but only the named files are searched.
 .SH EXIT STATUS
-A match gives zero. No match gives one. A decoding or search failure gives two.
+Zero means that every file has a match. One means that at least one file has
+none. A decoding or search failure gives two.
 .SH SEE ALSO
 grep(1), zstdcat(1)
