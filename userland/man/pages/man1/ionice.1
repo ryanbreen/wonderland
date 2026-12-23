@@ -1,4 +1,4 @@
-.TH IONICE 1 "December 2026" Breenix "User Commands"
+.TH IONICE 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
 ionice \- read or assign I/O priority
 .SH SYNOPSIS
@@ -19,8 +19,8 @@ Choose processes, process groups or numeric user IDs.
 .B \-t, \-\-ignore
 Continue when setting the priority fails.
 .SH LIMITS
-Breenix records the setting without changing how block requests are
-weighted.
+The kernel decides what a priority does. Breenix records it without changing
+how block requests are weighted, and on Linux it depends on the I/O scheduler.
 .SH HOSTS
 Linux and Breenix have I/O priorities. macOS and FreeBSD have none, so there
 ionice says that the operation is not supported.

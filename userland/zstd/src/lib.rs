@@ -4,7 +4,7 @@
 use std::{
     ffi::{OsStr, OsString},
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -112,21 +112,30 @@ fn expand(o: &Options, dir: &OsStr, files: &mut Vec<OsString>) -> io::Result<()>
     Ok(())
 }
 
-fn dictionary(o: &Options) -> Result<Option<Dictionary>, Refusal> {
+/// The dictionary, and the metadata of the file that it was read from. The
+/// name can lead to another file later.
+fn dictionary(o: &Options) -> Result<Option<(Dictionary, fs::Metadata)>, Refusal> {
     let Some(path) = o.dictionary.as_ref().or(o.patch_from.as_ref()) else {
         return Ok(None);
     };
-    let data = fs::read(path).map_err(|e| {
+    let read = || {
+        let mut file = fs::File::open(path)?;
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)?;
+        Ok((data, file.metadata()?))
+    };
+    let (data, meta) = read().map_err(|e: io::Error| {
         let reason = format!(": {} \n", bu_diag::file_error(&e));
         let head = b"zstd: error 31 : Stat failed on dictionary file ";
         refuse(31, [head, path.as_bytes(), reason.as_bytes()].concat())
     })?;
     if o.patch_from.is_some() {
-        return Ok(Some(Dictionary::plain(data)));
+        return Ok(Some((Dictionary::plain(data), meta)));
     }
     let bad = |_| {
         let text = b": damaged dictionary\n";
         refuse(1, [b"zstd: ", path.as_bytes(), text].concat())
     };
-    Dictionary::new(data).map(Some).map_err(bad)
+    let dictionary = Dictionary::new(data).map_err(bad)?;
+    Ok(Some((dictionary, meta)))
 }

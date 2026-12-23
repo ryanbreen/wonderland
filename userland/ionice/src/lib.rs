@@ -34,7 +34,7 @@ Read priorities, set them on selected tasks, or run a program.
   -t, --ignore     continue if setting the priority fails
   -h, --help       show this guide
   -V, --version    show the version
-Breenix records priorities but does not yet weight block requests.";
+The kernel decides what a priority does. Some record it and do not act on it.";
 
 fn quoted(why: &str, arg: &OsStr) -> OsString {
     let mut msg = OsString::from(why);
