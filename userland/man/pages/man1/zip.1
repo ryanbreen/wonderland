@@ -153,6 +153,8 @@ The volumes of a split archive stand beside it.
 .B \-m, \-\-move
 Delete the files after the archive is in place.
 Nothing is deleted when the archive fails, or when its test does.
+A file that another program changed or replaced since it was read stays, and so does one that got
+a new mode, owner, or name: zip then ends with status 18.
 .SH MESSAGES
 .TP
 .B \-q, \-\-quiet, \-v, \-\-verbose

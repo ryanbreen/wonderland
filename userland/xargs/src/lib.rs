@@ -322,7 +322,7 @@ impl Jobs<'_> {
                 .join(&b' ');
             io::stderr().write_all(&line)?;
             if o.prompt {
-                eprint!(" ?...");
+                eprint!("?...");
                 io::stderr().flush()?;
                 let mut reply = Vec::new();
                 io::BufReader::new(File::open("/dev/tty")?).read_until(b'\n', &mut reply)?;
@@ -385,7 +385,7 @@ fn replace(word: &OsStr, key: &[u8], item: &[u8], limit: usize) -> io::Result<Os
     let mut out = Vec::new();
     while let Some(i) = bytes.windows(key.len()).position(|x| x == key) {
         if out.len() + i + item.len() > limit {
-            return Err(io::Error::other("command too long"));
+            return Err(io::Error::other("argument list too long"));
         }
         out.extend(&bytes[..i]);
         out.extend(item);
@@ -424,7 +424,7 @@ impl Batch<'_, '_> {
             for w in &o.cmd[1..] {
                 words.push(replace(w, key, &word, o.size)?);
                 if cost(&words) > o.size {
-                    return Err(io::Error::other("command too long"));
+                    return Err(io::Error::other("argument list too long"));
                 }
             }
             self.jobs.launch(&words)?;
@@ -434,7 +434,11 @@ impl Batch<'_, '_> {
                     || matches!(o.group, Group::Lines(_))
                     || o.strict && matches!(o.group, Group::Args(_))
                 {
-                    return Err(io::Error::other("argument line too long"));
+                    // The word is too long for a command of its own, or it
+                    // does not fit beside the others that -L or -x asks for.
+                    let alone = cost(&o.cmd) + word.len() + 1 > o.size;
+                    let what = if alone { "line" } else { "list" };
+                    return Err(io::Error::other(format!("argument {what} too long")));
                 }
                 self.flush()?;
                 if self.bytes + word.len() + 1 > o.size {

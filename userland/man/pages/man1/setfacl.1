@@ -148,7 +148,7 @@ Show the help and exit.
 and 2 for a usage error or an ACL argument or file that cannot be read.
 .SH NOTES
 Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
-BreenFS (Breenix PR #4422), where only the owner or root may set one and a
+BreenFS, where only the owner or root may set one and a
 default ACL needs a directory, and answers EOPNOTSUPP on its other
 filesystems. macOS and FreeBSD answer EOPNOTSUPP for every ACL attribute.
 .PP

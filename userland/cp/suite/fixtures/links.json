@@ -1,0 +1,55 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "tree",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "tree/sub",
+      "mode": "0755"
+    },
+    {
+      "kind": "file",
+      "path": "tree/data",
+      "mode": "0640",
+      "text": "body\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "symlink",
+      "path": "tree/link",
+      "target": "data"
+    },
+    {
+      "kind": "file",
+      "path": "tree/sub/x",
+      "mode": "0644",
+      "text": "x\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "symlink",
+      "path": "treelink",
+      "target": "tree"
+    },
+    {
+      "kind": "symlink",
+      "path": "filelink",
+      "target": "tree/data"
+    },
+    {
+      "kind": "file",
+      "path": "old",
+      "mode": "0644",
+      "text": "prior\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "directory",
+      "path": "out",
+      "mode": "0755"
+    }
+  ]
+}

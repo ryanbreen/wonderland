@@ -145,13 +145,12 @@ fn empty_store_explains_refusal() {
     );
 }
 
+/// tests/data/generate.sh made these: an RSA, a P-256, and a P-384 authority,
+/// and a certificate that is not an authority, which must not become an anchor.
 #[test]
-fn bundled_anchors() {
+fn made_anchors() {
     let mut roots = Vec::new();
-    import(
-        include_bytes!("../../tests/data/ca-certificates.der"),
-        &mut roots,
-    );
+    import(include_bytes!("../../tests/data/anchors.der"), &mut roots);
     let count = |size| {
         roots
             .iter()
@@ -159,7 +158,5 @@ fn bundled_anchors() {
             .filter(|root| matches!(root.key, super::Key::Ec(key) if key.len() == size))
             .count()
     };
-    // Update the counts with the bundle. A root that fails to load is an
-    // unsupported key, and sites below it would stop working.
-    assert_eq!((roots.len(), count(97)), (144, 39));
+    assert_eq!((roots.len(), count(65), count(97)), (3, 1, 1));
 }

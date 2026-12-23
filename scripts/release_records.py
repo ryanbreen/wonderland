@@ -3,7 +3,7 @@
 This module is shared: Wonderland's release page and Breenix's shell acid battery both
 import it, and it holds only host-neutral code that reads no path Breenix alone keeps.
 Converting a Breenix guest's btest summary is Breenix's, in a module of its own that
-imports this one (DEV-602(2)(c)).
+imports this one.
 """
 import argparse
 from dataclasses import dataclass

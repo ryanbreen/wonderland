@@ -223,6 +223,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
+    if retry && !follow {
+        diag.error(
+            "warning: --retry ignored; --retry is useful only when following",
+            0,
+        );
+    } else if retry && !by_name {
+        diag.error(
+            "warning: --retry only effective for the initial open",
+            0,
+        );
+    }
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         let mut watches = Vec::new();

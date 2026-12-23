@@ -150,9 +150,13 @@ fn id(m: &Metadata) -> Id {
     (m.dev(), m.ino())
 }
 
-/// Whether the file read is no longer the one found, or has other data.
+/// Whether the file read is no longer the one found, or was written to.
+/// A writer can set the modification time back, but not the change time.
 fn changed(read: &Metadata, now: &Metadata) -> bool {
-    let data = |m: &Metadata| (m.len(), m.mtime(), m.mtime_nsec());
+    let data = |m: &Metadata| {
+        let times = (m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+        (m.len(), times)
+    };
     id(read) != id(now) || read.is_file() && data(read) != data(now)
 }
 
@@ -174,16 +178,17 @@ fn agreed(question: &[u8]) -> bool {
 }
 
 impl<'a> Run<'a> {
-    pub fn new(o: &'a Options, dictionary: Option<Dictionary>) -> Self {
+    /// `dictionary` comes with the metadata of the file that was read for it.
+    pub fn new(o: &'a Options, dictionary: Option<(Dictionary, Metadata)>) -> Self {
         let inputs = o.files.iter().chain(&o.dictionary).chain(&o.patch_from);
         // An input can be a link: both it and its file count.
         let found = inputs.flat_map(|f| [fs::symlink_metadata(f), fs::metadata(f)]);
-        let taken = RefCell::new(found.flatten().map(|m| id(&m)).collect());
-        let source = o.dictionary.as_ref().or(o.patch_from.as_ref());
-        let source = source.and_then(|f| fs::metadata(f).ok()).map(|m| id(&m));
+        let source = dictionary.as_ref().map(|(_, m)| id(m));
+        let found = found.flatten().map(|m| id(&m)).chain(source);
+        let taken = RefCell::new(found.collect());
         Self {
             o,
-            dictionary,
+            dictionary: dictionary.map(|(d, _)| d),
             source,
             taken,
         }
@@ -504,12 +509,11 @@ impl<'a> Run<'a> {
             // The outputs can need the dictionary, so --rm must not take it.
             // The reference also refuses to compress it without --rm.
             let guarded = !self.restores() || self.o.remove;
-            if guarded && fs::metadata(path).is_ok_and(|m| Some(id(&m)) == self.source) {
-                return Err(line(&[
-                    b"zstd: cannot use ",
-                    name,
-                    b" as an input file and dictionary \n",
-                ]));
+            let dictionary = |m: &Metadata| guarded && Some(id(m)) == self.source;
+            let both = b" as an input file and dictionary \n";
+            let both = || Err(line(&[b"zstd: cannot use ", name, both]));
+            if fs::metadata(path).is_ok_and(|m| dictionary(&m)) {
+                return both();
             }
             if self.excluded(path) {
                 return Ok((0, 0));
@@ -521,7 +525,12 @@ impl<'a> Run<'a> {
                 return Err(line(&[b"zstd: ", name, b" is a directory -- ignored \n"]));
             }
             let file = File::open(path).map_err(|e| failed(name, &e))?;
-            meta = Some(file.metadata().map_err(|e| failed(name, &e))?);
+            let read = file.metadata().map_err(|e| failed(name, &e))?;
+            // The name can have changed hands since.
+            if dictionary(&read) {
+                return both();
+            }
+            meta = Some(read);
             file
         };
         // Only a regular file has a size to rely on.

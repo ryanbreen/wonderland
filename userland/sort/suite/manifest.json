@@ -192,6 +192,12 @@
         "-d"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "shuffled-ties", "argv": ["-R"], "source": "gnu"},
+    {"id": "random-source", "argv": ["-Ru", "--random-source=seed"], "source": "gnu", "fixture": "seed"},
+    {"id": "short-seed", "argv": ["-R", "--random-source=left"], "source": "gnu", "fixture": "files"},
+    {"id": "named-files", "argv": ["--files0-from=-"], "source": "gnu", "fixture": "files"},
+    {"id": "compressed-runs", "argv": ["--compress-program=gzip", "-r"], "source": "gnu"},
+    {"id": "quiet-sorted", "argv": ["-C"], "source": "gnu"}
   ]
 }

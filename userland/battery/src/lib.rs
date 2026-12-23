@@ -1,5 +1,5 @@
 //! battery: run a Wonderland integration battery, record or compare
-//! each step, and time the run (rulings DEV-583 and DEV-585).
+//! each step, and time the run.
 #![forbid(unsafe_code)]
 pub mod coverage;
 pub mod record;
@@ -53,7 +53,7 @@ or the time ratio is over 1.2, and 2 for a setup error.
 ";
 
 /// The most the candidate's median time may be, as a multiple of the
-/// reference's (ruling DEV-583(4)).
+/// reference's.
 pub const TIME_BOUND: f64 = 1.2;
 /// Timed runs of each side when a reference is given and --runs is not.
 const GATED_RUNS: usize = 5;
