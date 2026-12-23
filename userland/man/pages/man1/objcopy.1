@@ -72,6 +72,8 @@ x86-64 objects only.
 .B \-\-decompress\-debug\-sections, \-\-compress\-debug\-sections[=TYPE]
 Expand or compress debugging sections. TYPE is none, zlib, zlib\-gabi,
 zlib\-gnu, or zstd. A section that would grow stays as it is.
+A .zdebug section whose compression header is missing or cut short keeps its
+bytes, without a warning, and takes the .debug name unless TYPE is zlib\-gnu.
 .TP
 .B \-\-only\-keep\-debug, \-\-add\-gnu\-debuglink=FILE
 Use the first option to create a debug companion. Use the second on the

@@ -31,8 +31,8 @@ fn gabi(kind: u32, size: u64, align: u64) -> Vec<u8> {
     head
 }
 
-/// Undo either form.
-pub(super) fn expand(p: &mut Part) -> Result<()> {
+/// Undo either form, before the change to another.
+pub(super) fn expand(p: &mut Part, to: Form) -> Result<()> {
     if p.flags & COMPRESSED != 0 {
         let (_, _, align, _) = crate::contents::compression_header(&p.data).map_err(bad)?;
         p.data = crate::contents::decompress(&p.data).map_err(bad)?;
@@ -40,6 +40,9 @@ pub(super) fn expand(p: &mut Part) -> Result<()> {
         p.align = align;
     } else if let Some((size, stream)) = crate::contents::gnu_compression(&p.name, &p.data) {
         p.data = crate::contents::decompress_gnu(size, stream).map_err(bad)?;
+        p.name = bu_dwarfdump::plain(&p.name).into_owned();
+    } else if to != Form::ZlibGnu {
+        // Without a whole header only the name changes, as in the reference.
         p.name = bu_dwarfdump::plain(&p.name).into_owned();
     }
     Ok(())

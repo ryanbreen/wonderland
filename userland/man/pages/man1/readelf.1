@@ -28,7 +28,7 @@ Show the section headers with their flags by name.
 .B \-g, \-\-section\-groups
 Show each section group with its signature and members.
 .TP
-.B \-s, \-\-dyn-syms, \-\-lto\-syms
+.B \-s, \-\-dyn\-syms, \-\-lto\-syms
 List symbols, select the dynamic symbol table alone, or list the symbols that
 the compiler keeps for link-time optimization.
 Use \-C for Itanium C++ names.
@@ -44,7 +44,9 @@ Unrecognized relocation types appear as UNKNOWN.
 .TP
 .B \-D, \-\-use\-dynamic
 Find symbols, relocations, and their versions through the dynamic segment, not
-the section headers. \-V still reports the version sections only.
+the section headers. \-V still reports the version sections only, and
+\-\-dyn\-syms the dynamic symbol section only, so it prints nothing for a file
+without section headers. Use \-Ds to list the dynamic symbols of such a file.
 .TP
 .B \-I, \-\-histogram
 Show the lengths of the chains in the symbol hash tables.

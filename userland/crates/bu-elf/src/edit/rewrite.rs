@@ -716,6 +716,32 @@ mod tests {
         }
     }
 
+    // The pinned reference gave these names for the fixture short.o of objcopy's suite.
+    #[test]
+    fn a_short_compression_header_changes_only_the_name() {
+        let words = ["-Ibinary", "-Oelf64-littleaarch64"];
+        let bytes = from_binary(b"data", b"asset", &parse(&words), false, b"").unwrap();
+        let mut elf = Elf::parse(&bytes).unwrap();
+        elf.sections.push(Section {
+            name: b".zdebug_str",
+            kind: 1,
+            data: b"ZLIB\0\0\0\0",
+            align: 1,
+            ..Default::default()
+        });
+        for (form, name) in [
+            ("none", b".debug_str".as_slice()),
+            ("zlib", b".debug_str"),
+            ("zlib-gnu", b".zdebug_str"),
+        ] {
+            let args = parse(&[&format!("--compress-debug-sections={form}")]);
+            let out = transform(&elf, &args, false, b"").unwrap();
+            let out = Elf::parse(&out).unwrap();
+            let data = out.section(name).map(|s| s.data);
+            assert_eq!(data, Some(b"ZLIB\0\0\0\0".as_slice()), "{form}");
+        }
+    }
+
     // The pinned reference refuses this option.
     #[test]
     fn binary_symbols_take_a_prefix() {

@@ -207,14 +207,7 @@ fn view<'a, 'e>(
     e: &'e Elf<'a>,
     linked: Option<String>,
 ) -> Result<View<'a, 'e>> {
-    const VERSIONED: [&str; 6] = [
-        "relocs",
-        "syms",
-        "symbols",
-        "dyn-syms",
-        "version-info",
-        "display-section",
-    ];
+    const VERSIONED: [&str; 5] = ["relocs", "syms", "symbols", "dyn-syms", "display-section"];
     let versions = if all || a.last(&VERSIONED).is_some() {
         // As with the symbols, the dynamic segment serves where no section does.
         let sections = !a.has("use-dynamic") || e.sections.iter().any(|s| s.kind == 11);

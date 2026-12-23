@@ -452,6 +452,16 @@
         "demo"
       ],
       "fixture": "versions"
+    },
+    {
+      "id": "dynamic-headless",
+      "source": "gnu",
+      "argv": [
+        "-D",
+        "--dyn-syms",
+        "headless"
+      ],
+      "fixture": "headless"
     }
   ]
 }

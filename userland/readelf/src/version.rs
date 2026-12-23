@@ -34,7 +34,9 @@ fn long_version_names_keep_row_spacing() {
 }
 
 pub(super) fn report(v: &View, w: &mut dyn Write) -> Result {
-    let (e, versions) = (v.e, &v.versions);
+    let e = v.e;
+    // This report is on the sections, whatever -D says. Reading them checks their links.
+    let versions = e.versions().map_err(bad)?;
     let mut found = false;
     for s in &e.sections {
         let (kind, count) = match s.kind {
@@ -44,6 +46,8 @@ pub(super) fn report(v: &View, w: &mut dyn Write) -> Result {
             _ => continue,
         };
         found = true;
+        let link = e.sections.get(s.link as usize);
+        let link = link.ok_or_else(|| bad("invalid version section link"))?;
         write!(w, "\nVersion {kind} section '")?;
         w.write_all(s.name)?;
         writeln!(
@@ -56,7 +60,7 @@ pub(super) fn report(v: &View, w: &mut dyn Write) -> Result {
             " Addr: {:#018x}  Offset: {:#010x}  Link: {} (",
             s.addr, s.offset, s.link
         )?;
-        w.write_all(e.sections[s.link as usize].name)?;
+        w.write_all(link.name)?;
         writeln!(w, ")")?;
         match s.kind {
             VERSYM => {

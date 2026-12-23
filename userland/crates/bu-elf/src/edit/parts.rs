@@ -434,7 +434,7 @@ fn contents(parts: &mut [Part], args: &Args) -> Result<()> {
     let live = || |p: &&mut Part| p.live() && !matches!(p.kind, 8 | 17);
     for p in parts.iter_mut().filter(live()) {
         if let Some(form) = args.compress {
-            compression::expand(p)?;
+            compression::expand(p, form)?;
             compression::compress(p, form)?;
         }
     }

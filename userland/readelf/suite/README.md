@@ -4,7 +4,11 @@ The Linux image and binutils version are recorded in `golden/ORACLE`. The
 [README of objdump's suite](../../objdump/suite/README.md) says how the inputs were built.
 
 The program in `dynamic-versions` has no section headers. With `-D` the reference still
-finds the version of each symbol, but `-V` reports that there are none.
+finds the version of each symbol, but `-V` reports that there are none, and `--dyn-syms`
+prints nothing (`dynamic-headless`).
+
+`tests/damaged.rs` runs `-V` on version sections with a bad link, where the diagnostic is
+our own.
 
 No captured case holds these options:
 

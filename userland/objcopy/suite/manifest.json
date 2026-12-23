@@ -577,6 +577,19 @@
       "tree": [
         "dated.a"
       ]
+    },
+    {
+      "id": "decompress-short",
+      "source": "gnu",
+      "argv": [
+        "--decompress-debug-sections",
+        "short.o",
+        "out"
+      ],
+      "fixture": "short",
+      "tree": [
+        "out"
+      ]
     }
   ]
 }

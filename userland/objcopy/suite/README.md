@@ -23,6 +23,10 @@ No captured case holds these options:
   `--verilog-data-width` for Verilog, and `--writable-text`, `--readonly-text`,
   `--pure`, and `--impure` for a.out.
 
+In `short.o`, for the `decompress-short` case, one `.zdebug` section holds `ZLIB` and half a
+size, and the other holds plain text. `--add-section` made both. The reference renames them,
+keeps their bytes, and exits 0.
+
 The `failure` case updates a section that is not there, in place. Its tree is the
 unchanged input. `tests/files.rs` tests what no captured case shows:
 
