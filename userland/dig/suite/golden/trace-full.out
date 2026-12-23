@@ -1,0 +1,9 @@
+.			3600	IN	NS	{loopback}.
+;; Received 50 bytes from {loopback}#49433({loopback}) in {time} ms
+
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+test.			86400	IN	NS	ns1.test.
+test.			86400	IN	NS	ns2.test.
+;; Received 197 bytes from {loopback}#49433({loopback}) in {time} ms
+

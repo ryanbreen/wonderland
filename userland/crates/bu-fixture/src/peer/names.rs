@@ -1,0 +1,484 @@
+//! A small DNS server for dig's option cases, on UDP and TCP. It answers for
+//! the zone `test.` from RFC 1035's records and the later types it names.
+//! `echo.test.` answers with the query itself, so a golden records the bytes
+//! that the reference sent. The server runs until the driver ends the case
+//! with an empty connection.
+use crate::fixture::encode_name;
+use std::{
+    io::{self, Read, Write},
+    net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    thread,
+    time::Duration,
+};
+
+const A: u16 = 1;
+const NS: u16 = 2;
+const CNAME: u16 = 5;
+const SOA: u16 = 6;
+const PTR: u16 = 12;
+const MX: u16 = 15;
+const TXT: u16 = 16;
+const AAAA: u16 = 28;
+const RRSIG: u16 = 46;
+const TSIG: u16 = 250;
+const AXFR: u16 = 252;
+const ANY: u16 = 255;
+
+/// EDNS option codes (RFC 6891 and the option's own RFC).
+const NSID: u16 = 3;
+const SUBNET: u16 = 8;
+const EXPIRE: u16 = 9;
+const COOKIE: u16 = 10;
+const KEEPALIVE: u16 = 11;
+
+type Row = (&'static str, u16, Vec<u8>);
+
+fn wire(name: &str) -> Vec<u8> {
+    encode_name(name.as_bytes()).unwrap_or_default()
+}
+fn numbers(words: &[u16]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_be_bytes()).collect()
+}
+fn soa() -> Vec<u8> {
+    // The mailbox's first label has a dot in it.
+    let mut data = [wire("ns1.test."), b"\x05ann.b".to_vec(), wire("test.")].concat();
+    for n in [2026122301u32, 7200, 900, 1209600, 300] {
+        data.extend(n.to_be_bytes());
+    }
+    data
+}
+/// RRSIG's fields up to the signature (RFC 4034 section 3.1).
+fn signature(ty: u16) -> Vec<u8> {
+    let mut data = numbers(&[ty, 13 << 8 | 2]);
+    for n in [300u32, 1767225600, 1766620800] {
+        data.extend(n.to_be_bytes());
+    }
+    data.extend(numbers(&[4711]));
+    data.extend(wire("test."));
+    data.extend((0..64).map(|n: u8| n.wrapping_mul(37)));
+    data
+}
+fn rows() -> Vec<Row> {
+    let v4 = |last: u8| vec![192, 0, 2, last];
+    let v6 = |last: u16| {
+        Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, last)
+            .octets()
+            .to_vec()
+    };
+    // The delegations come back here, through a name that is an address.
+    let here = format!("{}.", Ipv4Addr::LOCALHOST);
+    let key: Vec<u8> = (0..64).map(|n: u8| n.wrapping_mul(29)).collect();
+    vec![
+        (".", NS, wire(&here)),
+        ("test.", SOA, soa()),
+        ("test.", NS, wire("ns1.test.")),
+        ("test.", NS, wire("ns2.test.")),
+        ("test.", MX, [numbers(&[10]), wire("mail.test.")].concat()),
+        ("test.", 48, [numbers(&[257]), vec![3, 13], key].concat()),
+        (
+            "test.",
+            43,
+            [numbers(&[4711]), vec![13, 2], (0..32).collect()].concat(),
+        ),
+        ("ns1.test.", A, v4(53)),
+        ("ns2.test.", AAAA, v6(0x53)),
+        ("www.test.", A, v4(1)),
+        ("www.test.", A, v4(2)),
+        ("www.test.", AAAA, v6(1)),
+        ("mail.test.", A, v4(25)),
+        ("alias.test.", CNAME, wire("www.test.")),
+        (
+            "text.test.",
+            TXT,
+            b"\x0bone \"two\" 3\x05\\ \xffab".to_vec(),
+        ),
+        (
+            "_dns._udp.test.",
+            33,
+            [numbers(&[0, 5, 53]), wire("ns1.test.")].concat(),
+        ),
+        ("odd.test.", 65400, vec![1, 2, 3, 0xab, 0xcd]),
+        (
+            "cert.test.",
+            52,
+            [vec![3, 1, 1], (100..132).collect()].concat(),
+        ),
+        ("host.test.", 44, [vec![4, 2], (1..33).collect()].concat()),
+        ("issue.test.", 257, b"\x00\x05issueca.test".to_vec()),
+        (
+            "phone.test.",
+            35,
+            [
+                numbers(&[100, 50]),
+                b"\x01u\x07E2U+sip\x18!^.*$!sip:info@www.test!".to_vec(),
+                wire("."),
+            ]
+            .concat(),
+        ),
+        (
+            "next.test.",
+            47,
+            [wire("ns1.test."), vec![0, 7, 0x62, 1, 0x80, 8, 0, 3, 0x80]].concat(),
+        ),
+        ("machine.test.", 13, b"\x05ARM64\x08Breenix!".to_vec()),
+        ("zone.test.", NS, wire(&here)),
+        ("zone.test.", NS, wire(&here)),
+        ("zone.test.", SOA, soa()),
+        ("1.2.0.192.in-addr.arpa.", PTR, wire("www.test.")),
+        (
+            "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.",
+            PTR,
+            wire("www.test."),
+        ),
+    ]
+}
+
+type Options<'a> = Vec<(u16, &'a [u8])>;
+struct Query<'a> {
+    bytes: &'a [u8],
+    name: Vec<u8>,
+    /// The question's bytes, name and all.
+    question: &'a [u8],
+    ty: u16,
+    class: u16,
+    /// The OPT record: its version, its flags, and its options.
+    edns: Option<(u8, u16, Options<'a>)>,
+}
+fn word(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]))
+}
+impl<'a> Query<'a> {
+    fn read(bytes: &'a [u8]) -> Option<Self> {
+        let mut at = 12;
+        let (mut name, mut ty, mut class) = (Vec::new(), 0, 0);
+        if word(bytes, 4)? == 1 {
+            let (text, end, kind) = crate::dns::question(bytes)?;
+            (name, ty, at) = (text, kind, end);
+            class = word(bytes, end - 2)?;
+        }
+        let question = &bytes[12..at];
+        let mut edns = None;
+        // The root's name, then type, class, TTL, and length.
+        if bytes.get(at) == Some(&0) && word(bytes, at + 1)? == 41 {
+            let version = *bytes.get(at + 6)?;
+            let flags = word(bytes, at + 7)?;
+            let end = at + 11 + usize::from(word(bytes, at + 9)?);
+            at += 11;
+            let mut options = Vec::new();
+            while at < end {
+                let len = usize::from(word(bytes, at + 2)?);
+                options.push((word(bytes, at)?, bytes.get(at + 4..at + 4 + len)?));
+                at += 4 + len;
+            }
+            edns = Some((version, flags, options));
+        }
+        name.push(b'.');
+        Some(Self {
+            bytes,
+            name,
+            question,
+            ty,
+            class,
+            edns,
+        })
+    }
+}
+#[derive(Default)]
+struct Reply {
+    /// The bits besides QR, the opcode, and RD.
+    flags: u16,
+    sections: [Vec<Vec<u8>>; 3],
+}
+fn record(name: &str, ty: u16, class: u16, ttl: u32, data: &[u8]) -> Vec<u8> {
+    let mut out = wire(name);
+    out.extend(numbers(&[ty, class]));
+    out.extend(ttl.to_be_bytes());
+    out.extend(numbers(&[data.len() as u16]));
+    out.extend(data);
+    out
+}
+fn text(data: &[u8]) -> Vec<u8> {
+    let part = |part: &[u8]| [&[part.len() as u8], part].concat();
+    data.chunks(200).flat_map(part).collect()
+}
+/// The options that answer the query's own.
+fn options(q: &Query, asked: &[(u16, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &(code, value) in asked {
+        let answer = match code {
+            NSID => b"one.test".to_vec(),
+            SUBNET if value.len() >= 4 => [&value[..3], &[value[2]], &value[4..]].concat(),
+            EXPIRE => 604800u32.to_be_bytes().to_vec(),
+            KEEPALIVE => vec![0, 100],
+            COOKIE if q.name.starts_with(b"cookie.") => {
+                [&value[..value.len().min(8)], &[1, 2, 3, 4, 5, 6, 7, 8]].concat()
+            }
+            _ => continue,
+        };
+        out.extend(numbers(&[code, answer.len() as u16]));
+        out.extend(answer);
+    }
+    if q.name == b"told.test." {
+        // An extended error (RFC 8914).
+        out.extend(b"\0\x0f\0\x07\0\x16stale");
+    }
+    out
+}
+fn answer(q: &Query, tcp: bool) -> Reply {
+    let name = String::from_utf8_lossy(&q.name).into_owned();
+    let secure = q.edns.as_ref().is_some_and(|e| e.1 & 0x8000 != 0);
+    let mut r = Reply {
+        flags: 0x480,
+        ..Reply::default()
+    };
+    let rows = rows();
+    if q.class == 3 {
+        r.sections[0].push(record(&name, TXT, 3, 0, &text(b"one 1.0")));
+        return r;
+    }
+    // `001e.c000.raw.test.` holds the bytes that its labels spell, as any type.
+    if let Some(labels) = name.strip_suffix(".raw.test.") {
+        let hex: Vec<u8> = labels.bytes().filter(|b| *b != b'.').collect();
+        let digit = |b: u8| char::from(b).to_digit(16).unwrap_or(0) as u8;
+        let data: Vec<u8> = hex
+            .chunks(2)
+            .map(|h| h.iter().fold(0, |n, b| n << 4 | digit(*b)))
+            .collect();
+        // An NSEC3 record's owner is a hash.
+        let hashed = "0123456789abcdefghijklmnopqrstuv.test.";
+        let owner = if q.ty == 50 { hashed } else { "raw.test." };
+        r.sections[0].push(record(owner, q.ty, 1, 60, &data));
+        return r;
+    }
+    match name.as_str() {
+        "echo.test." => {
+            let hex: String = q.bytes[2..].iter().map(|b| format!("{b:02x}")).collect();
+            r.sections[0].push(record(&name, TXT, 1, 0, &text(hex.as_bytes())));
+            return r;
+        }
+        "failed.test." => r.flags = 0x82,
+        "refused.test." => r.flags = 0x5,
+        "long.test." => {
+            if tcp {
+                let row = |n: u8| record(&name, TXT, 1, 60, &text(&[b'a' + n; 60]));
+                r.sections[0] = (0..12).map(row).collect();
+            } else {
+                r.flags |= 0x200
+            }
+        }
+        // The data's length passes the end of the message.
+        "broken.test." => {
+            let mut bad = record(&name, A, 1, 60, &[192, 0, 2, 9]);
+            let at = bad.len() - 5;
+            bad[at] = 40;
+            r.sections[0] = vec![record(&name, A, 1, 60, &[192, 0, 2, 8]), bad];
+        }
+        "told.test." | "cookie.test." => {
+            r.sections[0].push(record(&name, A, 1, 60, &[192, 0, 2, 7]))
+        }
+        _ => {
+            let known: Vec<&Row> = rows.iter().filter(|row| row.0 == name).collect();
+            let mut target = name.as_str();
+            if let Some(alias) = known.iter().find(|row| row.1 == CNAME && q.ty != CNAME) {
+                r.sections[0].push(record(target, CNAME, 1, 300, &alias.2));
+                target = "www.test.";
+            }
+            let wanted = |row: &&Row| row.0 == target && (row.1 == q.ty || q.ty == ANY);
+            for row in rows.iter().filter(wanted) {
+                r.sections[0].push(record(row.0, row.1, 1, 3600, &row.2));
+            }
+            if secure && !r.sections[0].is_empty() {
+                r.flags |= 0x20;
+                r.sections[0].push(record(target, RRSIG, 1, 3600, &signature(q.ty)));
+            }
+            if known.is_empty() {
+                r.flags |= 3
+            }
+            if r.sections[0].is_empty() {
+                r.sections[1].push(record("test.", SOA, 1, 300, &soa()));
+            } else if q.ty == A {
+                for row in rows.iter().filter(|row| row.0 == "test." && row.1 == NS) {
+                    r.sections[1].push(record(row.0, NS, 1, 86400, &row.2));
+                }
+                for row in rows.iter().filter(|row| row.0.starts_with("ns")) {
+                    r.sections[2].push(record(row.0, row.1, 1, 86400, &row.2));
+                }
+            }
+        }
+    }
+    r
+}
+/// HMAC-SHA256 (RFC 2104).
+fn hmac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let hash = |pad: u8, parts: &[&[u8]]| {
+        let mut block = [pad; 64];
+        block.iter_mut().zip(key).for_each(|(b, k)| *b ^= k);
+        let mut d = bu_hash::new("sha256", None).expect("SHA-256 is built in");
+        d.update(&block);
+        parts.iter().for_each(|p| d.update(p));
+        d.finish()
+    };
+    let inner = hash(0x36, parts);
+    hash(0x5c, &[&inner])
+}
+/// The TSIG record at the end of a query (RFC 8945): its key name and
+/// algorithm, the time and the fudge, and the MAC with its length.
+fn signed(q: &[u8]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    if word(q, 10)? == 0 {
+        return None;
+    }
+    let name = wire("key.test.");
+    let start = q
+        .windows(name.len() + 2)
+        .rposition(|w| w[..name.len()] == name && w[name.len()..] == TSIG.to_be_bytes())?;
+    let at = start + name.len() + 10;
+    let algorithm = wire("hmac-sha256.");
+    if !q.get(at..)?.starts_with(&algorithm) {
+        return None;
+    }
+    let at = at + algorithm.len();
+    let time = q.get(at..at + 8)?.to_vec();
+    let mac = q
+        .get(at + 8..at + 10 + usize::from(word(q, at + 8)?))?
+        .to_vec();
+    Some((algorithm, time, mac))
+}
+fn sign(out: &mut Vec<u8>, q: &[u8]) {
+    let Some((algorithm, time, mac)) = signed(q) else {
+        return;
+    };
+    let key = wire("key.test.");
+    let class = [&numbers(&[ANY])[..], &[0; 4]].concat();
+    let digest = hmac(
+        b"secret of the test",
+        &[&mac, out, &key, &class, &algorithm, &time, &[0; 4]],
+    );
+    let mut data = [&algorithm[..], &time, &numbers(&[32]), &digest, &out[..2]].concat();
+    data.extend([0; 4]);
+    out.extend(
+        [
+            &key[..],
+            &numbers(&[TSIG]),
+            &class,
+            &numbers(&[data.len() as u16]),
+            &data,
+        ]
+        .concat(),
+    );
+    out[11] += 1;
+}
+fn reply(bytes: &[u8], tcp: bool) -> Option<Vec<u8>> {
+    let q = Query::read(bytes)?;
+    let mut r = answer(&q, tcp);
+    let mut opt = None;
+    if let Some((version, flags, asked)) = &q.edns {
+        let mut extended = 0;
+        if *version > 0 {
+            // BADVERS is 16: the OPT record carries its upper bits.
+            extended = 1;
+            r = Reply::default();
+        }
+        let data = options(&q, asked);
+        let mut row = vec![0];
+        row.extend(numbers(&[41, 1232]));
+        row.extend([extended, 0]);
+        row.extend(numbers(&[flags & 0x8000, data.len() as u16]));
+        row.extend(data);
+        opt = Some(row);
+    }
+    r.sections[2].splice(0..0, opt);
+    let head = word(bytes, 2)? & 0x7900 | 0x8000 | r.flags;
+    let mut out = bytes[..2].to_vec();
+    out.extend(numbers(&[head, word(bytes, 4)?]));
+    out.extend(numbers(&r.sections.each_ref().map(|s| s.len() as u16)));
+    out.extend(q.question);
+    out.extend(r.sections.concat().concat());
+    sign(&mut out, bytes);
+    Some(out)
+}
+/// All of `test.` between two copies of its SOA record (RFC 5936).
+fn transfer(bytes: &[u8]) -> Option<Vec<u8>> {
+    let q = Query::read(bytes)?;
+    let first = record("test.", SOA, 1, 3600, &soa());
+    let mut all = vec![first.clone()];
+    for row in rows() {
+        if row.0.ends_with("test.") && row.1 != SOA && row.0 != "zone.test." {
+            all.push(record(row.0, row.1, 1, 3600, &row.2))
+        }
+    }
+    all.push(first);
+    let mut out = bytes[..2].to_vec();
+    out.extend(numbers(&[0x8480, 1, all.len() as u16, 0, 0]));
+    out.extend(q.question);
+    out.extend(all.concat());
+    Some(out)
+}
+fn stream(mut s: TcpStream) -> io::Result<bool> {
+    let mut any = false;
+    loop {
+        let mut len = [0; 2];
+        if s.read_exact(&mut len).is_err() {
+            return Ok(any);
+        }
+        any = true;
+        let mut q = vec![0; usize::from(u16::from_be_bytes(len))];
+        s.read_exact(&mut q)?;
+        let whole = Query::read(&q).is_some_and(|q| q.ty == AXFR);
+        let reply = if whole { transfer(&q) } else { reply(&q, true) };
+        let reply = reply.ok_or_else(|| io::Error::other("unreadable query"))?;
+        s.write_all(&(reply.len() as u16).to_be_bytes())?;
+        s.write_all(&reply)?;
+    }
+}
+fn datagrams(s: &UdpSocket, over: &AtomicBool) -> io::Result<()> {
+    s.set_read_timeout(Some(Duration::from_millis(50)))?;
+    let lost = AtomicUsize::new(0);
+    let mut packet = [0; 4096];
+    while !over.load(Ordering::Relaxed) {
+        let Ok((n, client)) = s.recv_from(&mut packet) else {
+            continue;
+        };
+        let q = &packet[..n];
+        let name = Query::read(q).map(|q| q.name).unwrap_or_default();
+        // The first question is lost, or all of them.
+        if name == b"silent.test."
+            || name == b"lost.test." && lost.fetch_add(1, Ordering::Relaxed) == 0
+        {
+            continue;
+        }
+        if let Some(reply) = reply(q, false) {
+            s.send_to(&reply, client)?;
+        }
+    }
+    Ok(())
+}
+/// Answer on both transports until a connection brings no question.
+/// The second UDP socket is IPv6's, on a host that has it.
+pub fn serve(listener: TcpListener, sockets: Vec<UdpSocket>) -> io::Result<()> {
+    let over = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let over = &over;
+        let start = |socket| scope.spawn(move || datagrams(socket, over));
+        let workers: Vec<_> = sockets.iter().map(start).collect();
+        let result = loop {
+            let next = listener.accept().and_then(|(s, _)| {
+                s.set_read_timeout(Some(super::TIME))?;
+                s.set_write_timeout(Some(super::TIME))?;
+                stream(s)
+            });
+            match next {
+                Ok(true) => (),
+                Ok(false) => break Ok(()),
+                Err(e) => break Err(e),
+            }
+        };
+        over.store(true, Ordering::Relaxed);
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("fixture panicked"))??;
+        }
+        result
+    })
+}

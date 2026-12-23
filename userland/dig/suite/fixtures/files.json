@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "batch",
+      "kind": "file",
+      "text": "www.test A\ntext.test TXT\n\nmail.test +noshort +nocomments +nostats +noquestion\n"
+    },
+    {
+      "path": "key.conf",
+      "kind": "file",
+      "text": "key \"key.test\" {\n\talgorithm hmac-sha256;\n\tsecret \"c2VjcmV0IG9mIHRoZSB0ZXN0\";\n};\n"
+    }
+  ]
+}

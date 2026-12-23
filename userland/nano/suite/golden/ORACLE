@@ -57,6 +57,7 @@ zero	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nan
 colonparsing	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
 modernbindings	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
 line	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
+line-first	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
 line-search	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
 help	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano --help	nano 8.4-1+deb13u1; manual: help text is written fresh, never copied, and bcapture refuses help cases
 version	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano --version	nano 8.4-1+deb13u1; manual: the version is our own

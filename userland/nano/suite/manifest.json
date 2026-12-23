@@ -2448,6 +2448,52 @@
       ]
     },
     {
+      "id": "line-first",
+      "argv": [
+        "+2",
+        "-I",
+        "doc"
+      ],
+      "source": "gnu",
+      "fixture": "two",
+      "env": {
+        "TERM": "xterm-color"
+      },
+      "steps": [
+        {
+          "wait": "first",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "X"
+        },
+        {
+          "wait": "Xsecond",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "send": "\u0013"
+        },
+        {
+          "wait": "Wrote",
+          "row": 22,
+          "any_col": true
+        },
+        {
+          "send": "\u0018"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ],
+      "tree": [
+        "doc"
+      ]
+    },
+    {
       "id": "line-search",
       "argv": [
         "-I",
