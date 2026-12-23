@@ -132,83 +132,81 @@ fn a_failed_join_keeps_the_previous_output() {
 }
 
 #[test]
-fn removal_refuses_inputs_that_share_an_output() {
-    let dir = Scratch::new("shared");
-    dir.directories(&["a", "b", "out"]);
-    dir.write("a/log", b"first\n");
-    dir.write("b/log", b"second\n");
-    let flat = ["-f", "--output-dir-flat=out", "a/log", "b/log"];
-    let out = dir.zstd(&[&["--rm"], &flat[..]].concat());
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(dir.read("a/log"), b"first\n");
-    assert_eq!(dir.read("b/log"), b"second\n");
-    assert!(!dir.exists("out/log.zst"));
-    // Without --rm nothing is lost, and the reference's warning is enough.
-    let out = dir.zstd(&flat);
-    assert!(out.status.success());
-    assert!(String::from_utf8(out.stderr)
-        .unwrap()
-        .contains("Two files have same filename: log"));
-
-    // Names that differ can restore to the same one.
-    assert!(dir.zstd(&["-q", "a/log"]).status.success());
-    assert!(dir.zstd(&["-q", "--format=gzip", "b/log"]).status.success());
-    fs::rename(dir.0.join("b/log.gz"), dir.0.join("a/log.gz")).unwrap();
-    fs::remove_file(dir.0.join("a/log")).unwrap();
-    let out = dir.zstd(&["-df", "--rm", "a/log.zst", "a/log.gz"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(dir.exists("a/log.zst") && dir.exists("a/log.gz") && !dir.exists("a/log"));
-
-    // A link hides that the outputs are one file.
-    symlink("a", dir.0.join("link")).unwrap();
-    let out = dir.zstd(&["-df", "--rm", "a/log.zst", "link/log.gz"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(dir.exists("a/log.zst") && dir.exists("a/log.gz") && !dir.exists("a/log"));
-}
-
-#[test]
-fn removal_refuses_outputs_whose_names_the_file_system_takes_for_one() {
-    let dir = Scratch::new("case");
-    dir.directories(&["a", "b", "out", "probe"]);
-    for (one, other) in [("log", "LOG"), ("caf\u{e9}", "cafe\u{301}")] {
-        dir.write(&format!("probe/{one}"), b"");
-        let same = dir.exists(&format!("probe/{other}"));
-        let (one, other) = (format!("a/{one}"), format!("b/{other}"));
-        dir.write(&one, b"first\n");
-        dir.write(&other, b"second\n");
-        let out = dir.zstd(&["-f", "--rm", "--output-dir-flat=out", &one, &other]);
-        assert_eq!(out.status.success(), !same);
-        assert_eq!(dir.exists(&one) && dir.exists(&other), same);
-        let made = fs::read_dir(dir.0.join("out")).unwrap().count();
-        assert_eq!(made, if same { 0 } else { 2 });
-        fs::remove_dir_all(dir.0.join("out")).unwrap();
-        dir.directories(&["out"]);
-    }
-}
-
-#[test]
-fn removal_keeps_an_input_that_an_output_would_replace() {
-    let dir = Scratch::new("pending");
+fn an_output_never_replaces_an_input() {
+    let dir = Scratch::new("input");
     dir.write("log", b"today\n");
     dir.write("log.zst", b"yesterday\n");
     symlink("log.zst", dir.0.join("link")).unwrap();
-    for later in ["log.zst", "./log.zst", "link"] {
-        let out = dir.zstd(&["-f", "--rm", "log", later]);
-        assert_eq!(out.status.code(), Some(1), "{later}");
+    for args in [
+        &["log", "log.zst"][..],
+        &["log", "link"],
+        // This one is skipped.
+        &["--exclude-compressed", "log", "./log.zst"],
+        &["-o", "log.zst", "-D", "log.zst", "log"],
+    ] {
+        let out = dir.zstd(&[&["-f", "--rm"], args].concat());
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert_eq!(dir.read("log"), b"today\n");
+        // A later input is still converted, and then its own result holds it.
+        for made in ["log.zst.zst", "link.zst"] {
+            if dir.exists(made) {
+                assert_eq!(dir.zstd(&["-dc", made]).stdout, b"yesterday\n");
+                fs::remove_file(dir.0.join(made)).unwrap();
+            }
+        }
+        if !dir.exists("log.zst") {
+            dir.write("log.zst", b"yesterday\n");
+        }
+        if !dir.exists("link") {
+            symlink("log.zst", dir.0.join("link")).unwrap();
+        }
         assert_eq!(dir.read("log.zst"), b"yesterday\n");
-        assert!(!dir.exists("log.zst.zst") && !dir.exists("link.zst"));
     }
     // An input that is done has left its name free.
     assert!(dir.zstd(&["-f", "--rm", "log.zst", "log"]).status.success());
     assert_eq!(dir.zstd(&["-dc", "log.zst"]).stdout, b"today\n");
     assert_eq!(dir.zstd(&["-dc", "log.zst.zst"]).stdout, b"yesterday\n");
-    // One that failed has not.
-    dir.write("log.zst", b"damaged\n");
-    let out = dir.zstd(&["-df", "--rm", "log.zst", "log.zst.zst"]);
+}
+
+#[test]
+fn an_output_never_replaces_an_earlier_one() {
+    let dir = Scratch::new("shared");
+    dir.directories(&["a", "b", "out", "case"]);
+    dir.write("case/log", b"");
+    let same = dir.exists("case/LOG");
+    dir.write("a/log", b"first\n");
+    for (other, clash) in [("b/log", true), ("b/LOG", same)] {
+        dir.write(other, b"second\n");
+        let args = ["-f", "--rm", "--output-dir-flat=out", "a/log", other];
+        let out = dir.zstd(&args);
+        assert_eq!(out.status.code(), Some(i32::from(clash)), "{other}");
+        // The first input is converted, and the second one stays.
+        assert!(!dir.exists("a/log"));
+        assert_eq!(dir.zstd(&["-dc", "out/log.zst"]).stdout, b"first\n");
+        assert_eq!(dir.exists(other), clash);
+        fs::remove_file(dir.0.join("out/log.zst")).unwrap();
+        dir.write("a/log", b"first\n");
+        if clash {
+            fs::remove_file(dir.0.join(other)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn removal_waits_for_an_output_in_place() {
+    let dir = Scratch::new("removal");
+    dir.directories(&["blocked.zst"]);
+    dir.write("blocked", b"first\n");
+    dir.write("good", b"second\n");
+    symlink("/dev/null", dir.0.join("device.zst")).unwrap();
+    dir.write("device", b"third\n");
+    let out = dir.zstd(&["-f", "--rm", "good", "blocked", "device"]);
     assert_eq!(out.status.code(), Some(1));
-    assert_eq!(dir.read("log.zst"), b"damaged\n");
-    assert!(dir.exists("log.zst.zst"));
+    assert_eq!(dir.read("blocked"), b"first\n");
+    // The file before the failure is done, and a device keeps nothing.
+    assert!(!dir.exists("good"));
+    assert_eq!(dir.zstd(&["-dc", "good.zst"]).stdout, b"second\n");
+    assert_eq!(dir.read("device"), b"third\n");
 }
 
 #[test]

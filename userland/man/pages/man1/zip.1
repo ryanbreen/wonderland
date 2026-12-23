@@ -132,7 +132,7 @@ Add to the archive.
 .B \-s size, \-\-split\-size
 Split the archive into volumes of this size, at least 64k. They are named .z01, .z02, and so on, and the last one .zip.
 \-s 0 with \-\-out joins them.
-Nothing is written when a volume would replace one of the files to add.
+No volume is kept when one would replace another, or a file named as an input, even one that is left out.
 .TP
 .B \-sv, \-\-split\-verbose
 Report each volume.

@@ -49,15 +49,17 @@ Descend into directories.
 .TP
 .B \-f, \-\-force
 Replace existing files, follow symbolic links, and write to a terminal.
+A result never replaces an input, even one that is skipped, a dictionary, or an earlier result of the same run:
+that is an error, and its input stays.
 With \-dc, also copy data that is not compressed.
 .TP
 .B \-k, \-\-keep
 Keep the inputs. This is the default.
 .TP
 .B \-\-rm
-Remove each input after its result is complete.
-An input whose conversion fails stays, and so do all inputs with \-c.
-Inputs that would share one result are refused before any is converted, and so is a result that would replace a later input.
+Remove each input after its own result is complete and in place.
+An input whose conversion fails stays, as does one whose result goes to a device, and so do all inputs with \-c.
+An error does not undo the files before it: they stay converted, and their inputs stay removed.
 .TP
 .B \-\-sparse, \-\-no\-sparse
 Leave holes for long runs of zeros in restored files, or write them out.

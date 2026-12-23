@@ -220,20 +220,24 @@ impl Volumes {
 }
 
 /// Put a set of files in place, or leave everything as it was. Files that had
-/// the names wait under others until the whole set is there.
+/// the names wait under others until the whole set is there. Two names can lead
+/// to one file, as .Z01 and .z01 do on some file systems, and then it stops.
 pub(super) fn place(files: Vec<(bu_sys::ScratchFile, PathBuf)>) -> Result<()> {
-    let mut saved = Vec::new();
+    let id = |m: &fs::Metadata| (m.dev(), m.ino());
+    let (mut saved, mut placed) = (Vec::new(), Vec::new());
     let mut result = Ok(());
     for (i, (guard, name)) in files.into_iter().enumerate() {
         let old = name.with_file_name(format!(".zip-{}-old{i}", std::process::id()));
         let moved = match (fs::symlink_metadata(&name), fs::symlink_metadata(&old)) {
             (Err(e), _) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             (Err(e), _) => Err(e),
+            (Ok(m), _) if placed.contains(&id(&m)) => Err(bad("two volumes have this name")),
             (Ok(_), Ok(_)) => Err(bad("reserved temporary path")),
             (Ok(_), Err(_)) => fs::rename(&name, &old).map(|()| Some(old)),
         };
         result = moved.and_then(|old| {
-            let made = super::update::install(guard, &name);
+            let made = super::update::install(guard, &name)
+                .and_then(|()| Ok(placed.push(id(&fs::symlink_metadata(&name)?))));
             if made.is_ok() || old.is_some() {
                 saved.push((name, old));
             }

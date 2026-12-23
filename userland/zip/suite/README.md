@@ -27,8 +27,9 @@ standard output.
 - splitting into several volumes, and joining them with `-s 0`, where the reference
   damages the data of an entry that crosses volumes;
 - `-TT` with several volumes, which gets a path that has them all beside it;
-- an archive that would replace one of its inputs or, with `-O`, the archive that it
-  reads. We refuse it with status 15 or 16, and the reference loses the file;
+- an archive that would replace one of its inputs, even an excluded one, or, with
+  `-O`, the archive that it reads. We refuse it with status 15 or 16, and the
+  reference loses the file;
 - a volume that cannot be placed. We put back what the others replaced.
 
 The reference rejects `-AC`, `-AS`, and `-B` on Unix, and reads `-ic` as `-i c`.

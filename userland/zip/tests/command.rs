@@ -245,6 +245,11 @@ fn an_archive_never_replaces_its_own_input() {
         assert_eq!(dir.names(), ["backup.z01", "payload"]);
         assert_eq!(dir.read("backup.z01"), b"first\n");
     }
+    // An input that is left out counts too.
+    let args = ["-0", "-s", "64k", "backup.zip", "backup.z01", "payload"];
+    let args = [&args[..], &["-x", "backup.z01"]].concat();
+    assert_eq!(dir.zip(&args).status.code(), Some(15));
+    assert_eq!(dir.read("backup.z01"), b"first\n");
     // Another spelling of the new archive's name hides that it is an input.
     dir.write("a", b"first\n");
     assert!(dir.zip(&["-q", "base.zip", "a"]).status.success());

@@ -7,7 +7,7 @@ use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
     io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write},
@@ -149,84 +149,13 @@ type Id = (u64, u64);
 fn id(m: &Metadata) -> Id {
     (m.dev(), m.ino())
 }
-/// The file that a name leads to, and the links on the way.
-fn trail(name: &OsStr) -> Vec<Id> {
-    let mut at = PathBuf::from(name);
-    let mut ids = Vec::new();
-    while let Ok(m) = fs::symlink_metadata(&at) {
-        if ids.contains(&id(&m)) {
-            break;
-        }
-        ids.push(id(&m));
-        let Ok(to) = fs::read_link(&at) else {
-            break;
-        };
-        at.pop();
-        at.push(to);
-    }
-    ids
-}
-/// The nearest directory above an output that exists, and the rest of the name.
-fn place(output: &Path) -> Option<(Id, PathBuf, PathBuf)> {
-    output.ancestors().skip(1).find_map(|dir| {
-        let rest = output.strip_prefix(dir).ok()?.to_owned();
-        let dir = if dir == Path::new("") {
-            Path::new(".")
-        } else {
-            dir
-        };
-        Some((id(&fs::metadata(dir).ok()?), dir.to_owned(), rest))
-    })
-}
-/// Two inputs whose outputs have one name in a directory, and that name.
-fn clash<'a>(
-    dir: &Path,
-    outputs: &'a [(PathBuf, &'a OsStr)],
-) -> Option<(&'a OsStr, &'a OsStr, &'a Path)> {
-    let (mut names, mut folded) = (BTreeMap::new(), BTreeSet::new());
-    let mut doubt = false;
-    for (name, input) in outputs {
-        match names.insert(name, *input) {
-            Some(other) if other != *input => return Some((other, input, name)),
-            Some(_) => {}
-            None => {
-                let bytes = name.as_os_str().as_bytes();
-                doubt |= !bytes.is_ascii() || !folded.insert(bytes.to_ascii_lowercase());
-            }
-        }
-    }
-    if !doubt {
-        return None;
-    }
-    // Which other names are the same is up to the file system, so make them in
-    // a directory of their own. Where that fails, the outputs will fail too.
-    let probe = dir.join(format!(".zstd-{}", std::process::id()));
-    fs::create_dir(&probe).ok()?;
-    let mut made = BTreeMap::new();
-    let found = names.into_iter().find_map(|(name, input)| {
-        if !name.components().all(|c| matches!(c, Component::Normal(_))) {
-            return None;
-        }
-        let path = probe.join(name);
-        fs::create_dir_all(path.parent()?).ok()?;
-        let new = OpenOptions::new().write(true).create_new(true).open(&path);
-        let id = id(&fs::symlink_metadata(&path).ok()?);
-        if new.is_ok() {
-            made.insert(id, input);
-            return None;
-        }
-        let other = made.get(&id).filter(|other| **other != input)?;
-        Some((*other, input, &**name))
-    });
-    let _ = fs::remove_dir_all(&probe);
-    found
-}
 
 pub struct Run<'a> {
     o: &'a Options,
     dictionary: Option<Dictionary>,
-    /// With --rm, the outputs made so far and the inputs that failed.
-    kept: RefCell<BTreeSet<Id>>,
+    /// What no output may replace: the inputs, also those that are skipped, and
+    /// the outputs placed so far.
+    taken: RefCell<BTreeSet<Id>>,
 }
 
 /// A yes or no from standard input.
@@ -238,11 +167,14 @@ fn agreed(question: &[u8]) -> bool {
 
 impl<'a> Run<'a> {
     pub fn new(o: &'a Options, dictionary: Option<Dictionary>) -> Self {
-        let kept = RefCell::default();
+        let inputs = o.files.iter().chain(&o.dictionary).chain(&o.patch_from);
+        // An input can be a link: both it and its file count.
+        let found = inputs.flat_map(|f| [fs::symlink_metadata(f), fs::metadata(f)]);
+        let taken = RefCell::new(found.flatten().map(|m| id(&m)).collect());
         Self {
             o,
             dictionary,
-            kept,
+            taken,
         }
     }
     fn say(&self, level: i32, text: impl AsRef<[u8]>) {
@@ -257,17 +189,11 @@ impl<'a> Run<'a> {
     /// Convert every input, and return the exit status.
     pub fn all(&self, files: &[OsString]) -> u8 {
         let many = files.len() > 1;
-        if self.o.remove && matches!(self.o.output, Output::Beside) {
-            if let Err(e) = self.distinct(files) {
-                return self.tell(e);
-            }
-        }
         let mut one = None;
         if let (Output::File(path), false) = (&self.o.output, self.o.mode == Mode::Test) {
             if many && !self.joins(path) {
                 return 1;
             }
-            // A single input is checked before its output is made.
             if many {
                 match self.target(path.into(), None) {
                     Ok(target) => one = Some(target),
@@ -284,12 +210,7 @@ impl<'a> Run<'a> {
                     sums.0 += from;
                     sums.1 += to;
                 }
-                Err(e) => {
-                    status = self.tell(e);
-                    if self.o.remove {
-                        self.kept.borrow_mut().extend(trail(file));
-                    }
-                }
+                Err(e) => status = self.tell(e),
             }
         }
         if let Some(target) = one {
@@ -319,51 +240,6 @@ impl<'a> Run<'a> {
             self.say(2, report::total(self.restores(), done, sums));
         }
         status
-    }
-
-    /// Refuse inputs that would become one output, and an output that would
-    /// replace an input still to be read, since --rm would then remove data that
-    /// no output holds.
-    fn distinct(&self, files: &[OsString]) -> Attempt<()> {
-        let refuse = |parts: &[&[u8]]| {
-            let end = b"; nothing is done, because --rm would lose one \n";
-            Err(line(&[b"zstd: ", &parts.concat(), end]))
-        };
-        let inputs = files.iter().filter(|f| *f != "-" && !self.excluded(f));
-        let inputs: Vec<&OsStr> = inputs.map(|f| &**f).collect();
-        let mut last_use = BTreeMap::new();
-        for (i, input) in inputs.iter().enumerate() {
-            last_use.extend(trail(input).into_iter().map(|id| (id, i)));
-        }
-        let mut places = BTreeMap::new();
-        for (i, &input) in inputs.iter().enumerate() {
-            // An input without an output fails by itself, and stays.
-            let Ok(output) = self.beside(input) else {
-                continue;
-            };
-            let old = fs::symlink_metadata(&output).ok();
-            if old.is_some_and(|m| last_use.get(&id(&m)).is_some_and(|&last| last > i)) {
-                let output = output.as_os_str().as_bytes();
-                return refuse(&[input.as_bytes(), b" would replace the input ", output]);
-            }
-            if let Some((id, dir, rest)) = place(&output) {
-                let (_, outputs) = places.entry(id).or_insert((dir, Vec::new()));
-                outputs.push((rest, input));
-            }
-        }
-        for (dir, outputs) in places.values() {
-            if let Some((one, other, name)) = clash(dir, outputs) {
-                let name = dir.join(name);
-                return refuse(&[
-                    one.as_bytes(),
-                    b" and ",
-                    other.as_bytes(),
-                    b" would both become ",
-                    name.as_os_str().as_bytes(),
-                ]);
-            }
-        }
-        Ok(())
     }
 
     /// Whether --exclude-compressed skips a file.
@@ -473,22 +349,13 @@ impl<'a> Run<'a> {
     /// Make the directories of a mirrored output. A link below the chosen
     /// directory could lead out of it, so none is followed.
     fn enclose(&self, root: &Path, dest: &Path) -> Attempt<()> {
-        let error = |dir: &Path, e| failed(dir.as_os_str().as_bytes(), &e);
-        fs::create_dir_all(root).map_err(|e| error(root, e))?;
-        let mut dir = root.to_owned();
-        let inner = dest.parent().and_then(|p| p.strip_prefix(root).ok());
-        for part in inner.into_iter().flat_map(Path::components) {
-            dir.push(part);
-            match fs::create_dir(&dir) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-                        return Err(error(&dir, io::ErrorKind::NotADirectory.into()));
-                    }
-                }
-                made => made.map_err(|e| error(&dir, e))?,
-            }
-        }
-        Ok(())
+        let dir = dest.parent().unwrap_or(root);
+        let mut below = dir.ancestors().take_while(|d| *d != root);
+        let made = match below.find(|d| d.is_symlink()) {
+            Some(_) => Err(io::ErrorKind::NotADirectory.into()),
+            None => fs::create_dir_all(dir),
+        };
+        made.map_err(|e| failed(dir.as_os_str().as_bytes(), &e))
     }
 
     /// Open an output, after asking to replace an existing one.
@@ -522,17 +389,14 @@ impl<'a> Run<'a> {
             if old.is_dir() {
                 return Err(error(io::ErrorKind::IsADirectory.into()));
             }
-            if input.is_some_and(|m| id(m) == id(&old)) {
-                return Err(line(&[
-                    b"zstd: Refusing to open an output file which will overwrite the input file \n",
-                ]));
-            }
-            if self.kept.borrow().contains(&id(&old)) {
-                return Err(line(&[
-                    b"zstd: ",
-                    &name,
-                    b" holds another input; not overwritten \n",
-                ]));
+            if self.taken.borrow().contains(&id(&old)) {
+                if input.is_some_and(|m| id(m) == id(&old)) {
+                    return Err(line(&[
+                        b"zstd: Refusing to open an output file which will overwrite the input file \n",
+                    ]));
+                }
+                let why = b" is an input or an earlier output; not overwritten \n";
+                return Err(line(&[b"zstd: ", &name, why]));
             }
             if !self.o.force {
                 let exists = [b"zstd: ", &name[..], b" already exists; "].concat();
@@ -562,12 +426,13 @@ impl<'a> Run<'a> {
         })
     }
 
-    /// Give a finished output its name, and the input's mode and times.
-    fn keep(&self, mut target: Target, input: Option<&Metadata>) -> Attempt<()> {
+    /// Give a finished output its name, and the input's mode and times. Returns
+    /// false for a device, which keeps nothing.
+    fn keep(&self, mut target: Target, input: Option<&Metadata>) -> Attempt<bool> {
         let result = (|| {
             target.file.finish()?;
             let Some(guard) = &target.guard else {
-                return Ok(());
+                return Ok(false);
             };
             let file = &target.file.file;
             if let Some(m) = input {
@@ -580,10 +445,13 @@ impl<'a> Run<'a> {
             }
             // A link fails if another process made the file meanwhile.
             if target.fresh && !self.o.force {
-                fs::hard_link(guard.path(), &target.path)
+                fs::hard_link(guard.path(), &target.path)?;
             } else {
-                fs::rename(guard.path(), &target.path)
+                fs::rename(guard.path(), &target.path)?;
             }
+            let placed = id(&fs::symlink_metadata(&target.path)?);
+            self.taken.borrow_mut().insert(placed);
+            Ok(true)
         })();
         result.map_err(|e: io::Error| failed(target.path.as_os_str().as_bytes(), &e))
     }
@@ -658,12 +526,9 @@ impl<'a> Run<'a> {
             }
         };
         let label = dest.as_os_str().as_bytes().to_vec();
-        let mut target = self.target(dest.clone(), meta.as_ref())?;
+        let mut target = self.target(dest, meta.as_ref())?;
         let sizes = self.finish(input, Sink::One(&mut target), (name, &label), size, place)?;
-        self.keep(target, meta.as_ref())?;
-        if self.o.remove && !stdin {
-            let made = fs::symlink_metadata(&dest).map_err(|e| failed(&label, &e))?;
-            self.kept.borrow_mut().insert(id(&made));
+        if self.keep(target, meta.as_ref())? && self.o.remove && !stdin {
             fs::remove_file(path).map_err(|e| failed(name, &e))?;
         }
         Ok(sizes)

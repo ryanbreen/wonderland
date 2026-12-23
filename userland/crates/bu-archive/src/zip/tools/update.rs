@@ -992,27 +992,9 @@ impl Zip {
         Ok(status)
     }
     /// Check the names of the new files before the first one is put in place:
-    /// none may belong to an input, to the archive that -O keeps, to a
-    /// directory, or to two of the files.
+    /// none may belong to an input, even one that is left out, to the archive
+    /// that -O keeps, or to a directory.
     fn vacant(&mut self, names: &[PathBuf]) -> Result<()> {
-        if let Some((last, others @ [_, ..])) = names.split_last() {
-            // The names differ in their suffixes only. Whether .Z01 and .z01
-            // are one file is up to the file system, so try it out.
-            let text = last.as_os_str().as_bytes();
-            let suffixed = |name: &Path| {
-                let probe = last.with_file_name(format!(".zip-{}-end", std::process::id()));
-                probe.with_extension(name.extension().unwrap_or_default())
-            };
-            let _probe = bu_sys::ScratchFile::create(suffixed(last))
-                .map_err(|e| self.report.fail_file(&e, NO_OUTPUT, text, 15))?;
-            if others
-                .iter()
-                .any(|n| suffixed(n).symlink_metadata().is_ok())
-            {
-                let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is two volumes)"];
-                return Err(self.report.fail(why, 15));
-            }
-        }
         let mut found = BTreeSet::new();
         for name in names {
             let text = name.as_os_str().as_bytes();
@@ -1026,15 +1008,28 @@ impl Zip {
             let read = self.archive.source.as_ref().is_some_and(|s| {
                 s.holds(&old) || fs::metadata(name).is_ok_and(|leads_to| s.holds(&leads_to))
             });
-            if read && self.o.out.is_some() {
+            if read && self.o.out.is_none() {
+                // The new archive holds what this one did.
+                continue;
+            }
+            if read {
                 let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is being read)"];
                 return Err(self.report.fail(why, 15));
             }
             found.insert((old.dev(), old.ino()));
         }
-        let inputs = self.archive.items.iter().filter(|i| i.is_new());
-        for input in inputs.filter_map(|i| i.path.as_deref()) {
-            if fs::symlink_metadata(input).is_ok_and(|m| found.contains(&(m.dev(), m.ino()))) {
+        let new = self.archive.items.iter().filter(|i| i.is_new());
+        let named = match self.o.mode {
+            // These name entries.
+            Mode::Delete | Mode::Copy => &[],
+            _ => &self.o.paths[1..],
+        };
+        let named = named.iter().map(|name| path(name));
+        for input in new.filter_map(|i| i.path.as_deref()).chain(named) {
+            let mut ids = [fs::symlink_metadata(input), fs::metadata(input)]
+                .into_iter()
+                .flatten();
+            if ids.any(|m| found.contains(&(m.dev(), m.ino()))) {
                 let text = input.as_os_str().as_bytes();
                 let why: &[&[u8]] = &[NO_OUTPUT.as_bytes(), b" (", text, b" is also an input)"];
                 return Err(self.report.fail(why, 15));

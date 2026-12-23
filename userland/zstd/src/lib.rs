@@ -36,7 +36,7 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     let mut linked = 0;
     let named = o.files.len();
     let mut files = Vec::new();
-    for file in std::mem::take(&mut o.files) {
+    for file in o.files.clone() {
         let link = fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink());
         if link && !o.force && o.mode != Mode::List {
             linked += 1;
@@ -75,7 +75,7 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
         o.remove = false;
     }
     let dictionary = dictionary(&o)?;
-    o.files.clone_from(&files);
+    o.files.extend_from_slice(&files);
     if o.display >= 3 {
         eprintln!("{}", bu_diag::version_line(name, version));
     }
