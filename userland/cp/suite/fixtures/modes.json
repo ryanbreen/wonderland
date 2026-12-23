@@ -1,0 +1,23 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "locked",
+      "mode": "0700"
+    },
+    {
+      "kind": "file",
+      "path": "locked/run",
+      "mode": "0755",
+      "text": "run\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "locked/note",
+      "mode": "0600",
+      "text": "note\n",
+      "mtime": 1000000000
+    }
+  ]
+}
