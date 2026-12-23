@@ -55,7 +55,7 @@ impl Socket {
 /// What HTTP/2 needs to read and write at once, as `h2::Exchange` says.
 #[derive(Default)]
 struct Duplex {
-    eager: Rc<Cell<bool>>,
+    until: Rc<Cell<h2::Wait>>,
     /// What the socket has not taken yet. HTTP/2 adds a part of a body only
     /// when this is empty, so that and the answers to the server are all.
     queue: Vec<u8>,
@@ -118,12 +118,12 @@ impl Connection {
         self.deadline.set(deadline);
     }
     /// Read and write at once from now on, for HTTP/2.
-    fn duplex(&self) -> io::Result<Rc<Cell<bool>>> {
+    fn duplex(&self) -> io::Result<Rc<Cell<h2::Wait>>> {
         self.socket.set_nonblocking(true)?;
         let duplex = Duplex::default();
-        let eager = duplex.eager.clone();
+        let until = duplex.until.clone();
         *self.duplex.borrow_mut() = Some(duplex);
-        Ok(eager)
+        Ok(until)
     }
     /// Whether the server closed a connection that HTTP/2 uses. Anything else
     /// that waits is for HTTP/2 to read.
@@ -164,8 +164,12 @@ impl Read for Connection {
             let left = self.remaining()?;
             duplex.drain(&self.socket);
             let idle = duplex.queue.is_empty();
+            let until = duplex.until.get();
+            if idle && until == h2::Wait::Written {
+                return Err(WouldBlock.into());
+            }
             match self.socket.read(b) {
-                Err(e) if e.kind() == WouldBlock && !(idle && duplex.eager.get()) => {
+                Err(e) if e.kind() == WouldBlock && !(idle && until == h2::Wait::Idle) => {
                     self.socket.wait(!idle, left)?
                 }
                 result => return result,
@@ -739,8 +743,8 @@ impl Line {
             (Box::new(connection), two)
         };
         let talk = if two {
-            let eager = kept.duplex().map_err(transport)?;
-            Talk::Two(Box::new(BufReader::new(h2::Exchange::new(wire, eager))))
+            let until = kept.duplex().map_err(transport)?;
+            Talk::Two(Box::new(BufReader::new(h2::Exchange::new(wire, until))))
         } else {
             Talk::One(BufReader::new(wire))
         };
@@ -820,11 +824,11 @@ impl Line {
         if !request.split(|b| *b == b'\n').any(asks) {
             return Err((Again::No, wrong));
         }
-        let eager = self.connection.duplex().map_err(no)?;
+        let until = self.connection.duplex().map_err(no)?;
         let empty: Wire = Box::new(self.connection.clone());
         let old = Talk::One(BufReader::new(empty));
         if let Talk::One(input) = std::mem::replace(&mut self.talk, old) {
-            let two = h2::Exchange::upgraded(input, eager, head);
+            let two = h2::Exchange::upgraded(input, until, head);
             let two = two.map_err(no)?;
             self.talk = Talk::Two(Box::new(BufReader::new(two)));
         }

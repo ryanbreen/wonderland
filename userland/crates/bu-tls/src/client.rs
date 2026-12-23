@@ -215,7 +215,7 @@ impl<S: Read + Write> Client<S> {
         stream.flush()?;
         Ok(Self::new(stream, tx, rx, Version::Tls13, protocol))
     }
-    fn new(
+    pub(super) fn new(
         stream: S,
         tx: Traffic,
         rx: Traffic,
@@ -292,7 +292,11 @@ impl<S: Read + Write> Client<S> {
     fn arrive(&mut self) -> io::Result<()> {
         loop {
             let size = match self.raw[..] {
-                [_, _, _, high, low, ..] => 5 + usize::from(u16::from_be_bytes([high, low])),
+                [_, _, _, high, low, ..] => {
+                    // Nothing waits for the rest of a record that is no good.
+                    ensure(self.rx.fits(&self.raw))?;
+                    5 + usize::from(u16::from_be_bytes([high, low]))
+                }
                 _ => 5,
             };
             let left = size - self.raw.len();

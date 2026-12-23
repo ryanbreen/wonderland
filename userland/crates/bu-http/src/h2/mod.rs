@@ -250,6 +250,18 @@ fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     Some(block)
 }
 
+/// When a read of a stream that reads and writes at once has nothing to give.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wait {
+    /// Never. It waits.
+    #[default]
+    Data,
+    /// With nothing to read and nothing left to write.
+    Idle,
+    /// With nothing left to write, whatever there is to read.
+    Written,
+}
+
 /// What is left of a body when the reply begins.
 struct Rest {
     body: Vec<u8>,
@@ -262,12 +274,13 @@ struct Rest {
 ///
 /// An upload needs a stream that reads and writes at once, or each side can
 /// wait for the other to read. A write on such a stream takes what it gets and
-/// does not wait, and each read goes on with what is left to write. While
-/// `eager` is set, a read fails with WouldBlock once it has nothing to read and
-/// nothing left to write.
+/// does not wait, and each read goes on with what is left to write. It fails
+/// with WouldBlock when `wait` says so.
 pub struct Exchange<S: Read> {
     io: BufReader<S>,
-    eager: Rc<Cell<bool>>,
+    wait: Rc<Cell<Wait>>,
+    /// A frame arrived since the last part of the body, whose turn it is.
+    turn: bool,
     /// What arrived of the next frame.
     raw: Vec<u8>,
     hpack: Decoder,
@@ -300,12 +313,12 @@ pub struct Exchange<S: Read> {
 }
 impl<S: Read + Write> Exchange<S> {
     /// Start a connection, which takes a request with `ask`.
-    pub fn new(io: S, eager: Rc<Cell<bool>>) -> Self {
+    pub fn new(io: S, wait: Rc<Cell<Wait>>) -> Self {
         Self {
             sent: true,
             ended: true,
             out: Vec::new(),
-            ..Self::with(BufReader::new(io), eager, false)
+            ..Self::with(BufReader::new(io), wait, false)
         }
     }
     /// Whether another request can follow: the reply was read to its end, and
@@ -339,17 +352,18 @@ impl<S: Read + Write> Exchange<S> {
     }
     /// Go on after the server agreed to an Upgrade. It has the request, which
     /// becomes the first stream.
-    pub fn upgraded(io: BufReader<S>, eager: Rc<Cell<bool>>, head: bool) -> io::Result<Self> {
-        let mut new = Self::with(io, eager, head);
+    pub fn upgraded(io: BufReader<S>, wait: Rc<Cell<Wait>>, head: bool) -> io::Result<Self> {
+        let mut new = Self::with(io, wait, head);
         new.id = 1;
         new.sent = true;
         new.push(&opening())?;
         Ok(new)
     }
-    fn with(io: BufReader<S>, eager: Rc<Cell<bool>>, head: bool) -> Self {
+    fn with(io: BufReader<S>, wait: Rc<Cell<Wait>>, head: bool) -> Self {
         Self {
             io,
-            eager,
+            wait,
+            turn: false,
             raw: Vec::new(),
             hpack: Decoder::default(),
             id: 0,
@@ -472,13 +486,21 @@ impl<S: Read + Write> Exchange<S> {
         }
     }
     /// Handle the next frame, or tell the server why this is the end. With
-    /// `eager`, the result tells whether there was one.
-    fn step(&mut self, eager: bool) -> io::Result<bool> {
-        self.eager.set(eager);
+    /// `body`, a part of the body can go out. The result is false when it is
+    /// the time for that: when nothing arrived, or when something did before
+    /// and the stream took all it got. So a server that always has more to
+    /// send still gets the body.
+    fn step(&mut self, body: bool) -> io::Result<bool> {
+        self.wait.set(match (body, self.turn) {
+            (false, _) => Wait::Data,
+            (true, false) => Wait::Idle,
+            (true, true) => Wait::Written,
+        });
         let next = self.arrive();
-        self.eager.set(false);
+        self.wait.set(Wait::Data);
+        self.turn = next.is_ok();
         let result = match next {
-            Err(e) if eager && e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            Err(e) if body && e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
             next => next.and_then(|next| self.receive(&next)),
         };
         if let Some(Fault::Protocol(reason)) = result.as_ref().err().and_then(Fault::of) {
@@ -712,8 +734,8 @@ impl<S: Read + Write> Read for Exchange<S> {
             if !out.is_empty() {
                 self.push(&out)?;
             }
-            // Whatever arrived goes before the body, as a server can stop
-            // reading until someone takes its reply.
+            // The reply and the body take turns, as a server can stop reading
+            // until someone takes its reply.
             if !self.step(self.rest.is_some() && self.room() > 0)? {
                 self.feed();
             }

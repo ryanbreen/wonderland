@@ -102,7 +102,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             "http-login" | "early-login" | "post-data" | "post-file" | "put-file" | "patch-data"
             | "quota" | "level" | "accept" | "reject" | "include" | "span" | "offline"
             | "offline-site" | "keep" | "given-name" | "last-name" | "log" | "retry-busy" | "slow"
-            | "cookies" | "cookies-sent" | "packed",
+            | "cookies" | "cookies-sent" | "packed" | "cut-rest" | "cut-whole",
         ) => 49417,
         // These name how a request reached the server. The second port has no
         // TLS after 1.2.

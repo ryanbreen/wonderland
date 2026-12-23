@@ -105,6 +105,66 @@ fn root(opt: &Options) -> Result<Option<File>> {
     File::open(prefix).map(Some)
 }
 
+fn changed() -> io::Error {
+    io::Error::other("the file changed between two tries")
+}
+/// How much went to an output that takes nothing back, and a sum of it, which
+/// tells whether a server sends the same bytes again.
+struct Taken {
+    size: u64,
+    sum: u64,
+}
+impl Default for Taken {
+    /// The 64-bit FNV-1a hash (RFC 9923).
+    fn default() -> Self {
+        Self {
+            size: 0,
+            sum: 0xcbf2_9ce4_8422_2325,
+        }
+    }
+}
+impl Taken {
+    fn add(&mut self, data: &[u8]) {
+        self.size += data.len() as u64;
+        self.sum = data.iter().fold(self.sum, |sum, byte| {
+            (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
+        });
+    }
+}
+/// Write what such an output does not have yet.
+struct Onward<'a> {
+    out: Box<dyn Write + 'a>,
+    taken: &'a mut Taken,
+    /// What the server sent again so far, while it is not all of that.
+    again: Option<Taken>,
+}
+impl Write for Onward<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if let Some(again) = &mut self.again {
+            let left = self.taken.size - again.size;
+            let n = left.min(data.len() as u64) as usize;
+            again.add(&data[..n]);
+            if again.size == self.taken.size {
+                if again.sum != self.taken.sum {
+                    return Err(changed());
+                }
+                self.again = None;
+            }
+            return Ok(n);
+        }
+        let n = self.out.write(data)?;
+        self.taken.add(&data[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> Result<()> {
+        // The file is shorter now.
+        if self.again.is_some() {
+            return Err(changed());
+        }
+        self.out.flush()
+    }
+}
+
 #[derive(Default)]
 struct Target {
     parent: Option<File>,
@@ -116,6 +176,13 @@ struct Target {
     modified: Option<SystemTime>,
     /// This run wrote to the file.
     written: bool,
+    /// The output is standard output, a pipe, or a character device. It takes
+    /// nothing back, so another try sends it only the rest.
+    onward: bool,
+    taken: Taken,
+    /// The ETag and Last-Modified fields, or what FTP has in their place, and the
+    /// size of the file that `taken` is a part of.
+    version: [Option<Vec<u8>>; 3],
     /// The file holds a page named like a directory.
     nested: bool,
     /// -A or -R leaves the file out, so it is only read for its links. A local
@@ -289,16 +356,45 @@ impl Target {
         if self.written {
             self.modified = None;
         }
-        if opt.resume {
-            if let Some(file) = output.as_ref().or(self.file.as_ref()) {
+        if self.onward {
+            self.offset = self.taken.size;
+            return Ok(());
+        }
+        if let Some(file) = output {
+            // A block device has no length to continue from or to cut.
+            let regular = file.metadata()?.is_file();
+            if !(opt.resume && regular) {
+                if regular {
+                    file.set_len(start)?;
+                }
+                file.seek(SeekFrom::Start(start))?;
+                return Ok(());
+            }
+        }
+        if let Some(file) = output.as_ref().or(self.file.as_ref()) {
+            if opt.resume {
                 self.offset = file.metadata()?.len();
             }
-        } else if let Some(file) = output {
-            // A device such as /dev/null has no length to cut.
-            if file.metadata()?.is_file() {
-                file.set_len(start)?;
-                file.seek(SeekFrom::Start(start))?;
-            }
+        }
+        Ok(())
+    }
+    /// Check that a reply is about the file that the output has a part of.
+    fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2]) -> Result<()> {
+        if !self.onward {
+            return Ok(());
+        }
+        if size.is_some_and(|n| n < self.taken.size) {
+            return Err(changed());
+        }
+        let size = size.map(|n| n.to_string().into_bytes());
+        let version = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
+        if self.taken.size == 0 {
+            self.version = version;
+            return Ok(());
+        }
+        let mut pairs = self.version.iter().zip(&version);
+        if pairs.any(|(old, new)| old.is_some() && new.is_some() && old != new) {
+            return Err(changed());
         }
         Ok(())
     }
@@ -310,8 +406,16 @@ impl Target {
         if self.unwanted {
             return Ok(Box::new(io::sink()));
         }
-        if job.opt.output.as_deref() == Some(OsStr::new("-")) {
-            return Ok(Box::new(io::stdout().lock()));
+        if self.onward {
+            let again = !append && self.taken.size > 0;
+            return Ok(Box::new(Onward {
+                out: match &mut job.output {
+                    Some(file) => Box::new(file),
+                    None => Box::new(io::stdout().lock()),
+                },
+                taken: &mut self.taken,
+                again: again.then(Taken::default),
+            }));
         }
         let file = if let Some(ref mut output) = job.output {
             output
@@ -544,11 +648,16 @@ impl<'a> Job<'a> {
         }
         target.unwanted = opt.skims(url);
         let mut start = 0;
+        target.onward = opt.output.as_deref() == Some(OsStr::new("-"));
         if let Some(file) = &mut self.output {
-            if opt.resume {
-                target.offset = file.metadata()?.len()
+            let about = file.metadata()?;
+            target.onward = !about.is_file() && !about.file_type().is_block_device();
+            if opt.resume && about.is_file() {
+                target.offset = about.len()
             }
-            start = file.stream_position().unwrap_or(0);
+            if !target.onward {
+                start = file.stream_position()?;
+            }
         }
         self.pause();
         if !opt.terse {
@@ -567,12 +676,11 @@ impl<'a> Job<'a> {
             let Err(error) = result else {
                 break result;
             };
-            // Nothing takes back what standard output or a pipe already got.
-            let pipe = self.output.as_ref().and_then(|file| file.metadata().ok());
-            let sent = target.written
-                && (opt.output.as_deref() == Some(OsStr::new("-"))
-                    || pipe.is_some_and(|about| about.file_type().is_fifo()));
-            if tries >= opt.attempts() || sent || !passing(&error, opt) {
+            // The rest of a body that was compressed, or of a list that the
+            // server makes for each request, cannot be asked for.
+            let list = url.scheme == Scheme::Ftp && url.path().ends_with(b"/");
+            let stuck = target.taken.size > 0 && (opt.decode || list);
+            if tries >= opt.attempts() || stuck || !passing(&error, opt) {
                 break Err(error);
             }
             opt.say(format_args!("wget: {error}; trying again"));

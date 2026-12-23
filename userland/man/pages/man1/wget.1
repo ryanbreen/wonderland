@@ -172,8 +172,14 @@ Try each file up to N times when a connection breaks or times out. Use 0 or
 inf for no limit. Unlike in GNU wget the default is one try, or 20 if one of
 the next two options is given. With
 .B \-c
-another try continues the file, and otherwise it starts over. Output that
-went to standard output or a pipe is not repeated.
+another try continues the file, and otherwise it starts over.
+.IP
+Standard output, a pipe, and a character device take nothing back, so another
+try asks for the rest of the file. From a server that sends all of it again,
+it skips what the output has. When the file changed in between, the download
+fails, where GNU wget can report success. There is no other try after a part of a body that
+.B \-\-compression
+asked for, or of an FTP listing, went out.
 .IP
 A server can close the connection of the last file just as the next request
 goes out, or while it does. That is a failed try where N or one of the next two options is given.

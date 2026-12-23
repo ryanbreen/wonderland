@@ -436,6 +436,53 @@ fn another_try_continues_or_starts_over() {
     }
 }
 
+/// A pipe keeps the part that it got, so another try has to send it the rest of
+/// the same file. The reference does not look for a change.
+#[test]
+fn another_try_sends_a_pipe_the_rest() {
+    const PART: &str = "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n";
+    let whole = |body: &str| {
+        let length = body.len();
+        format!("HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: {length}\r\n\r\n{body}")
+    };
+    let cut = whole("abcdef").replace("def", "");
+    let part = |fields: &str| format!("{PART}{fields}\r\n\r\ndef");
+    let path = std::env::temp_dir().join(format!("wget-pipe-{}", std::process::id()));
+    let made = std::process::Command::new("mkfifo").arg(&path).status();
+    assert!(made.unwrap().success());
+    for (first, second, range, status, want) in [
+        (&cut, part("Content-Range: bytes 3-5/6"), true, 0, "abcdef"),
+        (&cut, whole("abcdef"), true, 0, "abcdef"),
+        // Nothing arrived, so nothing is lost.
+        (&cut.replace("abc", ""), whole("abcdef"), false, 0, "abcdef"),
+        (&String::new(), whole("abcdef"), false, 0, "abcdef"),
+        // Another file has that name now.
+        (&cut, whole("abXdef"), true, 4, "abc"),
+        (&cut, whole("ab"), true, 4, "abc"),
+        (&cut, whole("abcdef").replace("\"1", "\"2"), true, 4, "abc"),
+        (
+            &cut,
+            part("ETag: \"2\"\r\nContent-Range: bytes 3-5/6"),
+            true,
+            4,
+            "abc",
+        ),
+    ] {
+        let replies = Mutex::new(vec![second.clone(), first.clone()]);
+        let site = Site::new(move |_, _| replies.lock().unwrap().pop().unwrap());
+        let from = path.clone();
+        let reader = std::thread::spawn(move || std::fs::read_to_string(from).unwrap());
+        let url = format!("http://{}/file", site.origin);
+        let args = ["-qt2", "--waitretry=0", "-O", path.to_str().unwrap(), &url];
+        assert_eq!(wget(&args), status, "{second}");
+        assert_eq!(reader.join().unwrap(), want, "{second}");
+        let log = site.log.lock().unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[1].1.contains("Range: bytes=3-"), range, "{second}");
+    }
+    std::fs::remove_file(&path).unwrap();
+}
+
 /// A server that stops reading a body on a kept connection, and closes it. What
 /// the reference does with the same bodies, with 32 MiB as here.
 #[test]
