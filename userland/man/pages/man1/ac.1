@@ -15,11 +15,16 @@ is still open counts up to now. When the clock was set, and the records show
 the old time and the new, the change does not count.
 .PP
 The records can leave a session without an end, because the system restarted,
-the terminal was used again, or the time jumped. Open sessions are counted at
-each midnight that the records pass, and that time stays in the total. Only
-the time after the last such midnight is left out, unless an option below says
-otherwise. For a login at 22:00 and a restart at 02:00 the next day, ac counts
-2 hours, or 4 with \-\-reboots.
+the terminal was used again, or the time jumped. Its time is then left out,
+unless an option below says otherwise, except for what was already counted at
+a midnight. When the records go on to a later day without a jump, open
+sessions are counted up to the first midnight between. Later midnights, after
+days with no records, count only with \-d and \-a.
+.PP
+For a login at 22:00 and a restart at 02:00 the next day, ac counts 2 hours,
+or 4 with \-\-reboots. When the restart is a day later, with no records
+between, ac still counts 2 hours, or 26 with \-d and \-a, or 28 with
+\-\-reboots.
 .SH OPTIONS
 .TP
 .BR \-d ", " \-\-daily\-totals

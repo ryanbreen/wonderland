@@ -34,6 +34,6 @@ ac differs from the reference in two places:
   records out of the total.
 - `--debug`, which prints the reference's internal state, is not provided.
 
-The host tests (`cargo test -p ac`) cover the first of these, sessions that are
-still open, time zones, which bcapture does not vary, and the help and version
-output.
+The host tests (`cargo test -p ac`) cover the first of these, a restart after a
+day with no records, sessions that are still open, time zones, which bcapture
+does not vary, and the help and version output.

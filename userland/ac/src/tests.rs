@@ -50,12 +50,20 @@ fn an_open_session_counts_up_to_now() {
 }
 
 #[test]
-fn a_reboot_discards_only_the_time_since_midnight() {
+fn a_reboot_keeps_only_the_time_counted_at_midnight() {
     // As ac(1) says, and as the reference counts it.
     let records = [login(DAY + 22 * HOUR, "bob", "tty1"), record(BOOT, DAY + 26 * HOUR, "reboot", "~")];
     let now = DAY + 27 * HOUR;
     assert_eq!(go("reboot", &records, "", "UTC0", now).1, "\ttotal        2.00\n");
     assert_eq!(go("reboot-counted", &records, "--reboots", "UTC0", now).1, "\ttotal        4.00\n");
+    // With no records on Dec 2, only the first midnight counts, as observed in
+    // the reference: -a counts each one, and only with -d.
+    let records = [login(DAY + 22 * HOUR, "bob", "tty1"), record(BOOT, DAY + 50 * HOUR, "reboot", "~")];
+    let gap = |options: &str| go("reboot-gap", &records, options, "UTC0", DAY + 51 * HOUR).1;
+    assert_eq!(gap(""), "\ttotal        2.00\n");
+    assert_eq!(gap("--reboots"), "\ttotal       28.00\n");
+    assert_eq!(gap("-da"), "Dec  1\ttotal        2.00\nDec  2\ttotal       24.00\n");
+    assert_eq!(gap("-a"), "\ttotal        2.00\n");
 }
 
 #[test]

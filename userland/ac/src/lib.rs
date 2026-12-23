@@ -190,11 +190,12 @@ impl Ledger<'_> {
     /// record a little out of order counts with the later day.
     fn advance(&mut self, time: i64) -> Result<(), Stop> {
         let today = self.midnight(time, 0);
+        let each_day = self.settings.all_days && self.settings.daily;
         while let Some(day) = self.day.filter(|&day| day < today) {
             let next = self.midnight(day, 1);
             self.credit_all(next, "midnight logout")?;
             self.end_day()?;
-            self.day = Some(if self.settings.all_days { next } else { today });
+            self.day = Some(if each_day { next } else { today });
         }
         self.day.get_or_insert(today);
         Ok(())
