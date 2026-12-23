@@ -73,13 +73,15 @@ and verification steps. Build the helpers alongside the command as needed.
 | watch | touch, cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |
-| zcmp, zdiff | cmp or diff, respectively |
-| zgrep, zegrep, zfgrep | grep |
+| zcmp, bzcmp, lzcmp, xzcmp | cmp |
+| zdiff, bzdiff, lzdiff, xzdiff | diff |
+| zgrep, zegrep, zfgrep, and the bz, lz, and xz commands of the same kinds | grep |
 | zless | less and gzip |
+| xzless, lzless | less and xz |
 | zstdless | less and zstd |
-| zmore | more or grep, as selected by PAGER |
+| zmore, xzmore, lzmore | more or grep, as selected by PAGER |
 
-The split filters and the zless and zstdless preprocessors use the shell. The which suite
+The split filters and the zless, zstdless, xzless, and lzless preprocessors use the shell. The which suite
 looks up executable metadata without launching the named programs. It
 uses the command's default search path unless the fixture supplies PATH.
 
@@ -114,7 +116,10 @@ files to name users and groups.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
-read `/proc/sys/fs/pipe-max-size`, its default size.
+read `/proc/sys/fs/pipe-max-size`, its default size. The `nameif` and
+`ipmaddr` suites can read `/proc`, read-only, for the interface list in
+`/proc/net/dev` and the multicast tables beside it; `/proc/net` is a link
+through `/proc/self`, so the grant names `/proc`.
 
 On Linux the suites of the commands that report on processes and the
 system (ps, top, pgrep, pkill, pidwait, killall, pidof, pstree, pmap, pwdx,

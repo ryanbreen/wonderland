@@ -320,6 +320,7 @@ impl Inventory {
                     | "choom"
                     | "pipesz"
                     | "runcon"
+                    | "setarch"
             );
         let mut operand = None;
         let mut args = case.argv.iter().map(|s| s.as_bytes());
@@ -619,6 +620,12 @@ impl Inventory {
                             | "sdiff"
                             | "zcmp"
                             | "zdiff"
+                            | "bzcmp"
+                            | "bzdiff"
+                            | "xzcmp"
+                            | "xzdiff"
+                            | "lzcmp"
+                            | "lzdiff"
                             | "test"
                             | "bracket"
                             | "grep"
@@ -627,6 +634,15 @@ impl Inventory {
                             | "zgrep"
                             | "zegrep"
                             | "zfgrep"
+                            | "bzgrep"
+                            | "bzegrep"
+                            | "bzfgrep"
+                            | "xzgrep"
+                            | "xzegrep"
+                            | "xzfgrep"
+                            | "lzgrep"
+                            | "lzegrep"
+                            | "lzfgrep"
                     );
             let names = if exercised {
                 self.matches(program, case)
