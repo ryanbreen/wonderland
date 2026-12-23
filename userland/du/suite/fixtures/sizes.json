@@ -1,0 +1,56 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "root",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "root/sub",
+      "mode": "0755"
+    },
+    {
+      "kind": "file",
+      "path": "root/small",
+      "mode": "0644",
+      "text": "x",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "root/large",
+      "mode": "0644",
+      "text": "0123456789",
+      "mtime": 1000000000,
+      "repeat": 150000
+    },
+    {
+      "kind": "file",
+      "path": "root/sub/part",
+      "mode": "0644",
+      "text": "0123456789",
+      "mtime": 1000000000,
+      "repeat": 300
+    },
+    {
+      "kind": "file",
+      "path": "skip.lst",
+      "mode": "0644",
+      "text": "*.tmp\nlar*\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "root/a.tmp",
+      "mode": "0644",
+      "text": "tmp",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "symlink",
+      "path": "alias",
+      "target": "root/large"
+    }
+  ]
+}

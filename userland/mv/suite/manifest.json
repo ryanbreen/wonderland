@@ -90,6 +90,10 @@
     {"id": "conflict-0", "argv": ["-T", "dir", "a"], "source": "gnu", "fixture": "conflicts", "env": {"LC_ALL": "C"}},
     {"id": "conflict-1", "argv": ["-T", "a", "dir"], "source": "gnu", "fixture": "conflicts", "env": {"LC_ALL": "C"}},
     {"id": "accept", "argv": ["-iv", "src/f", "old"], "fixture": "tree", "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["src", "old"]},
-    {"id": "target", "argv": ["-vt", "out", "src/f", "old"], "fixture": "tree", "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["src", "out", "old"]}
+    {"id": "target", "argv": ["-vt", "out", "src/f", "old"], "fixture": "tree", "source": "gnu", "env": {"LC_ALL": "C"}, "tree": ["src", "out", "old"]},
+    {"id": "rename-only", "argv": ["-v", "--no-copy", "src/f", "new"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "new"]},
+    {"id": "suffix", "argv": ["-bv", "--suffix=.orig", "src/f", "old"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old", "old.orig"]},
+    {"id": "trim-slashes", "argv": ["-v", "--strip-trailing-slashes", "alias/", "out"], "source": "gnu", "fixture": "slashes", "env": {"LC_ALL": "C"}, "tree": ["src"]},
+    {"id": "default-context", "argv": ["-Zv", "src/f", "new"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "new"]}
   ]
 }

@@ -78,6 +78,12 @@
     {"id": "bad-sleep", "argv": ["-s", "x"], "source": "gnu"},
     {"id": "directory-first", "argv": [".", "-"], "source": "gnu"},
     {"id": "last-block", "argv": ["-n2"], "source": "gnu"},
-    {"id": "last-partial", "argv": ["-n1"], "source": "gnu"}
+    {"id": "last-partial", "argv": ["-n1"], "source": "gnu"},
+    {"id": "no-headers", "argv": ["-qn1", "file", "link"], "source": "gnu", "fixture": "sample"},
+    {"id": "headers", "argv": ["-vn1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "poll", "argv": ["-f", "-s0.1", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "retry", "argv": ["-f", "--retry", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "retry-alone", "argv": ["--retry", "-n1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "unchanged", "argv": ["-F", "--max-unchanged-stats=2", "-s0.1", "--pid=2147483647", "-n1", "file"], "source": "gnu", "fixture": "sample"}
   ]
 }
