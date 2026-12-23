@@ -557,7 +557,6 @@ manpath = { path = "../../manpath" }
 nroff = { path = "../../nroff" }
 whatis = { path = "../../whatis" }
 zsoelim = { path = "../../zsoelim" }
-[target.'cfg(target_os = "breenix")'.dependencies]
 fadvise = { path = "../../fadvise" }
 ipcmk = { path = "../../ipcmk" }
 lsclocks = { path = "../../lsclocks" }

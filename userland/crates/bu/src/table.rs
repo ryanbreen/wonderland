@@ -74,7 +74,6 @@ const COMMANDS: &[Command] = &[
     ("comm", "comm", Pipe::Default, comm::main),
     ("cp", "cp", Pipe::Default, cp::main),
     ("cpio", "cpio", Pipe::Ignore, cpio::main),
-    #[cfg(target_os = "breenix")]
     ("cron", "crond", Pipe::Ignore, cron::main),
     ("crond", "crond", Pipe::Ignore, crond::main),
     ("cronnext", "cronnext", Pipe::Ignore, cronnext::main),
@@ -123,11 +122,9 @@ const COMMANDS: &[Command] = &[
     ("ex", "vi", Pipe::Ignore, ex::main),
     ("exch", "exch", Pipe::Ignore, exch::main),
     ("expand", "expand", Pipe::Default, expand::main),
-    #[cfg(target_os = "breenix")]
     ("expiry", "expiry", Pipe::Ignore, expiry::main),
     ("expr", "expr", Pipe::Default, expr::main),
     ("factor", "factor", Pipe::Default, factor::main),
-    #[cfg(target_os = "breenix")]
     ("fadvise", "fadvise", Pipe::Inherit, fadvise::main),
     ("faillog", "faillog", Pipe::Ignore, faillog::main),
     ("fallocate", "fallocate", Pipe::Ignore, fallocate::main),
@@ -211,7 +208,6 @@ const COMMANDS: &[Command] = &[
     ("iostat", "iostat", Pipe::Ignore, iostat::main),
     ("ip", "ip", Pipe::Ignore, ip::main),
     ("ipcalc", "ipcalc", Pipe::Default, ipcalc::main),
-    #[cfg(target_os = "breenix")]
     ("ipcmk", "ipcmk", Pipe::Inherit, ipcmk::main),
     ("ipcrm", "ipcrm", Pipe::Inherit, ipcrm::main),
     ("ipcs", "ipcs", Pipe::Inherit, ipcs::main),
@@ -245,7 +241,6 @@ const COMMANDS: &[Command] = &[
     ("logger", "logger", Pipe::Ignore, logger::main),
     ("login", "login", Pipe::Ignore, login::main),
     ("logname", "id", Pipe::Default, logname::main),
-    #[cfg(target_os = "breenix")]
     ("logoutd", "logoutd", Pipe::Ignore, logoutd::main),
     ("logrotate", "logrotate", Pipe::Ignore, logrotate::main),
     ("logsave", "logsave", Pipe::Ignore, logsave::main),
@@ -253,14 +248,12 @@ const COMMANDS: &[Command] = &[
     ("ls", "ls", Pipe::Default, ls::main),
     ("lsattr", "lsattr", Pipe::Default, lsattr::main),
     ("lsblk", "lsblk", Pipe::Default, lsblk::main),
-    #[cfg(target_os = "breenix")]
     ("lsclocks", "lsclocks", Pipe::Inherit, lsclocks::main),
     ("lscpu", "lscpu", Pipe::Inherit, lscpu::main),
     ("lsfd", "lsfd", Pipe::Ignore, lsfd::main),
     ("lsipc", "lsipc", Pipe::Ignore, lsipc::main),
     ("lsirq", "lsirq", Pipe::Ignore, lsirq::main),
     ("lslocks", "lslocks", Pipe::Default, lslocks::main),
-    #[cfg(target_os = "breenix")]
     ("lslogins", "lslogins", Pipe::Ignore, lslogins::main),
     ("lsmem", "lsmem", Pipe::Inherit, lsmem::main),
     ("lsof", "lsof", Pipe::Default, lsof::main),
@@ -356,7 +349,6 @@ const COMMANDS: &[Command] = &[
     ("pr", "pr", Pipe::Default, pr::main),
     ("printenv", "printenv", Pipe::Default, printenv::main),
     ("printf", "printf", Pipe::Default, printf::main),
-    #[cfg(target_os = "breenix")]
     ("prlimit", "prlimit", Pipe::Inherit, prlimit::main),
     ("prtstat", "prtstat", Pipe::Ignore, prtstat::main),
     ("ps", "ps", Pipe::Ignore, ps::main),
@@ -450,7 +442,6 @@ const COMMANDS: &[Command] = &[
     ("sulogin", "sulogin", Pipe::Ignore, sulogin::main),
     ("sum", "sum", Pipe::Default, sum::main),
     ("swaplabel", "swaplabel", Pipe::Inherit, swaplabel::main),
-    #[cfg(target_os = "breenix")]
     ("switch_root", "switch_root", Pipe::Inherit, switch_root::main),
     ("sync", "sync", Pipe::Default, sync::main),
     ("sysctl", "sysctl", Pipe::Inherit, sysctl::main),
@@ -461,7 +452,6 @@ const COMMANDS: &[Command] = &[
     ("tar", "tar", Pipe::Ignore, tar::main),
     ("taskset", "taskset", Pipe::Inherit, taskset::main),
     ("tee", "tee", Pipe::Default, tee::main),
-    #[cfg(target_os = "breenix")]
     ("telinit", "init", Pipe::Ignore, telinit::main),
     ("telnet", "telnet", Pipe::Ignore, telnet::main),
     ("telnetd", "telnetd", Pipe::Ignore, telnetd::main),
