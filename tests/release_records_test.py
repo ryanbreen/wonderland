@@ -24,8 +24,9 @@ class RecordsTest(unittest.TestCase):
         from scripts.release_records import OPTIONS, check_rows, workspace_commands
 
         core, built = workspace_commands()
-        # Two are packages. The last is a name that only the dispatcher spells with a dot.
-        outside = {"cron", "telinit", "mkfs.vfat"}
+        # core.tsv names every command package. These are names that only the dispatcher
+        # spells with a dot.
+        outside = {"fsck.minix", "mkfs.vfat"}
         self.assertFalse(outside & core)
         self.assertLessEqual(outside, OPTIONS.keys())
         check_rows(core | outside, core, built)

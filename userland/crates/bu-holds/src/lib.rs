@@ -235,7 +235,7 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         file.kind = "REG";
         files.push(file)
     }
-    let descriptors = match p.fd(pid) {
+    let descriptors = match p.open_files(pid) {
         Ok(entries) => entries,
         Err(e) => {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
@@ -244,10 +244,9 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
             return files;
         }
     };
-    for (n, path) in descriptors {
-        let meta = p.metadata(format!("{pid}/fd/{n}")).ok();
-        let mut file = File::new(n.to_string(), path, meta, b'f');
-        if let Ok(info) = p.read(format!("{pid}/fdinfo/{n}")) {
+    for (n, open) in descriptors {
+        let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
+        if let Some(info) = open.info {
             file.info(&info)
         }
         files.push(file)

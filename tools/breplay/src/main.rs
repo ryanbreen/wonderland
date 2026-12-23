@@ -158,6 +158,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     }
     match (program, case.id.as_str()) {
         ("inetd", "dispatch") => names.push("cat"),
+        ("chroot", "shell") => names.push("psh"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -187,6 +188,19 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     }
     names
 }
+
+/// snice's change case sets a worker to nice 18. An ordinary account can only
+/// raise a nice value, and the workers inherit the runner's.
+fn room_to_renice(program: &str, id: &str, inherited: i32) -> std::result::Result<(), String> {
+    if (program, id) == ("snice", "change") && inherited >= SNICE_CHANGE {
+        return Err(format!(
+            "this case raises a worker to nice {SNICE_CHANGE}, and the runner has a nice value of \
+             {inherited}: start breplay below {SNICE_CHANGE} (nice -n adds to the caller's own value)"
+        ));
+    }
+    Ok(())
+}
+const SNICE_CHANGE: i32 = 18;
 
 fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
@@ -544,6 +558,7 @@ fn run_case(
     if start >= deadline {
         return Err("case or suite timed out before setup".into());
     }
+    room_to_renice(program, &case.id, host::priority().op("getpriority")?.0)?;
     let dir = budget.dir;
     let mut goldens = variant
         .goldens(suite, case)
@@ -635,6 +650,11 @@ fn run_case(
         cmd.env("TMPDIR", "/tmp");
         #[cfg(not(target_os = "macos"))]
         cmd.env_remove("TMPDIR");
+    }
+    // The golden has psh's prompts. psh is /bin/sh on the guest, where the case
+    // leaves SHELL unset, but a host's own /bin/sh writes others.
+    if program == "chroot" && case.id == "shell" {
+        cmd.env("SHELL", binary.with_file_name("psh"));
     }
     // Let which use its documented default search path when PATH is absent.
     if program != "which" {
@@ -797,7 +817,7 @@ fn run_case(
     peer.finish()?;
     if let Some(workers) = tree {
         if program == "snice" && case.id == "change" {
-            workers.check_nice(18)?;
+            workers.check_nice(SNICE_CHANGE)?;
         }
         workers.finish()?;
     }

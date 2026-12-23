@@ -6,8 +6,10 @@
 //! keyed one. Files with no macOS counterpart, such as smaps and io, do
 //! not exist here. A task directory is named by the thread's 64-bit ID, as
 //! pthread_threadid_np(3) reports it.
+use crate::Open;
 use bu_sys::procinfo as host;
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fs,
     io::{self, Result},
@@ -225,6 +227,41 @@ fn fdinfo(d: &host::Descriptor) -> Vec<u8> {
     out.into_bytes()
 }
 
+fn link(d: &host::Descriptor) -> PathBuf {
+    PathBuf::from(OsString::from_vec(link_text(d)))
+}
+
+fn status_of(target: &Path) -> Result<fs::Metadata> {
+    if !target.is_absolute() {
+        return Err(missing());
+    }
+    fs::metadata(target)
+}
+
+/// The link text of every descriptor.
+pub fn links(pid: u32) -> Result<BTreeMap<u32, PathBuf>> {
+    let list = host::descriptors(pid)?;
+    Ok(list.iter().map(|d| (d.fd as u32, link(d))).collect())
+}
+
+/// Every descriptor's records, from one listing.
+pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
+    let open = |d: &host::Descriptor| {
+        let path = link(d);
+        let metadata = status_of(&path).ok();
+        let info = Some(fdinfo(d));
+        (
+            d.fd as u32,
+            Open {
+                path,
+                metadata,
+                info,
+            },
+        )
+    };
+    Ok(host::descriptors(pid)?.iter().map(open).collect())
+}
+
 fn uptime() -> Result<Vec<u8>> {
     let boot = host::boot_time()?;
     let now = SystemTime::now()
@@ -357,11 +394,7 @@ pub fn read_link(name: &Path) -> Result<PathBuf> {
 }
 
 pub fn metadata(name: &Path) -> Result<fs::Metadata> {
-    let target = read_link(name)?;
-    if !target.is_absolute() {
-        return Err(missing());
-    }
-    fs::metadata(target)
+    status_of(&read_link(name)?)
 }
 
 pub fn entries(name: &Path) -> Result<Vec<OsString>> {
@@ -461,6 +494,14 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         assert_eq!(
             p.metadata(format!("{me}/fd/{n}")).unwrap().ino(),
+            file.metadata().unwrap().ino()
+        );
+        // The single pass gives the records that the lookups give.
+        let open = &p.open_files(me).unwrap()[&n];
+        assert_eq!(open.path, std::env::current_exe().unwrap());
+        assert_eq!(open.info.as_deref(), Some(&info[..]));
+        assert_eq!(
+            open.metadata.as_ref().unwrap().ino(),
             file.metadata().unwrap().ino()
         );
     }
