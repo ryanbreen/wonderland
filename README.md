@@ -4,11 +4,11 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **582 commands.** 581 stand in for programs from 85 existing packages, and the other
+- **582 commands.** 581 stand in for programs from 86 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **365,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 7,800 test cases.** For more than 6,900 of them, the expected output was
+- **More than 7,800 test cases.** For more than 6,800 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -73,7 +73,7 @@ the project's test tools and shared libraries.
 | **GNU nano** | 2 | `nano rnano` |
 | **GNU ed** | 2 | `ed red` |
 | **hexedit** | 1 | `hexedit` |
-| **less** | 3 | `less lessecho lesskey` |
+| **GNU less** | 3 | `less lessecho lesskey` |
 | **man-db**<br>manual pages, their index, and their search | 11 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | **GNU groff** | 1 | `nroff` |
 | **GNU Texinfo** | 1 | `info` |
@@ -138,7 +138,7 @@ the project's test tools and shared libraries.
 | **attr** | 3 | `attr getfattr setfattr` |
 | **pciutils** | 1 | `lspci` |
 | **usbutils** | 1 | `lsusb` |
-| **ncurses**<br>terminal descriptions | 10 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
+| **GNU ncurses**<br>terminal descriptions | 10 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
 | **kbd**<br>keyboard, fonts, and virtual consoles | 26 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop vlock` |
 | **fbset** | 1 | `fbset` |
 | **beep** | 1 | `beep` |
@@ -149,8 +149,9 @@ the project's test tools and shared libraries.
 Some of these names are large programs in their own right:
 
 - **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control, and
-  vi-style line editing. In its last recorded run on Linux it passed 164 of the 186
-  cases in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite.
+  vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
+  in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
+  passed 158, and `dash` passed 145.
 - **`awk`** follows GNU awk, with `gensub`, `asort`, `strftime`, CSV input, and a sandbox
   mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, and
@@ -171,9 +172,9 @@ Some of these names are large programs in their own right:
 
 And some facts about the whole:
 
-- **Unsafe code lives in one crate.** The workspace sets `unsafe_code = "forbid"`, and
-  every package inherits it except `userland/crates/bu-sys`, which talks to the operating
-  system. There, each unsafe block carries a comment that says why it is sound.
+- **The commands keep unsafe code in one crate.** The workspace sets
+  `unsafe_code = "forbid"`, and every package inherits it except `userland/crates/bu-sys`,
+  which talks to the operating system. There, each unsafe block carries a comment that says why it is sound.
 - **Sometimes matching the reference is the wrong answer.** In
   [19 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 16 CVEs, Wonderland
   deliberately does something safer than the version it was compared with. For example,
