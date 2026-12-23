@@ -94,6 +94,26 @@ fn bad_operands_get_the_message_and_status_of_the_reference() {
     assert_eq!(o.warnings[0], "option argument contains garbage: x");
 }
 
+/// ping6(1) gives these outcomes for the values of -i and -W.
+#[test]
+fn text_after_the_seconds_is_a_warning_and_other_bad_seconds_are_errors() {
+    let warned = |text: &str| Some(format!("option argument contains garbage: {text}"));
+    for (value, time, warning) in [
+        ("0.5", Duration::from_millis(500), None),
+        ("1x", Duration::from_secs(1), warned("x")),
+        ("invalid", Duration::ZERO, warned("invalid")),
+    ] {
+        let o = options(&["-W", value, "-i", value], false).unwrap();
+        // No time at all leaves the wait for a reply without a limit.
+        assert_eq!((o.linger, o.interval), (Some(time).filter(|time| !time.is_zero()), Some(time)), "{value}");
+        assert_eq!(o.warnings.first(), warning.as_ref(), "{value}");
+    }
+    for value in ["", "-1", "-1x", "nan", "info", "2147483.648"] {
+        assert_eq!(options(&["-W", value], false).err(), Some(format!("2: bad linger time: {value}")));
+        assert_eq!(options(&["-i", value], false).err(), Some(format!("2: bad timing interval: {value}")));
+    }
+}
+
 #[test]
 fn a_host_needs_an_ipv6_address() {
     let reason = |host: &str| resolve(OsStr::new(host)).err().map(|stop| stop.reason.into_string().unwrap());

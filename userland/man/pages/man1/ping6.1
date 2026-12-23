@@ -166,10 +166,29 @@ that is not a whole number, or is out of the option's range.
 .TP
 2
 Another error, such as a usage error or an unknown host. Also a bad value for
-.BR \-i ", " \-M ", " \-p ", " \-Q ", " \-T ", or " \-W ,
-and more than 3 for
-.B \-l
-without privilege.
+.BR \-M ", " \-p ", " \-Q ", or " \-T ,
+and a value for
+.B \-i
+or
+.B \-W
+that is empty or negative, contains nan or inf, or is 2147483.648 or more.
+Without privilege, also more than 3 for
+.BR \-l ,
+and an interval under 0.002 seconds unless
+.B \-A
+is given.
+.PP
+Other text in a value for
+.B \-i
+or
+.B \-W
+is not an error. ping6 prints a warning, uses the number that the value starts
+with, or 0 if it starts with none, and goes on, so the status can still be 0.
+For example,
+.B \-W 1x
+waits one second, and
+.B \-W invalid
+sets no limit.
 .SH NOTES
 On a kernel without IPv6 sockets, ping6 reports the error that socket(2)
 gives and exits with status 2.
