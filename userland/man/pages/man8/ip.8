@@ -120,8 +120,9 @@ hold it, and exact only its own, which is the default. TABLE is a name, a
 number, all, or cache, which selects the routes that the kernel cached. via
 compares the gateway of the route itself, not the gateways of its next hops.
 FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even
-::/0. The IPv6 routes of one table need \-6. REALMS is FROM/TO, FROM/ for any TO,
-or TO alone.
+::/0. For via, that is the version of the gateway when the route has one, and
+otherwise that of the route. \-6 limits the destinations to IPv6, and the IPv6
+routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone.
 .TP
 .B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
