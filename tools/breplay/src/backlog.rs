@@ -62,6 +62,53 @@ fn text_helpers() {
     }
 }
 
+/// chroot's shell case runs $SHELL, which the replay sets to the staged psh. The
+/// host's /bin/sh writes other prompts.
+#[test]
+fn chroot_shell_is_psh() {
+    let (_, suite) = suite("chroot");
+    for case in &suite.cases {
+        assert_eq!(
+            helpers("chroot", case).contains(&"psh"),
+            case.id == "shell",
+            "{}",
+            case.id
+        );
+    }
+}
+
+/// snice sets a worker to nice 18. An ordinary account cannot lower a nice value,
+/// so a runner at 18 or above cannot show the change.
+#[test]
+fn snice_change_needs_room() {
+    assert!(room_to_renice("snice", "change", 17).is_ok());
+    assert!(room_to_renice("snice", "select", 20).is_ok());
+    let refused = room_to_renice("snice", "change", 20).unwrap_err();
+    assert!(refused.contains("nice value of 20"), "{refused}");
+    assert!(refused.contains("--nice 15"), "{refused}");
+}
+
+/// utmp(5) records are wider on ARM64 than on x86-64, whatever the system.
+#[test]
+fn utmp_records_follow_the_architecture() {
+    let (path, suite) = suite("utmpdump");
+    let mut variants = variants::load(&path, &suite).unwrap();
+    let case = suite.cases.iter().find(|c| c.id == "reverse").unwrap();
+    let golden = variants
+        .remove("reverse")
+        .unwrap_or_default()
+        .goldens(&path, case)
+        .unwrap();
+    let size = if cfg!(target_arch = "aarch64") {
+        400
+    } else {
+        384
+    };
+    assert_eq!(golden.out.len(), 4 * size);
+    let other = fs::read(path.join("hosts/x86_64/reverse.out")).unwrap();
+    assert_eq!(other.len(), 4 * 384);
+}
+
 #[test]
 fn lookup_paths_are_metadata_only() {
     let (_, suite) = suite("which");

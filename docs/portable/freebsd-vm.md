@@ -209,21 +209,21 @@ processes are the runner, its login ancestors, and the probe.
 
 ### Chroot in a temporary jail
 
-Use the guarded build above with `BREPLAY_PACKAGES="chroot id touch bu"` or
+Use the guarded build above with `BREPLAY_PACKAGES="chroot id touch psh bu"` or
 the full core selection and `bu`. From the same clean checkout, bundle just the
-runner, the three checked executables, the suite, and its package manifest.
+runner, the four checked executables, the suite, and its package manifest.
 Keep the commit and both SHA-256 digests with the bundle.
 
 ```sh
 git rev-parse HEAD
 COPYFILE_DISABLE=1 tar -cf target/chroot.tar userland/chroot/suite userland/chroot/Cargo.toml \
   -C "$PWD/tools/breplay/target/$target/release" breplay \
-  -C "$out/artifacts/$target/release" chroot id touch
+  -C "$out/artifacts/$target/release" chroot id touch psh
 shasum -a 256 scripts/freebsd-chroot-jail.sh target/chroot.tar
 ```
 
 That bundle replays the individual binary. For the `bu` form, make a second
-bundle with `bu` in place of `chroot id touch`, and sign and send it the same
+bundle with `bu` in place of `chroot id touch psh`, and sign and send it the same
 way. The script takes no arguments, so the signed bundle selects the form:
 one that holds `bu` is replayed with `--package bu`, and the runner links
 chroot and its helpers to it. Each bundle gives one record, under
