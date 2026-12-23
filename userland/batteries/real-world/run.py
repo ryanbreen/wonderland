@@ -37,7 +37,7 @@ FOLDERS = [USERLAND / "curl/real-world", USERLAND / "wget/real-world", HERE, HER
 TARGET = "aarch64-unknown-linux-musl" if os.uname().machine in ("arm64", "aarch64") else "x86_64-unknown-linux-musl"
 NETWORK, PROXY, GUEST = "real-world", "198.18.77.2", "198.18.77.3"  # the range RFC 2544 sets aside for benchmarks
 BAR = 1.20
-SHORT = 20.0  # milliseconds of the reference below which a ratio is not a measurement
+SHORT = 20.0  # milliseconds: when both programs take less, a ratio is not a measurement
 PASSES = 2  # live runs of one script, ever
 BEGIN, END = "<!-- scripts: written by run.py readme -->", "<!-- scripts: end -->"
 RESULTS = ["script", "exit", "output", "speed", "reference ms", "ours ms", "ratio", "spread", "cpu ratio", "note"]
@@ -320,7 +320,7 @@ def compare(name, row, pairs, every):
             if ratios:
                 out["spread"] = f"{ratios[0]:.2f}-{ratios[-1]:.2f}"
                 out["ratio"] = f"{right / left:.2f}"
-                out["speed"] = "too short" if left < SHORT else "ok" if right <= BAR * left else "slow"
+                out["speed"] = "too short" if max(left, right) < SHORT else "ok" if right <= BAR * left else "slow"
             out["reference ms"], out["ours ms"] = f"{left:.1f}", f"{right:.1f}"
             out["cpu ratio"] = f"{cpu['wonderland'] / cpu['reference']:.2f}" if cpu["reference"] else "-"
         elif pairs:

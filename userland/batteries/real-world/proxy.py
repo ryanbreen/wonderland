@@ -183,6 +183,11 @@ class Replay:
             found = self.playback.next_flow(flow)
             entry["known"] = found is not None
             flow.response = found.response.copy() if found else http.Response.make(599, b"not in the recording\n")
+            # HTTP/2 needs neither header to end a body. A server that speaks HTTP/1.1 sends one of them.
+            if r.http_version == "HTTP/1.1" and found and found.response.http_version == "HTTP/2.0":
+                bodiless = r.method == "HEAD" or flow.response.status_code in (204, 304)
+                if not bodiless and not {"content-length", "transfer-encoding"} & {k.lower() for k in flow.response.headers}:
+                    flow.response.headers["transfer-encoding"] = "chunked"
             return
         if r.method not in ("GET", "HEAD", "OPTIONS") and not ALLOW_POST:
             self.stop(f"{r.method} {r.pretty_url} needs --allow-post")
