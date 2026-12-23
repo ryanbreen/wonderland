@@ -1,7 +1,8 @@
-//! IPv4 transfers over HTTP, HTTPS, FTP, and TFTP. Only a command-line URL
+//! Transfers over HTTP, HTTPS, FTP, and TFTP. Only a command-line URL
 //! selects credentials.
 #![forbid(unsafe_code)]
 mod config;
+mod connect;
 mod form;
 mod ftp;
 mod route;
@@ -28,8 +29,8 @@ fn message(code: u8, text: String) -> Error {
     (code, text.leak())
 }
 const HELP: &str = "Usage: curl [OPTIONS] URL ...
-Transfer over HTTP, HTTPS, FTP, or TFTP using IPv4. Write what arrives to
-stdout by default.
+Transfer over HTTP, HTTPS, FTP, or TFTP. Write what arrives to stdout by
+default.
  -K FILE, -q     read options from FILE, or skip .curlrc (-q comes first)
  -o FILE, -O     save as FILE or the last path component
  --remote-name-all, -J
@@ -55,10 +56,19 @@ stdout by default.
  --digest        require a Digest challenge before sending credentials
  --oauth2-bearer TOKEN
                  send a bearer token
- --cacert FILE   trust the certificate authorities in FILE
+ --cacert FILE   trust the certificate authorities in FILE (--capath DIR)
+ -E FILE, --key FILE
+                 show the server a certificate, and prove it with the key
  -k              skip certificate checks (unsafe)
  --proto LIST    allow only the listed protocols, as in =https
  -x HOST:PORT    use an HTTP proxy (--noproxy LIST names exceptions)
+ --socks5-hostname HOST:PORT
+                 use a SOCKS proxy (also --socks4, --socks4a, --socks5)
+ --unix-socket FILE
+                 connect to a socket in the file system
+ -4, -6          use only IPv4, or only IPv6
+ --http1.1, --http2
+                 speak this version of HTTP
  --connect-to, --resolve
                  connect somewhere else than the URL says
  -m, --connect-timeout SECONDS
@@ -72,6 +82,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("disable", Some('q'), Flag),
     Spec::new("config", Some('K'), Required),
     Spec::new("ipv4", Some('4'), Flag),
+    Spec::new("ipv6", Some('6'), Flag),
+    Spec::new("happy-eyeballs-timeout-ms", None, Required),
+    Spec::new("unix-socket", None, Required),
+    Spec::new("abstract-unix-socket", None, Required),
     Spec::new("head", Some('I'), Flag),
     Spec::new("include", Some('i'), Flag),
     Spec::new("dump-header", Some('D'), Required),
@@ -112,6 +126,17 @@ const OPTIONS: &[Spec] = &[
     Spec::new("anyauth", None, Flag),
     Spec::new("insecure", Some('k'), Flag),
     Spec::new("cacert", None, Required),
+    Spec::new("capath", None, Required),
+    Spec::new("cert", Some('E'), Required),
+    Spec::new("cert-type", None, Required),
+    Spec::new("key", None, Required),
+    Spec::new("key-type", None, Required),
+    Spec::new("alpn", None, Flag),
+    Spec::new("no-alpn", None, Flag),
+    Spec::new("tls-max", None, Required),
+    Spec::new("tlsv1", Some('1'), Flag),
+    Spec::new("tlsv1.0", None, Flag),
+    Spec::new("tlsv1.1", None, Flag),
     Spec::new("tlsv1.2", None, Flag),
     Spec::new("tlsv1.3", None, Flag),
     Spec::new("proto", None, Required),
@@ -120,6 +145,13 @@ const OPTIONS: &[Spec] = &[
     Spec::new("connect-to", None, Required),
     Spec::new("proxy", Some('x'), Required),
     Spec::new("proxy-user", Some('U'), Required),
+    Spec::new("proxytunnel", Some('p'), Flag),
+    Spec::new("preproxy", None, Required),
+    Spec::new("socks4", None, Required),
+    Spec::new("socks4a", None, Required),
+    Spec::new("socks5", None, Required),
+    Spec::new("socks5-basic", None, Flag),
+    Spec::new("socks5-hostname", None, Required),
     Spec::new("noproxy", None, Required),
     Spec::new("retry", None, Required),
     Spec::new("retry-delay", None, Required),
@@ -144,6 +176,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("globoff", Some('g'), Flag),
     Spec::new("url", None, Required),
     Spec::new("http1.1", None, Flag),
+    Spec::new("http2", None, Flag),
+    Spec::new("http2-prior-knowledge", None, Flag),
     Spec::new("help", Some('h'), Optional),
     Spec::new("version", Some('V'), Flag),
 ];
@@ -191,6 +225,11 @@ impl Options<'_> {
             .find(|o| o.name == key)?
             .value
             .map(OsStrExt::as_bytes)
+    }
+    /// Which of these options came last.
+    fn last<'n>(&self, names: &[&'n str]) -> Option<&'n str> {
+        let mut options = self.0.options.iter().rev();
+        options.find_map(|o| names.iter().find(|name| **name == o.name).copied())
     }
     /// Every value of an option that can be repeated.
     fn all<'s>(&'s self, key: &'s str) -> impl Iterator<Item = &'s [u8]> {
@@ -510,7 +549,7 @@ fn run(args: &[OsString]) -> Result<u8> {
     }
     if opts.has("version") {
         println!(
-            "{}\nProtocols: ftp http https tftp\nFeatures: IPv4 TLS1.3",
+            "{}\nProtocols: ftp http https tftp\nFeatures: HTTP2 IPv6 libz SSL UnixSockets",
             bu_diag::version_line("curl", env!("CARGO_PKG_VERSION"))
         );
         return Ok(0);

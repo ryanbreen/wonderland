@@ -158,9 +158,9 @@ Some of these names are large programs in their own right:
   mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, and
   extended attributes.
-- **`curl`** and **`wget`** share a TLS 1.3 client written here, ciphers and certificate
-  checks included. `curl` also sends multipart forms and keeps cookies, and `wget`
-  downloads recursively.
+- **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
+  certificate checks included. `curl` also speaks HTTP/2, goes through SOCKS proxies,
+  sends multipart forms, and keeps cookies, and `wget` downloads recursively.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, and several open files at once, and it
@@ -197,10 +197,11 @@ Wonderland is pre-release, and being on the list does not mean that every option
   and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
   the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
   work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` speaks HTTP/1.1 over
-  IPv4 only. `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images,
-  not devices. `objdump` disassembles AArch64 only. `sshd` accepts connections only on
-  Breenix; elsewhere it checks its configuration and keys. The manual pages in
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, URL
+  globbing, parallel transfers, or NTLM and Kerberos logins. `e2fsck` checks classic ext2
+  images of up to 4 GiB, and `fdisk` edits disk images, not devices. `objdump`
+  disassembles AArch64 only. `sshd` accepts connections only on Breenix; elsewhere it
+  checks its configuration and keys. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
@@ -314,12 +315,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 7,913 cases. bcapture records the 7,027 marked
+The suites' manifests hold 7,986 cases. bcapture records the 7,100 marked
 `"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 7,381 rows, for 561 commands: 7,275 name a pinned reference program
+ORACLE files hold 7,454 rows, for 561 commands: 7,348 name a pinned reference program
 (299 of them with a `manual:` note, for a case bcapture did not record), 93 record our
 own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 567 of 7,913 cases have no
+(`none`): Breenix-only cases with no reference golden. 567 of 7,986 cases have no
 ORACLE row (567 of the 886 marked `manual`).
 <!-- goldens: end -->
 

@@ -287,9 +287,13 @@ impl Digest {
 /// The value of an Authorization or a Proxy-Authorization field for a login
 /// written USER:PASSWORD.
 pub fn basic_field(login: &[u8]) -> Vec<u8> {
+    [b"Basic ", &base64(login)[..]].concat()
+}
+/// The encoding of RFC 4648 section 4.
+pub(crate) fn base64(input: &[u8]) -> Vec<u8> {
     const CODE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = b"Basic ".to_vec();
-    for chunk in login.chunks(3) {
+    let mut out = Vec::new();
+    for chunk in input.chunks(3) {
         let mut word = [0; 3];
         word[..chunk.len()].copy_from_slice(chunk);
         let bits = u32::from_be_bytes([0, word[0], word[1], word[2]]);

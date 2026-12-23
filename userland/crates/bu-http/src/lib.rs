@@ -1,15 +1,16 @@
-//! HTTP/1.1 over an arbitrary stream (RFC 9110 and RFC 9112).
-//! No pipelining. Headers (including interim responses) and trailers each
+//! HTTP/1.1 over an arbitrary stream (RFC 9110 and RFC 9112), and HTTP/2 in
+//! `h2`. No pipelining. Headers (including interim responses) and trailers each
 //! have a 64 KiB budget. Entity bytes go directly to the caller's writer.
 #![forbid(unsafe_code)]
 pub mod auth;
 pub mod cookies;
 pub mod date;
+pub mod h2;
 mod pace;
 #[cfg(test)]
 mod tests;
 pub mod url;
-pub use pace::Paced;
+pub use pace::{Pace, Paced};
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 fn bad() -> io::Error {
@@ -41,7 +42,7 @@ impl Request {
         request.set(b"User-Agent", b"Wget")?;
         request.set(b"Accept", b"*/*")?;
         request.set(b"Accept-Encoding", b"identity")?;
-        request.set(b"Connection", b"close")?;
+        request.set(b"Connection", b"Keep-Alive")?;
         Ok(request)
     }
     /// Set a field. A later value replaces an earlier one.
@@ -67,15 +68,19 @@ impl Request {
             .position(|(key, _)| key.eq_ignore_ascii_case(name))
     }
     /// Send the request. A body is form data unless a field says otherwise.
-    pub fn send(mut self, mut stream: impl Write, body: Option<&[u8]>) -> io::Result<()> {
+    pub fn send(&self, mut stream: impl Write, body: Option<&[u8]>) -> io::Result<()> {
+        let mut whole = Self {
+            line: self.line.clone(),
+            fields: self.fields.clone(),
+        };
         if let Some(body) = body {
             if self.position(b"Content-Type").is_none() {
-                self.set(b"Content-Type", b"application/x-www-form-urlencoded")?;
+                whole.set(b"Content-Type", b"application/x-www-form-urlencoded")?;
             }
-            self.set(b"Content-Length", body.len().to_string().as_bytes())?;
+            whole.set(b"Content-Length", body.len().to_string().as_bytes())?;
         }
-        let mut wire = self.line;
-        for (name, value) in &self.fields {
+        let mut wire = whole.line;
+        for (name, value) in &whole.fields {
             wire.extend([name, &b": "[..], value, b"\r\n"].concat());
         }
         wire.extend(b"\r\n");
@@ -91,10 +96,21 @@ enum Framing {
     Chunked,
 }
 pub struct Response {
+    /// The version of the protocol, such as "1.1" or "2".
+    pub version: &'static str,
     pub status: u16,
     pub reason: Vec<u8>,
     fields: Vec<(Vec<u8>, Vec<u8>)>,
     framing: Framing,
+    lasts: bool,
+}
+/// What a reply can start with.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    One,
+    /// The change to HTTP/2 that an Upgrade asked for is a reply too.
+    Switch,
+    Two,
 }
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     let mut row = Vec::new();
@@ -156,7 +172,7 @@ impl Response {
         }
     }
     pub fn read(input: &mut impl BufRead, head: bool, mut display: impl Write) -> io::Result<Self> {
-        Self::parse(input, head, |row| {
+        Self::parse(input, head, Form::One, |row| {
             if row.is_empty() {
                 Ok(())
             } else {
@@ -170,7 +186,32 @@ impl Response {
         head: bool,
         headers: &mut Vec<u8>,
     ) -> io::Result<Self> {
-        Self::parse(input, head, |row| {
+        Self::parse(input, head, Form::One, |row| {
+            headers.extend_from_slice(row);
+            headers.extend_from_slice(b"\r\n");
+            Ok(())
+        })
+    }
+    /// Like read_raw, but status 101 is a reply, after which the server speaks
+    /// another protocol.
+    pub fn read_switch(
+        input: &mut impl BufRead,
+        head: bool,
+        headers: &mut Vec<u8>,
+    ) -> io::Result<Self> {
+        Self::parse(input, head, Form::Switch, |row| {
+            headers.extend_from_slice(row);
+            headers.extend_from_slice(b"\r\n");
+            Ok(())
+        })
+    }
+    /// Like read_raw, for the reply that an `h2::Exchange` writes.
+    pub fn read_two(
+        input: &mut impl BufRead,
+        head: bool,
+        headers: &mut Vec<u8>,
+    ) -> io::Result<Self> {
+        Self::parse(input, head, Form::Two, |row| {
             headers.extend_from_slice(row);
             headers.extend_from_slice(b"\r\n");
             Ok(())
@@ -179,19 +220,25 @@ impl Response {
     fn parse(
         input: &mut impl BufRead,
         head: bool,
+        form: Form,
         mut display: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
         let mut budget = 65536;
         loop {
             let first = line(input, &mut budget)?;
-            if first.len() < 12
-                || !(first.starts_with(b"HTTP/1.1 ") || first.starts_with(b"HTTP/1.0 "))
-                || first.get(12).is_some_and(|b| *b != 32)
-            {
+            let (name, rest) = url::split(&first, b' ');
+            let version = match name {
+                b"HTTP/2" if form == Form::Two => "2",
+                b"HTTP/1.1" if form != Form::Two => "1.1",
+                b"HTTP/1.0" if form != Form::Two => "1",
+                _ => return Err(bad()),
+            };
+            if rest.len() < 3 || rest.get(3).is_some_and(|b| *b != 32) {
                 return Err(bad());
             }
-            let status = number(&first[9..12], 10)? as u16;
-            if !(100..600).contains(&status) || status == 101 {
+            let status = number(&rest[..3], 10)? as u16;
+            let switched = status == 101;
+            if !(100..600).contains(&status) || switched && form != Form::Switch {
                 return Err(bad());
             }
             display(&first)?;
@@ -225,10 +272,10 @@ impl Response {
             if length.is_some() && chunked {
                 return Err(bad());
             }
-            if status < 200 {
+            if status < 200 && !switched {
                 continue;
             }
-            let framing = if head || matches!(status, 204 | 304) {
+            let framing = if head || matches!(status, 101 | 204 | 304) {
                 Framing::Length(0)
             } else if chunked {
                 Framing::Chunked
@@ -237,13 +284,28 @@ impl Response {
             } else {
                 Framing::Close
             };
+            let says = |word: &[u8]| {
+                let named =
+                    |(name, _): &&(Vec<u8>, Vec<u8>)| name.eq_ignore_ascii_case(b"connection");
+                let values = fields.iter().filter(named).map(|(_, value)| value);
+                let mut words = values.flat_map(|value| value.split(|b| *b == b','));
+                words.any(|own| own.trim_ascii().eq_ignore_ascii_case(word))
+            };
+            let lasts = !says(b"close") && (version != "1" || says(b"keep-alive"));
             return Ok(Self {
+                lasts: lasts && !matches!(framing, Framing::Close),
+                version,
                 status,
-                reason: first.get(13..).unwrap_or_default().to_vec(),
+                reason: rest.get(4..).unwrap_or_default().to_vec(),
                 fields,
                 framing,
             });
         }
+    }
+    /// Whether the server takes another request after this reply's body (RFC
+    /// 9112 section 9.3).
+    pub fn lasts(&self) -> bool {
+        self.lasts
     }
     pub fn copy_body(self, input: &mut impl BufRead, mut out: impl Write) -> io::Result<u64> {
         let mut body = self.body(input);
@@ -277,7 +339,8 @@ impl Response {
         io::copy(&mut body, &mut io::sink())?;
         Ok(body.get_ref().count)
     }
-    fn body<R: BufRead>(self, input: R) -> Body<R> {
+    /// The bytes of the body, without its framing.
+    pub fn body<R: BufRead>(self, input: R) -> Body<R> {
         Body {
             input,
             state: match self.framing {
@@ -348,7 +411,7 @@ enum State {
     Done,
 }
 /// The bytes of a body, without its framing.
-struct Body<R> {
+pub struct Body<R> {
     input: R,
     state: State,
     chunked: bool,
