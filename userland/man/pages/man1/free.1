@@ -24,6 +24,10 @@ Set the interval between reports and the number of reports to produce.
 free reads proc_meminfo(5) on Linux and Breenix. macOS reports no shared
 memory, buffer or reclaimable slab counter, so free there exits with
 an error naming the missing counter instead of printing a report.
+.PP
+On FreeBSD buffers are the buffer cache, the cache is the inactive pages,
+available is the free and inactive pages, and shared is the real memory that
+processes share, files included, which the kernel samples every five seconds.
 .SH EXAMPLE
 .EX
 free -hw

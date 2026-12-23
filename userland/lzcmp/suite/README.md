@@ -5,3 +5,4 @@ The daily options are `-s -n -i -l`. See
 
 The reference is XZ Utils 5.8.1 in the pinned Debian image. The cases run our
 cmp. xzcmp's suite covers the shared code, and these cases use `.lzma` files.
+`hosts/freebsd` holds the messages that name a pipe (`{pipe:5}`), as there.

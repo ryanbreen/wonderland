@@ -16,3 +16,13 @@ two-files	run	unprivileged
 two-files-no-action	run	unprivileged
 bad-option	run	unprivileged
 bad-long-option	run	unprivileged
+freeze-proc	unsupported	privileged
+freeze-proc-long	unsupported	privileged
+unfreeze-proc	unsupported	privileged
+unfreeze-thawed	unsupported	privileged
+unfreeze-long	unsupported	privileged
+unfreeze-link	unsupported	privileged
+option-after	unsupported	privileged
+end-of-options	unsupported	privileged
+prefix	unsupported	privileged
+repeated	unsupported	privileged

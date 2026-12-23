@@ -1,6 +1,6 @@
 //! lsipc(1). Use the same IPC_INFO and STAT_ANY enumeration as ipcs.
 #![forbid(unsafe_code)]
-use bu_sys::sysinfo::{ipc_ctl, ipc_entries, Ipc, Query};
+use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, Ipc, Query};
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -28,7 +28,7 @@ fn fields(kind: Ipc, id: i32, r: &[u64; 16], owner: &[u8], bytes: bool) -> Vec<V
         .map(|(i, &c)| if mode & (256 >> i) == 0 { b'-' } else { c })
         .collect();
     let mut row = vec![
-        format!("0x{:08x}", r[0] as u32).into_bytes(),
+        format!("0x{:08x}", ipc_key(r)).into_bytes(),
         id.to_string().into_bytes(),
         perms,
         owner.to_vec(),

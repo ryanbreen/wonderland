@@ -1,0 +1,32 @@
+#!/bin/bash
+
+set -o errexit -o nounset -o pipefail -o xtrace
+
+SCRIPT_DIRECTORY=$( cd "$( dirname "${BASH_SOURCE:-$0}" )" && pwd )
+ROOT_DIRECTORY=$(realpath $SCRIPT_DIRECTORY/../)
+
+PSL_FILE="public_suffix_list.dat"
+PSL_RULES="pslrules.js"
+PSL_FILE_PATH=$ROOT_DIRECTORY/$PSL_FILE
+PSL_RULES_PATH=$ROOT_DIRECTORY/$PSL_RULES
+
+if [ ! -f $PSL_FILE_PATH ]; then
+    wget --directory-prefix $ROOT_DIRECTORY https://publicsuffix.org/list/$PSL_FILE
+fi
+
+CONTENT=$(cat << END
+export const EXCEPTION_ENTRIES = new Set([
+$(cat $PSL_FILE_PATH | grep '^!'  | sed -e 's/^!//'                                | awk '{print $1}' | sed -e 's/\(.*\)/    "\1",/')
+]);
+
+export const WILDCARD_ENTRIES = new Set([
+$(cat $PSL_FILE_PATH | grep '^*.' | sed -e 's/^\*\.//'                             | awk '{print $1}' | sed -e 's/\(.*\)/    "\1",/')
+]);
+
+export const NORMAL_ENTRIES = new Set([
+$(cat $PSL_FILE_PATH | grep -v '^//' | grep -v '^$' | grep -v '^!' | grep -v '^*.' | awk '{print $1}' | sed -e 's/\(.*\)/    "\1",/')
+]);
+END
+)
+
+echo "$CONTENT" > $PSL_RULES_PATH

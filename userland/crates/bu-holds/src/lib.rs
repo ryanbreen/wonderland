@@ -214,13 +214,13 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
     // macOS reports a process's mappings one region per call. A walk of 962
     // processes took 4.8 s of CPU, so there a mapped file is found only as
     // the executable.
-    let maps = if p.native() {
+    let maps = if p.native() && cfg!(target_os = "macos") {
         vec![]
     } else {
         p.maps(pid).unwrap_or_default()
     };
     for map in maps {
-        let id = if cfg!(target_os = "linux") {
+        let id = if cfg!(any(target_os = "linux", target_os = "freebsd")) {
             Id {
                 device: map.device,
                 inode: map.inode,

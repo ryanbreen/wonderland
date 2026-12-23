@@ -22,6 +22,10 @@ hide missing names.
 Breenix processes have no security context, so -Z (--context) selects no
 process: a name then has no process found, and -Z alone exits 0 without
 sending a signal. Namespaces (-n, --ns) are refused.
+A process name is at most 15 bytes long, and the rest of a longer one is cut off.
+killall then looks for the whole name in
+the program's path and arguments. If they do not have it, 15 bytes are enough
+to match, unless \-e is given.
 .SH EXAMPLE
 .EX
 killall -i -s TERM myjob

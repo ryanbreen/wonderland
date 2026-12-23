@@ -1,0 +1,24 @@
+# What two runs cannot share, applied to both sides before they are compared. A pattern is a
+# Python regular expression over bytes, in which ^ and $ match at each line. The scripts are *,
+# or names from `run.py list` with commas between them. It is applied where the second column says:
+# to stdout, stderr, requests, files (the path and bytes of each file made), or one file by its path.
+name	where	scripts	pattern	replacement	reason
+version	requests	*	^((?i:user-agent): )(curl|Wget)/[0-9][0-9.]*	\1\2/{version}	The program's version in User-Agent. The rest of the header is compared.
+boundary	requests	*	-{24}[A-Za-z0-9]{22}	{boundary}	curl draws a multipart boundary at random. Its form and its place are compared.
+temporary	stdout,stderr,files	*	\btmp\.[A-Za-z0-9]{10}\b	{temporary}	mktemp draws the name at random.
+meter-updates	stderr	*	\r[ 0-9.kMGTP:d-]+(?=\r)		curl redraws its progress meter once a second and at the end. The last drawing is kept.
+meter-rates	stderr	*	\r((?: *[0-9.kMGTP]+){6})(?: +[0-9.kMGTP]+){2}(?: +[0-9:d-]+){3} +[0-9.kMGTP]+$	\r\1 {rates}	The meter's last six columns are speeds and times. The six before them, which are percentages and sizes, are compared.
+wget-clock	stdout,stderr,/work/wget.log,/work/spider.log	*	^(FINISHED -*|-*)[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?=--(?: |$)| \(| ERROR| URL:)	\1{time}	wget starts and ends its account of each transfer with the time of day.
+wget-speed	stdout,stderr,/work/wget.log,/work/spider.log	*	\([0-9.]+ [KMG]?B/s\)	({speed})	wget reports each transfer's speed.
+wget-dots	stdout,stderr,/work/wget.log,/work/spider.log	*	^( *[0-9]+K[ .,]+?(?: +[0-9]+%)?) +[0-9.]+[KMGT]?(?:([= ])[0-9.]+[smhd][0-9.smhd]*)?$	\1 {speed}\2{elapsed}	Each line of wget's dots ends with a speed, and most with a time. The dots and the percentage are compared.
+wget-total	stdout,stderr,/work/wget.log,/work/spider.log	*	^(Total wall clock time: |Downloaded: .* in )[0-9.]+[smhd][0-9.smhd ]*	\1{elapsed} 	wget ends a recursive run with the time it took.
+wget-hsts	files	*	^(\S+\t[0-9]+\t[01]\t)[0-9]{10}(\t[0-9]+)$	\1{time}\2	wget dates each host in ~/.wget-hsts. The host, its flag, and its age limit are compared.
+wget-convert	stdout,stderr	*	^(Converted links in [0-9]+ files in )[0-9.]+ seconds	\1{elapsed}	wget times the conversion of links.
+time-connect	stdout	curl/real-world/cleanstart-containers-ssl-testing	^Time: [0-9]+\.[0-9]{6}s$	Time: {elapsed}	The script prints how long a connection took.
+time-total	stdout	curl/real-world/lcurl-lcurl	\| [0-9]+\.[0-9]{6}s \|	| {elapsed} |	The script prints how long each request took.
+time-all	stdout	curl/real-world/scripts-curl-response	^( *time_\w+: +)(?!0\.000000s)[0-9]+\.[0-9]{6}s$	\1{elapsed}	The script prints the time to each point of a request. A zero, which means that the point was not reached, is compared.
+crawl-folder	stdout	wget/real-world/cfgov-crawl	(/tmp/wget-[0-9-]{19}-)[A-Za-z0-9]{8}	\1{temporary}	mktemp draws the last part of the name at random.
+crawl-time	stderr	wget/real-world/cfgov-crawl	^(real|user|sys)\t[0-9]+m[0-9.]+s$	\1 {elapsed}	The script runs wget under bash's time.
+zip-dates	/work/example.com-original.zip	wget/real-world/sherwood-webcopy	(?s)(PK\x03\x04.{6}|PK\x01\x02.{8}).{4}	\1{date}	zip records when each folder and file was made. The rest of the archive is compared.
+zip-times	/work/example.com-original.zip	wget/real-world/sherwood-webcopy	(?s)(UT\x09\x00\x03).{8}|(UT\x05\x00\x03).{4}	\1\2{date}	The same times, in the field that holds them to the second.
+pipeline-trace	stderr	batteries/real-world/skip-redirect-pslrules	^\+\+\+ (?:cat|grep|sed|awk) .*\n		The script traces itself with bash's xtrace, and the stages of a pipeline start in any order. Their output is compared.

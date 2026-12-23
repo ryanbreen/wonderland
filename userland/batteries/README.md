@@ -112,6 +112,10 @@ path that picks it, with the package or command that ties the two.
     text-pipeline	userland/fmt/src/lib.rs changes fmt, which the header names
     $ python3 userland/batteries/selector.py --base origin/main
 
+It also names the scripts in the real-world folders whose tables list a command the change
+affects. Those are other people's scripts, run against recorded servers;
+[`real-world/README.md`](real-world/README.md) describes them.
+
 `coverage.tsv` lists each (command, option group) the steps use, counted
 against `tools/breplay/options.tsv`. An option that requires an argument
 takes the next word as that argument when the word itself gives none, so

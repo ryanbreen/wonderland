@@ -51,8 +51,8 @@ fn elapsed(ticks: u64) -> String {
 /// proc_loadavg(5), or kern.boottime and getloadavg(3) on macOS.
 #[cfg(not(target_os = "macos"))]
 fn clock(proc: &Proc, _now: i64) -> io::Result<(u64, [f64; 3])> {
-    let up = std::fs::read_to_string(proc.procfs().join("uptime"))?;
-    let minutes = up
+    let up = proc.read("uptime")?;
+    let minutes = String::from_utf8_lossy(&up)
         .split('.')
         .next()
         .and_then(|s| s.parse::<u64>().ok())

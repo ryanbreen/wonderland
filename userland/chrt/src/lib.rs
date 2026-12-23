@@ -90,8 +90,16 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     }
     if has("max") {
         for (_, p, name) in POLICIES {
-            let (lo, hi) = sched_priority_range(p).map_err(|e| e.to_string())?;
-            out.line(format_args!("SCHED_{name} min/max priority : {lo}/{hi}"))
+            match sched_priority_range(p) {
+                Ok((lo, hi)) => {
+                    out.line(format_args!("SCHED_{name} min/max priority : {lo}/{hi}"))
+                }
+                // FreeBSD has only the first three.
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                    out.line(format_args!("SCHED_{name} is not supported"))
+                }
+                Err(e) => return Err(e.to_string().into()),
+            }
         }
         return Ok(());
     }
