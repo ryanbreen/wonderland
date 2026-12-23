@@ -365,6 +365,7 @@ dependencies = [
  "ed",
  "egrep",
  "elfedit",
+ "enosys",
  "env",
  "envsubst",
  "ex",
@@ -409,6 +410,7 @@ dependencies = [
  "getent",
  "getfacl",
  "getfattr",
+ "getino",
  "getopt",
  "getsubids",
  "gettext",
@@ -454,6 +456,7 @@ dependencies = [
  "ipcrm",
  "ipcs",
  "ipmaddr",
+ "iptunnel",
  "irqtop",
  "isosize",
  "join",
@@ -2738,6 +2741,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "enosys"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "env"
 version = "0.1.5"
 dependencies = [
@@ -3186,6 +3199,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "getino"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
 name = "getopt"
 version = "0.1.5"
 dependencies = [
@@ -3592,6 +3615,14 @@ dependencies = [
 
 [[package]]
 name = "ipmaddr"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sys",
+]
+
+[[package]]
+name = "iptunnel"
 version = "0.1.0"
 dependencies = [
  "bu-diag",

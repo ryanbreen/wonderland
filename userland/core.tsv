@@ -111,6 +111,7 @@ echo
 ed
 egrep
 elfedit
+enosys
 env
 envsubst
 ex
@@ -155,6 +156,7 @@ getconf
 getent
 getfacl
 getfattr
+getino
 getopt
 getsubids
 gettext
@@ -200,6 +202,7 @@ ipcmk
 ipcrm
 ipcs
 ipmaddr
+iptunnel
 irqtop
 isosize
 join

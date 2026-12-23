@@ -20,6 +20,9 @@ bu-pager = { path = "../bu-pager" }
 
 [dependencies]
 chgpasswd = { path = "../../chgpasswd" }
+enosys = { path = "../../enosys" }
+getino = { path = "../../getino" }
+iptunnel = { path = "../../iptunnel" }
 newusers = { path = "../../newusers" }
 groupmems = { path = "../../groupmems" }
 pwconv = { path = "../../pwconv" }
