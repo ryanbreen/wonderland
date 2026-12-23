@@ -9,6 +9,7 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, Result},
+    net::SocketAddrV4,
     path::{Path, PathBuf},
     str::FromStr,
 };
@@ -28,6 +29,16 @@ pub struct Open {
     pub path: PathBuf,
     pub metadata: Option<fs::Metadata>,
     pub info: Option<Vec<u8>>,
+    /// macOS gives a socket's addresses with its descriptor. Elsewhere they are
+    /// in the tables under `net`, by inode.
+    pub internet: Option<Internet>,
+}
+/// An IPv4 socket. `state` is numbered as in proc_net_tcp's `st` field.
+pub struct Internet {
+    pub tcp: bool,
+    pub local: SocketAddrV4,
+    pub peer: Option<SocketAddrV4>,
+    pub state: u8,
 }
 pub type Fields = BTreeMap<Vec<u8>, Vec<u8>>;
 pub type Counters = BTreeMap<Vec<u8>, u64>;
@@ -359,6 +370,7 @@ impl Proc {
                     path,
                     metadata,
                     info,
+                    internet: None,
                 },
             )
         };

@@ -6,7 +6,7 @@
 //! keyed one. Files with no macOS counterpart, such as smaps and io, do
 //! not exist here. A task directory is named by the thread's 64-bit ID, as
 //! pthread_threadid_np(3) reports it.
-use crate::Open;
+use crate::{Internet, Open};
 use bu_sys::procinfo as host;
 use std::{
     collections::BTreeMap,
@@ -244,6 +244,27 @@ pub fn links(pid: u32) -> Result<BTreeMap<u32, PathBuf>> {
     Ok(list.iter().map(|d| (d.fd as u32, link(d))).collect())
 }
 
+fn internet(s: &host::Internet) -> Internet {
+    let tcp = s.protocol == 6;
+    let peer = (!s.peer.ip().is_unspecified() || s.peer.port() != 0).then_some(s.peer);
+    Internet {
+        tcp,
+        local: s.local,
+        peer,
+        // The three TCP states observed here, as Linux numbers them. Any other
+        // is 0, which has no name. Linux shows a UDP socket as established (1)
+        // when it has a peer, and as closed (7) when it has none.
+        state: match (tcp, s.state) {
+            (true, 1) => 10,
+            (true, 4) => 1,
+            (true, 5) => 8,
+            (true, _) => 0,
+            (false, _) if peer.is_some() => 1,
+            (false, _) => 7,
+        },
+    }
+}
+
 /// Every descriptor's records, from one listing.
 pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
     let open = |d: &host::Descriptor| {
@@ -256,6 +277,7 @@ pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
                 path,
                 metadata,
                 info,
+                internet: d.internet.as_ref().map(internet),
             },
         )
     };
@@ -504,6 +526,34 @@ mod tests {
             open.metadata.as_ref().unwrap().ino(),
             file.metadata().unwrap().ino()
         );
+    }
+
+    #[test]
+    fn sockets_carry_their_addresses() {
+        use std::{
+            net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
+            os::fd::AsRawFd,
+        };
+        let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let open = Proc::new("/").open_files(std::process::id()).unwrap();
+        let find = |fd: i32| {
+            let s = open[&(fd as u32)].internet.as_ref().unwrap();
+            (
+                s.tcp,
+                SocketAddr::V4(s.local),
+                s.peer.map(SocketAddr::V4),
+                s.state,
+            )
+        };
+        // proc_net_tcp's states: 7 is closed, 10 listens, and 1 is established.
+        let local = udp.local_addr().unwrap();
+        assert_eq!(find(udp.as_raw_fd()), (false, local, None, 7));
+        let server = listener.local_addr().unwrap();
+        assert_eq!(find(listener.as_raw_fd()), (true, server, None, 10));
+        let ours = client.local_addr().unwrap();
+        assert_eq!(find(client.as_raw_fd()), (true, ours, Some(server), 1));
     }
 
     #[test]

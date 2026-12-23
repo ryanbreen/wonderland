@@ -85,6 +85,7 @@ fn snice_change_needs_room() {
     assert!(room_to_renice("snice", "select", 20).is_ok());
     let refused = room_to_renice("snice", "change", 20).unwrap_err();
     assert!(refused.contains("nice value of 20"), "{refused}");
+    assert!(refused.contains("--nice 15"), "{refused}");
 }
 
 /// utmp(5) records are wider on ARM64 than on x86-64, whatever the system.

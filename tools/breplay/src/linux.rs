@@ -341,11 +341,12 @@ fn process_table(program: &str) -> bool {
 }
 
 pub fn shared_domain(program: &str, case: &Case) -> bool {
-    case.env.contains_key("BTEST_PROCESS")
-        && matches!(
-            program,
-            "pgrep" | "pmap" | "pwdx" | "fuser" | "pidof" | "lsof" | "lsfd"
-        )
+    crate::holds_socket(program, &case.id)
+        || case.env.contains_key("BTEST_PROCESS")
+            && matches!(
+                program,
+                "pgrep" | "pmap" | "pwdx" | "fuser" | "pidof" | "lsof" | "lsfd"
+            )
 }
 
 fn restrict(rules: &OwnedFd) -> io::Result<()> {
@@ -483,7 +484,7 @@ pub fn command(
     }
     if shared_domain(program, case) {
         // landlock(7) subjects protected proc records to ptrace checks.
-        // Restrict the case thread here so both the command and the two
+        // Restrict the case thread here so both the command and its
         // workers inherit one domain.
         restrict(&rules)?;
         return Ok(cmd);

@@ -53,6 +53,8 @@ pub struct File {
     pub size: Option<u64>,
     pub pos: Option<u64>,
     pub access: u8,
+    /// The socket itself, where the descriptor's record holds its addresses.
+    socket: Option<net::Socket>,
 }
 impl File {
     fn new(fd: String, path: PathBuf, meta: Option<Metadata>, access: u8) -> Self {
@@ -101,6 +103,7 @@ impl File {
             size,
             pos: None,
             access,
+            socket: None,
         }
     }
     // proc_pid_fdinfo(5) gives octal flags. open(2) defines the two low
@@ -249,6 +252,7 @@ pub fn files(p: &Proc, pid: u32) -> Vec<File> {
         if let Some(info) = open.info {
             file.info(&info)
         }
+        file.socket = open.internet.map(Into::into);
         files.push(file)
     }
     files

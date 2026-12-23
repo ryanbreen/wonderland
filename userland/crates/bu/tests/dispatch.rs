@@ -44,6 +44,12 @@ fn shell_names_start_psh() {
         assert_eq!(out.status.code(), Some(0), "{name}: {out:?}");
         assert_eq!(out.stdout, format!("{name}\n").as_bytes(), "{name}");
     }
+    // The same names work as the first operand, and $0 is still the name given.
+    for name in ["psh", "sh", "ash"] {
+        let out = bu().args([name, "-c", "echo \"$0\""]).output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "bu {name}: {out:?}");
+        assert_eq!(out.stdout, format!("{name}\n").as_bytes(), "bu {name}");
+    }
     let out = bu().arg0("-nologin").output().unwrap();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     // The dash stands for a login shell only in the invoked name.

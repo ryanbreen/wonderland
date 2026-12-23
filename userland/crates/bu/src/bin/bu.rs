@@ -34,11 +34,6 @@ fn main() -> ExitCode {
     if let Some(rest) = name.as_bytes().strip_prefix(b"-") {
         name = OsStr::from_bytes(rest);
     }
-    if name == "sh" || name == "ash" {
-        // psh(1) answers to both. They are not in --list, so --install does not
-        // put another sh ahead of the system's.
-        name = OsStr::new("psh");
-    }
     if name == "bu" {
         argv.remove(0);
         let Some(command) = argv.first() else {
@@ -57,6 +52,11 @@ fn main() -> ExitCode {
             }
             _ => name = command,
         }
+    }
+    if name == "sh" || name == "ash" {
+        // psh(1) answers to both. They are not in --list, so --install does not
+        // put another sh ahead of the system's.
+        name = OsStr::new("psh");
     }
     let Some((_, _, pipe, entry)) = COMMANDS.iter().find(|(key, ..)| name == *key) else {
         let _ =

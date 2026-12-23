@@ -123,6 +123,7 @@ fn probe() {
         b"block" => loop {
             std::thread::park()
         },
+        b"niceness" => println!("{}", niceness()),
         // Return normally when the signal is ignored or stays pending.
         b"raise" => {
             let number = args[2].to_str().unwrap().parse().unwrap();
@@ -136,6 +137,10 @@ fn probe() {
         }
         _ => panic!("unexpected child"),
     }
+}
+
+fn niceness() -> i32 {
+    bu_sys::process::getpriority(bu_sys::process::Scope::Process, 0).unwrap()
 }
 
 fn main() {
@@ -177,6 +182,23 @@ fn main() {
         panic!("{staged:?}");
     };
     assert_eq!(summary["program"].to_string(), r#""clear""#);
+    // --nice counts from 0, whatever nice value the launcher has, and nice(1)
+    // counts from the launcher's. It cannot lower one.
+    let inherited = niceness();
+    assert!(inherited < 17, "run this test below nice 17");
+    for (wanted, expected) in [(inherited + 2, inherited + 2), (inherited, inherited + 1)] {
+        golden("niceness", format!("{expected}\n").as_bytes(), b"", "0\n");
+        fs::write(dir.join("manifest.json"),
+            r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"niceness","source":"manual","argv":["niceness"]}]}"#).unwrap();
+        let out = Command::new("/usr/bin/nice")
+            .args(["-n", "1", env!("CARGO_BIN_EXE_breplay"), "--nice"])
+            .arg(wanted.max(0).to_string())
+            .args(["--package", "probe"])
+            .args([env::current_exe().unwrap().as_path(), &dir, &root])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{wanted}: {out:?}");
+    }
     #[cfg(target_os = "linux")]
     {
         // Stand in for each command in the pinned image. The child has to
