@@ -70,6 +70,18 @@ fn all_stops_the_areas_in_use_last_first_and_then_fstabs() {
 }
 
 #[test]
+fn all_stops_each_area_by_the_exact_name_in_the_list() {
+    let root = Root::new("exact");
+    let tmp = root.0.join("tmp").display().to_string();
+    root.write("proc/swaps", &format!("Filename Type Size Used Priority\n{tmp}/two\\040(deleted) file 36 0 -2\n"));
+    root.write("etc/fstab", "");
+    // The call gets the name in the list, and not that of the other file. The
+    // reference drops the end of the name.
+    let refuse = |name: &str| (name != "two (deleted)").then_some(EINVAL);
+    assert_eq!(root.call(&["-av"], refuse), (0, "swapoff two (deleted)\n".into(), String::new()));
+}
+
+#[test]
 fn a_kernel_without_the_call_is_reported() {
     // Breenix without swap support has no /proc/swaps and answers ENOSYS. The
     // reference is silent here, and exits 0.

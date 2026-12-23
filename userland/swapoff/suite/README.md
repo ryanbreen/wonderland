@@ -17,6 +17,11 @@ replaced: `-a` over areas in use and over fstab, a tag found in the header of
 an area in use, the statuses for no memory, for other errors, and for a partial
 failure, a kernel without swap support, and the help and version output.
 
-`-a` differs in one way: it reports each area that the kernel would not stop,
-and it counts a failure of an fstab entry unless the area was not in use or
-does not exist. The reference says nothing about these.
+`-a` differs in two ways:
+
+- It reports each area that the kernel would not stop, and it counts a failure
+  of an fstab entry unless the area was not in use or does not exist. The
+  reference says nothing about these.
+- It stops each area by the exact name in `/proc/swaps`. The reference drops
+  one ` (deleted)` from the end, which the kernel adds for a file whose name is
+  gone, but which can also be part of a file's own name.

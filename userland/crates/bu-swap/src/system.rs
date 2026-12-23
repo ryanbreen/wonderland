@@ -24,6 +24,8 @@ pub fn page_size() -> u64 {
 /// One line of /proc/swaps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Active {
+    /// The path as listed. The kernel adds ` (deleted)` for a file whose name
+    /// is gone, but a file's own name can end in that too, so it stays.
     pub name: OsString,
     /// `file` or `partition`.
     pub kind: OsString,
@@ -38,11 +40,6 @@ fn parse(text: &[u8]) -> Vec<Active> {
     let line = |line: &[u8]| {
         let mut words = line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
         let name = bu_mount::unescape(words.next()?);
-        // The kernel marks a file whose name is gone.
-        let name = match name.as_bytes().strip_suffix(b" (deleted)") {
-            Some(name) => OsStr::from_bytes(name).to_owned(),
-            None => name,
-        };
         let kind = OsStr::from_bytes(words.next()?).to_owned();
         let mut size = || number(words.next()?)?.try_into().ok();
         let (size, used) = (size()?, size()?);
@@ -147,7 +144,7 @@ mod tests {
         let area = |name: &str, kind: &str, size, used, priority| Active { name: name.into(), kind: kind.into(), size, used, priority };
         assert_eq!(
             parse(text),
-            [area("/tmp/used name", "partition", 2097148, 0, 5), area("/tmp/old", "file", 100, 99, -2)]
+            [area("/tmp/used name", "partition", 2097148, 0, 5), area("/tmp/old (deleted)", "file", 100, 99, -2)]
         );
         assert!(parse(b"").is_empty());
     }

@@ -66,6 +66,18 @@ Some of the areas of \-a failed.
 .TP
 255
 A tag names no area.
+.PP
+With more than one
+.IR area ,
+or with areas and
+.BR \-a ,
+the status is the bitwise OR of the status of each. For example, 6 means that
+there was not enough memory for one area, and that another could not be
+stopped for another reason. Test for 255 first, since it holds every bit. The
+areas of
+.B \-a
+count together, as 32 or 64. A caller who is not the superuser gets 16 at the
+first refusal, whatever came before it.
 .SH FILES
 /etc/fstab, /proc/swaps, /dev/disk/by\-label, /dev/disk/by\-uuid
 .SH NOTES

@@ -25,7 +25,8 @@ AREA is a path, LABEL=, UUID=, PARTLABEL=, PARTUUID=, -L LABEL, or -U UUID.
 
 Exit status: 0 done, 2 not enough memory, 4 another failure, 16 usage error
 or not the superuser, 32 every area of -a failed, 64 some of them failed,
-and 255 no such area.
+and 255 no such area. The statuses of several areas are combined with a
+bitwise OR.
 ";
 
 // The statuses that swapoff(8) lists.

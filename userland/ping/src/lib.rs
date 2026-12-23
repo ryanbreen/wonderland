@@ -248,6 +248,30 @@ fn run(o: Options, ip: Ipv4Addr) -> io::Result<ExitCode> {
     })
 }
 
+/// The form of a command line that does not ask for IPv6.
+enum Form<'a> {
+    Four(Options<'a>, Ipv4Addr),
+    Six,
+}
+impl<'a> Form<'a> {
+    /// A destination with only an IPv6 address takes the options of that form,
+    /// so arguments that are wrong for IPv4 are an error only for another one.
+    fn choose(args: &'a [OsString]) -> Result<Self, OsString> {
+        let o = match Options::parse(args) {
+            Ok(o) => o,
+            Err(e) => {
+                let only_six = |host: &&OsStr| destination(host).is_err() && six::has_address(host);
+                return six::operand(args).filter(only_six).map(|_| Self::Six).ok_or(e);
+            }
+        };
+        match destination(o.host) {
+            Ok(ip) => Ok(Self::Four(o, ip)),
+            Err(_) if !o.ipv4 && six::has_address(o.host) => Ok(Self::Six),
+            Err(e) => Err(e.to_string().into()),
+        }
+    }
+}
+
 /// A lone --help or -? prints the help text.
 fn help(args: &[OsString]) -> bool {
     matches!(args, [arg] if arg == "--help" || arg == "-?")
@@ -282,9 +306,9 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
-    let result = Options::parse(&args).and_then(|o| match destination(o.host) {
-        Err(_) if !o.ipv4 && six::has_address(o.host) => Ok(six::main("ping", version, &args)),
-        ip => ip.and_then(|ip| run(o, ip)).map_err(|e| e.to_string().into()),
+    let result = Form::choose(&args).and_then(|form| match form {
+        Form::Four(o, ip) => run(o, ip).map_err(|e| e.to_string().into()),
+        Form::Six => Ok(six::main("ping", version, &args)),
     });
     match result {
         Ok(status) => status,

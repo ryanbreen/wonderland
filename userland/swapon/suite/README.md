@@ -26,3 +26,5 @@ These answers are Wonderland's own:
 - `-e` with an operand, and `-o nofail`, skip an area that does not exist, as
   the manual says. The reference reports it.
 - A FIFO is refused at once. The reference waits for a writer.
+- A name in `/proc/swaps` is shown whole. The reference drops one ` (deleted)`
+  from its end, which can be part of the file's own name.

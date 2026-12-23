@@ -5,7 +5,7 @@ use bu_sys::{
     icmp6::{interface_index, interface_name, source, Message, Setting, Socket, Trouble},
     signal::{sigaction, Sigaction, SIGINT, SIGQUIT},
 };
-pub use options::selected;
+pub use options::{operand, selected};
 use options::{Options, Parsed};
 use report::{loss, reply_time, trouble, Millis, Times};
 use std::{

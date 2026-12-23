@@ -261,6 +261,16 @@ pub fn selected(args: &[OsString]) -> bool {
     bu_opt::getopt_partial(&OPTIONS, args).0.options.iter().any(|option| ["6", "ipv6"].contains(&option.name))
 }
 
+/// The destination in arguments of ping that do not ask for IPv4. The options
+/// here include those of the IPv4 form, so either form's operand is found.
+pub fn operand(args: &[OsString]) -> Option<&OsStr> {
+    let parsed = bu_opt::getopt_partial(&OPTIONS, args).0;
+    match parsed.operands.as_slice() {
+        [host] if !parsed.options.iter().any(|option| option.name == "4") => Some(host),
+        _ => None,
+    }
+}
+
 /// Read the arguments. `root` is whether the caller is root.
 pub fn parse(args: &[OsString], root: bool) -> Result<Parsed, Stop> {
     let parsed = bu_opt::getopt_native(&OPTIONS, args).map_err(Stop::usage)?;

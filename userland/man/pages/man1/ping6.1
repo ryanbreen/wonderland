@@ -160,10 +160,16 @@ A raw socket needs privilege.
 A reply came, and with both \-c and \-w, all of them.
 .TP
 1
-No reply came, too few came before the deadline, or a number was invalid.
+No reply came, or too few came before the deadline. Also a value for
+.BR \-c ", " \-e ", " \-l ", " \-m ", " \-s ", " \-S ", " \-t ", or " \-w
+that is not a whole number, or is out of the option's range.
 .TP
 2
-Another error, such as an unknown host.
+Another error, such as a usage error or an unknown host. Also a bad value for
+.BR \-i ", " \-M ", " \-p ", " \-Q ", " \-T ", or " \-W ,
+and more than 3 for
+.B \-l
+without privilege.
 .SH NOTES
 On a kernel without IPv6 sockets, ping6 reports the error that socket(2)
 gives and exits with status 2.
