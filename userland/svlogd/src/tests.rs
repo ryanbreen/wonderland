@@ -6,10 +6,13 @@ use bu_service::tai::Time;
 
 #[test]
 fn patterns_follow_the_manual() {
-    let message = b"2005-12-18_09:13:50.97618 tcpsvd: info: pid 1977 from 127.0.0.1";
-    // Both patterns are svlogd(8)'s own examples.
+    // svlogd(8)'s own example. A time that svlogd adds is not part of the message,
+    // and the reference selects only the line without one.
+    let message = b"tcpsvd: info: pid 1977 from 127.0.0.1";
+    let stamped = [b"2005-12-18_09:13:50.97618 ", &message[..]].concat();
     assert!(!matches(b"*pid*", message));
     assert!(matches(b"*: *: pid *", message));
+    assert!(!matches(b"*: *: pid *", &stamped));
     for (pattern, text, expected) in [
         ("", "", true),
         ("", "a", false),
