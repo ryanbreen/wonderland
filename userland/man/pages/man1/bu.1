@@ -1,0 +1,45 @@
+.TH BU 1 "December 2026" "Wonderland"
+.SH NAME
+bu \- Run any Wonderland command from one program
+.SH SYNOPSIS
+.B bu COMMAND [ARGUMENT]...
+.br
+.B bu \-\-list
+.br
+.B bu \-\-version
+.br
+.B bu \-\-install DIR [\-\-symlink|\-\-hardlink] [\-\-privileged]
+.SH DESCRIPTION
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after. sh and ash are other names for psh. They are not in the list, so \-\-install does not put another sh ahead of the system's.
+.SH OPTIONS
+.TP
+.B \-\-list
+Print the name of each command, one per line.
+.TP
+.B \-\-version
+Print the version.
+.TP
+.B \-\-install DIR
+Create DIR if it is missing, and make a link to bu in it for each command except the privileged names below. An existing file is never replaced: the first one found ends the installation with an error. Afterward, print the names that were left out.
+.TP
+.B \-\-symlink
+With \-\-install, make symbolic links. This is the default.
+.TP
+.B \-\-hardlink
+With \-\-install, make hard links. DIR has to be on the file system that holds bu.
+.TP
+.B \-\-privileged
+With \-\-install, link the privileged names too: chage, chfn, chsh, crontab, expiry, gpasswd, mount, newgidmap, newgrp, newuidmap, passwd, sg, su, sudo, umount, wall, and write. Systems install these set\-user\-ID or set\-group\-ID. A link to bu cannot be, so most of them work only for root.
+.SH SECURITY
+Never make bu, or a link to it, set\-user\-ID or set\-group\-ID. The bit belongs to the file, so it would cover every command in it, and any user could read and replace root's files. bu refuses to run when its real and effective user or group IDs differ. It does not detect file capabilities, so do not give it any.
+.PP
+Wonderland has had no outside audit. Do not put it in place of the system's own tools, and do not rely on its TLS or SSH code to protect secrets.
+.SH EXIT STATUS
+The status of the command, 127 if there is no command of that name, 126 if bu was started set\-user\-ID or set\-group\-ID, 2 for a usage error, or 1 if \-\-install failed.
+.SH EXAMPLES
+.TP
+.B bu sort names.txt
+Run sort.
+.TP
+.B bu \-\-install ~/wonderland
+Make the links in a directory to put on PATH.
