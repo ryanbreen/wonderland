@@ -2,8 +2,8 @@
 
 A battery is a shell script of about a hundred steps that drives several
 commands together the way a person at a terminal would, from a committed
-input tree, and compares each step with goldens recorded from the reference
-(rulings DEV-583 and DEV-585). Each battery lives in its own directory:
+input tree, and compares each step with goldens recorded from the reference.
+Each battery lives in its own directory:
 
 | Path | Contents |
 |---|---|

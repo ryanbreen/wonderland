@@ -1,6 +1,6 @@
 # speedbench's rows, in the order a run takes them: Breenix's tools/speedbench/bench.py
 # runs them, and Wonderland's scripts/release-page.py scores them. Both repositories
-# keep this copy (scripts/wonderland.tsv, DEV-601(2)(c)).
+# keep this copy.
 # One row per line, tab-separated: name, tool, data, options, then the command's
 # arguments, one per field. data names the inputs (space-separated, empty for none).
 # options is `-` or space-separated key=value pairs that differ from the defaults:

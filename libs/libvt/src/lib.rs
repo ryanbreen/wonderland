@@ -18,9 +18,9 @@ pub const BG_COLOR: Color = Color::rgb(30, 30, 40);
 pub const FG_COLOR: Color = Color::rgb(204, 204, 204);
 
 // The eight base ANSI colors (SGR 30-37 and 40-47, indexed colors 0-7), our own
-// palette (ruling DEV-561(3)). The rule:
+// palette. The rule:
 // - Black, yellow, blue, and white take the desktop theme's own tone in that hue
-//   (libbui `Theme::dark()`, kept by the look approved in DEV-544): `Color::BLACK`,
+//   (Breenix's libbui `Theme::dark()`): `Color::BLACK`,
 //   `focus_ring` (255, 200, 60), `accent` (70, 130, 220), and `text_secondary`
 //   (180, 180, 180).
 // - Red, green, cyan, and magenta take the accent's HSL saturation (0.682) and

@@ -42,3 +42,5 @@ Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS
 On macOS and FreeBSD the mount table comes from the kernel's mount list.
 A plain detach uses unmount(2); \-l and \-f fail there.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

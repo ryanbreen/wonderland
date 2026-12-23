@@ -6,7 +6,7 @@ use std::io::SeekFrom;
 fn reason(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::UnexpectedEof => String::from("unexpected end of file"),
-        _ => e.to_string(),
+        _ => bu_diag::file_error(e),
     }
 }
 
@@ -89,7 +89,7 @@ impl Zip {
                     self.report
                         .warn(&[b" archive may be scrambled and not recoverable)"])?;
                 } else {
-                    self.report.warn(&[e.to_string().as_bytes()])?;
+                    self.report.warn(&[bu_diag::file_error(&e).as_bytes()])?;
                 }
                 self.report.warn(&[b"Can't use -F to fix (try -FF)"])?;
                 return Err(self

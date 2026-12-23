@@ -75,3 +75,14 @@ Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
 Copying and distribution of this file, with or without modification, are
 permitted in any medium without royalty provided the copyright notice and this
 notice are preserved.
+
+Transliteration tables
+----------------------
+
+iconv/src/translit-c-utf8.tsv and iconv/src/translit-c.tsv
+are compiled into iconv(1). They hold what the iconv program of the GNU C Library
+(Debian's libc-bin 2.41-12+deb13u5) writes with -t ASCII//TRANSLIT: 3,443 characters
+in the C.UTF-8 locale, and 1,784 in the C locale. They were made by running that program
+on those characters and recording its output, with bcapture. No source or data file of the
+GNU C Library was read or copied. The tables describe that library's behavior, and
+nearly all of what it transliterates is in them.

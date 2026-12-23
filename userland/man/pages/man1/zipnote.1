@@ -18,5 +18,8 @@ zipnote photos.zip > notes
 vi notes
 zipnote \-w photos.zip < notes
 .fi
+.SH LIMITS
+If the archive cannot be opened, zipnote names it with the reason and returns 1. Info-ZIP's zipnote 3.0 says
+that it was interrupted, and returns 9.
 .SH SEE ALSO
 zip(1), zipinfo(1)

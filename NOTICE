@@ -52,6 +52,15 @@ gives one, and applies to the files beside it. The scripts.tsv in each of the th
 folders names each script's project, commit, author, and license, which is MIT,
 BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Apache-2.0, Unlicense, or CC0-1.0.
 
+Root certificates, in the history only
+--------------------------------------
+
+Earlier commits hold userland/crates/bu-tls/tests/data/ca-certificates.der, test
+data that is no longer in the tree. It is a copy of Mozilla's list of root
+certificates, in the form that https://curl.se/ca/cacert.pem gives it, converted to
+DER. Mozilla publishes that list under the Mozilla Public License, Version 2.0
+(https://mozilla.org/MPL/2.0/), and those terms, not this repository's, apply to it.
+
 Hyphenation patterns
 --------------------
 
@@ -64,3 +73,21 @@ Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
 Copying and distribution of this file, with or without modification, are
 permitted in any medium without royalty provided the copyright notice and this
 notice are preserved.
+
+Transliteration tables
+----------------------
+
+userland/iconv/src/translit-c-utf8.tsv and userland/iconv/src/translit-c.tsv
+are compiled into iconv(1). They hold what the iconv program of the GNU C Library
+(Debian's libc-bin 2.41-12+deb13u5) writes with -t ASCII//TRANSLIT: 3,443 characters
+in the C.UTF-8 locale, and 1,784 in the C locale. They were made by running that program
+on those characters and recording its output, with bcapture. No source or data file of the
+GNU C Library was read or copied. The tables describe that library's behavior, and
+nearly all of what it transliterates is in them.
+
+Breenix's revisions as test data
+--------------------------------
+
+userland/crates/bu-diff/tests/data/history.tar.xz holds 600 pairs of Rust files from
+the history of Breenix (https://github.com/ryanbreen/breenix), which has the same
+author. Breenix has another license. These copies are offered under this repository's.

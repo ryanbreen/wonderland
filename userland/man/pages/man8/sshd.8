@@ -112,5 +112,7 @@ listener error; 255 for a configuration file error.
 .SH FILES
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key,
 ~/.ssh/authorized_keys, /var/log/auth.log
+.SH SECURITY
+This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO
 ssh(1), login(1), sftp(1), utmp(5)
