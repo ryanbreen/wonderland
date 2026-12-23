@@ -6,9 +6,10 @@ The daily options are `-s -n -i -l`. See
 The reference is XZ Utils 5.8.1 in the pinned Debian image. The cases run our
 cmp.
 
-On FreeBSD, where a descriptor above 2 has no name, cmp reads one of two expanded
-files from a named pipe, and its messages hold that pipe's path. The files under
-`hosts/freebsd` are the reference's with `{pipe}` in place of `/dev/fd/5`.
+On FreeBSD without fdescfs(4), a descriptor above 2 has no name, so cmp reads one of
+two expanded files from a named pipe, and its messages hold that pipe's path. The
+files under `hosts/freebsd` are the reference's with `{pipe:5}` in place of
+`/dev/fd/5`. It accepts that path, and `/dev/fd/5` where fdescfs is mounted.
 
 In `damaged`, xz's message about the file comes before cmp's about the end of the
 data, because the pipe stays open until the first is written.

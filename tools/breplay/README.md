@@ -254,9 +254,10 @@ trees shared. When the case sets `stdout_prefix_bytes`, the runner reads as
 many bytes as the host's file holds, so that file must reach as far into the
 output as the shared golden does. A `stderr` row shares everything but stderr. Use it where
 Breenix keeps its own words and the hosts follow the reference tool.
-`{pipe}` in a host's file stands for the named pipe that a command passes to its
-child on FreeBSD, where a descriptor above 2 has no name under `/dev/fd`. It
-matches that pipe's whole path in the case directory.
+`{pipe:N}` in a host's file stands for a pipe that a command passes to its child by
+name. It matches `/dev/fd/N`. FreeBSD has no such name above 2 unless fdescfs(4) is
+mounted, and there it matches the whole path of the named pipe that takes its place
+in the case directory.
 For scripted stty cases, use the host name in the `stty` row and the
 corresponding `macos-stty-save` or `freebsd-stty-save` field for restore.
 See the [macOS](../../userland/stty/suite/hosts/macos/README.md) and

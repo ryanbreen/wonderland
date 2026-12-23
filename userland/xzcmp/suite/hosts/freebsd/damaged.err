@@ -1,2 +1,2 @@
 xz: trunc.xz: Unexpected end of input
-cmp: EOF on {pipe} after byte 13, in line 3
+cmp: EOF on {pipe:5} after byte 13, in line 3
