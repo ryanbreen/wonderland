@@ -1,0 +1,6 @@
+zip (Wonderland) {version:zip}
+Methods: store, deflate, and bzip2
+ZIP64 and split archives: yes
+Encryption: no
+ZIPOPT: [none]
+ZIP: [none]
