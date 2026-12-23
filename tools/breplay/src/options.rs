@@ -249,6 +249,11 @@ impl Inventory {
                     .argv
                     .last()
                     .is_some_and(|a| !a.as_bytes().starts_with(b"-")),
+                // catman(8)'s sections follow its options, whose values are not digits.
+                "@section" if program == "catman" => case
+                    .argv
+                    .last()
+                    .is_some_and(|a| a.as_bytes().first().is_some_and(u8::is_ascii_digit)),
                 // ifconfig(8): an interface alone shows it; after it, up,
                 // down, or an address with its netmask configure it.
                 "@iface" if program == "ifconfig" => plain && case.argv.len() == 1,

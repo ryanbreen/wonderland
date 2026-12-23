@@ -183,6 +183,15 @@ case supplies them on the guest (see `userland/btest/README.md`). It mounts
 the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
 has them, for getsubids.
 
+apropos, whatis, accessdb, catman, and mandb read an index that each implementation
+keeps in its own format. When a fixture has an `index.db`, at its top or in one of its
+directories, the container replaces each with one that the reference's mandb makes from
+the same pages, and puts the directories' times back. Those cases and every case of
+mandb run as user and group 65534, because mandb as root changes the owner of what it
+writes. bu-harness puts a case's own directory in place of the container's in
+the messages of mandb and catman. manconv and zsoelim run from
+`/usr/libexec/man-db`.
+
 Use `--debian` for util-linux rev and column. For column, build a local
 image from the pinned Debian base with the bsdextrautils binary package
 installed. Set `BCAPTURE_COLUMN_IMAGE` to its full sha256 image ID when

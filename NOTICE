@@ -9,9 +9,10 @@ Cargo.toml declares
     license = "MIT OR Apache-2.0"
 
 This notice covers the whole repository. Two directories also carry their own
-notice: userland/NOTICE covers the packages listed in userland/core.tsv and the
-Unicode data in userland, and libs/libvt/NOTICE covers libvt and its Unicode
-table. Each of the two holds the full text of the Unicode License V3.
+notice: userland/NOTICE covers the packages listed in userland/core.tsv, the
+Unicode data in userland, and its hyphenation patterns, and libs/libvt/NOTICE
+covers libvt and its Unicode table. Each of the two holds the full text of the
+Unicode License V3.
 
 The license texts are the SPDX License List 3.27.0 texts of MIT and Apache-2.0
 (https://spdx.org/licenses/), with the copyright line of MIT filled in. The
@@ -39,3 +40,16 @@ userland/setfont/fonts/breen-8x16.psf are rasterized from DejaVu Sans Mono by
 userland/setfont/fonts/generate.py. The DejaVu fonts license, which includes
 the Bitstream Vera and Arev fonts terms, is in
 userland/setfont/fonts/LICENSE-DejaVu and applies to those two files.
+
+Hyphenation patterns
+--------------------
+
+userland/crates/bu-roff/data/hyph-en-us.txt holds the hyphenation patterns and
+exceptions for American English that nroff(1) uses, without the comments of the
+file they come from. These terms apply to that data:
+
+Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
+
+Copying and distribution of this file, with or without modification, are
+permitted in any medium without royalty provided the copyright notice and this
+notice are preserved.

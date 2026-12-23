@@ -28,6 +28,7 @@ if [ "$1" = rename ] && [ -x /usr/bin/rename.ul ]; then path=/usr/bin/rename.ul;
 if [ ! -x "$path" ]; then path=/usr/sbin/$1; fi
 case "$1" in
     sa1|sa2|sadc) path=/usr/libexec/sysstat/$1 ;;
+    manconv|zsoelim) path=/usr/libexec/man-db/$1 ;;
 esac
 test -f "$path" && test -x "$path" || exit 125
 # hugetop's image (hugetop.Dockerfile) is openSUSE, which keeps packages in rpm.
