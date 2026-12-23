@@ -119,3 +119,6 @@ bad-lzma1	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa9
 bad-lzma	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2
 bad-count	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2
 bad-flush	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2
+memlimit-fit	Breenix xz aarch64-unknown-linux-musl	decoded by sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2
+memlimit-ample	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2
+memlimit-decode	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 xz	xz-utils 5.8.1-1+deb13u2

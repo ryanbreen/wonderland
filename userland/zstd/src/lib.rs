@@ -9,9 +9,11 @@ use std::{
     process::ExitCode,
 };
 
+mod bench;
 mod convert;
 mod options;
 mod report;
+mod train;
 use bu_zstd::Dictionary;
 use options::{refuse, Mode, Options, Output, Refusal, BRIEF};
 
@@ -48,6 +50,10 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
             files.push(file);
         }
     }
+    if let Some(t) = o.train.take() {
+        o.files = files;
+        return train::run(&o, &t);
+    }
     if files.is_empty() {
         if linked != 0 && linked == named {
             return Ok(1);
@@ -56,6 +62,11 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
             eprintln!("please provide correct input file(s) or non-empty directories -- ignored ");
         }
         return Ok(0);
+    }
+    if let Some(b) = o.bench {
+        let dictionary = dictionary(&o)?.map(|(d, _)| d);
+        o.files = files;
+        return bench::run(version, &mut o, b, dictionary.as_ref());
     }
     if o.mode == Mode::List {
         if files.iter().any(|f| f == "-") {
@@ -79,7 +90,14 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     if o.display >= 3 {
         eprintln!("{}", bu_diag::version_line(name, version));
     }
-    Ok(convert::Run::new(&o, dictionary).all(&files))
+    let trace = match &o.trace {
+        Some(path) => Some(report::Trace::new(path, version).map_err(|e| {
+            let reason = format!(": {}\n", bu_diag::file_error(&e));
+            refuse(1, [b"zstd: ", path.as_bytes(), reason.as_bytes()].concat())
+        })?),
+        None => None,
+    };
+    Ok(convert::Run::new(&o, dictionary, trace).all(&files))
 }
 
 fn warn(o: &Options, file: &OsStr, end: &str) {

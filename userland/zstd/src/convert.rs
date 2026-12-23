@@ -1,7 +1,7 @@
 //! Open inputs, choose and write outputs, and run a codec between them.
 use crate::{
     options::{Format, Mode, Options, Output},
-    report::{self, Progress},
+    report::{self, Progress, Trace},
 };
 use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
@@ -19,6 +19,7 @@ use std::{
         },
     },
     path::{Component, Path, PathBuf},
+    time::Instant,
 };
 
 const STDIN: &[u8] = b"/*stdin*\\";
@@ -168,6 +169,7 @@ pub struct Run<'a> {
     /// What no output may replace: the inputs, also those that are skipped, and
     /// the outputs placed so far.
     taken: RefCell<BTreeSet<Id>>,
+    trace: Option<Trace>,
 }
 
 /// A yes or no from standard input.
@@ -179,7 +181,11 @@ fn agreed(question: &[u8]) -> bool {
 
 impl<'a> Run<'a> {
     /// `dictionary` comes with the metadata of the file that was read for it.
-    pub fn new(o: &'a Options, dictionary: Option<(Dictionary, Metadata)>) -> Self {
+    pub fn new(
+        o: &'a Options,
+        dictionary: Option<(Dictionary, Metadata)>,
+        trace: Option<Trace>,
+    ) -> Self {
         let inputs = o.files.iter().chain(&o.dictionary).chain(&o.patch_from);
         // An input can be a link: both it and its file count.
         let found = inputs.flat_map(|f| [fs::symlink_metadata(f), fs::metadata(f)]);
@@ -191,6 +197,7 @@ impl<'a> Run<'a> {
             dictionary: dictionary.map(|(d, _)| d),
             source,
             taken,
+            trace,
         }
     }
     fn say(&self, level: i32, text: impl AsRef<[u8]>) {
@@ -633,6 +640,7 @@ impl<'a> Run<'a> {
         if restores {
             with(&|p| p.start());
         }
+        let start = Instant::now();
         let reader = Count(input, &from, &tick);
         let copied = match sink {
             Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size),
@@ -650,6 +658,20 @@ impl<'a> Run<'a> {
         };
         with(&|p| p.clear());
         let sizes = (from.get(), to.get());
+        if let (Some(trace), Ok(false)) = (&self.trace, &copied) {
+            let level = if restores { None } else { Some(self.o.level) };
+            // One piece of work is too short to share.
+            let shared = self.o.workers > 1 && sizes.0 > 512 << 10;
+            let workers = if shared && !restores {
+                self.o.workers
+            } else {
+                0
+            };
+            let dictionary = self.dictionary.as_ref().map_or(0, Dictionary::len);
+            trace
+                .add(level, workers, dictionary, sizes, start.elapsed())
+                .map_err(|e| failed(b"trace", &e))?;
+        }
         match copied {
             Err(e) => Err(self.explain(name, &e)),
             Ok(true) => Ok(sizes),

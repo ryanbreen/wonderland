@@ -13,6 +13,7 @@ mod entropy;
 mod list;
 mod matcher;
 mod params;
+mod train;
 mod write;
 use checksum::Hash;
 pub use decode::{decode, decode_with, Limits};
@@ -20,6 +21,7 @@ pub use dict::Dictionary;
 pub use encode::{encode, encode_with, Settings};
 pub use list::{list, Listing};
 pub use params::{Long, Params, MAX_LEVEL, MIN_LEVEL};
+pub use train::{train, Trained, Training, SMALLEST};
 
 /// Decode recognized frames and pass other input through as zstdcat does.
 pub fn cat(input: impl Read, mut out: impl Write) -> Result<()> {

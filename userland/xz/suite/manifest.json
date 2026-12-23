@@ -536,6 +536,9 @@
     {"id": "bad-lzma1", "argv": ["--lzma1", "-c"], "source": "gnu"},
     {"id": "bad-lzma", "argv": ["-Flzma", "--lzma2", "-c"], "source": "gnu"},
     {"id": "bad-count", "argv": ["--delta", "--delta", "--delta", "--delta", "--delta"], "source": "gnu"},
-    {"id": "bad-flush", "argv": ["--flush-timeout=5", "-Flzma", "-c"], "source": "gnu"}
+    {"id": "bad-flush", "argv": ["--flush-timeout=5", "-Flzma", "-c"], "source": "gnu"},
+    {"id": "memlimit-fit", "argv": ["-T4", "--memlimit-compress=200MiB", "--no-adjust", "-c"], "source": "gnu", "cross_decode": true},
+    {"id": "memlimit-ample", "argv": ["-M", "100MiB", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"},
+    {"id": "memlimit-decode", "argv": ["--memlimit-decompress=100MiB", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"}
   ]
 }

@@ -39,6 +39,49 @@ fn wide(n: u64, width: usize) -> String {
     format!("{value:width$.digits$}{unit:>4}")
 }
 
+/// The file of --trace: a line of comma-separated values for each input.
+pub struct Trace {
+    file: File,
+    version: u64,
+}
+impl Trace {
+    /// Add to the file, with a header if it is new.
+    pub fn new(path: &OsStr, version: &str) -> io::Result<Self> {
+        let mut file = File::options().append(true).create(true).open(path)?;
+        if file.metadata()?.len() == 0 {
+            file.write_all(b"Algorithm, Version, Method, Mode, Level, Workers, Dictionary Size, Uncompressed Size, Compressed Size, Duration Nanos, Compression Ratio, Speed MB/s\n")?;
+        }
+        let parts = version.split('.').map(|n| n.parse().unwrap_or(0));
+        let version = parts.fold(0, |all, n: u64| all * 100 + n);
+        Ok(Self { file, version })
+    }
+    /// `level` is none when restoring.
+    pub fn add(
+        &self,
+        level: Option<i32>,
+        workers: usize,
+        dictionary: usize,
+        (from, to): (u64, u64),
+        time: Duration,
+    ) -> io::Result<()> {
+        let (method, plain, packed) = match level {
+            Some(_) => ("compress", from, to),
+            None => ("decompress", to, from),
+        };
+        let whole = level.is_none() && plain <= 128 << 10;
+        let mode = if whole { "single-pass" } else { "streaming" };
+        let level = level.unwrap_or(0);
+        let nanos = time.as_nanos();
+        let ratio = plain as f64 / packed.max(1) as f64;
+        let speed = plain as f64 * 1000.0 / nanos.max(1) as f64;
+        let line = format!(
+            "zstd, {}, {method}, {mode}, {level}, {workers}, {dictionary}, {plain}, {packed}, {nanos}, {ratio:.2}, {speed:.2}\n",
+            self.version
+        );
+        (&self.file).write_all(line.as_bytes())
+    }
+}
+
 /// Pad a name on the right. Names stay raw bytes.
 fn padded(name: &[u8], width: usize) -> Vec<u8> {
     let mut name = name.to_vec();
