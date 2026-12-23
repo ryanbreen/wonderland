@@ -54,6 +54,7 @@
       "fixture": "find"
     },
     {"id": "missing", "argv": ["x", "absent.zst"], "source": "gnu"},
+    {"id": "missing-beside-match", "argv": ["cat", "absent.zst", "log.zst"], "source": "gnu", "fixture": "log"},
     {"id": "extended", "argv": ["-En", "^(cat|ID).*[0-9]", "log.zst"], "source": "gnu", "fixture": "log"},
     {"id": "basic", "argv": ["-Gn", "c\\(a\\)t\\|ID", "log.zst"], "source": "gnu", "fixture": "log"},
     {"id": "perl", "argv": ["-Po", "ID=\\K\\d+", "log.zst"], "source": "gnu", "fixture": "log"},
