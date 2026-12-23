@@ -1,6 +1,6 @@
-"""Tests of selector.py: the four cases of ruling DEV-585 on the committed
+"""Tests of selector.py: its four cases on the committed
 batteries' headers, with a small workspace graph and with the real one, and
-the reason printed for each battery (DEV-591(2)(e)). The last test checks
+the reason printed for each battery. The last test checks
 that the batteries' files are tracked."""
 import contextlib
 import io

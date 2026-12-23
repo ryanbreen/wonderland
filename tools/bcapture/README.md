@@ -78,7 +78,8 @@ aarch64 or x86-64 musl target that matches the image.
 
 ## Archives and compressors
 
-For output files, use the [tree field](../../userland/btest/README.md#outputs-and-decoder-cases).
+For output files, use the [tree field](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/userland/btest/README.md#outputs-and-decoder-cases),
+which the guide of Breenix's own test runner describes.
 The static tree helper runs in the same disposable tmpfs as the reference.
 It appends the tree and its little-endian byte length to the stdout pipe.
 bcapture separates the streams before checking sizes or writing goldens.
@@ -208,7 +209,7 @@ A `BTEST_UNPRIVILEGED` case runs the reference as user and group 65534
 without those three capabilities, in a fixture directory that user owns. A
 `BTEST_ACCOUNTS` case mounts the fixture's `etc/passwd`, `etc/group`, and
 `etc/shadow` read-only over the image's, as btest's root directory for the
-case supplies them on the guest (see `userland/btest/README.md`). It mounts
+case supplies them on a Breenix guest. It mounts
 the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
 has them, for getsubids, newuidmap, and newgidmap. For swapon and swapoff it
 mounts the fixture's `etc/fstab` and `proc/swaps`, so neither command sees the
@@ -317,7 +318,7 @@ values as octal bytes, preserving trailing newlines.
 
 ## Scripted PTY captures
 
-Use the steps format in userland/btest/README.md. Build the static
+Use the steps format in [the guide of Breenix's test runner](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/userland/btest/README.md). Build the static
 driver for the Linux image architecture and point BCAPTURE_PTY to it.
 For an ARM64 image, from the checkout root, use
 
