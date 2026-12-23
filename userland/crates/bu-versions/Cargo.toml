@@ -172,6 +172,7 @@ getconf = { path = "../../getconf" }
 getent = { path = "../../getent" }
 getfacl = { path = "../../getfacl" }
 getfattr = { path = "../../getfattr" }
+getkeycodes = { path = "../../getkeycodes" }
 getopt = { path = "../../getopt" }
 getsubids = { path = "../../getsubids" }
 gettext = { path = "../../gettext" }
@@ -206,6 +207,7 @@ ifconfig = { path = "../../ifconfig" }
 ifdown = { path = "../../ifdown" }
 ifup = { path = "../../ifup" }
 inetd = { path = "../../inetd" }
+info = { path = "../../info" }
 infocmp = { path = "../../infocmp" }
 infotocap = { path = "../../infotocap" }
 install = { path = "../../install" }
@@ -221,6 +223,7 @@ irqtop = { path = "../../irqtop" }
 isosize = { path = "../../isosize" }
 join = { path = "../../join" }
 kbd_mode = { path = "../../kbd_mode" }
+kbdinfo = { path = "../../kbdinfo" }
 kbdrate = { path = "../../kbdrate" }
 kill = { path = "../../kill" }
 killall = { path = "../../killall" }
@@ -238,6 +241,7 @@ lexgrog = { path = "../../lexgrog" }
 link = { path = "../../link" }
 ln = { path = "../../ln" }
 loadkeys = { path = "../../loadkeys" }
+loadunimap = { path = "../../loadunimap" }
 locale = { path = "../../locale" }
 localedef = { path = "../../localedef" }
 locate = { path = "../../locate" }
@@ -349,6 +353,10 @@ printf = { path = "../../printf" }
 prlimit = { path = "../../prlimit" }
 prtstat = { path = "../../prtstat" }
 ps = { path = "../../ps" }
+psfaddtable = { path = "../../psfaddtable" }
+psfgettable = { path = "../../psfgettable" }
+psfstriptable = { path = "../../psfstriptable" }
+psfxtable = { path = "../../psfxtable" }
 psh = { path = "../../psh" }
 pslog = { path = "../../pslog" }
 pstree = { path = "../../pstree" }
@@ -414,6 +422,8 @@ sha224sum = { path = "../../sha224sum" }
 sha256sum = { path = "../../sha256sum" }
 sha384sum = { path = "../../sha384sum" }
 sha512sum = { path = "../../sha512sum" }
+shar = { path = "../../shar" }
+showconsolefont = { path = "../../showconsolefont" }
 showkey = { path = "../../showkey" }
 shred = { path = "../../shred" }
 shuf = { path = "../../shuf" }
@@ -480,10 +490,13 @@ umount = { path = "../../umount" }
 uname = { path = "../../uname" }
 uncompress = { path = "../../uncompress" }
 unexpand = { path = "../../unexpand" }
+unicode_start = { path = "../../unicode_start" }
+unicode_stop = { path = "../../unicode_stop" }
 uniq = { path = "../../uniq" }
 unix2dos = { path = "../../unix2dos" }
 unlink = { path = "../../unlink" }
 unlzma = { path = "../../unlzma" }
+unshar = { path = "../../unshar" }
 unxz = { path = "../../unxz" }
 unzip = { path = "../../unzip" }
 unzstd = { path = "../../unzstd" }

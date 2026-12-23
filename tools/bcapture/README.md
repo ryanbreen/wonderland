@@ -294,6 +294,7 @@ captures contains the following binary packages.
 | ed | 1.21.1-1 |
 | fbset | 2.1-34 |
 | groff-base | 1.23.0-9 |
+| info | 7.1.1-1+b1 |
 | kbd | 2.7.1-2 |
 | less | 668-1 |
 | man-db | 2.13.1-1 |
