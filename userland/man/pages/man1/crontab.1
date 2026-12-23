@@ -17,3 +17,5 @@ Use five fields for minute, hour, day of month, month, and day of week, then a s
 Set CRON_TZ for subsequent schedules and MAILTO for output delivery. An empty MAILTO disables mail.
 .PP
 The installed program manages /var/spool/cron/crontabs. A private directory selected with \-c uses the file crontab and permanently drops installed privileges.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

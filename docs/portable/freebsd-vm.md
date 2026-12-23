@@ -1,5 +1,11 @@
 # FreeBSD replay guest
 
+This page records how the maintainers replay the suites on FreeBSD: their own Incus
+guest, reached through `scripts/freebsd-vm.sh` and a private configuration file, and
+what the runs showed. On a FreeBSD 15.2 machine of your own, build breplay and the
+commands there and follow the [breplay guide](../../tools/breplay/README.md) instead.
+The [observations](#probe-record) hold for any such machine.
+
 Use the unprivileged account on the private Incus guest for trusted suites
 except [chroot](#chroot-in-a-temporary-jail).
 The VM is the isolation boundary. The runner starts a new session, caps CPU
@@ -289,7 +295,7 @@ and reason come from breplay's JSON, with a dash for a null detail.
 
 The 161 suites account for 2,495 cases. Of these, 2,464 passed, 0 failed,
 and 31 were unsupported. Of the 161 suites, 149 passed in full, and 12
-included unsupported cases. Of the 18 failures in #4049, 17 passed, and
+included unsupported cases. Of the 18 failures in the run before it, 17 passed, and
 tar `clamped` required a facility absent on this host.
 
 The runner reported 15 privileged cases and 16 under “host lacks the
@@ -298,7 +304,7 @@ watch `key-suspend` needs supervision of a stopped foreground job, which
 this version of playback lacks. FreeBSD supports job control. The table
 preserves that run's label for audit, and the case remains unverified.
 Replay now supervises this foreground job and compares its stopped and
-final terminal settings with the shared capture (#4053).
+final terminal settings with the shared capture.
 
 ### Release run observations
 
@@ -326,7 +332,7 @@ observations and earn no credit on the release page.
 * chroot(2) needs root. `security.bsd.unprivileged_chroot` was 0, so the
   unprivileged runs reported `identity`, `groups`, and `directory` as unsupported.
 
-### FreeBSD 15.2 observations for #4049
+### FreeBSD 15.2 observations
 
 * On a regular file, `stat -f '%r'` returned 18446744073709551615.
   Encoding that sentinel overflowed the cpio fields and left only the
@@ -429,12 +435,12 @@ again. The [replay record](freebsd-15.2/replay.tsv) gives the result by case.
   records to stat(1) with an unsigned decimal operand as the raw device
   number. `high_device_numbers` records the inputs and outputs. Input
   1099511627776 produced (256, 0). Bits 32 through 39 are unused.
-* Under ruling DEV-478(1) for #4021, `files` asserts EMLINK for O_NOFOLLOW
+* `files` asserts EMLINK for O_NOFOLLOW
   on a final symlink and ELOOP for a loop on FreeBSD, as open(2) documents.
   Linux and macOS keep the equality.
   `native_queries_and_scan_error` also checks the terminal attribute and
   signal-mask queries.
-* Under ruling DEV-479(2) for #4034, `files` asserts on FreeBSD that a new
+* `files` asserts on FreeBSD that a new
   file takes the containing directory's group, as open(2) documents. Linux
   and macOS keep the effective group assertion. fd(4) states that devfs(4)
   provides only `/dev/fd/0` to `/dev/fd/2` unless fdescfs(4) is mounted.

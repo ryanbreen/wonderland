@@ -20,5 +20,8 @@ Group consecutive members instead of fitting larger entries first.
 .TP
 .B \-t
 Report the number of parts without writing them.
+.SH LIMITS
+If the archive cannot be opened, zipsplit names it with the reason and returns 1. Info-ZIP's zipsplit 3.0 says
+that it was interrupted, and returns 9.
 .SH SEE ALSO
 zip(1), zipinfo(1)

@@ -1,4 +1,4 @@
-//! Hand-built members for rules C1 to C9 of docs/lzop-format.md.
+//! Hand-built members for rules C1 to C9 of Breenix's docs/lzop-format.md.
 use bu_crc::{adler32, crc32};
 use bu_lzo::*;
 use std::io;

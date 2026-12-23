@@ -11,7 +11,7 @@ use std::{
 };
 
 const HELP: &str = "Usage: lspci [-v] [-nn] [-k]
-List PCI functions in address order. Breenix has no pci.ids database.
+List PCI functions in address order, by number. It has no database of names.
   -n    print bare numeric codes
   -nn   put numeric codes in brackets
   -k    include the subsystem and bound driver

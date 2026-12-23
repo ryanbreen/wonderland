@@ -64,5 +64,7 @@ in /etc/subuid can be root in a new namespace, with 65535 more IDs:
 unshare -U sleep 60 &
 newuidmap $! 0 1000 1 1 100000 65535
 .EE
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO
 newgidmap(1), getsubids(1), unshare(1), subuid(5), user_namespaces(7)

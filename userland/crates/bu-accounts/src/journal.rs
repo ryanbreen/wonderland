@@ -8,7 +8,7 @@
 //! every copy, takes no destructive step, and fails with a message that names
 //! the journal directory. That holds for any error, for an unknown state of the
 //! writer, and for unexpected file content. Recovery may refuse. It may never
-//! guess. (claim-lint:ok: normative rule; userland/crates/bu-shadow/src/commands/tests.rs)
+//! guess. userland/crates/bu-shadow/src/commands/tests.rs injects the errors and the states.
 //!
 //! # The states
 //!

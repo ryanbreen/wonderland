@@ -15,8 +15,8 @@ use std::{
 };
 
 const HELP: &str = "Usage: lsusb [-v] [-t]
-List USB devices by bus and address. Breenix has no usb.ids database.
-Device strings come from the hardware.
+List USB devices by bus and address. It has no database of names, so the
+strings come from the devices.
   -v, --verbose   show descriptors, or add IDs to the tree
   -t, --tree      group active interfaces by bus and port
 ";
