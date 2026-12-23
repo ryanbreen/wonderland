@@ -1,0 +1,4 @@
+script	passes	recorded	requests	bytes	sha256	hosts
+batteries/real-world/proof/fetch-page	1	2026-12-23	3	16163	eb095a9fcc54e6dd54aaa4bc8a1ce7f3f861c0aa2e000dfe8a0da41d847655af	www.iana.org
+batteries/real-world/proof/mirror-file	1	2026-12-23	5	51168	44dd9b126d41162569f573412f705d2db158e598fa24c149a82080433b25ba0f	data.iana.org
+batteries/real-world/proof/zone-release	1	2026-12-23	2	477305	391683fa899108e9530c4edb31836c5d6b02b9dbca40f3264654280d5fb99772	data.iana.org
