@@ -285,6 +285,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     && !case.argv.iter().any(|a| a == "-L")
             }
             "flock" => case.argv.iter().any(|a| a == "-c"),
+            "zip" => case.argv.iter().any(|a| a == "-TT"),
             "watch" => !matches!(case.id.as_str(), "direct" | "invalid"),
             _ => false,
         }

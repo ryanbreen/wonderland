@@ -184,6 +184,12 @@ fn sync_point(data: &[u8]) -> Option<usize> {
     None
 }
 
+/// A short input doesn't need a chain for the whole window.
+fn fitted(mut p: Params, positions: usize) -> Params {
+    p.chain = p.chain.min(positions.max(1 << 17).ilog2() + 2);
+    p
+}
+
 fn first(m: &mut Matcher, dictionary: Option<&Dictionary>) {
     m.recent = dictionary.map_or([1, 4, 8], |d| d.offsets);
 }
@@ -238,7 +244,8 @@ fn parallel<R: Read>(
             is_first = false;
         }
         let run = |job: &Job| {
-            let mut m = Matcher::new(s.params, s.long, limit, &job.data[..job.start], job.first);
+            let params = fitted(s.params, job.data.len());
+            let mut m = Matcher::new(params, s.long, limit, &job.data[..job.start], job.first);
             if job.first {
                 first(&mut m, s.dictionary);
             }
@@ -278,7 +285,12 @@ fn serial<R: Read>(
     limit: usize,
 ) -> Result<()> {
     let content = s.dictionary.map_or(&[][..], |d| &d.content);
-    let mut m = Matcher::new(s.params, s.long, limit, content, true);
+    let mut params = s.params;
+    source.fill(BLOCK + 1)?;
+    if source.ended {
+        params = fitted(params, content.len() + source.ahead.len());
+    }
+    let mut m = Matcher::new(params, s.long, limit, content, true);
     first(&mut m, s.dictionary);
     let mut packed = Vec::new();
     let mut spent = [Duration::ZERO; 2];
