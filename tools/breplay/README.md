@@ -104,6 +104,10 @@ port on loopback. On macOS that is the runner. On Linux a command cannot read th
 descriptors of the runner, which is outside its Landlock domain, so a worker inside
 the domain holds a copy of the socket.
 
+A fixture file with `"owner_ids": true` has `{uid}` and `{gid}` in its `text`
+replaced by the IDs of the file's owner, the account that runs the case. bu-case
+makes the replacement, so breplay, btest, and bcapture all do it.
+
 The `kill` and `renice` fixtures substitute the PID of a sandboxed `cat` reading from
 a private pipe. After the command exits, the runner requires the specified
 signal or a live child that exits successfully on EOF. On macOS and FreeBSD the nested
@@ -124,7 +128,8 @@ Linux grants read and execute access to the staged helper for those cases.
 The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
 write access. The `namei`, `lastcomm`, and `sa` suites read the same two
-files to name users and groups.
+files to name users and groups. So does the `owners` case of `find`, which
+macOS also allows, to look up the owner and the group of a file.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can

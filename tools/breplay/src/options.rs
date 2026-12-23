@@ -420,8 +420,12 @@ impl Inventory {
                 && word.starts_with(b"-")
                 && word.len() > 1
                 && word[1..].iter().all(u8::is_ascii_digit);
+            // find(1) writes the level of -O in the same argument.
+            let level = program == "find" && word.len() > 2 && word.starts_with(b"-O");
             let key = if program == "find" && word.starts_with(b"-newer") && word.len() == 8 {
                 b"-newerXY".as_slice()
+            } else if level {
+                b"-O".as_slice()
             } else if numeric_signal {
                 b"-s".as_slice()
             } else if word.starts_with(b"--") || program == "dd" {
@@ -431,7 +435,7 @@ impl Inventory {
             };
             if let Some(option) = self.spellings.get(key) {
                 credit(program, &mut found, option.name);
-                if option.required && !numeric_signal && !word.contains(&b'=') {
+                if option.required && !numeric_signal && !level && !word.contains(&b'=') {
                     args.next();
                 }
                 continue;
@@ -647,6 +651,7 @@ impl Inventory {
                             | "lzgrep"
                             | "lzegrep"
                             | "lzfgrep"
+                            | "zstdgrep"
                     );
             let names = if exercised {
                 self.matches(program, case)

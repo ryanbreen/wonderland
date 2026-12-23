@@ -1,6 +1,15 @@
 use std::{env, fs, process::Command};
 
 #[test]
+fn an_attached_level_does_not_take_the_next_word() {
+    let find = option_map("find");
+    assert!(
+        find.contains(r#""fold":["-O","-ilname","-ipath","-iregex","-lname","-o"]"#),
+        "{find}"
+    );
+}
+
+#[test]
 fn numeric_forms_exclude_modern_counts() {
     let head = option_map("head");
     assert!(head.contains(r#""first":["@-NUM"]"#), "{head}");
@@ -255,6 +264,7 @@ fn usage_errors_do_not_exercise_options_but_differences_do() {
         assert!(map.contains(&format!("\"{case}\":[]")), "{map}");
     }
     assert!(option_map("cmp").contains(r#""quiet":["-s"]"#));
+    assert!(option_map("zstdgrep").contains(r#""binary-skip":["-I"]"#));
 }
 
 #[test]

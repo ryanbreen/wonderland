@@ -606,6 +606,12 @@ fn run_case(
         .mode(0o700)
         .create(dir)
         .op("create case directory")?;
+    // On macOS and FreeBSD a file takes the group of its directory, which for a
+    // directory in /tmp is not the caller's. test -G and the set-group-ID bit
+    // need the caller's group.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    std::os::unix::fs::chown(dir, None, Some(bu_sys::effective_gid()))
+        .op("set case directory group")?;
     if let Some(name) = &case.fixture {
         let spec = fs::read_to_string(suite.join("fixtures").join(format!("{name}.json")))
             .op("read fixture")?;
@@ -622,33 +628,6 @@ fn run_case(
                 return variant.refused_name();
             }
             return Err(format!("fixture {name}: {e}").into());
-        }
-    }
-    #[cfg(target_os = "macos")]
-    if program == "tar" && case.id == "mapped" {
-        // The capture maps the fixture owner's IDs, which vary by host.
-        use std::os::unix::fs::MetadataExt;
-        let member = fs::metadata(dir.join("member")).op("stat tar member")?;
-        for (map, id, dest) in [
-            ("u", member.uid(), "archive:41"),
-            ("g", member.gid(), "staff:42"),
-        ] {
-            let path = dir.join(map);
-            let key = format!("+{id} ");
-            if !fs::read_to_string(&path)
-                .op("read tar ID map")?
-                .lines()
-                .any(|line| line.starts_with(&key))
-            {
-                writeln!(
-                    fs::OpenOptions::new()
-                        .append(true)
-                        .open(path)
-                        .op("open tar ID map")?,
-                    "{key}{dest}"
-                )
-                .op("write tar ID map")?;
-            }
         }
     }
     if !variant.names_supported(dir)? {
