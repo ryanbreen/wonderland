@@ -14,7 +14,8 @@ use std::{
 
 #[derive(Default)]
 pub struct Variant<'a> {
-    stdout: bool,
+    /// The directory under `hosts` that holds this host's stdout.
+    stdout: Option<&'static str>,
     stderr: bool,
     nice: bool,
     stty: bool,
@@ -81,7 +82,7 @@ fn host_prefix_keeps_the_shared_checks() {
         };
         assert_eq!(words(&host), words(&shared), "{id}");
         let declared = Variant {
-            stdout: true,
+            stdout: Some("freebsd"),
             ..Variant::default()
         };
         assert_eq!(declared.prefix(case, &host), Some(host.len()));
@@ -122,8 +123,18 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
             .entry(case.id.as_str())
             .or_insert_with(Variant::default);
         match declaration {
-            (Some("stdout"), Some(os @ ("linux" | "macos" | "freebsd")), None) => {
-                variant.stdout |= os == env::consts::OS;
+            // utmp(5) records differ by architecture on every system.
+            (Some("stdout"), Some(host @ ("linux" | "macos" | "freebsd" | "x86_64")), None) => {
+                let ours = [env::consts::OS, env::consts::ARCH];
+                if let Some(ours) = ours.into_iter().find(|name| *name == host) {
+                    if variant
+                        .stdout
+                        .replace(ours)
+                        .is_some_and(|other| other != ours)
+                    {
+                        return Err(format!("{id}: more than one stdout").into());
+                    }
+                }
             }
             (Some("stderr"), Some(os @ ("linux" | "macos" | "freebsd")), None) => {
                 variant.stderr |= os == env::consts::OS;
@@ -244,7 +255,9 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
             }
             _ => return Err(format!("hosts.tsv: invalid declaration {line:?}").into()),
         }
-        if variant.stdout && (variant.stty || variant.nice) || variant.stderr && variant.stty {
+        if variant.stdout.is_some() && (variant.stty || variant.nice)
+            || variant.stderr && variant.stty
+        {
             return Err(format!("{id}: conflicting output variants").into());
         }
     }
@@ -265,7 +278,8 @@ pub fn answered<'a>(suite: &'a Suite, variants: &BTreeMap<&str, Variant<'_>>) ->
 fn tool(path: &str, args: &[OsString]) -> Result<Vec<u8>> {
     let result = Command::new(path).args(args).output().op("run host tool")?;
     if !result.status.success() || !result.stderr.is_empty() {
-        return Err(format!("{path} {args:?}: {}", result.status).into());
+        let reason = String::from_utf8_lossy(&result.stderr);
+        return Err(format!("{path} {args:?}: {}: {}", result.status, reason.trim_end()).into());
     }
     Ok(result.stdout)
 }
@@ -390,7 +404,7 @@ impl Variant<'_> {
     /// longer than the shared one, so its length decides how far to check.
     pub fn prefix(&self, case: &Case, expected: &[u8]) -> Option<usize> {
         match case.stdout {
-            Stdout::Prefix(_) if self.stdout => Some(expected.len().max(1)),
+            Stdout::Prefix(_) if self.stdout.is_some() => Some(expected.len().max(1)),
             Stdout::Prefix(n) => Some(n),
             _ => None,
         }
@@ -464,14 +478,18 @@ impl Variant<'_> {
         }
         for (declared, extension, expected) in [
             (self.stdout, "out", &mut golden.out),
-            (self.stderr, "err", &mut golden.err),
+            (
+                self.stderr.then_some(env::consts::OS),
+                "err",
+                &mut golden.err,
+            ),
         ] {
-            if !declared {
+            let Some(host) = declared else {
                 continue;
-            }
+            };
             let path = suite
                 .join("hosts")
-                .join(env::consts::OS)
+                .join(host)
                 .join(format!("{}.{extension}", case.id));
             let file = File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             expected.clear();

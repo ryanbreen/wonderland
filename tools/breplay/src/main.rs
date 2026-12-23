@@ -162,6 +162,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("unshar", _) => names.extend([
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
         ]),
+        ("chroot", "shell") => names.push("psh"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -191,6 +192,46 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
     }
     names
 }
+
+/// These cases look for the process that holds a bound UDP socket. On macOS the
+/// runner is that process. On Linux a command cannot read the descriptors of a
+/// process outside its Landlock domain, so there a worker inside it takes a copy
+/// of the socket.
+#[cfg(target_os = "linux")]
+fn holds_socket(program: &str, id: &str) -> bool {
+    matches!(
+        (program, id),
+        ("fuser", "closed-stdout") | ("lsof", "bound")
+    )
+}
+
+/// Raise the runner to a nice value counted from 0. nice(1) counts from its
+/// caller's own value, which zsh sets to 5 for a background job. A runner that is
+/// already nicer stays as it is.
+fn renice_to(value: &str) -> Result<()> {
+    let wanted: i32 = value.parse()?;
+    if !(0..=19).contains(&wanted) {
+        return Err("--nice takes a value from 0 to 19".into());
+    }
+    if host::priority().op("getpriority")?.0 < wanted {
+        process::setpriority(process::Scope::Process, 0, wanted).op("setpriority")?;
+    }
+    Ok(())
+}
+
+/// snice's change case sets a worker to nice 18. An ordinary account can only
+/// raise a nice value, and the workers inherit the runner's.
+fn room_to_renice(program: &str, id: &str, inherited: i32) -> std::result::Result<(), String> {
+    if (program, id) == ("snice", "change") && inherited >= SNICE_CHANGE {
+        return Err(format!(
+            "this case raises a worker to nice {SNICE_CHANGE}, and the runner has a nice value of \
+             {inherited}: start breplay below {SNICE_CHANGE}, with --nice 15 in place of nice -n 15, \
+             which adds to the caller's own value"
+        ));
+    }
+    Ok(())
+}
+const SNICE_CHANGE: i32 = 18;
 
 fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
@@ -549,6 +590,7 @@ fn run_case(
     if start >= deadline {
         return Err("case or suite timed out before setup".into());
     }
+    room_to_renice(program, &case.id, host::priority().op("getpriority")?.0)?;
     let dir = budget.dir;
     let mut goldens = variant
         .goldens(suite, case)
@@ -624,6 +666,10 @@ fn run_case(
     let image = (case.env.contains_key("BTEST_PROCESS") && selectors::allowed(program, case))
         .then(|| File::open(env::current_exe()?))
         .transpose()?;
+    #[cfg(target_os = "linux")]
+    let holder_image = holds_socket(program, &case.id)
+        .then(|| File::open(env::current_exe()?))
+        .transpose()?;
     let mut cmd = command(binary, dir, case, program, slave).op("prepare case command")?;
     let io_start = Instant::now();
     cmd.current_dir(dir).env_clear();
@@ -640,6 +686,11 @@ fn run_case(
         cmd.env("TMPDIR", "/tmp");
         #[cfg(not(target_os = "macos"))]
         cmd.env_remove("TMPDIR");
+    }
+    // The golden has psh's prompts. psh is /bin/sh on the guest, where the case
+    // leaves SHELL unset, but a host's own /bin/sh writes others.
+    if program == "chroot" && case.id == "shell" {
+        cmd.env("SHELL", binary.with_file_name("psh"));
     }
     // Let which use its documented default search path when PATH is absent.
     if program != "which" {
@@ -774,6 +825,15 @@ fn run_case(
     }
     let client = daemon::Client::prepare(&mut cmd, program, &case.id)?;
     let peer = peer::Peer::start(program, &case.id)?;
+    #[cfg(target_os = "linux")]
+    let holder = match holder_image {
+        Some(image) => {
+            let socket = peer.held().ok_or("the peer holds no socket")?;
+            let socket = socket.try_clone().op("duplicate held socket")?;
+            Some(process_fixture::Holder::start(dir, image, socket.into()).op("start holder")?)
+        }
+        None => None,
+    };
     let prefix = variant.prefix(case, &goldens.out);
     #[cfg(target_os = "linux")]
     let result = if let Some(script) = &case.script {
@@ -799,10 +859,14 @@ fn run_case(
         tree.as_mut(),
     )?;
     client.finish()?;
+    #[cfg(target_os = "linux")]
+    if let Some(holder) = holder {
+        holder.finish().op("release holder")?;
+    }
     peer.finish()?;
     if let Some(workers) = tree {
         if program == "snice" && case.id == "change" {
-            workers.check_nice(18)?;
+            workers.check_nice(SNICE_CHANGE)?;
         }
         workers.finish()?;
     }
@@ -1120,8 +1184,17 @@ fn run() -> Result<bool> {
     }
     let rooted = host::contained_root()?;
     let mut args = env::args_os().skip(1);
-    const USAGE: &str = "Usage: breplay [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]";
-    let first = args.next().ok_or(USAGE)?;
+    const USAGE: &str =
+        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]";
+    let mut first = args.next().ok_or(USAGE)?;
+    if first == "--nice" {
+        let value = args
+            .next()
+            .and_then(|s| s.into_string().ok())
+            .ok_or(USAGE)?;
+        renice_to(&value)?;
+        first = args.next().ok_or(USAGE)?;
+    }
     if first == "--option-map" {
         if rooted {
             return Err("option mapping requires an unprivileged account".into());

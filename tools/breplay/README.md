@@ -1,6 +1,6 @@
 # Replay a userland suite on a host
 
-`breplay [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]` runs the cases in
+`breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]` runs the cases in
 `SUITE/manifest.json` as the invoking account. Use an unprivileged account
 except for chroot on Linux and FreeBSD as described below. It requires
 a trusted, prebuilt command for the host and a trusted suite. It does no
@@ -24,15 +24,19 @@ dependency tree, run
 
 ```sh
 userland/target/release/bu --install ./links
-nice -n 15 tools/breplay/target/release/breplay --package bu ./links/find userland/find/suite ./find-work
+tools/breplay/target/release/breplay --nice 15 --package bu ./links/find userland/find/suite ./find-work
 ```
+
+`--nice 15` raises the runner to nice 15, counted from 0. `nice -n 15` adds to the
+caller's own value instead, so from a zsh background job, which zsh starts at 5, it
+reaches the limit. A runner that already has a higher value keeps it.
 
 From the repository root, with a compatible build of clear:
 
 ```sh
 nice -n 15 cargo build -j 8 --locked --release --manifest-path tools/breplay/Cargo.toml
 nice -n 15 cargo build -j 8 --locked --release --manifest-path userland/Cargo.toml -p clear
-nice -n 15 tools/breplay/target/release/breplay userland/target/release/clear userland/clear/suite ./clear-work
+tools/breplay/target/release/breplay --nice 15 userland/target/release/clear userland/clear/suite ./clear-work
 ```
 
 Choose a fresh leaf in a trusted directory on an executable filesystem.
@@ -62,7 +66,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | pipesz | echo, as named in the arguments |
 | timeout, taskset, flock, xargs | true or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
-| chroot | id or touch as named in the arguments |
+| chroot | id or touch as named in the arguments, and psh for `shell` |
 | stdbuf | printenv |
 | man | head |
 | ed | cat for shell |
@@ -92,6 +96,11 @@ The host supplies its own account and root ancestor for guest-specific
 fields. Commands that can change a worker require a reviewed argument
 sequence. On Linux, commands that inspect protected proc records inherit
 the same Landlock domain as their workers from a dedicated case thread.
+
+fuser's `closed-stdout` and lsof's `bound` look for the process that holds a UDP
+port on loopback. On macOS that is the runner. On Linux a command cannot read the
+descriptors of the runner, which is outside its Landlock domain, so a worker inside
+the domain holds a copy of the socket.
 
 The `kill` and `renice` fixtures substitute the PID of a sandboxed `cat` reading from
 a private pipe. After the command exits, the runner requires the specified
@@ -142,6 +151,14 @@ when the runner is process 1 of a container. On FreeBSD it runs only when
 ps(1) lists no process of the account except the runner and its ancestors.
 It stays unsupported on macOS and on a shared account. The old priority in
 its output is the account's lowest nice value, from getpriority(2).
+
+The `snice` case `change` sets a worker to nice 18, and an ordinary account can only
+raise a nice value. It fails when the runner starts at 18 or above. Start the runner
+with `--nice 15`, not under `nice -n 15`, and it stays below 18 from any caller that
+does.
+
+chroot's `shell` case runs `$SHELL`, which the runner sets to the staged psh. The
+golden holds the prompts of psh, which is `/bin/sh` on the guest.
 
 The `script` suite sets `SHELL=/bin/sh` for cases that record a command.
 Those cases need a second PTY inside the supervisor's sandbox. Linux uses
@@ -218,7 +235,9 @@ a trailing newline. The ceilings come from the hosts' getpriority(2) manuals.
 
 Use `stdout` for host data such as signal lists from `kill -l`, system
 information from `uname`, and filesystem types from `stat -f` and `df`.
-The OS field accepts `linux`, `macos`, or `freebsd`. The shared goldens
+The OS field accepts `linux`, `macos`, or `freebsd`. A `stdout` row also accepts
+`x86_64`, for the records of utmp(5), whose widths depend on the architecture and not
+on the system. The shared goldens
 remain required. A stdout declaration keeps stderr, status, and output
 trees shared. When the case sets `stdout_prefix_bytes`, the runner reads as
 many bytes as the host's file holds, so that file must reach as far into the
@@ -295,7 +314,7 @@ Linux requires Landlock ABI 3 or later. For the musl baseline use the pinned
 bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network.
 
-Two suites need different container options.
+Three suites need different container options.
 
 - `chroot` needs root for chroot(2). Drop the default capabilities, add back
   SETGID, SETUID, and SYS_CHROOT, and use `--user=0:0`. The runner accepts
@@ -305,8 +324,10 @@ Two suites need different container options.
   and checks `security.jail.jailed` before accepting root. Both hosts
   require the chroot program and binary with `BTEST_ROOT=1` on each case.
   macOS refuses root and reports the privileged cases as unsupported.
-- `hostname` needs a name that resolves and an address to list. Give the
-  container `--hostname=node.example.test` and a private network made with
+- `hostname` and `dnsdomainname` need a name that resolves and an address to
+  list. With `--network=none`, the container's `/etc/hosts` does not name it, and
+  the reference `hostname -f` fails too. Give the container
+  `--hostname=node.example.test` and a private network made with
   `docker network create --internal --ipv6 NAME`.
 
 The Linux PTY driver is shared
