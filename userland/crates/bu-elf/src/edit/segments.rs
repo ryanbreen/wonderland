@@ -22,7 +22,7 @@ pub(super) fn image(elf: &Elf, parts: &mut [Part], gone: &[bool], hollow: bool) 
     let outside = || bad("a segment extends beyond the file");
     let mut data = elf.bytes.get(..first).ok_or_else(outside)?.to_vec();
     if hollow {
-        data.resize(end, 0);
+        rewrite::grow(&mut data, end, 0)?;
     } else {
         data.extend(elf.bytes.get(first..end).ok_or_else(outside)?);
         for (s, _) in elf

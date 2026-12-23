@@ -21,4 +21,12 @@ No captured case holds these options:
   `--pure`, and `--impure` for a.out.
 
 The `failure` case updates a section that is not there, in place. Its tree is the
-unchanged input.
+unchanged input. `tests/files.rs` tests what no captured case shows:
+
+- An output that exists keeps its permissions. The reference opens it to every reader that
+  the umask allows.
+- `--dump-section` refuses a file that is the input or the output under another name.
+- Raw input that starts like an ELF file is still raw.
+
+`--interleave` refuses to write an ELF object with relocations. The reference crashed on
+the one that we tried.

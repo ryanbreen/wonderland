@@ -286,6 +286,11 @@ impl Args {
         args.interleave()?;
         Ok(args)
     }
+    /// Whether the output is raw binary. The output's format is the input's by default.
+    pub fn flat(&self) -> bool {
+        let keys = ["output-target", "target", "input-target"];
+        keys.iter().find_map(|k| self.get(k)) == Some(b"binary")
+    }
     /// Refuse a value of the wrong form before any file is read.
     fn check(&self, option: &str, value: &[u8]) -> Result<()> {
         let format =

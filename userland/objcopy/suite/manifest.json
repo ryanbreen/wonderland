@@ -306,6 +306,29 @@
       ]
     },
     {
+      "id": "raw",
+      "source": "gnu",
+      "argv": [
+        "-I",
+        "binary",
+        "-O",
+        "binary",
+        "--reverse-bytes=2",
+        "-i",
+        "4",
+        "-b",
+        "1",
+        "--gap-fill=0x2e",
+        "--pad-to=8",
+        "note",
+        "out"
+      ],
+      "fixture": "kinds",
+      "tree": [
+        "out"
+      ]
+    },
+    {
       "id": "dwo",
       "source": "gnu",
       "argv": [

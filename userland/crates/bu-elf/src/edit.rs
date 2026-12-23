@@ -10,6 +10,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    sync::atomic::{AtomicU32, Ordering},
 };
 mod args;
 mod compression;
@@ -47,11 +48,11 @@ fn path(bytes: &[u8]) -> &Path {
 fn publish(
     target: &Path,
     write: impl FnOnce(&mut fs::File) -> Result<()>,
-    meta: &fs::Metadata,
-    preserve: bool,
-    in_place: bool,
+    dates: Option<&fs::Metadata>,
+    in_place: Option<&fs::Metadata>,
     linked: bool,
 ) -> Result<()> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     let resolved;
     let dest = if target.is_symlink() {
         resolved = target.canonicalize()?;
@@ -62,10 +63,13 @@ fn publish(
     if dest.exists() && !dest.is_file() {
         return Err(bad("output is not a regular file"));
     }
-    let temp = dest.with_file_name(format!(".elf-edit-{}", std::process::id()));
-    // A new file has the mode that the umask allows, and a linked one can run.
-    let mut mode = match (in_place, linked) {
-        (true, _) => 0o600,
+    let old = dest.metadata().ok();
+    let serial = COUNT.fetch_add(1, Ordering::Relaxed);
+    let temp = dest.with_file_name(format!(".elf-edit-{}-{serial}", std::process::id()));
+    // A new file has the mode that the umask allows, and a linked one can run. While it
+    // is written, the replacement of an existing file is private.
+    let mode = match (&old, linked) {
+        (Some(_), _) => 0o600,
         (_, true) => 0o777,
         _ => 0o666,
     };
@@ -77,7 +81,7 @@ fn publish(
     let result = (|| {
         write(&mut file)?;
 
-        if preserve {
+        if let Some(meta) = dates {
             file.set_times(
                 fs::FileTimes::new()
                     .set_modified(meta.modified()?)
@@ -85,11 +89,13 @@ fn publish(
             )?
         }
         let staged = file.metadata()?;
-        mode = staged.mode() & 0o777;
-        if let (false, Ok(old)) = (in_place, dest.metadata()) {
-            mode = old.mode() & 0o777 | mode & 0o111
+        let mut mode = staged.mode() & 0o777;
+        if let Some(old) = &old {
+            // Whoever can read a linked file can run it.
+            let run = if linked { old.mode() >> 2 & 0o111 } else { 0 };
+            mode = old.mode() & 0o777 | run
         }
-        if in_place {
+        if let Some(meta) = in_place {
             if (staged.uid(), staged.gid()) != (meta.uid(), meta.gid()) {
                 fchown(&file, Some(meta.uid()), Some(meta.gid()))?;
             }
@@ -97,7 +103,7 @@ fn publish(
             mode = meta.mode() & 0o7777;
         }
         file.set_permissions(fs::Permissions::from_mode(mode))?;
-        if in_place && file.metadata()?.mode() & 0o7777 != mode {
+        if in_place.is_some() && file.metadata()?.mode() & 0o7777 != mode {
             return Err(bad("could not preserve mode"));
         }
         drop(file);
@@ -107,6 +113,29 @@ fn publish(
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+/// Whether two paths lead to one file, which need not exist yet.
+fn same(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (a.metadata(), b.metadata()) {
+        return (a.dev(), a.ino()) == (b.dev(), b.ino());
+    }
+    let place = |p: &Path| {
+        let dir = match p.parent() {
+            Some(d) if d != Path::new("") => d,
+            _ => Path::new("."),
+        };
+        Some((dir.canonicalize().ok()?, p.file_name()?.to_owned()))
+    };
+    a == b || place(a).is_some_and(|at| place(b) == Some(at))
+}
+
+/// Write a section to a file of its own. A device or a pipe takes the bytes directly.
+fn dump(target: &Path, data: &[u8]) -> Result<()> {
+    if target.metadata().is_ok_and(|m| !m.is_file()) {
+        return fs::write(target, data);
+    }
+    publish(target, |f| f.write_all(data), None, None, false)
 }
 
 /// The formats that this editor reads and writes.
@@ -187,10 +216,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
                 continue;
             }
         };
-        if out == label || out == dest {
-            return Err(bad("dump path is also an object operand"));
-        }
-        fs::write(path(out), sec.data)?;
+        dump(path(out), sec.data)?;
     }
     Ok(bytes)
 }
@@ -210,7 +236,15 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     if !meta.is_file() {
         return Err(bad("input is not a regular file"));
     }
+    for item in args.values("dump-section") {
+        let out = path(pair(item)?.1);
+        if same(out, path(input)) || same(out, path(dest)) {
+            return Err(bad("dump path is also an object operand"));
+        }
+    }
     let preserve = args.has("preserve-dates");
+    let dates = preserve.then_some(&meta);
+    let in_place = (dest == input).then_some(&meta);
     if cmd != "elfedit" && args.get("input-target") != Some(b"binary") {
         match bu_ar::Archive::detect(source, path(input))? {
             bu_ar::Input::Archive(archive) => {
@@ -229,9 +263,8 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
                             convert(cmd, args, bytes, &label, dest)
                         })
                     },
-                    &meta,
-                    preserve,
-                    dest == input,
+                    dates,
+                    in_place,
                     false,
                 )?;
                 return Ok(true);
@@ -249,10 +282,9 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     publish(
         path(dest),
         |f| f.write_all(&result),
-        &meta,
-        preserve,
-        dest == input,
-        result.starts_with(b"\x7fELF") && matches!(result[16], 2 | 3),
+        dates,
+        in_place,
+        !args.flat() && matches!(result.get(16), Some(2 | 3)),
     )?;
     Ok(true)
 }

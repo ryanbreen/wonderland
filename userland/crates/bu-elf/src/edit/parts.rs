@@ -259,16 +259,18 @@ fn wanted(args: &Args, value: &[u8], place: &[u8]) -> Result<Wanted> {
 }
 
 impl Part {
-    fn set_flags(&mut self, new: Wanted) {
+    fn set_flags(&mut self, new: Wanted) -> Result<()> {
         // The bits that say how the contents are encoded or grouped are not the user's to drop.
         let kept = self.flags & (0x40 | GROUPED | crate::contents::COMPRESSED);
         self.flags = new.flags | kept;
         if self.kind == 8 && (new.contents || new.flags & ALLOC == 0) {
             self.kind = 1;
-            self.data = vec![0; self.size as usize];
+            self.data.clear();
+            rewrite::grow(&mut self.data, self.size as usize, 0)?;
         } else if self.kind == 7 {
             self.kind = 1;
         }
+        Ok(())
     }
 }
 
@@ -474,7 +476,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<
         let (name, value) = pair(spec)?;
         for p in parts.iter_mut().filter(|p| glob(name, &p.name)) {
             let place = [dest, b"[", &p.name[..], b"]: "].concat();
-            p.set_flags(wanted(args, value, &place)?)
+            p.set_flags(wanted(args, value, &place)?)?
         }
     }
     for spec in args.values("set-section-alignment") {
@@ -499,7 +501,7 @@ pub(super) fn modify(parts: &mut Vec<Part>, args: &Args, dest: &[u8]) -> Result<
                 name = fields.next().unwrap().to_vec();
                 if let Some(value) = fields.next() {
                     let place = [dest, b"[", &p.name[..], b"]: "].concat();
-                    p.set_flags(wanted(args, value, &place)?)
+                    p.set_flags(wanted(args, value, &place)?)?
                 }
             }
         }

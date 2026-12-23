@@ -38,7 +38,7 @@ Sections (NAME may be a pattern, and !NAME excludes):
       --extract-symbol         keep the symbols, and empty the sections
       --strip-section-headers  leave out the section headers
       --reverse-bytes=N        reverse each group of N bytes
-  -i, --interleave[=N]         copy some bytes of every N (4)
+  -i N, --interleave[=N]       copy some bytes of every N (4)
   -b, --byte=N                 the first byte to copy in each group
       --interleave-width=N     how many bytes to copy in each group (1)
   -M, --merge-notes            report objects with no build notes to merge

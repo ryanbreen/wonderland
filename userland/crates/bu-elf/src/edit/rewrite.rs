@@ -122,10 +122,10 @@ fn binary(parts: &[Part], args: &Args) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn grow(data: &mut Vec<u8>, n: usize, fill: u8) -> Result<()> {
+pub(super) fn grow(data: &mut Vec<u8>, n: usize, fill: u8) -> Result<()> {
     if n > data.len() {
         if n - data.len() > 256 * 1024 * 1024 {
-            return Err(bad("section gap too large"));
+            return Err(bad("too many bytes to fill"));
         }
         data.try_reserve(n - data.len())
             .map_err(|_| bad("output too large"))?;
@@ -161,11 +161,10 @@ pub(super) fn from_binary(
     let machine: u16 = match args.get("output-target").or(args.get("target")) {
         Some(b"elf64-littleaarch64") => 183,
         Some(b"elf64-x86-64") => 62,
-        Some(b"elf64-little") => 0,
-        None | Some(b"binary") => return Ok(input.to_vec()),
+        None | Some(b"elf64-little" | b"binary") => 0,
         Some(_) => return Err(args.report(&[dest, b": invalid bfd target"].concat())),
     };
-    if let Some(arch) = args.get("binary-architecture") {
+    if let Some(arch) = args.get("binary-architecture").filter(|_| !args.flat()) {
         match (machine, arch) {
             (_, b"aarch64") | (62, b"i386:x86-64" | b"x86-64") => {}
             _ => return Err(args.report(&[b"architecture ", arch, b" unknown"].concat())),
@@ -261,8 +260,12 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     parts::ungroup(elf, &mut parts, args, &mode)?;
     let gone: Vec<bool> = parts.iter().map(|p| p.mapped && p.gone).collect();
     parts::modify(&mut parts, args, dest)?;
-    if args.get("output-target") == Some(b"binary") {
+    if args.flat() {
         return binary(&parts, args);
+    }
+    let related = |p: &Part| p.live() && p.rows.as_ref().is_some_and(|r| !r.rows.is_empty());
+    if args.has("interleave") && parts.iter().any(related) {
+        return Err(bad("relocations cannot follow interleaved bytes"));
     }
     if args.has("gap-fill") || args.has("pad-to") {
         return Err(bad("padding requires binary output"));
@@ -367,7 +370,8 @@ impl Output {
             17 if !data.is_empty() => {
                 data.truncate(4);
                 for member in p.data.chunks_exact(4).skip(1) {
-                    let new = self.index[word(member) as usize];
+                    let new = self.index.get(word(member) as usize);
+                    let new = *new.ok_or_else(|| bad("invalid group member"))?;
                     if new != 0 {
                         data.extend(new.to_le_bytes())
                     }

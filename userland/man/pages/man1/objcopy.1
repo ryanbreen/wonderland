@@ -7,8 +7,12 @@ objcopy \- copy ELF objects and transform sections or symbols
 .SH DESCRIPTION
 Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent.
 The complete file is staged before replacement by rename, so a failure
-leaves INPUT as it was. Other hard links keep the old contents. Loadable
-segments retain their original positions in executable images.
+leaves INPUT as it was. Other hard links keep the old contents. An OUTPUT
+that exists keeps its permissions, and whoever can read it can run it if
+it is an executable. Loadable segments retain their original positions in
+executable images. The addresses in the dynamic section do not change, so
+an executable or a shared library may not load after its dynamic sections
+are removed or moved.
 For a regular archive, edit each object and rebuild the symbol index.
 Section names may be patterns. An operand @FILE is replaced with the words
 in FILE.
@@ -29,9 +33,10 @@ the padding byte and \-\-pad\-to=ADDRESS to extend the last range.
 .B \-F FORMAT
 Name the format of both files.
 .TP
-.B \-i[BREADTH], \-b OFFSET, \-\-interleave\-width=WIDTH
+.B \-i BREADTH, \-\-interleave[=BREADTH], \-b OFFSET, \-\-interleave\-width=WIDTH
 Take WIDTH bytes starting at OFFSET in each group of BREADTH bytes.
 The default group size is four and the default width is one.
+An object file with relocations needs \-O binary for this.
 .TP
 .B \-\-reverse\-bytes=N
 Reverse each group of N bytes in the sections that have contents.
@@ -120,7 +125,7 @@ Make every other global symbol local, every hidden symbol local, or every
 global symbol weak.
 .TP
 .B \-\-add\-symbol=NAME=[SECTION:]VALUE[,FLAG ...]
-Add a symbol. Flags include global, local, weak, function, object, and hidden.
+Add a symbol. Flags include global, local, weak, function, and object.
 .TP
 .B \-\-elf\-stt\-common=yes|no
 Choose the type of common symbols.
