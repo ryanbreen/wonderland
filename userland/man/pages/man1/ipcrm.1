@@ -13,11 +13,16 @@ it.
 Remove a memory segment, queue or semaphore set by ID.
 .TP
 .B \-M KEY, \-Q KEY, \-S KEY
-Use the key for the corresponding object type.
+Use the key for the corresponding object type. KEY is decimal, octal after a
+0, or hexadecimal after 0x, as ipcs shows it.
 .TP
 .B \-a, \-\-all[=TYPE], \-v
 Request removal of all accessible objects or limit the request to shm, msg
 or sem. Report actions with -v.
+.SH HOSTS
+A key has 32 bits, except that a shared memory segment's has 64 on FreeBSD,
+where all of them must match. macOS publishes no list of the objects, so only an
+identifier can be given there.
 .SH EXAMPLE
 .EX
 ipcrm --help

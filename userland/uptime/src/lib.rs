@@ -55,7 +55,7 @@ fn report(
         return date(boot, "%Y-%m-%d %T");
     }
     let seconds = match proc {
-        Some(proc) => std::fs::read_to_string(proc.procfs().join("uptime"))?
+        Some(proc) => String::from_utf8_lossy(&proc.read("uptime")?)
             .split_whitespace()
             .next()
             .and_then(|v| v.split('.').next()?.parse::<i64>().ok()),

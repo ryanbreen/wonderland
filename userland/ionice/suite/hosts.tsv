@@ -4,3 +4,9 @@ group	macos-unsupported	host lacks the facility
 uid	macos-unsupported	host lacks the facility
 missing	macos-unsupported	host lacks the facility
 level	macos-unsupported	host lacks the facility
+self	freebsd-unsupported	host lacks the facility
+pids	freebsd-unsupported	host lacks the facility
+group	freebsd-unsupported	host lacks the facility
+uid	freebsd-unsupported	host lacks the facility
+missing	freebsd-unsupported	host lacks the facility
+level	freebsd-unsupported	host lacks the facility

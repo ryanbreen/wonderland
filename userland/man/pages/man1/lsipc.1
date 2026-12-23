@@ -10,5 +10,9 @@ semaphore sets. The key, identifier, permissions, and owner precede the
 resource details. An empty table produces no output.
 .PP
 Use \-b for exact byte counts and \-n to suppress column headings.
+.SH HOSTS
+On FreeBSD the objects come from kern.ipc in sysctl(3), and a segment's
+key that needs more than 32 bits is shown in full. macOS publishes no
+list of them, so lsipc fails.
 .SH SEE ALSO
 ipcs(1), msgctl(2), semctl(2), shmctl(2)

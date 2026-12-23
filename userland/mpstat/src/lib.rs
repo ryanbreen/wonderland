@@ -279,7 +279,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
             cpus.report(&mut out, &time, &time, &Sample::new(), &prev)?;
         }
         if irq {
-            let data = std::fs::read("/proc/uptime")?;
+            let data = bu_proc::Proc::new("/").read("uptime")?;
             let uptime = std::str::from_utf8(&data)
                 .ok()
                 .and_then(|s| s.split_ascii_whitespace().next()?.parse::<f64>().ok())

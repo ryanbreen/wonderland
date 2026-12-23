@@ -400,14 +400,18 @@ fn execute(
     }
     let mut children = BTreeMap::<u32, Vec<&Row>>::new();
     let ids: BTreeSet<_> = rows.iter().map(|r| r.stat.pid).collect();
+    // FreeBSD's process 0, the kernel, is its own parent, and a root.
+    let own_parent = |r: &Row| r.stat.ppid == r.stat.pid;
     for r in &rows {
-        children.entry(r.stat.ppid).or_default().push(r)
+        if !own_parent(r) {
+            children.entry(r.stat.ppid).or_default().push(r)
+        }
     }
     let mut seen = BTreeSet::new();
     // Start with selected roots. A second pass catches cycles due to PID reuse.
     for root in rows
         .iter()
-        .filter(|r| !ids.contains(&r.stat.ppid))
+        .filter(|r| own_parent(r) || !ids.contains(&r.stat.ppid))
         .chain(&rows)
     {
         let mut stack = vec![(root, Vec::new(), false, false)];
@@ -434,7 +438,8 @@ fn execute(
                     stack.push((
                         kid,
                         indent.clone(),
-                        opt.indent || r.stat.pid != 1,
+                        // The children of init and of the kernel stand alone.
+                        opt.indent || r.stat.pid > 1,
                         i + 1 < kids.len(),
                     ))
                 }

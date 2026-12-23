@@ -19,5 +19,7 @@ object bytes. Cache size is the slab count times pages per slab times
 page size, including overhead.
 .SH LIMITS
 A snapshot can contain up to 8192 caches in 1 MiB.
+.SH HOSTS
+macOS and FreeBSD have no slabinfo(5), and there slabtop says so and fails.
 .SH SEE ALSO
 slabinfo(5), vmstat(8)

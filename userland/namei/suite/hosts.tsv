@@ -1,2 +1,4 @@
 long	stdout	macos
 owners	stdout	macos
+long	stdout	freebsd
+owners	stdout	freebsd

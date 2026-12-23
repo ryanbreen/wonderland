@@ -52,7 +52,8 @@ fn report(m: &Counters, o: &Options) -> io::Result<String> {
     let used = total.saturating_sub(available);
     let shared = need("Shmem")?;
     let buffers = get("Buffers");
-    let cache = need("Cached")? + need("SReclaimable")?;
+    // FreeBSD has no SReclaimable.
+    let cache = need("Cached")? + get("SReclaimable");
     let swap = get("SwapTotal");
     let remaining = get("SwapFree");
     let swapped = swap.saturating_sub(remaining);

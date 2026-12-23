@@ -93,7 +93,7 @@ fn header(
     writeln!(w)
 }
 fn uptime(p: &Proc) -> Result<f64> {
-    let data = fs::read(p.procfs().join("uptime"))?;
+    let data = p.read("uptime")?;
     let value = parse::<f64>(words(&data).next().ok_or_else(invalid)?)?;
     if value > 0. && value.is_finite() {
         Ok(value)

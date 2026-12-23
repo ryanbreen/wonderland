@@ -21,6 +21,14 @@ Use raw values, hexadecimal masks, physical IDs or byte units.
 .B \-s ROOT, \-J, \-\-hierarchic[=WHEN]
 Read under another root, produce JSON or group summary fields. WHEN is
 auto, always or never.
+.SH HOSTS
+On FreeBSD the model and the number of processors and threads come from
+sysctl(3), which has no vendor, flags, or caches in that form, so lscpu leaves
+those out. FreeBSD says which processors share a cache, not which socket they
+are in. When all of them share one, they are in one socket. Otherwise lscpu
+shows a hyphen for the sockets, the cores in each, and the SOCKET column, which
+\-p leaves empty. macOS has no list of processors that lscpu can read, so there it
+fails.
 .SH EXAMPLE
 .EX
 lscpu -e=CPU,CORE,SOCKET

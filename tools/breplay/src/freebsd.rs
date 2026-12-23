@@ -4,7 +4,7 @@ pub use bu_sys::{kill_process_group, nonblocking};
 use bu_sys::{launch, process, terminal::*};
 use std::{
     fs::File,
-    io,
+    io::{self, Read},
     os::{fd::AsFd, unix::process::CommandExt},
     path::Path,
     process::Command,
@@ -58,6 +58,66 @@ fn child_limits() -> io::Result<()> {
         .output()?;
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"2\n32768\n256\n65536\n");
+    Ok(())
+}
+
+/// The pages that the program's own segments map, from the ELF header and
+/// program headers of elf(5). RLIMIT_AS counts them, and no input changes them,
+/// so the case's memory limit leaves them out. The combined binary maps 22 MiB.
+/// Without this, a 32 MiB limit left FreeBSD's malloc(3) too little to start
+/// with, and each command died of SIGSEGV before it read its input.
+fn image(binary: &Path) -> io::Result<u64> {
+    const PT_LOAD: u32 = 1;
+    let malformed = || io::Error::other("expected a 64-bit little-endian ELF executable");
+    let mut head = Vec::new();
+    File::open(binary)?.take(4096).read_to_end(&mut head)?;
+    if !head.starts_with(b"\x7fELF\x02\x01") {
+        return Err(malformed());
+    }
+    let word = |at: usize| -> io::Result<u64> {
+        let bytes = head.get(at..at + 8).ok_or_else(malformed)?;
+        Ok(u64::from_le_bytes(bytes.try_into().unwrap()))
+    };
+    let half = |at: usize| word(at).map(|v| v as u16);
+    let (table, size, count) = (word(32)? as usize, half(54)?, half(56)?);
+    let mut span: Option<(u64, u64)> = None;
+    for index in 0..count {
+        let row = table + usize::from(index) * usize::from(size);
+        if word(row)? as u32 != PT_LOAD {
+            continue;
+        }
+        let start = word(row + 16)?;
+        let end = start.checked_add(word(row + 40)?).ok_or_else(malformed)?;
+        let (low, high) = span.unwrap_or((start, end));
+        span = Some((low.min(start), high.max(end)));
+    }
+    let (low, high) = span.ok_or_else(malformed)?;
+    Ok(high.next_multiple_of(4096) - low / 4096 * 4096)
+}
+
+#[test]
+fn memory_limit_leaves_out_the_image() -> io::Result<()> {
+    let sh = Path::new("/bin/sh");
+    let image = image(sh)?;
+    // The span holds at least the file's text and data, in whole pages.
+    assert!(
+        image % 4096 == 0 && image > 64 << 10 && image < 4 << 20,
+        "{image}"
+    );
+    assert!(self::image(Path::new("/etc/passwd")).is_err());
+    let case = r#"{"format":1,"program":"p","binary":"p","cases":[{"id":"c","source":"manual","argv":["-c","ulimit -v"]}]}"#;
+    let suite = bu_case::Suite::parse(case).map_err(io::Error::other)?;
+    let out = command(sh, Path::new("/"), &suite.cases[0], "p", None)?
+        .args(["-c", "ulimit -v"])
+        .output()?;
+    let allowed = ((64 << 20) + image) / 1024;
+    assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{allowed}\n"));
+    // What the limit is for: data past it is still refused.
+    let mut grow = command(sh, Path::new("/"), &suite.cases[0], "p", None)?;
+    let grown = grow
+        .args(["-c", "x=0123456789abcdef; while :; do x=$x$x; done"])
+        .output()?;
+    assert!(!grown.status.success());
     Ok(())
 }
 
@@ -224,7 +284,8 @@ pub fn command(
     if case.script.as_ref().is_some_and(|s| !playback::closed(s)) {
         launch::controlling_stdout(&mut cmd);
     }
-    limits(&mut cmd, case.fuzz.as_ref().map_or(64 << 20, |f| f.memory));
+    let memory = case.fuzz.as_ref().map_or(64 << 20, |f| f.memory);
+    limits(&mut cmd, memory + image(binary)?);
     Ok(cmd)
 }
 
