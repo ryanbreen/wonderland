@@ -227,6 +227,10 @@ reference's output.
 
 ## Build
 
+> **Wonderland has had no outside audit.** Do not install any of it set-user-ID, and do
+> not put it in place of your system's own tools. Its TLS and SSH code is new too, so do
+> not rely on it to protect secrets.
+
 Install [rustup](https://rustup.rs). It reads the compiler version from
 `rust-toolchain.toml`. Then build `bu`, one program that holds the commands, and install a
 link for each command:
@@ -239,7 +243,9 @@ userland/target/release/bu --install DIR --symlink
 
 Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
 instead. The list has a few more names than the tables above, because some commands
-have a second spelling, such as `bracket` for `[`.
+have a second spelling, such as `bracket` for `[`. The 17 names that systems install
+set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
+unless you add `--privileged`.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds

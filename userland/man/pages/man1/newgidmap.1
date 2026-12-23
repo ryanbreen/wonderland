@@ -68,5 +68,7 @@ that it cannot open the file.
 unshare -U sleep 60 &
 newgidmap $! 0 1000 1 1 100000 65535
 .EE
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO
 newuidmap(1), getsubids(1), unshare(1), subgid(5), user_namespaces(7)
