@@ -593,3 +593,8 @@ fixtured = { path = "../../fixtured" }
 [target.'cfg(any(target_os = "linux", target_os = "breenix"))'.dev-dependencies]
 battery = { path = "../../battery" }
 fixtured = { path = "../../fixtured" }
+newgidmap = { path = "../../newgidmap" }
+newuidmap = { path = "../../newuidmap" }
+ping6 = { path = "../../ping6" }
+swapoff = { path = "../../swapoff" }
+swapon = { path = "../../swapon" }
