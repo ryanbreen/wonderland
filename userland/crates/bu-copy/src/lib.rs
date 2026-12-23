@@ -84,6 +84,9 @@ pub struct Options {
     pub recursive: bool,
     pub follow: Follow,
     pub preserve: Preserve,
+    /// Give new files and directories the default mode, not the source's
+    /// (`--no-preserve=mode`).
+    pub default_mode: bool,
     pub sparse: Sparse,
     pub backup: Backup,
     pub overwrite: Overwrite,
@@ -106,6 +109,7 @@ impl Default for Options {
             recursive: false,
             follow: Follow::Logical,
             preserve: Preserve::default(),
+            default_mode: false,
             sparse: Sparse::Auto,
             backup: Backup::None,
             overwrite: Overwrite::Replace,
@@ -115,6 +119,22 @@ impl Default for Options {
     }
 }
 impl Options {
+    /// The mode to request, before the umask, for a new file copied from `m`.
+    fn file_mode(&self, m: &Metadata) -> u32 {
+        if self.default_mode {
+            0o666
+        } else {
+            m.mode() & 0o777
+        }
+    }
+    /// The same for a new directory.
+    fn directory_mode(&self, m: &Metadata) -> u32 {
+        if self.default_mode {
+            0o777
+        } else {
+            m.mode() & 0o1777
+        }
+    }
     pub fn recursive() -> Self {
         Self {
             recursive: true,
@@ -270,7 +290,7 @@ impl Engine {
                 let mode = if to.is_dir() {
                     None
                 } else {
-                    let bits = meta.mode() & 0o1777;
+                    let bits = self.options.directory_mode(meta);
                     fs::DirBuilder::new()
                         .mode(if self.options.preserve.mode {
                             0o700
@@ -605,7 +625,7 @@ impl Engine {
                 OpenOptions::new()
                     .create_new(true)
                     .write(true)
-                    .mode(m.mode() & 0o777)
+                    .mode(self.options.file_mode(m))
                     .open(dst)?;
             }
             return self.attributes(dst, m);
@@ -635,7 +655,7 @@ impl Engine {
             let permissions = if self.options.preserve.mode {
                 0o600
             } else {
-                m.mode() & 0o777
+                self.options.file_mode(m)
             };
             bu_sys::make_node(dst, (m.mode() & bu_sys::S_IFMT) | permissions, m.rdev())?;
         } else {
@@ -656,7 +676,7 @@ impl Engine {
                         {
                             0o600
                         } else {
-                            m.mode() & 0o777
+                            self.options.file_mode(m)
                         },
                     )
                     .open(dst)

@@ -76,6 +76,20 @@
     {"id": "bad-threshold", "argv": ["-t", "bad"], "source": "gnu"},
     {"id": "locale-time-style", "argv": ["--time-style=locale", "--time", "."], "source": "gnu"},
     {"id": "raw-file", "argv": ["-b", {"hex": "61ff62e9"}], "source": "gnu", "env": {}, "fixture": "raw-file"},
-    {"id": "raw-file-list", "argv": ["-b", "--files0-from=-"], "source": "gnu", "env": {}, "fixture": "raw-file-list"}
+    {"id": "raw-file-list", "argv": ["-b", "--files0-from=-"], "source": "gnu", "env": {}, "fixture": "raw-file-list"},
+    {"id": "nul-ended", "argv": ["-0b", "root/small", "root/sub/part"], "source": "gnu", "fixture": "sizes"},
+    {"id": "block-unit", "argv": ["--apparent-size", "-B100K", "root/large"], "source": "gnu", "fixture": "sizes"},
+    {"id": "kibibytes", "argv": ["--apparent-size", "-k", "root/large"], "source": "gnu", "fixture": "sizes"},
+    {"id": "mebibytes", "argv": ["--apparent-size", "-m", "root/large"], "source": "gnu", "fixture": "sizes"},
+    {"id": "powers-of-ten", "argv": ["--apparent-size", "--si", "root/large", "root/sub/part"], "source": "gnu", "fixture": "sizes"},
+    {"id": "follow-operands", "argv": ["-Db", "alias"], "source": "gnu", "fixture": "sizes"},
+    {"id": "links-themselves", "argv": ["-Pb", "alias"], "source": "gnu", "fixture": "sizes"},
+    {"id": "separate", "argv": ["-bS", "root"], "source": "gnu", "fixture": "sizes"},
+    {"id": "excluded-list", "argv": ["-ab", "-X", "skip.lst", "root/small", "root/a.tmp", "root/large"], "source": "gnu", "fixture": "sizes"},
+    {"id": "every-link", "argv": ["-bl", "root/small", "root/small"], "source": "gnu", "fixture": "sizes"},
+    {"id": "once-per-link", "argv": ["-b", "root/small", "root/small"], "source": "gnu", "fixture": "sizes"},
+    {"id": "threshold", "argv": ["-b", "-t", "1000", "root/small", "root/sub/part"], "source": "gnu", "fixture": "sizes"},
+    {"id": "below-threshold", "argv": ["-b", "--threshold=-1000", "root/small", "root/sub/part"], "source": "gnu", "fixture": "sizes"},
+    {"id": "one-device", "argv": ["-xb", "root"], "source": "gnu", "fixture": "sizes"}
   ]
 }

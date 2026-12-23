@@ -46,6 +46,8 @@
     {"id": "wrong-delimiter", "argv": ["-b1", "-d:"], "source": "gnu"},
     {"id": "empty-list", "argv": ["-f", ""], "source": "gnu"},
     {"id": "whole-range", "argv": ["-b1-5", "-n", "-O:"], "source": "gnu"},
-    {"id": "raw-output", "argv": ["-f1,3", "-d:", {"hex": "2d2d6f75747075742d64656c696d697465723dffe9"}], "source": "gnu"}
+    {"id": "raw-output", "argv": ["-f1,3", "-d:", {"hex": "2d2d6f75747075742d64656c696d697465723dffe9"}], "source": "gnu"},
+    {"id": "whole-characters", "argv": ["-nb1-2"], "source": "gnu"},
+    {"id": "zero-ended", "argv": ["-z", "-d:", "-f2"], "source": "gnu"}
   ]
 }

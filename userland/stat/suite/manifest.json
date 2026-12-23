@@ -61,6 +61,8 @@
     {"id": "unknown-escapes", "argv": ["--printf", "\\u0041\\xg", "."], "source": "gnu"},
     {"id": "raw-file", "argv": ["-c", "%n", {"hex": "61ff62e9"}], "source": "gnu", "env": {}, "fixture": "raw-file"},
     {"id": "byte-precision", "argv": ["-c", "%.1n", "é"], "source": "gnu", "env": {}, "fixture": "byte-precision"},
-    {"id": "volume-stdin", "argv": ["-f", "-"], "source": "gnu", "env": {}, "fixture": "volume-stdin"}
+    {"id": "volume-stdin", "argv": ["-f", "-"], "source": "gnu", "env": {}, "fixture": "volume-stdin"},
+    {"id": "cached", "argv": ["--cached=never", "-c", "%n %s", "data"], "source": "gnu", "fixture": "data"},
+    {"id": "terse", "argv": ["-t", "empty"], "source": "gnu", "fixture": "empty", "stdout_prefix_bytes": 15}
   ]
 }

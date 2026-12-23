@@ -57,6 +57,17 @@
     },
     {"id": "raw-bytes", "argv": [{"hex": "642f61ff62e9"}], "source": "gnu"},
     {"id": "types", "argv": ["-T", "."], "source": "gnu", "stdout_prefix_bytes": 19},
-    {"id": "inodes", "argv": ["-hi", "."], "source": "gnu", "stdout_prefix_bytes": 51}
+    {"id": "inodes", "argv": ["-hi", "."], "source": "gnu", "stdout_prefix_bytes": 51},
+    {"id": "all", "argv": ["-a", "--output=target", "/"], "source": "gnu"},
+    {"id": "local", "argv": ["-l", "--output=file", "."], "source": "gnu"},
+    {"id": "kind", "argv": ["-t", "tmpfs", "-t", "apfs", "-t", "zfs", "-t", "ufs", "-t", "breenfs", "-t", "ext2", "-t", "ext4", "-t", "xfs", "-t", "btrfs", "--output=file", "."], "source": "gnu"},
+    {"id": "block-unit", "argv": ["-B1M", "."], "source": "gnu", "stdout_prefix_bytes": 24},
+    {"id": "mebibytes", "argv": ["-m", "."], "source": "gnu", "stdout_prefix_bytes": 24},
+    {"id": "kibibytes", "argv": ["-k", "/dev"], "source": "gnu", "stdout_prefix_bytes": 24},
+    {"id": "portable", "argv": ["-P", "."], "source": "gnu", "stdout_prefix_bytes": 26},
+    {"id": "powers-of-ten", "argv": ["-H", "."], "source": "gnu", "stdout_prefix_bytes": 24},
+    {"id": "synced", "argv": ["--sync", "--output=file", "."], "source": "gnu"},
+    {"id": "unsynced", "argv": ["--no-sync", "--output=file", "."], "source": "gnu"},
+    {"id": "ignored-v", "argv": ["-v", "--output=file", "."], "source": "gnu"}
   ]
 }

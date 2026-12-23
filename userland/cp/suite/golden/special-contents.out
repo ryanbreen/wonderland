@@ -1,0 +1,5 @@
+'tree' -> 'new'
+'tree/data' -> 'new/data'
+'tree/link' -> 'new/link'
+'tree/sub' -> 'new/sub'
+'tree/sub/x' -> 'new/sub/x'
