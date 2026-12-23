@@ -212,7 +212,7 @@ fn a_failed_time_condition_keeps_the_file() {
 #[test]
 fn retries_wait_and_end() {
     let site = Site::new(|_| reply("503 Busy", "Retry-After: 1\r\n", ""));
-    let out = site.curl(&["--retry", "1", "-f", &site.url("/")]);
+    let out = site.curl(&["--no-progress-meter", "--retry", "1", "-f", &site.url("/")]);
     assert_eq!(out.status.code(), Some(22));
     let failed = "curl: (22) The requested URL returned error: 503\n";
     assert_eq!(

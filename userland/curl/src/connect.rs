@@ -1,17 +1,20 @@
 //! The connection of a transfer: to the server or through proxies, over
 //! TCP or a Unix socket, and with TLS or without.
 use super::*;
+use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
-use crate::transfer::{agent, duration, field, sending, transport, TIME};
-use bu_http::url::Scheme;
+use crate::transfer::{duration, sending, transport, Shared, TIME};
+use crate::{meter, report::Report, trace};
+use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Paced, Response};
 use bu_inet::{socks, Family};
 use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Trust, Version};
 use std::{
     cell::Cell,
-    io::{BufRead, BufReader},
+    ffi::OsStr,
+    io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
-    os::unix::net::UnixStream,
+    os::unix::{ffi::OsStrExt, net::UnixStream},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -20,24 +23,84 @@ pub(crate) enum Socket {
     Tcp(TcpStream),
     Unix(UnixStream),
 }
+/// What -Y and -y ask for: at least this many bytes a second, or the transfer
+/// ends after this much time.
+#[derive(Clone, Copy)]
+struct Floor {
+    least: u64,
+    time: Duration,
+    since: Instant,
+    bytes: u64,
+}
+impl Floor {
+    fn read(opts: &Options) -> Option<Self> {
+        let (least, time) = (opts.number("speed-limit"), opts.number("speed-time"));
+        if least.is_none() && time.is_none() {
+            return None;
+        }
+        let floor = Self {
+            least: least.unwrap_or(1),
+            time: Duration::from_secs(time.unwrap_or(30)),
+            since: Instant::now(),
+            bytes: 0,
+        };
+        (floor.least > 0 && !floor.time.is_zero()).then_some(floor)
+    }
+    /// Count some bytes, and end a transfer that was too slow for too long.
+    fn count(&mut self, bytes: usize) -> io::Result<()> {
+        self.bytes += bytes as u64;
+        if self.since.elapsed() < self.time {
+            return Ok(());
+        }
+        if self.bytes / self.time.as_secs() < self.least {
+            return Err(io::Error::other(Slow(self.least, self.time.as_secs())));
+        }
+        (self.since, self.bytes) = (Instant::now(), 0);
+        Ok(())
+    }
+}
+/// The error of a transfer below that speed.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Slow(u64, u64);
+impl std::fmt::Display for Slow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self(least, time) = self;
+        write!(
+            f,
+            "Operation too slow. Less than {least} bytes/sec transferred the last {time} seconds"
+        )
+    }
+}
+impl std::error::Error for Slow {}
+
+/// An address, or the name of a Unix socket, and its port.
+type End = (Vec<u8>, u16);
+fn end(address: io::Result<SocketAddr>) -> End {
+    address.map_or((Vec::new(), 0), |a| (a.ip().to_string().into(), a.port()))
+}
+
 #[derive(Clone)]
 pub(crate) struct Connection {
     socket: Rc<Socket>,
     deadline: Rc<Cell<Option<Instant>>>,
-    /// What %{remote_ip} prints.
-    pub(crate) remote: Vec<u8>,
+    floor: Rc<Cell<Option<Floor>>>,
+    /// What %{remote_ip} and %{local_ip} print.
+    pub(crate) remote: End,
+    pub(crate) local: End,
 }
 impl Connection {
-    fn new(socket: Socket, end: Option<Instant>, remote: Vec<u8>) -> Self {
+    fn new(socket: Socket, end: Option<Instant>, (remote, local): (End, End)) -> Self {
         Self {
             socket: Rc::new(socket),
             deadline: Rc::new(Cell::new(end)),
+            floor: Rc::new(Cell::new(None)),
             remote,
+            local,
         }
     }
-    fn tcp(stream: TcpStream, end: Option<Instant>) -> Self {
-        let peer = stream.peer_addr().map(|a| a.ip().to_string());
-        Self::new(Socket::Tcp(stream), end, peer.unwrap_or_default().into())
+    fn tcp(stream: TcpStream, limit: Option<Instant>) -> Self {
+        let ends = (end(stream.peer_addr()), end(stream.local_addr()));
+        Self::new(Socket::Tcp(stream), limit, ends)
     }
     fn remaining(&self) -> io::Result<Option<Duration>> {
         self.deadline
@@ -57,8 +120,43 @@ impl Connection {
         }
     }
     /// Replace the time limit, which TLS and HTTP/2 can own by now.
-    pub(crate) fn settle(&self, deadline: Option<Instant>) {
+    /// The address of this side.
+    pub(crate) fn own(&self) -> io::Result<SocketAddr> {
+        match &*self.socket {
+            Socket::Tcp(tcp) => tcp.local_addr(),
+            Socket::Unix(_) => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+    pub(crate) fn ends(&self) -> (End, End) {
+        (self.remote.clone(), self.local.clone())
+    }
+    /// Take the connection that the other side opens, by the same deadline.
+    pub(crate) fn accept(&self, listener: &std::net::TcpListener) -> Result<Self> {
+        const WAIT: Duration = Duration::from_millis(5);
+        let start = Instant::now();
+        listener.set_nonblocking(true).map_err(transport)?;
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).map_err(transport)?;
+                    let mut new = Self::tcp(stream, None);
+                    new.deadline = self.deadline.clone();
+                    new.floor = self.floor.clone();
+                    return Ok(new);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(transport(e)),
+            }
+            // The reference waits a minute.
+            if start.elapsed() > Duration::from_secs(60) || self.remaining().is_err() {
+                return Err((12, "FTP response timeout"));
+            }
+            std::thread::sleep(WAIT);
+        }
+    }
+    pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
         self.deadline.set(deadline);
+        self.floor.set(Floor::read(opts));
     }
     /// Whether the server closed the connection or sent something that no one
     /// asked for. TLS and HTTP/2 can have a use for what waits.
@@ -81,6 +179,7 @@ impl Connection {
     /// Another connection for the same transfer, as FTP needs for its data.
     pub(crate) fn beside(&self, peer: SocketAddr, timeout: Option<Duration>) -> Result<Self> {
         let left = self.remaining().map_err(transport)?;
+        trace::info(&format!("  Trying {peer}..."));
         let time = left.into_iter().chain(timeout).min();
         let tcp = bu_inet::connect(peer, time).map_err(|e| match transport(e) {
             TIME => TIME,
@@ -88,6 +187,7 @@ impl Connection {
         })?;
         let mut new = Self::tcp(tcp, None);
         new.deadline = self.deadline.clone();
+        new.floor = self.floor.clone();
         Ok(new)
     }
 }
@@ -101,11 +201,40 @@ fn limited(set: io::Result<()>) -> io::Result<()> {
 }
 impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        let left = self.remaining()?;
-        match &*self.socket {
-            Socket::Tcp(tcp) => limited(tcp.set_read_timeout(left)).and_then(|()| (&*tcp).read(b)),
-            Socket::Unix(unix) => {
-                limited(unix.set_read_timeout(left)).and_then(|()| (&*unix).read(b))
+        loop {
+            let left = self.remaining()?;
+            let floor = self.floor.get();
+            let next = floor.map(|floor| {
+                let rest = floor.time.saturating_sub(floor.since.elapsed());
+                rest.max(Duration::from_millis(1))
+            });
+            let time = left.into_iter().chain(next).min();
+            let read = match &*self.socket {
+                Socket::Tcp(tcp) => {
+                    limited(tcp.set_read_timeout(time)).and_then(|()| (&*tcp).read(b))
+                }
+                Socket::Unix(unix) => {
+                    limited(unix.set_read_timeout(time)).and_then(|()| (&*unix).read(b))
+                }
+            };
+            let Some(mut floor) = floor else {
+                return read;
+            };
+            let idle = |e: &io::Error| {
+                matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                )
+            };
+            match read {
+                Err(error) if !idle(&error) => return Err(error),
+                read => {
+                    floor.count(*read.as_ref().unwrap_or(&0))?;
+                    self.floor.set(Some(floor));
+                    if let Ok(n) = read {
+                        return Ok(n);
+                    }
+                }
             }
         }
     }
@@ -131,9 +260,11 @@ impl Write for Connection {
     }
 }
 
-/// The server refused the connection, which --retry-connrefused forgives.
-pub(crate) const REFUSED: Error = (7, "Failed to connect: Connection refused");
-pub(crate) const DNS: Error = (6, "Could not resolve host");
+/// The error of a name without an address.
+pub(crate) fn unknown(name: &[u8]) -> Error {
+    let name = String::from_utf8_lossy(name);
+    message(6, format!("Could not resolve host: {name}"))
+}
 
 /// Which addresses -4 and -6 leave. The last of the two counts.
 fn family(opts: &Options) -> Family {
@@ -143,13 +274,54 @@ fn family(opts: &Options) -> Family {
         None => Family::Any,
     }
 }
+/// Tell which entries of --resolve count.
+pub(crate) fn announce(opts: &Options) {
+    for entry in opts.all("resolve").filter(|entry| !entry.starts_with(b"-")) {
+        let bare = entry.strip_prefix(b"+");
+        let end = if bare.is_some() {
+            " (non-permanent)"
+        } else {
+            ""
+        };
+        let entry = String::from_utf8_lossy(bare.unwrap_or(entry));
+        trace::info(&format!("Added {entry} to DNS cache{end}"));
+        if let Some(rest) = entry.strip_prefix("*:") {
+            let port = rest.split(':').next().unwrap_or_default();
+            trace::info(&format!("RESOLVE *:{port} using wildcard"));
+        }
+    }
+}
+/// The line of --haproxy-protocol, which tells the server who asks. It is
+/// version 1 of the PROXY protocol.
+fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
+    let client = opts.get("haproxy-clientip");
+    if client.is_none() && !opts.has("haproxy-protocol") {
+        return Ok(());
+    }
+    let ((to, port), (from, own)) = connection.ends();
+    let line = if own == 0 {
+        b"PROXY UNKNOWN\r\n".to_vec()
+    } else {
+        let kind: &[u8] = if to.contains(&b':') { b"TCP6" } else { b"TCP4" };
+        let from = client.unwrap_or(&from);
+        let ports = format!("{own} {port}\r\n");
+        [b"PROXY", kind, from, &to, ports.as_bytes()].join(&b' ')
+    };
+    connection.write_all(&line).map_err(sending)
+}
 /// The addresses that --resolve gives a name. The last entry for a name or for
 /// the wildcard counts, and one for the name goes before the wildcard.
 fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
-    const WRONG: Error = (49, "Couldn't parse CURLOPT_RESOLVE entry");
     let (mut own, mut any) = (Vec::new(), Vec::new());
-    for entry in opts.all("resolve") {
-        let entry = entry.strip_prefix(b"+").unwrap_or(entry);
+    for whole in opts.all("resolve") {
+        let wrong = || {
+            let entry = String::from_utf8_lossy(whole);
+            message(
+                49,
+                format!("Couldn't parse CURLOPT_RESOLVE entry '{entry}'"),
+            )
+        };
+        let entry = whole.strip_prefix(b"+").unwrap_or(whole);
         let removes = entry.starts_with(b"-");
         let (host, rest) = match entry.strip_prefix(b"[") {
             Some(inner) => {
@@ -159,6 +331,10 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
             None => split(entry.strip_prefix(b"-").unwrap_or(entry), b':'),
         };
         let (number, list) = split(rest, b':');
+        let known = std::str::from_utf8(number).ok().map(str::parse::<u16>);
+        if !matches!(known, Some(Ok(_))) || !removes && list.is_empty() {
+            return Err(wrong());
+        }
         let found = if host.eq_ignore_ascii_case(name) {
             &mut own
         } else if host == b"*" {
@@ -175,7 +351,7 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
         }
         for text in list.split(|b| *b == b',') {
             let bare = text.strip_prefix(b"[").and_then(|t| t.strip_suffix(b"]"));
-            let ip = bu_inet::parse_ip(bare.unwrap_or(text)).ok_or(WRONG)?;
+            let ip = bu_inet::parse_ip(bare.unwrap_or(text)).ok_or_else(wrong)?;
             found.push(SocketAddr::new(ip, port));
         }
     }
@@ -184,17 +360,38 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
 /// The addresses of a name in the order to try.
 pub(crate) fn resolve(
     opts: &Options,
+    shared: &Shared,
     (name, port): (&[u8], u16),
     dns: Error,
 ) -> Result<Vec<SocketAddr>> {
+    let place = (name.to_vec(), port);
     let mut addresses = given(opts, name, port)?;
-    if addresses.is_empty() {
-        addresses = bu_inet::endpoints(name, port).map_err(|_| dns)?;
+    let known = shared.names().get(&place).cloned();
+    let literal = name.contains(&b':') || bu_inet::parse_ip(name).is_some();
+    if known.is_some() || !addresses.is_empty() {
+        let name = String::from_utf8_lossy(name);
+        trace::info(&format!("Hostname {name} was found in DNS cache"));
     }
-    let ordered = family(opts).order(&addresses);
+    if addresses.is_empty() {
+        addresses = match known {
+            Some(known) => known,
+            None => {
+                let found = bu_inet::endpoints(name, port).map_err(|_| dns)?;
+                if !literal && trace::on() {
+                    found_names(name, port, &found);
+                }
+                shared.names().insert(place, found.clone());
+                found
+            }
+        };
+    }
+    let ordered = match family(opts) {
+        Family::Any if name.eq_ignore_ascii_case(b"localhost") => Family::First6,
+        family => family,
+    };
+    let ordered = ordered.order(&addresses);
     if ordered.is_empty() {
         // An address of the other kind is known, but no way leads there.
-        let literal = name.contains(&b':') || bu_inet::parse_ip(name).is_some();
         return Err(if literal {
             (7, "Failed to connect")
         } else {
@@ -203,25 +400,115 @@ pub(crate) fn resolve(
     }
     Ok(ordered)
 }
+/// Tell which addresses a name has.
+fn found_names(name: &[u8], port: u16, found: &[SocketAddr]) {
+    let name = String::from_utf8_lossy(name);
+    trace::info(&format!("Host {name}:{port} was resolved."));
+    for (kind, four) in [("IPv6", false), ("IPv4", true)] {
+        let own = found.iter().filter(|a| a.is_ipv4() == four);
+        let own: Vec<_> = own.map(|a| a.ip().to_string()).collect();
+        let own = if own.is_empty() {
+            "(none)".into()
+        } else {
+            own.join(", ")
+        };
+        trace::info(&format!("{kind}: {own}"));
+    }
+}
 
 /// Connect to a server or a proxy by the end of the time for connecting.
-fn open(opts: &Options, place: (&[u8], u16), dns: Error, end: Instant) -> Result<Connection> {
-    let addresses = resolve(opts, place, dns)?;
+fn open(
+    opts: &Options,
+    shared: &Shared,
+    (name, port): (&[u8], u16),
+    dns: Error,
+    end: Instant,
+    info: &mut Report,
+) -> Result<Connection> {
+    let addresses = resolve(opts, shared, (name, port), dns)?;
+    info.lookup += info.hop.elapsed();
+    info.reached = true;
+    let trying = |address: &SocketAddr| trace::info(&format!("  Trying {address}..."));
+    trying(&addresses[0]);
     // A head start for the first address, as RFC 8305 has it. The reference's
     // is 200 ms.
-    let pause = opts.number("happy-eyeballs-timeout-ms")?.unwrap_or(200);
+    let pause = opts.number("happy-eyeballs-timeout-ms").unwrap_or(200);
     let left = end.saturating_duration_since(Instant::now());
-    let tcp = bu_inet::race(&addresses, Duration::from_millis(pause), Some(left));
-    let tcp = tcp.map_err(|e| match e.kind() {
-        io::ErrorKind::ConnectionRefused => REFUSED,
-        _ if transport(e) == TIME => TIME,
-        _ => (7, "Failed to connect"),
+    let ports = opts.get("local-port").and_then(crate::options::ports);
+    let tcp = match ports {
+        None => bu_inet::race(&addresses, Duration::from_millis(pause), Some(left)),
+        Some((first, last)) => bound(&addresses, first..=last, left),
+    };
+    let reached = tcp.as_ref().ok().and_then(|tcp| tcp.peer_addr().ok());
+    let refused = match &tcp {
+        Err(e) => super::reason(e),
+        Ok(_) => "Connection refused".into(),
+    };
+    let late = matches!(&tcp, Err(e) if e.kind() == io::ErrorKind::TimedOut);
+    // The addresses before the one that answered did not.
+    for (at, address) in addresses.iter().enumerate() {
+        if at > 0 {
+            trying(address);
+        }
+        if reached == Some(*address) || late {
+            break;
+        }
+        let (ip, port) = (address.ip(), address.port());
+        let at_once = tcp.as_ref().is_err_and(|e| {
+            use io::ErrorKind::{HostUnreachable, NetworkUnreachable};
+            matches!(e.kind(), NetworkUnreachable | HostUnreachable)
+        });
+        trace::info(&if at_once {
+            format!("Immediate connect fail for {ip}: Network is unreachable")
+        } else {
+            format!("connect to {ip} port {port} failed: {refused}")
+        });
+    }
+    let tcp = tcp.map_err(|e| {
+        info.refused = e.kind() == io::ErrorKind::ConnectionRefused;
+        let (name, spent) = (String::from_utf8_lossy(name), info.spent());
+        if e.raw_os_error() == Some(if cfg!(target_os = "macos") { 48 } else { 98 }) {
+            return message(45, format!("bind failed: {}", super::reason(&e)));
+        }
+        if late || transport(e) == TIME {
+            return TIME;
+        }
+        let text = "Could not connect to server";
+        message(
+            7,
+            format!("Failed to connect to {name} port {port} after {spent} ms: {text}"),
+        )
     })?;
+    if opts.lacks("tcp-nodelay") {
+        let _ = tcp.set_nodelay(false);
+    }
+    info.connect += info.hop.elapsed();
     Ok(Connection::tcp(tcp, Some(end)))
+}
+/// Connect from the first of these ports that is free.
+fn bound(
+    addresses: &[SocketAddr],
+    ports: std::ops::RangeInclusive<u16>,
+    left: Duration,
+) -> io::Result<TcpStream> {
+    let mut last = io::Error::from(io::ErrorKind::AddrInUse);
+    for address in addresses {
+        for port in ports.clone() {
+            match bu_sys::connect_bound(*address, port, Some(left)) {
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => last = e,
+                Err(e) => {
+                    last = e;
+                    break;
+                }
+                done => return done,
+            }
+        }
+    }
+    Err(last)
 }
 
 /// A Unix socket stands for whatever server the URL names.
-fn local(opts: &Options, end: Instant) -> Option<Result<Connection>> {
+fn local(opts: &Options, end: Instant, info: &Report) -> Option<Result<Connection>> {
     let kind = opts.last(&["unix-socket", "abstract-unix-socket"])?;
     let name = opts.get(kind)?;
     let stream = if kind == "unix-socket" {
@@ -236,13 +523,28 @@ fn local(opts: &Options, end: Instant) -> Option<Result<Connection>> {
     } else {
         abstracted(name)
     };
+    let shown = String::from_utf8_lossy(name);
+    trace::info(&format!("  Trying {shown}:0..."));
     Some(match stream {
         Ok(stream) => Ok(Connection::new(
             Socket::Unix(stream),
             Some(end),
-            name.to_vec(),
+            ((name.to_vec(), 0), (Vec::new(), 0)),
         )),
-        Err(_) => Err((7, "Failed to connect to the Unix socket")),
+        Err(error) => {
+            let why = super::reason(&error);
+            trace::info(&format!("Immediate connect fail for {shown}: {why}"));
+            let (host, port) = match &info.url {
+                Some(url) => (String::from_utf8_lossy(&url.host), url.port),
+                None => ("".into(), 0),
+            };
+            let spent = info.spent();
+            let text = "Could not connect to server";
+            Err(message(
+                7,
+                format!("Failed to connect to {host} port {port} after {spent} ms: {text}"),
+            ))
+        }
     })
 }
 #[cfg(target_os = "linux")]
@@ -258,6 +560,7 @@ fn abstracted(_: &[u8]) -> io::Result<UnixStream> {
 /// Ask a SOCKS proxy for a connection to a place.
 fn ask(
     opts: &Options,
+    shared: &Shared,
     proxy: &Proxy,
     (name, port): (&[u8], u16),
     stream: &mut Connection,
@@ -270,13 +573,24 @@ fn ask(
         (_, Some(address)) => socks::Place::Address(address),
         (Way::Socks5 { names: true }, None) => named,
         (way, None) => {
-            let found = resolve(opts, (name, port), DNS)?;
+            let dns = unknown(name);
+            let found = resolve(opts, shared, (name, port), dns)?;
             let four = matches!(way, Way::Socks4 { .. });
             let fits = |a: &&SocketAddr| a.is_ipv4() || !four;
-            socks::Place::Address(*found.iter().find(fits).ok_or(DNS)?)
+            socks::Place::Address(*found.iter().find(fits).ok_or(dns)?)
         }
     };
-    let result = if matches!(proxy.way, Way::Socks4 { .. }) {
+    let old = matches!(proxy.way, Way::Socks4 { .. });
+    let version = if old { 4 } else { 5 };
+    let place = match to {
+        socks::Place::Address(_) => "locally",
+        socks::Place::Name(..) => "remotely",
+    };
+    let shown = String::from_utf8_lossy(name);
+    trace::info(&format!(
+        "SOCKS{version} connect to {shown}:{port} ({place} resolved)"
+    ));
+    let result = if old {
         let user = login.map(|(user, _)| user).unwrap_or_default();
         socks::four(stream, to, user)
     } else {
@@ -289,7 +603,9 @@ fn ask(
         io::ErrorKind::Other => message(97, e.to_string()),
         _ if transport(e) == TIME => TIME,
         _ => (97, "the SOCKS proxy failed"),
-    })
+    })?;
+    trace::info(&format!("SOCKS{version} request granted."));
+    Ok(())
 }
 
 /// Ask an HTTP proxy for a connection to the server, and return its reply's
@@ -299,6 +615,7 @@ fn tunnel(
     (name, port): (&[u8], u16),
     proxy: &Proxy,
     stream: &mut Connection,
+    info: &mut Report,
 ) -> Result<Vec<u8>> {
     let place = if name.contains(&b':') {
         let bare = split(name, b'%').0;
@@ -306,15 +623,38 @@ fn tunnel(
     } else {
         [name, format!(":{port}").as_bytes()].concat()
     };
-    let mut ask = [b"CONNECT ", &place[..], b" HTTP/1.1\r\n"].concat();
-    field(&mut ask, b"Host", &place)?;
+    let version: &[u8] = if proxy.old { b"1.0" } else { b"1.1" };
+    let mut ask = [b"CONNECT ", &place[..], b" HTTP/", version, b"\r\n"].concat();
+    let own = |ask: &mut Vec<u8>, name: &[u8], value: &[u8]| {
+        let replaced = opts.proxy_headers.iter().any(|row| {
+            let key = split(split(row, b':').0, b';').0;
+            key.eq_ignore_ascii_case(name)
+        });
+        if replaced {
+            return Ok(());
+        }
+        field(ask, name, value)
+    };
+    own(&mut ask, b"Host", &place)?;
     if let Some(login) = proxy.field() {
-        field(&mut ask, b"Proxy-Authorization", &login)?;
+        own(&mut ask, b"Proxy-Authorization", &login)?;
     }
-    field(&mut ask, b"User-Agent", agent(opts))?;
-    field(&mut ask, b"Proxy-Connection", b"Keep-Alive")?;
+    if !agent(opts).is_empty() {
+        own(&mut ask, b"User-Agent", agent(opts))?;
+    }
+    own(&mut ask, b"Proxy-Connection", b"Keep-Alive")?;
+    for row in &opts.proxy_headers {
+        let (key, value) = split(row, b':');
+        if !value.trim_ascii().is_empty() {
+            field(&mut ask, key, value.trim_ascii())?;
+        }
+    }
     ask.extend(b"\r\n");
+    let shown = String::from_utf8_lossy(&place);
+    trace::info(&format!("Establish HTTP proxy tunnel to {shown}"));
     stream.write_all(&ask).map_err(sending)?;
+    trace::asked(&ask);
+    info.asked += ask.len() as u64;
     // Read no further than the header, as the server's own bytes follow it.
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -324,51 +664,77 @@ fn tunnel(
         }
         head.push(byte[0]);
     }
+    for line in head.split_inclusive(|b| *b == b'\n') {
+        trace::answered(line);
+    }
+    info.answered += head.len() as u64;
     let reply = Response::read_raw(&mut &head[..], true, &mut Vec::new()).map_err(transport)?;
-    if !(200..300).contains(&reply.status) {
+    info.tunnel = reply.status;
+    trace::info("CONNECT phase completed");
+    if (200..300).contains(&reply.status) {
+        let status = reply.status;
+        trace::info(&format!("CONNECT tunnel established, response {status}"));
+    } else {
         let text = format!("CONNECT tunnel failed, response {}", reply.status);
         return Err(message(56, text));
     }
     Ok(head)
 }
 
-/// Connect to a server. The headers of a proxy that opens a tunnel go to
-/// `headers`. `connects` counts a connection that opened, even if what comes
-/// next fails. The time limit for connecting stays until `settle`.
+/// Connect to a server, and give its name too. The headers of a proxy that
+/// opens a tunnel go to `headers`. The report counts a connection that opened,
+/// even if what comes next fails. The time limit for connecting stays until
+/// `settle`.
 pub(crate) fn reach(
     opts: &Options,
+    shared: &Shared,
     url: &Url,
     path: &Path,
     deadline: Option<Instant>,
     headers: &mut Vec<u8>,
-    connects: &mut usize,
-) -> Result<Connection> {
+    info: &mut Report,
+) -> Result<(Connection, Vec<u8>)> {
     let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
-    if let Some(connection) = local(opts, end) {
-        *connects += usize::from(connection.is_ok());
-        return connection;
+    if let Some(connection) = local(opts, end, info) {
+        info.reached = true;
+        info.connects += usize::from(connection.is_ok());
+        return connection.map(|connection| (connection, url.host.clone()));
     }
     let (host, port) = route::direct(opts, url)?;
+    if (&host, port) != (&url.host, url.port) {
+        let name = String::from_utf8_lossy(&host);
+        trace::info(&format!("Connecting to hostname: {name}"));
+        trace::info(&format!("Connecting to port: {port}"));
+    }
+    // The name as the user wrote it, for messages.
+    let typed = crate::address::Parts::read(Some(opts), &info.effective).host;
+    let host = if typed.eq_ignore_ascii_case(&host) {
+        typed
+    } else {
+        host
+    };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        return open(opts, server, DNS, end).inspect(|_| *connects += 1);
+        let stream = open(opts, shared, server, unknown(&host), end, info)?;
+        info.connects += 1;
+        return Ok((stream, host));
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
-    let mut stream = open(opts, (&first.host, first.port), dns, end)?;
-    *connects += 1;
+    let mut stream = open(opts, shared, (&first.host, first.port), dns, end, info)?;
+    info.connects += 1;
     for (at, proxy) in path.proxies.iter().enumerate() {
         let next = path.proxies.get(at + 1);
         let next = next.map_or(server, |next| (&next.host[..], next.port));
         if proxy.way != Way::Http {
-            ask(opts, proxy, next, &mut stream)?;
+            ask(opts, shared, proxy, next, &mut stream)?;
         } else if path.tunneled {
-            *headers = tunnel(opts, next, proxy, &mut stream)?;
+            *headers = tunnel(opts, next, proxy, &mut stream, info)?;
         }
     }
-    Ok(stream)
+    Ok((stream, first.host.clone()))
 }
 
 /// Which HTTP a request speaks. The last option that names one counts.
@@ -384,9 +750,9 @@ pub(crate) enum Speech {
 }
 impl Speech {
     pub(crate) fn read(opts: &Options) -> Self {
-        match opts.last(&["http1.1", "http2", "http2-prior-knowledge"]) {
+        match opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]) {
             None => Self::Auto,
-            Some("http1.1") => Self::One,
+            Some("http1.0" | "http1.1") => Self::One,
             Some("http2") => Self::Two,
             Some(_) => Self::OnlyTwo,
         }
@@ -394,7 +760,7 @@ impl Speech {
     /// What to offer in TLS (RFC 7301).
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
-            _ if opts.last(&["alpn", "no-alpn"]) == Some("no-alpn") => &[],
+            _ if opts.lacks("alpn") => &[],
             Self::One => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
             Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
@@ -554,7 +920,32 @@ fn secure(
         oldest,
         newest,
     };
-    Client::connect(connection, host, &settings).map_err(|e| match Fault::of(&e) {
+    if !settings.protocols.is_empty() {
+        let offered = settings.protocols.join(&b","[..]);
+        let offered = String::from_utf8_lossy(&offered);
+        trace::info(&format!("ALPN: curl offers {offered}"));
+    }
+    let client = Client::connect(connection, host, &settings);
+    let client = client.inspect(|client| {
+        let version = match client.version() {
+            Version::Tls12 => "TLSv1.2",
+            Version::Tls13 => "TLSv1.3",
+        };
+        trace::info(&format!("SSL connection using {version}"));
+        match client.protocol() {
+            Some(name) => {
+                let name = String::from_utf8_lossy(name);
+                trace::info(&format!("ALPN: server accepted {name}"));
+            }
+            None if settings.protocols.is_empty() => {}
+            None => trace::info("ALPN: server did not agree on a protocol. Uses default."),
+        }
+        trace::info(match settings.trust {
+            Trust::Anyone => "SSL certificate verification failed, continuing anyway.",
+            _ => "SSL certificate verified.",
+        });
+    });
+    client.map_err(|e| match Fault::of(&e) {
         Some(Fault::Untrusted(reason)) => message(60, format!("SSL certificate problem: {reason}")),
         _ if e.kind() == io::ErrorKind::InvalidData => {
             message(35, format!("TLS connect error: {e}"))
@@ -587,7 +978,40 @@ pub(crate) struct Place {
     /// The server and its host and port, unless a proxy reads the requests
     /// and so takes those for any server.
     server: Option<(Vec<u8>, u16, Vec<u8>, bool)>,
+    /// The options that shape a connection, as the ones after --next can
+    /// differ.
+    shape: Vec<crate::options::Given>,
 }
+/// The options that shape a connection.
+const SHAPE: &[&str] = &[
+    "abstract-unix-socket",
+    "alpn",
+    "cacert",
+    "capath",
+    "cert",
+    "cert-type",
+    "http1.0",
+    "http1.1",
+    "http2",
+    "http2-prior-knowledge",
+    "insecure",
+    "ipv4",
+    "ipv6",
+    "key",
+    "key-type",
+    "local-port",
+    "proxy-header",
+    "resolve",
+    "socks5-basic",
+    "tcp-nodelay",
+    "tls-max",
+    "tlsv1",
+    "tlsv1.0",
+    "tlsv1.1",
+    "tlsv1.2",
+    "tlsv1.3",
+    "unix-socket",
+];
 impl Place {
     pub(crate) fn new(opts: &Options, url: &Url, path: Path) -> Result<Self> {
         let server = match path.reader() {
@@ -597,7 +1021,12 @@ impl Place {
                 Some((host, port, url.host.clone(), url.scheme == Scheme::Https))
             }
         };
-        Ok(Self { path, server })
+        let shape = opts.uses(SHAPE).collect();
+        Ok(Self {
+            path,
+            server,
+            shape,
+        })
     }
 }
 
@@ -617,7 +1046,27 @@ pub(crate) struct Line {
     talk: Talk,
     connection: Connection,
     secure: bool,
+    /// The number of the connection, and the name of its server.
+    pub(crate) id: u64,
+    pub(crate) name: Vec<u8>,
+    /// The requests so far.
+    count: u32,
+    /// How many of the bytes that wait to be read the trace has seen. None
+    /// leaves them out, as those of a header.
+    told: Option<usize>,
 }
+
+/// The body of a request, and how it goes out.
+#[derive(Clone, Copy)]
+pub(crate) struct Load<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) chunked: bool,
+    /// How long the server has to agree to it first, if it is asked.
+    pub(crate) patience: Option<Duration>,
+}
+/// The most bytes to send or to read in one step.
+const PIECE: usize = 1 << 16;
+const BUFFER: usize = 100 << 10;
 
 /// The most bytes to read of a body that no one wants, for the sake of the
 /// connection.
@@ -628,92 +1077,229 @@ impl Line {
     /// tunnel go to `headers`.
     pub(crate) fn open(
         opts: &Options,
+        shared: &Shared,
         url: &Url,
         place: Place,
         speech: Speech,
         deadline: Option<Instant>,
         headers: &mut Vec<u8>,
-        connects: &mut usize,
+        info: &mut Report,
     ) -> Result<Self> {
-        let connection = reach(opts, url, &place.path, deadline, headers, connects)?;
+        let id = shared.connection();
+        trace::connection(id);
+        info.connection = Some(id);
+        let reached = reach(opts, shared, url, &place.path, deadline, headers, info);
+        let (mut connection, name) = reached?;
+        introduce(opts, &mut connection)?;
         let secure = url.scheme == Scheme::Https;
         let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
+            info.unverified = opts.has("insecure");
             let tls = self::secure(opts, connection, &url.host, speech)?;
+            info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)
         } else {
             let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
             (Box::new(connection), two)
         };
-        let talk = if two {
-            Talk::Two(Box::new(BufReader::new(h2::Exchange::new(wire))))
+        let shown = String::from_utf8_lossy(&name);
+        let (address, port) = &kept.remote;
+        let address = String::from_utf8_lossy(address);
+        trace::info(&format!("Connected to {shown} ({address}) port {port}"));
+        trace::info(if two && secure {
+            "using HTTP/2"
         } else {
-            Talk::One(BufReader::new(wire))
+            "using HTTP/1.x"
+        });
+        let talk = if two {
+            let two = h2::Exchange::new(wire);
+            Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)))
+        } else {
+            Talk::One(BufReader::with_capacity(BUFFER, wire))
         };
         Ok(Self {
             place,
             talk,
             connection: kept,
             secure,
+            id,
+            name,
+            count: 0,
+            told: None,
         })
     }
-    pub(crate) fn remote(&self) -> &[u8] {
-        &self.connection.remote
+    /// The two ends of the connection, the server's first.
+    pub(crate) fn ends(&self) -> (End, End) {
+        self.connection.ends()
+    }
+    /// Keep the connection for the next request, or end it.
+    pub(crate) fn leave(self, lasts: bool, pool: &mut Pool) {
+        let (id, name) = (self.id, String::from_utf8_lossy(&self.name).into_owned());
+        if lasts {
+            trace::info(&format!("Connection #{id} to host {name} left intact"));
+            pool.keep(self);
+        } else {
+            trace::info(&format!("shutting down connection #{id}"));
+        }
     }
     /// Whether the connection can take another request, as far as this side
     /// can tell.
     pub(crate) fn fit(&self) -> bool {
         !self.connection.stale(!self.secure && self.old())
     }
-    pub(crate) fn settle(&self, deadline: Option<Instant>) {
-        self.connection.settle(deadline);
+    pub(crate) fn settle(&self, opts: &Options, deadline: Option<Instant>) {
+        self.connection.settle(opts, deadline);
     }
     /// Whether requests go out as HTTP/1.1.
     pub(crate) fn old(&self) -> bool {
         matches!(self.talk, Talk::One(_))
     }
-    /// Send a request and read the header of its reply.
+    /// Send a request and read the header of its reply. `head` tells that the
+    /// reply has no body, and `ancient` that it can lack a header too.
     pub(crate) fn exchange(
         &mut self,
         request: &[u8],
-        body: Option<&[u8]>,
+        load: Option<Load>,
+        (head, ancient): (bool, bool),
         (rate, deadline): (Option<u64>, Option<Instant>),
         headers: &mut Vec<u8>,
+        info: &mut Report,
     ) -> std::result::Result<Response, (Again, Error)> {
-        let head = request.starts_with(b"HEAD ");
         let silent = |error| (Again::Silent, error);
         let sent = |e: io::Error| silent(sending(e));
         let no = |e: io::Error| (Again::No, failure(e));
+        self.told = None;
+        self.count += 1;
+        info.told = 0;
+        info.ready += info.hop.elapsed();
+        let first = headers.len();
         match &mut self.talk {
             Talk::One(input) => {
                 let stream = input.get_mut();
                 stream.write_all(request).map_err(sent)?;
-                let mut paced = Paced::new(&mut *stream, rate, deadline);
-                paced.write_all(body.unwrap_or_default()).map_err(sent)?;
                 stream.flush().map_err(sent)?;
+                trace::asked(request);
+                info.asked += request.len() as u64;
+                let mut agreed = true;
+                if let Some(time) = load.and_then(|load| load.patience) {
+                    let own = &self.connection.deadline;
+                    let end = own.get();
+                    let soon = Instant::now().checked_add(time);
+                    own.set(soon.into_iter().chain(end).min());
+                    let early = input.fill_buf().map(<[u8]>::to_vec);
+                    own.set(end);
+                    match early {
+                        Ok(early) if interim(&early) => {
+                            let mut line = Vec::new();
+                            while line != b"\r\n" {
+                                line.clear();
+                                let read = input.read_until(b'\n', &mut line);
+                                if read.map_err(|e| silent(failure(e)))? == 0 {
+                                    return Err(silent((52, "Empty reply from server")));
+                                }
+                                trace::answered(&line);
+                                headers.extend(&line);
+                            }
+                            info.told = headers.len();
+                        }
+                        Ok(early) => agreed = early.is_empty(),
+                        Err(e) if transport_late(&e) => {}
+                        Err(e) => return Err(silent(failure(e))),
+                    }
+                }
+                match load.filter(|_| agreed) {
+                    Some(load) if !load.bytes.is_empty() || load.chunked => {
+                        let mut paced = Paced::new(input.get_mut(), rate, deadline);
+                        for piece in load.bytes.chunks(PIECE) {
+                            let wire = if load.chunked {
+                                let size = format!("{:x}\r\n", piece.len());
+                                [size.as_bytes(), piece, b"\r\n"].concat()
+                            } else {
+                                piece.to_vec()
+                            };
+                            paced.write_all(&wire).map_err(sent)?;
+                            trace::sent(&wire);
+                            meter::sent(piece.len());
+                            info.uploaded += piece.len() as u64;
+                        }
+                        if load.chunked {
+                            paced.write_all(b"0\r\n\r\n").map_err(sent)?;
+                            trace::sent(b"0\r\n\r\n");
+                        }
+                        let count = load.bytes.len();
+                        trace::info(&format!("upload completely sent off: {count} bytes"));
+                    }
+                    _ if agreed => trace::info("Request completely sent off"),
+                    _ => {}
+                }
+                let stream = input.get_mut();
+                stream.flush().map_err(sent)?;
+                info.sent += info.hop.elapsed();
                 let begun = input.fill_buf().map_err(|e| silent(failure(e)))?;
                 if begun.is_empty() {
                     return Err(silent((52, "Empty reply from server")));
                 }
+                info.first += info.hop.elapsed();
+                let start = begun.len().min(5);
+                if begun[..start] != b"HTTP/"[..start] {
+                    if !ancient {
+                        return Err((Again::No, (1, "Received HTTP/0.9 when not allowed")));
+                    }
+                    // A reply of HTTP/0.9 is nothing but a body.
+                    let stand = &mut &b"HTTP/1.0 200 OK\r\n\r\n"[..];
+                    let mut reply = Response::read_raw(stand, head, &mut Vec::new());
+                    if let Ok(reply) = &mut reply {
+                        reply.version = "0.9";
+                    }
+                    return reply.map_err(no);
+                }
                 let reply = Response::read_switch(input, head, headers);
                 let reply = reply.map_err(no)?;
                 if reply.status != 101 {
+                    if !agreed && !(200..300).contains(&reply.status) {
+                        let status = reply.status;
+                        trace::info(&format!(
+                            "Got HTTP failure {status} while waiting for a 100"
+                        ));
+                    }
                     return Ok(reply);
                 }
             }
             Talk::Two(input) => {
                 let two = input.get_mut();
-                let asked = two.ask(request, self.secure, body.is_some());
-                let sent = asked.and_then(|()| match body {
-                    Some(body) => two.send(body, Pace::new(rate, deadline)),
-                    None => Ok(()),
-                });
-                let begun = sent.and_then(|()| input.fill_buf().map(drop));
+                let body = load.map(|load| load.bytes);
+                if trace::on() {
+                    stream(request, &info.effective, 2 * self.count - 1);
+                }
+                let mut sends = two.ask(request, self.secure, body.is_some());
+                let shown = String::from_utf8_lossy(request).replacen("HTTP/1.1", "HTTP/2", 1);
+                trace::asked(shown.as_bytes());
+                info.asked += shown.len() as u64;
+                if let Some(body) = body {
+                    sends = sends.and_then(|()| two.send(body, Pace::new(rate, deadline)));
+                    if sends.is_ok() && !body.is_empty() {
+                        trace::sent(body);
+                    }
+                    meter::sent(body.len());
+                    info.uploaded += body.len() as u64;
+                    let count = body.len();
+                    trace::info(&format!("upload completely sent off: {count} bytes"));
+                } else {
+                    trace::info("Request completely sent off");
+                }
+                info.sent += info.hop.elapsed();
+                let begun = sends.and_then(|()| input.fill_buf().map(drop));
                 begun.map_err(unanswered)?;
+                info.first += info.hop.elapsed();
                 return Response::read_two(input, head, headers).map_err(no);
             }
         }
+        for line in headers[first..].split_inclusive(|b| *b == b'\n') {
+            trace::answered(line);
+        }
+        trace::info("Received 101, Switching to HTTP/2");
+        let first = headers.len();
         // The server took the Upgrade, and the reply comes over HTTP/2.
         let wrong = (56, "the server changed to an unknown protocol");
         let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
@@ -725,13 +1311,20 @@ impl Line {
         if let Talk::One(input) = std::mem::replace(&mut self.talk, old) {
             let two = h2::Exchange::upgraded(input, head);
             let two = two.map_err(no)?;
-            self.talk = Talk::Two(Box::new(BufReader::new(two)));
+            self.talk = Talk::Two(Box::new(BufReader::with_capacity(BUFFER, two)));
         }
-        Response::read_two(self, head, headers).map_err(no)
+        let reply = Response::read_two(self, head, headers).map_err(no);
+        info.told = first;
+        reply
+    }
+    /// The bytes from here on are those of a body, which the trace shows.
+    pub(crate) fn body(&mut self) {
+        self.told = Some(0);
     }
     /// Read a body that no one wants, unless it is long. Then the connection
     /// may be good for the next request, which the result tells.
     pub(crate) fn skip(&mut self, reply: Response) -> Result<bool> {
+        self.told = None;
         let lasts = reply.lasts() || !self.old();
         if !lasts || reply.length().is_some_and(|n| n > SPARE) {
             return Ok(false);
@@ -755,22 +1348,67 @@ impl Line {
         }
     }
 }
+/// Whether a reply starts with 100 or another status before the final one.
+fn interim(text: &[u8]) -> bool {
+    text.starts_with(b"HTTP/1.1 1") && !text.starts_with(b"HTTP/1.1 101")
+}
+fn transport_late(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+/// Tell what a request looks like as a stream of HTTP/2.
+fn stream(request: &[u8], url: &[u8], id: u32) {
+    let url = String::from_utf8_lossy(url);
+    trace::info(&format!("[HTTP/2] [{id}] OPENED stream for {url}"));
+    let text = String::from_utf8_lossy(request);
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or_default();
+    let mut words = first.split(' ');
+    let (verb, path) = (words.next().unwrap_or_default(), words.next());
+    let scheme = url.split(':').next().unwrap_or_default();
+    let fields: Vec<_> = lines
+        .filter_map(|line| line.split_once(": "))
+        .map(|(name, value)| (name.to_ascii_lowercase(), value))
+        .collect();
+    let host = fields.iter().find(|(name, _)| name == "host");
+    let own = [
+        (":method", verb),
+        (":scheme", scheme),
+        (":authority", host.map_or("", |(_, value)| value)),
+        (":path", path.unwrap_or_default()),
+    ];
+    let others = fields.iter().filter(|(name, _)| name != "host");
+    let others = others.map(|(name, value)| (&name[..], *value));
+    for (name, value) in own.into_iter().chain(others) {
+        trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
+    }
+}
+
 impl Read for Line {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match &mut self.talk {
-            Talk::One(input) => input.read(buf),
-            Talk::Two(input) => input.read(buf),
-        }
+        let waiting = self.fill_buf()?;
+        let n = waiting.len().min(buf.len());
+        buf[..n].copy_from_slice(&waiting[..n]);
+        self.consume(n);
+        Ok(n)
     }
 }
 impl BufRead for Line {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        match &mut self.talk {
+        let waiting = match &mut self.talk {
             Talk::One(input) => input.fill_buf(),
             Talk::Two(input) => input.fill_buf(),
+        }?;
+        if let Some(told) = self.told.filter(|told| *told < waiting.len()) {
+            trace::got(&waiting[told..]);
+            self.told = Some(waiting.len());
         }
+        Ok(waiting)
     }
     fn consume(&mut self, n: usize) {
+        self.told = self.told.map(|told| told.saturating_sub(n));
         match &mut self.talk {
             Talk::One(input) => input.consume(n),
             Talk::Two(input) => input.consume(n),
@@ -807,7 +1445,10 @@ pub(crate) fn failure(error: io::Error) -> Error {
     }
     match Fault::of(&error) {
         Some(fault) => message(56, format!("TLS: {fault}")),
-        None => transport(error),
+        None => match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
+            Some(slow) => message(28, slow.to_string()),
+            None => transport(error),
+        },
     }
 }
 /// The error of an exchange over HTTP/2 without a reply. Only the server's own
@@ -833,7 +1474,8 @@ fn a_reply_outlives_its_server() {
     far.write_all(b"ok").unwrap();
     drop(far);
     let end = Instant::now() + Duration::from_secs(10);
-    let mut connection = Connection::new(Socket::Unix(near), Some(end), Vec::new());
+    let ends = Default::default();
+    let mut connection = Connection::new(Socket::Unix(near), Some(end), ends);
     let mut text = Vec::new();
     connection.read_to_end(&mut text).unwrap();
     assert_eq!(text, b"ok");
@@ -856,11 +1498,8 @@ fn the_last_entry_of_resolve_counts() {
         ("x.test:80:127.0.0.1 x.test:81:127.0.0.2", "127.0.0.1"),
         ("-*:80 *:80:127.0.0.2", "127.0.0.2"),
     ] {
-        let args = entries.split(' ').flat_map(|e| ["--resolve", e]);
-        let args: Vec<_> = ["-q"].into_iter().chain(args).map(OsString::from).collect();
-        let Ok(opts) = parse(&args) else {
-            panic!("bad options")
-        };
+        let args: Vec<_> = entries.split(' ').flat_map(|e| ["--resolve", e]).collect();
+        let opts = crate::options::sample(&args);
         let found = given(&opts, b"x.test", 80).unwrap();
         let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
         assert_eq!(found.join(" "), want, "{entries}");

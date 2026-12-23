@@ -1,11 +1,6 @@
 //! Options from a file (-K), and the file read before the command line.
 use super::split;
-use std::{
-    ffi::OsString,
-    io::{self, Read},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
-};
+use std::{ffi::OsString, os::unix::ffi::OsStrExt, path::PathBuf};
 
 /// The first startup file that exists.
 pub(crate) fn startup() -> Option<OsString> {
@@ -22,24 +17,12 @@ pub(crate) fn startup() -> Option<OsString> {
         .map(PathBuf::into_os_string)
 }
 
-/// The arguments that a file, or standard input for "-", stands for.
-pub(crate) fn read(name: &std::ffi::OsStr) -> io::Result<Vec<OsString>> {
-    let mut text = Vec::new();
-    if name == "-" {
-        io::stdin().read_to_end(&mut text)?;
-    } else {
-        text = std::fs::read(Path::new(name))?;
-    }
-    Ok(text.split(|b| *b == b'\n').flat_map(arguments).collect())
-}
-
-/// One option per line: `-o file`, `--output file`, `output = file`, or
-/// `output: "file"`. A name and its value become one word, so a value for an
-/// option that takes none is an error and not a URL.
-fn arguments(line: &[u8]) -> Vec<OsString> {
+/// The option of a line and its value: `-o file`, `--output file`,
+/// `output = file`, or `output: "file"`.
+pub(crate) fn option(line: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
     let line = line.trim_ascii();
     if line.is_empty() || line.starts_with(b"#") {
-        return Vec::new();
+        return None;
     }
     let dashed = line.starts_with(b"-");
     let ends = |b: &u8| b.is_ascii_whitespace() || !dashed && matches!(b, b'=' | b':');
@@ -50,21 +33,8 @@ fn arguments(line: &[u8]) -> Vec<OsString> {
         let bare = rest.strip_prefix(b"=").or(rest.strip_prefix(b":"));
         rest = bare.unwrap_or(rest).trim_ascii_start();
     }
-    let given = !rest.is_empty();
-    let value = value(rest);
-    let long = !dashed || name.starts_with(b"--");
-    let mut word = if dashed { Vec::new() } else { b"--".to_vec() };
-    word.extend(name);
-    if long && given {
-        word.push(b'=');
-    }
-    let mut words = Vec::new();
-    if !long && given && value.is_empty() {
-        words.push(Vec::new());
-    }
-    word.extend(value);
-    words.insert(0, word);
-    words.into_iter().map(OsString::from_vec).collect()
+    let word = [if dashed { &b""[..] } else { b"--" }, name].concat();
+    Some((word, (!rest.is_empty()).then(|| value(rest))))
 }
 
 /// A quoted value, or the text up to the next space.
@@ -104,21 +74,25 @@ pub(crate) fn disabled(args: &[OsString]) -> bool {
 
 #[test]
 fn lines() {
-    for (line, words) in [
-        ("  # note", &[][..]),
-        ("silent\r", &["--silent"]),
+    assert_eq!(option(b"  # note"), None);
+    for (line, word, value) in [
+        ("silent\r", "--silent", None),
         (
             "output = \"a \\\"b\\\" \\\\\\t\" junk",
-            &["--output=a \"b\" \\\t"],
+            "--output",
+            Some("a \"b\" \\\t"),
         ),
-        ("url: http://h/a:b=c", &["--url=http://h/a:b=c"]),
-        ("user-agent=\"\"", &["--user-agent="]),
-        ("header \"A: b\"", &["--header=A: b"]),
-        ("--data a=b c", &["--data=a=b"]),
-        ("-o out", &["-oout"]),
-        ("-A \"\"", &["-A", ""]),
-        ("-sS", &["-sS"]),
+        ("url: http://h/a:b=c", "--url", Some("http://h/a:b=c")),
+        ("user-agent=\"\"", "--user-agent", Some("")),
+        ("header \"A: b\"", "--header", Some("A: b")),
+        ("--data a=b c", "--data", Some("a=b")),
+        ("--url=x", "--url=x", None),
+        ("-o out", "-o", Some("out")),
+        ("-A \"\"", "-A", Some("")),
+        ("-sS", "-sS", None),
     ] {
-        assert_eq!(arguments(line.as_bytes()), words, "{line}");
+        let value = value.map(|value| value.as_bytes().to_vec());
+        let want = Some((word.as_bytes().to_vec(), value));
+        assert_eq!(option(line.as_bytes()), want, "{line}");
     }
 }

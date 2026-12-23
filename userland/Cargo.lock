@@ -2657,7 +2657,7 @@ dependencies = [
  "bu-ftp",
  "bu-http",
  "bu-inet",
- "bu-opt",
+ "bu-roff",
  "bu-sys",
  "bu-tftp",
  "bu-time",

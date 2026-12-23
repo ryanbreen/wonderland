@@ -1,8 +1,11 @@
 //! Where a request connects: the server, a stand-in for it, or proxies on the
 //! way. Also which protocols a transfer may use.
 use super::*;
-use bu_http::{auth::basic_field, url::Scheme};
-use std::net::IpAddr;
+use bu_http::{
+    auth::basic_field,
+    url::{Scheme, Url},
+};
+use std::{net::IpAddr, os::unix::ffi::OsStrExt};
 
 /// What a proxy speaks. With `names`, it looks up the names of servers.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -18,6 +21,8 @@ pub(crate) struct Proxy {
     pub(crate) port: u16,
     /// USER:PASSWORD.
     pub(crate) login: Option<Vec<u8>>,
+    /// It speaks HTTP/1.0.
+    pub(crate) old: bool,
 }
 impl Proxy {
     /// The Proxy-Authorization value.
@@ -47,8 +52,9 @@ fn variable(names: &[&str]) -> Option<Vec<u8>> {
 }
 
 /// The options that name the proxy next to the server. The last one counts.
-const PROXIES: [(&str, Way); 5] = [
+const PROXIES: [(&str, Way); 6] = [
     ("proxy", Way::Http),
+    ("proxy1.0", Way::Http),
     ("socks4", Way::Socks4 { names: false }),
     ("socks4a", Way::Socks4 { names: true }),
     ("socks5", Way::Socks5 { names: false }),
@@ -102,15 +108,10 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         proxies.push(proxy);
     }
     if let Some((raw, way)) = last {
-        let login = match opts.get("proxy-user") {
-            Some(login) if login.contains(&b':') => Some(login.to_vec()),
-            Some(user) => {
-                let secret = password().map_err(|_| (2, "cannot read password from terminal"))?;
-                Some([user, b":", &secret].concat())
-            }
-            None => None,
-        };
-        proxies.push(proxy(&raw, way, login)?);
+        let login = opts.get("proxy-user").map(<[u8]>::to_vec);
+        let mut last = proxy(&raw, way, login)?;
+        last.old = opts.last(&PROXIES.map(|(name, _)| name)) == Some("proxy1.0");
+        proxies.push(last);
     }
     Ok(Path {
         proxies,
@@ -157,6 +158,7 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
         host: proxy.host,
         port,
         login: login.or(own),
+        old: false,
     })
 }
 

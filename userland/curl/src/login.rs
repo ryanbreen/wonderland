@@ -1,0 +1,186 @@
+//! Who the user is for a server: -u, the .netrc file, or the URL.
+use super::{split, Error, Options, Result, BAD};
+use bu_http::{
+    auth::{Auth, Login},
+    url::Url,
+};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::{self, BufRead, Write},
+    os::{fd::AsFd, unix::ffi::OsStrExt},
+    path::PathBuf,
+};
+
+/// Ask for a password without showing it, on the terminal if there is one.
+pub(crate) fn password(whose: &str, user: &[u8]) -> io::Result<Vec<u8>> {
+    let user = String::from_utf8_lossy(user);
+    let ask = format!("Enter {whose} password for user '{user}':");
+    io::stderr().write_all(ask.as_bytes())?;
+    let mut text = Vec::new();
+    match File::open("/dev/tty") {
+        Ok(tty) => {
+            let saved = bu_sys::terminal_attributes(tty.as_fd())?;
+            let mut hidden = saved;
+            hidden.c_lflag &= !bu_sys::screen::ECHO;
+            bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSAFLUSH, &hidden)?;
+            let read = io::BufReader::new(&tty).read_until(b'\n', &mut text);
+            bu_sys::set_terminal_attributes(tty.as_fd(), bu_sys::terminal::TCSANOW, &saved)?;
+            read?;
+        }
+        Err(_) => {
+            io::stdin().lock().read_until(b'\n', &mut text)?;
+        }
+    }
+    io::stderr().write_all(b"\n")?;
+    if text.last() == Some(&b'\n') {
+        text.pop();
+    }
+    Ok(text)
+}
+
+/// The user and the password for a server.
+pub(crate) fn find(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    if let Some(user) = opts.get("user") {
+        let (user, secret) = split(user, b':');
+        return Ok(Some((user.to_vec(), secret.to_vec())));
+    }
+    let own = url.login.as_deref().map(|login| {
+        let decode = bu_http::url::decode;
+        let (user, secret) = split(login, b':');
+        (decode(user), decode(secret))
+    });
+    let optional = opts.has("netrc-optional");
+    let named = opts.get("netrc-file");
+    if !optional && !opts.has("netrc") && named.is_none() || optional && own.is_some() {
+        return Ok(own);
+    }
+    let path = named.map(|p| PathBuf::from(OsStr::from_bytes(p)));
+    let path = path.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".netrc")));
+    match path.and_then(|path| std::fs::read(path).ok()) {
+        Some(text) => Ok(credentials(&text, &url.host).or(own)),
+        None if optional => Ok(own),
+        None => Err((26, ".netrc error: no such file")),
+    }
+}
+pub(crate) fn login(opts: &Options, url: &Url) -> Result<Option<Login>> {
+    let Some((user, secret)) = find(opts, url)? else {
+        return Ok(None);
+    };
+    let text = |bytes: &[u8]| Some(OsStr::from_bytes(bytes).to_owned());
+    Login::new(None, text(&user).as_ref(), text(&secret).as_ref()).map_err(|_| BAD)
+}
+/// A login for one origin: the first, or with --location-trusted another.
+pub(crate) fn auth(opts: &Options, url: &Url, login: Option<Login>) -> Result<Auth> {
+    let mut auth = Auth::new(url.clone(), login);
+    if !opts.has("digest") && !opts.has("anyauth") {
+        auth.start_basic().map_err(|_| BAD)?;
+    }
+    Ok(auth)
+}
+
+/// Ask for the passwords that the options leave out.
+pub(crate) fn complete(opts: &mut Options) -> Result<()> {
+    const UNREAD: Error = (2, "cannot read a password");
+    for (option, whose) in [("user", "host"), ("proxy-user", "proxy")] {
+        let Some(user) = opts.get(option) else {
+            continue;
+        };
+        if user.contains(&b':') || option == "user" && opts.has("oauth2-bearer") {
+            continue;
+        }
+        let secret = password(whose, user).map_err(|_| UNREAD)?;
+        opts.set(option, [user, b":", &secret].concat());
+    }
+    Ok(())
+}
+
+fn token(data: &mut &[u8]) -> Option<Vec<u8>> {
+    loop {
+        *data = data.trim_ascii_start();
+        if !data.starts_with(b"#") {
+            break;
+        }
+        *data = split(data, b'\n').1;
+    }
+    if data.is_empty() {
+        return None;
+    }
+    if let Some(mut s) = data.strip_prefix(b"\"") {
+        let mut result = Vec::new();
+        while let Some((&ch, tail)) = s.split_first() {
+            s = tail;
+            match ch {
+                b'"' => {
+                    *data = s;
+                    return Some(result);
+                }
+                b'\\' => {
+                    let (&ch, tail) = s.split_first()?;
+                    s = tail;
+                    result.push(match ch {
+                        b'n' => 10,
+                        b'r' => 13,
+                        b't' => 9,
+                        _ => ch,
+                    });
+                }
+                _ => result.push(ch),
+            }
+        }
+        *data = &[];
+        return None;
+    }
+    let end = data
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .unwrap_or(data.len());
+    let (word, tail) = data.split_at(end);
+    *data = tail;
+    Some(word.to_vec())
+}
+fn credentials(mut data: &[u8], host: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut selected = false;
+    let mut login = None;
+    let mut password = None;
+    while let Some(key) = token(&mut data) {
+        match key.as_slice() {
+            b"machine" | b"default" => {
+                selected = key == b"default" || token(&mut data)?.eq_ignore_ascii_case(host);
+                login = None;
+                password = None;
+            }
+            b"login" => login = Some(token(&mut data)?),
+            b"password" => password = Some(token(&mut data)?),
+            b"account" => {
+                token(&mut data)?;
+            }
+            b"macdef" => {
+                token(&mut data)?;
+                data = split(data, b'\n').1;
+                while !data.is_empty() {
+                    let (line, rest) = split(data, b'\n');
+                    data = rest;
+                    if line.trim_ascii().is_empty() {
+                        break;
+                    }
+                }
+            }
+            _ => return None,
+        }
+        if selected && login.is_some() && password.is_some() {
+            return Some((login?, password?));
+        }
+    }
+    None
+}
+
+#[test]
+fn netrc_records_do_not_mix() {
+    let data = b"machine other login xx password other\nmachine first login n\xff password \"two words\"\nmachine last login z";
+    assert_eq!(
+        credentials(data, b"FIRST").unwrap(),
+        (b"n\xff".to_vec(), b"two words".to_vec())
+    );
+    assert!(credentials(data, b"last").is_none());
+}

@@ -290,7 +290,7 @@ pub fn basic_field(login: &[u8]) -> Vec<u8> {
     [b"Basic ", &base64(login)[..]].concat()
 }
 /// The encoding of RFC 4648 section 4.
-pub(crate) fn base64(input: &[u8]) -> Vec<u8> {
+pub fn base64(input: &[u8]) -> Vec<u8> {
     const CODE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::new();
     for chunk in input.chunks(3) {

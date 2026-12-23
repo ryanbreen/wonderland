@@ -17,6 +17,8 @@ use std::{
 const TIME: Duration = Duration::from_secs(4);
 /// A port with no listener, for refused-connection cases.
 const CLOSED: u16 = 49380;
+/// The FTP server of curl's and wget's cases, with its data port after it.
+const FILES: u16 = 49435;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -124,6 +126,11 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             | "certificate-der" | "family" | "family-other",
         ) => 49433,
         ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
+        // The first word of these names the server.
+        ("curl", id) if id.starts_with("site-") => 49416,
+        ("wget", id) if id.starts_with("site-") => 49417,
+        ("curl" | "wget", id) if id.starts_with("web-") => 49433,
+        ("curl" | "wget", id) if id.starts_with("ftp-") => FILES,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
@@ -147,6 +154,17 @@ impl Peer {
             return Ok(p);
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
+        if port == FILES {
+            let listener = TcpListener::bind(addr)?;
+            let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
+            p.listener = Some(listener.try_clone()?);
+            p.worker = Some(thread::spawn(move || {
+                let shared = crate::ftp::Shared::new(crate::ftp::files(), data);
+                while crate::ftp::session(listener.accept()?.0, &shared)? {}
+                Ok(())
+            }));
+            return Ok(p);
+        }
         if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454)
         {
             let listener = TcpListener::bind(addr)?;

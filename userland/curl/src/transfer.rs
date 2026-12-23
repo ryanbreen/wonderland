@@ -1,34 +1,71 @@
-use super::*;
-use crate::connect::{failure, Again, Line, Place, Pool, Speech, OLDER, REFUSED};
+//! One transfer: its tries, its requests over HTTP, and what becomes of the
+//! reply.
+use super::{
+    address::{self, Parts},
+    connect, console, file, ftp, login, message,
+    meter::{self, Board, Look},
+    options::{Options, Output},
+    output::{How, Sink, FULL},
+    plan::Job,
+    reason,
+    report::Report,
+    request::{self, Ask},
+    route, split,
+    store::{self, Strict},
+    trace, Error, Payload, Result, BAD,
+};
+use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
 use bu_http::{
     cookies::{Dialect, Jar},
-    date, h2,
-    url::Scheme,
+    date,
+    url::{Scheme, Url},
     Paced, Response,
 };
 use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ffi::{OsStr, OsString},
     fs::File,
-    os::unix::fs::DirBuilderExt,
+    io::{self, BufRead, IsTerminal, Read, Write},
+    net::SocketAddr,
+    os::unix::ffi::OsStrExt,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        Mutex, MutexGuard, PoisonError,
+    },
     time::{Duration, Instant, SystemTime},
 };
-pub(crate) const URL: Error = (3, "invalid URL");
+
 const DEFAULT_REDIRECTS: usize = 50;
+/// A transfer that took too long. `fetch` writes the text with the numbers.
 pub(crate) const TIME: Error = (28, "Operation timed out");
+const RANGE: Error = (
+    33,
+    "HTTP server does not seem to support byte ranges. Cannot resume.",
+);
+const LARGE: Error = (63, "Maximum file size exceeded");
+const STOPPED: Error = (
+    42,
+    "Transfer aborted due to critical error in another transfer",
+);
+pub(crate) const UNREAD: Error = (26, "Failed to open/read local data from file/application");
+
+/// Seconds that can have a fraction, down to a millisecond. Zero is no limit.
 pub(crate) fn duration(opt: Option<&[u8]>) -> Result<Option<Duration>> {
-    opt.map(|v| {
-        std::str::from_utf8(v)
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .and_then(|s| Duration::try_from_secs_f64(s).ok())
-            .ok_or(BAD)
-    })
-    .transpose()
-    .map(|d| d.filter(|v| !v.is_zero()))
+    let read = |text: &[u8]| {
+        let seconds = std::str::from_utf8(text).ok()?.parse().ok()?;
+        let whole = Duration::try_from_secs_f64(seconds).ok()?;
+        u64::try_from(whole.as_millis()).ok()
+    };
+    let time = opt.map(|text| read(text).ok_or(BAD)).transpose()?;
+    Ok(time.filter(|ms| *ms > 0).map(Duration::from_millis))
 }
 pub(crate) fn transport(e: io::Error) -> Error {
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
+        io::ErrorKind::ConnectionReset => (56, "Recv failure: Connection reset by peer"),
         _ if e
             .get_ref()
             .is_some_and(|e| e.is::<bu_http::UnknownCoding>()) =>
@@ -45,251 +82,435 @@ pub(crate) fn sending(e: io::Error) -> Error {
         (55, "Failed sending data")
     }
 }
-pub(crate) fn agent<'a>(opts: &'a Options) -> &'a [u8] {
-    opts.get("user-agent")
-        .unwrap_or(concat!("curl/", env!("CARGO_PKG_VERSION")).as_bytes())
+/// The reference writes the escapes of a -G query in small letters.
+pub(crate) fn lower_escapes(query: &mut [u8]) {
+    for i in 0..query.len().saturating_sub(2) {
+        if query[i] == b'%' && query[i + 1..i + 3].iter().all(u8::is_ascii_hexdigit) {
+            query[i + 1..i + 3].make_ascii_lowercase();
+        }
+    }
+}
+fn now() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
-pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> {
-    if !bu_http::token(name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
-        return Err(BAD);
-    }
-    buf.extend(name);
-    buf.extend(b": ");
-    buf.extend(value);
-    buf.extend(b"\r\n");
-    Ok(())
+type Names = HashMap<(Vec<u8>, u16), Vec<SocketAddr>>;
+/// What all the transfers of the command share.
+#[derive(Default)]
+pub(crate) struct Shared {
+    jar: Mutex<Option<Jar>>,
+    strict: Mutex<Option<Strict>>,
+    names: Mutex<Names>,
+    connections: AtomicU64,
+    /// A transfer failed, and --fail-early ends the others.
+    pub(crate) stop: AtomicBool,
+    /// An upload cannot be read, which ends the command.
+    pub(crate) over: AtomicBool,
+    /// Whether a transfer began, and whether one was left out.
+    pub(crate) began: AtomicBool,
+    pub(crate) skipped: AtomicBool,
 }
-/// One request of a transfer.
-struct Ask<'a> {
-    url: &'a Url,
-    /// Whether this server gets the login, the cookies, and the Host that the
-    /// options give: the first one does, and others with --location-trusted.
-    trusted: bool,
-    /// The proxy that gets the whole request, which it does for http.
-    proxy: Option<&'a route::Proxy>,
-    /// A proxy passes this on without reading it, as it does for https.
-    tunneled: bool,
-    /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
-    upgrade: bool,
-    verb: &'a [u8],
-    body: Option<&'a Payload>,
-    offset: u64,
-    cookies: Option<Vec<u8>>,
-    since: Option<Since>,
+pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
-fn request(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<Vec<u8>> {
-    let Ask {
-        url, verb, body, ..
-    } = *ask;
-    if !bu_http::token(verb) {
-        return Err(BAD);
+impl Shared {
+    pub(crate) fn names(&self) -> MutexGuard<'_, Names> {
+        held(&self.names)
     }
-    let mut buf = [verb, b" "].concat();
-    if ask.proxy.is_some() {
-        buf.extend(b"http://");
-        buf.extend(url.authority.strip_suffix(b":80").unwrap_or(&url.authority));
+    /// The number of a new connection.
+    pub(crate) fn connection(&self) -> u64 {
+        self.connections.fetch_add(1, Relaxed)
     }
-    buf.extend([&url.target, &b" HTTP/1.1\r\n"[..]].concat());
-    // The fields of -H follow the ones that curl makes, except for Host.
-    let (mut custom, mut given) = (Vec::new(), Vec::new());
-    for opt in opts.0.options.iter().filter(|o| o.name == "header") {
-        let raw = opt.value.unwrap().as_bytes();
-        let headers = if let Some(path) = raw.strip_prefix(b"@") {
-            read(path)?
-        } else {
-            if raw.contains(&10) || raw.contains(&13) {
-                return Err(BAD);
-            }
-            raw.to_vec()
-        };
-        for row in headers.split(|b| *b == 10).filter(|s| !s.is_empty()) {
-            let empty = !row.contains(&b':');
-            let (key, value) = if empty {
-                let Some(name) = row.strip_suffix(b";") else {
-                    continue;
-                };
-                (name, b"".as_slice())
+    /// Read the files of -b and --hsts. A missing one is empty, as it is
+    /// before the first run.
+    pub(crate) fn load(&self, opts: &Options) {
+        let mut jar = held(&self.jar);
+        for name in opts.all("cookie").filter(|c| !c.contains(&b'=')) {
+            let text = read(name).unwrap_or_default();
+            let jar = jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
+            if opts.has("junk-session-cookies") {
+                // A cookie that ends with the session has the time 0.
+                let session = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
+                let lines = text.split_inclusive(|b| *b == b'\n');
+                let kept: Vec<_> = lines.filter(|line| !session(line)).collect();
+                jar.load(&kept.concat(), now());
             } else {
-                split(row, b':')
+                jar.load(&text, now());
+            }
+        }
+        if opts.has("cookie-jar") {
+            jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
+        }
+        for name in opts.all("hsts") {
+            let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_default();
+            held(&self.strict).get_or_insert_default().load(&text);
+        }
+    }
+    /// Write the files of -c and --hsts. The transfers are done, so a failure
+    /// is only a warning.
+    pub(crate) fn save(&self, opts: &Options) {
+        if let (Some(name), Some(jar)) = (opts.get("cookie-jar"), &*held(&self.jar)) {
+            let mut text = b"# Netscape HTTP Cookie File\n\
+                  # https://curl.se/docs/http-cookies.html\n\
+                  # This file was generated by libcurl! Edit at your own risk.\n\n"
+                .to_vec();
+            text.extend(jar.lines(true, now()));
+            let done = if name == b"-" {
+                io::stdout().write_all(&text)
+            } else {
+                std::fs::write(OsStr::from_bytes(name), text)
             };
-            let name = key.to_ascii_lowercase();
-            if !bu_http::token(&name)
-                || matches!(&name[..], b"transfer-encoding" | b"content-length")
-            {
-                return Err(BAD);
+            if done.is_err() {
+                let name = String::from_utf8_lossy(name);
+                console::warn(&format!("failed to save cookies in {name}"));
             }
-            if ask.tunneled && name == b"proxy-authorization" {
-                // This is a secret of the proxy, and the server would get it.
-                continue;
+        }
+        if let Some(strict) = &*held(&self.strict) {
+            for name in opts.all("hsts").filter(|name| !name.is_empty()) {
+                let _ = std::fs::write(OsStr::from_bytes(name), strict.text(now()));
             }
-            if !ask.trusted
-                && matches!(
-                    &name[..],
-                    b"authorization" | b"proxy-authorization" | b"cookie" | b"host"
-                )
-            {
-                continue;
-            }
-            if empty {
-                given.extend(key);
-                given.extend(b":\r\n");
-            } else if !value.trim_ascii().is_empty() {
-                let mut value = value.trim_ascii().to_vec();
-                if let Some(kind) = body
-                    .and_then(|b| b.kind.as_deref())
-                    .filter(|k| name == b"content-type" && k.starts_with(b"multipart/"))
-                {
-                    // A form's own type needs the boundary to make sense.
-                    value.extend([b";", split(kind, b';').1].concat());
-                }
-                let host = name == b"host";
-                field(if host { &mut buf } else { &mut given }, key, &value)?
-            }
-            custom.push(name);
         }
     }
-    let own = |buf: &mut Vec<u8>, name: &[u8], value: &[u8]| {
-        if !custom.iter().any(|s| s.eq_ignore_ascii_case(name)) {
-            field(buf, name, value)?
-        }
-        Ok(())
+}
+
+/// The bytes of a file, or of standard input for "-" and ".".
+fn read(name: &[u8]) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    if matches!(name, b"-" | b".") {
+        return io::stdin().read_to_end(&mut data).map(|_| data);
+    }
+    std::fs::read(OsStr::from_bytes(name))
+}
+
+/// Whether a transfer shows how far it is.
+pub(crate) fn metered(job: &Job) -> bool {
+    let named = match job.output {
+        Some(Output::File(name)) => name != b"-",
+        Some(Output::Remote) => true,
+        None => false,
     };
-    own(&mut buf, b"Host", &url.authority)?;
-    if let Some(login) = ask.proxy.and_then(|p| p.field()) {
-        own(&mut buf, b"Proxy-Authorization", &login)?
+    let quiet = console::silenced() || job.plan.opts.lacks("progress-meter");
+    !quiet && (named || job.upload.is_some() || !io::stdout().is_terminal())
+}
+
+/// Make one transfer, trying again as --retry allows. The result is its
+/// status, and the user knows about any error.
+pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&Board>) -> u8 {
+    let opts = &job.plan.opts;
+    trace::transfer(job.id);
+    if shared.stop.load(Relaxed) {
+        console::complain(STOPPED);
+        return STOPPED.0;
     }
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
-    if let Some(token) = opts.get("oauth2-bearer") {
-        if ask.trusted {
-            own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
+    let mut left = opts.number("retry").unwrap_or(0);
+    let fixed = opts.number("retry-delay").filter(|n| *n > 0);
+    let limit = opts.number("retry-max-time").filter(|n| *n > 0);
+    let limit = limit.map(Duration::from_secs);
+    let start = Instant::now();
+    let mut pause = 1;
+    let mut info = Report::new(&job.url);
+    (info.number, info.id) = (job.number, job.id);
+    let (upload, mut sink) = match prepare(job) {
+        Ok(Some(ready)) => ready,
+        Ok(None) => return 0,
+        Err(error) => {
+            console::complain(error);
+            shared.over.store(true, Relaxed);
+            info.failure = Some(error);
+            if let Some(format) = &opts.format {
+                let _ = info.write(format);
+            }
+            return error.0;
         }
-    } else if let Some(login) = auth.request_field(url, verb, bytes) {
-        own(&mut buf, b"Authorization", &login)?
+    };
+    if !store::keeps_tag(opts) {
+        shared.skipped.store(true, Relaxed);
+        return 0;
     }
-    if ask.offset > 0 {
-        own(
-            &mut buf,
-            b"Range",
-            format!("bytes={}-", ask.offset).as_bytes(),
-        )?
-    } else if let Some(range) = opts.get("range") {
-        own(&mut buf, b"Range", &[b"bytes=".as_slice(), range].concat())?
+    shared.began.store(true, Relaxed);
+    let body = upload.as_ref().or(job.plan.body.as_ref());
+    if let Some(board) = board {
+        meter::join(board);
     }
-    own(&mut buf, b"User-Agent", agent(opts))?;
-    let json = opts.has("json");
-    if !json {
-        own(&mut buf, b"Accept", b"*/*")?
-    }
-    if opts.has("compressed") {
-        own(&mut buf, b"Accept-Encoding", b"deflate, gzip")?
-    }
-    if let Some(value) = opts.get("referer") {
-        own(&mut buf, b"Referer", value)?
-    }
-    if ask.proxy.is_some() {
-        own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
-    }
-    if ask.upgrade {
-        own(&mut buf, b"Connection", b"Upgrade, HTTP2-Settings")?;
-        own(&mut buf, b"Upgrade", b"h2c")?;
-        own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
-    }
-    let mut cookies: Vec<&[u8]> = ask.cookies.as_deref().into_iter().collect();
-    if ask.trusted {
-        cookies.extend(opts.all("cookie").filter(|c| c.contains(&b'=')));
-    }
-    if !cookies.is_empty() {
-        own(&mut buf, b"Cookie", &cookies.join(&b"; "[..]))?
-    }
-    if let Some(since) = ask.since {
-        let name: &[u8] = if since.unmodified {
-            b"If-Unmodified-Since"
-        } else {
-            b"If-Modified-Since"
+    trace::shown(sink.shown());
+    loop {
+        let mut this = Try {
+            job,
+            opts,
+            shared,
+            pool,
+            sink: &mut sink,
+            info: &mut info,
+            body,
+            put: upload.is_some(),
+            alone: board.is_none(),
+            deadline: None,
         };
-        own(&mut buf, name, date::format(since.at).as_bytes())?
-    }
-    let kind = body.and_then(|body| body.kind.as_deref());
-    buf.extend(&given);
-    // --json stands for two fields of -H.
-    if json {
-        if let Some(kind) = kind {
-            own(&mut buf, b"Content-Type", kind)?
+        let mut result = this.run();
+        info.total = info.start.elapsed();
+        if let Err(error) = &mut result {
+            *error = timed(*error, &info);
+            if error.0 != 0 && !error.1.is_empty() && !info.ended {
+                trace::info(error.1);
+            }
+            if let Some(id) = info.connection.filter(|_| !info.ended) {
+                let word = match error.0 {
+                    5 | 6 => "shutting down",
+                    _ => "closing",
+                };
+                trace::info(&format!("{word} connection #{id}"));
+            }
         }
-        own(&mut buf, b"Accept", b"application/json")?
+        let bar = meter::end(info.reached);
+        info.failure = result.err();
+        if let Err(error) = result {
+            console::complain(error);
+        }
+        if bar {
+            console::say(b"\n");
+        }
+        let why = Some(()).filter(|()| left > 0);
+        if let Some(why) = why.and_then(|()| transient(opts, &info)) {
+            let seconds = info.wait.or(fixed).unwrap_or(pause);
+            let wait = Duration::from_secs(seconds);
+            // Whole milliseconds, so a pause as long as the limit fits in it.
+            let spent = Duration::from_millis(start.elapsed().as_millis() as u64);
+            if limit.is_none_or(|limit| spent.saturating_add(wait) <= limit) {
+                let plural = if seconds == 1 { "" } else { "s" };
+                let word = if left == 1 { "retry" } else { "retries" };
+                console::warn(&format!(
+                    "Problem {why}. Will retry in {seconds} second{plural}. {left} {word} left."
+                ));
+                std::thread::sleep(wait);
+                // Each pause is twice the last, up to ten minutes.
+                pause = (pause * 2).min(600);
+                left -= 1;
+                sink.again();
+                let mut next = Report::new(&job.url);
+                (next.number, next.id) = (job.number, job.id);
+                next.retries = info.retries + 1;
+                info = next;
+                continue;
+            }
+        }
+        break;
     }
-    if let Some(body) = body {
-        own(
-            &mut buf,
-            b"Content-Length",
-            body.bytes.len().to_string().as_bytes(),
-        )?;
-        if let Some(kind) = kind.filter(|_| !json) {
-            own(&mut buf, b"Content-Type", kind)?;
+    // A file closes before anyone looks at it.
+    let name = sink.close();
+    if let Some(name) = &name {
+        if info.failure.is_some() && opts.has("remove-on-error") && sink.made() {
+            match std::fs::remove_file(name) {
+                Ok(()) => console::note(&format!("Removed output file: {}", name.display())),
+                Err(_) => console::warn(&format!("Failed removing: {}", name.display())),
+            }
+        } else {
+            keep_time(opts, name, &info);
+            if opts.has("xattr") && info.failure.is_none() {
+                attributes(name, &info);
+            }
         }
     }
-    buf.extend(b"\r\n");
-    Ok(buf)
-}
-/// Standard output without a buffer, for -N.
-struct Direct;
-impl Write for Direct {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let mut out = io::stdout();
-        let n = out.write(data)?;
-        out.flush().map(|()| n)
+    let shown = sink.name.as_ref().map(|name| name.as_bytes().to_vec());
+    info.file = shown.filter(|_| sink.name.is_some());
+    if let Some(format) = &opts.format {
+        let _ = info.write(format);
     }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-fn output(opts: &Options, path: Option<&OsStr>) -> Result<Box<dyn Write>> {
-    match path {
-        Some(p) if p != "-" => Ok(Box::new(File::create(p).map_err(|_| WRITE)?)),
-        _ if opts.has("no-buffer") => Ok(Box::new(Direct)),
-        _ => Ok(Box::new(io::stdout())),
-    }
-}
-const RANGE: Error = (33, "Cannot resume at the requested offset");
-
-fn resume_offset(opts: &Options, path: Option<&OsStr>) -> Result<u64> {
-    let Some(value) = opts.get("continue-at") else {
-        return Ok(0);
-    };
-    if opts.has("range") {
-        return Err(BAD);
-    }
-    if value != b"-" {
-        return opts.number("continue-at").map(Option::unwrap_or_default);
-    }
-    let Some(path) = path else {
-        return Ok(0);
-    };
-    match std::fs::metadata(path) {
-        Ok(meta) => Ok(meta.len()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
-        Err(_) => Err(WRITE),
-    }
+    info.failure.map_or(0, |(code, _)| code)
 }
 
-/// Where a transfer starts. Another try starts where the first one did, so take
-/// back what a failed one added to the file.
-fn resume(opts: &Options, path: Option<&OsStr>, resumed: &mut Option<(u64, u64)>) -> Result<u64> {
-    let meta = path.and_then(|p| std::fs::metadata(p).ok());
-    let length = meta.filter(|m| m.is_file()).map_or(0, |m| m.len());
-    let Some((offset, first)) = *resumed else {
-        let offset = resume_offset(opts, path)?;
-        *resumed = Some((offset, length));
-        return Ok(offset);
-    };
-    if let Some(path) = path.filter(|_| opts.has("continue-at") && length > first) {
-        let file = File::options().write(true).open(path).map_err(|_| WRITE)?;
-        file.set_len(first).map_err(|_| WRITE)?;
+/// The upload, and the output, or None when there is nothing to do.
+fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
+    let opts = &job.plan.opts;
+    let mut upload = None;
+    if let Some(name) = &job.upload {
+        let Ok(bytes) = read(name) else {
+            let name = String::from_utf8_lossy(name);
+            console::say(format!("curl: cannot open '{name}'\n").as_bytes());
+            console::hint();
+            return Err(UNREAD);
+        };
+        let typed = matches!(&name[..], b"-" | b".");
+        let bytes = if opts.has("crlf") {
+            lines(&bytes)
+        } else {
+            bytes
+        };
+        upload = Some(Payload {
+            bytes,
+            kind: None,
+            sized: !typed && !opts.has("crlf"),
+            asks: typed,
+        });
     }
-    Ok(offset)
+    let mut resume = None;
+    let name = match job.output {
+        Some(Output::File(template)) => Some(job.name(template)).filter(|name| name != b"-"),
+        Some(Output::Remote) => Some(remote(opts, &job.url)),
+        None => None,
+    };
+    let own = job.output == Some(Output::Remote) && opts.has("remote-header-name");
+    let within = |name: Vec<u8>| within(opts, &name);
+    let name = name.map(within);
+    if let Some(name) = name.as_deref().filter(|_| opts.has("skip-existing")) {
+        if std::path::Path::new(name).exists() {
+            let name = name.to_string_lossy();
+            console::note(&format!("skips transfer, \"{name}\" exists locally"));
+            return Ok(None);
+        }
+    }
+    if let Some(value) = opts.get("continue-at") {
+        let length = || {
+            let meta = std::fs::metadata(name.as_ref()?).ok()?;
+            meta.is_file().then(|| meta.len())
+        };
+        resume = Some(match value {
+            b"-" if upload.is_some() => 0,
+            b"-" => length().unwrap_or(0),
+            _ => opts.number("continue-at").unwrap_or(0),
+        });
+    }
+    let how = match resume {
+        Some(offset) => How::Resume(offset),
+        None if opts.lacks("clobber") => How::New { next: true },
+        None => How::Replace,
+    };
+    let guard = job.output.is_none();
+    let mut sink = Sink::new(opts, name, guard, how);
+    sink.waits = own;
+    Ok(Some((upload, sink)))
+}
+/// Every end of a line as CR LF.
+fn lines(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for (at, &byte) in text.iter().enumerate() {
+        if byte == b'\n' && (at == 0 || text[at - 1] != b'\r') {
+            out.push(b'\r');
+        }
+        out.push(byte);
+    }
+    out
+}
+fn within(opts: &Options, name: &[u8]) -> OsString {
+    let name = OsStr::from_bytes(name);
+    match opts.get("output-dir") {
+        Some(dir) => PathBuf::from(OsStr::from_bytes(dir)).join(name).into(),
+        None => name.to_owned(),
+    }
+}
+/// The last part of the path of a URL, which names the file for -O.
+fn remote(opts: &Options, text: &[u8]) -> Vec<u8> {
+    let parts = Parts::read(Some(opts), text);
+    let clean = match address::read(opts, text) {
+        Ok((_, url)) if !opts.has("path-as-is") => url.path().to_vec(),
+        _ => parts.path,
+    };
+    let part = clean.rsplit(|b| *b == b'/').find(|part| !part.is_empty());
+    match part {
+        Some(part) => {
+            // An escape stays as the user wrote it.
+            let typed = split(split(text, b'#').0, b'?').0;
+            let typed = typed.rsplit(|b| *b == b'/').find(|part| !part.is_empty());
+            let same = |typed: &&[u8]| bu_http::url::encode(typed) == part;
+            typed.filter(same).unwrap_or(part).to_vec()
+        }
+        None => {
+            console::warn("No remote file name, uses \"curl_response\"");
+            b"curl_response".to_vec()
+        }
+    }
 }
 
+/// Put the numbers into the text of a transfer that took too long.
+fn timed(error: Error, info: &Report) -> Error {
+    if error != TIME {
+        return error;
+    }
+    let spent = info.start.elapsed().as_millis();
+    if info.connects == 0 && info.asked == 0 {
+        return message(
+            28,
+            format!("Connection timed out after {spent} milliseconds"),
+        );
+    }
+    let size = match info.expected {
+        Some(all) => format!("{} out of {all}", info.size),
+        None => info.size.to_string(),
+    };
+    message(
+        28,
+        format!("Operation timed out after {spent} milliseconds with {size} bytes received"),
+    )
+}
+
+/// Why another try could go better, or None when it could not.
+fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
+    let ftp = info.url.as_ref().is_some_and(|u| u.scheme == Scheme::Ftp);
+    let code = info.failure.map(|(code, _)| code);
+    match (code, info.status) {
+        (Some(28), _) => Some(": timeout"),
+        (Some(7), _) if info.refused && opts.has("retry-connrefused") => {
+            Some(": connection refused")
+        }
+        (_, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) if !ftp => Some(": HTTP error"),
+        (Some(_), 400..=499) if ftp => Some(": FTP error"),
+        (Some(_), _) if opts.has("retry-all-errors") => Some("(retrying all errors)"),
+        _ => None,
+    }
+}
+
+/// Give a saved file the time that the server gave, for -R.
+fn keep_time(opts: &Options, path: &OsStr, info: &Report) {
+    let time = info
+        .modified
+        .filter(|_| opts.has("remote-time"))
+        .and_then(|at| u64::try_from(at).ok())
+        .and_then(|at| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(at)));
+    if let Some(time) = time {
+        let kept = File::options().append(true).open(path);
+        if let Err(error) = kept.and_then(|file| file.set_modified(time)) {
+            let (name, why) = (path.to_string_lossy(), reason(&error));
+            let at = info.modified.unwrap_or(0);
+            console::warn(&format!("Failed to set filetime {at} on '{name}': {why}"));
+        }
+    }
+}
+/// Say in the file where it came from, for --xattr.
+fn attributes(path: &OsStr, info: &Report) {
+    let parts = Parts::read(None, &info.effective);
+    let clean = Parts {
+        login: None,
+        ..parts.clone()
+    };
+    let query = clean.query.as_ref();
+    let query = query.map_or(Vec::new(), |query| [b"?", &query[..]].concat());
+    let origin = clean.whole(&[&clean.path[..], &query].concat());
+    let pairs = [
+        ("user.mime_type", info.content_type.clone()),
+        ("user.creator", Some(b"curl".to_vec())),
+        ("user.xdg.origin.url", Some(origin)),
+        ("user.xdg.referrer.url", info.referer.clone()),
+    ];
+    for (name, value) in pairs {
+        let Some(value) = value else {
+            continue;
+        };
+        let file = File::open(path);
+        let set = file.and_then(|file| bu_sys::xattr::set(&file, name.as_bytes(), &value));
+        if let Err(error) = set {
+            let why = reason(&error);
+            console::warn(&format!("Error setting extended attribute '{name}': {why}"));
+            return;
+        }
+    }
+}
+
+/// Seconds, or a date (RFC 9110 section 10.2.3).
+fn retry_after(value: &[u8]) -> Option<u64> {
+    let seconds = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
+    let until = || u64::try_from(date::parse(value)? - now()).ok();
+    seconds.or_else(until).filter(|n| *n > 0)
+}
 fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");
     let (unit, span) = split(fields.next().ok_or(RANGE)?, b' ');
@@ -319,493 +540,181 @@ fn check_range(reply: &Response, offset: u64) -> Result<()> {
     Ok(())
 }
 
-/// Make the directories that a file needs, for --create-dirs.
-fn directories(opts: &Options, path: &OsStr) -> Result<()> {
-    let parent = std::path::Path::new(path).parent();
-    match parent.filter(|_| opts.has("create-dirs")) {
-        Some(parent) => std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o750)
-            .create(parent)
-            .map_err(|_| WRITE),
-        None => Ok(()),
-    }
+/// One try of a transfer.
+pub(crate) struct Try<'a, 'o> {
+    pub(crate) job: &'a Job,
+    pub(crate) opts: &'a Options,
+    pub(crate) shared: &'a Shared,
+    pool: &'a mut Pool,
+    pub(crate) sink: &'a mut Sink<'o>,
+    pub(crate) info: &'a mut Report,
+    pub(crate) body: Option<&'a Payload>,
+    /// Whether the body is an upload.
+    pub(crate) put: bool,
+    /// Whether the transfer has a meter of its own.
+    alone: bool,
+    pub(crate) deadline: Option<Instant>,
 }
-
-pub(crate) fn destination(
-    opts: &Options,
-    path: Option<&OsStr>,
-    offset: u64,
-) -> Result<Box<dyn Write>> {
-    if let Some(p) = path {
-        directories(opts, p)?;
-        if opts.has("continue-at") {
-            let file = File::options()
-                .append(true)
-                .create(offset == 0 || opts.get("continue-at") != Some(b"-"))
-                .open(p)
-                .map_err(|_| WRITE)?;
-            let own = opts.get("continue-at") == Some(b"-");
-            if own && file.metadata().map_err(|_| WRITE)?.len() != offset {
-                return Err(RANGE);
-            }
-            return Ok(Box::new(file));
+impl Try<'_, '_> {
+    fn run(&mut self) -> Result<()> {
+        let opts = self.opts;
+        self.info.start = Instant::now();
+        self.info.hop = self.info.start;
+        let limit = duration(opts.get("max-time"))?;
+        self.deadline = limit.and_then(|limit| self.info.start.checked_add(limit));
+        let through = address::gateway(opts, &self.job.url)?;
+        let text = through.as_deref().unwrap_or(&self.job.url);
+        let parts = Parts::read(Some(opts), text);
+        if parts.scheme == b"file" {
+            route::permitted(opts, "file", false)?;
+            self.info.scheme = Some("file");
+            return file::fetch(self, &parts);
+        }
+        if parts.login.is_some() && opts.has("disallow-username-in-url") {
+            let text = "URL rejected: Credentials was passed in the URL when prohibited";
+            return Err((67, text));
+        }
+        let (parts, mut url) = address::read(opts, text)?;
+        let name = String::from_utf8_lossy(&parts.scheme);
+        let known = address::SCHEMES.iter().find(|known| **known == name);
+        let known = *known.unwrap_or(&"http");
+        route::permitted(opts, known, false)?;
+        self.query(&mut url)?;
+        self.info.scheme = Some(known);
+        self.info.effective = parts.whole(&url.target);
+        self.info.url = Some(url.clone());
+        self.begin();
+        connect::announce(opts);
+        match known {
+            "tftp" => ftp::tftp(self, &url),
+            "ftp" => ftp::ftp(self, &url),
+            _ => self.http(&parts, url),
         }
     }
-    output(opts, path)
-}
-#[derive(Default)]
-pub(crate) struct Report {
-    elapsed: Duration,
-    /// The address of the last server, or the name of a Unix socket.
-    pub(crate) remote: Vec<u8>,
-    /// How many connections the transfer made.
-    pub(crate) connects: usize,
-    /// The version of HTTP of the last reply.
-    version: &'static str,
-    content_type: Vec<u8>,
-    exitcode: u8,
-    pub(crate) status: u16,
-    pub(crate) size: u64,
-    hops: usize,
-    /// The scheme of %{url_effective}, with its "://".
-    scheme: &'static [u8],
-    /// The last URL, once there is something to report about it.
-    url: Option<Url>,
-    /// Seconds that the server asks for before another try.
-    wait: Option<u64>,
-    /// When the file last changed, in seconds since 1970.
-    pub(crate) modified: Option<i64>,
-}
-
-fn report(mut format: &[u8], info: &Report) -> Result<()> {
-    let Some(url) = &info.url else {
-        return Ok(());
-    };
-    let mut out = Vec::new();
-    while let Some((&ch, tail)) = format.split_first() {
-        format = tail;
-        match (ch, tail.split_first()) {
-            (b'%', Some((b'{', s))) if s.contains(&b'}') => {
-                let (key, rest) = split(s, b'}');
-                format = rest;
-                match key {
-                    b"http_code" | b"response_code" => {
-                        out.extend(format!("{:03}", info.status).bytes())
-                    }
-                    b"time_total" => {
-                        out.extend(format!("{:.6}", info.elapsed.as_secs_f64()).bytes())
-                    }
-                    b"content_type" => out.extend(&info.content_type),
-                    b"remote_ip" => out.extend(&info.remote),
-                    b"num_connects" => out.extend(info.connects.to_string().bytes()),
-                    b"http_version" => out.extend(match info.version {
-                        "" => b"0",
-                        version => version.as_bytes(),
-                    }),
-                    b"exitcode" => out.extend(info.exitcode.to_string().bytes()),
-                    b"size_download" => out.extend(info.size.to_string().bytes()),
-                    b"num_redirects" => out.extend(info.hops.to_string().bytes()),
-                    b"url_effective" => {
-                        out.extend(match url.scheme {
-                            Scheme::Https => b"https://".as_slice(),
-                            Scheme::Http => b"http://",
-                            Scheme::Ftp => info.scheme,
-                        });
-                        out.extend(&url.authority);
-                        out.extend(&url.target)
-                    }
-                    _ => {
-                        let _ = io::stderr().write_all(
-                            &[b"curl: unknown --write-out variable: '", key, b"'\n"].concat(),
-                        );
-                    }
-                }
-            }
-            (b'%', Some((b'%', s))) => {
-                out.push(b'%');
-                format = s
-            }
-            (b'\\', Some((&c, s))) => {
-                format = s;
-                out.push(match c {
-                    b'n' => 10,
-                    b'r' => 13,
-                    b't' => 9,
-                    _ => c,
-                })
-            }
-            _ => out.push(ch),
-        }
-    }
-    io::stdout().write_all(&out).map_err(|_| WRITE)
-}
-/// Whether a URL has brackets or braces other than those of an IPv6 address.
-fn globs(raw: &[u8]) -> bool {
-    let start = raw
-        .windows(3)
-        .position(|w| w == b"://")
-        .map_or(0, |at| at + 3);
-    let place = raw[start..].split(|b| b"/?#".contains(b)).next();
-    let host = place.and_then(|place| place.rsplit(|b| *b == b'@').next());
-    let mut parts = host
-        .and_then(|host| host.strip_prefix(b"["))
-        .map(|rest| split(rest, b']'));
-    let literal = parts.take_if(|(ip, _)| bu_inet::parse_ip(split(ip, b'%').0).is_some());
-    let brackets = raw.iter().filter(|b| b"[]{}".contains(b)).count();
-    brackets > if literal.is_some() { 2 } else { 0 }
-}
-#[test]
-fn an_address_is_no_glob() {
-    for (url, glob) in [
-        ("http://h/", false),
-        ("http://[::1]/a", false),
-        ("[fe80::1%25en0]:80/a", false),
-        ("http://u:p@[::1]:81/a", false),
-        ("http://[::1]/[1-3]", true),
-        ("http://[1-3]/", true),
-        ("http://h/{a,b}", true),
-        ("http://h/?[::1]", true),
-    ] {
-        assert_eq!(globs(url.as_bytes()), glob, "{url}");
-    }
-}
-const TFTP: &[u8] = b"tftp://";
-/// The URL and its scheme for %{url_effective}. A tftp:// URL is read as an
-/// ftp:// one whose port defaults to 69.
-fn target(raw: &[u8], braces: bool) -> Result<(&'static [u8], Url)> {
-    let scheme = raw
-        .windows(3)
-        .position(|w| w == b"://")
-        .map(|i| raw[..i].to_ascii_lowercase());
-    if scheme.as_deref() == Some(b"tftp") {
-        let mut url = Url::parse(&[b"ftp", &raw[4..]].concat()).map_err(|_| URL)?;
-        let host_port = url
-            .authority
-            .rsplit(|b| *b == b']')
-            .next()
-            .unwrap_or_default();
-        if !host_port.contains(&b':') {
-            url.port = 69;
-        }
-        return Ok((TFTP, url));
-    }
-    let url = if braces {
-        Url::parse_braces(raw)
-    } else {
-        Url::parse(raw)
-    }
-    .map_err(|_| URL)?;
-    Ok((
-        if url.scheme == Scheme::Ftp {
-            b"ftp://"
-        } else {
-            b""
-        },
-        url,
-    ))
-}
-/// The time of -z: fetch what changed after it or, with `unmodified`, before.
-#[derive(Clone, Copy)]
-struct Since {
-    at: i64,
-    unmodified: bool,
-}
-impl Since {
-    /// A date in UTC, or else a file whose time counts.
-    fn read(opts: &Options) -> Option<Self> {
-        let text = opts.get("time-cond")?;
-        let (text, unmodified) = match text.strip_prefix(b"-") {
-            Some(text) => (text, true),
-            None => (text, false),
-        };
-        let midnight = || date::parse(&[text, b" 00:00"].concat());
-        let seconds = |time: SystemTime| {
-            let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-            i64::try_from(after.as_secs()).ok()
-        };
-        let file = || {
-            let meta = std::fs::metadata(OsStr::from_bytes(text)).ok()?;
-            seconds(meta.modified().ok()?)
-        };
-        let at = date::parse(text).or_else(midnight).or_else(file);
-        if at.is_none() {
-            opts.warn("Illegal date format for -z, --time-cond (and not a filename). ");
-            opts.warn("Disabling time condition. See curl_getdate(3) for valid date syntax.");
-        }
-        at.map(|at| Self { at, unmodified })
-    }
-    /// Whether the reply has nothing that the user wants. A server that
-    /// checks If-Unmodified-Since itself answers 412.
-    fn excludes(self, status: u16, modified: Option<i64>) -> bool {
-        match status {
-            304 => true,
-            412 => self.unmodified,
-            200 => modified.is_some_and(|m| (m > self.at) == self.unmodified),
-            _ => false,
-        }
-    }
-}
-fn now() -> i64 {
-    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
-/// What the transfers of one command share.
-pub(super) struct Session<'a> {
-    opts: &'a Options<'a>,
-    body: Option<Payload>,
-    dump: Option<Box<dyn Write>>,
-    jar: Option<Jar>,
-    since: Option<Since>,
-    rate: Option<u64>,
-    /// The offset that -C gave the first try of a URL, and how long the file
-    /// was then.
-    resumed: Option<(u64, u64)>,
-    /// The file that the last try of a URL wrote, which -J can replace.
-    made: Option<OsString>,
-    lines: Pool,
-}
-impl<'a> Session<'a> {
-    pub(super) fn new(opts: &'a Options<'a>, body: Option<Payload>) -> Result<Self> {
-        // -b names a file unless it holds a cookie. A missing file is an
-        // empty jar, as it is before the first run.
-        let mut jar = None;
-        for name in opts.all("cookie").filter(|c| !c.contains(&b'=')) {
-            let text = super::read(name).unwrap_or_default();
-            jar.get_or_insert_with(|| Jar::new(Dialect::Curl))
-                .load(&text, now());
-        }
-        if opts.has("cookie-jar") {
-            jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
-        }
-        Ok(Self {
-            opts,
-            body,
-            dump: None,
-            jar,
-            since: Since::read(opts),
-            rate: opts.rate()?,
-            resumed: None,
-            made: None,
-            lines: Pool::default(),
-        })
-    }
-
-    /// Write the jar that -c names. The transfers are done, so a failure is
-    /// only a warning.
-    pub(super) fn save_cookies(&self) {
-        let (Some(name), Some(jar)) = (self.opts.get("cookie-jar"), &self.jar) else {
+    /// Start the meter.
+    pub(crate) fn begin(&mut self) {
+        if !self.alone || !metered(self.job) {
             return;
-        };
-        let mut text = b"# Netscape HTTP Cookie File\n\
-              # https://curl.se/docs/http-cookies.html\n\
-              # This file was generated by libcurl! Edit at your own risk.\n\n"
-            .to_vec();
-        text.extend(jar.lines(true, now()));
-        let done = if name == b"-" {
-            io::stdout().write_all(&text)
+        }
+        if let How::Resume(offset @ 1..) = self.sink.how {
+            let text = format!("** Resuming transfer from byte position {offset}\n");
+            console::say(text.as_bytes());
+        }
+        meter::begin(if self.opts.has("progress-bar") {
+            Look::Bar
         } else {
-            std::fs::write(OsStr::from_bytes(name), text)
-        };
-        if done.is_err() {
-            let name = String::from_utf8_lossy(name);
-            self.opts.warn(&format!("failed to save cookies in {name}"));
-        }
+            Look::Table
+        });
     }
-
-    /// Fetch one URL, trying again as --retry allows.
-    pub(super) fn fetch(&mut self, raw: &[u8], dest: Option<Option<&OsStr>>) -> Result<()> {
+    /// Add what -G, --url-query, and -T put into the URL.
+    fn query(&self, url: &mut Url) -> Result<()> {
         let opts = self.opts;
-        let mut tries = opts.number("retry")?.unwrap_or(0);
-        let fixed = opts.number("retry-delay")?.filter(|n| *n > 0);
-        let limit = opts.number("retry-max-time")?.filter(|n| *n > 0);
-        let limit = limit.map(Duration::from_secs);
-        let start = Instant::now();
-        let mut pause = 1;
-        let upload = ftp::upload(opts);
-        self.resumed = None;
-        self.made = None;
-        loop {
-            let mut info = Report::default();
-            let begun = Instant::now();
-            let result = self.transfer(raw, dest, &upload, &mut info);
-            info.elapsed = begun.elapsed();
-            let reason = Some(&result).filter(|_| tries > 0);
-            if let Some(reason) = reason.and_then(|result| transient(opts, result, &info)) {
-                let seconds = info.wait.or(fixed).unwrap_or(pause);
-                let wait = Duration::from_secs(seconds);
-                if limit.is_none_or(|limit| start.elapsed().saturating_add(wait) <= limit) {
-                    if let Err(error) = result {
-                        opts.complain(error);
-                    }
-                    let plural = if seconds == 1 { "" } else { "s" };
-                    let left = if tries == 1 { "retry" } else { "retries" };
-                    opts.warn(&format!(
-                        "Problem {reason}. Will retry in {seconds} second{plural}. {tries} {left} left."
-                    ));
-                    std::thread::sleep(wait);
-                    // Each pause is twice the last, up to ten minutes.
-                    pause = (pause * 2).min(600);
-                    tries -= 1;
-                    continue;
-                }
-            }
-            let Some(format) = opts.get("write-out") else {
-                return result;
-            };
-            info.exitcode = result.as_ref().err().map_or(0, |e| e.0);
-            return result.and(report(format, &info));
+        let mut add = opts.query.clone();
+        if opts.has("get") {
+            add = opts.data.clone().or(add);
         }
-    }
-}
-
-/// Why another try could go better, or None when it could not.
-fn transient(opts: &Options, result: &Result<()>, info: &Report) -> Option<&'static str> {
-    let ftp = info.url.as_ref().is_some_and(|u| u.scheme == Scheme::Ftp);
-    match (result, info.status) {
-        (Err(error), _) if *error == TIME => Some(": timeout"),
-        (Err(error), _) if *error == REFUSED && opts.has("retry-connrefused") => {
-            Some(": connection refused")
-        }
-        (_, 408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) if !ftp => Some(": HTTP error"),
-        (Err(_), 400..=499) if ftp => Some(": FTP error"),
-        (Err(_), _) if opts.has("retry-all-errors") => Some("(retrying all errors)"),
-        _ => None,
-    }
-}
-
-impl Session<'_> {
-    fn transfer(
-        &mut self,
-        raw: &[u8],
-        dest: Option<Option<&OsStr>>,
-        upload: &Result<Option<Payload>>,
-        info: &mut Report,
-    ) -> Result<()> {
-        let opts = self.opts;
-        let deadline = duration(opts.get("max-time"))?
-            .map(|d| Instant::now().checked_add(d).ok_or(BAD))
-            .transpose()?;
-        let literal = opts.has("globoff");
-        if !literal && globs(raw) {
-            return Err((3, "URL globbing is unsupported"));
-        }
-        let (scheme, mut origin) = target(raw, literal)?;
-        info.scheme = scheme;
-        let mut body = self.body.as_ref();
-        if opts.has("get") && !opts.has("form") && !opts.has("form-string") {
-            if let Some(data) = body.take() {
-                let mut query = bu_http::url::encode(&data.bytes);
-                lower_escapes(&mut query);
-                origin.target.push(if origin.target.contains(&b'?') {
-                    b'&'
-                } else {
-                    b'?'
-                });
-                origin.target.extend(query);
-            }
-        }
-        // -T to a URL that ends in a slash names the remote file after the local one.
-        if let Some(name) = opts.get("upload-file").filter(|n| *n != b"-") {
-            let end = origin.path().len();
-            if origin.path().ends_with(b"/") {
+        // -T to a URL that ends in a slash names the remote file after the
+        // local one, unless there is a query.
+        if let Some(name) = &self.job.upload {
+            let bare = !url.target.contains(&b'?');
+            if bare && url.path().ends_with(b"/") && !matches!(&name[..], b"-" | b".") {
                 let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
-                let query = origin.target.split_off(end);
-                origin.target.extend(bu_http::url::encode(base));
-                origin.target.extend(query);
+                url.target.extend(bu_http::url::encode(base));
             }
         }
-        let own_name = matches!(dest, Some(None));
-        let path = match dest {
-            // The last name of an ftp:// or tftp:// path names the output,
-            // including a directory's, and the reference's default otherwise.
-            Some(None) if origin.scheme == Scheme::Ftp => {
-                let mut trimmed = origin.path();
-                while let Some(rest) = trimmed.strip_suffix(b"/") {
-                    trimmed = rest
-                }
-                let file = trimmed.rsplit(|b| *b == b'/').next().unwrap();
-                Some(OsStr::from_bytes(if matches!(file, b"" | b"." | b"..") {
-                    b"curl_response"
-                } else {
-                    file
-                }))
-            }
-            Some(None) => {
-                let raw_path = split(split(raw, b'#').0, b'?').0;
-                let file = raw_path.rsplit(|b| *b == b'/').next().unwrap();
-                if origin.path().ends_with(b"/") || matches!(file, b"" | b"." | b"..") {
-                    return Err((23, "Remote file name has no length"));
-                }
-                Some(OsStr::from_bytes(file))
-            }
-            _ => dest.flatten(),
+        let Some(mut add) = add.filter(|add| !add.is_empty()) else {
+            return Ok(());
         };
-        let within = |name: &OsStr| match opts.get("output-dir") {
-            Some(dir) => PathBuf::from(OsStr::from_bytes(dir)).join(name).into(),
-            None => name.to_owned(),
-        };
-        let path: Option<OsString> = path.filter(|p| *p != "-").map(within);
-        let offset = resume(opts, path.as_deref(), &mut self.resumed)?;
-        if self.dump.is_none() {
-            if let Some(p) = opts.get("dump-header") {
-                self.dump = Some(output(opts, Some(OsStr::from_bytes(p)))?);
-            }
+        if add.iter().any(|b| *b <= b' ' || *b == 127) {
+            return Err((3, "URL rejected: Malformed input to a URL function"));
         }
-        let mut put = matches!(upload, Ok(Some(_)));
-        if let Ok(Some(upload)) = upload {
-            body = Some(upload);
+        if opts.has("get") {
+            lower_escapes(&mut add);
         }
-        info.url = Some(origin.clone());
-        let uploaded = upload.as_ref().map_err(|e| *e)?.as_ref();
-        let first = match (scheme, origin.scheme) {
-            (TFTP, _) => "tftp",
-            (_, Scheme::Ftp) => "ftp",
-            (_, Scheme::Http) => "http",
-            (_, Scheme::Https) => "https",
-        };
-        route::permitted(opts, first, false)?;
-        if origin.scheme == Scheme::Ftp {
-            route::path(opts, &origin)?;
-            let job = ftp::Job {
-                url: &origin,
-                path: path.as_deref(),
-                offset,
-                upload: uploaded.map(|u| &u.bytes[..]),
-                rate: self.rate,
-                deadline,
-            };
-            if scheme == TFTP {
-                ftp::tftp(opts, &job, info)?;
-            } else {
-                ftp::ftp(opts, &job, &mut self.dump, info)?;
-            }
-            return keep_time(opts, path.as_deref(), info);
+        url.target.push(if url.target.contains(&b'?') {
+            b'&'
+        } else {
+            b'?'
+        });
+        url.target.extend(add);
+        Ok(())
+    }
+
+    /// Whether --hsts turns a URL into one over HTTPS.
+    fn secured(&self, url: &mut Url) -> bool {
+        let strict = held(&self.shared.strict);
+        let covers = strict.as_ref().is_some_and(|s| s.covers(&url.host, now()));
+        if url.scheme != Scheme::Http || !covers {
+            return false;
         }
-        let mut url = origin.clone();
+        url.scheme = Scheme::Https;
+        if let Some(bare) = url.authority.strip_suffix(b":80") {
+            url.authority = bare.to_vec();
+        }
+        if url.port == 80 {
+            url.port = 443;
+        }
+        true
+    }
+
+    fn http(&mut self, parts: &Parts, mut url: Url) -> Result<()> {
+        let opts = self.opts;
+        if self.secured(&mut url) {
+            let shown = [b"https://", &url.authority[..], &url.target].concat();
+            let shown = String::from_utf8_lossy(&shown).into_owned();
+            trace::info(&format!(
+                "Switched from HTTP to HTTPS due to HSTS => {shown}"
+            ));
+            self.info.effective = shown.into_bytes();
+        }
+        let origin = url.clone();
         let mut trusted = true;
         let head = opts.has("head");
         let include = head || opts.has("include");
-        let mut pending = Vec::new();
         let limit = match opts.get("max-redirs") {
-            None => DEFAULT_REDIRECTS,
-            Some(b"-1") => usize::MAX,
-            Some(n) => std::str::from_utf8(n)
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .ok_or(BAD)?,
+            None => DEFAULT_REDIRECTS as u64,
+            Some(b"-1") => u64::MAX,
+            Some(_) => opts.number("max-redirs").unwrap_or(0),
         };
-        let login = opts.login(&origin)?;
-        let mut auth = opts.auth(&origin, login.clone())?;
+        let login = login::login(opts, &origin)?;
+        let mut auth = login::auth(opts, &origin, login.clone())?;
         let mut answered = false;
         let mut speech = Speech::read(opts);
         let mut refusals = 0;
+        let mut asks = true;
+        let since = self.job.plan.since;
+        let tag = request::tag(opts);
+        let offset = match self.sink.how {
+            How::Resume(offset) => offset,
+            _ => 0,
+        };
+        // An upload starts at the offset of -C.
+        let all = self.body.map_or(&b""[..], |body| &body.bytes);
+        let own = match self.body {
+            Some(body) if self.put && offset > 0 => Some(Payload {
+                bytes: all.get(offset as usize..).unwrap_or_default().to_vec(),
+                kind: None,
+                sized: body.sized,
+                asks: body.asks,
+            }),
+            _ => None,
+        };
+        let mut body = own.as_ref().or(self.body);
+        let mut put = self.put;
+        let (mut referer, auto) = match opts.get("referer") {
+            Some(text) => match text.strip_suffix(b";auto") {
+                Some(text) => (Some(text.to_vec()), true),
+                None => (Some(text.to_vec()), false),
+            },
+            None => (None, false),
+        };
+        let mut waiting = Vec::new();
         loop {
-            if url.scheme == Scheme::Ftp {
-                return Err((1, "unsupported protocol"));
+            if self.shared.stop.load(Relaxed) {
+                return Err(STOPPED);
             }
-            info.url = Some(url.clone());
+            self.info.url = Some(url.clone());
+            self.info.scheme = Some(address::word(url.scheme));
             let verb = opts.get("request").unwrap_or(if head {
                 b"HEAD"
             } else if put {
@@ -815,21 +724,48 @@ impl Session<'_> {
             } else {
                 b"GET"
             });
+            self.info.method = verb.to_vec();
+            self.info.referer = referer.clone().filter(|text| !text.is_empty());
             let tls = url.scheme == Scheme::Https;
-            let place = Place::new(opts, &url, route::path(opts, &url)?)?;
+            let path = route::path(opts, &url)?;
+            self.info.proxied = !path.proxies.is_empty();
+            let place = Place::new(opts, &url, path)?;
             let proxied = place.path.reader().is_some();
-            let mut headers = Vec::new();
-            let kept = self.lines.take(&place);
+            let mut early = Vec::new();
+            let kept = self.pool.take(&place);
             let reused = kept.is_some();
             let mut line = match kept {
-                Some(line) => line,
-                None => {
-                    let (headers, connects) = (&mut headers, &mut info.connects);
-                    Line::open(opts, &url, place, speech, deadline, headers, connects)?
+                Some(line) => {
+                    trace::connection(line.id);
+                    self.info.connection = Some(line.id);
+                    let word = address::word(url.scheme);
+                    let host = String::from_utf8_lossy(&line.name);
+                    trace::info(&format!(
+                        "Re-using existing {word}: connection with host {host}"
+                    ));
+                    line
                 }
+                None => Line::open(
+                    opts,
+                    self.shared,
+                    &url,
+                    place,
+                    speech,
+                    self.deadline,
+                    &mut early,
+                    self.info,
+                )?,
             };
-            line.settle(deadline);
-            info.remote = line.remote().to_vec();
+            self.info.reached = true;
+            line.settle(opts, self.deadline);
+            (self.info.remote, self.info.local) = line.ends();
+            if opts.has("suppress-connect-headers") {
+                early.clear();
+            }
+            let cookies = {
+                let jar = held(&self.shared.jar);
+                jar.as_ref().and_then(|jar| jar.field(&url, now()))
+            };
             let ask = Ask {
                 url: &url,
                 trusted,
@@ -838,24 +774,39 @@ impl Session<'_> {
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
                 body,
+                asks,
                 offset,
-                cookies: self.jar.as_ref().and_then(|jar| jar.field(&url, now())),
-                since: self.since,
+                all: all.len() as u64,
+                cookies,
+                since,
+                tag: tag.as_deref(),
+                referer: referer.as_deref().filter(|text| !text.is_empty()),
             };
-            let req = request(opts, &ask, &mut auth)?;
-            if opts.has("verbose") {
-                let _ =
-                    io::stderr().write_all(&[b"> ".as_slice(), split(&req, 10).0, b"\n"].concat());
+            let (req, chunked) = request::build(opts, &ask, &mut auth)?;
+            if trace::on() {
+                self.identify(&req, login.as_ref().map(|_| ()).is_some());
             }
-            let bytes = body.map(|b| &b.bytes[..]);
-            let limits = (self.rate, deadline);
-            let reply = match line.exchange(&req, bytes, limits, &mut headers) {
+            let load = body.map(|body| Load {
+                bytes: &body.bytes,
+                chunked,
+                patience: request::expects(&req).then(|| request::patience(opts)),
+            });
+            if let Some(body) = body.filter(|_| !chunked) {
+                meter::upload(Some(body.bytes.len() as u64));
+            }
+            let limits = (opts.size("limit-rate"), self.deadline);
+            let mut headers = Vec::new();
+            let shape = (head, opts.has("http0.9"));
+            let reply = line.exchange(&req, load, shape, limits, &mut headers, self.info);
+            let mut reply = match reply {
                 Ok(reply) => reply,
                 // As the reference does it, whatever the request asks for: once
                 // when a kept connection ends, and up to five times when an
                 // HTTP/2 server did not take the request.
                 Err((Again::Silent, error)) if reused && error != TIME => {
-                    self.lines.0.clear();
+                    trace::info("Connection died, retrying a fresh connect (retry count: 1)");
+                    line.leave(false, self.pool);
+                    self.pool.0.clear();
                     continue;
                 }
                 Err((Again::Refused, _)) => {
@@ -863,148 +814,191 @@ impl Session<'_> {
                         return Err((56, "Connection died, tried 5 times before giving up"));
                     }
                     refusals += 1;
-                    self.lines.0.clear();
+                    self.pool.0.clear();
                     continue;
                 }
                 Err((_, (_, text))) if text.ends_with(OLDER) && speech != Speech::One => {
                     speech = Speech::One;
-                    self.lines.0.clear();
+                    self.pool.0.clear();
                     continue;
                 }
                 Err((_, error)) => return Err(error),
             };
-            let lasts = reply.lasts();
-            info.version = reply.version;
             let status = reply.status;
-            info.status = status;
-            info.content_type = reply.header(b"content-type").unwrap_or_default().to_vec();
-            info.modified = reply.header(b"last-modified").and_then(date::parse);
-            info.wait = reply.header(b"retry-after").and_then(retry_after);
-            if let Some(jar) = &mut self.jar {
+            self.note(&reply, &headers);
+            self.info.wait = reply.header(b"retry-after").and_then(retry_after);
+            if let Some(jar) = &mut *held(&self.shared.jar) {
                 jar.store(&url, &reply, now());
             }
-            if opts.has("verbose") {
-                eprintln!("< HTTP {status}")
+            if tls && !opts.has("insecure") {
+                if let Some(strict) = &mut *held(&self.shared.strict) {
+                    strict.note(&url, &reply, now());
+                }
             }
-            if let Some(file) = &mut self.dump {
-                file.write_all(&headers).map_err(|_| WRITE)?
+            if let Some(file) = &mut *held(&self.job.plan.dump) {
+                let written = file
+                    .write_all(&early)
+                    .and_then(|()| file.write_all(&headers));
+                written.and_then(|()| file.flush()).map_err(|_| FULL)?;
             }
-            if status == 401
+            let follows = opts.has("location") || opts.has("location-trusted");
+            let moved = matches!(status, 301 | 302 | 303 | 307 | 308);
+            let location = reply.header(b"location").filter(|_| moved);
+            let next = location.map(|location| url.resolve(location));
+            if let Some(Ok(next)) = next.as_ref().filter(|_| !follows) {
+                self.info.elsewhere = Some(shown(next));
+            }
+            let next = next.filter(|_| follows);
+            let digest = status == 401
                 && !answered
                 && !opts.has("oauth2-bearer")
                 && (opts.has("digest") || opts.has("anyauth"))
-                && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok()
-            {
-                answered = true;
-                if line.skip(reply)? {
-                    self.lines.keep(line);
+                && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok();
+            let refused = status == 417 && asks && request::expects(&req);
+            self.tell(
+                &headers,
+                next.is_some() || digest || refused,
+                body.is_some(),
+            );
+            if include {
+                let text = [&early[..], &self.styled(&headers)].concat();
+                // -J names the file once the last header is there.
+                if self.sink.waits {
+                    waiting.extend(text);
+                } else {
+                    self.put(&text)?;
                 }
+            }
+            if refused || digest {
+                (asks, answered) = (asks && !refused, answered || digest);
+                self.over(line, reply)?;
                 continue;
             }
-            let follow = opts.has("location") || opts.has("location-trusted");
-            if follow && matches!(status, 301 | 302 | 303 | 307 | 308) {
-                if let Some(location) = reply.header(b"location") {
-                    if include && path.is_none() {
-                        io::stdout().write_all(&headers).map_err(|_| WRITE)?;
-                    }
-                    if info.hops == limit {
-                        return Err(message(47, format!("Maximum ({limit}) redirects followed")));
-                    }
-                    let next = url.resolve(location).map_err(|_| URL)?;
-                    let name = match next.scheme {
-                        Scheme::Http => "http",
-                        Scheme::Https => "https",
-                        Scheme::Ftp => "ftp",
-                    };
-                    route::permitted(opts, name, true)?;
-                    if opts.has("location-trusted") && !url.allows(&next, false) {
-                        auth = opts.auth(&next, login.clone())?;
-                    }
-                    url = next;
-                    trusted = opts.has("location-trusted") || origin.allows(&url, false);
-                    if include && path.is_some() {
-                        // Keep -i and -I out of the destination until success.
-                        // Even with unlimited hops, retain at most the default
-                        // chain's worth of full-size bu-http header blocks.
-                        if pending.len() + headers.len() > DEFAULT_REDIRECTS * 65536 {
-                            return Err((56, "redirect headers too large"));
-                        }
-                        pending.extend_from_slice(&headers);
-                    }
-                    // A POST turns into a GET, and an upload does after a 303.
-                    if status == 303 || matches!(status, 301 | 302) && !put {
-                        body = None;
-                        put = false;
-                    }
-                    info.hops += 1;
-                    answered = false;
-                    if line.skip(reply)? {
-                        self.lines.keep(line);
-                    }
-                    continue;
+            if let Some(next) = next {
+                if self.info.hops == limit {
+                    return Err(message(47, format!("Maximum ({limit}) redirects followed")));
                 }
+                let mut next =
+                    next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
+                route::permitted(opts, address::word(next.scheme), true)?;
+                if next.scheme == Scheme::Ftp {
+                    return Err((1, "Protocol \"ftp\" not supported"));
+                }
+                self.secured(&mut next);
+                if opts.has("location-trusted") && !url.allows(&next, false) {
+                    auth = login::auth(opts, &next, login.clone())?;
+                }
+                if auto {
+                    let own = Parts {
+                        login: None,
+                        fragment: None,
+                        ..parts.clone()
+                    };
+                    referer = Some(if self.info.hops == 0 {
+                        own.whole(&url.target)
+                    } else {
+                        shown(&url)
+                    });
+                }
+                url = next;
+                self.info.effective = shown(&url);
+                trusted = opts.has("location-trusted") || origin.allows(&url, false);
+                // A POST turns into a GET, and an upload does after a 303.
+                let keeps = match status {
+                    301 => put || opts.has("post301"),
+                    302 => put || opts.has("post302"),
+                    303 => !put && opts.has("post303"),
+                    _ => true,
+                };
+                if !keeps {
+                    body = None;
+                    put = false;
+                }
+                self.info.hops += 1;
+                answered = false;
+                self.over(line, reply)?;
+                let shown = String::from_utf8_lossy(&self.info.effective);
+                trace::info(&format!("Issue another request to this URL: '{shown}'"));
+                self.info.redirect = self.info.start.elapsed();
+                self.info.hop = Instant::now();
+                continue;
             }
 
+            let lasts = reply.lasts() || !line.old();
             let http_error = || {
                 let text = format!("The requested URL returned error: {status}");
                 Err(message(22, text))
             };
-            if offset > 0 && status == 416 && check_range(&reply, offset).is_ok() {
-                // The requested range starts at EOF. Discard any error body.
-                return (resume_offset(opts, path.as_deref())? == offset)
-                    .then_some(())
-                    .ok_or(RANGE);
+            if offset > 0 && !put {
+                if status == 416 && check_range(&reply, offset).is_ok() {
+                    // The requested range starts at EOF. Discard any error body.
+                    return Ok(());
+                }
             }
             if status >= 400 && opts.has("fail") {
                 return http_error();
             }
-            let unwanted = self
-                .since
-                .is_some_and(|since| since.excludes(status, info.modified));
-            if unwanted && !include {
-                // Leave the file that this one would have replaced.
+            if offset > 0 && !put && !head {
+                check_range(&reply, offset)?;
+            }
+            store::save_tag(opts, &reply);
+            let most = opts.size("max-filesize");
+            if most
+                .zip(reply.length())
+                .is_some_and(|(most, length)| length > most)
+            {
+                return Err(LARGE);
+            }
+            let unwanted = since.is_some_and(|since| since.excludes(status, self.info.modified))
+                || status == 304 && tag.is_some();
+            // -J takes the name the server gives, but replaces no file for it.
+            if self.sink.waits {
+                self.sink.waits = false;
+                if let Some(name) = reply.disposition() {
+                    self.sink.rename(within(opts, &name));
+                    let line = headers.split_inclusive(|b| *b == b'\n').find(|line| {
+                        split(line, b':')
+                            .0
+                            .eq_ignore_ascii_case(b"content-disposition")
+                    });
+                    let opened = self.sink.open(line.map_or(0, <[u8]>::len));
+                    opened.map_err(|_| self.sink.cause(FULL))?;
+                }
+                self.put(&waiting)?;
+            }
+            if unwanted && !head {
+                trace::info("The requested document is not new enough");
+                line.leave(false, self.pool);
                 return if status >= 400 && opts.has("fail-with-body") {
                     http_error()
                 } else {
+                    // Leave the file that this one would have replaced.
                     Ok(())
                 };
             }
-            if offset > 0 {
-                check_range(&reply, offset)?;
-            }
-            // -J takes the name the server gives, but replaces no file for it.
-            let given = reply
-                .disposition()
-                .filter(|_| own_name && opts.has("remote-header-name"));
-            let path = match &given {
-                Some(name) => Some(within(OsStr::from_bytes(name))),
-                None => path,
-            };
-            let mut sink = if given.is_some() && (path.is_none() || self.made != path) {
-                fresh(opts, path.as_deref())?
+            if head {
+                self.sink.finish()?;
+                line.leave(lasts, self.pool);
             } else {
-                destination(opts, path.as_deref(), offset)?
-            };
-            self.made.clone_from(&path);
-            if include {
-                sink.write_all(&pending).map_err(|_| WRITE)?;
-                sink.write_all(&headers).map_err(|_| WRITE)?;
-            }
-            if !head && !unwanted {
-                let mut sink = Paced::new(&mut sink, self.rate, deadline);
-                let copied = if opts.has("compressed") {
-                    reply.copy_decoded(&mut line, &mut sink)
-                } else {
-                    reply.copy_body(&mut line, &mut sink)
-                };
-                info.size = copied.map_err(failure)?;
-                if line.finish(lasts)? {
-                    self.lines.keep(line);
+                if opts.has("ignore-content-length") {
+                    reply.to_end();
                 }
+                let trailer = reply.trailer.clone();
+                self.copy(reply, &mut line, most)?;
+                let trailer = trailer.take();
+                if !trailer.is_empty() && !opts.has("raw") {
+                    if include {
+                        self.put(&self.styled(&trailer))?;
+                    }
+                    if let Some(file) = &mut *held(&self.job.plan.dump) {
+                        file.write_all(&trailer).map_err(|_| FULL)?;
+                    }
+                }
+                self.sink.finish()?;
+                let lasts = line.finish(lasts)?;
+                meter::last();
+                line.leave(lasts, self.pool);
             }
-            sink.flush().map_err(|_| WRITE)?;
-            drop(sink);
-            keep_time(opts, path.as_deref(), info)?;
             return if status >= 400 && opts.has("fail-with-body") {
                 http_error()
             } else {
@@ -1012,78 +1006,258 @@ impl Session<'_> {
             };
         }
     }
-}
 
-/// A file that must not exist yet.
-fn fresh(opts: &Options, path: Option<&OsStr>) -> Result<Box<dyn Write>> {
-    let path = path.ok_or(WRITE)?;
-    directories(opts, path)?;
-    let file = File::options().write(true).create_new(true).open(path);
-    Ok(Box::new(file.map_err(|_| WRITE)?))
-}
-
-/// Give a saved file the time that the server gave, for -R.
-fn keep_time(opts: &Options, path: Option<&OsStr>, info: &Report) -> Result<()> {
-    let time = info
-        .modified
-        .filter(|_| opts.has("remote-time"))
-        .and_then(|at| u64::try_from(at).ok())
-        .and_then(|at| SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(at)));
-    if let (Some(path), Some(time)) = (path, time) {
-        let kept = File::options().append(true).open(path);
-        if kept.and_then(|file| file.set_modified(time)).is_err() {
-            opts.warn("Failed to set the filetime on the output");
+    /// Tell who the request says the user is.
+    fn identify(&self, header: &[u8], known: bool) {
+        for (name, whose) in [
+            (&b"Authorization"[..], "Server"),
+            (b"Proxy-Authorization", "Proxy"),
+        ] {
+            let value = header.split(|b| *b == b'\n').skip(1).find_map(|line| {
+                let (own, value) = split(line, b':');
+                own.eq_ignore_ascii_case(name).then(|| value.trim_ascii())
+            });
+            let Some(value) = value else {
+                continue;
+            };
+            let kind = String::from_utf8_lossy(split(value, b' ').0);
+            let user = match (whose, &*kind) {
+                ("Proxy", "Basic") | ("Server", "Basic") => {
+                    let login = super::variable::decode(split(value, b' ').1).unwrap_or_default();
+                    split(&login, b':').0.to_vec()
+                }
+                ("Server", "Digest") if known => {
+                    let own = self.info.url.as_ref();
+                    let own = own.and_then(|url| login::find(self.opts, url).ok()?);
+                    own.map_or(Vec::new(), |(user, _)| user)
+                }
+                ("Server", "Bearer") if self.opts.has("oauth2-bearer") => Vec::new(),
+                // The user wrote the field.
+                _ => continue,
+            };
+            let user = String::from_utf8_lossy(&user);
+            trace::info(&format!("{whose} auth using {kind} with user '{user}'"));
         }
     }
-    Ok(())
-}
-
-/// Seconds, or a date (RFC 9110 section 10.2.3).
-fn retry_after(value: &[u8]) -> Option<u64> {
-    let seconds = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
-    let until = || u64::try_from(date::parse(value)? - now()).ok();
-    seconds.or_else(until).filter(|n| *n > 0)
-}
-
-/// The reference writes the escapes of a -G query in small letters.
-fn lower_escapes(query: &mut [u8]) {
-    for i in 0..query.len().saturating_sub(2) {
-        if query[i] == b'%' && query[i + 1..i + 3].iter().all(u8::is_ascii_hexdigit) {
-            query[i + 1..i + 3].make_ascii_lowercase();
-        }
-    }
-}
-
-#[test]
-fn a_tunnel_keeps_the_secret_of_the_proxy() {
-    let args = [
-        "-q",
-        "-H",
-        "Proxy-Authorization: Basic eDp5",
-        "-H",
-        "X-Plain: yes",
-    ];
-    let args = args.map(OsString::from);
-    let Ok(opts) = parse(&args) else {
-        panic!("bad options")
-    };
-    let url = Url::parse(b"https://example.test/").unwrap();
-    for (tunneled, sent) in [(false, true), (true, false)] {
-        let ask = Ask {
-            url: &url,
-            trusted: true,
-            proxy: None,
-            tunneled,
-            upgrade: false,
-            verb: b"GET",
-            body: None,
-            offset: 0,
-            cookies: None,
-            since: None,
+    /// Take what a reply says about itself.
+    fn note(&mut self, reply: &Response, headers: &[u8]) {
+        let info = &mut *self.info;
+        info.status = reply.status;
+        info.version = reply.version;
+        info.content_type = reply.header(b"content-type").map(<[u8]>::to_vec);
+        info.modified = reply.header(b"last-modified").and_then(date::parse);
+        info.answered += headers.len() as u64;
+        info.elsewhere = None;
+        info.expected = reply
+            .length()
+            .filter(|_| !self.opts.has("ignore-content-length"));
+        // An earlier reply such as 100 ends at an empty line too.
+        let text = headers.strip_suffix(b"\r\n\r\n").unwrap_or(headers);
+        let start = text.windows(4).rposition(|w| w == b"\r\n\r\n");
+        info.header = headers[start.map_or(0, |at| at + 4)..].to_vec();
+        let named = |line: &[u8]| {
+            let (name, value) = split(line, b':');
+            let own = name.eq_ignore_ascii_case(b"content-length");
+            let value = std::str::from_utf8(value.trim_ascii()).ok();
+            value.filter(|_| own)?.parse().ok()
         };
-        let text = request(&opts, &ask, &mut Auth::new(url.clone(), None)).unwrap();
-        let text = String::from_utf8(text).unwrap();
-        assert_eq!(text.contains("Proxy-Authorization"), sent);
-        assert!(text.contains("X-Plain: yes"));
+        let known = info.header.split(|b| *b == b'\n').find_map(named);
+        let failing = info.status >= 400 && self.opts.has("fail");
+        meter::expect(known.or(info.expected).filter(|_| !failing));
+    }
+    /// Show the header of a reply. `over` tells that its body does not matter.
+    fn tell(&self, headers: &[u8], over: bool, sends: bool) {
+        if !trace::on() {
+            return;
+        }
+        let old = self.info.version == "1" && !self.info.header.is_empty();
+        let rewinds = matches!(self.info.status, 307 | 308) && over && sends;
+        for line in headers[self.info.told..].split_inclusive(|b| *b == b'\n') {
+            let first = line.starts_with(b"HTTP/");
+            if first && old {
+                trace::info("HTTP 1.0, assume close after body");
+            }
+            trace::answered(line);
+            if first && rewinds {
+                trace::info("Need to rewind upload for next request");
+            }
+        }
+    }
+    /// A header as a terminal shows it, with the names in bold.
+    fn styled(&self, headers: &[u8]) -> Vec<u8> {
+        if !self.sink.shown() || self.opts.lacks("styled-output") {
+            return headers.to_vec();
+        }
+        let mut out = Vec::new();
+        for line in headers.split_inclusive(|b| *b == b'\n') {
+            let (name, value) = split(line, b':');
+            if value.is_empty() || line.starts_with(b"HTTP/") {
+                out.extend(line);
+            } else {
+                out.extend([b"\x1b[1m", name, b"\x1b[0m:", value].concat());
+            }
+        }
+        out
+    }
+    /// Write to the output.
+    pub(crate) fn put(&mut self, text: &[u8]) -> Result<()> {
+        let written = self.sink.write_all(text);
+        written.map_err(|_| self.sink.cause(FULL))
+    }
+    /// End a request whose reply leads to another one.
+    fn over(&mut self, mut line: Line, reply: Response) -> Result<()> {
+        let lasts = line.skip(reply)?;
+        meter::turn();
+        line.leave(lasts, self.pool);
+        Ok(())
+    }
+    /// Take the body of a reply.
+    fn copy(&mut self, reply: Response, line: &mut Line, most: Option<u64>) -> Result<()> {
+        let opts = self.opts;
+        line.body();
+        let length = reply.length();
+        let raw = opts.has("raw");
+        let decoded = opts.has("compressed") && !raw;
+        let (kept, consumed) = (RefCell::default(), Cell::new(0));
+        let mut tap = Tap {
+            line: &mut *line,
+            kept: raw.then_some(&kept),
+            count: &consumed,
+            metered: decoded,
+            stop: &self.shared.stop,
+        };
+        let result = if raw {
+            let mut body = reply.body(&mut tap);
+            let mut held = vec![0; 1 << 16];
+            let mut paced = Paced::new(&mut *self.sink, opts.size("limit-rate"), self.deadline);
+            loop {
+                let n = match body.read(&mut held) {
+                    Ok(n) => n,
+                    Err(error) => break Err(error),
+                };
+                let text = kept.take();
+                meter::got(text.len());
+                if let Err(error) = paced.write_all(&text) {
+                    break Err(error);
+                }
+                if n == 0 {
+                    break Ok(consumed.get());
+                }
+            }
+        } else {
+            let counted = Counted {
+                out: &mut *self.sink,
+                metered: !decoded,
+                left: most,
+            };
+            let mut paced = Paced::new(counted, opts.size("limit-rate"), self.deadline);
+            if decoded {
+                reply.copy_decoded(&mut tap, &mut paced)
+            } else {
+                reply.copy_body(&mut tap, &mut paced)
+            }
+        };
+        let consumed = consumed.get();
+        self.info.size = match &result {
+            Ok(size) => *size,
+            Err(_) => length.map_or(self.sink.count, |all| consumed.min(all)),
+        };
+        result.map(drop).map_err(|error| {
+            if error.get_ref().is_some_and(|e| e.is::<Large>()) {
+                return LARGE;
+            }
+            if self.shared.stop.load(Relaxed) {
+                return STOPPED;
+            }
+            let cut = error.kind() == io::ErrorKind::UnexpectedEof;
+            if cut {
+                trace::got(b"");
+            }
+            let cause = self.sink.cause((0, ""));
+            if cause.0 != 0 {
+                return cause;
+            }
+            match length {
+                Some(all) if cut => {
+                    let left = all.saturating_sub(consumed);
+                    message(18, format!("end of response with {left} bytes missing"))
+                }
+                _ => failure(error),
+            }
+        })
+    }
+}
+fn shown(url: &Url) -> Vec<u8> {
+    let word = address::word(url.scheme).as_bytes();
+    [word, b"://", &url.authority, &url.target].concat()
+}
+
+/// The bytes of a body as they arrive, with their framing.
+struct Tap<'a> {
+    line: &'a mut Line,
+    kept: Option<&'a RefCell<Vec<u8>>>,
+    count: &'a Cell<u64>,
+    metered: bool,
+    stop: &'a AtomicBool,
+}
+impl Read for Tap<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let waiting = self.fill_buf()?;
+        let n = waiting.len().min(buf.len());
+        buf[..n].copy_from_slice(&waiting[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+impl BufRead for Tap<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.stop.load(Relaxed) {
+            return Err(io::Error::other("stopped"));
+        }
+        self.line.fill_buf()
+    }
+    fn consume(&mut self, n: usize) {
+        // The bytes are still there, so this waits for nothing.
+        if let Some((kept, Ok(waiting))) = self.kept.map(|kept| (kept, self.line.fill_buf())) {
+            kept.borrow_mut().extend(&waiting[..n.min(waiting.len())]);
+        }
+        if self.metered {
+            meter::got(n);
+        }
+        self.count.set(self.count.get() + n as u64);
+        self.line.consume(n);
+    }
+}
+/// The error of a body beyond --max-filesize.
+#[derive(Debug)]
+struct Large;
+impl std::fmt::Display for Large {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(LARGE.1)
+    }
+}
+impl std::error::Error for Large {}
+/// Counts what goes out.
+struct Counted<W> {
+    out: W,
+    metered: bool,
+    left: Option<u64>,
+}
+impl<W: Write> Write for Counted<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if let Some(left) = &mut self.left {
+            let Some(rest) = left.checked_sub(data.len() as u64) else {
+                return Err(io::Error::other(Large));
+            };
+            *left = rest;
+        }
+        self.out.write_all(data)?;
+        if self.metered {
+            meter::got(data.len());
+        }
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
     }
 }

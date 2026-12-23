@@ -1,0 +1,361 @@
+//! The header of an HTTP request.
+use super::{route, split, store, Error, Options, Payload, Result, BAD};
+use bu_http::{
+    auth::Auth,
+    date, h2,
+    url::{Scheme, Url},
+};
+use std::{
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    time::{Duration, SystemTime},
+};
+
+pub(crate) fn agent(opts: &Options) -> &[u8] {
+    opts.get("user-agent")
+        .unwrap_or(concat!("curl/", env!("CARGO_PKG_VERSION")).as_bytes())
+}
+
+pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> {
+    if !bu_http::token(name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
+        return Err(BAD);
+    }
+    buf.extend(name);
+    buf.extend(b": ");
+    buf.extend(value);
+    buf.extend(b"\r\n");
+    Ok(())
+}
+
+/// The time of -z: fetch what changed after it or, with `unmodified`, before.
+#[derive(Clone, Copy)]
+pub(crate) struct Since {
+    at: i64,
+    unmodified: bool,
+}
+impl Since {
+    /// A date in UTC, or else a file whose time counts.
+    pub(crate) fn read(opts: &Options) -> Option<Self> {
+        let text = opts.get("time-cond")?;
+        let (text, unmodified) = match text.strip_prefix(b"-") {
+            Some(text) => (text, true),
+            None => (text, false),
+        };
+        let midnight = || date::parse(&[text, b" 00:00"].concat());
+        let seconds = |time: SystemTime| {
+            let after = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+            i64::try_from(after.as_secs()).ok()
+        };
+        let file = || match std::fs::metadata(OsStr::from_bytes(text)) {
+            Ok(meta) => seconds(meta.modified().ok()?),
+            Err(error) => {
+                let why = super::reason(&error);
+                super::console::warn(&format!("Failed to get filetime: {why}"));
+                None
+            }
+        };
+        let at = date::parse(text).or_else(midnight).or_else(file);
+        if at.is_none() {
+            super::console::warn("Illegal date format for -z, --time-cond (and not a filename). ");
+            super::console::warn(
+                "Disabling time condition. See curl_getdate(3) for valid date syntax.",
+            );
+        }
+        at.map(|at| Self { at, unmodified })
+    }
+    /// Whether the reply has nothing that the user wants. A server that
+    /// checks If-Unmodified-Since itself answers 412.
+    pub(crate) fn excludes(self, status: u16, modified: Option<i64>) -> bool {
+        match status {
+            304 => true,
+            412 => self.unmodified,
+            200 => modified.is_some_and(|m| (m > self.at) == self.unmodified),
+            _ => false,
+        }
+    }
+}
+
+/// One request of a transfer.
+pub(crate) struct Ask<'a> {
+    pub(crate) url: &'a Url,
+    /// Whether this server gets the login, the cookies, and the Host that the
+    /// options give: the first one does, and others with --location-trusted.
+    pub(crate) trusted: bool,
+    /// The proxy that gets the whole request, which it does for http.
+    pub(crate) proxy: Option<&'a route::Proxy>,
+    /// A proxy passes this on without reading it, as it does for https.
+    pub(crate) tunneled: bool,
+    /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
+    pub(crate) upgrade: bool,
+    pub(crate) verb: &'a [u8],
+    pub(crate) body: Option<&'a Payload>,
+    /// Whether the server may be asked before the body goes out.
+    pub(crate) asks: bool,
+    /// The start of a transfer that -C goes on with, and the size of the whole
+    /// upload.
+    pub(crate) offset: u64,
+    pub(crate) all: u64,
+    pub(crate) cookies: Option<Vec<u8>>,
+    pub(crate) since: Option<Since>,
+    /// What --etag-compare sends.
+    pub(crate) tag: Option<&'a [u8]>,
+    pub(crate) referer: Option<&'a [u8]>,
+}
+
+/// The size of a body from which on the server is asked first, as the
+/// reference does it.
+const LARGE: usize = 1 << 20;
+
+/// The header, and whether the body goes out in chunks.
+pub(crate) fn build(opts: &Options, ask: &Ask, auth: &mut Auth) -> Result<(Vec<u8>, bool)> {
+    let Ask {
+        url, verb, body, ..
+    } = *ask;
+    let wrong = |text: &[u8]| text.iter().any(u8::is_ascii_control);
+    if wrong(verb) {
+        return Err(BAD);
+    }
+    let old = opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]);
+    let old = old == Some("http1.0");
+    let mut buf = [verb, b" "].concat();
+    match opts.get("request-target") {
+        Some(target) if wrong(target) => return Err(BAD),
+        Some(target) => buf.extend(target),
+        None => {
+            if ask.proxy.is_some() {
+                let port: &[u8] = if url.scheme == Scheme::Https {
+                    b":443"
+                } else {
+                    b":80"
+                };
+                buf.extend([super::address::word(url.scheme).as_bytes(), b"://"].concat());
+                buf.extend(url.authority.strip_suffix(port).unwrap_or(&url.authority));
+            }
+            buf.extend(&url.target);
+        }
+    }
+    buf.extend(if old {
+        b" HTTP/1.0\r\n"
+    } else {
+        b" HTTP/1.1\r\n"
+    });
+    // The fields of -H follow the ones that curl makes, except for Host.
+    let (mut custom, mut given) = (Vec::new(), Vec::new());
+    let mut wants = false;
+    let own = ask.proxy.map(|_| &opts.proxy_headers);
+    for row in opts.headers.iter().chain(own.into_iter().flatten()) {
+        let empty = !row.contains(&b':');
+        let (key, value) = if empty {
+            let Some(name) = row.strip_suffix(b";") else {
+                continue;
+            };
+            (name, b"".as_slice())
+        } else {
+            split(row, b':')
+        };
+        let name = key.to_ascii_lowercase();
+        if !bu_http::token(&name) || value.iter().any(|b| b.is_ascii_control() && *b != 9) {
+            return Err(BAD);
+        }
+        if ask.tunneled && name == b"proxy-authorization" {
+            // This is a secret of the proxy, and the server would get it.
+            continue;
+        }
+        if !ask.trusted
+            && matches!(
+                &name[..],
+                b"authorization" | b"proxy-authorization" | b"cookie" | b"host"
+            )
+        {
+            continue;
+        }
+        if empty {
+            given.extend(key);
+            given.extend(b":\r\n");
+        } else if !value.trim_ascii().is_empty() {
+            let mut value = value.trim_ascii_start().to_vec();
+            if let Some(kind) = body
+                .and_then(|b| b.kind.as_deref())
+                .filter(|k| name == b"content-type" && k.starts_with(b"multipart/"))
+            {
+                // A form's own type needs the boundary to make sense.
+                value.extend([b";", split(kind, b';').1].concat());
+            }
+            wants |= name == b"transfer-encoding" && value.eq_ignore_ascii_case(b"chunked");
+            let host = name == b"host";
+            field(if host { &mut buf } else { &mut given }, key, &value)?
+        }
+        custom.push(name);
+    }
+    if let Some(tag) = ask.tag {
+        field(&mut given, b"If-None-Match", tag)?;
+    }
+    let own = |buf: &mut Vec<u8>, name: &[u8], value: &[u8]| {
+        if !custom.iter().any(|s| s.eq_ignore_ascii_case(name)) {
+            field(buf, name, value)?
+        }
+        Ok::<(), Error>(())
+    };
+    own(&mut buf, b"Host", &url.authority)?;
+    if let Some(login) = ask.proxy.and_then(|p| p.field()) {
+        own(&mut buf, b"Proxy-Authorization", &login)?
+    }
+    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
+    if let Some(token) = opts.get("oauth2-bearer") {
+        if ask.trusted {
+            own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
+        }
+    } else if let Some(login) = auth.request_field(url, verb, bytes) {
+        own(&mut buf, b"Authorization", &login)?
+    }
+    let sends = body.is_some_and(|body| body.kind.is_none());
+    if sends {
+        // A part of a file that goes up (RFC 9110 section 14.4).
+        // The reference counts a size it does not know as -1.
+        let whole = match body {
+            Some(body) if !body.sized => ask.offset as i64 - 1,
+            _ => ask.all as i64,
+        };
+        if let Some(range) = opts.get("range") {
+            let text = [b"bytes ", range, format!("/{whole}").as_bytes()].concat();
+            own(&mut buf, b"Content-Range", &text)?
+        } else if ask.offset > 0 {
+            let text = format!("bytes {}-{}/{whole}", ask.offset, whole - 1);
+            own(&mut buf, b"Content-Range", text.as_bytes())?
+        }
+    } else if ask.offset > 0 {
+        let text = format!("bytes={}-", ask.offset);
+        own(&mut buf, b"Range", text.as_bytes())?
+    } else if let Some(range) = opts.get("range") {
+        own(&mut buf, b"Range", &[b"bytes=".as_slice(), range].concat())?
+    }
+    if !agent(opts).is_empty() {
+        own(&mut buf, b"User-Agent", agent(opts))?;
+    }
+    let json = opts.has("json");
+    if !json {
+        own(&mut buf, b"Accept", b"*/*")?
+    }
+    let coded = opts.has("tr-encoding");
+    if coded {
+        own(&mut buf, b"TE", b"gzip")?
+    }
+    if opts.has("compressed") {
+        own(&mut buf, b"Accept-Encoding", b"deflate, gzip")?
+    }
+    if let Some(value) = ask.referer {
+        own(&mut buf, b"Referer", value)?
+    }
+    if ask.proxy.is_some() {
+        own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
+    }
+    if ask.upgrade {
+        let words: &[u8] = if coded {
+            b"Upgrade, HTTP2-Settings, TE"
+        } else {
+            b"Upgrade, HTTP2-Settings"
+        };
+        own(&mut buf, b"Connection", words)?;
+        own(&mut buf, b"Upgrade", b"h2c")?;
+        own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
+    } else if coded {
+        own(&mut buf, b"Connection", b"TE")?
+    }
+    let mut cookies = ask.cookies.clone().unwrap_or_default();
+    if ask.trusted {
+        let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
+        if !own.is_empty() {
+            if !cookies.is_empty() {
+                cookies.extend(b"; ");
+            }
+            cookies.extend(own.join(&b";"[..]));
+        }
+    }
+    if !cookies.is_empty() {
+        own(&mut buf, b"Cookie", &cookies)?
+    }
+    if let Some(since) = ask.since {
+        let name: &[u8] = if since.unmodified {
+            b"If-Unmodified-Since"
+        } else {
+            b"If-Modified-Since"
+        };
+        own(&mut buf, name, date::format(since.at).as_bytes())?
+    }
+    let kind = body.and_then(|body| body.kind.as_deref());
+    buf.extend(&given);
+    // --json stands for two fields of -H.
+    if json {
+        if let Some(kind) = kind {
+            own(&mut buf, b"Content-Type", kind)?
+        }
+        own(&mut buf, b"Accept", b"application/json")?
+    }
+    let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
+    if let Some(body) = body {
+        if !chunked {
+            let length = body.bytes.len().to_string();
+            own(&mut buf, b"Content-Length", length.as_bytes())?;
+        } else if !wants {
+            own(&mut buf, b"Transfer-Encoding", b"chunked")?;
+        }
+        if let Some(kind) = kind.filter(|_| !json) {
+            own(&mut buf, b"Content-Type", kind)?;
+        }
+        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old {
+            own(&mut buf, b"Expect", b"100-continue")?;
+        }
+    }
+    buf.extend(b"\r\n");
+    Ok((buf, chunked))
+}
+
+/// Whether a header asks the server to agree to the body first.
+pub(crate) fn expects(header: &[u8]) -> bool {
+    header.split(|b| *b == b'\n').any(|line| {
+        let (name, value) = split(line, b':');
+        name.eq_ignore_ascii_case(b"expect")
+            && value.trim_ascii().eq_ignore_ascii_case(b"100-continue")
+    })
+}
+pub(crate) fn patience(opts: &Options) -> Duration {
+    let given = super::transfer::duration(opts.get("expect100-timeout"));
+    given.ok().flatten().unwrap_or(Duration::from_secs(1))
+}
+/// The tag of --etag-compare, read once for a transfer.
+pub(crate) fn tag(opts: &Options) -> Option<Vec<u8>> {
+    store::tag(opts)
+}
+
+#[test]
+fn a_tunnel_keeps_the_secret_of_the_proxy() {
+    let opts = super::options::sample(&[
+        "-H",
+        "Proxy-Authorization: Basic eDp5",
+        "-H",
+        "X-Plain: yes",
+    ]);
+    let url = Url::parse(b"https://example.test/").unwrap();
+    for (tunneled, sent) in [(false, true), (true, false)] {
+        let ask = Ask {
+            url: &url,
+            trusted: true,
+            proxy: None,
+            tunneled,
+            upgrade: false,
+            verb: b"GET",
+            body: None,
+            asks: true,
+            offset: 0,
+            all: 0,
+            cookies: None,
+            since: None,
+            tag: None,
+            referer: None,
+        };
+        let (text, _) = build(&opts, &ask, &mut Auth::new(url.clone(), None)).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        assert_eq!(text.contains("Proxy-Authorization"), sent);
+        assert!(text.contains("X-Plain: yes"));
+    }
+}

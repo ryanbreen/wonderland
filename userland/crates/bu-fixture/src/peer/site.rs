@@ -31,7 +31,15 @@ impl Request {
             }
             lines.push(String::from_utf8(line).map_err(io::Error::other)?);
         }
+        // The line that --haproxy-protocol sends first stands with the fields,
+        // without its ports, which change.
+        let proxied = lines[0].starts_with("PROXY ").then(|| {
+            let line = lines.remove(0);
+            line.split(' ').take(4).collect::<Vec<_>>().join(" ")
+        });
+        check(!lines.is_empty())?;
         let first = lines.remove(0);
+        lines.extend(proxied);
         let mut words = first.split(' ').map(str::to_owned);
         let (Some(verb), Some(target), Some(version), None) =
             (words.next(), words.next(), words.next(), words.next())
@@ -45,6 +53,25 @@ impl Request {
             fields: lines,
             body: Vec::new(),
         };
+        if request.field("expect").is_some() {
+            let mut stream = stream;
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        }
+        if request.field("transfer-encoding") == Some("chunked") {
+            loop {
+                let mut size = String::new();
+                input.read_line(&mut size)?;
+                let size = usize::from_str_radix(size.trim(), 16).map_err(io::Error::other)?;
+                let start = request.body.len();
+                request.body.resize(start + size + 2, 0);
+                input.read_exact(&mut request.body[start..])?;
+                check(request.body.ends_with(b"\r\n"))?;
+                request.body.truncate(start + size);
+                if size == 0 {
+                    return Ok(Some(request));
+                }
+            }
+        }
         let length = request.field("content-length").map(str::parse);
         let length = length.transpose().map_err(io::Error::other)?.unwrap_or(0);
         request.body = vec![0; length];
@@ -154,6 +181,16 @@ fn reply(request: &Request, port: u16) -> Reply {
     if let Some(name) = target.strip_prefix("/files/") {
         return plain(format!("{name}\n").as_bytes());
     }
+    if let Some(status) = target.strip_prefix("/to/") {
+        let status = match status {
+            "301" => "301 Moved Permanently",
+            "303" => "303 See Other",
+            "307" => "307 Temporary Redirect",
+            "308" => "308 Permanent Redirect",
+            _ => "302 Found",
+        };
+        return (status, "Location: /echo\r\n".into(), b"moved\n".into());
+    }
     if let Some((kind, text)) = page(target, port) {
         return ("200 OK", format!("Content-Type: {kind}\r\n"), text.into());
     }
@@ -202,6 +239,22 @@ fn reply(request: &Request, port: u16) -> Reply {
             PACKED.into(),
         ),
         "/busy" => ("503 Service Unavailable", String::new(), b"busy\n".into()),
+        "/tag" => {
+            let fields = "ETag: \"v2\"\r\n".into();
+            match request.field("if-none-match") {
+                Some("\"v2\"") => ("304 Not Modified", fields, Vec::new()),
+                tag => {
+                    let text = format!("tag {}\n", tag.unwrap_or("none"));
+                    ("200 OK", fields, text.into())
+                }
+            }
+        }
+        "/long" => ("200 OK", String::new(), vec![b'x'; 100_000]),
+        "/fields" => (
+            "200 OK",
+            "Content-Type: text/plain; charset=utf-8\r\nX-Two: one\r\nx-two: \"2\"\r\n".into(),
+            b"fields\n".into(),
+        ),
         // A proxy request holds a whole URL or, for CONNECT, a host.
         _ if target.starts_with("/echo") || !target.starts_with('/') || target == "/auth" => {
             plain(&request.echo())
@@ -231,6 +284,21 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
                 2 => "/busy".into(),
                 _ => "/files/flaky".into(),
             };
+        }
+        // Replies that no HTTP server should send.
+        let odd: &[u8] = match &request.target[..] {
+            "/bare" => b"no header at all\n",
+            "/short" => b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
+            "/wrong-length" => b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nmore than three\n",
+            "/coded" => {
+                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-End\r\n\r\n\
+                  5\r\nchunk\r\n1\r\n\n\r\n0\r\nX-End: yes\r\n\r\n"
+            }
+            _ => b"",
+        };
+        if !odd.is_empty() {
+            let _ = stream.write_all(odd);
+            continue;
         }
         let (status, fields, body) = reply(&request, port);
         let head = format!(

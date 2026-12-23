@@ -86,7 +86,8 @@ fn mixed_urls_keep_output_order() {
             .arg(format!("{base}/second"))
             .arg("-o")
             .arg(file)
-            .arg(format!("--url={base}/first"))
+            .arg("--url")
+            .arg(format!("{base}/first"))
             .output()
             .unwrap()
     });
