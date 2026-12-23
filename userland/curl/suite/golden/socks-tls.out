@@ -1,0 +1,8 @@
+connection 1, SOCKS 5 to name origin.test port 443 for no one, TLS 1.3, ALPN h2, request 1
+GET /a HTTP/2
+:method: GET
+:scheme: https
+:authority: origin.test
+:path: /a
+accept: */*
+

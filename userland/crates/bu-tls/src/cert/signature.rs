@@ -4,13 +4,14 @@ use super::der::Der;
 use crate::ct_eq;
 
 #[derive(Clone, Copy)]
-pub(super) enum Algorithm {
+pub(crate) enum Algorithm {
     Ec(usize),
     Pss(usize),
     Pkcs1(usize),
 }
 
-pub(super) enum Key<'a> {
+#[derive(Clone, Copy)]
+pub(crate) enum Key<'a> {
     Ec(&'a [u8]),
     Rsa(&'a [u8], u32),
 }
@@ -24,7 +25,7 @@ fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
 }
 
 impl Key<'_> {
-    pub(super) fn verifies(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
+    pub(crate) fn verifies(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         match (self, algorithm) {
             (Self::Ec(key), Algorithm::Ec(bits)) => {
                 let Some((r, s)) = ecdsa_signature(signature) else {
@@ -140,15 +141,15 @@ fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
     if pss {
         return verify_pss(&em, nbits - 1, bits, &digest);
     }
-    // RFC 8017 §9.2. Reconstruct the entire DigestInfo and padding.
-    let oid = match bits {
-        256 => 1,
-        384 => 2,
-        512 => 3,
-        _ => return false,
-    };
+    ct_eq(&em, &pkcs1(bits, &digest, em.len()))
+}
+
+/// The entire DigestInfo and its padding (RFC 8017 §9.2), for SHA-256,
+/// SHA-384, or SHA-512.
+pub(crate) fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
+    let oid = (bits / 128 - 1) as u8;
     let len = digest.len() as u8;
-    let mut want = vec![0xff; em.len() - 20 - digest.len()];
+    let mut want = vec![0xff; size - 20 - digest.len()];
     want[..2].copy_from_slice(&[0, 1]);
     want.extend([
         0,
@@ -173,7 +174,31 @@ fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
         len,
     ]);
     want.extend(digest);
-    ct_eq(&em, &want)
+    want
+}
+
+/// Apply MGF1 (RFC 8017 section B.2.1) to a block.
+fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
+    for (i, part) in block.chunks_mut(bits / 8).enumerate() {
+        let pad = hash(bits, &[seed, &(i as u32).to_be_bytes()]);
+        for (byte, mask) in part.iter_mut().zip(pad) {
+            *byte ^= mask;
+        }
+    }
+}
+
+/// The encoding of RFC 8017 section 9.1.1 for a modulus of whole bytes, with
+/// a salt as long as the digest.
+pub(crate) fn pss(bits: usize, digest: &[u8], salt: &[u8], size: usize) -> Vec<u8> {
+    let h = hash(bits, &[&[0; 8], digest, salt]);
+    let mut em = vec![0; size - 2 - h.len() - salt.len()];
+    em.push(1);
+    em.extend(salt);
+    mask(bits, &h, &mut em);
+    em[0] &= 0x7f;
+    em.extend(h);
+    em.push(0xbc);
+    em
 }
 
 // RFC 8017 §§9.1.2 and B.2.1, TLS's digest-sized salt and matching MGF1.
@@ -186,12 +211,7 @@ fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8]) -> bool {
     }
     let (masked, h) = em[..n - 1].split_at(n - 1 - digest.len());
     let mut db = masked.to_vec();
-    for (i, block) in db.chunks_mut(digest.len()).enumerate() {
-        let pad = hash(bits, &[h, &(i as u32).to_be_bytes()]);
-        for (byte, mask) in block.iter_mut().zip(pad) {
-            *byte ^= mask;
-        }
-    }
+    self::mask(bits, h, &mut db);
     db[0] &= mask;
     let sep = db.len() - digest.len() - 1;
     db[sep] == 1
@@ -199,7 +219,7 @@ fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8]) -> bool {
         && ct_eq(&hash(bits, &[&[0; 8], digest, &db[sep + 1..]]), h)
 }
 
-fn ecdsa_signature(sig: &[u8]) -> Option<(&[u8], &[u8])> {
+pub(crate) fn ecdsa_signature(sig: &[u8]) -> Option<(&[u8], &[u8])> {
     let mut seq = Der::sequence(sig)?;
     let pair = (seq.integer()?, seq.integer()?);
     seq.end()?;
