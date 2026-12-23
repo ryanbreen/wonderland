@@ -1,0 +1,18 @@
+connection 1, request 1
+GET /a HTTP/2
+:method: GET
+:scheme: http
+:authority: {loopback}:49433
+:path: /a
+accept: */*
+
+1 2
+connection 1, request 2
+GET /b HTTP/2
+:method: GET
+:scheme: http
+:authority: {loopback}:49433
+:path: /b
+accept: */*
+
+0 2

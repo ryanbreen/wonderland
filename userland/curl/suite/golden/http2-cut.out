@@ -1,0 +1,9 @@
+connection 1, request 1
+GET /cut HTTP/2
+:method: GET
+:scheme: http
+:authority: {loopback}:49433
+:path: /cut
+accept: */*
+
+1 92
