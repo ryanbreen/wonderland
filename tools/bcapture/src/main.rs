@@ -73,6 +73,20 @@ fn container(exec: bool) -> Command {
     cmd
 }
 
+/// Whether a manual-page fixture has a mandb(8) index at its top or in one of
+/// its directories, which debian.sh then builds with the reference's mandb.
+fn indexed(scratch: &Path) -> Result<bool> {
+    if scratch.join("index.db").is_file() {
+        return Ok(true);
+    }
+    for entry in fs::read_dir(scratch)? {
+        if entry?.path().join("index.db").is_file() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Oracle {
     fn new(binary: &str, debian: bool) -> Result<Self> {
         let name = match binary {
@@ -487,7 +501,12 @@ impl Oracle {
                 // chown's --from filter needs an unprivileged fixture owner.
                 if path == "/usr/bin/chown"
                     || (path == "/usr/bin/man" && scratch.join("whatis").is_file())
-                    || matches!(path, "/usr/bin/locate" | "/usr/sbin/sendmail")
+                    || (matches!(self.name(), "apropos" | "whatis" | "accessdb" | "catman")
+                        && indexed(scratch)?)
+                    || matches!(
+                        path,
+                        "/usr/bin/locate" | "/usr/bin/mandb" | "/usr/sbin/sendmail"
+                    )
                     || unprivileged
                 {
                     cmd.args(["--user", "65534:65534"]);
