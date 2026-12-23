@@ -329,6 +329,7 @@ nohup = { path = "../../nohup" }
 nologin = { path = "../../nologin" }
 nproc = { path = "../../nproc" }
 nroff = { path = "../../nroff" }
+nsenter = { path = "../../nsenter" }
 nslookup = { path = "../../nslookup" }
 ntpd = { path = "../../ntpd" }
 numfmt = { path = "../../numfmt" }
@@ -342,6 +343,7 @@ passwd = { path = "../../passwd" }
 paste = { path = "../../paste" }
 patch = { path = "../../patch" }
 pathchk = { path = "../../pathchk" }
+peekfd = { path = "../../peekfd" }
 pgrep = { path = "../../pgrep" }
 pidof = { path = "../../pidof" }
 pidstat = { path = "../../pidstat" }
@@ -417,6 +419,7 @@ setfont = { path = "../../setfont" }
 setkeycodes = { path = "../../setkeycodes" }
 setleds = { path = "../../setleds" }
 setpgid = { path = "../../setpgid" }
+setpriv = { path = "../../setpriv" }
 setsid = { path = "../../setsid" }
 setterm = { path = "../../setterm" }
 setvtrgb = { path = "../../setvtrgb" }
@@ -502,6 +505,7 @@ unix2dos = { path = "../../unix2dos" }
 unlink = { path = "../../unlink" }
 unlzma = { path = "../../unlzma" }
 unshar = { path = "../../unshar" }
+unshare = { path = "../../unshare" }
 unxz = { path = "../../unxz" }
 unzip = { path = "../../unzip" }
 unzstd = { path = "../../unzstd" }

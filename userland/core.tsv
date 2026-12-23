@@ -315,6 +315,7 @@ nohup
 nologin
 nproc
 nroff
+nsenter
 nslookup
 ntpd
 numfmt
@@ -328,6 +329,7 @@ passwd
 paste
 patch
 pathchk
+peekfd
 pgrep
 pidof
 pidstat
@@ -403,6 +405,7 @@ setfont
 setkeycodes
 setleds
 setpgid
+setpriv
 setsid
 setterm
 setvtrgb
@@ -488,6 +491,7 @@ unix2dos
 unlink
 unlzma
 unshar
+unshare
 unxz
 unzip
 unzstd
@@ -615,6 +619,7 @@ crates/bu-opt
 crates/bu-pager
 crates/bu-part
 crates/bu-pcre
+crates/bu-privilege
 crates/bu-probe
 crates/bu-proc
 crates/bu-psf

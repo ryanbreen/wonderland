@@ -13,12 +13,16 @@ const PTRACE_ATTACH: usize = 16;
 const PTRACE_DETACH: usize = 17;
 const PTRACE_SYSCALL: usize = 24;
 const PTRACE_SETOPTIONS: usize = 0x4200;
-const PTRACE_GETEVENTMSG: usize = 0x4201;
 
 const PTRACE_O_TRACESYSGOOD: usize = 1;
 const PTRACE_O_TRACEFORK: usize = 2;
 const PTRACE_O_TRACEVFORK: usize = 4;
 const PTRACE_O_TRACECLONE: usize = 8;
+const PTRACE_O_TRACEEXEC: usize = 16;
+
+/// SIGSTOP, which a newly traced thread stops with (signal(7)).
+pub const STOP: i32 = 19;
+const SIGTRAP: i32 = 5;
 
 /// The numbers of read(2) and write(2) on this architecture.
 #[cfg(target_arch = "x86_64")]
@@ -46,22 +50,14 @@ pub fn resume(thread: i32, signal: i32) -> io::Result<()> {
     unsafe { call(number::PTRACE, [PTRACE_SYSCALL, thread as usize, 0, signal as usize, 0, 0]) }.map(drop)
 }
 
-/// Mark system-call stops, and trace new children too when `follow` is set:
+/// Mark system-call stops and new programs, and trace new children and threads
+/// too when `follow` is set:
 /// PTRACE_SETOPTIONS.
 pub fn set_options(thread: i32, follow: bool) -> io::Result<()> {
     let children = PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE;
-    let options = PTRACE_O_TRACESYSGOOD | if follow { children } else { 0 };
+    let options = PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC | if follow { children } else { 0 };
     // SAFETY: the request takes two integers and no pointer.
     unsafe { call(number::PTRACE, [PTRACE_SETOPTIONS, thread as usize, 0, options, 0, 0]) }.map(drop)
-}
-
-/// The ID of the child that a fork stop reports: PTRACE_GETEVENTMSG.
-pub fn new_child(thread: i32) -> io::Result<i32> {
-    let mut id = 0usize;
-    let args = [PTRACE_GETEVENTMSG, thread as usize, 0, &mut id as *mut usize as usize, 0, 0];
-    // SAFETY: the request writes one unsigned long to the live local.
-    unsafe { call(number::PTRACE, args) }?;
-    Ok(id as i32)
 }
 
 /// A system call as a stopped thread's registers show it. At the exit stop,
@@ -139,27 +135,27 @@ pub fn read_memory(thread: i32, address: u64, len: usize) -> Vec<u8> {
 pub enum Stop {
     /// It entered or left a system call.
     SystemCall,
-    /// It made a child, which is traced too.
-    Child,
-    /// A signal is to be delivered.
+    /// It runs a new program, and is about to leave execve(2).
+    Program,
+    /// A signal is to be delivered, or 0 for none. This is SIGTRAP at a system
+    /// call too where [`set_options`] was refused.
     Signal(i32),
     /// It ended.
     Gone,
 }
 
-/// The stop a wait status describes. A kernel that does not take
-/// PTRACE_O_TRACESYSGOOD reports a system call as a plain SIGTRAP.
+/// The stop a wait status describes.
 fn stop(status: i32) -> Stop {
-    const SIGTRAP: i32 = 5;
     // waitpid(2): a stopped process has 0x7f in the low byte, the signal in
     // the next, and ptrace(2) puts its event in the third.
     if status & 0xff != 0x7f {
         return Stop::Gone;
     }
     match (status >> 8 & 0xff, status >> 16) {
-        // PTRACE_EVENT_FORK, PTRACE_EVENT_VFORK, and PTRACE_EVENT_CLONE.
-        (SIGTRAP, 1..=3) => Stop::Child,
-        (signal, 0) if signal & !0x80 == SIGTRAP => Stop::SystemCall,
+        // PTRACE_EVENT_EXEC.
+        (SIGTRAP, 4) => Stop::Program,
+        // PTRACE_O_TRACESYSGOOD sets the bit.
+        (signal, 0) if signal == SIGTRAP | 0x80 => Stop::SystemCall,
         (signal, 0) => Stop::Signal(signal),
         _ => Stop::Signal(0),
     }
@@ -188,8 +184,9 @@ mod tests {
         assert_eq!(stop(0), Stop::Gone);
         assert_eq!(stop(9), Stop::Gone);
         assert_eq!(stop(stopped(5 | 0x80)), Stop::SystemCall);
-        assert_eq!(stop(stopped(5)), Stop::SystemCall);
-        assert_eq!(stop(stopped(5) | 1 << 16), Stop::Child);
+        assert_eq!(stop(stopped(5)), Stop::Signal(5));
+        assert_eq!(stop(stopped(5) | 1 << 16), Stop::Signal(0));
+        assert_eq!(stop(stopped(5) | 4 << 16), Stop::Program);
         assert_eq!(stop(stopped(15)), Stop::Signal(15));
         assert_eq!(stop(stopped(19)), Stop::Signal(19));
     }

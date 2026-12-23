@@ -108,6 +108,15 @@ pub fn owner_uid(file: &File) -> io::Result<u32> {
     Ok(uid)
 }
 
+/// The network namespace of a socket: SIOCGSKNS, for a caller that may
+/// administer that namespace.
+pub fn socket_network(socket: BorrowedFd<'_>) -> io::Result<OwnedFd> {
+    // The rust-lang libc crate's SIOCGSKNS.
+    const SIOCGSKNS: usize = 0x894c;
+    // SAFETY: the request takes no argument and returns a new descriptor.
+    unsafe { ioctl(socket, SIOCGSKNS, 0) }.map(descriptor)
+}
+
 /// The number this network namespace knows another one by, or None when it has
 /// none: rtnetlink(7) RTM_GETNSID.
 pub fn network_id(file: &File) -> io::Result<Option<u32>> {

@@ -27,6 +27,8 @@ losetup = { path = "../../losetup" }
 lsns = { path = "../../lsns" }
 newusers = { path = "../../newusers" }
 groupmems = { path = "../../groupmems" }
+nsenter = { path = "../../nsenter" }
+peekfd = { path = "../../peekfd" }
 pwconv = { path = "../../pwconv" }
 pwunconv = { path = "../../pwunconv" }
 grpconv = { path = "../../grpconv" }
@@ -43,6 +45,7 @@ objcopy = { path = "../../objcopy" }
 objdump = { path = "../../objdump" }
 ranlib = { path = "../../ranlib" }
 readelf = { path = "../../readelf" }
+setpriv = { path = "../../setpriv" }
 size = { path = "../../size" }
 strip = { path = "../../strip" }
 debugfs = { path = "../../debugfs" }
@@ -56,6 +59,7 @@ socat = { path = "../../socat" }
 iconv = { path = "../../iconv" }
 locale = { path = "../../locale" }
 localedef = { path = "../../localedef" }
+unshare = { path = "../../unshare" }
 zic = { path = "../../zic" }
 zdump = { path = "../../zdump" }
 tzselect = { path = "../../tzselect" }

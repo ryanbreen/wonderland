@@ -128,50 +128,69 @@ fn replace_program(path: &CStr, args: &Strings, env: &Strings) -> io::Error {
     io::Error::last_os_error()
 }
 
-/// A copy of this process's environment to start a program with, at an
-/// address that is known before the execve(2) call.
-pub struct Environment(Strings);
+/// An environment to start a program with, at an address that is known before
+/// the execve(2) call.
+pub struct Environment {
+    strings: Strings,
+    path: Option<std::ffi::OsString>,
+}
 
 impl Environment {
+    /// A copy of this process's environment.
     pub fn current() -> Self {
-        let entry = |(name, value): (std::ffi::OsString, std::ffi::OsString)| {
+        Self::new(&std::env::vars_os().collect::<Vec<_>>())
+    }
+
+    pub fn new(entries: &[(std::ffi::OsString, std::ffi::OsString)]) -> Self {
+        let string = |(name, value): &(std::ffi::OsString, std::ffi::OsString)| {
             let bytes = [name.as_encoded_bytes(), b"=", value.as_encoded_bytes()].concat();
-            // The environment is made of C strings, so no entry holds a NUL.
+            // The environment and the account files hold no NUL.
             CString::new(bytes).ok()
         };
-        Self(Strings::new(std::env::vars_os().filter_map(entry).collect()))
+        Self {
+            strings: Strings::new(entries.iter().filter_map(string).collect()),
+            path: entries.iter().find(|(name, _)| name == "PATH").map(|(_, value)| value.clone()),
+        }
     }
 
     /// The third argument of the execve(2) calls that `exec` makes.
     pub fn address(&self) -> u64 {
-        self.0.pointers.as_ptr() as u64
+        self.strings.pointers.as_ptr() as u64
     }
 
-    /// Replace the process with the program `words` names, found through PATH
-    /// as execvp(3) finds it. This returns only on failure.
+    /// Replace the process with the program `words` names, found through this
+    /// environment's PATH as execvp(3) finds it. This returns only on failure.
     pub fn exec(&self, words: &[&std::ffi::OsStr]) -> io::Error {
-        let string = |bytes: &[u8]| CString::new(bytes).map_err(io::Error::from);
-        let args: io::Result<Vec<CString>> = words.iter().map(|word| string(word.as_encoded_bytes())).collect();
-        let args = match args {
-            Ok(args) if !args.is_empty() => Strings::new(args),
-            Ok(_) => return io::ErrorKind::NotFound.into(),
-            Err(e) => return e,
+        let Some(name) = words.first().map(|name| name.as_encoded_bytes()) else {
+            return io::ErrorKind::NotFound.into();
         };
-        let name = words[0].as_encoded_bytes();
-        let paths = match std::env::var_os("PATH") {
+        let paths = match &self.path {
             _ if name.contains(&b'/') => vec![name.to_vec()],
             _ if name.is_empty() => Vec::new(),
             path => path
-                .unwrap_or_else(|| "/bin:/usr/bin".into())
-                .as_encoded_bytes()
+                .as_ref()
+                .map_or(&b"/bin:/usr/bin"[..], |path| path.as_encoded_bytes())
                 .split(|&b| b == b':')
                 .map(|dir| if dir.is_empty() { name.to_vec() } else { [dir, b"/", name].concat() })
                 .collect(),
         };
+        self.exec_first(&paths, words)
+    }
+
+    /// Replace the process with the first of the programs `paths` names that
+    /// starts. Its arguments are `words`, whose first is its name. This returns
+    /// only on failure.
+    pub fn exec_first(&self, paths: &[Vec<u8>], words: &[&std::ffi::OsStr]) -> io::Error {
+        let string = |bytes: &[u8]| CString::new(bytes).map_err(io::Error::from);
+        let args: io::Result<Vec<CString>> = words.iter().map(|word| string(word.as_encoded_bytes())).collect();
+        let args = match args {
+            Ok(args) => Strings::new(args),
+            Err(e) => return e,
+        };
         let mut found = io::Error::from_raw_os_error(2);
         for path in paths {
-            let error = match string(&path) {
-                Ok(path) => replace_program(&path, &args, &self.0),
+            let error = match string(path) {
+                Ok(path) => replace_program(&path, &args, &self.strings),
                 Err(e) => return e,
             };
             match error.kind() {

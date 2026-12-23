@@ -588,6 +588,7 @@ dependencies = [
  "nologin",
  "nproc",
  "nroff",
+ "nsenter",
  "nslookup",
  "ntpd",
  "numfmt",
@@ -601,6 +602,7 @@ dependencies = [
  "paste",
  "patch",
  "pathchk",
+ "peekfd",
  "pgrep",
  "pidof",
  "pidstat",
@@ -676,6 +678,7 @@ dependencies = [
  "setkeycodes",
  "setleds",
  "setpgid",
+ "setpriv",
  "setsid",
  "setterm",
  "setvtrgb",
@@ -761,6 +764,7 @@ dependencies = [
  "unlink",
  "unlzma",
  "unshar",
+ "unshare",
  "unxz",
  "unzip",
  "unzstd",
@@ -1294,6 +1298,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-privilege"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
@@ -1791,6 +1804,7 @@ dependencies = [
  "nologin",
  "nproc",
  "nroff",
+ "nsenter",
  "nslookup",
  "ntpd",
  "numfmt",
@@ -1804,6 +1818,7 @@ dependencies = [
  "paste",
  "patch",
  "pathchk",
+ "peekfd",
  "pgrep",
  "pidof",
  "pidstat",
@@ -1879,6 +1894,7 @@ dependencies = [
  "setkeycodes",
  "setleds",
  "setpgid",
+ "setpriv",
  "setsid",
  "setterm",
  "setvtrgb",
@@ -1964,6 +1980,7 @@ dependencies = [
  "unlink",
  "unlzma",
  "unshar",
+ "unshare",
  "unxz",
  "unzip",
  "unzstd",
@@ -4782,6 +4799,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsenter"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-privilege",
+ "bu-sys",
+]
+
+[[package]]
 name = "nslookup"
 version = "0.1.1"
 dependencies = [
@@ -4911,6 +4939,16 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "peekfd"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -5594,6 +5632,17 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-run",
+ "bu-sys",
+]
+
+[[package]]
+name = "setpriv"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-privilege",
  "bu-sys",
 ]
 
@@ -6425,6 +6474,17 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "unshare"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-privilege",
  "bu-sys",
 ]
 
