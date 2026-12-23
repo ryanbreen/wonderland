@@ -555,6 +555,57 @@ fn a_kept_page_needs_no_suffix() {
 }
 
 #[test]
+fn links_of_a_kept_page_start_from_where_its_url_leads() {
+    const PAGE: &str = "<a href=one>1</a>";
+    for (flat, head) in [(true, true), (true, false), (false, true)] {
+        let site = Site::new(move |line, _| match line {
+            "GET /docs" | "HEAD /docs" => status("301 Moved Permanently", "Location: /docs/\r\n"),
+            "HEAD /docs/" if head => status("200 OK", "Content-Type: text/html\r\n"),
+            "HEAD /docs/" => status("405 Method Not Allowed", ""),
+            "GET /docs/" => html(PAGE),
+            "GET /docs/one" => html("1"),
+            _ => status("404 Not Found", ""),
+        });
+        let dir = format!("-P{}", site.origin);
+        let url = format!("http://{}/docs", site.origin);
+        let (args, page, one) = if flat {
+            (&["-qr", "-nd", "-nc", &dir][..], "docs", "one")
+        } else {
+            (&["-qr", "-nc"][..], "docs/index.html", "docs/one")
+        };
+        let args = [args, &[&url]].concat();
+        assert_eq!(wget(&args), 0);
+        std::fs::remove_file(site.dir().join(one)).unwrap();
+        let first = site.lines().len();
+        assert_eq!(wget(&args), 0, "{flat} {head}");
+        let mut lines = vec!["HEAD /docs", "HEAD /docs/"];
+        if !head {
+            lines.extend(["GET /docs", "GET /docs/"]);
+        }
+        lines.extend(["GET /robots.txt", "GET /docs/one"]);
+        assert_eq!(site.lines()[first..], lines);
+        assert_eq!(site.read(one), "1");
+        assert_eq!(site.read(page), PAGE);
+    }
+}
+
+#[test]
+fn the_type_lookup_keeps_the_redirect_limit() {
+    // Each path leads to one that is longer.
+    let site = Site::new(|line, _| {
+        let path = line.split(' ').nth(1).unwrap();
+        status("302 Found", &format!("Location: {path}x\r\n"))
+    });
+    std::fs::create_dir(site.dir()).unwrap();
+    std::fs::write(site.dir().join("a"), "<a href=one>").unwrap();
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/a", site.origin);
+    let args = ["-qr", "-nd", "-nc", "--max-redirect=1", &dir, &url];
+    assert_eq!(wget(&args), 8);
+    assert_eq!(site.lines(), ["HEAD /a", "HEAD /ax", "GET /a", "GET /ax"]);
+}
+
+#[test]
 fn a_reply_types_the_page_that_its_name_keeps() {
     let site = Site::new(|line, _| match line {
         "GET /get" => {

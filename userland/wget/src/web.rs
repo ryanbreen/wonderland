@@ -302,20 +302,45 @@ fn page(reply: &Response) -> Option<Kind> {
     })
 }
 
-/// Ask for the type of a file that is complete on disk. Some servers refuse
-/// HEAD or leave the type out of its reply (RFC 9110 section 9.3.2), so fall
-/// back to the header of a GET and drop the connection. A GET without a type
-/// means no links, as in a first download.
-fn ask(url: &Url, opt: &Options, auth: &mut auth::Auth) -> Result<Kind> {
-    for head in [true, false] {
+fn exceeded(limit: usize) -> io::Error {
+    io::Error::new(NotFound, format!("{limit} redirections exceeded."))
+}
+
+/// The header of the reply that a URL leads to, and the URL that gave it.
+fn header(
+    mut url: Url,
+    opt: &Options,
+    auth: &mut auth::Auth,
+    head: bool,
+) -> Result<(Response, Url)> {
+    let limit = opt.redirects.unwrap_or(20);
+    let mut hops = 0;
+    while hops <= limit {
         let ask = Ask {
             head,
             ..Ask::default()
         };
-        match exchange(url, opt, auth, &ask) {
-            Ok((reply, _)) if (200..300).contains(&reply.status) => match page(&reply) {
+        let (reply, _) = exchange(&url, opt, auth, &ask)?;
+        if !matches!(reply.status, 301 | 302 | 303 | 307 | 308) {
+            return Ok((reply, url));
+        }
+        url = redirect(&url, &reply)?;
+        hops += 1;
+    }
+    Err(exceeded(limit))
+}
+
+/// Ask for the type of a file that is complete on disk, and for the URL that
+/// its links start from, which is the last one after redirects. Some servers
+/// refuse HEAD or leave the type out of its reply (RFC 9110 section 9.3.2), so
+/// fall back to the header of a GET and drop the connection. A GET without a
+/// type means no links, as in a first download.
+fn ask(url: &Url, opt: &Options, auth: &mut auth::Auth) -> Result<(Kind, Url)> {
+    for head in [true, false] {
+        match header(url.clone(), opt, auth, head) {
+            Ok((reply, last)) if (200..300).contains(&reply.status) => match page(&reply) {
                 None if head => {}
-                kind => return Ok(kind.unwrap_or(Kind::Other)),
+                kind => return Ok((kind.unwrap_or(Kind::Other), last)),
             },
             Ok(_) => {}
             Err(_) if head => {}
@@ -351,10 +376,13 @@ fn cached(
     if !walk.reads(opt, depth) || kind == Some(Kind::Other) {
         return Ok(());
     }
-    let kind = kind.or_else(|| copied(opt, &target.name));
+    // -nc sent no request for `/p` kept as `p/index.html`. That name is ours,
+    // and only the server knows if `/p` leads to `/p/`, where links start.
+    let ours = opt.no_clobber && target.nested;
+    let kind = kind.or_else(|| copied(opt, &target.name).filter(|_| !ours));
     if opt.output.is_some() {
         // With -O the page is somewhere inside the combined file.
-        return if kind.is_some() || ask(url, opt, &mut walk.auth)? != Kind::Other {
+        return if kind.is_some() || ask(url, opt, &mut walk.auth)?.0 != Kind::Other {
             Err(io::Error::other(
                 "cannot read links back from a combined output file",
             ))
@@ -382,15 +410,15 @@ fn cached(
         links.finish();
         Ok(Some(links).filter(|links| !links.found.is_empty()))
     };
-    let kind = match kind {
-        Some(kind) => kind,
+    let (kind, url) = match kind {
+        Some(kind) => (kind, url.clone()),
         // Do not ask about a file without links. The scan for CSS also takes
         // those in HTML comments.
         None if scan(Kind::Css)?.is_none() => return Ok(()),
         None => ask(url, opt, &mut walk.auth)?,
     };
     match scan(kind)? {
-        Some(links) => follow(walk, url, links, depth, opt),
+        Some(links) => follow(walk, &url, links, depth, opt),
         None => Ok(()),
     }
 }
@@ -565,10 +593,7 @@ pub(super) fn get(
         }
         return Ok(());
     }
-    Err(io::Error::new(
-        NotFound,
-        format!("{limit} redirections exceeded."),
-    ))
+    Err(exceeded(limit))
 }
 /// The end of a request that found the local copy up to date.
 fn unchanged(url: &Url) -> Done {
