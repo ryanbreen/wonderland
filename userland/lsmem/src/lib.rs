@@ -19,7 +19,7 @@ use std::{
 };
 
 const NAME: &str = "lsmem";
-const MEMORY: &str = "/sys/devices/system/memory";
+pub const MEMORY: &str = "/sys/devices/system/memory";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Column {
@@ -93,18 +93,18 @@ fn read_blocks(root: &Path) -> Result<(u64, Vec<Block>), String> {
     Ok((size, blocks))
 }
 
-fn trim(text: &mut Vec<u8>) {
+pub fn trim(text: &mut Vec<u8>) {
     while text.last().is_some_and(u8::is_ascii_whitespace) {
         text.pop();
     }
 }
 
-fn decimal(text: &[u8]) -> Option<u64> {
+pub fn decimal(text: &[u8]) -> Option<u64> {
     (!text.is_empty() && text.iter().all(u8::is_ascii_digit)).then(|| std::str::from_utf8(text).ok()?.parse().ok())?
 }
 
 /// strtoull(3) in base 16: the leading hexadecimal digits, 0 for none.
-fn hex(text: &[u8]) -> u64 {
+pub fn hex(text: &[u8]) -> u64 {
     let text = text.trim_ascii_start();
     let text = text.strip_prefix(b"0x").or_else(|| text.strip_prefix(b"0X")).unwrap_or(text);
     text.iter().map_while(|b| (*b as char).to_digit(16)).fold(0u64, |v, d| v.wrapping_mul(16).wrapping_add(d.into()))
@@ -428,7 +428,7 @@ fn column_list(text: &OsStr) -> Result<Vec<Column>, Option<String>> {
 
 /// A `valid_zones` word as lsmem names it: a known zone in its usual
 /// spelling, whatever its case, and `Unknown` for anything else.
-fn zone_name(word: &[u8]) -> &'static [u8] {
+pub fn zone_name(word: &[u8]) -> &'static [u8] {
     const ZONES: [&str; 7] = ["DMA", "DMA32", "Normal", "Highmem", "Movable", "Device", "None"];
     ZONES.iter().find(|zone| zone.as_bytes().eq_ignore_ascii_case(word)).map_or(b"Unknown", |zone| zone.as_bytes())
 }

@@ -517,6 +517,12 @@ runcon = { path = "../../runcon" }
 setarch = { path = "../../setarch" }
 fsfreeze = { path = "../../fsfreeze" }
 lsmem = { path = "../../lsmem" }
+ac = { path = "../../ac" }
+chcpu = { path = "../../chcpu" }
+chmem = { path = "../../chmem" }
+coresched = { path = "../../coresched" }
+dump-utmp = { path = "../../dump-utmp" }
+uclampset = { path = "../../uclampset" }
 getfacl = { path = "../../getfacl" }
 setfacl = { path = "../../setfacl" }
 chacl = { path = "../../chacl" }

@@ -31,6 +31,11 @@ elif [ "$0" = /usr/bin/locate ] || [ "$0" = /usr/sbin/sendmail ] || [ "$0" = /us
     # owned directory for its fixtures.
     mkdir /tmp/index && cd /tmp/index || exit 125
     cp -a /fixture/. . || exit 125
+elif [ -d /work/sys ]; then
+    # The fixture's sys is mounted here and at /sys: copy what is beside it.
+    for entry in /fixture/*; do
+        [ "$entry" = /fixture/sys ] || cp -a "$entry" . || exit 125
+    done
 else
     cp -a /fixture/. . || exit 125
 fi

@@ -402,6 +402,20 @@ impl Oracle {
                     cmd.arg("--tmpfs=/var/spool/cron:mode=0700,size=2m");
                     cmd.arg("--tmpfs=/var/spool/cron/crontabs:mode=0700,size=2m");
                 }
+                // chmem and chcpu have no option for another sysfs, and write to
+                // it: a BTEST_ACCOUNTS case gives them the fixture's own copy.
+                if matches!(self.name(), "chmem" | "chcpu")
+                    && case.is_some_and(|c| c.env.get("BTEST_ACCOUNTS").is_some_and(|v| v == "1"))
+                {
+                    let sys = scratch.join("sys").canonicalize()?;
+                    if !sys.starts_with(scratch.canonicalize()?) || !sys.is_dir() {
+                        return Err("invalid sysfs fixture".into());
+                    }
+                    // A tree case records what was written, in its own directory.
+                    for dst in ["/sys", "/work/sys"] {
+                        cmd.arg("--mount").arg(format!("type=bind,src={},dst={dst}", sys.display()));
+                    }
+                }
                 let mut mount = |src: &Path, dst: &str| {
                     cmd.arg("--mount").arg(format!(
                         "type=bind,src={},dst={dst},readonly",

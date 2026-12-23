@@ -41,6 +41,7 @@ pub mod acl;
 pub mod persona;
 pub mod procctl;
 pub mod procinfo;
+pub mod sched;
 pub mod sysinfo;
 pub mod util;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]

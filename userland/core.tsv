@@ -1,5 +1,6 @@
 # Workspace member paths. Top-level members are commands.
 # Dispatcher and support packages
+ac
 accessdb
 accton
 addgroup
@@ -49,9 +50,11 @@ chacl
 chage
 chattr
 chcon
+chcpu
 chfn
 chgpasswd
 chgrp
+chmem
 chmod
 choom
 chown
@@ -69,6 +72,7 @@ colcrt
 colrm
 column
 comm
+coresched
 cp
 cpio
 cron
@@ -103,6 +107,7 @@ dosfsck
 dosfslabel
 du
 dump-acct
+dump-utmp
 dumpe2fs
 dumpkeys
 e2freefrag
@@ -471,6 +476,7 @@ tsort
 tty
 tune2fs
 tzselect
+uclampset
 ul
 umount
 uname

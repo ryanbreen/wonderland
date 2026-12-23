@@ -46,7 +46,7 @@ userland/target/release/bu --install DIR --symlink
 Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
 instead. A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 641 workspace members.
+one, and `--workspace` builds the 647 workspace members.
 
 For a static Linux binary, add the musl target and link with the linker that comes
 with Rust:
@@ -72,12 +72,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 6,905 cases. bcapture records the 6,019 marked
+The suites' manifests hold 7,044 cases. bcapture records the 6,158 marked
 `"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 6,370 rows, for 540 commands: 6,276 name a pinned reference program
+ORACLE files hold 6,509 rows, for 546 commands: 6,415 name a pinned reference program
 (296 of them with a `manual:` note, for a case bcapture did not record), 81 record our
 own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 570 of 6,905 cases have no
+(`none`): Breenix-only cases with no reference golden. 570 of 7,044 cases have no
 ORACLE row (570 of the 886 marked `manual`).
 <!-- goldens: end -->
 
