@@ -4802,6 +4802,7 @@ name = "newgidmap"
 version = "0.1.0"
 dependencies = [
  "bu-subid",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4816,6 +4817,7 @@ name = "newuidmap"
 version = "0.1.0"
 dependencies = [
  "bu-subid",
+ "bu-sys",
 ]
 
 [[package]]

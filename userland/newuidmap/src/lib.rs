@@ -4,5 +4,6 @@ use bu_subid::map::Kind;
 use std::{ffi::OsString, process::ExitCode};
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     bu_subid::map::main(Kind::User, env!("CARGO_PKG_VERSION"), argv)
 }

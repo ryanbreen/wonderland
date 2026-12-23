@@ -568,8 +568,8 @@ mkswap	-L -U -f -p -c -q	-c,--check -f,--force -p:,--pagesize: -L:,--label: -v:,
 swaplabel	-L -U	-L:,--label: -U:,--uuid: -h,--help -V,--version
 readprofile	-p -m -v -a -i -b -s	-a,--all -b,--histbin -i,--info -m:,--mapfile: -n,--no-auto -p:,--profile: -M:,--multiplier: -r,--reset -s,--counters -v,--verbose -h,--help -V,--version
 getsubids	-g	-g -h --help --version
-newuidmap		--help --version
-newgidmap		--help --version
+newuidmap	@input	--help --version @input
+newgidmap	@input	--help --version @input
 swapon	-a -s -v -p -d -e -L -U --show	-a,--all -d?,--discard? -e,--ifexists -f,--fixpgsz -o:,--options: -p:,--priority: -s,--summary -T:,--fstab: --show? --noheadings --raw --bytes --output-all -v,--verbose -h,--help -V,--version -L: -U:
 swapoff	-a -v -L -U	-a,--all -v,--verbose -h,--help -V,--version -L: -U:
 ping6	-c -i -w -W -s -q -n -I -t	-3 -4 -6 -a -A -b -B -c:,--count: -C -d -D -e: -f -F: -h,--help -H -i:,--interval: -I: -l: -L -m: -M: -n -N: -O -p: -q,--quiet -Q: -r -R -s:,--size: -S: -t: -T: -U -v -V,--version -w: -W:,--linger:

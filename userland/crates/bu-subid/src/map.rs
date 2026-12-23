@@ -368,9 +368,9 @@ pub fn run(
 }
 
 pub fn main(kind: Kind, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(kind, version, &args, &mut Running, &mut io::stdout().lock(), &mut io::LineWriter::new(io::stderr().lock()));
+    let mut err = io::LineWriter::new(io::stderr().lock());
+    let status = run(kind, version, &args, &mut Running, &mut io::stdout().lock(), &mut err);
     if io::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }
