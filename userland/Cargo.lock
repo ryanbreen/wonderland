@@ -861,6 +861,7 @@ dependencies = [
  "zstdcat",
  "zstdgrep",
  "zstdless",
+ "zstdmt",
 ]
 
 [[package]]
@@ -2104,6 +2105,7 @@ dependencies = [
  "zstdcat",
  "zstdgrep",
  "zstdless",
+ "zstdmt",
 ]
 
 [[package]]
@@ -7259,7 +7261,9 @@ name = "zstd"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-sys",
+ "bu-xz",
  "bu-zstd",
 ]
 
@@ -7282,4 +7286,11 @@ name = "zstdless"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+]
+
+[[package]]
+name = "zstdmt"
+version = "0.1.5"
+dependencies = [
+ "zstd",
 ]

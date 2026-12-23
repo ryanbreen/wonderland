@@ -135,7 +135,7 @@ impl Support {
             let supported = match suite.binary.as_str() {
                 "tar" | "cpio" => name == suite.binary,
                 "zip" => name == "unzip",
-                "zstd" => name == "zstd",
+                "zstd" | "zstdmt" => name == "zstd",
                 _ => matches!(
                     name,
                     "gzip" | "bzip2" | "xz" | "lzma" | "lzop" | "base64" | "uudecode"
