@@ -1,1 +1,1019 @@
 program	project	commit	path	license	stage	reason
+curl	JeremyFriesenGitHub/nte	1c7c7b6d114df33ec0f36e43a8d479e292539880	malcolm/shared/bin/web-ui-asset-download.sh	MIT	checked	It passed, but the file is a copy from another project (Malcolm), so the license of this repository may not cover it
+curl	Mark-Simulacrum/release-triage	7bf26aad2402e9d3ad05e67f7c2e449490167828	cargo-curl	Apache-2.0	checked	It passed, but its own comment says it was copied from a gist that carries no license
+curl	billti/myqsharp	f82f56f73b483149adf2c691961a3cf33d260c15	vscode/src/typings/update.sh	MIT	checked	Six of its eight files are gone from the server (404), so it saves error pages
+curl	chbrown/scripts	4a7b0dbb2038cb792135c769895a78cbe3875b97	doi	MIT	checked	With the arguments chosen, the registry refused one of the three formats (406), and one format printed nothing
+curl	chubin/cheat.sh	daaf777ab6d56b9ab94bd5ad3111dcb0255cc46d	share/adapters/rfc.sh	MIT	checked	Exit status 2 with the reference curl: both servers now answer with a redirect, which the script does not follow
+curl	illacceptanything/illacceptanything	2c23f4e8e732e76e5e042e9ee067eca12625d8c7	code/Paws/Scripts/generate-unicode-categories.sh	MIT	checked	It passed, but the repository collects other people's code under one license, so who wrote this script is unclear
+curl	mocktools/go-smtp-mock	ac1cbd23980873c86f0e8bb6bf5dda1cecf5d2a0	script/download.sh	MIT	checked	Exit status 2 with the reference curl: the project publishes no archive for the machine type used (arm64), so the download is a 404 page
+curl	portolan-sdi/portolan-skills	9c3c59a97bdc617a7bed4593aad8be1b2398ba3d	skills/portolan-bootstrap/scripts/probe-upstream.sh	Apache-2.0	checked	The server refused its cross-origin preflight request (403), and the rules here say to stop at a refusal
+curl	Bhargi777/terminal-lab	ba72a9a104d91fa60d92dadbaa4a7b238cd37902	experiments/networking/curl.sh	MIT	passed	Set aside before any other program ran it: another request timing script like the ones kept
+curl	SkillfulAgents/Gamut	e1485cf5fad05a93fe3ce74b4299020d3ef6fda3	scripts/download-wsl-rootfs.sh	MIT	passed	Set aside before any other program ran it: a second Alpine Linux root file system download
+curl	alexenglish/VerusExtras	d4e6a4e32b5abe5f44c9010fdbab03f915d60345	getVRSCprice.sh	MIT	passed	Set aside before any other program ran it: a second CoinGecko price request
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	01_Basics/08_Set_Http_Version/console.sh	MIT	passed	Set aside before any other program ran it: from the same project as a script kept
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	02_Advanced/02_Auth/02_Digest_Auth/console.sh	MIT	passed	Set aside before any other program ran it: from the same project as a script kept
+curl	ddCeka/cuaca	0e93fb4fc4f1a553aa6cd5f5ece14415429127ed	script/wttr.in	MIT	passed	Set aside before any other program ran it: a second plain text weather or cheat sheet service, whose reply changes hourly
+curl	hamiddi/bioinfo-autoimmune	9bd2abc6151b00c516be2a06f271c5f952cb9dbc	ch4/uniprot_restful1.sh	MIT	passed	Set aside before any other program ran it: a second UniProt request
+curl	jesperronn/dotfiles	f1695dfb5e24ac460bae85c00343b3af012f9b12	bin/curl_time	MIT	passed	Set aside before any other program ran it: another request timing script like the ones kept
+curl	kramse/security-courses	096b4ed5dc9c0c359886932da8c552eac55da762	courses/system-and-software/SDL-practices/programs/rest-jq.sh	BSD-3-Clause	passed	Set aside before any other program ran it: another request to the same public test API as two scripts kept
+curl	sphinx-medical-technologies/GPT-CMD	9e968706cd17c0bb415d8712942c8b66a075fde2	benchmarking/curl-measurement-examples.sh	MIT	passed	Set aside before any other program ran it: another request timing script like the ones kept
+curl	ssbanerje/dotfiles	e1ffa1040bf61d78965027b3c6425f3e4b60e2ec	bin/doi2bib	MIT	passed	Set aside before any other program ran it: the same Crossref BibTeX request as another script kept
+curl	timescale/timescaledb-docker-ha	f41a9cb98bfc084284120bee0799e25c90462074	fetch_tag_digest	Apache-2.0	passed	Set aside before any other program ran it: another Docker Hub tag query
+curl	vivs-ty/Bash	d0aaf5d1ff108570073dfef99d4888bf5bbe2799	Tasks/Phase_3_Advance-Level/184th.sh	MIT	passed	Set aside before any other program ran it: another request to the same public test API as two scripts kept
+curl	A-G0D/halftone	74535bb912ea90fb5c4ab5747d7d507765ecfc3a	modules/crypto	MIT	suitable	A second CoinGecko price request
+curl	Chachamaru127/claude-code-harness	aeb665e8cc425412667c87808e04460f67322ab7	go/scripts/gen-tlds.sh	MIT	suitable	A second download of a list that a script kept already downloads
+curl	Hotragn/rxtwin	b63eab0c1813e646916fc59c2b38d9d7914218b9	research/check_papers.sh	Apache-2.0	suitable	A second arXiv query, and arXiv asks for few requests
+curl	Jaturu/HelloForever	b0bc1b263fe92ceb7d668130be39cd88beb3f879	scripts/fetch-wow-api.sh	MIT	suitable	Its downloads may exceed 20 MB
+curl	Meowcolm024/TinyRefs	3843a018dcb30ca83649a99455e77d85654346c7	scripts/fetch-doi	BSD-3-Clause	suitable	The same DOI lookup as another script
+curl	ZuchGuillotine/HAIDAA	e84385093d6263214ba6f944fdef5086a2916301	examples/curl/query.sh	MIT	suitable	Three plain requests to one small API, close to scripts kept
+curl	aliyun/alibabacloud-rds-openapi-mcp-server	3311bd91c675093a3416d64e3d859d474e6b5983	skill/arxiv-watcher/scripts/search_arxiv.sh	Apache-2.0	suitable	A second arXiv query, and arXiv asks for few requests
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	01_Basics/13_Set_Http_Referer/console.sh	MIT	suitable	From the same project as a script kept
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	02_Advanced/01_Files/01_Upload/console.sh	MIT	suitable	From the same project as a script kept
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	02_Advanced/01_Files/02_Upload_Multiple/console.sh	MIT	suitable	From the same project as a script kept
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	02_Advanced/01_Files/03_Upload_Array_Of_Files/console.sh	MIT	suitable	From the same project as a script kept
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	02_Advanced/02_Auth/01_Basic_Auth/console.sh	MIT	suitable	From the same project as a script kept
+curl	azurekid/warstick	12b9b8ecfb1cb6124ee68a8b088e538d136ee929	tactics/dns_over_https.sh	MIT	suitable	A second DNS-over-HTTPS query script, from a set of reconnaissance tools
+curl	bkataru-workshop/twelve-labours-of-elvish	3f78c073a0bfd1f335ccbebf3b9051844c8ad4dc	labours/first.sh	MIT	suitable	Another request to the same public test API as two scripts kept
+curl	crane-casa/crane	d7333c983cea1a04e2809ebdbb9bf7cf82f56e29	tools/url/download_unicode_data.sh	MIT	suitable	Another plain download of Unicode data files
+curl	excalibase/excalibase	7053d6eace917d5b508df7bd39dcc269879d8233	edge/sites-router/check-psl.sh	Apache-2.0	suitable	A second download of a list that a script kept already downloads
+curl	fornwall/utfdecode	66c11fe4dbe5af32c337a9dd8a647970db55402d	data/fetch-files.sh	Apache-2.0	suitable	Another plain download of Unicode data files
+curl	fuzheado/Wikipedia-AI-Skills	b2b1073f969baa08eea18c2667053b7752ecd7b6	.claude/skills/wikipedia-citations/scripts/archive-check.sh	MIT	suitable	A second Wayback Machine lookup
+curl	g4s8/gitstrap	27169a0970ab7e5530484eaae9e1ed8af4ae2e0c	scripts/download.sh	MIT	suitable	Same release download script as another one, with an archive name that depends on the machine type
+curl	gantsign/ansible-role-golang	96536b0614fd032fb7488713e74dfacf30a871df	go_versions_stable.sh	MIT	suitable	Another JSON version table, close to scripts kept
+curl	gardenlinux/glvd-contrib	3284960fe3981bd0a94adf30322ee58ba7078520	get-references-for-cve.sh	MIT	suitable	Another query of the National Vulnerability Database, which limits how often it may be asked
+curl	haitanghuaweimianTom/paper-discipline	80322b7b62935d68e549ae518d98588e8dd5d477	scripts/arxiv_verify.sh	MIT	suitable	A second arXiv query, and arXiv asks for few requests
+curl	jchook/emoji-menu	9902eb952ea41f3fd2567adfe39ba2a1814be742	bin/emoji-menu-download	MIT	suitable	A single plain download, with the rest of the work in jq
+curl	jjg18/HuskerBot2	c04ee702cbdaf89c7a35e1d0f5f2596bee7af61b	testing/simple-weather-test.sh	Apache-2.0	suitable	Another geocoding request to a volunteer-run service
+curl	johnstonskj/rust-codes	19d88682d68684fca3e614454dc3bf7e71e2474e	codes-iso-15924/data/refresh.sh	MIT	suitable	Another plain download of Unicode data files
+curl	liorwn/claudetop	ab82f32fac089f2e141f4a90cba4d03e3d150657	plugins/examples/news-ticker.sh	MIT	suitable	A second Hacker News request
+curl	pubseq/bh20-seq-resource	2ae71911cd87ce4f2eabdff21e538267b3270d45	workflows/pubseq/wikidata/fetch-places.sh	Apache-2.0	suitable	A heavy query (about 80,000 rows) on a shared public service, and a second Wikidata query
+curl	quay/ai-helpers	937d3f9b9ed29d5d322d0631c0959bc93ad8788d	plugins/cve/scripts/cve-fetch-nvd.sh	MIT	suitable	Another query of the National Vulnerability Database, which limits how often it may be asked
+curl	sagar-jadhav/examples	311b0d9072d6bc8728a5b6d0cd73f446df10e3e2	blog/null_resource_exec/healthcheck.sh	MIT	suitable	Another request to the same public test API as two scripts kept
+curl	sciety/sciety	b565d5f44acce1a7f48d68190c3d65073198b413	scripts/investigate-doi.sh	MIT	suitable	Reads a data file from its repository, and is otherwise four small status checks
+curl	shivtcdfinance/public-api-access-ai-compatible	677b3dd36d960685bebf4110477e7c273e03ceb0	examples/curl_usage.sh	MIT	suitable	A single plain download, with the rest of the work in jq
+curl	sous-chefs/java	0c04a0ecf69cd7b66f8205ef2046fe5ce825ee32	bin/check_temurin_versions.sh	Apache-2.0	suitable	Another JSON version table, close to scripts kept
+curl	tcivie/spring-boot-skill-gen	ed9257c3c30ce9e57d7ab5d9f6d5ca0cce7227da	install.sh	MIT	suitable	Installs files for an editor in the home folder, which makes a poor test
+curl	vmiklos/vmexam	a6ff1f05d931c5859a9ede56e72ed92221404423	osm/addr-osmify-sh/addr-osmify	MIT	suitable	Another geocoding request to a volunteer-run service
+curl	yuiseki/osm-regional-pmtiles-builder	d5b4dde80f54082012d4a805b67e8eb67e1772b0	fetch-overpass-api.sh	MIT	suitable	From the same project as a script kept, and it needs that script's output
+curl	zonelessdev/zoneless	567c87d73cd513cdf1eaca0138fb9f402a16c47d	scripts/pypi-version-is-new.sh	Apache-2.0	suitable	Same kind of PyPI version check as a script kept
+curl	0xmachos/dotfiles	fb54b008575ee64054f5a72875aae6794be07396	bin/dns	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	314eter/ocaml-stringsearch-benchmark	bcf81514a2cffa919bc4283fb5be96a38dacf56d	download.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	AU-DIS/LSTM_langid	ca58c1386ad04d17f4fc436755c24163aba4b169	download_UDfiles.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	Adron/blue-land-app	54ec346847bd53ee1f36d321c30a7e257dd903d3	honeycomb.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	Arcadia-Science/glial-origins	7707e61453b81f324a2418f7845c4aab471c70ce	utils/id_mapper.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	BlackArch/blackarch	9aa944a504df0f6d6d12a00c6fbb2ef55afb9ea9	packages/malwaredetect/malwaredetect.sh	BSD-3-Clause	read	Fetches a page behind a login, or data about a named person
+curl	Chatterino/chatterino2	a8af198fe8b8dfc2d917c8826fcda706c2d18ea0	scripts/get-tlds-update.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Clivern/Beaver	bd68afd9d44386b789e46d303f7f4a865ac4cc68	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	Clivern/Beetle	fddfc896762b6b1967ec0f4341598e80d64486b5	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	Clivern/Goenv	0fc62564960506f64e4f19b74d3a39c62b7dd362	bin/release	MIT	read	One of many copies of the same release script
+curl	Clivern/Peanut	7ca1a1c862bda7eec8488fa44873604b6de946fb	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	Clivern/Walrus	c24b0901657d3bc378f46da98d0141a2cba7d657	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	Conni2461/dotfiles	c3222a4d85cdcde39423fd4cc1986127b1a8d937	bin/scripts/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	DataDog/nginx-datadog	98b05a83989a3c32a5f24a20f29f7c1642e45d7c	bin/fetch_docker_tags.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	Datamart/Komito	201fd91708f7811b46bfb6c8ba3a8b4a916ffe3f	build/build.sh	Apache-2.0	read	Sends a browser's user agent, which disguises the client
+curl	DaveH355/opengl-game	c52746df2ecd4bc9e921ad20e2cac411953c4a82	fetch-imgui.sh	MIT	read	Asks one server for many files at the same moment (--parallel), which breaks the two-second rule here
+curl	DaveH355/opengl-game	c52746df2ecd4bc9e921ad20e2cac411953c4a82	fetch.sh	MIT	read	Asks one server for many files at the same moment (--parallel), which breaks the two-second rule here
+curl	DecisionsDev/odm-ondocker	ae24971c008b7147883f3b6d5cb3b73dfaee132d	common/script/installPostgres.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	DeepseaPlatform/coastal	cfdba3d59e68063ec6fcf6636bd641e2d056a097	docs/copyapi.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	DiegoBarMor/smiffer-plugins	828e8561544b2c1357dff63fc9e86189d3b1e26d	demo_spocker/0_prepare_input.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Dpbm/config-files	b5bdea1f556e8cc0794165661247f18c067facad	.functions/research.sh	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	Duna-tools/cbrec	67c1c29eef611b4a3f12f75827b57098823cb4a3	scripts/probe_readonly_apis.sh	MIT	read	Sends a browser's user agent, which disguises the client
+curl	EBI-Metagenomics/deciphon-benchmark	5fe00bb1d36f2af1fa4eec77dbba46d9ab0b9c8f	script/download_genbank_catalog.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	ENIAC-ZA/IoT-CLAB	6e52da3a3f9fd07eb5c0024471e28ffe294c7889	iot-docker/crazy-api/start.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	EivindArvesen/dankenstein	db192b13550953d1e71de6830c18a5d93e77046a	corpus/bush.sh	BSD-3-Clause	read	Sends a browser's user agent, which disguises the client
+curl	Endlad2/LaLune	7132438c854194976d67c4bcda5e9d558db79b7c	scripts/check-rovs-https.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Eoyz369/QingLong_Script	d6dad8d8e382c5d47a20ffaf8dd61b3a9de89b4f	elm.sh	Unlicense	read	Runs a program or an installer that it has just downloaded
+curl	Gradiant/5g-images	e70bd3a073cb104d6a947e9b73c42731fae36462	images/openvpn/update_current_tag.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	HariSekhon/DevOps-Bash-tools	d609a776759111302dca6e5443dbcb2cec9c2221	internet/atlassian_ip_ranges.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	HariSekhon/DevOps-Bash-tools	d609a776759111302dca6e5443dbcb2cec9c2221	python/python_pypi_versions.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Installomator/Installomator	2658dae2ba9ea60be9b06146afb322b18f2ead59	fragments/disabled/authydesktop.sh	Apache-2.0	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	Integralist/Shell-Scripts	700b978a7eae00bb94ca70df60b81db7210b3058	watchtower.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	JJK96/dotfiles	003a654d263fa82aabe27336a537e7f32a2e6662	bin/getbib	Unlicense	read	One of many copies of the same BibTeX script by another author
+curl	JoaoCostaIFG/PRI	601552cb99f80f90b6716e9486ac1e01df1ba16b	Proj/dataset_pipeline/get_comments.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Kirk3gaard/ecoli_benchmarks	4f579c6999109f2b56f90f292c834d0e7e66fa45	code/get_reference_genome.sh	MIT	read	Has a tab character inside its address, which curl rejects
+curl	Kong/lua-resty-gcp	b67f4c2bd9e147a1c95e09f95f06e99173ef2be2	scripts/update-api-defs	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	LogtalkDotOrg/logtalk3	39e4c00a500b4898e59534c94567d93d08b4af03	library/unicode_data/scripts/update_data.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	MaisonMONA/arts-visibles-data	4064f7226c15eb41db2b930306a1d94338bf01d0	query.sh.example	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	MannLabs/alphanovo	3f6b5cf631b9925be48825ee7f30556649606147	experiments/entrapment/fetch_proteomes.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	MikePianoXD777/vortex-os	b1e4e56742134e9a17230907d6fa2c1930840103	shell/src/scripts/location_manual.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	MitchBradley/WebUI-tablet-extension	d4cd3db3e081d019a755fe9ae143241c9b45b39f	build.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	NATroutter/egg-hytale	30c7016f6dfd42d776f5b0b65713d3178d741ae1	lib/plugins.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	NPN/picoGPT-in-j	914a778c7c454c58a0065c091bcb72624df9bb13	download.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	NixOS/infra	4208e701d72aade23a5be705ff530f6c037c8e2a	non-critical-infra/modules/nixpkgs-update/repology.bash	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	NixOS/nixpkgs	44588bea0370820e373a44f3d898800bae7e430d	pkgs/by-name/lu/lunar-client/update.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Norwik/Garment	106385d746876183f218427d5becc947dd9b110d	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	Norwik/Helmet	358de5654bbcc7cededa2e4a101f7efd3d6db68b	bin/release.sh	MIT	read	One of many copies of the same release script
+curl	OscarTheWhiteHatHacker/weatherCLI	48547c3b0273a4f3105dde4b5f43da56e1a78f4b	weathercli.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	PastaPastaPasta/radar	8e1a3b2076af1067171cad3e22d98e19ed39bc46	spikes/dapi-core/survey.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	PierreSenellart/provsql	c05680a6060ce51855ddb91d5863dd94245bd33c	doc/casestudy4/data/fetch.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Plant-Food-Research-Open/genepal	3abef29cecb50cc14b9f551882af87b4f6f7da21	modules/nf-core/sratools/prefetch/templates/retry_with_backoff.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	RiskBasedPrioritization/RiskBasedPrioritizationAnalysis	3d5cc1819ecb8cbc3aeb75d9a8260318544faf56	data_in/get_data.sh	Apache-2.0	read	Downloads large vulnerability and exploit lists, and uses two download programs
+curl	Sergi-us/dotfiles	b502aa61ab0036ed8d1b80badf37a06bd600e4b8	.local/bin/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	Shwai-He/VLM-Compression	cdd85c75e5bcea10bdeb0c3af7158d1ae2a14eb9	lavis/datasets/download_scripts/download2_parallel.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	SilverWolf32/edinfo-server	4d80a47d4252b0a78557c5f33a35eee64b2a775f	cache	Unlicense	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	SimonWoodtli/dotfiles	fa59ab954e5272df58c413b5dc0f8f3e2e63974c	scripts/getbib	Apache-2.0	read	One of many copies of the same BibTeX script by another author
+curl	StefanScherer/dockerfiles-windows	dc7826ac7d47cefc9a33402155ceaa79b754ce2a	node/update.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Taku-OS/taku-os	701c109369e38d30ca4f8a6cfa98026de50a8e11	system/assistant/assets/skills/taku-higgsfield/photo.sh	Apache-2.0	read	Needs a credential, or sends something to a real service
+curl	ToolAssisted-run/chimera	acc41af8c0f2921fdd907db7b9343a6dc83fa1a0	tools/fetch-llvm-mingw.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	UniStuttgart-VISUS/spatiotemporal1d	656e601a0a7328b29362c389756ca067d7adaf52	data/get.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	VPSDance/vkit	9de955d07dcc1b952052388ad3bd74701a81c64e	paste.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	Zichao-xu/AXIS	3ddaac6fd09e0af0c18128965e6ca73539ba3370	packages/scripts/apk-tool.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	aajjbb/dotfiles	850a5e6d2adba8793c03a4e5837df2605d26293a	.tmux.conf	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	adoyle-h/my-command-cheat	076073fc1305597a2f2826dddaba93f5bbe03c15	curl	BSD-3-Clause	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	ahmedelgabri/dotfiles	f80a01b3e612331e57c41bac668a0fb9039dd74b	config/zsh.d/zsh/bin/sys	Unlicense	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	ai-haskell-compiler/aihc	f37ba77d68b8a716d755ddb91467131ae4406ec2	scripts/publish-play-tools.sh	Unlicense	read	Needs a credential, or sends something to a real service
+curl	ai-haskell-compiler/aihc	f37ba77d68b8a716d755ddb91467131ae4406ec2	scripts/publish-web-kit.sh	Unlicense	read	Needs a credential, or sends something to a real service
+curl	andreimatei/congratboto	239c73fe703e3df06fff8fe5b147fc55d37f9576	tools/post-message.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	antmicro-labs/caseweek2022-userspace-drivers	deee2318d81e4c8c22286209fda069e1f681a847	get_renode.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	arahe-dev/Phaethon	e3e18f682dd581b9696b97e68bd0cc321d6da6f7	relay/verify-relay.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	arzzen/curltime	3bd86e2bb8a3b8ccbdd642c18e6f882e6e435708	curltime.sh	MIT	read	Sends a browser's user agent, which disguises the client
+curl	athompson83/data-foundry	5aee4873e49dbfdc93653607cd9aa045676b9762	docs/sources/pipeline/evidence/2026-11-03/probe.sh	MIT	read	Would send another person's email address to a server
+curl	atusy/gh-fzf	6519f92c14dc8b2f28e415b5aa05329b09f8e7d0	ghf-view-url.bash	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	axolotl-ai-cloud/axolotl	d57914cf6cf5f5673faabe150560cfed84775c73	cicd/prepare_hf_cache.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	aziz0x00/agent.sh	79fa5bdc7f5e8566b076d62ac24db286b2cb951a	tools/WebSearch.sh	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	bakins/php-fpm-exporter	9a464e2ce12359f687a7db7f101b61f91e5e3c7a	script/release	MIT	read	Runs a program or an installer that it has just downloaded
+curl	bash-365/1984-bookstore	b3d2fece99b72c3b460fa39520557e4a3db6a253	tools/openlibrary/fetch_dumps.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	bbc/eng-golang-workshop	94c99f4a002654404c945c3c94f437c720039b83	workspaces/betandr/src/andr.io/ch4/ex4_12/download.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	bernacle/narrow	0664c8ca7bf1afb90433f508e52668aacd65f793	scripts/geonames/download.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	bertpeterson/estonian-art-catalogue	8892d148d73a998018cda485b31bf522e54ae243	data/sq.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	billhails/SabakiThemes	af0c99b3670c47ba2afcc607221da832d17a1235	downloads	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	bio-ontology-research-group/kobayashi-marust	3211e85c496bacd1b644d2b2cc34d4ea3b4c0ff9	results/agents/2026-10-28/generators/cr.sh	BSD-3-Clause	read	Would send another person's email address to a server
+curl	bitfinexcom/bfx-util-net-js	0ffb4112da5f3f3e6fe5fc1082f403fc9df3083c	update-isp-db.sh	Apache-2.0	read	Needs a credential, or sends something to a real service
+curl	blueboardio/cldr	8563c26b3a63313f2826ed64014e50e187c7f551	fetch-cldr.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	bnb-chain/opbnb	5886d22b3c62d96af0ce7f2b8682244032d07a77	op-program/scripts/run-compat.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	brownbp1/ncaa_tutorial	fdd2be65ee96317064fb716850ed193493c1dd4d	scripts/get_pdbs.v2.bash	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	bytedance/vArmor	1f60ae2d160e540393c389a86c248748b48eb421	test/e2e/testcases/networkproxy.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	cargo-bins/cargo-quickinstall	626512574deca88e8d154cc56904389259601602	sandbox/image-tag.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	carlossg/docker-maven	052a0698e6bbeedf5b265b5c53a6399bb9e4b972	update-maven-version.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	catid/snowshoe	8ba3f57518bee003f11b375fa1f92e9fd4f85d70	docs/hitmagma.sh	BSD-3-Clause	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	centre-for-humanities-computing/greevaluation	40b7c84583b9a29875c2fd1786b6a838a9c40ea7	scripts/fetch_treebanks.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	centre-for-humanities-computing/odyCy	8ae05e7e26de60f0d2c56a5235f50a46849dfedc	scripts/fetch/fetch_treebanks.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	ceonlabs/arcan-nixos-asahi	3f5fbcc8a071e620b3a677e2f64a9c9c38359a88	pkgs/tools/filesystems/mtools/update.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	chemcognition-lab/enzymado-benchmark	981d297a2661fc1c14bca96b16c8d06ddd426a4f	scripts/data_prep/download_swissprot_ec.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	chriskearney/siliconforest	3f6aa4d2452e9fae47377df2606d12dd3b33ee41	integrations/siliconforest/m1-bwfm/tools/fxnet/curlbench.sh	MIT	read	Sends a browser's user agent, which disguises the client
+curl	cisco/ChezScheme	d4ee7ad30b08d3006402b87e6c3caf256c64592f	unicode/get-UNIDATA	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	clairebearz32bit/awesome-bash	d9870326c856cac34d8ec6854214833868e3a7a2	xkcd	MIT	read	Downloads with wget, not curl
+curl	clarkarch/tfm-tui	b61bc840f3509267ce7871a1b7a560235a6f4955	source.sh	MIT	read	Runs a program or an installer that it has just downloaded
+curl	coastalcph/eacl2021-morpherror	20b213d5a977c80fb9250fad1e05f3ec72371a5d	data/conll2018.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	contrapunk-audio/contrapunk	a5d9d8daeaa46f7b0b26a6abc5880c06eaf3ad4b	scripts/hn-rank-monitor.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	cooperthom/bc-harvest-residue	99ff8d85f723e36d732cb2ba6e64115def0af554	scripts/fetch_faib_psp.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	craabreu/sieve	7f2acd8f5af5421d9cbce20585f3ee21afff8ad0	references/doi2bib.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	creativecommons/sre-salt-prime	7bd6f1727889113f641fbf2242d1271f6fe57e8a	bin/update_cloudlfare_ips.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	cvigilv/recetario	f0276f90f15a6f9e35f1a5efa1d75ee8f6700ed1	linux/getBIB	MIT	read	One of many copies of the same BibTeX script by another author
+curl	davidcarlisle/latexcgi	cef8f9b4ca33ff0f11c93043c490a9227bdf5e7d	curl/tldnet	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	dbcls/togomcp	a27d3b8bacdbf1a423a3c99f84c726cf8aa3e2f1	scripts/lotus/export_lotus.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	deeprecession/dotfiles	9fe1bc07d77f6ff2330904716765416b9a47bf90	scripts/.local/bin/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	derhuerst/vbb-lines	6420f99b53d0699405a8b3406cc2c56d55b9209a	download.sh	ISC	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	derhuerst/vbb-stations	b492055515cd68f9805401919bfe5ca55bffb15d	build/download.sh	ISC	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	dilaraagacik/SpaceWalker	60822542acb1e513eb778e1ea6d1feaafdb96ae2	uniprot_json.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	diracdeltas/tweets	76d2b0342664a6a726d807aef2ea596fbf47ccfa	get_user.bash	MIT	read	Fetches a page behind a login, or data about a named person
+curl	docker-library/docs	10036889f039c7f58e510790e7ce614cc533f160	get-categories.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	dolmen-go/sqlfunc	55e7fc6952ad4753d45961d7a713210a0d957d46	_maint/sonar-issues	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	dolmen-go/sqlfunc	55e7fc6952ad4753d45961d7a713210a0d957d46	_maint/sonar-issues-raw	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	dontWatchMeCode/random-scripts	6e31333ce2fbf4b8cd7d0ed1bf596502eba8a946	scripts/net/domainResolve	Unlicense	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	drexthealpha/asml-x	69d6deb253e91540870b0754846ead000d054414	scripts/45b-verify-python-floor.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	duckduckgo/apple-browsers	0d258f0912a03afd58af069b647da706b1d4df8a	macOS/scripts/update_embedded.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	eggplants/hasanmap-dl	15181d64cf5a23f4378a26c76b936518d01fd37d	csv.sh	Unlicense	read	Sends a browser's user agent, which disguises the client
+curl	eggplants/hasanmap-dl	15181d64cf5a23f4378a26c76b936518d01fd37d	json.sh	Unlicense	read	Sends a browser's user agent, which disguises the client
+curl	eisaev/fns	19707eb7fa5f6b53dea562b9794762e1b5ddd8c3	get.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	elfhosted/containers	94907ce089ff4d9847209fb87e6d19cd316d10c5	apps/rclone/ci/latest.sh	Apache-2.0	read	Sends a browser's user agent, which disguises the client
+curl	enesoglu/qr-enesoglu-com	fc2c52a3318d7457e2303f8f1572e28680f43b53	deploy/smoke.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	engeir/stowfiles	3b42db894a7219084a3ddbd3b5879e6c47887fa2	bin/bin/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	evanw/esbuild	f6058f8364fe7ab91ca57a83e02577ed74c9cae4	dl.sh	MIT	read	Needs a version in an environment variable that its own build sets
+curl	fxcl/.dotfiles	903e19a6dfa521b760f1e9579b721fb36706506c	config/zsh.d/zsh/bin/sys	Apache-2.0	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	geofabrik/osm-bright-greyscale	3e79bff04f6c1adce597a25169813f2d91f5f2ea	scripts/get-shapefiles.sh	BSD-3-Clause	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	germs-lab/arg-scripts	15dba9eac6a30a465cf237b5a6d4dfff24d4c287	id-to-taxid.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	gist-rs/anyrag	ce04a1c22a299be1e142a0de4bee211f9fd575e9	rss.sh	MIT	read	One run only saves an ETag, and the conditional request needs a second run
+curl	grahamc/network	52ed41f631df62a434152880ed28061d871a27bd	kif/dns.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	gungwald/utils	359eb91e4123047a1ed1dbe4eb4f52fc4f3c8f8a	mac-10.4/bin/curl-update-certs	Apache-2.0	read	Calls /usr/bin/curl by its full path, so the program under test cannot stand in for it
+curl	hawkw/old-dotfiles	2233907146f968771375442987dc7cc24ec2d668	.tmux.conf	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	hek2mgl/chatcli	4e023fffc372c46fb0e204efba98db7a9f3c4111	doc/example_curl.sh	Apache-2.0	read	Works around a service's access check
+curl	henrythasler/cloud-tileserver	37e0e95dde33e3bce826f9c904acd95242126ea1	tools/benchmark.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	heroku/heroku-buildpack-go	0d76628676658fcf856b6b30bd3e75b77e425d15	sbin/update-go-versions	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	hexresearch/ergvein	9e3a5442ce640817e25424ddc72c74ad4e73c092	install-nix.sh	MIT	read	Runs a program or an installer that it has just downloaded
+curl	hobofan/crates-io-db-mirror	c2f1abc683cc27ebe37619d267f569fc2db5e2d8	download_latest.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	hotpxl/corenlp-server	9a57bbee8eff56e5b2cc93853821e8aabae250a1	get-corenlp.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	iglunix/iglunix	d2d65938e353468f1a338f381b1f126bbae908d9	scripts/updatever.sh	0BSD	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	ip1981/nixsap	e83ce7780ea9ddd9141a8e2dd32a87e3e55063a1	pkgs/postcss-plugins/find.sh	MIT	read	Its server or address no longer exists
+curl	ipfs/ipfs-companion	0ae5e8bccc3aff74105cc2b5c2a7c7e529d3c015	ci/download-release-artifacts.sh	CC0-1.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	jake-w-liu/jake-w-liu.github.io	615f00719fce1469390ca0912e3c600b95c69b35	bin/add_pub.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	jamesphilipps/urlparser	acb7485724413844696340777e8a3a11b71a0c6f	get_latest_suffix_list.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	jeffkaufman/boston-transit-quality	c74fdcbfaca7cabf5d0744df6656aac800d206c0	fetch_data.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	jenskutilek/jkUnicode	cfbaad6f8f5fd629feffb8368eeb2febe83b1c48	data/updateLangData.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	jeroenh/CVE-data-bench	5103846ca0d008f5dadb5039e5e5c7fb940f6657	scripts/macos/nvd_update.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	jianyintang/find-disk-killer	ef25323d26279afb7f7490177eac29e6c77d2870	scripts/prepare-claude-cleanup-runtime.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	jinqians/ss-2022	a26907e7a81f22ec7f177de770531bba3e299181	src/lib/ss-release.sh	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	jjangsangy/Dotfiles	ea9dc004d2450b16cb86776a00298ce663eabe60	vim/plug-install.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	joamatab/dotfiles	d6e6e8d9b38300fafd442c8c15be818c796dfdc6	scripts/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	jonyesno/stash	54457e4880750ed71c35a3d3bc00899671e4f4d0	curl-faker	MIT	read	Needs dig, and connects to an address given by hand
+curl	jtouley/coffee-data-tracker	eaa0b6d1923bf8c7169388cd937e52e7e4db033e	runbook/check-dns.sh	MIT	read	Tests someone's own live service
+curl	juspay/hyperswitch	b04deeb8592c59761d3404ab1087de18af218630	scripts/prestart_hook.sh	Apache-2.0	read	Needs a credential, or sends something to a real service
+curl	kristopolous/TopLevel	1837a0baf3962d18733f6a267d529d6b1772cc0b	minifier.sh	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	krzko/opentelemetry-shell	8ffff2f0f99fc465e1dccaacd58993c4de3af8cd	examples/shell/basic_trace_httpbin.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	kslr/disposable-email-domains	cfe579eaaa9fbb089457eebf239e29159e91bde2	sync.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	kuberay-project/kuberay	438e6d8f08990bcd3094ab50bd8000535d321c5d	apiserver/hack/update-swagger-ui.bash	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	laurenwatson/lematus	01d28213b74daeee5e7e58f57580f036febb5283	data/GET_UDT.sh	BSD-3-Clause	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	lcashdol/Exploits	d724909e5a28e29e31290f3514d681db2b0038b8	CVE-2018-9207/CVE-2018-9207.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	lhofmann/paraview-superbuild-docker	0990534154f8df55dd71e34355cf96fe35b22736	scripts/install_cmake.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	link-assistant/formal-ai	f59a3198c10300ad25e8589bae98c527ebca0f01	experiments/issue-892/fetch-query.sh	Unlicense	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	liu2g/dotfiles	1bd0327d4f2007fbf246eaadbf80783204249a80	scripts/xkcd.sh	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	macadmins/sofa	b222fae4954562fe5426af26609391eed71ed3b6	tool-scripts/macOSVersionCheck-EA.sh	Apache-2.0	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	marcaube/dotfiles	7853d4038887cf3a8fa17aa9a98437e04b608066	bin/xkcd	MIT	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	march-language/march	fb04d93987852f32be404cf587a65434e394102b	bench/http_get.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	marmot-protocol/mdk	53bcac38ae322f396a280b5369ee9d8cb4e0264d	scripts/generate_terminal_unicode.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	martgnz/madrid-atlas	90dc2f34af1a709e6ea6e19ea07253263c3ae01c	prepublish	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	matthart1983/netwatch	f93508fc4b6b88fefbcd285a775723d058c1e72c	scripts/demo-lite-traffic.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	meooow25/parser-regex	8afaf6ef6473aa344919004dcc4319b21f5b6277	script/case.sh	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	milisarge/malfs-milis	8b4e77c8f3aff79f098c08db2aa83a56187535df	bin/bilgi	MIT	read	Exits with status 1 when it works
+curl	moritztng/tt-bio	aa491a8f389b37f60517f9f9636873b38d8fe041	perf/bgx_size/targets/fetch.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	mrand/smart_meter_texas	b38ff8414fc89644df49a928f652f38996ecd53b	official_api/curl/on_demand_read.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	myzhang1029/dn42-config-pub	d17e83d6c6fdcc867e93c6dcc092a05ea1cd437d	scripts/update-roa.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	nanocodexyz/nanocode	29b7eef817f7336a1eaa4573153da24674ae957b	crates/patches/djs/scripts/intl-loc/fetch.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	narumiruna/sumire	ec75081af8a29a641a1b15193db7c19a0e900c02	scripts/install-curl-impersonate.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	nf-core/fetchngs	a41a9e370a3731188c713ac1a374ea10084f2491	modules/nf-core/sratools/prefetch/templates/retry_with_backoff.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	nicktrav/spire-envoy-k8s-demo	8877f59d6d3b1df37e05c8890abaef32bd0d0c57	scripts/3-curl.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	nicolaslazo/osm-bsas-building-import	9f22e1fa9c51a8dfdd71f4e7618c475e9c873bb8	bin/fetch-live.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	nix-community/docker-nixpkgs	9921dde7bfe7405cdd6473c49411a04a6aa17843	dockerhub-metadata	MIT	read	Needs a credential, or sends something to a real service
+curl	nix-community/poetry2nix	ce2369db77f45688172384bbeb962bc6c2ea6f94	fetchers/fetch-from-pypi.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	okfocus/okshadow	183cd27a4a7bb90933603b08760c3c511886fb78	src/minify.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	omacom/omarchy-pkgs	808a59656c4f3c7555b56f4b635572d00ed67f59	pkgbuilds/dingtalk-bin/.omarchy/upstream.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	omerfsen/docker-sandbox	d0059bf872422e8ab32dd080f66145fe23c74647	labs/03-network-default-deny/solution.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	omerfsen/openshell	6f08f2cd0895bb23a967d10175dcc6989ece5507	labs/20-policy-lint-and-request-ids/solution.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	oolong-kt/oolong	a89b59b276b03cebca435e3d8cd02e6cfe903200	scripts/fetch_native_targets	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	openforis/sepal	0c98ebcd651f188670131a36956659805e2bfa61	modules/ssh-gateway/script/sepal-authorized-keys	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	openshift/release	39efa125d6e15a6b124679a4249d27d5c843b86c	ci-operator/config/redhat-developer/rhdh/.claude/skills/rhdh-aks-lifecycle/scripts/check-aks-lifecycle.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	openxm-org/OpenXM	52a92f153427d2859de075a5e50250daad11734a	src/util/oxfetch.sh	BSD-2-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	penumbra-zone/web	21e93a42329119d928310a09003eac7e984ed7df	packages/keys/download-keys	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	physk/netbird-installer	a073d5c8d3453c3d7d5f79fe0f1b08fc90430dcd	airgap-backfill.sh	BSD-3-Clause	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	pranavgupta1980pg-hash/DeveloperPortfolio	fff710071f00d0e6561433986da1a6dd08612c95	API/api_commands.sh	MIT	read	Fetches a page behind a login, or data about a named person
+curl	processone/pkix	95f7e10a1ed1255c08403af1bca0f59b3f161aa6	tools/update-ca.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	psliwka/vim-dirtytalk	aa57ba902b04341a04ff97214360f56856493583	scripts/update-acronyms	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	pstadler/ticker.sh	78e77ea850e9ed8518cabce33dd2e15e9dcd9579	ticker.sh	MIT	read	Works around a service's access check
+curl	quorten/macsehw	51079f45980c8eafe007d865b49b58371d6bccdf	hardware/fpga/bbu/docs/stdlogic/getsheets.sh	CC0-1.0	read	Its server or address no longer exists
+curl	raefon/containers	bc3292d49c0a40290a105c3a38f0ed2b13c07e31	apps/transmission/ci/latest.sh	Apache-2.0	read	Sends a browser's user agent, which disguises the client
+curl	rainflame/map-layers	683145b9c6d0a114a7b447c31cc994cdfb9eeea2	utils/download_osm.sh	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	readthedocs-fr/bin-server	11fd81a3309a34d8d4ba930005645377b78edaea	rtdbin.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	rhaist/machinery-learning	07a43654b638896363c137a270a3d855157b53c1	scripts/fetch-bibtex.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	robole/xkcd	482f782e42c9126ade1c91db406744991f769310	xkcd	Apache-2.0	read	Needs a person at a terminal, a desktop, macOS, or zsh
+curl	rpearce/react-medium-image-zoom	e52e442cb5c48c6ef3d0cbc68bf852c15b74c091	scripts/npm-check-modified	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	scalliontor/open-waymark	7ed9195f1cda13422860281ea735ccb6bfd746aa	infra/check-security.sh	MIT	read	Tests someone's own live service
+curl	sderacy/HackDownProject2022	7f7ab9a42ab14e534a3bdf9afbcd1d825d864886	curlapi.sh	MIT	read	Needs a credential, or sends something to a real service
+curl	sebastienrousseau/dotfiles	2d4e5f9afd0a976eee48c7f2d7b6ece6046f4d59	defaults/.chezmoitemplates/functions/curl/curltime.sh	Apache-2.0	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	sebastienrousseau/dotfiles	2d4e5f9afd0a976eee48c7f2d7b6ece6046f4d59	defaults/.chezmoitemplates/functions/curl/httpdebug.sh	Apache-2.0	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	sigoden/llm-functions	616d8d84c5565fdb66d8782ae5ba56d994bfa82a	agents/demo/tools.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	sigoden/llm-functions	616d8d84c5565fdb66d8782ae5ba56d994bfa82a	tools/search_arxiv.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	sigoden/llm-functions	616d8d84c5565fdb66d8782ae5ba56d994bfa82a	tools/search_wikipedia.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	simstudioai/sim	d69854a8f4500b76fd7090f44998c074a69c6608	apps/sim/scripts/parser-eval/bench/arxiv.sh	Apache-2.0	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	simstudioai/sim	d69854a8f4500b76fd7090f44998c074a69c6608	apps/sim/scripts/parser-eval/fetch-real-world.sh	Apache-2.0	read	Sends a browser's user agent, which disguises the client
+curl	siso-os/siso-people-graph	5b061c985f4076e72af1f06f9d684e291e2d284a	t0/fetch_keys.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	skrhakv/CryptoBench	ce8caecc67aba6de403e60e1f0ce221a276cdbe4	src/B-create-dataset/download-sequences.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	sonphantrung/dots	ac3b8444b97e0e0afd927a7c86d8e60fd4b9ba3a	.local/bin/lukesbin/getbib	MIT	read	One of many copies of the same BibTeX script by another author
+curl	sony/genwarp	22c03b6ae349013b7099801f4815cf1d0fd09c35	scripts/download_models.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	spotproxy-project/spotproxy	1cb62b9329a6da39703085153fe434a7e4d64ff1	wireguard/scripts/apachehttps.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	stajichlab/Ncrassa_mutant_analyses	87c204d6ed583b254eec816ca1878486af910667	metadata/get_bioproject_sra.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	stephenc/2022-germany-stats	0753d809d4e8e73d5c8f636b870f3d161a720602	scrape.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	sunososobro-hub/tinglongwu	00637fb8a59cd403df5a63b82e3d758ca5d46f22	mobile/tool/fetch_models.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	sweatybridge/text-to-anime	5376e2a9ff26eae4032e52c9361479e0d65be40c	ravdess/download.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	thepwagner-org/nix-jail	9b469dc409e77a33cf392abd277e3d305a7a91e7	examples/scripts/curl.sh	MIT	read	Prints the caller's own network address
+curl	thorrsson/bookalog	db137d7dd5796b248e19cc2268b41e0526bf4435	script/validate-onix.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	turquoise-hexagon/prtutils	58498256138a5c772911ec6886208fa7a01b2fb8	src/prtversion	0BSD	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	ubugeeei-prod/vize	91ab1a0508773f1b9c1d2fffe232bf9dc3e592c4	tools/ci/workflows/03-compile/scripts/fetch-latest-published-native.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	unconed/ShaderGraph.js	0c5a5136b45df45c0a2aa5b549b1c245c6a5979d	build.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	unconed/ThreeAudio.js	d3f6b5caaffac8c18561360a775e30e35bca0d88	build.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	uutils/awk	298c7e0c55106e72e777213f95a399689c851968	util/fetch-gnu.sh	Apache-2.0	read	Downloads a copyleft program's source code, which this project's clean-room rules forbid
+curl	uzxmx/dotfiles	0b66adbc149b5fe050c5db50552ae17b68cd94f5	bin/curl	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	uzxmx/dotfiles	0b66adbc149b5fe050c5db50552ae17b68cd94f5	scripts/curl/gzip.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	verily-src/workbench-app-devcontainers	5933797674fb4488b80b26ea6fbbf9c0493340d1	startupscript/aws/configure-aws-vault.sh	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	vjixy/Question-Generator-Evaluator-Tool	eb2cd4a9d1beff0c7b19209ec89496f66a85262c	d2b	Apache-2.0	read	One of many copies of the same BibTeX script by another author
+curl	vuonglq-vn/alfs	1b4f5551fcc567540f88207102253f24e30c8c7a	packages/curl.sh	MIT	read	A fragment, a set of functions, a note, or a configuration file, not a script that does a task by itself
+curl	wardbekker/nginx-ingress-sample	bd5dd28a36b3724f3a08aa74e8fb29071d5b23cd	deployments/bench.sh	Apache-2.0	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	xeome/setup	adddb4b20a8297bd803ac8039cd86add7b1aa016	infra/files/dns/50-dots-portal-dns	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	xingyzt/mercator	40de9cc7ff4c26e3f06a368bd4694edfc38e7644	src/build.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	xyproto/tinyhat	f936d6eae1459454f6252316b6147351f1047104	packages/iana-etc/iana-versioned.sh	BSD-3-Clause	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	yshmarov/moneygun	ef5c86332cb8b98e6a8676e53d29c2ce74cb085e	bin/smoke	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	yushijinhun/minecraft-version-json-history	e015b55a89ace2c88341abd89b16d353907c089b	update.sh	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	zanfranceschi/rinha-de-backend-2023-q3	da99faf563c23dca43a5afa2ac31a34ca8cc39e6	teste/gatling/install-gatling	MIT	read	Downloads more than 20 MB, makes too many requests, or never ends
+curl	ziul-bio/SWAT	40cfd587348a3522ddbea3c871e6c63b92a249f2	scripts/download_pdb_files_pisces.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	zzamboni/resume-toolkit	f0e9ef50ef2fae65e36b4c66c85099f471628fb6	scripts/update_node_version.sh	MIT	read	Cannot run alone as written: it needs other files of its repository, a tool or input that is not ordinary, or a fixed path that needs root
+curl	Constellation-Labs/node-pilot	d0f80e11f744af8876311f81e33d46752776528c	archive-size.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	DrewHoo/breathing-index	f88f08e4693990a7502e4847e7abcf33abd59b4d	scripts/spike.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	ESPresense/ESPresense-companion	4d1b74b36316e93d2af0042fac47ab12dfd52c0d	scripts/alpha-wait-image	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	EvotecIT/OfficeIMO	2aeb3078f4095988e0c70a930f0b77cec6b1e9e2	Build/Archives/BinaryCpio/prepare-oracles.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	IchikawaYukko/passportcontrol_net	25dda8e8655c5aededf077a312fa1fd7929648a2	updater/download_border.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	JornyWan/Flow_OPSD	1463d81d3dda636bcb272e246b602a00023cfff8	research/code/session_scripts/arx.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	KevinGimbel/fakedata_generator	8e939d80c9194925fa3ed1d8c1dcda3ad84e68ba	helpers/update-tlds.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	MicrochipTech/fpga-hls-examples	24a008ba3b95a6adc4d9297641d977c4396cbe03	setup.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	NGLSG/Cursor2API	d3adc7e59ce5b76f5630ab3df17841fe71ab8964	scripts/verify-production-release.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	NaturalHistoryMuseum/pyzbar	ff2892666fa7cd305f0a95f9808159809c6fc222	build.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	OJJ3d/rcc	6c8993a00445b0443b574661f20c9ae6d1ec493e	desktop/check-network	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	PRODYNA/go-training-service	123fa9a70c6b2a75c35df2e2228f69575bd72153	src/fratschi/curl/httpbin.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	PacktPublishing/The-Ultimate-Linux-Shell-Scripting-Guide	880f86322743a3e8f1b91ea3bad1c487eb91cb1c	chapter_10/coingecko-case.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	PostHog/ai-plugin	11ab6d6fa2357fc8cec2d362d9695623916ca3fc	scripts/generate-read-tools.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	RekGRpth/pg_task	66d05c33de95e0d9508ade659eb4deb3187222d0	postgres.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	SauersML/group-approximation	8e2f9299d4cb989ef73d9c5829b2a20864b80dc0	tools/gq-swarm/lanes/bh-groupoid/msi/arxq.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	ThinkFlowLab/stevin	e2b847db30230e140922beb8b56c98d38ac6ba04	hosted/zone-search-probe.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	Tikam02/Total_Recon	eed5ca99275d47252fc83eb36c68bec70bfb8fe3	cors.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	WANDEX/scripts-wndx	06ee4a0f870a2944a98d743278f2ce6785478064	sh/curl/cht_upd	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	XinmingTu/LLM-bioseq-probe	1c0eb30ec4aacc672386ec5e8a0d7e9f17e8e649	scripts/data/check_new_uniprot_sequences.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	acoli-repo/rdf4discourse	ce1c53f6b708438417ff4f239fb16a3584dfc4fa	discourse-markers/src/czedlex0.6/build.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	addozhang/openclaw-forge	53fb935c32988a9ba193b6785e90c6513db5aef3	agents/daily-briefing/scripts/get_hn_news.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	akopdev/dotfiles	1ab8ca1c4fa991d42d4aaf624ad56e0e5fd86797	bin/doi2bib	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	alex00x6/mqtt-monitoring	266a408bf166786acd5a193c91268f8d6626f3f6	mqtt_monitoring.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	alexherbo2/webextension-dmenu	6dda0277135175574953d788d6f8a31ec94174c0	scripts/fetch	Unlicense	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	alexsorokoletov/bopbop	425c4179c38fcdb41c0da3a532bf2db34cb9c44d	bench/real/hn-snap.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	andriichuk/php-curl-cookbook	a7be7b76e55a38a97e56c32354b76f545860a0ca	01_Basics/03_Request_Stats/console.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	arunk140/serve-piper-tts	7b48412296bee9ac5f59971b7065a35e35d0e2c4	download-piper.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	bareboat-necessities/my-bareboat	3c355af6f2937c08147c2ee3e59af444e6cb2b78	bbn-utils/bbn-download-archive.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	bcmk/siren	af002f45da4fdfd8b33d03f3ca9f0ff7e6cc7090	scripts/update-timezones	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	betagouv/pop-scraper	8653b1acd6f01643540f75b8086b06883024a5ab	exploration/curl.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	blipn/1dex-connector	3321932c2d5c51ce3f6904b8afb7d38398e8617a	examples/curl/address-overview.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	bottlerocket-os/bottlerocket-sdk	e60c0e4fecb3893dd175aa175d919244f587de56	sdk-fetch	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	c3lingo/c3lingo-stats	fdd4eeb2904ce658eae60b2f0a339d9eccae6ec4	update-data.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	chenhk1113-HK/sidm-composite-dm-mediator	d53de867321c98936b340392366d0f5f5e8192aa	docs/papers/fetch_uncited_kb.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	cilium/ci-kernels	54b5f39de489839497619095c208b3b26d921387	build/download.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	contactandy/wireshark-digest-to-sqlite	855bd19fbe8a4d8e0ec294052a76c3358b0d87d5	wireshark_digest_to_sqlite/scripts/pcap_curl.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	david-a-wheeler/compart	0f0075beaccd8e4c1003b8e11b88c1ea9354e240	research/bin/arxiv-search.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	dgruber/drmaa2os	e0cb791955868a403fe64a15bda93b9dd9db206d	examples/biocontainers-blast/blast.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	dialup-inc/ascii	07c3fdeef4e5805838478594a0be1e4301f4aed5	install.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	echawk/kiss-xorg	dcf5f6040406f32b13e27e7537f1b03dfaec867d	lint	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	fablab-bergamo/squid-game-doll	76ca4e96af2ebeb576f52520a5ece049857f0f85	cus.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	flatpark/flatpark	f7690709a32314889265fc5cf808207c98853bae	registry/com.tenzen.photon/resolve-update.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	fuzheado/Wikipedia-AI-Skills	b2b1073f969baa08eea18c2667053b7752ecd7b6	.claude/skills/wikidata/scripts/sparql-query.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	gittensor-ai-lab/sparkinfer	f86e43ce2b54452077780aa116abfc93e0db9db8	bench/competitors/results/qwen3_awq_rtx5090_20260703/scripts/run_sparkinfer_auth.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	googleapis/google-cloud-rust	25a21ccb92731362f9ec041dfd337f96e167267d	.gcb/scripts/install-sccache.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	isucon/isucon13	8f6afdc3603f0c661368de4659a7240862f59623	validated/get.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	jas0ndiamond/nssk-data	04da5a8cf90b259e8e89e5ed6a56206bba600374	src/update-datasets/scripts/update-cosmo.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	jazzwang/prometheus-labs	6d82e89193a4f5fd9886160367d99f30fcbeb9a0	sbin/init.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	josa42/nvim-gx	452a3efbe620522958f0c8beccfd3a468fc1fcb7	scripts/update-tlds.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	k1LoW/ndiag	08453e5ad302a63902411edee4705b31a9314dd5	use	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	kiedtl/bin	5c459006aa0d0fdcfc8971e3f0b1a67572d433bd	old/repo	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	kooshi/hadwiger-nelson	82a56928bc878e956fe7828c0b15a1a02929c056	data/fs67/j40/arx.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	lokesh-krishna/dotfiles	887a66e21feb711ca33cdf952adc5f52a34d4023	tranquil_in_lavender/config/waybar/scripts/temperature.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	manu-mannattil/scripts	03bd77f6de210bef817be6a78027477920490683	doi2bib	Unlicense	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	matthiask/cldr_countries	6280bf7493da73ad1349f7dda1b50010714bcea4	initialize.sh	BSD-3-Clause	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	mbalatsko/emailverifier-kt	5357946da7a45bea96049fa0c7a4760e1098b07f	scripts/download-data.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	monosans/proxy-scraper-checker	59a5d5d8dd44b2596535120f16abf9d3c72d6718	termux.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	movsb/taoblog	db6c79828129cebf5a4a0825f2bdb7b1860af079	setup/build-tool/install-go.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	muxx/ummka	c7cd9781c975a0f8ed3409e8ba7fff05c8520221	scripts/check-linux-heif-advisories.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	nem-toolchain/nem-toolchain	ac16b967087952733f87b5f9ca52918494a998b5	scripts/install	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	nhat416/all-hands-ai	f6754dbd5e3db79c69b08d3d73489f1669a44b3c	top_hn_story.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	nkoehring/xkcd-now-lock	2d1bdda0262911164018096ad73c556178ad7d8e	download.sh	ISC	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	onixus/Shapoclyack	808258d9b8f378c59f94de6e4fcf1b3214875724	scripts/fetch-public-suffix-list.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	ovaas/ovaas-server	9bb76e85d94b74f9849ab87d65e0f8c33b84029c	download.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	peter-grajcar/clause-extraction	1f83aea0dd96b32d14719c25e113232d6cbe728e	models/download.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	prowebpromo/kamptrail	d2af7f4c143dd234bb433f5ac0e4c880dfc5ad26	download_ocm.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	qqueue/fountain	d91bec238b9efae3cc15bbc682c4a11cbb101866	clients/4caca.sh	Unlicense	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	rbo/restorecarsclassifieds-downloader	d84a47929448019cd7773b724511a2e434a1c80f	_downloader.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	ros-claw/rosclaw	311fe755ce5a7ea651346510b9dadb09b2a12adf	validation/ty1200/scripts/fetch_wheels.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	sandeepkelvadi/altmetro	dd9de9b593f56aa59ec2235481ec23b78eee0d2c	scripts/overpass.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	shka/STRTprep	6b033186cff838db29849c78580201c677ff39ec	bin/_prepare_u13369.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	skygenesisenterprise/zenthcloud	8e0ce0f10eff8abb6d873ce8b76bb6c220f51dbd	packages/dns/pdns/recursordist/mkpubsuffixcc	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	soto97/janus-scripts	62a219b603ea89397edd0406d4970a266f6d0996	gethoe	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	stajichlab/adhesionPred	a4789dd4d5115e5c6c3a729a9fc155a25cd37ea7	pipelines/sorting_hat/fetch_proteomes.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	stone-zeng/latex-showcase	5fcf209fca2c9ffd5963dfb58c2cdd408f1ebb6b	codecharts/data/get-data.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	stryker-mutator/stryker-js	2a0f4609e426b7c60a572653fa14561a5aea5f92	tasks/download-incremental-reports.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	sveint/flask-swagger-ui	cc96de91dba472b1cdc8f22b616b8f6718753a82	update-dist.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	vhsgreed/curl-search-helpers	e15e61d4c1cd775f1494899986c78e31fc1e5cdd	ax.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	vinhqdang/world_models	6a94fa07356e6bcd79a8f98a95ec0095e7a0df5e	experiments/cf_pilots/idt/ax.sh	BSD-3-Clause	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	virt-do/kaps	2b71dad2ce6950dbbae986a1f8c935f88f1d2a07	hack/mkbundle.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	wim66/conky-system-lua-V4	a4e3d856cae71588d6985f707c77da1ccfc6c405	conky-system-lua-V4/scripts/get_bitcoin_price.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	xiaobili/rime-cloud	903712bee15a3c4a6cf445820c8d3cc90bfac4b9	scripts/update-sogou-ips.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	zennozen/Infra-shell	dbf1d4e25680a42e0738848f4686654223935934	run.sh	Apache-2.0	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	zizifn/v2-deploy	b367a670a0113c3b0f4a0a26db61e8b3a5668999	startup.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+curl	zloeber/k8s-lab-terraform-libvirt	520e49c6cef18738171cd003c46b5ebd1e106c0b	init.sh	MIT	unpicked	Printed for reading in a batch and not picked; no reason was written down at the time, and it was never run
+wget	PacktPublishing/Mastering-Scala-Machine-Learning	45f56dee067297d0fb4bbfc1f5e00231b7f02614	chapter09/bin/get_chekhov.sh	MIT	checked	Failed the check: one of its four Gutenberg URLs answers 404, although the script exits 0
+wget	ps3dev/ps3toolchain	4d784ab0dfec2dcd65e3abb231b1d6b404228d62	config/get-config-scripts.sh	BSD-2-Clause	checked	Failed the check: the Savannah server answered 502, exit 1
+wget	konturio/geocint	72b963215967ddcc3318e1ab280a23777c720f3f	scripts/download_wikidata_population.sh	MIT	checked	Failed the check: Wikidata answered 500, and the script then ran into the time limit
+wget	NVIDIA-Merlin/HugeCTR	61b4d539aa7044e9021896f0485be1a6697f4f44	samples/mmoe/get_census_data.sh	Apache-2.0	checked	Failed the check: both UCI URLs answer 404, although the script exits 0
+wget	greenelab/nf1_inactivation	09c6292448cb121b3077a3df1399fc6d4d56d5d8	download_data.sh	BSD-3-Clause	checked	Failed the check: over the 20 MB limit; the byte cap stopped it after about 22.6 MB had arrived
+wget	schism-dev/schism	f45fbba7ace18ec1a5caa3b5b0f646fd18dcce98	src/Utility/Pre-Processing/STOFS-3D-Pac-shadow-VIMS/River/download_flow.sh	Apache-2.0	checked	Failed the check: one URL at dd.meteo.gc.ca answers 404, exit 8
+wget	zambujo/swissparticipation	cd308b233f0609594410587c3f0c26170876b374	inst/last_updated.sh	MIT	checked	Failed the check: two of its four CORDIS URLs fail, although the script exits 0
+wget	tongalumina/bioc4010	0b00324a1ef9dd5b6c35ba3bb032ef0d441ad4e8	tut4/getpdb.sh	CC0-1.0	checked	Failed the check: the wwPDB FTP server cannot be reached any more, so the structure file comes out empty
+wget	timip/threatintel	c653b2f08d43b7c33db2a9c984e2f2448615c219	genmacoui.sh	Apache-2.0	checked	Failed the check: the first of its three IEEE URLs no longer works, although the script exits 0
+wget	blcc/title2doi	5f8358dc827693b43ba0d3c2a62cbe288d9058e3	doi2bib	MIT	checked	Failed the check: the Crossref citation address no longer works, so it prints only an empty line
+wget	orisano/rget	9fc87cf88227ac40117c2c8a3870ca6d298ef44b	rget.sh	MIT	checked	Failed the check: its generated command loses the quotes around the Range header, so every block fails, exit 123
+wget	RobertCNelson/stable-kernel	75c8675b3b05f32f26a86577fc8e072ce1d74252	repo_maintenance/get-linux-next.sh	MIT	checked	Failed the check: the script's own sed command fails with the version file at this commit, exit 1
+wget	hpi-swa-teaching/OpenSqueakMap	44a9860fcfdb1bef1ecc4809d01b03239c45775d	test-data/script.sh	MIT	checked	Failed the check: its host name api.openstreetmap.fr no longer exists. It was the only script found that posts a form without a login
+wget	AnnekathrinSilvia/magnetique	fe536ea643b748119f0a7d69131c8dd51272399a	download_data.sh	MIT	checked	Failed the check: over the size limit; the byte cap stopped it after about 19.9 MB
+wget	GooseMod/API	bcecc305fa3c413106393c5b61db30e002c6715a	build.sh	MIT	checked	Passed the check with exit 0, but prints a copy error because a companion file is missing, and its version searches match nothing
+wget	fabiolimace/espeak-playground	7f5d6ed76bf9c63605336bae1087089d682497ba	tools/g1-rss-downloader.sh	MIT	checked	Passed the check, but its output is news text that can name private people
+wget	NDXDeveloper/tutoriel-bash	6fcee614249b2ef1482116fc74ff80dd5bc15b77	exemples/chapitre13/12_wget_sauvegarde.sh	MIT	checked	Passed the check, but its own --wait=1 is shorter than the two seconds between requests that this collection keeps
+wget	NDXDeveloper/tutoriel-bash	6fcee614249b2ef1482116fc74ff80dd5bc15b77	exemples/chapitre13/11_wget_telechargement.sh	MIT	checked	Passed the check, but one URL answers 404 inside an "or" list, and it is a second script from one project
+wget	Hazzajenko/Solar-Engineer	1281403c6ddfc833549f9c1a3629fc6cb25c6dc3	scripts/bash/fetch-image-info.sh	Apache-2.0	checked	Passed the check, but its comment appears to be copied from a question and answer site, so its license is not clear
+wget	putra-0/OpenWrt-Rpi	06205c506313a025a15b42e968f8d70b9f534a4a	scripts/preset-speedtest-cli.sh	MIT	checked	Passed the check, but what it downloads is a proprietary program, which a recording should not hold
+wget	clairebearz32bit/awesome-bash	d9870326c856cac34d8ec6854214833868e3a7a2	xkcd	MIT	checked	Passed the check, not used: wget only saves one image after curl does the work, and the comic is under a noncommercial license
+wget	EnmmmmOvO/Computer-Science-Engineering	c0ab739731f64f76b25223ea7888c3d548a0da82	COMP2041/lab/lab04/create_music.sh	MIT	checked	Passed the check, not used: a second Wikipedia script, and its output holds coarse song titles
+wget	yarri/LinkFinder	1da2302b66b8b2876d8f7f5c074cff13a568c459	src/update_tlds.sh	MIT	checked	Passed the check, not used: the same IANA host and the same task as dnstop-known-tlds
+wget	date-fns/tz	9f391a0c7c167277c4bcf9f8d185e21b1dbe8944	scripts/develop/tzdata.sh	MIT	checked	Passed the check, not used: the same IANA time zone data as timezoned-update-tzdata, with no option of its own
+wget	rwbaumg/admin-scripts	1f97e6d6387889fb91f9200b067508bd5d90c8ea	net/update-port-list.sh	MIT	checked	Passed the check, not used: IANA is already covered three times, and it uses no option
+wget	Vooban/Decision-Trees-For-Knowledge-Discovery	61c4c64340f989bf16e84d6abc8b4250f48ab1bd	data/download_data.sh	MIT	checked	Passed the check, not used: the UCI archive is already covered, and it uses no option
+wget	google-deepmind/deepmind-research	f5de0ede8430809180254ee957abf36ed62579ef	counterfactual_fairness/download_dataset.sh	Apache-2.0	checked	Passed the check, not used: the UCI archive is already covered, and it downloads 6 MB for one -O
+wget	FedML-AI/FedML	03e11dfee69a458a9820ec4e05b531a5f935eb2b	python/fedml/data/UCI/room_occupancy/download_room_occupancy_data.sh	Apache-2.0	checked	Passed the check, not used: the UCI archive is already covered, and it uses no option
+wget	isciences/exactextract	c41ab0f4741c25c5aa12676c8963242e0079f4c6	ci/download_sample_data.sh	Apache-2.0	checked	Passed the check, not used: slow at 29 seconds, and -P is already covered
+wget	jeonghoonkang/BerePi	182fe570212cb52a8804dbd710d605f9819700ae	setup/init.sh	BSD-2-Clause	checked	Passed the check, not used: raw.githubusercontent.com and -N are already covered
+wget	wkusnierczyk/spelling-bee-solver	ff7137c4bc3255a7cf71344dc9f7b7b2e05e9a0e	sbs-backend/scripts/setup_dictionary.sh	MIT	checked	Passed the check, not used: raw.githubusercontent.com and -O are already covered
+wget	david0811/lafferty-etal_inprep_tbd	7be00d272485f188c445b7caa122385512e6c44e	model_construction/code/00d_us_shapefiles_wget.sh	MIT	checked	Passed the check, not used: Census boundary files are already covered, and it uses no option
+wget	shlomif/fc-solve	26aaa12388516b6f8be82bb5d2c0a56257a012ba	fc-solve/site/wml/bin/dl-require.js.bash	MIT	checked	Passed the check, not used: two plain -O downloads, already covered
+wget	DougieLawson/Zappi_API	02bafbe29a8bc114019778d3534c9be1b1684efd	www/install.sh	Unlicense	checked	Passed the check, not used: its browser library hosts are already covered, and it uses no option
+wget	timeplus-io/proton	7ca6554e444c907b7858171ee31e441cc34cca36	src/Functions/URL/tldLookup.sh	Apache-2.0	checked	Passed the check, not used: the Public Suffix List is already covered
+wget	PacktPublishing/Machine-Learning-with-Go-Quick-Start-Guide	f42e51ab1141e7df39cd01a8a4ee81728156b9c7	Chapter03/download-housing.sh	MIT	checked	Passed the check, not used: a plain -O download and tar, already covered
+wget	thunlp/OpenPrompt	f6fb080ef755c37c01b7959e7560d007049510e8	datasets/download_reasoning.sh	Apache-2.0	checked	Passed the check, not used: --content-disposition is already covered with a server that sends the header
+wget	chahatdeep/dotfiles	3242ebd05ea539499b595b3137a1ffd7660ace0c	.conky/ip.sh	MIT	read	Prints our public address
+wget	NobleMajo/codec	5516dc12746bf1e13662ad2cab33a8e4bb6730ad	system/skel/bin/myip	MIT	read	Prints our public address
+wget	rwbaumg/admin-scripts	1f97e6d6387889fb91f9200b067508bd5d90c8ea	net/get-public-ip.sh	MIT	read	Prints our public address
+wget	lukacerr/dotfiles	f12809b490d4c58256656de8e1f55b41f3676378	eww/scripts/weather_data.sh	Unlicense	read	Uses the location of our public address
+wget	d3m0k1d/dots	b99f7296e41ad51bcfa5f62378e30e3dbe93c14e	.config/waybar/scripts/weather.sh	MIT	read	Uses the location of our public address
+wget	foundry-rs/foundry	9742efad9d61a43583e690f54e6081681380d0d9	foundryup/install	Apache-2.0	read	Installer that puts downloaded programs in the home folder and runs them
+wget	usecornercase/cornercase-terminal	c2f225cdf9d7dfdba4654b98cebbc9a062dcd698	site/public/install.sh	Apache-2.0	read	Runs the installer it downloads
+wget	grimoire-rs/grimoire	4d8691a7c7ad1ebe167f61195cb0a2e7498234ce	docs/public/install.sh	Apache-2.0	read	Installer that runs the program it downloads
+wget	uzyn/aimx	e00966c74f6cee4b7821f2d7b8a5717961eee76c	portcheck.sh	MIT	read	Runs code it downloads
+wget	WasmEdge/WasmEdge	333356350e1bc1a4bcdc20d8e364ba61aa7130e6	utils/install.sh	Apache-2.0	read	Runs the installer it downloads
+wget	enola-dev/enola	af89d75fdb766f3954f46c0234eda0b23579465a	docs/download/latest/enola-dl	Apache-2.0	read	Runs code it downloads
+wget	costarc/MSXPi	db656c3c7e71ecf3353cbdf509a7c355362c4f4b	software/Server/Shell/msxpi-setup.sh	MIT	read	Changes system settings and installs downloaded programs
+wget	clecherbauer/docker-alias	629f7d312e962656397fd184ae4b29f7c34e23a1	linux/online-installer.sh	MIT	read	Installer that runs what it downloads
+wget	hash-bang/scripts	caf4f47828b7b953cb08265841cd3aea59be910c	beeper	MIT	read	Runs the program it downloads
+wget	kspeeder/fastpve	db5537607210d80d15f25cc2e603a91669c84dde	fastpve-install.sh	MIT	read	Runs the installer it downloads
+wget	sirini/nubo	c3d2f45b0499df4a6f3775ee5a232e11171b60bb	bin/nubo	MIT	read	Runs code it downloads
+wget	chainguard-sandbox/malcontent-samples	fca96935d01d3b0a7a2765626279c676bd9d495f	linux/2021.ua-parser-js/preinstall.sh	Apache-2.0	read	A malware sample; it was read and never run
+wget	commoncrawl/cc-pyspark	e7362d266b9a2bf43dc28b2c013662205d4fc952	get-data.sh	MIT	read	Far over 20 MB
+wget	hysds/grq2	2fc3f56fb5548d7626468dbc3d5d4d902b9e572f	scripts/geonames/get_data.sh	Apache-2.0	read	Far over 20 MB
+wget	mriffle/metagomics2	0f678ea8692151562a3709e43fe5ed990d5e8ca5	docker/scripts/fetch_ncbi_taxonomy.sh	Apache-2.0	read	Far over 20 MB
+wget	tu-rbo/differentiable-particle-filters	488f233a07f275d7321562899cec7e63ec389069	setup.sh	MIT	read	Far over 20 MB
+wget	commaai/research	1a437a954d0203da67dab4413ded3beb05bc6066	get_data.sh	BSD-3-Clause	read	Far over 20 MB
+wget	gmontamat/gentun	7e1b64bd1101b11bbb9ebd5d08fe6e94b780bfe0	examples/get_datasets.sh	Apache-2.0	read	Over 20 MB
+wget	k8snetworkplumbingwg/multus-cni	92c0cbf1a15a5b14b08ae1fdc98460734cf256a3	e2e/get_tools.sh	Apache-2.0	read	Over 20 MB
+wget	google/oss-fuzz	1e3c30e4c7e1bc560bb2d65e151d63f647f764d4	infra/base-images/base-builder/install_go.sh	Apache-2.0	read	Over 20 MB
+wget	impliedchaos/ip-alloc	213297f7ef1105817ef4f6bc36a79769e1e0f4ea	fetchdata.sh	MIT	read	Over 20 MB of registry files
+wget	greencoder/us-zipcode-to-geojson	ca12b4ca56745939e931362e217abbd0d4d19745	get_source_data.sh	MIT	read	Over 20 MB
+wget	NCBI-Hackathons/ViruSpy	70ac9c445481f65923ad21077cefc7216d690819	scripts/wget.refseq.sh	MIT	read	Over 20 MB
+wget	c-blake/ndup	913d2ce6cf8f4b1f6dd517262ac8c03b74627652	sh/rfc-fetch.sh	MIT	read	Bulk download of thousands of RFC files
+wget	billerl/sentinel-home	4658878181b48d6525c717cb9793cfab0b6170d2	tools/offline/download.sh	MIT	read	Over 20 MB
+wget	VTUL/Scalar-Staticify-Resources	b64710600f36358d4f3ac5b91a1b239cc4b81900	scripts/wget.sh	MIT	read	Mirrors a whole site without a small bound
+wget	milahu/von-uns-bekommt-ihr-nix	361fd04e77b7e52585ea1fff3b95d180b43a20d8	scripts/wget.sh	CC0-1.0	read	Mirrors a site without a small bound
+wget	spindler051/AUTOSEG	fd4708b535c22f577db9f9d28ce11c4b01d4e5eb	docs/baixar_gnome_hig.sh	0BSD	read	Mirrors a whole manual without a small bound
+wget	CultureBotAI/protstruct_review	ba8b4f1eaec014f100cb245454655391bb69a385	ref/download_phenix_docs.sh	BSD-3-Clause	read	Mirrors a whole manual without a small bound
+wget	vashu1/data_snippets	63eb6180e498abce9c660daeeb44b2cefe347c27	fallout_7_10_rule/nucleide/get_nucleide_data.sh	MIT	read	Bulk download, one request for each nuclide
+wget	bvdh/dicom-terminology-in-fhir	28e05c9f2784ea4e1e488b8f09660f20f49bc063	syncDocbookWithDicom.sh	CC0-1.0	read	Mirrors a large set of files
+wget	rasa/keepass_importer	b9f6f1b649c41078857cd06ff181db3919738d96	download.sh	MIT	read	Bulk download of many files
+wget	JustVugg/nanoeuler	4cd90a51476266343c17331c52c1dd24b1b2e4a0	data/get_gutenberg.sh	MIT	read	Bulk download from Project Gutenberg
+wget	fechmistrz/almawaukh-knots	78e3beb60cbed0cf173ab99339e93f361d86287a	tools/wget_diagrams.bash	MIT	read	Bulk download, one request for each knot diagram, ten seconds apart
+wget	ericmoritz/music-review-spider	0ca18d1d8fa115634628cca7ce3eb8031222893a	bin/spider-pitchfork	MIT	read	Scrapes a site in bulk
+wget	jbenet/go-is-domain	d5414991828e5af023e313e9305b0ae081abcdfb	regenerate-tlds.sh	MIT	read	Needs the Go tools
+wget	docker-library/httpd	bffe3f9c7ceba2ea1ea5af716e7a559eb7d3599e	update.sh	Apache-2.0	read	Needs companion files from its repository
+wget	NLnetLabs/simdzone	2ac64029c3712ccb6d660017ca2411e373fbf0cb	scripts/check-SvcParamKeys.sh	BSD-3-Clause	read	Needs a header file from its repository
+wget	NLnetLabs/simdzone	2ac64029c3712ccb6d660017ca2411e373fbf0cb	scripts/check-RR-types.sh	BSD-3-Clause	read	Needs a header file from its repository
+wget	entropia/tip-toi-reveng	3044719c5e704380a0fbb2bf79ea1876b59cbceb	testsuite/download.sh	MIT	read	Needs companion files from its repository
+wget	akrherz/iem	07176d2a37a21df8618d04b9c4f5797e1cb4cfe3	scripts/cache/download_cpc.sh	MIT	read	Needs the program pqinsert
+wget	hyperknot/country-levels	3f200da4c806382273dce542ab79b65705be436b	scripts/fips/download_csv.sh	MIT	read	Needs the program xlsx2csv
+wget	hugovk/drop-python	48f8d714798cde28635940a34275f7865d3c5865	build.sh	BSD-2-Clause	read	Needs companion programs from its repository
+wget	awslabs/security-hub-compliance-analyzer	306dc258ed661c1b8f21d54070c89488124bf769	update_aws_wrangler.sh	Apache-2.0	read	Downloads a package over 20 MB, and needs a companion file
+wget	alanswx/WeatherTileExamples	583ac5831c699b4d35375517da04e3a20bee3bd7	scripts/download_latest_mrms.sh	Apache-2.0	read	Needs tools beyond the ordinary ones
+wget	tmuxpack/tpack	cf4b61a2dd476ad9e9b12e8cae23c481e4c1dcce	lib/download_binary.sh	MIT	read	Only defines functions; it does nothing when run
+wget	axler8r/DupliC8R	d1c7474252ce3d5dcf458f21eeebedc57f5123b1	dotfiles/zsh/.zsh/functions/Get-LatestAsdf	Unlicense	read	Needs zsh
+wget	axler8r/DupliC8R	d1c7474252ce3d5dcf458f21eeebedc57f5123b1	dotfiles/zsh/.zsh/functions/Get-LatestKitty	Unlicense	read	Needs zsh
+wget	Debian/dh-make-golang	ac77d4b5f6314ba9adbd8e843125474f5ed6ad03	filter-packages.sh	BSD-3-Clause	read	Needs zsh
+wget	zmwangx/emojiregexp	ea79307a84372f23a32b47b03ee3cc70bded97c9	scripts/update	MIT	read	Needs zsh
+wget	Nowaker/aur-packages	ce06c20a908bb090900b0a43a638e9a4fe5dd108	importpkg.sh	MIT	read	Needs zsh
+wget	schwarzTass/genomicsII_codebase	0f2e38a371d3f8c093fa73cb1da255fe603f8daf	Proteins/truth_data/get_swissprot_ref_fasta.sh	MIT	read	Uses fixed absolute paths of its author's machine
+wget	schwarzTass/genomicsII_codebase	0f2e38a371d3f8c093fa73cb1da255fe603f8daf	Proteins/truth_data/get_swissprot_ref_info.sh	MIT	read	Uses fixed absolute paths of its author's machine
+wget	jcalais/huedash	7b28914f52beb92800c546127509005d2a9a5cff	scripts/weather.sh	MIT	read	Uses fixed absolute paths of its author's machine
+wget	jitesoft/docker-lighttpd	5792c4a47fa4cb7da235cff1eb0d7e067dc55447	healthcheck	MIT	read	Asks only a server on its own machine
+wget	Cantara/visuale	dc7c8d136ffb79f657c930c654c6fab5c24e4432	Docker/scripts/download_and_restart_if_new.sh	Apache-2.0	read	Asks a private server and restarts a service
+wget	Cantara/visuale	dc7c8d136ffb79f657c930c654c6fab5c24e4432	agent/wrappers/nexus/checkNexusAndPushToVisuale.sh	Apache-2.0	read	Sends data to a private server
+wget	alavrik/piqi	0f6e0ef1d261d1d60f03fc1707fe35fbe0a72e20	doc/check-links	Apache-2.0	read	Asks only a server on its own machine
+wget	wanlle-foxmail/anysnippet-code-snippets	a997b5063245e751f6959b893babe4aba8d43112	snippets/shell/wget-commands-for-reliable-downloads/src/wget_commands_for_reliable_downloads.sh	MIT	read	Uses placeholder addresses that do not exist
+wget	ActiveState/code	89b8ad7fd0137cc90e634d6fad53d55e96ab455a	recipes/Bash/578685_Checking_Gmail_for_new_letters/recipe-578685.sh	MIT	read	Needs a mail password
+wget	hklcf/FuckDigitalOcean	6a58735c5ae1d6a004ada2f85e785d2ac97dd62b	run.sh	MIT	read	Runs forever
+wget	fabianoflorentino/stracectl	40edd43a48f16b43775d47748f80b5c453da6883	scripts/loop.sh	Apache-2.0	read	Runs forever
+wget	kohlschutter/jacline	600972eb685831308cb15feea6a6cdfc55bf2588	jacline-gcl-base/update.sh	Apache-2.0	read	Fails under the shell its first line names
+wget	juacq97/dotfilesOlds	c97aed5debac7bd475ec57525f3d23f68a852390	.config/conkys/novoselic/res/quote-online	MIT	read	Prints a random quotation, so no two runs agree
+wget	suchoudh/Template	15557cc8a32c6f7a88f7fb3207ee954b71e942cf	CopyOnlyThis/sunrise-sunset.sh	CC0-1.0	read	The page it parses no longer has the layout it expects
+wget	stepney141/favs	15a58336843455cba5bd260e99e8926812fc9d24	github_stars/wget_github_stars.sh	MIT	read	Fetches one person's list of starred projects
+wget	mhostert/DarkNews-generator	866325393cc5e2db26e887d381e03059b8265ae2	src/DarkNews/include/fluxes/data_release_NuMI_on_axis/get_minerva_fluxes.sh	MIT	read	Presents itself to the server as another client
+wget	DASE-iDDS/FDBKeeper	58c2ff7a841b1857ddac40a864a5f4d100471272	src/Functions/URL/tldLookup.sh	Apache-2.0	read	Copy of the script in timeplus-io/proton
+wget	cpp-benchmark1/ClickHouse	e5d7c54a83405afbd6640b3cc3129e98abf7251a	src/Functions/URL/tldLookup.sh	Apache-2.0	read	Copy of the script in ClickHouse/ClickHouse
+wget	Synctest-hub/Clickhouse	9ba3d753cce37e6468da43a1cb3a8ce32c7c266e	src/Functions/URL/tldLookup.sh	Apache-2.0	read	Copy of the script in ClickHouse/ClickHouse
+wget	dfinity/examples	6045d6d00d02f422e9fbb0ef313dea9b1c8273c4	rust/image-classification/download_model.sh	Apache-2.0	read	Over 20 MB
+wget	explosion/wikid	72d702cb6bec41d1901ccb3857e698eb4fb5c166	scripts/wiki/download.sh	MIT	read	Names a question and answer site as its source, so its license is not clear; it also retries forever
+wget	exiguus/a11y-audit	d896a3bf73631edb5b2a7f567f5ed8a3ef5dcda9	tools/crawl.sh	MIT	read	Its own --wait=1 is shorter than the two seconds between requests that this collection keeps
+wget	nevesnunes/env	50909670008cc8eb52da7171f857101fb259eb32	linux/bin/wget-path-whitelist.sh	MIT	read	Its own --wait=0.2 is shorter than the two seconds between requests that this collection keeps
+wget	nevesnunes/env	50909670008cc8eb52da7171f857101fb259eb32	linux/bin/wget-recursive.sh	MIT	read	Its own --wait=0.2 is shorter than the two seconds between requests that this collection keeps, and it presents itself as a browser
+wget	nevesnunes/env	50909670008cc8eb52da7171f857101fb259eb32	linux/bin/wget-authenticated.sh	MIT	read	Its own --wait=0.5 is shorter than the two seconds between requests that this collection keeps
+wget	nevesnunes/env	50909670008cc8eb52da7171f857101fb259eb32	windows/bin/wget-domain-whitelist.sh	MIT	read	Its own --wait=0.5 is shorter than the two seconds between requests that this collection keeps
+wget	szepeviktor/debian-server-tools	5f4a639ae140b5241f1cac931346f76992d257ff	webserver/preload-cache.sh	MIT	read	Its own --wait 1 is shorter than the two seconds between requests that this collection keeps
+wget	andrcmdr/australis-indexer	ea79f41db743ea34a86f177d21875e728ec8ee42	.dl/devnet/wget.sh	CC0-1.0	read	Needs a list file, follows links 30 levels deep, and presents itself as a browser
+wget	CYB3RZ3US26/OpenFLIXR2.SetupScript	bbfe5f03003d0e557d810a50de502d2b345829c1	.scripts/validate_url.sh	MIT	read	Only defines a function; it does nothing when run
+wget	CDCgov/irma	79447df0ce6fc43cb07a355ad64f80f6647bb966	.package-download.sh	Apache-2.0	read	Only defines a function; it does nothing when run
+wget	nodemcu/nodemcu-firmware	c8faff28e7e1676c7d14ece13e2cbb293860337e	tools/travis/run-luacheck-windows.sh	MIT	read	Runs a Windows program it downloads
+wget	fronteers/website	7117bdd74beb392b1e4c8919e605e493ff6748e7	deadlinks.sh	MIT	read	Needs a long list of addresses, and checks each one
+wget	przona/notebooks	43323b3d63928c5cb665edadaa77b6cdd433e25c	wget.sh	Apache-2.0	read	Changes into its author's home folder, and mirrors a whole site
+wget	holdenk/clothes-from-code	20aab5551c824bc071f9837114461679e6c8d523	dowork.sh	Apache-2.0	read	Needs companion programs, and uploads its results
+wget	jason9693/MusicTransformer-tensorflow2.0	f7c06c0cb2e9cdddcbf6db779cb39cd650282778	dataset/scripts/midiworld_downloader.sh	MIT	read	Bulk download of music files
+wget	i3thuan5/Tafok	06387beb18a0db8073ca2dcb928098c2c7da4ac8	download_audio.sh	MIT	read	Needs a list file, and downloads audio in bulk
+wget	hholzgra/maposmatic-vagrant	e5a1a2a6b9c8a80fda87842ed25d973209da161c	inc/fonts/hanazono.sh	Unlicense	read	Installs fonts into system folders, which needs root
+wget	chimay/scripts	bb7c31cb4e6c24f6458afec7f5eca27090764ddf	shell/network/wget.zsh	BSD-3-Clause	read	Needs zsh and an editor
+wget	chimay/scripts	bb7c31cb4e6c24f6458afec7f5eca27090764ddf	shell/network/wget-blog.zsh	BSD-3-Clause	read	Needs zsh
+wget	ZeLonewolf/osm-overpass-scripts	16f534016afabde8e1a488d173aa80ef6b1aadee	taginfo_compare_tags.sh	Unlicense	read	Needs companion programs, and sends one query for each country
+wget	ZeLonewolf/osm-overpass-scripts	16f534016afabde8e1a488d173aa80ef6b1aadee	compare_tags_by_country.sh	Unlicense	read	Needs companion programs, and sends one query for each country
+wget	szepeviktor/debian-server-tools	5f4a639ae140b5241f1cac931346f76992d257ff	security/cipher-search.sh	MIT	read	Exits on its second line, before it does anything
+wget	RandomSanityProject/randomsanity_debian	b87b54c1f9deef528f22921570e5854b740fa8cc	randomsanity	MIT	read	System start-up script that needs files outside its repository
+wget	thewerdisberd/wget_mod	1a944d5ac366f4e10e602e246dd6a00cbc355aed	wget_mod.sh	MIT	read	Asks questions at the keyboard, and presents itself as a browser
+wget	dgrebb/dgrebb.com	cb0fb402d146c0345a57ef651680aca38fa3d46f	_ci/_utils/warmup.sh	MIT	read	Fetches every page of a site, and presents itself as a browser
+wget	alexandre01/deepsvg	1c14fc3788d861cbfeba69e09b9cab6acd432361	pretrained/download.sh	MIT	read	Works around the Google Drive download warning, and the model sizes are not known
+wget	apache/superset	5d780b611324435a4e9c5b43c644a063bf34daca	scripts/check_license_header.sh	Apache-2.0	read	Needs Java
+wget	gerardnico/dotfiles	6e333953dfbf610eb07f5cb615ef7445a7601761	scripts/executable_http-load	MIT	read	Counts lines in a log file it never writes, so it fails
+wget	krassowski/multi-omics-state-of-the-field	b1296c3f487a5f37374d069c5151370f491b780c	data/download.sh	MIT	read	Over 20 MB
+wget	Technohacker/recar	e16b98bc17f05f4ad27194cdc7e0ce6f532726ff	download.sh	MIT	read	Asks questions at the keyboard, and needs companion files
+wget	Orange-OpenSource/conllueditor	dc2f400f12253b5e6cf1c82783e53d2e72d5b62d	bin/installJQ.sh	BSD-3-Clause	read	The same task and most of the same hosts as incredible-jslibs
+wget	cboettig/socialR	43f08ee56d7d42a67b07b58142d6b849f07e8cb7	inst/tinyurl.sh	CC0-1.0	read	Creates a short link on someone's server, and presents itself as a browser
+wget	Bilmem2/LINE1_NDD_Promoters	087649ea46d42ab42ea39b537a1b60153e97b4b7	scripts/01_download_data.sh	MIT	read	Far over 20 MB
+wget	chnm/legal-modernism	713b77d48dce7cf8fcc953c2a7e22c6b8f45211f	scripts/importing/download-cap-metadata.sh	MIT	read	Bulk mirror of a large archive
+wget	chnm/legal-modernism	713b77d48dce7cf8fcc953c2a7e22c6b8f45211f	scripts/importing/download-cap-fulltext.sh	MIT	read	Bulk mirror of a large archive that also needs a credential
+wget	khulnasoft/dependency-toolkit	25ccdc1572a97327c1311287ac731cb78ba9b8f4	dockerfiles/.libs/git.sh	MIT	read	Only defines functions, and needs a companion file
+wget	WheelerLab/trans-PrediXcan	b10a03a187868e73a08f14db73811469dd5b7225	scripts_filter-results/ucsc_download.sh	MIT	read	Only defines functions; it does nothing when run
+wget	rhugonnet/ww_tvol_study	dbd4d059c4bc53d4ddb225d852eec7be4865f913	dems/icebridge/wget_iodem3.sh	MIT	read	Needs a login, and downloads in bulk
+wget	fmidev/smartmet-data-metar	ad5ac1b2372ab1b1e7fcf449f47ea1d4efb2072d	get_metar.sh	MIT	read	Needs the program metar2qd
+wget	HariSekhon/DevOps-Bash-tools	d609a776759111302dca6e5443dbcb2cec9c2221	bin/find_broken_links.sh	MIT	read	Needs a companion library from its repository
+wget	ybrs/riffq	3bd34e62464cfcf09ef63373d138f9362d61a105	example/fetch_binance_data.sh	Apache-2.0	read	Needs a companion Python program and modules
+wget	Francesco149/hoarder	f3dac0b9b0426cbc5e05b5eb53cae22afd94395a	bin/badown-continue	Unlicense	read	Needs another program, and gets around a file host's limits
+wget	thygate/stable-diffusion-webui-depthmap-script	e4df29bc557ac86d33f0f88a9f07158b90fda39d	inpaint/download.sh	MIT	read	Far over 20 MB
+wget	Mizux/vim-colorschemes	43aee42d144386cd9b1799770995412fe99bd60c	docs/scripts/update_deps.sh	Apache-2.0	read	Not used: unpkg.com and -N on their own add little to the scripts chosen
+wget	fabiospampinato/bob-wasm	e8c4b09919eb8c44b9af5f2844e761dd11fd8de8	svgbob/update.sh	MIT	read	Not used: a plain -O download
+wget	alepez/devand	1590caf8cd0ad3028cdc2cee6ef2a73353b3cb2d	devand-ui/setup.sh	Apache-2.0	read	Not used: a plain -O download of two style sheets
+wget	matejc/helper_scripts	b15733f0b72bd392fcdf19bc42f3b089ded36fc8	bin/mac.sh	BSD-2-Clause	read	Not used: its download address is the one behind the IEEE failure seen in timip/threatintel
+wget	dimitar-asenov/Envision	54b0a19dbef50163f2ee669e9584b854789f8213	InformationScripting/scripts/vis-graph/get-vis.sh	BSD-3-Clause	read	Not used: cdnjs.cloudflare.com and -O are already covered
+wget	SchmidtDSE/afscgap	3b76efbab9ea3b1e08165141e9190a1d461c233f	afscgapviz/load_deps.sh	BSD-3-Clause	read	Not used: cdnjs.cloudflare.com and -O are already covered
+wget	eoda-dev/py-tabulator	50dc391d5f23a50fb31e96d81dbc5ec8948a7b58	pytabulator/srcjs/get-tabulator.sh	MIT	read	Not used: two plain downloads with no option
+wget	Dentosal/isolated-rs	ece38e1b71e8fe7c6120f795a9d3fd3c6647220e	download-rootfs.sh	MIT	read	Not used: the same Alpine archive as alpine-minirootfs, with no option
+wget	DevCycleHQ/ruby-server-sdk	437435db7235dbabb5917a16b392bd937b926fb2	lib/devcycle-ruby-server-sdk/localbucketing/update_wasm.sh	MIT	read	Not used: one plain download with no option
+wget	UTS-AnimalLogicAcademy/open-source-rez-packages	09230ac01f135403907d8d35640d5e8e6a0615e5	pyilmbase/2.2.0/setup.sh	MIT	read	Not used: a single plain download from a server that had just answered 502
+wget	tigvarts/vaeac	80110ba55ed6b6362ddeea988980c007bb4f23f9	data/fetch_data.sh	MIT	read	Not used: the UCI archive is already covered, and it uses no option
+wget	chringel21/chringel-hugo-theme	84ebda76d2f3d83f179b9c0b7d6d1ae3ebdb4b26	assets/svg/download	MIT	read	Not used: 21 separate requests to one server for a single -O option
+wget	tuda-typst/tuda-typst-templates	511d8f615fb60d41ad9441d4e905144bdce97013	assets/fonts/download_fonts.sh	MIT	read	Font archives of a size not known to be under 20 MB
+wget	Ruismart/Common_Scripts	99e9c5898fa6af87e6e40cd947c7b9c45bbb57b9	RNAseq_custom/KEGG/keggConvert.sh	MIT	read	The KEGG service limits its interface to academic use
+wget	jolespin/kegg_pathway_profiler	656145eec04df7f4c72bad80b64867adc5b02ab3	bin/download-kegg-pathways.sh	Apache-2.0	read	Sends one request for each of several hundred records, and the KEGG service limits its interface to academic use
+wget	modsim/mycelyso	8af386c6e7f02f1c83ca8136487c9f3c05605fc8	examples/get-dataset.sh	BSD-2-Clause	read	Image stack of a size not known to be under 20 MB
+wget	microsoft/ProcMon-Linux	dad42e7c646e4d2f5d3601d4d0d824d445166c82	tools/pullsqlite3.sh	MIT	read	Not used: downloads the same file as smartsqlite-update
+wget	elixir-sqlite/exqlite	c1d07deb7e61905c262c88617e5e0f807ac20fc4	bin/download_sqlite.sh	MIT	read	Not used: the same SQLite host as smartsqlite-update
+wget	chrispaterson/mock-on	5d99a6605900321deb7de7e0e37bae096fa68b0a	scripts/updatePublicSuffixes	MIT	read	Needs yarn
+wget	NankaiACM/NKOJ-Front-End	f180ce3d03402ef803b4fed95e7bb121bfb58fe1	static/mavon/getjs.sh	MIT	read	Not used: cdnjs.cloudflare.com is already covered, and it uses no option
+wget	josephstalin117/lgn_bjut_script	f7f5b5a0ca895f713c65f937183dda5802979df5	login_bjut_wget.sh	Apache-2.0	read	Needs a login
+wget	CSISS/cc	31b82de869772438147eb793be8cf5144dc400d8	utils/wget-rda/wget-rda-login.sh	MIT	read	Needs a login
+wget	chawins/adv-part-model	218c2a45906c751be8d8845bd4183b5bfb8242da	scripts/download_cityscapes.sh	MIT	read	Needs a login; it was the common pattern among scripts that keep cookies
+wget	IRISMeister/apache-ssl	b798c7bbecd72f4a3684620b0b970acb52337f99	getkits.sh	MIT	read	Needs a login
+wget	velebit/velebit-scripts	17fc9b7ef79a93e04b4d4db802c7d858ca33cc61	net-slurp/ncfo/opera-scenes/check-website-links.sh	Unlicense	read	Needs a saved login cookie
+wget	stevenjoezhang/build-luci-app	2f2224346031080c39bbe00a6427f958f2dbbd09	scripts/download-release-sdk.sh	MIT	read	Over 20 MB
+wget	qurihara/NationalFlagIcon	876d88bca0fcf77c41a4a426802785506fce407f	get_flags.sh	MIT	read	Downloads several hundred images in bulk
+wget	brianhigh/data-workshop	9366439e2ef33f0ef2d8e88d8c07bfa079240f7b	scripts/epest/epest_download.sh	CC0-1.0	read	Bulk download of a large data set
+wget	dart-lang/pub-dev	1e0107fb15b2994e919596d6c9b204400e242f7d	pkg/runsc/tool/fetch-gvisor.sh	BSD-3-Clause	read	Over 20 MB
+wget	davidcaron/pclpy	506a57b60633d1c4280d2f42505997ba9bd4df3a	scripts/download_pcl.sh	MIT	read	Source archive of a size not known to be under 20 MB
+wget	NFDI4Chem/oai4schemas	b95d785f2ca3703154f0ffdc1a3e0d6e91125176	getRADAR4ChemJsonLD.sh	Apache-2.0	read	Sends one request for each record of a whole repository
+wget	HazyResearch/dd-genomics	3e3f272327d4c29daa53347b7ddb20ea1a9ae78a	onto/makeMeshToPmid.sh	Apache-2.0	read	Needs an input list, and fetches up to a million record numbers for each term
+wget	openstreetmap/chef	721e5628263076ff32055b9a35e99bc8d82d10ae	cookbooks/nominatim/templates/default/clean-db-nominatim.erb	Apache-2.0	read	A template with blanks to fill in, not a script
+wget	yertto/miff	d9e005d8dd2e15c0f52a941676cdf03553bef64d	prod_index.sh	MIT	read	Tells search engines to read a site, which changes something on their servers
+wget	DejavuMoe/Pail	a3b531d4bd5bdac61e261868dbe0ddea4184ad97	scripts/indexnow-site.sh	MIT	read	Submits a site to search engines, which changes something on their servers
+wget	geodesystems/ramadda	c0e6b8cd74eb36bd990b4310e2218fda898529ea	bin/purgecdn.sh	Apache-2.0	read	Clears files from someone's content network, which changes something on their server
+wget	alvin-tosh/Infosec-and-Hacking-Scripts	521688c14fb3e19492e13a1f641efe9f08f7131c	Pentest Heaven/Web-Hacking Cheatsheet/web/robots-ssl.sh	MIT	read	Part of a set of intrusion tools
+wget	Szmelc-INC/WikiScripts	bce8ef0b8d79945fcce0c728d32368d823a2d52a	random-article.sh	MIT	read	Fetches a random article, so no two runs agree
+wget	mxochicale/tools	d373d26d2bd694b2a4b15293146d383aabcb7777	ubuntu/download.bash	Apache-2.0	read	Downloads a full operating system image, far over 20 MB
+wget	sc0tts/seaice_surface_masks	d5d2c4d99815d9434fef6909ab242764d91674b7	modis_info/mcd12q1_wget_2020.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	SouthernMethodistUniversity/think-play-hack	396571e5c1fb3767aedfc05913b244abb8c00ca9	scripts/prep/usenet_wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	tangfeixiong/go-to-kubernetes	fc21188819a5b7cc8e765191dc0006095329b8d0	https0x3A0x2F0x2Fkubernetes.io0x2Fdocs0x2Fsetup0x2Findependent0x2Finstall-kubeadm/apt_dists-wget.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	beanstechbr/tributo-tech	841d96689de6ad6742063a7371862902213a3e46	scripts/fetch-site.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	lacymorrow/iot-starter	d1f8e7ba9efeeb78cb9011df04b091f1670215dc	apps/firmware/bin/util/check-network-wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	tiagoprn/devops	59d54b93e57940dc7b77ebaceb7d50799f6466f2	shellscripts/utils/wget_recursivo.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	ethz-asl/segmap	7b9b2581cdf2de92e29df8c8ea7fcb6909acf617	segmappy/bin/segmappy_download_datasets	BSD-3-Clause	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder; downloads a tree of files whose size was not known
+wget	uni-medical/BioMaker	976474b7b5ecfb82e56671ad4d3557bcfa51fe2c	biomaker/monai_rag/wget_monai_doc.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	ika-rwth-aachen/Cam2BEV	5691703b2979d6af88ce8dd44abd6a49130b79e4	data/download.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dla-marbach/dla-opac-dataservice	cb3e1a3c92045acbe9937ce06318b867794cfbe9	solr-install.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	pr0v3rbs/FirmAE	653565b5d14e6d69a1dd242aa88ecfb4b090a74a	sources/scraper/ftp.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	iot-makers-code/IoT_prototype_sasac	9fdc7ce4d14613eb964d864f0908687500f7baad	Code/L039.라즈베리파이에서 SW를 자동실행하기/L039_code/checkUpdate.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	andrewharvey/srtm-stylesheets	0e909d595728ccd9ff9cb98eb2105020ebdc6a8e	scripts/01-download.sh	CC0-1.0	listing	Downloads a tree of files whose size was not known
+wget	ros-realtime/ros-realtime-rpi4-image	5ddec9859d4898e48f22545ea38eda6da7907cca	image_builder/data/jammy-rt/scripts/phase1-host	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	intel/workload-services-framework	a3e3af1a6143bf565057f3de5fa24cf9e9419e84	workload/Iperf/script/run_iperf_ingress.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	second-state/WasmEdge-WASINN-examples	f66cd2bbcef56bb7199432b724febcaddc2b9e93	openvino-mobilenet-image/download_mobilenet.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HazyResearch/dd-genomics	3e3f272327d4c29daa53347b7ddb20ea1a9ae78a	document_classifier/getAllelicVariants.sh	Apache-2.0	listing	Needs zsh
+wget	jehanyang/emgbench	04f2f1cf6e9b030cd613011b4325953d4d2086a7	Setup/Get_Datasets/get_UCI.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	vsoch/hospital-chargemaster	b3473c798fd2f343f7f02c1e32496f9eea9fa94d	data/morristown-memorial-hospital/wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hypackellite1/hypackellite1.github.io	793276085448dd7db042f1320fe4bc6a87b3f4bb	files/cookieclicker/game/update.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	alexfernandez/package-quality	209dc566077643cbad1c20f01b9123e0303e34b8	download.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	second-state/WasmEdge-WASINN-examples	f66cd2bbcef56bb7199432b724febcaddc2b9e93	openvino-mobilenet-raw/download_mobilenet.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hyajam/jabs	c41a56db625452df14a460e96f976818e6adbdbe	data/network-stats/speedtest-bandwidth-data/crawl-speedtest.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	afourast/avobjects	4a9d0d5af373d682be29487e68b9233809552e08	download_models.bash	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	amplab/SparkNet	199116dfa73832e1dae37a2b8921839f36a9bab3	data/adult/get_adult.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	maxim-kravets/useful-bash	c937e5f201756ccc8435661de34e02a3d9e5ef08	install-toolbox.sh	BSD-3-Clause	listing	Uses the home folder
+wget	vinc/moros	e41ea6eb62dae698761f2770caa1334ec1693a4b	dsk/tmp/snd/build.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mlech26l/ode-lstms	ad67a2a07fea2e97e47947d59f297e7eb1d2bd33	download_dataset.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	IRC-SPHERE/sklearn-Infer.NET-wrapper	c6781c48dd116d79862cfb966764921af80d20e0	get_infernet.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ynishi/radeon-setup	d209db51b69a5bd21ed87d987566209d9ef4b4ac	install_driver.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ohayocorp/anemos	aa6288286801ce6a391dfd0780cdca97de23c640	download-ts.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	singnet/das-poc	85d62e8bdd184061b9ea1d0672c56697683508f0	scripts/fetch_flybase_release.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	autonomousvision/carla_garage	48e6a6dbcb133220333bd65e242fbc2b492bb15b	setup_carla.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	wassermanlab/JASPAR-inference-tool	622dca48b0e93d342888704dd6176ee912d94074	examples/human/uniprot.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	litecoin-association/LitecoinNode	cfa3b4a3b1e25e759c2128f4a100007af4417b79	raspbian/raspbian-remove.sh	MIT	listing	Uses the home folder
+wget	openeventdata/es-geonames	1613e77b32282a7509b97238a31cf8ecd628e6d3	logstash/premiumdata/airports/download_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	tensorchord/envd	55b74e81633c8b4cc58f2261d0d37d446432faa4	pkg/lang/ir/v1/julia.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ndrscodes/wire-witness	1018ee5fd443428ef189cb45760cf6e8033f446b	install-speedtest.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bitsondatadev/trino-getting-started	5371d87017700ec5365e47eec32d271e973a8e3b	community-tutorials/zeppelin/download_driver.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dfinity/examples	6045d6d00d02f422e9fbb0ef313dea9b1c8273c4	rust/face-recognition/download-face-detection-model.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hieuthi/MultiResoModel-Simple	0f69db3a2d654de47822d951fe6ad256bbaac9ba	train_baseline.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	OpenDataCordoba/whoare	9839a09680067623d0493323aaa89bcaac40e71c	test_require_update.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	szepeviktor/debian-server-tools	5f4a639ae140b5241f1cac931346f76992d257ff	webserver/frontpage-check.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	shuigedeng/taotao-cloud-project	1f173cbc64c1d91e96928253327cd4f4164dc403	doc/liunx-install/bigdata/trino/install.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	PacktPublishing/Learn-MongoDB-4.x	011f14fc66c42498dcbf07e64e760b5e9f420243	sample_data/geonames_downloads.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	pkgforge-dev/claude-code-AppImage	a767b74284419505bab6a203d0a22a6aa59bde73	get-dependencies.sh	MIT	listing	Uses the home folder; downloads a tree of files whose size was not known
+wget	urmi-21/orfipy	1c6aa488bb16a2d210717722657021100fb2a042	scripts/download_Bac.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	RackHD/on-taskgraph	81339fb2a8d3e103fdaa8b27c648bb9fbf7fa6fc	data/templates/centos.rackhdcallback	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	eth-siplab/BeliefPPG	751cf56f30244d715fdda424cd94f91817beac44	download_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Saltiest-Hackers/ML-Engineering	c4f3277d025bbc76a3a28d36e2c6a76cc263f9cb	src/script/gen-uri-files.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	chaosonemotion/tenax-bazel-toolchain	2a53b0bd02f512e2968b215d88335f0ea965fe8f	utils/llvm_checksums.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	TheEvergreenStateCollege/upper-division-cs-23-24	af427e1d7662f946f1ff7ad7ba569364934dac22	ai-24sp/assignments/ppham/data.sh	MIT	listing	Runs html2text, beyond the ordinary tools this collection allows or with files it does not carry
+wget	encryptogroup/SAFEFL	31773ec23e25e620b6662ae284b507f1fffcd6e7	data/har.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	jordiluque/nanoGPT	d5be955390ab529e03a0f1fa539ec886b160b2a0	data/calderon/wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	stsewd/dotfiles	82add212c6cbb41d442aeda45cf24d2886b12f1b	scripts/fonts.sh	MIT	listing	Uses the home folder
+wget	wenhuchen/HDSA-Dialog	88e2604adb5dc38ae32205410b15b2ac39116ecd	collect_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sigven/pcgr	06ead78273666727bbdedafb00bcb7d804e00f8a	install/0-download_vep_cache.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	r-three/common-pile	9457f04a14cb2355ab00023420369d46ffd4a395	sources/gutenberg/get-metadata.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	liuyinzhe/bioinfo_script	a179dcbcfdbb7cff37c76dbc60169a78fe31710f	Common/blast/wget.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	rapidoid/rapidoid	08c63acec731e076c91cf02fe794ede23b7287a9	bin/is-released.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	makepath/census-parquet	6c612d3290ef0a45ff731e45d811d9401f9230d2	census_parquet/download_boundaries.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	AnswerDotAI/fastsetup	de37ef6449bbc395b5840c36ecc0a04bdbaf60e1	getcaddy.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	whosonfirst/concordances-whosonfirst-wikidata	8e4a4da8015066ca2d4e8ee7d62500ce9c75ed1a	code/init-geonames.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	amzn/pecos	fff0ee274a3ae311f937523a8e62485dcd2b659f	examples/giant-xrt/proc_data_xrt/download_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bytecodealliance/wasi-nn	2e36f6b5ee4964a9a4523cbf0d45969193ebde07	assemblyscript/demo.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	PepperPlague/dotfiles	50b66f37d872ddf698bffb9d1874987db3a5749c	bin/speedtest	ISC	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	usc-sail/fed-multimodal	5083933f62c21589532c27bb7db59974530a379b	fed_multimodal/data/download_uci_har.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	iesl/xcluster	16eab0012f570878017c3f96343ac5b858a35de9	bin/data_processing/download_glass.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	iesl/grinch	80685bf636086744f0a922729f72b190deeebed9	bin/data_processing/download_glass.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	google-research/google-research	b58316bfe718ba898b4a6f332624186b17140061	dense_representations_for_entity_retrieval/mel/mewsli-9/get_wikinews_dumps.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	microsoft/azurelinux	dfc4a00e28bc586d935f65cfb604f5250a0ba5e2	specs/m/maven-surefire/generate-tarball.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	google-research/google-research	b58316bfe718ba898b4a6f332624186b17140061	dense_representations_for_entity_retrieval/mel/mewsli_x/get_wikinews_dumps.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sokkalf/hubro	7d279cee0ca43b9ca8fd7e2803d24ba6270730ac	scripts/setup.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	amzn/pecos	fff0ee274a3ae311f937523a8e62485dcd2b659f	examples/MACLR/dataset/download_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	adityatelange/MobSleuth	7ec531bdc7b15c9cca805370c73a061092167c3f	install/jadx.sh	MIT	listing	Uses the home folder
+wget	php-ai/php-ml-examples	2432a8573ed87c63c0d6284aacbd89688d50de8b	bin/download-mnist.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	nf-core/airrflow	601bbe64a4a035b531b70626eeacca9770100e6e	bin/fetch_igblastdb.sh	MIT	listing	Downloads a tree of files whose size was not known; downloads data whose size was not known to be under 20 MB
+wget	HorvathLab/NGS	faf40fa6f8faa952d11fdbbdf6e309bc069a8929	SCReadCounts/data/dlgene.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	HorvathLab/NGS	faf40fa6f8faa952d11fdbbdf6e309bc069a8929	SCReadCounts/data/dlexons.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	HoverHell/dotfiles	c43563400e3e39cd36d3e5b6afe3cb68f20c9b28	homedir.available/.aerial_screensaver/update_cache.sh	Apache-2.0	listing	Uses the home folder
+wget	sharkdp/quizzity	64399da6c9249769e87853009684f4e952916bce	geodata/build.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	hyperknot/country-levels	3f200da4c806382273dce542ab79b65705be436b	scripts/fips/download_shp.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sokkalf/hubro	7d279cee0ca43b9ca8fd7e2803d24ba6270730ac	scripts/setup_build.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sharkdp/quizzity	64399da6c9249769e87853009684f4e952916bce	map/quizzity/download.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dadelani/sib-200	efad32e0fc601cfbfdf5ca80672f29697f6f401f	get_flores_and_annotate.sh	Apache-2.0	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	instadeepai/og-marl	f4eb8f03c0f1b8e2a0fa3479af92379afd0f83a9	install_environments/smacv1.sh	Apache-2.0	listing	Uses the home folder
+wget	planetmarshall/lldb-python	4b5bafd31ea738407b3d07418808f67d79ab849c	download-llvm.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	NVIDIA/NVFlare	2efdf7e4792921b27b9a71dd177cfadb76e02616	examples/advanced/sklearn-linear/prepare_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	instadeepai/og-marl	f4eb8f03c0f1b8e2a0fa3479af92379afd0f83a9	install_environments/smacv2.sh	Apache-2.0	listing	Uses the home folder
+wget	LPDI-EPFL/masif-neosurf	b522fdc537e0724e7c574753f9068f88e687c736	computational_benchmark/pdbbind_decoys/prepare_decoys_parallel.slurm	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	rbenv/ruby-build	f6cc2875acff3229f315cfe31d9bf9682020d4d0	script/update-jruby	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	PacktPublishing/Mastering-Scala-Machine-Learning	45f56dee067297d0fb4bbfc1f5e00231b7f02614	chapter09/bin/get_leotolstoy.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bareboat-necessities/my-bareboat	3c355af6f2937c08147c2ee3e59af444e6cb2b78	wikipedia/kiwix-install-buster.sh	Apache-2.0	listing	Uses the home folder
+wget	SlugLab/CXLMemSim	a9d46ecce92830455a666fb3b836fe67e6b2e245	artifact/run_gromacs.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	SlugLab/CXLMemSim	a9d46ecce92830455a666fb3b836fe67e6b2e245	script/run_gromacs.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	leshak/mbtiles-generator	4722c5a0dcb01a6251ee33db2d12a3a024cf3053	tilemaker/resources.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	AnySoftKeyboard/AnySoftKeyboard	abed1ab6a6253f00cab655c4836c9fb6f594bd6a	scripts/download_robolectric_jars_to_machine.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	davidgiven/cpm65	d0287f9582bf86934bfc3c44e6dc6c602ab378bc	scripts/get-roms.sh	BSD-2-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	slpcat/docker-images	8a53b2c8d1ff52aa9bd105a7bb85e7a9dcfa6bfd	stackstorm/st2-docker/bin/gatekeeper.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	furriest/radb-tools	df130c8055466f7799e7f0da1c16c4a0e75fb7c6	renew-db	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	shesek/bitcoin-ssid-ticker	49d8a2b6896a86d9b5ce2aa900f0711f84c6b80d	ticker.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	jgstew/tools	a58620e952ebf46b742eaaf5141155863cf91325	bash/docker_list_tags.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hellokaton/profit	d2649929c136e647f9bea1bd1c91e2a7f8c956b8	install.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	DiUS/pact_broker-docker	8d5c0872665c87282ddd79d71e71482507552b9b	script/release/next-docker-tag.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	cmu-l3/gym-anything	d444c61372f7858fe7d83e63a781cc86c4f4dfc0	benchmarks/cua_world/environments/gvsig_desktop_env/tasks/extract_bolivia_raster/setup_task.sh	MIT	listing	Uses fixed absolute paths
+wget	nodatime/tzvalidate	bc928b7d0e8e0f8d99e7f24ecb1cecc62ad7c805	scripts/detect_changes.sh	Apache-2.0	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	zcteo/pages-assitant	92ff32fad11c235a2563a21957dd21d5000ca988	update_img.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	alibaba/Alink	f549b436bfc0cb3f6ae9dafd2937a961626d37a7	shaded_libraries/shaded_hive_deps/hive-deps-2-0/src/main/resources/download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	momodalo/vimtouch	f34ad30e5a278efb4f2e1579b052caa6ac4ed5b4	prepare-clean-checkout.sh	Apache-2.0	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	cmu-l3/gym-anything	d444c61372f7858fe7d83e63a781cc86c4f4dfc0	benchmarks/cua_world/environments/pymol_env/tasks/antibody_cdr_sasa_analysis/setup_task.sh	MIT	listing	Uses fixed absolute paths
+wget	eukara/freecs	79893de18d34e9f55cbf4877283145e63bfab5f1	install_from_archiveorg.sh	ISC	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	zahodi/ansible-mikrotik	fb9c4eddd74c6665237a2dd5120b7c14c3cbadff	create_vagrant_mikrotik.sh	Apache-2.0	listing	Uses the home folder
+wget	rickysaltzer/impala-in-action	d4001be0bc265bf9c85487d65272baa47fde7c2f	ch07/NASA_to_csv.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	BobAnkh/ns3-parallel	12a7058d5b85ad0714f205e4bf0e0ee41f53fec0	setup-ns3.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	anguslees/k8s-home	d6e39ea0121f12ecb5f7daff9998472277b15ff7	download-kubelet	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	rbreaves/betterScale	f41ac1f40400215ef3ef41bf62c9938d66e211ca	install/linux.sh	MIT	listing	Uses the home folder
+wget	kitchenknif/SlowChinese	dd44e80c5144198b1da473e26ea97193aa011ea2	src/scrape.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bazelment/trunk	b007228163b94b20a0a11879806d089451c6c854	install-bazel.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	torch2424/dotFiles	f9c61dfde3249620c66e70e0961d70045977270a	.files_functions/speedtest.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ecell/id2id	75d6e87f449b18641828ecefd88f37a1958739cb	wgetdata.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	taykey/twitter-location-parser	c5dd28bf7da33c0131f92ffb2ca5f9ca22651f86	src/main/resources/data/create_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dwadden/dygiepp	271a3b71c7c9d01a8c30dfaeae2f5e37d4337779	scripts/pretrained/get_dygiepp_pretrained.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	labring-actions/cluster-image	9801ca82df881ef2fb449f7bd32958faa8cad197	applications/helmfile/latest/init.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	SeanHeelan/funserialize	006c798802bddb06f4d33f842ad3f2c81148423c	get.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	invictus717/MetaTransformer	b08a2bee6dae578bbbedd124859bfe4201181681	Tabular/get_data.sh	Apache-2.0	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	Cmdv/Hasktorch-tutorial	784bb0f56c03b35131d1912d9b2103a5667c934f	data/download_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	omarfoq/FedEM	996faddf865fd03c6852b7ffe64410e31b339e94	data/shakespeare/get_data.sh	Apache-2.0	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	conda-forge/pandoc-crossref-feedstock	d41c168b7df48b8f108f67fd6e2125f9f10afdaf	recipe/sha256sum.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ioos/Cloud-Sandbox	ca0604a4a27355b330353c7ded8a1ae00a7e24a6	cloudflow/workflows/scripts/getNOSOFSsorc.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	IRC-SPHERE/sphere-challenge	0320e1b59f757038a73947a7313784a00bbca508	get_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dshean/demcoreg	6a4d437a8becea9005942b1799665929aa3bead0	demcoreg/get_natearth.sh	MIT	listing	Uses the home folder
+wget	meta-soul/MetaSpore	f72e73bff63e53cf3411122bf79379886ef54549	demo/dataset/census/data_process.sh	Apache-2.0	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	fugue-project/fugue	8bf366ad8f00a800a6ae328fe5032218c1b95330	scripts/setupsparkconnect.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	capitalone/ablation	1b29263048a46e6e67e527314a7f553ed0441aae	ablation/data/download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ROCm/aomp	ff71de90e38b2c1be18bf8a47ae08380933086ff	bin/run_hpc2021.sh	Apache-2.0	listing	Uses the home folder
+wget	nemanjan00/uniread	20865c7acade8b8c3f605a2164df0a82de838cb1	devScripts/getBooks.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	UCL-ARC/rcps-buildscripts	3bb56faecc38723f6d6fb19a7ec294084a5b0b84	sbt-1.6.1_install	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	CarlFK/veyepar	9317b59aabd245f8f4148d22a7299468be3ebc9b	dj/updb.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder
+wget	jbaicoianu/janusweb	f0bb95f20bfb14c4fe60491ceeb9eb31816346c9	utils/release.binary.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	rababerladuseladim/proteodudes-evaluation	64035fa4cc934ff35ec75e3fdc1291e4e5d0457f	download_resources.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	ralfkundel/P4STA	b70907462bb1137b8c8b61d82614067b76811aee	extHost/goExtHostUdp/scripts/check_install_go.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	AppImageCommunity/pkg2appimage	c6b215fdd8b3d4df8de5e78debbe34ebea454259	legacy/thunderbird/Recipe	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	r-three/common-pile	9457f04a14cb2355ab00023420369d46ffd4a395	sources/stackexchange/get-dumps.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	ml4bio/RhoFold	6bdfbda720184409eb682ce08c05d258162ddc48	database/bin/download.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	omarfoq/communication-in-cross-silo-fl	01b2aa38af786df58051340563fa68ed0b57700a	data/shakespeare/preprocess.sh	Apache-2.0	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	ryukinix/lisp-chat	5548c11758a2e61e583730af7c1e289bc5901f9e	scripts/bundle_minify.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	LPDI-EPFL/masif-neosurf	b522fdc537e0724e7c574753f9068f88e687c736	computational_benchmark/decoys/prepare_decoys_parallel.slurm	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	cloudfoundry/bosh-package-cf-cli-release	60ee9598bb6715f51977df4af6da7a039f6ebea6	ci/scripts/download-cf-cli-binary.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	phil-davis/HadoopRPi3	cf2a7d9d3a9f2d76c8fd64596b3df49061424e10	scripts/gettextfiles.sh	Unlicense	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	esbon125/tandem	b841e5913344e70b827ecfcd858c8583ecc9e392	trunk/mpeg2fpga/tools/streams/retrieve	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	spallas/time-attention	bed28bd3326dcaddc1c63f297aa0bf75a367f08d	get_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	drjerry/cve-score	e2fd088e52c0dfec15bfab35c3646b6942431e1a	curation/fetch-nvd.sh	BSD-2-Clause	listing	Uses the home folder
+wget	arcticio/weather-simulation	39526091d67c760be1104563965b04990ab56a2f	data/wget-rtopo2.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	julien-duponchelle/rocher	13daade1e0158c722e5efa32e626d2caca541d9e	update_editor.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	espnet/espnet	f47519eecca759577d5a816516d41f4f6b3a4289	egs2/voxtlm_v1/lm1/local/data_vctk.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	yuhonas/zsh-ansimotd	23056e3a992b958ad034eefd4086955d1b989557	zsh-ansimotd.plugin.zsh	MIT	listing	Needs zsh; uses the home folder; downloads a tree of files whose size was not known
+wget	anyways-open/tilemaker-processing	57b7e771d775d83a16c10d84e6ae4325ffe3d0f4	get-coastlines.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	stylus-diffusion/stylus	83ba30d6c827bea36b26139c1efe0eb75a39070a	setup/download.sh	MIT	listing	Uses the home folder
+wget	AlgoCompSynth/FPS-100-Resurrection	d098815bbf66678f000b21945719fabf78f0ddbf	Desktop-PiOS/2_download_documents.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder
+wget	CopterExpress/clover_vm	e2c43a8579801d8aa0d2dae45d9621f840c3675f	build.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	noxafy/Programmchen	1fc6756a15f31b82788bd94bca9fdea18cdb9b51	xkcd	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	polymergames/jdiamond	60cce36882988d2b02833648cf2ea9988eed85a9	install_deps	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Ali-Parandeh/Data_Science_Playground	c529e9b3692381572de259e7c93938d6611d83da	Datacamp Assignments/Data Engineer Track/6. Data Processing in Shell/6_wget_limit-rate.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	labring-actions/cluster-image	9801ca82df881ef2fb449f7bd32958faa8cad197	applications/minio-operator/latest/init.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	raminmh/liquid_time_constant_networks	4a8a4fa22a91c4067b6944a264819ff30a4aae9d	experiments_with_ltcs/download_datasets.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	JacksonGL/NPM-Vuln-PoC	e7e75e7922436f623317c703843810a1af8b6b17	directory-traversal/unicorn-list/PoC.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	apache/orc	b16842897e23167e63bd52f87b5297ca05739e69	java/bench/fetch-data.sh	Apache-2.0	listing	Needs zsh
+wget	bareboat-necessities/my-bareboat	3c355af6f2937c08147c2ee3e59af444e6cb2b78	SMAC-M/noaa_enc_maps.sh	Apache-2.0	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	xtompok/osmawalk	fc63a36deaffaaebfd5022235bd3c4cb134d3cb2	osm/prepare.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	cloudfoundry/bosh-alicloud-cpi-release	c10d65c9cd34ff25d64f50cd1276d719d609033a	ci/tasks/build-candidate.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Gsweya/rag_kro	5f0d719eb2196bf8448eb652e18c07cf8002053a	infra/docker/python-base/fetch-wheels.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	vsco/bazel-toolchains	519efd0b3275e4cf1ffa03f3c3fb80c7d8f7c60d	scripts/install_bazel.sh	Apache-2.0	listing	Uses the home folder
+wget	NVIDIA-AI-IOT/deepstream_lpr_app	b645d32888f2609fffa5dedd958a3a2df60cb120	download_ch.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	milahu/alchi	9c933e63bc601f189cde914ed0abbe87dc9454fe	src/scripts/chat-fetch-images.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	tum-ei-eda/muriscv-nn	b40bff113d73945113e9daf0c091f0a790bef173	Toolchain/download_helper.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	SerrpentDagger/feathers-and-flame	381dc2fd4484b826df40a0c19bac9e57d3ba0659	script/mullvad.sh	MIT	listing	Uses the home folder
+wget	mkirsche/sapling	4bbe08ecabd2d7d05f0c7ad1369fef7d0de8cc85	eval/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	apache/shenyu	8487fc729865f2396804591a8db5c548f49d9aaf	shenyu-e2e/shenyu-e2e-case/k8s/script/storage/storage_init_mysql.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	NVIDIA-AI-IOT/deepstream_lpr_app	b645d32888f2609fffa5dedd958a3a2df60cb120	download_us.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	yexilein/pyroc	a273fd4a9302000a4b2ee793c89482feb3ea0e0b	01_data/01_download_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	apache/zeppelin	d8cdf85874198894d42250c3283bf5e78ea5f0ee	testing/downloadSpark.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	apache/kylin	f829ff95e159f111156d2533f54e113a5f06d451	build/release/download-influxdb.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	njanakiev/openstreetmap-data-science	ed87005c3226ebd0b99dedf32df8361d84d777cc	prepare-data.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	weironz/cluster-image-crio	bfd1b03ddd3c38609672edcd882daea2908b4db3	applications/cilium/latest/init.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	JacksonGL/NPM-Vuln-PoC	e7e75e7922436f623317c703843810a1af8b6b17	directory-traversal/cyber-js/PoC.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	tum-ei-eda/muriscv-nn	b40bff113d73945113e9daf0c091f0a790bef173	Toolchain/download_helper_new.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	haddocking/arctic3d	824ce485ae6ff2ae2b4db592e7c8756cddbd1604	install_blast_deps.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	crate-ci/committed	0df161b3fcc3c4810a76054fe71c38e9ed5ada70	action/entrypoint.sh	Apache-2.0	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder
+wget	mit-ll/air-risk-class	eba3aec61443f2a03f1b8959b32543de001c6f63	scripts/setup.sh	BSD-2-Clause	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	censusreporter/census-postgres-scripts	97a5a4a8661de02a44b8a1074e32e14639f875ba	02_download_dec_2020_pl94.sh	MIT	listing	Uses fixed absolute paths; downloads a tree of files whose size was not known
+wget	mrflip/chimpmark	574f421a1e5374180aa43c6ddcb0e8931ef0ab15	bin/fetch_daily_weather.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	NASA-LIS/lisf-test	59e0206a0c8ddef4704b172dfd220e6285442478	ldt/testcases/Param_PRISM/wget_prism_clim_portal.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	NASA-LIS/lisf-test	59e0206a0c8ddef4704b172dfd220e6285442478	ldt/testcases/Param_PRISM/wget_gdasparms_portal.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	Neofonie/DockerBasics	d513937395d7e9a3b540b955a5e6ea609d982bed	docker_API/wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	NASA-LIS/LISF	1d710b3d63be84cb9ed5278cd99f0073a5c4e775	lis/testcases/surfacemodels/land/geowrsi.2/wget_testcasefiles_portal.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	kmjoshi/text_classification	6d852798f05ac8628034a44e105a6667f19597b8	EmotionAPI/dl.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	wrenth04/download-scripts	3c6ac7fc4f3a008a780b77376579a9797c617afb	bilibili/bilibili.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	securitybunker/databunker	77bf44cd4889ce685349a76362cf0d0bc5049606	health-check.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	censusreporter/census-postgres-scripts	97a5a4a8661de02a44b8a1074e32e14639f875ba	12_download_tiger_2018.sh	MIT	listing	Uses fixed absolute paths; downloads a tree of files whose size was not known
+wget	theilluminatus/scripts	fa266092ffd5e29281d2480ca0665106567fccfa	EHCrawl.sh	Unlicense	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	microsoft/MInference	eaa226e211caf3ae2d523e5abc3805b354b2770f	examples/run_hf_streaming.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	Sotera/DatawakeDepot	7fcb4849c377b410161a43646f7eccb2e0b7edf3	browser-plugins/firefox/_runFF.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	gbl08ma/waarm64	5bc4a58e34d3feaaf8f3221968cd743ddb112171	bench/gpu/firefox-pages.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sleepierbear/cableReboot	07c1a9061954a02ae7a5b66e578fa929fe71670f	cableReboot.sh	Unlicense	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hail-is/hail	0d0bf97fd28fdeb8b369fcd9371d7bacc6b1841b	datasets/extract/extract.Ensembl_homo_sapiens_features.GRCh38.sh	MIT	listing	Runs gsutil, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	allenai/SciREX	7daad660fe94f504433590b7a781cfabe1e179c6	dygiepp/scripts/data/ace05/get_corenlp.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	litian96/FedProx	d2a4501f319f1594b732d88315c5ca1a72855f50	data/shakespeare/preprocess/get_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ttbnl-2024/epilogue-site-public	47ff29f35bdd65aa9775c463bea3c4f9691df944	posthunt/export_site.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	shaal/DrupalPod	ada1cad5dd5b7b4884955a1b398e4ecd42084c63	.gitpod/utils/send-a-message-gitpod.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	P3TERX/script	9b47e9a1ac099f3394dab0ee610ac3cd9acd2fa9	fclone.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mco-gh/wikidata	8091b30afb76903f5d34611aff030b071b7afdcc	src/entities.sh	Apache-2.0	listing	Runs gsutil, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	hail-is/hail	0d0bf97fd28fdeb8b369fcd9371d7bacc6b1841b	datasets/extract/extract.Ensembl_homo_sapiens_features.GRCh37.sh	MIT	listing	Runs gsutil, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	mco-gh/wikidata	8091b30afb76903f5d34611aff030b071b7afdcc	src/articles.sh	Apache-2.0	listing	Runs gsutil, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	the-days/the-days	40b9d1a0ccadade8f285b59505882d1fccdea852	scripts/download-data.bash	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	lh3/miniasm	2cd690de1e6af3e0438b7df0a99dd3e3b27ad6f9	misc/demo-ecoli-pacbio.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	SMILELab-FL/FedLab	92552a742debc9d7bcf06378720c92fe90e15aa3	datasets/shakespeare/preprocess/get_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	callmesoul/phicomm-k3-flash	e9c7bde2210afd89ebe3d78e3a8f34bb541d3166	tools/singbox/select-node.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	reinterpretcat/lfs	2984932c4668278a97c31f72f7bcb51399a2b0c6	scripts/prepare/3.1-download-tools.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	neurogenomics/EnformerCelltyping	7e739dde4e4d9680901795b503ddcabf55070ef8	bin/liftover_to_hg19.sh	MIT	listing	Runs parallel, beyond the ordinary tools this collection allows or with files it does not carry
+wget	tdewolff/minify	5fd25646063017732b7be91d199fd52dee4d9803	publish.sh	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; uses fixed absolute paths
+wget	jayleicn/TVQA	dfb0e5fe4582efca574dfddfeafd1008db3b33ef	download.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	greenelab/tybalt	644f34ab0d4b0835f1b7ae5e9074f5ae4b6b45c8	download_data.sh	BSD-3-Clause	listing	Downloads data whose size was not known to be under 20 MB
+wget	nlp100/2020	71f600c78e1987b846f9cd1466e230e20a7a772a	data/build_alice.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	JeremyMeinke/mm_astronomy_stacking	13908bdcaffcafbd4ba61bd5491b029105245dea	data/pull_spt_masks_wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	openeventdata/es-geonames	1613e77b32282a7509b97238a31cf8ecd628e6d3	logstash/create_index.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	maxall41/RustSASA	69d6a6f3f1595d50e02449351e20a6bbcdc52aeb	paper/eval/scripts/get_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	davewongillies/MiSTer-speedtest	b272263cb3c08cfeaa115eb0b1a8b2450a47cefa	Scripts/speedtest.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	UCL-ARC/rcps-buildscripts	3bb56faecc38723f6d6fb19a7ec294084a5b0b84	go-1.25.4_install	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	binpash/hs	0d2240c7397d318e67d16edc7125a85a0aed39d6	report/benchmarks/dgsh-tryoverhead/setup	MIT	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder
+wget	hackoregon/2019-transportation-data-science	beb6e027320b269beac346e1fdb25b1f9c826dfc	src/data/lodes-download/download-raw.bash	MIT	listing	Uses the home folder
+wget	mosaicrown/mondrian	d83e82306427cdbb462e9751662e4f8af7218b0a	download/download_usa2018.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mosaicrown/mondrian	d83e82306427cdbb462e9751662e4f8af7218b0a	download/download_usa2019.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	oils-for-unix/blog-code	3947b6c0170fcf1d361573c1d9e62237494698ee	htm8/crawl.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	grafeas/kritis	3348562cec04c175bd0fdf7cbd4e26ed73797e71	hack/download-codegen.sh	Apache-2.0	listing	Runs go, beyond the ordinary tools this collection allows or with files it does not carry
+wget	NCBI-Hackathons/MutPredMerge	9d1c596179316c43d19762419c61e8f8d16f38f6	install.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	teddysun/across	fdb40962837b2e24bc94b87c2b1786ad2308489a	docker/trojan-go/build_trojan-go.sh	Apache-2.0	listing	Runs git, go, beyond the ordinary tools this collection allows or with files it does not carry
+wget	nanotechid/supreme	bc8322c1f01965e75bfdd8d023761f9bda847038	menu/m-trojan.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	codeship/scripts	84c1aa35ae482acd8997d6fb177a0f7223ecea52	packages/elasticsearch.sh	MIT	listing	Uses the home folder
+wget	v613/toonily-dl	da2b764080512ad0b463a75c543ddc6815bcfba5	toonily-dl.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	brentp/slivar	a04aa8a39c7f9aa69e5cbac30a19620061635a6f	paper/giab/get.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder; uses fixed absolute paths; downloads data whose size was not known to be under 20 MB
+wget	Facico/Chinese-Vicuna	bd1658d70f66113eeb41e05e91f0754fa9dc845a	tools/download_llama.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	wangkenpu/Adaptation-Interspeech18	576206abf8d1305e4a86891868ad97ddfb2bbf84	kaldi-wangke/egs/svhn/v1/local/prepare_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sdmccabe/commuter-network	9fe4d7adf47bcb81f26de001adbde28e1dfc6118	construct_networks.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	CDCgov/datasets-sars-cov-2	7825be4af7f66cd4d0eb25c8b268ae3f44d66e1f	t/00_env.bats	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	hatixntsoa/tryhackme	0313a3702e0843d21c03c565140993fe47111aad	red.team/borderlands/exploit/wget.command	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	chrschy/fact-finder	ca57d1b9e3683d026ae52c3662b016781d26cc97	neo4j_primekg/import_primekg.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry; uses fixed absolute paths
+wget	enuno/ansible-anon-relay	bfbfc6b986b38485910a3a33e5e422d6dee096e2	roles/anon_relay_socks/templates/system_proxy.sh.j2	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	alombarte/raspberry-osmc-automated	5ea1ad47290804eb676c7147254754a953563b3e	bash/download_magnets_in_rss.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	csivab/do-288-code	ab39aad714cd4db5c714eac0c6e6ec7ef49c9daa	quotes-template/prepare-env.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	sunjerry019/photonLauncher	5abbe6f1fcd8ba5e8a0f7790ffd0b724248292cb	linux/robin/.bash_login	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	schism-dev/schism	f45fbba7ace18ec1a5caa3b5b0f646fd18dcce98	src/Utility/Pre-Processing/STOFS-3D-Pac-shadow-VIMS/River/download_temp.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	akash-network/awesome-akash	f036bf56907b1e5d2e24e2809be3eb23109b2a09	bminer-c11/entrypoint.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	declare-lab/conv-emotion	6128ca20e9c736605cce7e99d5d95db0356c35f5	COSMIC/feature-extraction/roberta_preprocess_iemocap.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	dwendland/i4trust-poc-ai-service	c8a8f6ff9d7785f27c885d3a09c493a401efe2ed	docker/marketplace/init/init-rss.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	espnet/espnet	f47519eecca759577d5a816516d41f4f6b3a4289	egs2/swbd/asr1/local/swbd1_data_download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	hirofumi0810/neural_sp	b91877c6d2a11f06026480ab422176274d88cbf2	examples/swbd/s5c/local/swbd1_data_download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	PaddlePaddle/PaddleSpeech	6b25a400008d393f9c3af837b3c692b17f29ee1a	demos/TTSArmLinux/download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	alexisdal/agv-line-follower	538dfce20354508744df338a26d4f6d68ac6095b	raspberrypi/pi3_client/my_wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	av/harbor	3d834d99c6bf40968992c7a31042e46d21f91049	services/ollama/init_entrypoint.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	kimyy308/MAMS-	a1b77e4a62af6271a0e3f0750c02b06a7b0963c0	Shell/NOMADS/NOMADS_wget_old.sh	MIT	listing	Uses fixed absolute paths
+wget	OCR-D/quiver-benchmarks	92ea1df976d342f4ec5e14086e57ab948cecbec0	scripts/prepare_reichsanzeiger_sets.sh	MIT	listing	Runs git, python3, beyond the ordinary tools this collection allows or with files it does not carry; uses fixed absolute paths
+wget	isarandi/posepile	bc129c3bb08a30f7fd6e164c4c527d39c82d6a14	src/posepile/ds/aist/main.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	kimyy308/MAMS-	a1b77e4a62af6271a0e3f0750c02b06a7b0963c0	Shell/NOMADS/NOMADS_wget_org.sh	MIT	listing	Uses fixed absolute paths
+wget	yajiemiao/pdnn	79d6e6c62d72a102b218a26bb70593f379f6a55a	examples/mnist/run.sh	Apache-2.0	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; uses fixed absolute paths
+wget	salesforce/HIVE	9b10442a73061ca99bbbe57d58f34343fe5066e8	scripts/download_instructpix2pix_data.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	covid-19-net/covid-19-community	8b299e56c1af9088218b3278801fa18fa0da5da6	scripts/download-SIFTS.sh	MIT	listing	Downloads a tree of files whose size was not known; downloads data whose size was not known to be under 20 MB
+wget	skovaka/uncalled4	b3993fab379e8e534947ce80fe97ecd008ef6f83	example/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	brainiak/brainiak	d80ef11b6d384174abac5db3dba41cff16105992	docs/examples/eventseg/download_data.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	HakamShams/Synthetic_Multivariate_Anomalies	12161f70053dac20bce5c72ec335390cd9f16e51	scripts/download_synthetic.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HakamShams/IDEE	c334cd542a5936a814e482cfe88396672f81f0fa	scripts/download_noaa_cerra.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HakamShams/RiverMamba_code	7550db1245b3129ad904ef8257284dd6262faabf	scripts/download_cpc.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HakamShams/RiverMamba_code	7550db1245b3129ad904ef8257284dd6262faabf	scripts/donwload_glofas_static.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	evo-cloud/hmake	a8f88aa1b9ea64920b11f23dc5a975599e231cbc	examples/linux/fetch.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HakamShams/IDEE	c334cd542a5936a814e482cfe88396672f81f0fa	scripts/download_cerra.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	brainiak/brainiak	d80ef11b6d384174abac5db3dba41cff16105992	examples/isc/download_data.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	isaaccorley/torchrs	baafb7e639859c74f076ad27a104f6b5bf7cee91	scripts/download_advance.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	atomicarchitects/nequix	df1c5888cd30d6aab057ffd2d862a4728d3353df	data/download_mptrj.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	nodeg/dotfiles	831690398f394288235fbb0cebc1094fe761993f	arch/aurfetch.sh	ISC	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	fabiospampinato/graphviz-wasm	609e7486c8d092a6d9a81d5d5e46bff31376795d	graphviz/update.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bradkav/BlackHolesDarkDress	4df44248e77f2129459208b35207207512febd3f	Nbody/GetAllSnapshots.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	hfs/landuse_without_buildings	48bfdb51449decbb0caae7b724fbf1bb8acd61f9	01_download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	Ubuntu-Web/iso	8cd7ac3b03052e4ecfe773a83f40b082445fee6c	fetch_build	BSD-3-Clause	listing	Downloads data whose size was not known to be under 20 MB
+wget	openradar/AMS-Short-Course-on-Open-Source-Radar-Software	9c668386b747f654deeb91e19cf2ac823139b38b	data/provision_data.sh	BSD-2-Clause	listing	Downloads data whose size was not known to be under 20 MB
+wget	casscauley/under-construction	fed7bca583b72de1791661d8093eaccd1ac0995f	_wget.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	orf/git-workspace	eda0a9937490e04131f0e5e0c6166b9cce980ec5	scripts/update_graphql.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	HITB-CyberWeek/hitbsecconf-ctf-2021	aa895951cf20c4799faa17bda38883b5cd156a76	services/sandbox/sandbox_vm_image/build_and_export_image.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	slab14/IoT_Sec_Gateway	89e9f5b16a0e3a9557c353dc844289eed2464c02	VMs/getUbuntuISO.sh	MIT	listing	Uses the home folder
+wget	bradkav/BlackHolesDarkDress	4df44248e77f2129459208b35207207512febd3f	Nbody/GetExampleSnapshot.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	OptiMaL-PSE-Lab/DeepDock	ab1e45044c5e0a69105b48d09ea984c6a5ebc26c	data/get_deepdock_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	video2game/video2game	7bcf8ae754240b9fd2de75a154eb73c75a146b79	scripts/priors/prior_download_ckpt.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	microsoft/scFM-dataselection	3cae27194f3ebe6257e61e27437eea203e1f526d	data/preprocess/download_spikein.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	MaastrichtU-IDS/d2s-core	f4401393532807752d0817523b6b4f9754609104	archived-datasets/ugent-covid-kg/download/download.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	gogetdata/ggd-recipes	32827f95d6a74484c04571c6f43fef49a7118193	recipes/genomics/Homo_sapiens/hg38/hg38-phastcons-ucsc-v1/recipe.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	gogetdata/ggd-recipes	32827f95d6a74484c04571c6f43fef49a7118193	recipes/genomics/Homo_sapiens/hg19/hg19-phastcons-ucsc-v1/recipe.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	UTS-AnimalLogicAcademy/open-source-rez-packages	09230ac01f135403907d8d35640d5e8e6a0615e5	boost/1.67.0/setup.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mims-harvard/TDC	c310c35f27e3f506411018ac43d97b8ba23ca652	examples/generation/docking_generation/guacamol_tdc/guacamol_baselines/fetch_guacamol_dataset.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	AminZibayi/HoneyMap	256f6423dd82404995971676eb4d71aceb1c1438	DB/db-dl.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	adityajn105/brain-tumor-segmentation-unet	107f0e8d4cb7db93ce72af6a7a4de9445cacb0eb	download_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	yutake27/HMDM	a16c6e77cae9509ccf49140171797680068709aa	PDBseq/getPDBseq.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mlcommons/tiny	4addd0fa08d216e20637637874e084895f289da4	benchmark/training/anomaly_detection/get_dataset.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	genecyber/pkgbuilds	a6efae4a42bb6b44d372255e92b8c14e35d46737	wgetpkg/wgetpkg	Unlicense	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	nicola-decao/BNAF	da43f564aa335a5a32922118316c70bb5c3d861c	download_datasets.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	jlibovicky/deep-learning-stories-analysis	b2e29bb580d007d62a68c580901f3fc8e8ce7b4b	data/download_and_process_arxiv.sh	BSD-3-Clause	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	daler/metaseq	fa875d1f72317aa7ef95cb128b739956b16eef9f	.install-tabix.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	woodbri/vehicle-routing-problems	aae24d92f46a6b1d473ad8f4ec6db9c96742b708	tools/osrm-work/uruguay/wget-latest-uruguay	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	sslab-gatech/branch-shadowing	60f139c8a20ee66081d1fa0824086f45fb39572e	linux-kernel/get_patch_kernel.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	karchern/network_connectivity_queries	c47e6fa4b5c68bdbdcf64791046764920911cd7f	aux_scripts/download_networks.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	SaracenRhue/myScripts	2b6ecd42a1a03c441c6cbc1d299209782fca9196	get_iso.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	gardenlinux/FeOS	6c592e63000332d92e117b201112a9f939bff282	hack/kernel/mk-oldconfig	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	gardenlinux/FeOS	6c592e63000332d92e117b201112a9f939bff282	hack/kernel/mk-menuconfig	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	seignovert/cv	985e412d5e18b7ffc7adff1727444bf6a9087cac	docker/texlive.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	BYU-PCCL/DL-MPC	33f8b7a75fcae0f89103f64c5c82c7940cf52262	download_linux.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	THUDM/SelfKG	bb3ee4da1d942f31d5417d863496aae4d3c11f6c	data/getdata.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	eatenupme/cnblogs-theme-blogure	836e2513e23bb14aef8e71d37c918a05347d68e6	.merge	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	jianglab/map2seq	73b0b16cbf1785061d492a38c41e6963a85ea409	findmysequence_lib/examples/get.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	ADLINK-IST/opensplice	a4818af5f5931834501055cd7ce2339de4f0af13	scripts/install_dep.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	deepin-community/httpcomponents-client	00281567687aa536f9ef530fabb92aa6b92d94a2	debian/orig-tar.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	griggheo/docker-deep-dive	5269ef82cebc14770bf2b37d95e40240b98cfe97	runc_example/create_alpine_container.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	vmiklos/vmexam	a6ff1f05d931c5859a9ede56e72ed92221404423	virt/install-ppc.sh	MIT	listing	Runs qemu-img, qemu-system-ppc, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	duncanwp/ESEm	ed2660fbeb74b18c71a13da58b404559bb784545	postBuild	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	milahu/alchi	9c933e63bc601f189cde914ed0abbe87dc9454fe	src/whoaremyfriends/src/bootstrap/update.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	bcbio/bcbio-nextgen	594339fd1a9694c8f8ed61084e2bd5740cfd59b0	config/examples/rnaseq-seqc-getdata.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	beringresearch/macpine	ba8fad55f9ca98a5e041faa40d81f918b77408ee	scripts/build_alpine_aarch64_machine_image.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	atomicarchitects/nequix	df1c5888cd30d6aab057ffd2d862a4728d3353df	data/download_pbe_mdr_preprocessed.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	Alessandro-Gobbetti/MTSSL_for_Label-Efficient_Learning	3dfaa29e25e95ed10b4cb1145a268209fb2e336a	data/download_uci_har.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	DevCycleHQ/python-server-sdk	faf7fdab7618787de00980604870b2643d5c787e	update_wasm_lib.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	RMeli/Covid19	47ca4a60974147fbaa50409193db0819aac0c792	data/get.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	egan/scripts	c2c3c8e6cae27f045e30fca26af197e65bd16bf1	aurget	MIT	listing	Uses the home folder
+wget	dargilboa/mdma	8ed4afc731936f695d6e320d804e5157e8eb8a71	download_datasets.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	amarullz/libaroma	46aff767d60c27e17d3f1a71730d950d8844842b	libs/zlib/update_zlib.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	r0chd/nixconf	899b6678666051f6d842445ab3b00e98920abe75	modules/overlays/river/update.sh	MIT	listing	Needs the Nix shell; runs list-git-tags, beyond the ordinary tools this collection allows or with files it does not carry
+wget	Frankkkkk/docker-overpass-api	f582f5b6ceefb9156371628eccef9ee6dfb5ad74	init_db_from_osm_planet.sh	Unlicense	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	COVIDmodeling/covid19_data	f428240aefe375a518b3f53881f96b6bb9e13163	code/get_ECDC_data.sh	MIT	listing	Runs git, python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	marl/medleydb	537bb7bad0601fc58e4fff8404f71658b86ef60e	.travis_download_mdb.sh	MIT	listing	Uses the home folder; downloads data whose size was not known to be under 20 MB
+wget	IFRCGo/ifrc-covid-dataviz	d2c0b877105a1f9eee09a2f7ee3cfcdf79877778	getdata.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	microsoft/CodeXGLUE	ac74a62802a0dd159b3258c78a2df8ad36cdf2b9	Code-Code/CodeCompletion-token/dataset/javaCorpus/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	MaastrichtU-IDS/d2s-download	9ecd4b3dde4d9e86e893046aba2bada8d6131efd	datasets/pdb/download.sh	MIT	listing	Uses fixed absolute paths
+wget	kuixu/cryofold	8c63e66052108c61d4ce7397cb026a7fd62e6c68	exp/f5/dl_emdb.sh	MIT	listing	Uses fixed absolute paths
+wget	HiDiHlabs/SpatialLeiden2-Study	7a0d87292c0deaa838780beeae5b68718d5f4f3d	downloads/SpatialGlue.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	bcbio/bcbio-nextgen	594339fd1a9694c8f8ed61084e2bd5740cfd59b0	config/examples/giab-validate-setup.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	jonandergomez/programming	90b5c8d29610c493ddd199a5b8673b614a573121	examples/covid_19/scripts/download_data.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Frommi/miniz_oxide	760072554b0e80efc832a681e3affba1e652a030	performance.sh	MIT	listing	Runs g++, perf, beyond the ordinary tools this collection allows or with files it does not carry
+wget	MaastrichtU-IDS/d2s-download	9ecd4b3dde4d9e86e893046aba2bada8d6131efd	datasets/kegg/download.sh	MIT	listing	Uses fixed absolute paths
+wget	hstin-de/gocoder	128c0d8d43fb52c44530828606206d8e82e79dda	download-data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	automl/masif	6afe77e8c0f28c301d3071529f911a8a989d553c	bashfiles/download_lcbench.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	NCAR/ml-ocean-bl	9bb118a0d014a5969491d98e5f8ea4f96bc41892	mloceanbl/wget_preprocessed_surface_argo_data.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	cnicodeme/tldparse	7eba1d046143a36b216be798201546ac0c29f746	publish.sh	MIT	listing	Runs git, python, python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	RoniGurvich/Peptriever	fa345e5485c1f60fe03eb87e467d8418e2d96144	peptriever/data_sources/pdb_sequences/download_pdb_dump.sh	MIT	listing	Uses fixed absolute paths; downloads data whose size was not known to be under 20 MB
+wget	juanshishido/okcupid	46c6de7121a5d884686026ead692cb0985bccc23	data/getdata.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	GoogleCloudPlatform/training-data-analyst	55c49a83ce3e769f8dd952b578e6c8c9ea304b23	courses/data-engineering/demos/covid19/import.sh	Apache-2.0	listing	Runs bq, gcloud, beyond the ordinary tools this collection allows or with files it does not carry; uses the home folder
+wget	shellandbull/land-price-analysis	6255d16b000e9f705179b0409f3485db10e4cc74	bin/download-data	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	rubber-duck-debug/qml-lightning	ee9c8f57bb178a5a334bcd1c37fb0328b736b74f	examples/get_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	CJSen/lsx	71ed304f6d5d90845838fc9c197663b83cf26d37	build.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	NCBI-Codeathons/automated-sc-RNA-seq-analysis-in-the-cloud	0cfd253a548e7fdf5e5fa8204e52167ce7472f7f	download-data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	ClickHouse/ClickHouse	c2b4d06e1859ba5397a1dadff99d231100664fe7	src/Functions/URL/tldLookup.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Kostiskat/kvstore	13647e09c4478b57423ebc9881e177ded51f1f80	scripts/build_docs.sh	Apache-2.0	listing	Runs doxygen, beyond the ordinary tools this collection allows or with files it does not carry
+wget	wwone/RSSScripts	23310060d2d1b28f95c86ff3166b4f09ee56b336	OnlinePhotographer/getphoto.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	learningmatter-mit/PatentChem	f3ad16be4d447d49566f14a2f48fa76e3e3abdd6	download_from_zenodo.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	modsim/molyso	9ee9eaef5751e6e53c2673b62c94c8ddf5df692e	examples/get-datasets.sh	BSD-2-Clause	listing	Downloads data whose size was not known to be under 20 MB
+wget	Probe-Particle/ppafm	f37a09bb4fcab8e2e2ac8c36dd3f2d9d901abd06	examples/FFPB_KPFM/run.sh	MIT	listing	Runs ppafm-generate-elff, ppafm-generate-ljff, ppafm-plot-results, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	japinol7/movies_lib_explorer	9ea20dece05b4be1b56c2bc005d83038b4c72324	extras/wget_update_static_dependencies/wget_update_static_dependencies.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	jrl-umi3218/mc_rtc	35ba3fe39f7cdd14a1006115157a5c403b4acb67	doc/setup-local-assets.sh	BSD-2-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	SBU-BMI/FeatureScapeApps	2947051cd187353007e5dcb9461119d69543c239	css/vendor.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	huangyh09/brie	8d270fd0089f66afb83e0e6ef9d340bc97c8a34a	examples/gastrulation/prepare_anno.sh	Apache-2.0	listing	Uses the home folder; uses fixed absolute paths; downloads data whose size was not known to be under 20 MB
+wget	unilight/sheet	bb37148ed3cc57d978b46b48ada7e1e6638ae902	egs/bc19/local/data_download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	NixOS/nixpkgs	652b898ee6f3ba8b801181bee19ac369a5bd7799	pkgs/by-name/wa/waylock/update.sh	MIT	listing	Needs the Nix shell; runs list-git-tags, nixfmt, beyond the ordinary tools this collection allows or with files it does not carry
+wget	unilight/sheet	bb37148ed3cc57d978b46b48ada7e1e6638ae902	egs/bvcc/local/data_download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	vappiah/bacterial-genomics-tutorial	a1adf03b7afffb00e8617004ffff3ccb0652f7d7	download_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	twitwi/vuejs-python	55e16cf11ef3048e91906aa03fa49b7263a630f8	update-static.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Probe-Particle/ppafm	f37a09bb4fcab8e2e2ac8c36dd3f2d9d901abd06	examples/PTCDA_Hartree_dz2/run.sh	MIT	listing	Runs ppafm-generate-elff, ppafm-generate-ljff, ppafm-plot-results, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	fossasia/visdom	8148f4a07b303cc58d7f8e54d7288e990cb06538	download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	conveyal/analysis-ui	e5cabde2f6f1b6a35db9b2328630fad1691b2653	cypress/fixtures/regions/download.sh	MIT	listing	Runs osmium, beyond the ordinary tools this collection allows or with files it does not carry
+wget	etzinis/sudo_rm_rf	cd00f2e21f7ad6281360cdf24ade36f84b0fbad6	pretrained_models/download_pretrained_models.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	marado/RNID	44e66eabaf165b7d122ebf2fd83cc4d061a976fa	scripts/48-insa.sh	CC0-1.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	NixOS/nixpkgs	652b898ee6f3ba8b801181bee19ac369a5bd7799	pkgs/by-name/ri/river-classic/update.sh	MIT	listing	Needs the Nix shell; runs list-git-tags, nixfmt, beyond the ordinary tools this collection allows or with files it does not carry
+wget	alex1770/Covid-19	d307ce3c93562d2c85b2d49b1beaa627a718e610	downloadscript.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry
+wget	Kaushik9560/Photography-Context-Adaptive-Fusion-for-False-Positive-Resilient-Synthetic-Image-Detection	8d131bb0560bbefd5d9e820192405af1529f74dc	data/train/sd-v1_4/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	beringresearch/macpine	ba8fad55f9ca98a5e041faa40d81f918b77408ee	scripts/build_alpine_amd64_machine_image.sh	Apache-2.0	listing	Runs qemu-img, qemu-system-x86_64, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	SANJAI-s0/rag-qa-system	765840d59a24967e86fff47087b5bca3bd4ae84c	download_papers.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Cloufield/GWASTutorial	f43e21495bb08cef6712ca64a3cce3a9470b145e	95_Assignment/01_download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	PaddlePaddle/Knover	252a29ef055d3dffe93c0d73dee17d70cf5105a8	projects/QKConv/prepare.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	bazelment/lrte	87dd6c8c0d7fcb445038a7939f8674d803ad251f	grte/download.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	osm-hr/osm-replex	31ae4826b2f1542241b268b08bdd656da21698a9	update.sh	MIT	listing	Runs cc, beyond the ordinary tools this collection allows or with files it does not carry
+wget	clayrisser/mkpm	5d711d5fa792c61248b9cd0760b636c0447e984d	mkpm-proxy.sh	Apache-2.0	listing	Runs git, beyond the ordinary tools this collection allows or with files it does not carry
+wget	eoda-dev/py-tabulator	50dc391d5f23a50fb31e96d81dbc5ec8948a7b58	pytabulator/srcjs/get-themes.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	poanchen/google-play-music-playlist-exporter	c3e975433e8e16a267c2d4793aae7b8a07b13196	downloadImmutableJS.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	defder-su/SaveSites	e7b40358bcb8e3333ac9726cefa8168e99874f35	save	MIT	listing	Downloads a tree of files whose size was not known
+wget	ladyka/bepaid-begateway-java-payment-library	723907428d8aa3df0f56d9efd408dee77658f7e5	scripts/mirror-bepaid-docs.sh	MIT	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	pudo/ted	88bbf7cafb1d8a8be0303c947245fe3c533f068b	run.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	ciscoriordan/mednext-vs-umamba-scroll	fdcab044a7551e6ef720b0fe2861a81d74bfda3a	scripts/data/download_dataset059.sh	MIT	listing	Uses fixed absolute paths
+wget	alexnortn/conduit	896ab9826389d774153349cdaddc2f4dc4075a2e	scripts/spider.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	jstorrs/freesurfer-5.3.0-singularity	2b2ce707e2f6f62edcba74aa52c713d9d3295685	fetch.sh	CC0-1.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	helal123/Helal-R	7ceffeba6c036ea67e745d969ad30fcbbca255f4	target/download-target.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	chaquo/chaquopy	8ee76a94ad9afa54ec6efbe9e18b6e6a8aacd57e	target/download-target.sh	MIT	listing	Downloads a tree of files whose size was not known
+wget	msdx/scripts	e5a5e8449b4c359dd37f9ab981691eff4dbb78f2	shell/meizitu/faceks.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	nlitsme/whatsapptools	a6601f3ad9c8ada4fd246dc5aa675402ff617c58	dn-assets.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	msdx/scripts	e5a5e8449b4c359dd37f9ab981691eff4dbb78f2	shell/meizitu/www.meizitu.com.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	CajuCLC/personal-scripts	b1703e793ffaa95d0726614efe563cfa1b1f0a54	magento_warmer.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	WebOfTrust/kerisse	82f8ba55546d3152e70f04b343df7cf20e18a031	scripts/download-search-data.sh	Apache-2.0	listing	Downloads a tree of files whose size was not known
+wget	escalate/ansible-raspberry-luxtronik	ff88374822a60d48cb4fb57bf95a1a192283e64b	templates/backup-luxtronik.sh.j2	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	MixedRealityLab/httf-website	9e1bc2fc1391d9dbcf70dd9996e55483ffcc83fc	2019-archive/downloadandfix.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dgrebb/dgrebb.com	cb0fb402d146c0345a57ef651680aca38fa3d46f	_ci/spell/content.sh	MIT	listing	Runs pnpm, beyond the ordinary tools this collection allows or with files it does not carry
+wget	aspizu/lfs-scripts	15a9ef02d1b6b16ab08ba727bde33edb7269adeb	lfs-install.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	cyrilpawelko/m5panel	e07035a6f69f662711c0325f5ee3178161969d68	tools/icons/convert_icons.sh	MIT	listing	Runs rsvg-convert, beyond the ordinary tools this collection allows or with files it does not carry
+wget	njhammond/generate_bridge_wikipedia_entries	bd9ca91674264ee0908c6562fb099c37ae171352	wget/get_all.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mlcommons/training	e309244f7f81ecb00da434cae98355a73fc50ff0	retired_benchmarks/retinanet/scripts/download_backbone.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	sbnb-irb/bioteque	70b6e8743840312991f5e4b9f4ffab75775f9d36	datasets/string/get_data.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	microsoft/foldingdiff	8be5f8fb9b461011d80522e587fc93bdc04a12d7	data/download_cath.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	Bertinus/FLeCS	75a8a9237c6f963bd1b2d3178b12cb679fe2b4cb	datasets/STRING/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	dwilding/frogtab	cdb2a5f770ec74b29db453275d7104dd343ca666	extra/private/deploy.sh	MIT	listing	Uses fixed absolute paths
+wget	Simon-Mufara/nf-bacteria-variant-calling	cbac2bd90f5008c23ffecc3ace4241a69ffd37d4	scripts/download_h37rv_ref.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	codeship/scripts	84c1aa35ae482acd8997d6fb177a0f7223ecea52	packages/hugo.sh	MIT	listing	Uses the home folder
+wget	mock-server/mockserver-monorepo	1b743a6953785943cec225ca173dc3e3a70aaa2a	scripts/download_maven_jars.sh	Apache-2.0	listing	Runs jar, beyond the ordinary tools this collection allows or with files it does not carry
+wget	Japannext/keycloak-operator	44eac2040d5e2da4476a3f43d2d19af08440ffce	task	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	TheEvergreenStateCollege/upper-division-cs-23-24	af427e1d7662f946f1ff7ad7ba569364934dac22	ai-24sp/assignments/mrtimmyj/data/data.sh	MIT	listing	Runs html2text, beyond the ordinary tools this collection allows or with files it does not carry
+wget	andrewmcodes-archive/tickgit-action	61f49461dd8219b8e135294f5c216369e9cee55a	entrypoint.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dianalabgr/amrprediction	4e74e2a376b9b260e51e587d5f080f738e2812e0	annotation/annotation/download_protein.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	imsb-uke/MAXOMOD_Pipeline	82f5e3e8cb16b9d31ba7d5a1b7e6171408aac65f	src/proteomics/44-download-string-protein-protein-interactions.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	Triply-Dev/YASGUI.legacy	627cd3614a7508465951cfb31cc72d3628746e00	bin/getDbpediaPropertiesAndClasses.sh	MIT	listing	Runs rapper, beyond the ordinary tools this collection allows or with files it does not carry; downloads a tree of files whose size was not known
+wget	bio2kg/bio2kg-etl	2ad5c2fa744fef1f43d2c31053b155a7f1deef41	datasets/STRING/download.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	image-rs/image	e70e9fe5073f4b298a33b72993847241a8eaaca6	release.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	TheEvergreenStateCollege/upper-division-cs-24-25	8038d885588486346066d37f2d4e867e956d9c89	dsa-24au/week-04/dl-dictionary.sh	MIT	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	dgrebb/dgrebb.com	cb0fb402d146c0345a57ef651680aca38fa3d46f	_ci/spell/list.sh	MIT	listing	Runs pnpm, beyond the ordinary tools this collection allows or with files it does not carry
+wget	innovation-system/electron-kiosk	12f3583ac2b4f9652ce5214af0cfb951c2ca35a9	install.sh	MIT	listing	Uses the home folder
+wget	SchmidtDSE/josh	2f50349bf79a2bccac74e32171adf018c88f66d9	landing/install_deps.sh	BSD-3-Clause	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	felipegarcia99/Curso-de-Linux-Embarcado	fd2011a517e412dece7344acdfd9ab88279e858b	cap14/prepare.sh	MIT	listing	Uses the home folder
+wget	PaddlePaddle/Research	46593e156c3331bffb6ed707e853fc309ab5879b	NLP/ACL2018-DAM/data/download_data.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	garybowers/bootimus	893fbdf328807e7330bb3dbfb25aa0dc5f75752f	scripts/download-alpine.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	KamitaniLab/End2EndDeepImageReconstruction	ba9d9d457393f079c193522062e235d5782b3650	data/download_fmri.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	gurumitts/lumens	753d7392a5ff8941ef14b85d125fa4b5da311c6d	start.sh	Apache-2.0	listing	Runs git, python, beyond the ordinary tools this collection allows or with files it does not carry
+wget	ditsuke/nixpkgs-compat	c1f3e2e0b3fceac3471a770d490ecc97018cdeb3	pkgs/by-name/wa/waylock/update.sh	MIT	listing	Needs the Nix shell; runs list-git-tags, nix, nixfmt, beyond the ordinary tools this collection allows or with files it does not carry
+wget	CDCgov/phylophoenix	531d33f0c9450ac08c8f4d12a3a09f7a239d6ede	download_testdata.sh	Apache-2.0	listing	Downloads data whose size was not known to be under 20 MB
+wget	clayrisser/linux-factory	0ff274013fe65ffc474a2d5d24da90e00fa4a6fe	overlays/firmware/lb/hooks/normal/0010-firmware.hook.binary.overlay.tmpl	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	mims-harvard/TFC-pretraining	96675826e9ef234a9b01cc63d484c66cb0441bc0	download_datasets.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	robertDouglass/opengoldbergvariations.org	31c6c42b730570931d97faf96c2ef5643e1934eb	build.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	schwallergroup/AdsMT	d4cfebae4d730220a34bd16f5b79c99786442ca2	scripts/download_datasets.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	yodaos-project/yodaos	d0d7bbc277c0fc1c64e2e0a1c82fe6e63f6eb954	openwrt/feeds/packages/net/ddns-scripts/tools/public_suffix_list.sh	Apache-2.0	listing	Read in a shortened listing and passed over; no individual reason was written down at the time
+wget	loicmarie/hands-detection	4650bd98cc6ecf8584072a781f719f082458fcea	models/cognitive_mapping_and_planning/scripts/script_download_init_models.sh	MIT	listing	Downloads data whose size was not known to be under 20 MB
+wget	a-b-street/ltn	8289bcbae1b2e621d41300245d0709cdcc153100	data_prep/england/build_all_areas.sh	Apache-2.0	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	a-b-street/ltn	8289bcbae1b2e621d41300245d0709cdcc153100	data_prep/scotland/build_all_areas.sh	Apache-2.0	listing	Runs python3, beyond the ordinary tools this collection allows or with files it does not carry; downloads data whose size was not known to be under 20 MB
+wget	drorlab/atom3d	4c2f3b7e9efe128791b83f03b2e8cae91e78b018	examples/smp/dataset/prepare_lmdb.sh	MIT	listing	Runs python, beyond the ordinary tools this collection allows or with files it does not carry; uses fixed absolute paths; downloads data whose size was not known to be under 20 MB

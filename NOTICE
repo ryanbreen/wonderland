@@ -41,6 +41,17 @@ userland/setfont/fonts/generate.py. The DejaVu fonts license, which includes
 the Bitstream Vera and Arev fonts terms, is in
 userland/setfont/fonts/LICENSE-DejaVu and applies to those two files.
 
+Real-world test scripts
+-----------------------
+
+The scripts in the folders under userland/curl/real-world, userland/wget/real-world,
+and userland/batteries/real-world, except its proof folder, are other people's work.
+They are test data, unchanged, and no program contains any of them. Each folder's
+LICENSE file is that script's license, with its copyright notice where its project
+gives one, and applies to the files beside it. The scripts.tsv in each of the three
+folders names each script's project, commit, author, and license, which is MIT,
+BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Apache-2.0, Unlicense, or CC0-1.0.
+
 Hyphenation patterns
 --------------------
 
