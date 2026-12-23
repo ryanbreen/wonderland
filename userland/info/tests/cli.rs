@@ -171,3 +171,34 @@ fn all_goes_on_in_each_manual() {
         )
     );
 }
+
+#[test]
+fn all_leaves_out_a_manual_without_the_invocation() {
+    let dir = Dir::new("usage");
+    fs::create_dir(dir.0.join("more")).unwrap();
+    let invoked = TEA.replace("Water", "Invoking tea");
+    let run = |more: &str, rest: &[&str]| {
+        fs::write(dir.0.join("more/tea.info"), more).unwrap();
+        let all = ["-a", "-O", "-d", "info", "-d", "more", "-o", "-", "tea"];
+        let run = dir.run(&[&all[..], rest].concat());
+        assert_eq!((run.status.code(), text(&run.stderr)), (Some(0), ""));
+        text(&run.stdout).to_string()
+    };
+    let one = |name: &str| dir.run(&["-d", "more", "-o", "-", "tea", name]).stdout;
+    let out = run(&invoked, &[]);
+    assert!(out.starts_with("File: tea.info,  Node: Invoking tea,"));
+    assert_eq!(out.as_bytes(), one("Invoking tea"));
+    // The words go on from that node, so a manual without it has no such place.
+    let below = "\n* Menu:\n\n* Index::\n";
+    let menu = invoked.replace("Boil it.\n", &format!("Boil it.\n{below}"));
+    let listed = TEA.replace("* kettle", "* kettles");
+    fs::write(dir.0.join("info/tea.info"), listed).unwrap();
+    let out = run(&menu, &["Index"]);
+    assert_eq!(out.as_bytes(), one("Index"));
+    // --node chooses another node, which both have.
+    let out = run(&menu, &["-n", "Index"]);
+    assert_eq!(out.matches("Node: Index").count(), 2);
+    // When no manual has one, each is shown from its top, as one alone is.
+    let out = run(TEA, &[]);
+    assert_eq!(out.matches("Node: Top").count(), 2);
+}
