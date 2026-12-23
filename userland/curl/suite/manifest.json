@@ -670,6 +670,35 @@
       }
     },
     {
+      "id": "kept-extra",
+      "argv": [
+        "-s",
+        "-w",
+        "%{num_connects} %{exitcode}\\n",
+        "http://127.0.0.1:49433/extra",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-extra-tls",
+      "argv": [
+        "-sk",
+        "--http1.1",
+        "-w",
+        "%{num_connects} %{exitcode}\\n",
+        "https://127.0.0.1:49433/extra",
+        "https://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "field-order",
       "argv": [
         "-s",

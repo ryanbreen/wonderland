@@ -1,5 +1,7 @@
-pipe	sha256:fa30e09722abb63903904ab8acc01a63bc43155ba63f84f4be0eb9f40da30f60 funzip	unzip 6.0-29+deb13u1
-multiple	sha256:fa30e09722abb63903904ab8acc01a63bc43155ba63f84f4be0eb9f40da30f60 funzip	unzip 6.0-29+deb13u1
-own	sha256:fa30e09722abb63903904ab8acc01a63bc43155ba63f84f4be0eb9f40da30f60 funzip	unzip 6.0-29+deb13u1
-missing	sha256:1c66286aa0f88e4d12f3c10a276cb7a8c6176872ba6b44dd015e495af66df6f8 funzip	unzip 6.0-29+deb13u1
-damaged	sha256:1c66286aa0f88e4d12f3c10a276cb7a8c6176872ba6b44dd015e495af66df6f8 funzip	unzip 6.0-29+deb13u1
+pipe	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1
+multiple	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1
+own	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1
+missing	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1
+damaged	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1
+closed	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip manual: funzip closed.zip; the fixture's file at mode 0000, run in the image as uid 1000 with every capability dropped; bcapture copies the fixture into the container and cannot copy a file its owner cannot read	unzip 6.0-29+deb13u1
+directory	sha256:8a763016ca4a1a219de2cb2cc87c5300064602b0deae047187d74c60e1ffe176 funzip	unzip 6.0-29+deb13u1

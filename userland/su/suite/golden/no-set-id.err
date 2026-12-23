@@ -1,1 +1,1 @@
-{prog}: must be installed set-user-ID root
+{prog}: this copy does not run as root, so it cannot switch users; use the system's su

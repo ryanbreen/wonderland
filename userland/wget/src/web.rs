@@ -491,6 +491,7 @@ pub(super) fn get(
                 && reply.header(b"Content-Range")
                     == Some(format!("bytes */{}", target.offset).as_bytes()) =>
             {
+                target.same(Some(target.offset), [None, None])?;
                 job.done = Some(unchanged(&url));
                 return cached(target, walk, &url, depth, opt, None);
             }
@@ -535,6 +536,10 @@ pub(super) fn get(
         } else {
             None
         };
+        let start = if partial { target.offset } else { 0 };
+        let whole = expected.or(reply.length()).map(|n| n + start);
+        let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
+        target.same(whole, marks)?;
         let time = reply.header(b"Last-Modified").and_then(http_date);
         if !partial
             && target
@@ -549,7 +554,6 @@ pub(super) fn get(
         }
         let css = page(&reply).filter(|k| *k != Kind::Other);
         let css = css.map(|kind| kind == Kind::Css);
-        let start = if partial { target.offset } else { 0 };
         let total = reply.length().map(|n| n + start);
         let kind = page(&reply).filter(|_| walk.reads(opt, depth));
         let mut writer = target.writer(job, partial)?;

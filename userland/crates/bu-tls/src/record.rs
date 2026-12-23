@@ -237,6 +237,16 @@ impl Traffic {
             *self = Self::new(self.suite, next)
         }
     }
+    /// Whether a record with this header can be one of the server's, sealed
+    /// with these keys (RFC 8446 section 5.2, and RFC 5246 section 6.2.3).
+    pub(super) fn fits(&self, header: &[u8]) -> bool {
+        let size = usize::from(u16::from_be_bytes([header[3], header[4]]));
+        if self.secret.is_some() {
+            return header[..3] == [23, 3, 3] && (17..=16401).contains(&size);
+        }
+        let front = self.explicit();
+        header[1..3] == [3, 3] && (front + 16..=front + 16400).contains(&size)
+    }
     /// Whether these keys have sealed enough records.
     pub(super) fn worn(&self) -> bool {
         self.seq >= WORN
@@ -307,7 +317,7 @@ impl Traffic {
             if handshake && hdr[0] == 21 && data.len() == 2 {
                 return Ok((21, data));
             }
-            ensure(hdr[..3] == [23, 3, 3] && (17..=16401).contains(&data.len()))?;
+            ensure(self.fits(&hdr))?;
             let (nonce, _) = self.nonce()?;
             self.cipher.open(&nonce, &hdr, &mut data)?;
             while data.last() == Some(&0) {
@@ -321,7 +331,7 @@ impl Traffic {
     }
     fn recv_older(&mut self, hdr: [u8; 5], mut data: Vec<u8>) -> io::Result<(u8, Vec<u8>)> {
         let front = self.explicit();
-        ensure(hdr[1..3] == [3, 3] && (front + 16..=front + 16400).contains(&data.len()))?;
+        ensure(self.fits(&hdr))?;
         let (mut nonce, count) = self.nonce()?;
         if front > 0 {
             // The server chooses this part (RFC 5288 section 3).

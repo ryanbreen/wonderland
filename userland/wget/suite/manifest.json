@@ -802,6 +802,36 @@
       }
     },
     {
+      "id": "cut-rest",
+      "argv": [
+        "-q",
+        "-t2",
+        "--waitretry=0",
+        "-O",
+        "-",
+        "http://127.0.0.1:49417/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "cut-whole",
+      "argv": [
+        "-q",
+        "-t2",
+        "--waitretry=0",
+        "-O",
+        "-",
+        "http://127.0.0.1:49417/cut-whole"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "authority",
       "argv": [
         "-q",
@@ -885,6 +915,35 @@
         "--post-data=abc",
         "http://127.0.0.1:49433/a",
         "http://127.0.0.1:49433/lost"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-extra",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "http://127.0.0.1:49433/extra",
+        "http://127.0.0.1:49433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "kept-extra-tls",
+      "argv": [
+        "-q",
+        "--no-check-certificate",
+        "-O",
+        "-",
+        "https://127.0.0.1:49433/extra",
+        "https://127.0.0.1:49433/b"
       ],
       "source": "gnu",
       "env": {

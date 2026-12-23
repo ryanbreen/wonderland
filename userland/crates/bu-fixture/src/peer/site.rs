@@ -300,6 +300,16 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             let _ = stream.write_all(odd);
             continue;
         }
+        // The first reply to these breaks off. The next one has the part that
+        // the client asks for, or the whole file again.
+        let cut = matches!(&request.target[..], "/cut" | "/cut-whole");
+        if cut {
+            flaky += 1;
+            if request.target == "/cut-whole" {
+                request.fields.clear();
+            }
+            request.target = "/digits".into();
+        }
         let (status, fields, body) = reply(&request, port);
         let head = format!(
             "HTTP/1.1 {status}\r\n{fields}Connection: close\r\nContent-Length: {}\r\n\r\n",
@@ -307,7 +317,11 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
         );
         // A client that has what it needs can close first.
         let _ = stream.write_all(head.as_bytes()).and_then(|()| {
-            let body: &[u8] = if request.verb == "HEAD" { b"" } else { &body };
+            let body: &[u8] = match () {
+                () if request.verb == "HEAD" => b"",
+                () if cut && flaky == 1 => &body[..4],
+                () => &body,
+            };
             stream.write_all(body)
         });
     }

@@ -23,8 +23,8 @@ standard output.
   status 9;
 - a failed `-T` with `-m`, where the reference stops on a memory error of its own;
 - `-m` with a file that cannot be read, which the capture's superuser can always read;
-- `-m` with a file that was replaced or extended after it was read. We keep it and end
-  with status 18;
+- `-m` with a file that was replaced or written to after it was read, also when its
+  length and modification time are the same. We keep it and end with status 18;
 - the archive that `-FF` writes, which the reference leaves with mode 0600;
 - splitting into several volumes, and joining them with `-s 0`, where the reference
   damages the data of an entry that crosses volumes;

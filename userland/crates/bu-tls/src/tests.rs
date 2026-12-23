@@ -189,6 +189,49 @@ fn record_authentication() {
     }
 }
 
+/// A server that stops after what it has, and stays connected.
+struct Stalled(io::Cursor<Vec<u8>>);
+impl Read for Stalled {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        match self.0.read(out)? {
+            0 => Err(io::ErrorKind::WouldBlock.into()),
+            n => Ok(n),
+        }
+    }
+}
+impl Write for Stalled {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn a_header_alone_refuses_a_record() {
+    use io::ErrorKind::{InvalidData, WouldBlock};
+    let older = |suite| Traffic::older(suite, &[7; 48], &[9; 64]).0;
+    let modern = |suite: Suite| Traffic::new(suite, vec![7; suite.bits / 8]);
+    // The most that a server may seal in one record, with the nonce that a
+    // record of TLS 1.2 shows for AES.
+    for (version, size, kind) in [
+        (Version::Tls13, 16401u16, WouldBlock),
+        (Version::Tls13, 16402, InvalidData),
+        (Version::Tls12, 16408, WouldBlock),
+        (Version::Tls12, 16409, InvalidData),
+    ] {
+        let keys = || match version {
+            Version::Tls13 => modern(AES),
+            Version::Tls12 => older(AES),
+        };
+        let [high, low] = size.to_be_bytes();
+        let stream = Stalled(io::Cursor::new(vec![23, 3, 3, high, low]));
+        let mut client = Client::new(stream, keys(), keys(), version, None);
+        let error = client.read(&mut [0]).unwrap_err();
+        assert_eq!(error.kind(), kind, "{version:?} {size}");
+    }
+}
+
 #[test]
 fn only_the_named_authority_counts() {
     let connect = |roots: Option<&[u8]>| {
@@ -208,7 +251,9 @@ fn only_the_named_authority_counts() {
         match result {
             Ok(()) => true,
             Err(error) => {
-                assert!(matches!(Fault::of(&error), Some(Fault::Untrusted(_))));
+                // A small system can have no authorities at all.
+                let none = roots.is_none() && error.kind() == std::io::ErrorKind::NotFound;
+                assert!(none || matches!(Fault::of(&error), Some(Fault::Untrusted(_))));
                 false
             }
         }

@@ -1,6 +1,6 @@
 //! Every installed Wonderland command prints `NAME (Wonderland) VERSION`
 //! as the first line of `NAME --version`, with the version from its own
-//! manifest (DEV-556(3)). The test binary is its own multi-call program: it runs
+//! manifest. The test binary is its own multi-call program: it runs
 //! each command's entry in a child process named after the command.
 //!
 //! The portable core runs on every host. macOS also checks system commands

@@ -9,8 +9,10 @@ mod tests;
 use crate::Pace;
 use hpack::Decoder;
 use std::{
+    cell::Cell,
     fmt,
     io::{self, BufReader, Read, Write},
+    rc::Rc,
 };
 
 /// What a client sends first (section 3.4).
@@ -21,6 +23,8 @@ const FRAME: usize = 16384;
 const WINDOW: i64 = 10 << 20;
 /// The window that each side starts with (section 6.9.2).
 const FIRST_WINDOW: i64 = 65535;
+/// The most bytes of interim replies before the reply.
+const INTERIM: usize = 65536;
 /// Frames in a row that do not move the reply along, such as pings.
 const IDLE: usize = 1000;
 
@@ -246,6 +250,18 @@ fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     Some(block)
 }
 
+/// When a read of a stream that reads and writes at once has nothing to give.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wait {
+    /// Never. It waits.
+    #[default]
+    Data,
+    /// With nothing to read and nothing left to write.
+    Idle,
+    /// With nothing left to write, whatever there is to read.
+    Written,
+}
+
 /// What is left of a body when the reply begins.
 struct Rest {
     body: Vec<u8>,
@@ -255,8 +271,18 @@ struct Rest {
 
 /// Ask, send the body, then read the reply. After that, the connection takes
 /// another request.
+///
+/// An upload needs a stream that reads and writes at once, or each side can
+/// wait for the other to read. A write on such a stream takes what it gets and
+/// does not wait, and each read goes on with what is left to write. It fails
+/// with WouldBlock when `wait` says so.
 pub struct Exchange<S: Read> {
     io: BufReader<S>,
+    wait: Rc<Cell<Wait>>,
+    /// A frame arrived since the last part of the body, whose turn it is.
+    turn: bool,
+    /// What arrived of the next frame.
+    raw: Vec<u8>,
     hpack: Decoder,
     /// The number of the stream.
     id: u32,
@@ -277,8 +303,8 @@ pub struct Exchange<S: Read> {
     ended: bool,
     replied: bool,
     rest: Option<Rest>,
-    /// The reply to a HEAD request has a length but no body.
-    head: bool,
+    /// The reply has no body, whatever length it gives.
+    bare: bool,
     /// The bytes that content-length still promises.
     expected: Option<u64>,
     idle: usize,
@@ -287,12 +313,12 @@ pub struct Exchange<S: Read> {
 }
 impl<S: Read + Write> Exchange<S> {
     /// Start a connection, which takes a request with `ask`.
-    pub fn new(io: S) -> Self {
+    pub fn new(io: S, wait: Rc<Cell<Wait>>) -> Self {
         Self {
             sent: true,
             ended: true,
             out: Vec::new(),
-            ..Self::with(BufReader::new(io), false)
+            ..Self::with(BufReader::new(io), wait, false)
         }
     }
     /// Whether another request can follow: the reply was read to its end, and
@@ -320,22 +346,25 @@ impl<S: Read + Write> Exchange<S> {
         self.expected = None;
         self.idle = 0;
         headers(&mut out, self.id, &block, !body);
-        self.head = request.starts_with(b"HEAD ");
+        self.bare = request.starts_with(b"HEAD ");
         self.sent = !body;
         self.push(&out)
     }
     /// Go on after the server agreed to an Upgrade. It has the request, which
     /// becomes the first stream.
-    pub fn upgraded(io: BufReader<S>, head: bool) -> io::Result<Self> {
-        let mut new = Self::with(io, head);
+    pub fn upgraded(io: BufReader<S>, wait: Rc<Cell<Wait>>, head: bool) -> io::Result<Self> {
+        let mut new = Self::with(io, wait, head);
         new.id = 1;
         new.sent = true;
         new.push(&opening())?;
         Ok(new)
     }
-    fn with(io: BufReader<S>, head: bool) -> Self {
+    fn with(io: BufReader<S>, wait: Rc<Cell<Wait>>, head: bool) -> Self {
         Self {
             io,
+            wait,
+            turn: false,
+            raw: Vec::new(),
             hpack: Decoder::default(),
             id: 0,
             leaving: false,
@@ -349,7 +378,7 @@ impl<S: Read + Write> Exchange<S> {
             ended: false,
             replied: false,
             rest: None,
-            head,
+            bare: head,
             expected: None,
             idle: 0,
             out: Vec::new(),
@@ -363,16 +392,18 @@ impl<S: Read + Write> Exchange<S> {
     }
     /// Send the body, up to its end or to the start of the reply. A server can
     /// want to send a part of the reply before it takes more of the body, so
-    /// what is left goes out as the reply is read.
+    /// what is left goes out as the reply is read. A body that cannot go out is
+    /// no failure yet, because the server can still have replied.
     pub fn send(&mut self, body: &[u8], mut pace: Pace) -> io::Result<()> {
         let mut left = body;
         while !(left.is_empty() || self.replied) {
-            if self.room() == 0 {
-                self.step()?;
-            } else {
-                let n = pace.write(left, |data| self.part(data))?;
-                left = &left[n..];
+            if self.step(self.room() > 0)? {
+                continue;
             }
+            let Ok(n) = pace.write(left, |data| self.part(data)) else {
+                return Ok(());
+            };
+            left = &left[n..];
         }
         if left.is_empty() {
             return self.finish();
@@ -415,31 +446,63 @@ impl<S: Read + Write> Exchange<S> {
         }
         Ok(())
     }
-    /// Send some of what is left of the body, if there is room for it.
-    fn feed(&mut self) -> bool {
-        if self.room() == 0 {
-            return false;
-        }
+    /// Send some of what is left of the body.
+    fn feed(&mut self) {
         let Some(mut rest) = self.rest.take() else {
-            return false;
+            return;
         };
         let data = &rest.body[rest.at..];
         // A server that takes no more of the body can still reply, and
         // without a reply, reading fails too.
         let Ok(n) = rest.pace.write(data, |data| self.part(data)) else {
-            return false;
+            return;
         };
         rest.at += n;
         if rest.at < rest.body.len() {
             self.rest = Some(rest);
-            return true;
+        } else {
+            let _ = self.finish();
         }
-        self.finish().is_ok()
     }
 
-    /// Handle the next frame, or tell the server why this is the end.
-    fn step(&mut self) -> io::Result<()> {
-        let result = self.receive();
+    /// Read up to the end of the next frame. After WouldBlock, another call
+    /// goes on from there.
+    fn arrive(&mut self) -> io::Result<Frame> {
+        loop {
+            let size = match self.raw[..] {
+                [high, middle, low, ..] => u32::from_be_bytes([0, high, middle, low]) as usize,
+                _ => 0,
+            };
+            ensure(size <= FRAME, "frame too large")?;
+            let whole = if self.raw.len() < 9 { 9 } else { 9 + size };
+            let left = whole - self.raw.len();
+            if left == 0 {
+                return Frame::read(&mut &std::mem::take(&mut self.raw)[..]);
+            }
+            let mut part = Read::by_ref(&mut self.io).take(left as u64);
+            if part.read_to_end(&mut self.raw)? < left {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+    }
+    /// Handle the next frame, or tell the server why this is the end. With
+    /// `body`, a part of the body can go out. The result is false when it is
+    /// the time for that: when nothing arrived, or when something did before
+    /// and the stream took all it got. So a server that always has more to
+    /// send still gets the body.
+    fn step(&mut self, body: bool) -> io::Result<bool> {
+        self.wait.set(match (body, self.turn) {
+            (false, _) => Wait::Data,
+            (true, false) => Wait::Idle,
+            (true, true) => Wait::Written,
+        });
+        let next = self.arrive();
+        self.wait.set(Wait::Data);
+        self.turn = next.is_ok();
+        let result = match next {
+            Err(e) if body && e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            next => next.and_then(|next| self.receive(&next)),
+        };
         if let Some(Fault::Protocol(reason)) = result.as_ref().err().and_then(Fault::of) {
             let mut out = Vec::new();
             let mut payload = vec![0; 7];
@@ -448,10 +511,9 @@ impl<S: Read + Write> Exchange<S> {
             frame(&mut out, GOAWAY, 0, 0, &payload);
             let _ = self.push(&out);
         }
-        result
+        result.map(|()| true)
     }
-    fn receive(&mut self) -> io::Result<()> {
-        let next = Frame::read(&mut self.io)?;
+    fn receive(&mut self, next: &Frame) -> io::Result<()> {
         let first = std::mem::replace(&mut self.settled, true);
         let settles = next.kind == SETTINGS && next.flags & END == 0;
         ensure(
@@ -470,29 +532,31 @@ impl<S: Read + Write> Exchange<S> {
         let ours = own || !matches!(next.kind, DATA | HEADERS | RST_STREAM);
         ensure(ours, "a frame for an unknown stream")?;
         match next.kind {
-            DATA => self.data(&next)?,
+            DATA => self.data(next)?,
             HEADERS => {
-                let block = block(&mut self.io, &next)?;
+                let block = block(&mut self.io, next)?;
                 let fields = self.hpack.decode(&block)?;
                 self.fields(&fields, next.flags & END != 0)?;
             }
             RST_STREAM => {
                 let code = <[u8; 4]>::try_from(&next.payload[..]);
                 let code = code.map_err(|_| Fault::Protocol("invalid reset"))?;
+                // Without a length, only the end of the stream shows that a body
+                // is complete (section 8.1).
+                let whole = self.replied && (self.bare || self.expected == Some(0));
                 match u32::from_be_bytes(code) {
-                    // The reply is complete, and the server wants no more of
-                    // the body (section 8.1).
-                    0 if self.replied && self.expected.is_none_or(|left| left == 0) => {
+                    // The server wants no more of the body.
+                    0 if whole => {
                         self.rest = None;
                         self.sent = true;
                         self.ended = true;
                     }
-                    0 if self.replied => return Err(io::ErrorKind::UnexpectedEof.into()),
+                    0 if self.expected.is_some() => return Err(io::ErrorKind::UnexpectedEof.into()),
                     7 if !self.replied => return Err(Fault::Refused(self.id).into()),
                     code => return Err(Fault::Stream(self.id, code).into()),
                 }
             }
-            SETTINGS => self.settings(&next)?,
+            SETTINGS => self.settings(next)?,
             PUSH_PROMISE => ensure(false, "a pushed reply")?,
             PING => {
                 ensure(next.payload.len() == 8 && next.stream == 0, "invalid ping")?;
@@ -606,7 +670,7 @@ impl<S: Read + Write> Exchange<S> {
         let bad = "invalid header";
         let ((name, status), rest) = fields.split_first().ok_or(Fault::Protocol(bad))?;
         let digits = status.len() == 3 && status.iter().all(u8::is_ascii_digit);
-        let real = (b'1'..=b'5').contains(&status[0]) && status != b"101";
+        let real = matches!(status[..], [b'1'..=b'5', ..]) && status != b"101";
         ensure(name == b":status" && digits && real, bad)?;
         ensure(rest.iter().all(legal), bad)?;
         self.out.extend(b"HTTP/2 ");
@@ -631,12 +695,15 @@ impl<S: Read + Write> Exchange<S> {
             }
         }
         self.out.extend(b"\r\n");
-        if status[0] == b'1' {
+        if status.starts_with(b"1") {
+            // No one reads these while the body goes out.
+            ensure(self.out.len() <= INTERIM, "too many interim replies")?;
             return ensure(!ended, bad);
         }
         self.idle = 0;
         self.replied = true;
-        if !self.head && status != b"304" && status != b"204" {
+        self.bare |= status == b"304" || status == b"204";
+        if !self.bare {
             self.expected = length;
         }
         self.end(ended)
@@ -667,8 +734,10 @@ impl<S: Read + Write> Read for Exchange<S> {
             if !out.is_empty() {
                 self.push(&out)?;
             }
-            if !self.feed() {
-                self.step()?;
+            // The reply and the body take turns, as a server can stop reading
+            // until someone takes its reply.
+            if !self.step(self.rest.is_some() && self.room() > 0)? {
+                self.feed();
             }
         }
         let n = (&self.out[self.at..]).read(buf)?;

@@ -4,7 +4,9 @@ use super::*;
 use bu_http::{Request, Response};
 use bu_inet::Family;
 use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version};
-use std::io::ErrorKind::{NotFound, PermissionDenied, TimedOut, UnexpectedEof, WouldBlock};
+use std::io::ErrorKind::{
+    ConnectionReset, NotFound, PermissionDenied, TimedOut, UnexpectedEof, WouldBlock,
+};
 
 /// What the options say about TLS.
 #[derive(Default)]
@@ -42,10 +44,15 @@ impl Protocol {
 /// TLS failed, which counts as a network failure. A time limit that passed
 /// stays one.
 fn failed(error: io::Error) -> io::Error {
-    match error.kind() {
-        WouldBlock | TimedOut => error,
-        _ => io::Error::other(error),
+    if passed(&error) {
+        error
+    } else {
+        io::Error::other(error)
     }
+}
+/// Whether a time limit passed.
+fn passed(error: &io::Error) -> bool {
+    matches!(error.kind(), WouldBlock | TimedOut)
 }
 fn wrong(text: String) -> io::Error {
     io::Error::new(PermissionDenied, text)
@@ -158,8 +165,21 @@ pub(super) fn connect(opt: &Options, u: &Url) -> Result<TcpStream> {
     Ok(stream)
 }
 
-trait Stream: Read + Write {}
-impl<T: Read + Write> Stream for T {}
+trait Stream: Read + Write {
+    /// Whether nothing waits on the socket, which does not block now, that the
+    /// next request would take for its reply.
+    fn quiet(&mut self) -> bool;
+}
+impl Stream for TcpStream {
+    fn quiet(&mut self) -> bool {
+        self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
+    }
+}
+impl Stream for Client<TcpStream> {
+    fn quiet(&mut self) -> bool {
+        Client::quiet(self)
+    }
+}
 
 /// A connection to a server that can carry one request after another.
 pub(super) struct Line {
@@ -197,16 +217,11 @@ impl Line {
             && self.port == url.port
             && self.host == url.host
     }
-    /// Whether the server left the connection open, as far as this side can
-    /// tell. TLS can have a use for bytes that wait, and HTTP cannot.
-    fn fit(&self) -> bool {
-        let waiting = self.tcp.set_nonblocking(true);
-        let waiting = waiting.and_then(|()| self.tcp.peek(&mut [0]));
-        let fit = match waiting {
-            Ok(n) => n > 0 && self.secure,
-            Err(e) => e.kind() == WouldBlock,
-        };
-        self.tcp.set_nonblocking(false).is_ok() && fit
+    /// Whether the connection can take another request, as far as this side
+    /// can tell.
+    fn fit(&mut self) -> bool {
+        let quiet = self.tcp.set_nonblocking(true).is_ok() && self.input.get_mut().quiet();
+        self.tcp.set_nonblocking(false).is_ok() && quiet
     }
 }
 
@@ -262,7 +277,8 @@ pub(super) fn send<'a>(
     body: Option<&[u8]>,
 ) -> Result<(Response, Body<'a>)> {
     let kept = opt.line.take();
-    let mut kept = kept.filter(|line| line.leads(url) && line.fit());
+    let mut kept = kept.filter(|line| line.leads(url));
+    kept.take_if(|line| !line.fit());
     loop {
         let again = again && kept.is_some();
         let mut line = match kept.take() {
@@ -274,10 +290,15 @@ pub(super) fn send<'a>(
         match begun {
             Ok(true) => {}
             Ok(false) if again => continue,
-            Err(e) if again && !matches!(e.kind(), WouldBlock | TimedOut) => continue,
+            Err(e) if again && !passed(&e) => continue,
             Ok(false) => return Err(io::Error::new(UnexpectedEof, "No data received.")),
             // In TLS 1.3 a server can refuse a certificate this late.
             Err(e) if Fault::of(&e).is_some() => return Err(failed(e)),
+            // The system has several names for a connection that is lost, and one
+            // of them would pass for trouble with the output.
+            Err(e) if e.raw_os_error().is_some() && !passed(&e) => {
+                return Err(io::Error::new(ConnectionReset, e));
+            }
             Err(e) => return Err(e),
         }
         let reply = if opt.show {

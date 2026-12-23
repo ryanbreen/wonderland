@@ -3,8 +3,8 @@
 The daily options are `-m -c -T -r -t`. Full coverage adds `-b -C -d -e -E -h -i -k -K -M
 -n -o -p -P -q -R -s -S -U -v -V -w -W -z --help`. See
 [nroff(1)](https://manpages.debian.org/trixie/groff-base/nroff.1.en.html),
-[groff(7)](https://manpages.debian.org/trixie/groff-base/groff.7.en.html), and
-[groff_man(7)](https://manpages.debian.org/trixie/groff-base/groff_man.7.en.html).
+[groff(7)](https://manpages.debian.org/trixie/groff/groff.7.en.html), and
+[groff_man(7)](https://manpages.debian.org/trixie/groff/groff_man.7.en.html).
 
 The reference is groff 1.23.0's nroff, which runs groff, troff, and grotty. Our nroff
 does all of their work, and keeps their diagnostics' form as the goldens record it:

@@ -126,5 +126,7 @@ Work in root's login shell.
 .TP
 .B sudo sh \-c 'du \-s /home/* | sort \-n > /root/usage'
 Let root's shell, not the caller's, open the output file.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO
 sudoers(5), visudo(8), su(1), passwd(5)
