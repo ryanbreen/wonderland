@@ -1,9 +1,30 @@
-# The reference reader expects mandb(8)'s database. Build it only for
-# manual fixtures with a Breenix whatis file, from the same page inputs.
-if [ "$0" = /usr/bin/man ] && [ -f /fixture/whatis ]; then
+# The reference readers expect mandb(8)'s database. Build it only for
+# manual fixtures with a Breenix whatis file or a Wonderland index.db, from
+# the same page inputs.
+case $0 in
+    /usr/bin/man) database=whatis ;;
+    /usr/bin/apropos | /usr/bin/whatis | /usr/bin/mandb | /usr/bin/catman | /usr/sbin/accessdb)
+        database=index.db ;;
+    *) database= ;;
+esac
+databases=
+if [ -n "$database" ]; then
+    databases=$(cd /fixture && find . -maxdepth 2 -name "$database" -type f | sort)
+fi
+if [ -n "$databases" ]; then
     mkdir /tmp/pages && cd /tmp/pages || exit 125
     cp -a /fixture/. . || exit 125
-    mandb -quc "$PWD" || exit 125
+    for database in $databases; do
+        pages=$PWD/${database%/*}
+        pages=${pages%/.}
+        rm -f "$pages/index.db" || exit 125
+        times=$(find "$pages" -type d -printf '%T@ %p\n') || exit 125
+        mandb -quc "$pages" || exit 125
+        # Making the cat directories changed the hierarchy's own time.
+        printf '%s\n' "$times" | while read -r time directory; do
+            touch -d "@$time" "$directory" || exit 125
+        done || exit 125
+    done
 elif [ "$0" = /usr/bin/locate ] || [ "$0" = /usr/sbin/sendmail ] || [ "$0" = /usr/bin/chown ] ||
     [ "$(id -u)" != 0 ]; then
     # An unprivileged reader, such as a BTEST_UNPRIVILEGED case, needs an

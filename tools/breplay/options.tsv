@@ -596,3 +596,28 @@ lzless,xzless	@input	-R -S -N -F -X -i +G +F -m -M -P: -J -s -~ -#: -x: -r -u -U
 lzmadec,xzdec	-d -k -c -q	-d,--decompress,--uncompress -k,--keep -c,--stdout,--to-stdout -q,--quiet -Q,--no-warn -h,--help -V,--version
 lzmainfo	@input	@input --help --version
 bzip2recover	@file	@file --help --version
+# Wave 8 (manual-page tools).
+apropos	-e -r -w -a -s -l -M	-d,--debug -v,--verbose -r,--regex -e,--exact -w,--wildcard -a,--and -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
+whatis	-r -w -s -l -M	-d,--debug -v,--verbose -r,--regex -w,--wildcard -l,--long -C:,--config-file: -L:,--locale: -m:,--systems: -M:,--manpath: -s:,--sections:,--section: --help --usage -V,--version
+mandb	-c -f -p -q -s -t	-c,--create -C:,--config-file: -d,--debug -f:,--filename: -p,--no-purge -q,--quiet -s,--no-straycats -t,--test -u,--user-db --help --usage -V,--version
+accessdb	@file	@file @no-args -d,--debug --help --usage -V,--version
+catman	-M @section	-C:,--config-file: -d,--debug -M:,--manpath: @section --help --usage -V,--version
+lexgrog	-m -c -w -f	-d,--debug -m,--man -c,--cat -w,--whatis -f,--filters -E:,--encoding: --help --usage -V,--version
+man-recode	-t --suffix --in-place	-t:,--to-code: --suffix: --in-place -d,--debug -q,--quiet --help --usage -V,--version
+manconv	-f -t	-f:,--from-code: -t:,--to-code: -d,--debug -q,--quiet --help --usage -V,--version
+manpath	-C -m	-c,--catpath -C:,--config-file: -d,--debug -g,--global -m:,--systems: -q,--quiet --help --usage -V,--version
+zsoelim	@file	@file -C,--compatible -d,--debug -h,--help --usage -V,--version
+nroff	-m -c -T -r -t	-b -c -C -d: -e -E -h -i -k -K: -m: -M: -n: -o: -p -P: -q -r: -R -s -S -t -T: -U -v,--version -V -w: -W: -z --help
+psfaddtable	@input	@input -h,--help -V,--version
+psfgettable	@file	@file @source-dest -h,--help -V,--version
+psfstriptable	@source-dest	@source-dest -h,--help -V,--version
+psfxtable	-i -o -it -ot -nt	-i:,-if: -o:,-of: -it: -ot: -nt -h,--help -V,--version
+kbdinfo	@input	@input -C:,--console: -h,--help -V,--version
+getkeycodes	@no-args	@no-args -h,--help -V,--version
+loadunimap	@file -o	@file -o:,--output: -C:,--console: -h,--help -V,--version
+showconsolefont	@no-args -i -v	@no-args -i,--info -v,--verbose -C:,--console: -h,--help -V,--version
+unicode_start	@no-args @file	@no-args @file @source-dest -h,--help -V,--version
+unicode_stop	@no-args	@no-args -h,--help -V,--version
+shar	-o -q -l -L -z -B -T -c -n -x	-p,--intermix-type -C:,--compactor: -z,--gzip -j,--bzip2 -g:,--level-of-compression:,--level-for-gzip: -M,--mixed-uuencode -B,--uuencode -T,--text-files -o:,--output-prefix: -l:,--whole-size-limit: -L:,--split-size-limit: -I:,--input-file-list: -S,--stdin-file-list -n:,--archive-name: -s:,--submitter: -a,--net-headers -c,--cut-mark -t,--translate --no-character-count -D,--no-md5-digest -F,--force-prefix -d:,--here-delimiter: -V,--vanilla-operation -P,--no-piping -x,--no-check-existing -X,--query-user -m,--no-timestamp -Q,--quiet-unshar -f,--basename --no-i18n --print-text-domain-dir -q,--quiet,--silent -h,--help -v,--version
+unshar	@input -d -c -E	@input -d:,--directory: -c,--overwrite -f,--force -E:,--split-at: -e,--exit-0 -D,--debug -h,--help -v,--version
+info	@input -f -n -o -w -k -O -d --subnodes	@input -a,--all -k:,--apropos: -d:,--directory: -f:,--file: -h,--help --index-search: -n:,--node: -o:,--output: --subnodes -w,--where,--location -O,--show-options,--usage --vi-keys --strict-node-location --version
