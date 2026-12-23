@@ -49,7 +49,7 @@ static int processes(int selector, int id, struct kinfo_proc **list) {
 
 // macOS setrlimit(2) counts the user's processes across sessions for
 // RLIMIT_NPROC. Allow 256 slots above the sysctl(3) KERN_PROC_UID sample
-// for the case and concurrent spawns in other sessions (DEV-464(2)(a)).
+// for the case and concurrent spawns in other sessions.
 int process_limit(void) {
     struct kinfo_proc *list = NULL;
     int count = processes(KERN_PROC_UID, (int)getuid(), &list);

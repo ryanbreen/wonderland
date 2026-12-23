@@ -1,4 +1,4 @@
-DEV-436(2) black-box probe, 2026-12-16. bcapture --linux image
+Socket table black-box probe, 2026-12-16. bcapture --linux image
 tools/bcapture/linux.Dockerfile Debian stable-slim, docker image inspect breenix-bcapture-linux.
 
 ```

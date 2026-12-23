@@ -28,9 +28,9 @@ The following 15 additions bring tar to **daily 10/10, full 109/150**.
 - `--no-unquote` — Implement literal backslashes.
 - `--exclude-backups` — Implement backup and lock name patterns.
 - `--exclude-caches-under` — Implement keeping only the marked directory.
-- `--exclude-caches-all` — Implement omitting the marked directory too. <!-- claim-lint:ok: option name in userland/tar/suite/manifest.json (tag-under) -->
+- `--exclude-caches-all` — Implement omitting the marked directory too.
 - `--exclude-tag-under` — Implement keeping only the directory with a named tag.
-- `--exclude-tag-all` — Implement omitting that directory and its contents. <!-- claim-lint:ok: option name in userland/tar/suite/manifest.json (cache-under) -->
+- `--exclude-tag-all` — Implement omitting that directory and its contents.
 - `--newer-mtime` — Implement selection by data modification time alone.
 - `--hard-dereference` — Implement independent data for each hard link.
 - `--force-local` — Implement local archive paths with colons.

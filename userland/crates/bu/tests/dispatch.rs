@@ -58,11 +58,12 @@ fn shell_names_start_psh() {
 }
 
 #[test]
-fn version_option_names_bu_itself() {
+fn version_option_prints_the_release() {
     let out = bu().arg("--version").output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
-    let want = concat!("bu (Wonderland) ", env!("CARGO_PKG_VERSION"), "\n");
-    assert_eq!(out.stdout, want.as_bytes());
+    let release = include_str!("../../../CORE-RELEASE").lines().last().unwrap();
+    assert!(release.starts_with(|c: char| c.is_ascii_digit()));
+    assert_eq!(out.stdout, format!("bu (Wonderland) {release}\n").as_bytes());
     assert!(out.stderr.is_empty());
 }
 
@@ -120,7 +121,7 @@ fn installed_names_match_list_and_preserve_existing_files() {
             Command::new(&exe)
                 .arg("--install")
                 .arg(&dir)
-                .arg(mode)
+                .args([mode, "--privileged"])
                 .output()
                 .unwrap()
         };
@@ -148,6 +149,74 @@ fn installed_names_match_list_and_preserve_existing_files() {
         assert_eq!(fs::read(&first).unwrap(), b"keep");
         fs::remove_dir_all(dir).unwrap();
     }
+}
+
+/// sudo and the other names that take a set-user-ID bit are left out unless asked for.
+#[test]
+fn install_leaves_privileged_names_out() {
+    let dir = std::env::temp_dir().join(format!("bu-plain-{}", std::process::id()));
+    let out = bu().arg("--install").arg(&dir).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let said = String::from_utf8(out.stdout).unwrap();
+    let named: Vec<_> = said.lines().nth(1).unwrap().split_whitespace().collect();
+    for name in ["sudo", "su", "passwd", "newgrp", "mount", "crontab"] {
+        assert!(named.contains(&name), "{said}");
+    }
+    let list = bu().arg("--list").output().unwrap().stdout;
+    let list = String::from_utf8(list).unwrap();
+    for name in list.lines() {
+        assert_eq!(dir.join(name).exists(), !named.contains(&name), "{name}");
+    }
+    assert!(named.iter().all(|name| list.lines().any(|n| n == *name)));
+    fs::remove_dir_all(dir).unwrap();
+    for bad in [&["--other"][..], &["--symlink", "--hardlink"], &[]] {
+        let mut cmd = bu();
+        cmd.arg("--install").args(bad.first().map(|_| "unused")).args(bad);
+        assert_eq!(cmd.output().unwrap().status.code(), Some(2), "{bad:?}");
+    }
+}
+
+/// A set-user-ID bit on the file that holds every command must open none of them.
+#[test]
+fn set_id_run_is_refused() {
+    use std::os::unix::fs::{chown, symlink, PermissionsExt};
+
+    let dir = std::env::temp_dir().join(format!("bu-set-id-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let exe = dir.join("bu");
+    fs::copy(env!("CARGO_BIN_EXE_bu"), &exe).unwrap();
+    symlink("bu", dir.join("id")).unwrap();
+    // Root can give the file to another user or group. Anyone else can use a
+    // second group of their own, and an account without one cannot test this.
+    let text = |out: Output| String::from_utf8(out.stdout).unwrap();
+    let root = text(bu().args(["id", "-u"]).output().unwrap()).trim() == "0";
+    let own = text(bu().args(["id", "-g"]).output().unwrap());
+    let groups = text(bu().args(["id", "-G"]).output().unwrap());
+    let other = groups.split_whitespace().find(|group| *group != own.trim());
+    let mut modes = Vec::new();
+    if root {
+        modes.extend([(Some(65534), None, 0o4755), (Some(0), Some(65534), 0o2755)]);
+    } else if let Some(group) = other {
+        modes.push((None, Some(group.parse().unwrap()), 0o2755));
+    }
+    for (user, group, mode) in modes {
+        chown(&exe, user, group).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(mode)).unwrap();
+        // A file system mounted nosuid ignores the bit, and the IDs stay.
+        let ids = Command::new(&exe).arg("id").output().unwrap();
+        if ids.status.success() && ids.stdout == bu().arg("id").output().unwrap().stdout {
+            continue;
+        }
+        for args in [&["true"][..], &["--version"]] {
+            let out = Command::new(&exe).args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(126), "{mode:o} {args:?}: {out:?}");
+        }
+        let out = Command::new(dir.join("id")).output().unwrap();
+        assert_eq!(out.status.code(), Some(126), "{mode:o}: {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(out.stderr.starts_with(b"bu: refusing to run set-user-ID"));
+    }
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

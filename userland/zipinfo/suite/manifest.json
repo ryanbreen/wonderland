@@ -32,6 +32,9 @@
     },
     {"id": "missing", "argv": ["-1", "absent.zip"], "source": "gnu"},
     {"id": "missing-bytes", "argv": ["-1", {"hex": "61ff622e7a6970"}], "source": "gnu"},
-    {"id": "missing-listing", "argv": ["absent.zip"], "source": "gnu"}
+    {"id": "missing-listing", "argv": ["absent.zip"], "source": "gnu"},
+    {"id": "closed", "argv": ["closed.zip"], "source": "manual", "fixture": "closed"},
+    {"id": "closed-suffix", "argv": ["-1", "closed"], "source": "manual", "fixture": "closed"},
+    {"id": "directory", "argv": ["dir.zip"], "source": "gnu", "fixture": "directory"}
   ]
 }
