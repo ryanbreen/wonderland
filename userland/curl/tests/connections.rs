@@ -1,8 +1,9 @@
-//! Connections the suite's sandbox has no peer for: IPv6 loopback and Unix
-//! sockets.
+//! Connections the suite's sandbox has no peer for: IPv6 loopback, Unix
+//! sockets, and uploads that fill every buffer on the way.
+use bu_http::h2::{self, hpack, Frame};
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::{Ipv6Addr, TcpListener},
+    net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
     os::unix::net::UnixListener,
     process::{Command, Output, Stdio},
     thread::{self, JoinHandle},
@@ -71,4 +72,119 @@ fn a_unix_socket_takes_the_place_of_the_address() {
     let request = peer.join().unwrap();
     assert_eq!(request[0], "GET /v1 HTTP/1.1");
     assert_eq!(request[1], "Host: service.example.test");
+}
+
+/// More than the buffers of both ends of a connection hold.
+const LARGE: usize = 32 << 20;
+
+/// Serve one connection of HTTP/2, whose windows are as large as they can be,
+/// and return its URL.
+fn serve(talk: impl FnOnce(TcpStream) + Send + 'static) -> (String, JoinHandle<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, &[0, 4, 127, 255, 255, 255]);
+        const WINDOW_UPDATE: u8 = 8;
+        h2::frame(&mut out, WINDOW_UPDATE, 0, 0, &[127, 255, 0, 0]);
+        stream.write_all(&out).unwrap();
+        while Frame::read(&mut stream).unwrap().kind != h2::HEADERS {}
+        talk(stream);
+    });
+    (url, peer)
+}
+fn header(stream: &mut TcpStream) {
+    let (mut block, mut out) = (Vec::new(), Vec::new());
+    hpack::encode(&mut block, b":status", b"200");
+    h2::headers(&mut out, 1, &block, false);
+    stream.write_all(&out).unwrap();
+}
+fn upload(name: &str, body: &[u8], url: &str) -> Output {
+    let path = std::env::temp_dir().join(format!("curl-{name}-{}", std::process::id()));
+    std::fs::write(&path, body).unwrap();
+    let data = format!("@{}", path.display());
+    let done = curl(&["--http2-prior-knowledge", "--data-binary", &data, url]);
+    std::fs::remove_file(&path).unwrap();
+    done
+}
+
+/// The server sends each part back before it reads the next one.
+#[test]
+fn an_upload_does_not_wait_for_a_server_that_waits() {
+    let (url, peer) = serve(|mut stream| {
+        header(&mut stream);
+        let (mut held, mut ended) = (Vec::new(), false);
+        // The windows that the client opened before its request.
+        let mut room = 10 << 20;
+        while !(ended && held.is_empty()) {
+            let next = Frame::read(&mut stream).unwrap();
+            match next.kind {
+                h2::DATA => {
+                    held.extend(&next.payload);
+                    ended = next.flags & h2::END != 0;
+                }
+                8 if next.stream == 0 => {
+                    let more: [u8; 4] = next.payload[..].try_into().unwrap();
+                    room += u32::from_be_bytes(more) as usize;
+                }
+                _ => {}
+            }
+            let ready: Vec<u8> = held.drain(..room.min(held.len())).collect();
+            room -= ready.len();
+            for part in ready.chunks(16384) {
+                let mut out = Vec::new();
+                h2::frame(&mut out, h2::DATA, 0, 1, part);
+                stream.write_all(&out).unwrap();
+            }
+        }
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::DATA, h2::END, 1, &[]);
+        stream.write_all(&out).unwrap();
+    });
+    let body: Vec<u8> = (0..LARGE).map(|n| (n / 999) as u8).collect();
+    let done = upload("echo", &body, &url);
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert_eq!(done.status.code(), Some(0), "{error}");
+    assert!(done.stdout == body);
+    peer.join().unwrap();
+}
+
+/// The server has its reply before the body, and reads nothing more.
+#[test]
+fn a_reply_ends_an_upload() {
+    let (leave, wait) = std::sync::mpsc::channel::<()>();
+    let (url, peer) = serve(move |mut stream| {
+        header(&mut stream);
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::DATA, h2::END, 1, b"enough");
+        stream.write_all(&out).unwrap();
+        let _ = wait.recv();
+    });
+    let done = upload("enough", &vec![7; LARGE], &url);
+    assert_eq!(done.stdout, b"enough", "{done:?}");
+    assert_eq!(done.status.code(), Some(0));
+    drop(leave);
+    peer.join().unwrap();
+}
+
+/// A reply without a length can only end with its stream. The reference takes
+/// what came for the whole reply, and has status 0.
+#[test]
+fn a_reset_does_not_end_a_reply() {
+    let (url, peer) = serve(|mut stream| {
+        header(&mut stream);
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::DATA, 0, 1, b"part");
+        h2::frame(&mut out, h2::RST_STREAM, 0, 1, &[0; 4]);
+        stream.write_all(&out).unwrap();
+        let _ = stream.read_to_end(&mut Vec::new());
+    });
+    let done = curl(&["--http2-prior-knowledge", &url]);
+    assert_eq!(done.status.code(), Some(92));
+    assert_eq!(done.stdout, b"part");
+    let error = String::from_utf8(done.stderr).unwrap();
+    assert!(error.contains("NO_ERROR"), "{error}");
+    peer.join().unwrap();
 }

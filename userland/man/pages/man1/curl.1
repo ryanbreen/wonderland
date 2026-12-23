@@ -364,10 +364,16 @@ tunnel, 58 for a client certificate, 60 for TLS verification, 61 for an unknown
 compression, 77 for a file of authorities, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
-Up to five connections stay open for later requests. An HTTP/2 connection
-carries one request at a time, a reply header of up to 64 KiB, and no server
+Up to five connections stay open for later requests. One that holds bytes past
+the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
+carries one request at a time, a reply header of up to 64 KiB, interim replies of
+up to 64 KiB together, and no server
 push. Over HTTP/1.1, the whole body of a request goes out before its reply is
 read.
+.PP
+A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
+names no length, it may be cut off, and the transfer fails with status 92, where
+the original curl reports success.
 .PP
 A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 connection without a word, the request goes out once more over

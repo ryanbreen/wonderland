@@ -108,20 +108,21 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         // TLS after 1.2.
         (
             "curl",
-            "kept" | "kept-redirect" | "kept-lost" | "kept-lost-post" | "kept-last" | "http2-lost"
-            | "http2-refused" | "http2-cut" | "resolve-any" | "http2" | "http2-post" | "http2-kept"
-            | "http2-head" | "http2-prior" | "http2-upgrade" | "http1" | "no-alpn" | "alpn"
-            | "tls-new" | "tls-most" | "certificate" | "certificate-key" | "certificate-der"
-            | "certificate-absent" | "socks4" | "socks4a" | "socks5" | "socks5-name"
-            | "socks5-login" | "socks5-basic" | "socks-scheme" | "socks-tls" | "preproxy"
-            | "tunnel" | "tunnel-tls" | "addresses" | "field-order",
+            "kept" | "kept-redirect" | "kept-lost" | "kept-lost-post" | "kept-last" | "kept-extra"
+            | "kept-extra-tls" | "http2-lost" | "http2-refused" | "http2-cut" | "resolve-any"
+            | "http2" | "http2-post" | "http2-kept" | "http2-head" | "http2-prior"
+            | "http2-upgrade" | "http1" | "no-alpn" | "alpn" | "tls-new" | "tls-most"
+            | "certificate" | "certificate-key" | "certificate-der" | "certificate-absent"
+            | "socks4" | "socks4a" | "socks5" | "socks5-name" | "socks5-login" | "socks5-basic"
+            | "socks-scheme" | "socks-tls" | "preproxy" | "tunnel" | "tunnel-tls" | "addresses"
+            | "field-order",
         ) => 49433,
         ("curl", "tls-older" | "tls-least" | "certificate-older" | "tls-too-old") => 49434,
         (
             "wget",
             "kept" | "kept-redirect" | "kept-lost" | "kept-lost-once" | "kept-lost-tries"
-            | "not-kept" | "kept-post" | "tls-new" | "certificate" | "certificate-key"
-            | "certificate-der" | "family" | "family-other",
+            | "kept-extra" | "kept-extra-tls" | "not-kept" | "kept-post" | "tls-new"
+            | "certificate" | "certificate-key" | "certificate-der" | "family" | "family-other",
         ) => 49433,
         ("wget", "tls-older" | "certificate-older" | "tls-too-old") => 49434,
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")

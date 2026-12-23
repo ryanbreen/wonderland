@@ -176,7 +176,7 @@ another try continues the file, and otherwise it starts over. Output that
 went to standard output is not repeated.
 .IP
 A server can close the connection of the last file just as the next request
-goes out. That is a failed try where N or one of the next two options is given.
+goes out, or while it does. That is a failed try where N or one of the next two options is given.
 Otherwise the request goes out once more, unless it is one such as POST, which
 the server could then act on twice.
 .TP
@@ -352,6 +352,7 @@ After several errors, the status is the lowest of their numbers.
 File data streams to the destination. Each URL and request target can
 hold 8192 bytes. HTTP headers and trailers each have a 64 KiB budget.
 A download never goes from HTTPS back to HTTP.
+A connection that holds bytes past the end of a reply serves no other file.
 Recursion has no limit on URLs, links, or the size of a page or FTP listing.
 It keeps every URL it has found in memory. Use
 .B \-\-quota

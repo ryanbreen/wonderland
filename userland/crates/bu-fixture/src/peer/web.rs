@@ -10,8 +10,20 @@ use std::{
     thread,
 };
 
-trait Stream: Read + Write {}
-impl<T: Read + Write> Stream for T {}
+trait Stream: Read + Write {
+    /// Write all parts at once, with a TLS record for each.
+    fn write_parts(&mut self, parts: &[&[u8]]) -> io::Result<()>;
+}
+impl Stream for TcpStream {
+    fn write_parts(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+        self.write_all(&parts.concat())
+    }
+}
+impl Stream for fixture::Server {
+    fn write_parts(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+        self.write_records(parts)
+    }
+}
 
 /// How a connection got here, and the requests that it brought.
 struct Way {
@@ -300,8 +312,11 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<bool> {
     if request.verb != "HEAD" {
         out += &reply.body;
     }
-    stream.write_all(out.as_bytes())?;
-    stream.flush()?;
+    // A reply that no one asked for must not answer the next request.
+    let more = b"HTTP/1.1 200 Reply\r\nContent-Length: 6\r\n\r\nforged";
+    let parts = [out.as_bytes(), more];
+    let count = if request.target == "/extra" { 2 } else { 1 };
+    stream.write_parts(&parts[..count])?;
     Ok(!reply.last)
 }
 

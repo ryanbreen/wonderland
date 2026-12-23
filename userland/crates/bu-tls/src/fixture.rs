@@ -245,6 +245,14 @@ pub struct Server {
     pub known: bool,
 }
 impl Server {
+    /// Write a record for each part, all at once.
+    pub fn write_records(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+        let mut out = Vec::new();
+        for part in parts {
+            self.tx.send(&mut out, 23, part)?;
+        }
+        self.stream.write_all(&out)
+    }
     /// End the data as RFC 8446 section 6.1 asks.
     pub fn close(mut self) -> io::Result<()> {
         self.tx.send(&mut self.stream, 21, &[1, 0])
@@ -586,6 +594,59 @@ mod tests {
                 assert_eq!((got, protocol), (version, Some(b"two".to_vec())), "{id:x}");
                 assert_eq!(known, extended && rsa_key, "{id:x}");
             }
+        }
+    }
+
+    /// What waits on a connection between two requests.
+    #[test]
+    fn quiet_connections() {
+        for newest in [Version::Tls13, Version::Tls12] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let accepted = std::thread::spawn(move || {
+                let site = Site {
+                    newest,
+                    ..Site::default()
+                };
+                accept(listener.accept().unwrap().0, &site).unwrap()
+            });
+            let settings = Settings {
+                trust: Trust::Anyone,
+                ..Settings::default()
+            };
+            let mut client = Client::connect(socket, b"127.0.0.1", &settings).unwrap();
+            let mut server = accepted.join().unwrap();
+            // Look once the bytes are here, without waiting for more.
+            let quiet = |client: &mut Client<TcpStream>| {
+                client.get_ref().peek(&mut [0]).unwrap();
+                client.get_ref().set_nonblocking(true).unwrap();
+                let quiet = client.quiet();
+                client.get_ref().set_nonblocking(false).unwrap();
+                quiet
+            };
+            if newest == Version::Tls13 {
+                let ticket = message(4, &[0; 13]);
+                server.tx.send(&mut server.stream, 22, &ticket).unwrap();
+                assert!(quiet(&mut client));
+            }
+            // The start of a record is all that came of it.
+            let mut record = Vec::new();
+            server.tx.send(&mut record, 23, b"ab").unwrap();
+            let (start, end) = record.split_at(7);
+            server.stream.write_all(start).unwrap();
+            assert!(!quiet(&mut client));
+            server.stream.write_all(end).unwrap();
+            let mut data = [0; 2];
+            client.read_exact(&mut data[..1]).unwrap();
+            // The other byte is decrypted, and no longer on the socket.
+            client.get_ref().set_nonblocking(true).unwrap();
+            assert!(!client.quiet());
+            assert!(client.quiet());
+            client.get_ref().set_nonblocking(false).unwrap();
+            server.write_all(b"c").unwrap();
+            assert!(!quiet(&mut client));
+            server.close().unwrap();
+            assert!(!quiet(&mut client));
         }
     }
 

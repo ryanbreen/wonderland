@@ -1,6 +1,7 @@
 use super::cert::Judge;
 use super::hello::*;
 use super::*;
+use std::io::ErrorKind::WouldBlock;
 
 /// Certificate authorities that the user names.
 pub struct Authorities(Vec<Vec<u8>>);
@@ -71,6 +72,8 @@ pub struct Client<S: Read + Write> {
     rx: Traffic,
     version: Version,
     protocol: Option<Vec<u8>>,
+    /// What arrived of the next record.
+    raw: Vec<u8>,
     pending: io::Cursor<Vec<u8>>,
     post: Vec<u8>,
     closed: bool,
@@ -225,6 +228,7 @@ impl<S: Read + Write> Client<S> {
             rx,
             version,
             protocol,
+            raw: Vec::new(),
             pending: io::Cursor::default(),
             post: Vec::new(),
             closed: false,
@@ -276,8 +280,34 @@ impl<S: Read + Write> Client<S> {
     pub fn get_ref(&self) -> &S {
         &self.stream
     }
+    /// Whether nothing waits that a next request would take for its reply:
+    /// no data, no part of a record, and no end. The stream must not block
+    /// now, and what else came, such as a session ticket, is handled.
+    pub fn quiet(&mut self) -> bool {
+        let waits = self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock);
+        waits && self.raw.is_empty()
+    }
+    /// Read up to the end of the next record. After WouldBlock, another call
+    /// goes on from there.
+    fn arrive(&mut self) -> io::Result<()> {
+        loop {
+            let size = match self.raw[..] {
+                [_, _, _, high, low, ..] => 5 + usize::from(u16::from_be_bytes([high, low])),
+                _ => 5,
+            };
+            let left = size - self.raw.len();
+            if left == 0 {
+                return Ok(());
+            }
+            let mut part = (&mut self.stream).take(left as u64);
+            if part.read_to_end(&mut self.raw)? < left {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+    }
     fn refill(&mut self) -> io::Result<()> {
-        let (kind, data) = self.rx.recv(&mut self.stream, false)?;
+        let raw = std::mem::take(&mut self.raw);
+        let (kind, data) = self.rx.recv(&mut &raw[..], false)?;
         match kind {
             22 if !data.is_empty() => {
                 self.post.extend(data);
@@ -359,7 +389,10 @@ impl<S: Read + Write> Read for Client<S> {
         while !out.is_empty() && !self.closed && !self.buffered() {
             idle += 1;
             ensure(idle <= IDLE)?;
-            self.failed = true;
+            let arrived = self.arrive();
+            // A pause does no harm, as the part that arrived is kept.
+            self.failed = !arrived.as_ref().is_err_and(|e| e.kind() == WouldBlock);
+            arrived?;
             self.refill()?;
             self.failed = false;
         }
