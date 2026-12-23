@@ -1,19 +1,23 @@
-"""Rasterize printable ISO 8859-1 from the repository's DejaVu Sans Mono.
+"""Rasterize printable ISO 8859-1 from DejaVu Sans Mono.
+
+    python3 generate.py DejaVuSansMono.ttf
+
+The font comes from https://dejavu-fonts.github.io/ and is not in this repository.
 
 PSF2 layout and UTF-8 separators from PC Screen Font (Wikipedia).
 The console contract §1.5 places the left pixel in the high bit.
 """
 from pathlib import Path
 from struct import pack
+import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE.parents[2] / 'fonts' / 'DejaVuSansMono.ttf'
 
 
-def generate(height):
-    face = ImageFont.truetype(str(SOURCE), 13)
+def generate(source, height):
+    face = ImageFont.truetype(source, 13)
     glyphs = bytearray()
     table = bytearray()
     for code in range(256):
@@ -29,4 +33,4 @@ def generate(height):
 
 
 for size in (12, 16):
-    generate(size)
+    generate(sys.argv[1], size)

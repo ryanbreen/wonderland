@@ -328,7 +328,7 @@ fn luminance(c: Color) -> f64 {
     0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
 }
 
-/// The palette's rule (ruling DEV-561(3)): SGR 31 to 37 (7 of 8 base colors; black is
+/// The palette's rule: SGR 31 to 37 (7 of 8 base colors; black is
 /// exempt) read at 4.5:1 or more on the default background, the WCAG 2 AA ratio for normal text.
 #[test]
 fn base_colors_other_than_black_reach_4_5_to_1_on_the_background() {

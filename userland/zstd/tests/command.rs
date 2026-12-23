@@ -3,7 +3,7 @@
 //! refusals where the reference loses data.
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     os::unix::fs::{symlink, MetadataExt},
     path::PathBuf,
     process::{Command, Output, Stdio},
@@ -290,6 +290,78 @@ fn removal_keeps_a_file_that_changed_after_it_was_read() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(dir.read("log"), b"second\n");
     assert_eq!(dir.zstd(&["-dc", "log.zst"]).stdout, b"first\n");
+}
+
+#[test]
+fn removal_keeps_a_file_that_was_written_to_with_its_time_set_back() {
+    let dir = Scratch::new("overwritten");
+    dir.write("log", b"first\n");
+    dir.write("log.zst", b"");
+    let time = fs::metadata(dir.0.join("log")).unwrap().modified().unwrap();
+    let mut zstd = Command::new(env!("CARGO_BIN_EXE_zstd"))
+        .args(["--rm", "log"])
+        .current_dir(&dir.0)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The question comes after zstd has opened the input.
+    let mut said = zstd.stderr.take().unwrap();
+    let mut question = Vec::new();
+    while !question.ends_with(b"(y/n) ? ") {
+        let mut byte = [0];
+        said.read_exact(&mut byte).unwrap();
+        question.push(byte[0]);
+    }
+    let mut log = fs::File::options()
+        .write(true)
+        .open(dir.0.join("log"))
+        .unwrap();
+    log.write_all(b"other\n").unwrap();
+    log.set_modified(time).unwrap();
+    drop(log);
+    zstd.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    assert_eq!(zstd.wait().unwrap().code(), Some(1));
+    assert_eq!(dir.read("log"), b"other\n");
+}
+
+#[test]
+fn removal_keeps_the_dictionary_that_was_loaded() {
+    let dir = Scratch::new("exchanged");
+    dir.directories(&["data"]);
+    // zstd reads a pipe until it is closed, so the names can change meanwhile.
+    let made = Command::new("mkfifo").arg(dir.0.join("data/dict")).status();
+    assert!(made.unwrap().success());
+    let words = numbered(0..50);
+    dir.write("data/log", &words[100..]);
+    let mut zstd = Command::new(env!("CARGO_BIN_EXE_zstd"))
+        .args(["-r", "--rm", "-D", "data/dict", "data"])
+        .current_dir(&dir.0)
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut pipe = fs::File::create(dir.0.join("data/dict")).unwrap();
+    pipe.write_all(&words).unwrap();
+    fs::rename(dir.0.join("data/dict"), dir.0.join("data/log")).unwrap();
+    dir.write("data/dict", b"another dictionary\n");
+    drop(pipe);
+    // A program that takes the pipe for an input waits for a writer.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = zstd.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > end {
+            zstd.kill().unwrap();
+            zstd.wait().unwrap();
+            panic!("zstd read the dictionary's file as an input");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(1));
+    assert!(dir.exists("data/log") && !dir.exists("data/log.zst"));
+    // The file that has the dictionary's name now is only an input.
+    assert!(dir.exists("data/dict.zst") && !dir.exists("data/dict"));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the integration batteries a change can affect (ruling DEV-585).
+"""Select the integration batteries a change can affect.
 
 Usage: selector.py [--base REF] [PATH...]
 

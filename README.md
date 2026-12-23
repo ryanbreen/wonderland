@@ -165,7 +165,7 @@ Some of these names are large programs in their own right:
   source lines beside the instructions.
 - **`nano`** has undo, regular expression search, and several open files at once, and it
   replaces a file only after the new text is safely on disk.
-- **`man`** and **`nroff`** format pages with a roff formatter written here. 587 manual
+- **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
   pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here.
@@ -197,10 +197,11 @@ Wonderland is pre-release, and being on the list does not mean that every option
   and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
   the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
   work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` speaks HTTP/1.1 over
-  IPv4 only. `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images,
-  not devices. `objdump` disassembles AArch64 only. `sshd` accepts connections only on
-  Breenix; elsewhere it checks its configuration and keys. The manual pages in
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, URL
+  globbing, parallel transfers, or NTLM and Kerberos logins. `e2fsck` checks classic ext2
+  images of up to 4 GiB, and `fdisk` edits disk images, not devices. `objdump`
+  disassembles AArch64 only. `sshd` accepts connections only on Breenix; elsewhere it
+  checks its configuration and keys. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
@@ -227,6 +228,10 @@ reference's output.
 
 ## Build
 
+> **Wonderland has had no outside audit.** Do not install any of it set-user-ID, and do
+> not put it in place of your system's own tools. Its TLS and SSH code is new too, so do
+> not rely on it to protect secrets.
+
 Install [rustup](https://rustup.rs). It reads the compiler version from
 `rust-toolchain.toml`. Then build `bu`, one program that holds the commands, and install a
 link for each command:
@@ -239,7 +244,9 @@ userland/target/release/bu --install DIR --symlink
 
 Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
 instead. The list has a few more names than the tables above, because some commands
-have a second spelling, such as `bracket` for `[`.
+have a second spelling, such as `bracket` for `[`. The 17 names that systems install
+set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
+unless you add `--privileged`.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
@@ -308,13 +315,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 7,974 cases. bcapture records the 7,091 marked
-`"source":"gnu"`, and the 883 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 7,442 rows, for 561 commands: 7,336 name a pinned reference program
-(296 of them with a `manual:` note, for a case bcapture did not record), 93 record our
+The suites' manifests hold 7,984 cases. bcapture records the 7,098 marked
+`"source":"gnu"`, and the 886 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 7,452 rows, for 561 commands: 7,346 name a pinned reference program
+(299 of them with a `manual:` note, for a case bcapture did not record), 93 record our
 own build's output checked by decoding it with the reference, and 13 name no reference
-(`none`): Breenix-only cases with no reference golden. 567 of 7,974 cases have no
-ORACLE row (567 of the 883 marked `manual`).
+(`none`): Breenix-only cases with no reference golden. 567 of 7,984 cases have no
+ORACLE row (567 of the 886 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
