@@ -15,7 +15,7 @@ One case is manual. `immutable` is the reference's own output, which
 bcapture would take for a sandbox refusal: setting i needs
 CAP_LINUX_IMMUTABLE, which the container drops.
 
-macOS maps only d, i, and a to st_flags, and its i would leave the replay
-root undeletable, so `immutable`, `quiet`, and `no-atime` are declared
-unsupported there. Breenix keeps i, a, and d, with root for i and a
+macOS and FreeBSD map only d, i, and a to st_flags. There the owner of a file
+may set i, which would leave the replay root undeletable, so `immutable`,
+`quiet`, and `no-atime` are declared unsupported on both. Breenix keeps i, a, and d, with root for i and a
 (need K35); its refusals of the other letters land as the kernel answers.

@@ -21,6 +21,9 @@ Continue when setting the priority fails.
 .SH LIMITS
 The kernel decides what a priority does. Breenix records it without changing
 how block requests are weighted, and on Linux it depends on the I/O scheduler.
+.SH HOSTS
+Linux and Breenix have I/O priorities. macOS and FreeBSD have none, so there
+ionice says that the operation is not supported.
 .SH EXAMPLE
 .EX
 ionice -p 1
