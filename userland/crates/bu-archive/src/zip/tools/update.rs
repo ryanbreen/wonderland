@@ -672,7 +672,9 @@ impl Zip {
         if let Some(m) = meta {
             item.path = Some(p.to_owned());
             item.read = Some(m.clone());
-            item.named = fs::symlink_metadata(p).ok();
+            // For a link that is stored as one, this is from before its target
+            // was read. A file gets both again when it is opened.
+            item.named = Some(m.clone());
             if m.is_symlink() {
                 item.length = m.len();
             } else if !dir {
@@ -1157,13 +1159,17 @@ impl Changes {
         if self.since(named, &now) {
             return changed();
         }
-        if now.is_symlink() && !links {
-            match fs::metadata(p) {
-                Ok(file) if self.since(read, &file) => return changed(),
-                // Its file was an entry too, and is gone by now.
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
+        // With -y a link stands for itself, so what was read must have the name.
+        let file = if now.is_symlink() && !links {
+            fs::metadata(p)
+        } else {
+            Ok(now.clone())
+        };
+        match file {
+            Ok(file) if self.since(read, &file) => return changed(),
+            // The file behind the link was an entry too, and is gone by now.
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
         let shared = now.is_file() && now.nlink() > 1;
         let file = if shared { File::open(p).ok() } else { None };

@@ -193,6 +193,31 @@ fn moving_keeps_a_file_that_changed_after_it_was_read() {
 }
 
 #[test]
+fn moving_links_as_links_keeps_one_that_took_the_place_of_a_file() {
+    let dir = Scratch::new("exchanged");
+    let pipe = dir.0.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    dir.write("log", b"first\n");
+    dir.write("other", b"other\n");
+    symlink("other", dir.0.join("link")).unwrap();
+    let mut zip = dir.command(&["-my0", "-FI", "a.zip", "pipe", "log", "link"]);
+    let zip = zip.stdout(Stdio::piped()).spawn().unwrap();
+    // zip has looked at every name when it opens the pipe, and reads the
+    // file after it.
+    let writer = fs::File::options().write(true).open(&pipe).unwrap();
+    fs::remove_file(dir.0.join("log")).unwrap();
+    symlink("other", dir.0.join("log")).unwrap();
+    drop(writer);
+    let out = zip.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(18));
+    let said = "zip warning: could not delete log: changed after it was read";
+    assert!(text(&out.stdout).contains(said), "{}", text(&out.stdout));
+    // A link that nobody changed is in the archive, and goes.
+    assert_eq!(dir.names(), ["a.zip", "log", "other"]);
+}
+
+#[test]
 fn moving_keeps_a_file_that_cannot_be_read() {
     let dir = Scratch::new("move");
     dir.write("a", b"first\n");

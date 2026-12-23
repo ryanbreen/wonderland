@@ -176,8 +176,11 @@ fn cannot_open(cmd: &str, a: &Args, name: &[u8], cause: &io::Error) -> io::Error
     let mut text = Vec::new();
     // The reference tries both names, and tells why a file is closed to it.
     for name in [given, &[given, b".zip"].concat()] {
-        let file = fs::metadata(path(name)).is_ok_and(|m| m.is_file());
-        if let (true, Err(e)) = (file, File::open(path(name))) {
+        // To open a named pipe would wait for a writer.
+        if !fs::metadata(path(name)).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        if let Err(e) = File::open(path(name)) {
             text.extend([b"error:  cannot open zipfile [ ", name, b" ]\n        "].concat());
             text.extend(bu_diag::file_error(&e).bytes().chain([b'\n']));
         }

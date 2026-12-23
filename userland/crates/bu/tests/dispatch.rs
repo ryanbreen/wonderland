@@ -202,6 +202,11 @@ fn set_id_run_is_refused() {
     for (user, group, mode) in modes {
         chown(&exe, user, group).unwrap();
         fs::set_permissions(&exe, fs::Permissions::from_mode(mode)).unwrap();
+        // A file system mounted nosuid ignores the bit, and the IDs stay.
+        let ids = Command::new(&exe).arg("id").output().unwrap();
+        if ids.status.success() && ids.stdout == bu().arg("id").output().unwrap().stdout {
+            continue;
+        }
         for args in [&["true"][..], &["--version"]] {
             let out = Command::new(&exe).args(args).output().unwrap();
             assert_eq!(out.status.code(), Some(126), "{mode:o} {args:?}: {out:?}");
