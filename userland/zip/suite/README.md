@@ -30,6 +30,9 @@ standard output.
 - an archive that would replace one of its inputs, even an excluded one, or, with
   `-O`, the archive that it reads. We refuse it with status 15 or 16, and the
   reference loses the file;
+- `-m` and `-y` with a link to the archive, which the new archive replaces. We leave
+  the link out of the inputs, as we do the archive;
+- an archive with the name of its own temporary file, which we refuse with status 15;
 - a volume that cannot be placed. We put back what the others replaced.
 
 The reference rejects `-AC`, `-AS`, and `-B` on Unix, and reads `-ic` as `-i c`.

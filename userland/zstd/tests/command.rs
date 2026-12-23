@@ -193,6 +193,28 @@ fn an_output_never_replaces_an_earlier_one() {
 }
 
 #[test]
+fn an_output_is_never_its_own_temporary_file() {
+    let dir = Scratch::new("reserved");
+    dir.directories(&["case"]);
+    dir.write("case/log", b"");
+    let same = dir.exists("case/LOG");
+    // The shell's process becomes zstd's, so $$ is the number in the name.
+    for (name, clash) in [(".zstd-", true), (".ZSTD-", same)] {
+        dir.write("report", b"first\n");
+        let script = format!("exec \"$0\" -f --rm -o {name}$$ report");
+        let out = Command::new("/bin/sh")
+            .args(["-c", &script, env!("CARGO_BIN_EXE_zstd")])
+            .current_dir(&dir.0)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(i32::from(clash)), "{name}");
+        assert_eq!(dir.exists("report"), clash);
+        // The directory, and either the input or its output.
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+    }
+}
+
+#[test]
 fn removal_waits_for_an_output_in_place() {
     let dir = Scratch::new("removal");
     dir.directories(&["blocked.zst"]);

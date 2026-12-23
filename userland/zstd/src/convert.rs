@@ -411,11 +411,14 @@ impl<'a> Run<'a> {
             }
         }
         let temp = path.with_file_name(format!(".zstd-{}", std::process::id()));
-        if temp == path {
-            return Err(line(&[b"zstd: reserved temporary path\n"]));
-        }
         let mode = if input.is_some() { 0o600 } else { 0o666 };
         let (guard, file) = ScratchFile::create_with_mode(temp, mode).map_err(error)?;
+        // Another spelling of the temporary name can lead to the same file, and
+        // the cleanup would then remove the finished output.
+        let own = id(&file.metadata().map_err(error)?);
+        if fs::symlink_metadata(&path).is_ok_and(|m| id(&m) == own) {
+            return Err(line(&[b"zstd: ", &name, b": reserved temporary path\n"]));
+        }
         // zstd(1): holes are the default for files, and for restored data only.
         let on = self.o.sparse.unwrap_or(self.restores());
         Ok(Target {
@@ -431,7 +434,7 @@ impl<'a> Run<'a> {
     fn keep(&self, mut target: Target, input: Option<&Metadata>) -> Attempt<bool> {
         let result = (|| {
             target.file.finish()?;
-            let Some(guard) = &target.guard else {
+            let Some(guard) = target.guard.take() else {
                 return Ok(false);
             };
             let file = &target.file.file;
@@ -449,7 +452,12 @@ impl<'a> Run<'a> {
             } else {
                 fs::rename(guard.path(), &target.path)?;
             }
+            // --rm relies on this file, so look once the temporary name is gone.
+            drop(guard);
             let placed = id(&fs::symlink_metadata(&target.path)?);
+            if placed != id(&file.metadata()?) {
+                return Err(io::Error::other("replaced by another file"));
+            }
             self.taken.borrow_mut().insert(placed);
             Ok(true)
         })();

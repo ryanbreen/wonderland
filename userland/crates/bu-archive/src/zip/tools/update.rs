@@ -497,8 +497,19 @@ impl Zip {
         if dir && !self.directories.insert((meta.dev(), meta.ino())) {
             return Ok(());
         }
-        // The archive can stand in a directory that goes into it.
-        if self.archive.source.as_ref().is_some_and(|s| s.is(&meta))
+        // The archive can stand in a directory that goes into it. So can a link
+        // to it, which -y sees as a file of its own, and which the new archive
+        // replaces.
+        let replaced = || {
+            self.o.out.is_none()
+                && fs::symlink_metadata(path(&self.target))
+                    .is_ok_and(|m| (m.dev(), m.ino()) == (meta.dev(), meta.ino()))
+        };
+        if self
+            .archive
+            .source
+            .as_ref()
+            .is_some_and(|s| s.is(&meta) || replaced())
             || !dir && p == path(&self.target)
         {
             return Ok(());
@@ -1009,7 +1020,8 @@ impl Zip {
                 s.holds(&old) || fs::metadata(name).is_ok_and(|leads_to| s.holds(&leads_to))
             });
             if read && self.o.out.is_none() {
-                // The new archive holds what this one did.
+                // The new archive holds what this one did, and `visit` leaves
+                // this name out of the inputs.
                 continue;
             }
             if read {
@@ -1048,6 +1060,20 @@ impl Zip {
     }
     fn temporary(&mut self, target: &Path) -> Result<(bu_sys::ScratchFile, File)> {
         let name = format!(".zip-{}", std::process::id());
+        // The cleanup would remove an archive with a temporary name, and some
+        // file systems take .ZIP for .zip.
+        let last = target.file_name().unwrap_or_default().as_bytes();
+        if last.to_ascii_lowercase().starts_with(name.as_bytes()) {
+            self.take_report();
+            let text = target.as_os_str().as_bytes();
+            let why: &[&[u8]] = &[
+                NO_OUTPUT.as_bytes(),
+                b" (",
+                text,
+                b" is a reserved temporary path)",
+            ];
+            return Err(self.report.fail(why, 15));
+        }
         let temp = match &self.o.temp {
             Some(dir) => dir.join(&name),
             None => target.with_file_name(&name),

@@ -274,6 +274,48 @@ fn an_archive_never_replaces_its_own_input() {
 }
 
 #[test]
+fn moving_never_deletes_the_new_archive() {
+    let dir = Scratch::new("own");
+    dir.write("original", b"first\n");
+    assert!(dir.zip(&["-q", "base.zip", "original"]).status.success());
+    let base = dir.read("base.zip");
+    // With -y the link is a file of its own, and the archive takes its place.
+    for args in [
+        &["-my0", "current.zip", "./current.zip", "report"][..],
+        &["-myr0", "current.zip", ".", "-i", "current.zip", "report"],
+    ] {
+        dir.write("report", b"second\n");
+        symlink("base.zip", dir.0.join("current.zip")).unwrap();
+        let out = dir.zip(args);
+        assert!(out.status.success(), "{}", text(&out.stdout));
+        assert_eq!(dir.names(), ["base.zip", "current.zip", "original"]);
+        assert_eq!(dir.read("base.zip"), base);
+        let made = dir.read("current.zip");
+        assert!(made.windows(7).any(|w| w == b"second\n"));
+        fs::remove_file(dir.0.join("current.zip")).unwrap();
+    }
+}
+
+#[test]
+fn an_archive_is_never_its_own_temporary_file() {
+    let dir = Scratch::new("reserved");
+    dir.write("report", b"first\n");
+    // The shell's process becomes zip's, so $$ is the number in the name.
+    for name in [".zip-", ".ZIP-"] {
+        for split in ["0", "64k"] {
+            let script = format!("exec \"$0\" -m -s {split} {name}$$ report");
+            let out = Command::new("/bin/sh")
+                .args(["-c", &script, env!("CARGO_BIN_EXE_zip")])
+                .current_dir(&dir.0)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(15), "{name} {split}");
+            assert_eq!(dir.names(), ["report"]);
+        }
+    }
+}
+
+#[test]
 fn a_volume_that_cannot_be_placed_leaves_the_others_alone() {
     let dir = Scratch::new("blocked");
     dir.write("big", &large());
