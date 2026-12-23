@@ -1,4 +1,6 @@
-//! scols-filter(5). Parse before walking procfs, including on an empty selection.
+//! The filter language of the commands that list objects: scols-filter(5).
+//! A command gives the columns it knows and says which of them hold numbers.
+#![forbid(unsafe_code)]
 use bu_regex::{Options, Regex};
 use std::{
     cmp::Ordering,
@@ -8,7 +10,8 @@ fn bad() -> io::Error {
     io::Error::other("invalid filter expression")
 }
 enum Value {
-    Field(String),
+    /// A column, and whether it holds numbers.
+    Field(String, bool),
     Literal(Vec<u8>),
     Numeric(Vec<u8>),
 }
@@ -16,16 +19,13 @@ impl Value {
     fn numeric(&self) -> bool {
         match self {
             Self::Numeric(_) => true,
-            Self::Field(k) => matches!(
-                k.as_str(),
-                "PID" | "UID" | "FD" | "MNTID" | "INODE" | "POS" | "SIZE"
-            ),
+            Self::Field(_, numeric) => *numeric,
             Self::Literal(_) => false,
         }
     }
     fn bytes(&self, get: &impl Fn(&str) -> Vec<u8>) -> Vec<u8> {
         match self {
-            Self::Field(k) => get(k),
+            Self::Field(k, _) => get(k),
             Self::Literal(v) | Self::Numeric(v) => v.clone(),
         }
     }
@@ -101,7 +101,9 @@ impl Node {
         })
     }
 }
-struct Parser<'a>(&'a [u8]);
+/// The name of the column a word gives, and whether it holds numbers.
+type Columns<'a> = &'a dyn Fn(&[u8]) -> Result<(String, bool)>;
+struct Parser<'a>(&'a [u8], Columns<'a>);
 impl Parser<'_> {
     fn eat(&mut self, t: &[u8]) -> bool {
         self.0 = self.0.trim_ascii_start();
@@ -137,7 +139,8 @@ impl Parser<'_> {
         if word.first().is_some_and(u8::is_ascii_digit) && number(word).is_some() {
             return Ok(Value::Numeric(word.to_vec()));
         }
-        Ok(Value::Field(super::column(word)?))
+        let (name, numeric) = self.1(word)?;
+        Ok(Value::Field(name, numeric))
     }
     fn expr(&mut self, level: u8, depth: u8) -> Result<Node> {
         if depth > 48 {
@@ -200,20 +203,53 @@ impl Parser<'_> {
         Ok(Node::Truth(left))
     }
 }
-pub(super) struct Filter(Node);
+pub struct Filter(Node);
 impl Filter {
-    pub(super) fn test(&self, get: &impl Fn(&str) -> Vec<u8>) -> Result<bool> {
+    /// Whether a row passes. `get` gives its value for a column.
+    pub fn test(&self, get: &impl Fn(&str) -> Vec<u8>) -> Result<bool> {
         self.0.test(get)
     }
 }
-pub(super) fn parse(s: &[u8]) -> Result<Filter> {
+pub fn parse(s: &[u8], columns: Columns<'_>) -> Result<Filter> {
     if s.len() > 4096 {
         return Err(bad());
     }
-    let mut p = Parser(s);
+    let mut p = Parser(s, columns);
     let node = p.expr(0, 0)?;
     if !p.0.trim_ascii().is_empty() {
         return Err(bad());
     }
     Ok(Filter(node))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn column(word: &[u8]) -> Result<(String, bool)> {
+        let name = String::from_utf8_lossy(word).to_uppercase();
+        match name.as_str() {
+            "PID" | "FD" | "INODE" => Ok((name, true)),
+            "NAME" => Ok((name, false)),
+            _ => Err(bad()),
+        }
+    }
+    #[test]
+    fn typed_filter() {
+        let parse = |text: &[u8]| parse(text, &column);
+        let q = parse(b"!(PID < 20 or FD != 1) and NAME =~ '^a\xff'").unwrap();
+        for (pid, ok) in [("9", false), ("20", true)] {
+            let get = |name: &str| match name {
+                "PID" => pid.as_bytes().to_vec(),
+                "FD" => b"1".to_vec(),
+                "NAME" => b"a\xffz".to_vec(),
+                _ => panic!(),
+            };
+            assert_eq!(q.test(&get).unwrap(), ok);
+        }
+        assert!(parse(b"PID == 1 or UNKNOWN").is_err());
+        let large = parse(b"INODE == 9007199254740993").unwrap();
+        assert!(!large.test(&|_| b"9007199254740992".to_vec()).unwrap());
+        let named = parse(b"NAME == '01'").unwrap();
+        assert!(!named.test(&|_| b"1".to_vec()).unwrap());
+    }
 }

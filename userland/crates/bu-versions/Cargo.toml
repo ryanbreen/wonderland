@@ -255,6 +255,7 @@ logoutd = { path = "../../logoutd" }
 logrotate = { path = "../../logrotate" }
 logsave = { path = "../../logsave" }
 look = { path = "../../look" }
+losetup = { path = "../../losetup" }
 ls = { path = "../../ls" }
 lsattr = { path = "../../lsattr" }
 lsblk = { path = "../../lsblk" }
@@ -266,6 +267,7 @@ lsirq = { path = "../../lsirq" }
 lslocks = { path = "../../lslocks" }
 lslogins = { path = "../../lslogins" }
 lsmem = { path = "../../lsmem" }
+lsns = { path = "../../lsns" }
 lsof = { path = "../../lsof" }
 lspci = { path = "../../lspci" }
 lsusb = { path = "../../lsusb" }

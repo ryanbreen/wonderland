@@ -241,6 +241,7 @@ logoutd
 logrotate
 logsave
 look
+losetup
 ls
 lsattr
 lsblk
@@ -252,6 +253,7 @@ lsirq
 lslocks
 lslogins
 lsmem
+lsns
 lsof
 lspci
 lsusb
@@ -584,6 +586,7 @@ crates/bu-elf
 crates/bu-expand
 crates/bu-ext2
 crates/bu-fat
+crates/bu-filter
 crates/bu-flate
 crates/bu-fmt
 crates/bu-ftp
@@ -626,6 +629,7 @@ crates/bu-sudoers
 crates/bu-swap
 crates/bu-sys
 crates/bu-syslog
+crates/bu-table
 crates/bu-telnet
 crates/bu-terminfo
 crates/bu-tftp

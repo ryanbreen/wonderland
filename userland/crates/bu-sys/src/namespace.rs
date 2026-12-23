@@ -8,7 +8,7 @@
 use crate::calls::{call, ioctl, number, shared};
 use std::{
     fs::File,
-    io,
+    io::{self, Read, Write},
     os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
 };
 
@@ -108,6 +108,29 @@ pub fn owner_uid(file: &File) -> io::Result<u32> {
     Ok(uid)
 }
 
+/// The number this network namespace knows another one by, or None when it has
+/// none: rtnetlink(7) RTM_GETNSID.
+pub fn network_id(file: &File) -> io::Result<Option<u32>> {
+    // The libc crate's AF_NETLINK, SOCK_RAW with SOCK_CLOEXEC, and
+    // NETLINK_ROUTE. All are zero-extended, so no sign reaches the call.
+    let args = [16, 3 | 0o2_000_000, 0, 0, 0, 0];
+    // SAFETY: the call takes three integers and returns a new descriptor.
+    // Std has no netlink sockets.
+    let mut socket: File = unsafe { call(number::SOCKET, args) }.map(descriptor)?.into();
+    // struct nlmsghdr (length, RTM_GETNSID with NLM_F_REQUEST, sequence, and
+    // port), struct rtgenmsg padded to a word, and a NETNSA_FD attribute.
+    let words = [28, 90 | 1 << 16, 1, 0, 0, 8 | 3 << 16, file.as_raw_fd() as u32];
+    socket.write_all(&words.map(u32::to_ne_bytes).concat())?;
+    let mut reply = [0; 256];
+    let length = socket.read(&mut reply)?;
+    let word = |at: usize| u32::from_ne_bytes([reply[at], reply[at + 1], reply[at + 2], reply[at + 3]]);
+    // RTM_NEWNSID with a NETNSA_NSID attribute. Anything else is a refusal.
+    if length < 28 || word(4) & 0xffff != 88 || word(20) >> 16 != 1 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(i32::from_ne_bytes(word(24).to_ne_bytes()).try_into().ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +146,9 @@ mod tests {
         assert_eq!(parent(&uts).unwrap_err().raw_os_error(), Some(22));
         let own = open_process(std::process::id() as i32).unwrap();
         assert!(filesystem_type(own.as_fd()).is_ok());
+        // A namespace has no number for itself until something asks for one.
+        network_id(&File::open("/proc/self/ns/net").unwrap()).unwrap();
+        assert!(network_id(&uts).is_err());
         assert_eq!(kind(&File::open("/proc/self/status").unwrap()).unwrap_err().raw_os_error(), Some(25));
     }
 
