@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "ac"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
+]
+
+[[package]]
 name = "accessdb"
 version = "0.1.0"
 dependencies = [
@@ -269,6 +281,7 @@ dependencies = [
 name = "bu"
 version = "0.1.5"
 dependencies = [
+ "ac",
  "accessdb",
  "accton",
  "addgroup",
@@ -322,9 +335,11 @@ dependencies = [
  "chage",
  "chattr",
  "chcon",
+ "chcpu",
  "chfn",
  "chgpasswd",
  "chgrp",
+ "chmem",
  "chmod",
  "choom",
  "chown",
@@ -342,6 +357,7 @@ dependencies = [
  "colrm",
  "column",
  "comm",
+ "coresched",
  "cp",
  "cpio",
  "cron",
@@ -376,6 +392,7 @@ dependencies = [
  "dosfslabel",
  "du",
  "dump-acct",
+ "dump-utmp",
  "dumpe2fs",
  "dumpkeys",
  "e2freefrag",
@@ -752,6 +769,7 @@ dependencies = [
  "tty",
  "tune2fs",
  "tzselect",
+ "uclampset",
  "ul",
  "umount",
  "uname",
@@ -1366,6 +1384,7 @@ dependencies = [
 name = "bu-sched"
 version = "0.1.0"
 dependencies = [
+ "bu-diag",
  "bu-proc",
  "bu-sys",
 ]
@@ -1487,6 +1506,7 @@ dependencies = [
 name = "bu-versions"
 version = "0.1.0"
 dependencies = [
+ "ac",
  "accessdb",
  "accton",
  "addgroup",
@@ -1537,9 +1557,11 @@ dependencies = [
  "chage",
  "chattr",
  "chcon",
+ "chcpu",
  "chfn",
  "chgpasswd",
  "chgrp",
+ "chmem",
  "chmod",
  "choom",
  "chown",
@@ -1557,6 +1579,7 @@ dependencies = [
  "colrm",
  "column",
  "comm",
+ "coresched",
  "cp",
  "cpio",
  "cron",
@@ -1591,6 +1614,7 @@ dependencies = [
  "dosfslabel",
  "du",
  "dump-acct",
+ "dump-utmp",
  "dumpe2fs",
  "dumpkeys",
  "e2freefrag",
@@ -1968,6 +1992,7 @@ dependencies = [
  "tty",
  "tune2fs",
  "tzselect",
+ "uclampset",
  "ul",
  "umount",
  "uname",
@@ -2269,6 +2294,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chcpu"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sched",
+ "bu-sys",
+ "lsmem",
+]
+
+[[package]]
 name = "chfn"
 version = "0.1.1"
 dependencies = [
@@ -2287,6 +2323,17 @@ name = "chgrp"
 version = "0.1.5"
 dependencies = [
  "chown",
+]
+
+[[package]]
+name = "chmem"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sys",
+ "lsmem",
 ]
 
 [[package]]
@@ -2458,6 +2505,17 @@ dependencies = [
  "bu-locale",
  "bu-opt",
  "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
+name = "coresched"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-sched",
  "bu-sys",
 ]
 
@@ -2797,6 +2855,18 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+]
+
+[[package]]
+name = "dump-utmp"
+version = "0.1.0"
+dependencies = [
+ "bu-acct",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
@@ -6362,6 +6432,18 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-tzif",
+]
+
+[[package]]
+name = "uclampset"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-intarg",
+ "bu-opt",
+ "bu-proc",
+ "bu-sched",
+ "bu-sys",
 ]
 
 [[package]]

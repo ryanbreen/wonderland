@@ -45,6 +45,7 @@ pub mod persona;
 pub mod privilege;
 pub mod procctl;
 pub mod procinfo;
+pub mod sched;
 pub mod sysinfo;
 pub mod trace;
 pub mod tunnel;

@@ -186,7 +186,10 @@ without those three capabilities, in a fixture directory that user owns. A
 `etc/shadow` read-only over the image's, as btest's root directory for the
 case supplies them on the guest (see `userland/btest/README.md`). It mounts
 the fixture's `etc/subuid` and `etc/subgid` the same way when the fixture
-has them, for getsubids.
+has them, for getsubids. For chmem and chcpu, which have no option for another
+sysfs, it mounts the case's own copy of the fixture's `sys` over `/sys`,
+writable, so the reference reads and changes the fixture and never the
+machine's sysfs.
 
 apropos, whatis, accessdb, catman, and mandb read an index that each implementation
 keeps in its own format. When a fixture has an `index.db`, at its top or in one of its
