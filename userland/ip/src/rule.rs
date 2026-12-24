@@ -519,7 +519,7 @@ impl Ip<'_> {
         let mut row = self.out.row();
         if m.kind == DELETE {
             row.text("Deleted ");
-            row.put("deleted", Json::True)
+            row.put("deleted", true)
         }
         row.text(format!("{}:\t", r.priority()));
         row.put("priority", r.priority());

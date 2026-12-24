@@ -504,7 +504,7 @@ impl Ip<'_> {
         let details = self.opt.details;
         let cached = r.flags & CLONED != 0;
         if m.kind == DELETE {
-            row.put("deleted", Json::True);
+            row.put("deleted", true);
             row.text("Deleted ")
         }
         if details || r.kind != UNICAST {

@@ -1,10 +1,13 @@
 //! ip link: ip-link(8). Attribute numbers are those of the kernel's published
 //! rt-link netlink specification and the rust-lang libc crate.
 use crate::args::*;
+use crate::kinds;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
 use crate::{usage, Ip};
-use bu_netcfg::kernel::{word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE};
+use bu_netcfg::kernel::{
+    strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
+};
 use bu_netcfg::{invalid, refuse, Result};
 
 pub const NEW: u16 = 16;
@@ -38,13 +41,18 @@ const RX_QUEUES: u16 = 32;
 const CARRIER: u16 = 33;
 const PARENT_NAMESPACE: u16 = 37;
 const PROTODOWN: u16 = 39;
+const TARGET_NAMESPACE: u16 = 46;
+const NEW_INDEX: u16 = 49;
 const PROPERTIES: u16 = 52;
 const OTHER_NAME: u16 = 53;
 const PERMANENT: u16 = 54;
+const PROTODOWN_REASON: u16 = 55;
+const PARENT_DEVICE: u16 = 56;
 // linkinfo attributes.
 const KIND: u16 = 1;
 const DATA: u16 = 2;
 const PORT_KIND: u16 = 4;
+const PORT_DATA: u16 = 5;
 
 pub const UP: u32 = 1;
 const LOOPBACK: u32 = 8;
@@ -94,14 +102,6 @@ const SIZES: [(u16, &str, &str); 9] = [
     (63, "gso_ipv4_max_size", "gso_ipv4_max_size"),
     (64, "gro_ipv4_max_size", "gro_ipv4_max_size"),
 ];
-/// A VLAN's flags, by bit.
-const VLAN_FLAGS: [(u32, &str, &str); 4] = [
-    (1, "REORDER_HDR", "reorder_hdr"),
-    (2, "GVRP", "gvrp"),
-    (4, "LOOSE_BINDING", "loose_binding"),
-    (8, "MVRP", "mvrp"),
-];
-
 pub fn hexadecimal(bytes: &[u8]) -> Vec<u8> {
     let list: Vec<_> = bytes.iter().map(|b| format!("{b:02x}")).collect();
     list.join(":").into()
@@ -163,9 +163,7 @@ impl Filter {
             b"master" => self.master = Some(ip.master(words)?),
             b"nomaster" => self.alone = true,
             b"type" => self.kind = Some(words.value()?.into()),
-            // No VRF device can be named: neither Breenix nor the reference
-            // image's kernel has one.
-            b"vrf" => return Err(wrong(words.value()?, "Not a valid VRF name\n")),
+            b"vrf" => self.master = Some(ip.vrf(words)?),
             _ => return Ok(false),
         }
         Ok(true)
@@ -229,7 +227,8 @@ impl Ip<'_> {
         } else if is("property") {
             self.link_property(words)
         } else if is("help") {
-            Err(usage())
+            let text = words.next().and_then(kinds::help).ok_or_else(usage)?;
+            self.w.write_all(text.as_bytes())
         } else {
             Err(unknown(command, "link"))
         }
@@ -283,12 +282,36 @@ impl Ip<'_> {
         let m = self.find(name)?.ok_or_else(|| no_device(name))?;
         Ok(Link::parse(&m)?.index)
     }
+    /// The index of a link in the namespace with this number.
+    fn index_in(&mut self, name: &[u8], namespace: u32) -> Result<u32> {
+        let mut r = self.link_request(0, 0);
+        r.u32(TARGET_NAMESPACE, namespace);
+        r.name(name_attribute(name), name);
+        let answer = self.net.ask(Netlink::Route, r)?;
+        if let Some(e) = &answer.error {
+            let why = format!("RTNETLINK answers: {}\n", strerror(e.errno));
+            let text: [&[u8]; 4] = [why.as_bytes(), b"Cannot find device \"", name, b"\""];
+            return Err(say(&text, 1));
+        }
+        let m = answer.check()?.pop().ok_or_else(|| no_device(name))?;
+        Ok(Link::parse(&m)?.index)
+    }
     /// The index of the link that `master` names.
     pub fn master(&mut self, words: &mut Words) -> Result<u32> {
         let name = words.value()?;
         let m = self.find(name)?;
         let m = m.ok_or_else(|| wrong(name, "Device does not exist\n"))?;
         Ok(Link::parse(&m)?.index)
+    }
+    /// The index of the VRF link that `vrf` names.
+    fn vrf(&mut self, words: &mut Words) -> Result<u32> {
+        let name = words.value()?;
+        let bad = || wrong(name, "Not a valid VRF name\n");
+        let m = self.find(name)?.ok_or_else(bad)?;
+        let l = Link::parse(&m)?;
+        let kind = l.attrs.nest(INFO)?.text(KIND);
+        kind.filter(|k| *k == b"vrf").ok_or_else(bad)?;
+        Ok(l.index)
     }
     pub fn remember(&mut self, m: &Message) -> Result<()> {
         let l = Link::parse(m)?;
@@ -532,12 +555,27 @@ impl Ip<'_> {
             let text = hardware_text(l.kind, b);
             if l.flags & POINTOPOINT != 0 {
                 row.text(" peer ");
-                row.put("link_pointtopoint", Json::True)
+                row.put("link_pointtopoint", true)
             } else {
                 row.text(" brd ")
             }
             row.paint(Some(Paint::Mac), &text);
             row.put("broadcast", text)
+        }
+        if l.attrs.u8(PROTODOWN).is_some_and(|on| on != 0) {
+            row.put("proto_down", true);
+            row.text(" protodown on ");
+            let bits = l.attrs.nest(PROTODOWN_REASON)?.u32(2).unwrap_or(0);
+            if bits != 0 {
+                let mut names = vec![];
+                for bit in (0..32).filter(|b| bits >> b & 1 != 0) {
+                    names.push(self.name(Set::Protodown, bit)?)
+                }
+                row.text("protodown_reason <");
+                row.text(names.join(&b','));
+                row.text(">");
+                row.put("proto_down_reason", Json::words(names))
+            }
         }
         if let Some(p) = l.attrs.get(PERMANENT).filter(|p| Some(*p) != address) {
             let text = hardware_text(l.kind, p);
@@ -590,7 +628,7 @@ impl Ip<'_> {
         }
         Ok(())
     }
-    /// A virtual link's kind, with the settings of a VLAN.
+    /// A virtual link's kind and that of its master, with their settings.
     fn link_kind(&mut self, row: &mut Row, info: &Attrs) -> Result<()> {
         let mut json = vec![];
         if let Some(kind) = info.text(KIND) {
@@ -598,15 +636,22 @@ impl Ip<'_> {
             row.text("\n    ");
             row.text(kind);
             row.text(" ");
-            if let Some(data) = info.get(DATA).filter(|_| kind == b"vlan") {
-                json.push(("info_data", vlan(row, &Attrs::parse(data)?)))
+            if let Some(data) = info.get(DATA) {
+                if let Some(data) = kinds::details(self, row, kind, false, data)? {
+                    json.push(("info_data", data))
+                }
             }
         }
         if let Some(kind) = info.text(PORT_KIND) {
             json.push(("info_slave_kind", kind.into()));
             row.text("\n    ");
             row.text(kind);
-            row.text("_slave ")
+            row.text("_slave ");
+            if let Some(data) = info.get(PORT_DATA) {
+                if let Some(data) = kinds::details(self, row, kind, true, data)? {
+                    json.push(("info_slave_data", data))
+                }
+            }
         }
         row.put("linkinfo", Json::Object(json));
         Ok(())
@@ -762,12 +807,12 @@ impl Ip<'_> {
                         "Invalid \"group\" value\n",
                     )?)
                 }
-                b"type" => {
-                    kind = Some(words.value()?);
-                    // The rest are that kind's own arguments.
-                    if let Some(word) = words.next() {
-                        return Err(garbage("type", word));
-                    }
+                b"ty" | b"typ" | b"type" => {
+                    let word = words.value()?;
+                    // The rest are that kind's own arguments, which change
+                    // nothing here.
+                    kinds::read(self, word, &mut words, false)?;
+                    kind = Some(word)
                 }
                 _ => {
                     let name = if key == b"dev" { words.value()? } else { key };
@@ -855,7 +900,10 @@ impl Ip<'_> {
                 }
             }
         }
-        let r = c.request(self, 0, index)?;
+        let mut r = c.request(0, index)?;
+        if let Some(n) = c.index {
+            r.u32(NEW_INDEX, n);
+        }
         self.ask(r).map(drop)
     }
 
@@ -872,7 +920,7 @@ impl Ip<'_> {
             return Err(unsupported());
         }
         let index = c.index.unwrap_or(0);
-        let r = c.request(self, flags, index)?;
+        let r = c.request(flags, index)?;
         self.ask(r).map(drop)
     }
 }
@@ -927,32 +975,37 @@ fn scaled(n: u64, human: bool, iec: bool) -> String {
     format!("{value:.digits$}{unit}{}", if iec { "i" } else { "" })
 }
 
-fn vlan(row: &mut Row, data: &Attrs) -> Json {
-    let mut json = vec![];
-    if let Some(p) = data.get(5).and_then(|p| <[u8; 2]>::try_from(p).ok()) {
-        let name = match u16::from_be_bytes(p) {
-            0x8100 => "802.1Q".into(),
-            0x88a8 => "802.1ad".into(),
-            other => format!("[{other}]"),
-        };
-        row.text(format!("protocol {name} "));
-        json.push(("protocol", name.into()))
+/// The words of `ip link set` and `ip link add` that may be cut short, in
+/// the order in which a shorter one is looked for.
+const SHORTENED: [&str; 16] = [
+    "dynamic",
+    "address",
+    "addrgenmode",
+    "alias",
+    "txqueuelen",
+    "txqlen",
+    "type",
+    "master",
+    "nomaster",
+    "numtxqueues",
+    "numrxqueues",
+    "broadcast",
+    "brd",
+    "link",
+    "link-netns",
+    "link-netnsid",
+];
+/// The whole word that `key` stands for.
+fn whole(key: &[u8]) -> &[u8] {
+    let long = |s: &&&str| !key.is_empty() && s.as_bytes().starts_with(key);
+    // Two words are the start of others.
+    if matches!(key, b"brd" | b"link" | b"link-netns") {
+        return key;
     }
-    if let Some(id) = data.u16(1) {
-        row.text(format!("id {id} "));
-        json.push(("id", u32::from(id).into()))
-    }
-    if let Some(flags) = data.u32(2) {
-        let list: Vec<_> = VLAN_FLAGS
-            .iter()
-            .filter(|f| flags & f.0 != 0)
-            .map(|f| f.1)
-            .collect();
-        row.text(format!("<{}> ", list.join(",")));
-        json.push(("flags", Json::words(list)))
-    }
-    Json::Object(json)
+    SHORTENED.iter().find(long).map_or(key, |s| s.as_bytes())
 }
+/// The options that say in which namespace a link's own link is.
+const LINK_NAMESPACE: &str = "link-netns/link-netnsid";
 
 /// What `ip link set` and `ip link add` ask for.
 #[derive(Default)]
@@ -967,14 +1020,17 @@ pub struct Changes<'a> {
     broadcast: Option<Vec<u8>>,
     kind: Option<&'a [u8]>,
     /// The kind's own settings, as attributes.
-    data: Vec<(u16, Vec<u8>)>,
+    data: kinds::Data,
     /// The peer of a new veth link.
     peer: Option<Box<Changes<'a>>>,
-    link: Option<&'a [u8]>,
+    /// The index of the link under this one.
+    parent: Option<u32>,
     /// The other attributes, in the order given.
     attrs: Vec<(u16, Vec<u8>)>,
     generation: Option<u8>,
     namespace: Option<std::fs::File>,
+    /// The number of the namespace that the link under this one is in.
+    link_namespace: Option<u32>,
 }
 impl<'a> Changes<'a> {
     fn flag(&mut self, bit: u32, on: bool) {
@@ -991,9 +1047,9 @@ impl<'a> Changes<'a> {
         Ok(())
     }
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, new: bool) -> Result<()> {
-        let (mut name, mut named) = (None, false);
+        let (mut name, mut named, mut parent) = (None, false, None);
         while let Some(key) = words.next() {
-            match key {
+            match whole(key) {
                 b"up" => self.flag(UP, true),
                 b"down" => self.flag(UP, false),
                 b"arp" => self.flag(0x80, !words.on_off("arp")?),
@@ -1015,7 +1071,7 @@ impl<'a> Changes<'a> {
                 b"gro_max_size" => self.number(58, "gro_max_size", words)?,
                 b"gso_ipv4_max_size" => self.number(63, "gso_ipv4_max_size", words)?,
                 b"gro_ipv4_max_size" => self.number(64, "gro_ipv4_max_size", words)?,
-                b"index" if new => {
+                b"index" => {
                     let word = words.value()?;
                     let n = number(word).filter(|&n| n > 0 && n <= i32::MAX as u32);
                     self.index = Some(n.ok_or_else(|| wrong(word, "Invalid \"index\" value"))?)
@@ -1064,12 +1120,43 @@ impl<'a> Changes<'a> {
                     self.attrs.push((STATE, vec![state as u8]))
                 }
                 b"carrier" => {
-                    let on = words.on_off("carrier")?;
+                    let on = words.off_on("carrier")?;
                     self.attrs.push((CARRIER, vec![on.into()]))
                 }
                 b"protodown" => {
                     let on = words.on_off("protodown")?;
                     self.attrs.push((PROTODOWN, vec![on.into()]))
+                }
+                b"protodown_reason" => {
+                    let word = words.value()?;
+                    let why = "invalid protodown reason\n";
+                    let bit = ip.numbered(Set::Protodown, word, why)?;
+                    let bit = 1u32.checked_shl(bit).ok_or_else(|| wrong(word, why))?;
+                    let on = words.on_off("protodown_reason")?;
+                    let mut r = Request::new(0, 0, &[]);
+                    r.u32(1, bit).u32(2, if on { bit } else { 0 });
+                    self.attrs.push((PROTODOWN_REASON, r.header().to_vec()))
+                }
+                b"parentdev" => {
+                    let name = words.value()?;
+                    self.attrs.push((PARENT_DEVICE, [name, b"\0"].concat()))
+                }
+                b"vrf" => {
+                    let index = ip.vrf(words)?;
+                    self.attrs.push((MASTER, index.to_ne_bytes().into()))
+                }
+                b"link-netnsid" => {
+                    let word = words.value()?;
+                    let why = "Invalid \"link-netnsid\" value\n";
+                    let n = number(word).ok_or_else(|| wrong(word, why))?;
+                    once(&mut self.link_namespace, LINK_NAMESPACE, word, n)?
+                }
+                b"link-netns" => {
+                    let word = words.value()?;
+                    let n = ip.numbered_namespace(word)?;
+                    let why = "Invalid \"link-netns\" value\n";
+                    let n = n.ok_or_else(|| wrong(word, why))?;
+                    once(&mut self.link_namespace, LINK_NAMESPACE, word, n)?
                 }
                 b"netns" => {
                     let word = words.value()?;
@@ -1085,10 +1172,10 @@ impl<'a> Changes<'a> {
                         self.namespace = Some(file)
                     }
                 }
-                b"link" if new => self.link = Some(words.value()?),
+                b"link" => parent = Some(words.value()?),
                 b"type" => {
                     self.kind = Some(words.value()?);
-                    self.kind_settings(ip, words)?;
+                    self.kind_settings(ip, words, new)?;
                     break;
                 }
                 // Settings of virtual functions and programs that Breenix's
@@ -1106,6 +1193,22 @@ impl<'a> Changes<'a> {
                 }
             }
         }
+        // The link under one that exists cannot change, and the reference
+        // takes the word and does nothing.
+        if let Some(name) = parent.filter(|_| new) {
+            self.parent = Some(match self.link_namespace {
+                Some(n) => ip.index_in(name, n)?,
+                None => ip.index(name)?,
+            })
+        }
+        if !new && self.index.is_some() {
+            let moves = |a: &(u16, Vec<u8>)| matches!(a.0, NAMESPACE_PID | NAMESPACE_FD);
+            if !self.attrs.iter().any(moves) {
+                let text = b"index can be used only when creating devices or when moving \
+                             device to another netns.";
+                return Err(say(&[text], 255));
+            }
+        }
         if new {
             if named && name.is_some() {
                 let text = b"both \"name\" and \"dev\" cannot be used when creating devices.";
@@ -1121,52 +1224,23 @@ impl<'a> Changes<'a> {
         Ok(())
     }
     /// The arguments after `type KIND`.
-    fn kind_settings(&mut self, ip: &mut Ip, words: &mut Words<'a>) -> Result<()> {
+    fn kind_settings(&mut self, ip: &mut Ip, words: &mut Words<'a>, new: bool) -> Result<()> {
         let kind = self.kind.unwrap_or_default();
-        let (mut flags, mut mask) = (0u32, 0u32);
-        while let Some(key) = words.next() {
-            match (kind, key) {
-                (b"vlan", b"id") => {
-                    let word = words.value()?;
-                    let id = number(word).and_then(|n| u16::try_from(n).ok());
-                    let id = id.ok_or_else(|| wrong(word, "id is invalid"))?;
-                    self.data.push((1, id.to_ne_bytes().into()))
-                }
-                (b"vlan", b"protocol") => {
-                    let word = words.value()?;
-                    let protocol: u16 = match word.to_ascii_lowercase().as_slice() {
-                        b"802.1q" => 0x8100,
-                        b"802.1ad" => 0x88a8,
-                        _ => return Err(wrong(word, "protocol is invalid\n")),
-                    };
-                    self.data.push((5, protocol.to_be_bytes().into()))
-                }
-                (b"vlan", _) if VLAN_FLAGS.iter().any(|f| f.2.as_bytes() == key) => {
-                    let (bit, _, name) = VLAN_FLAGS[VLAN_FLAGS
-                        .iter()
-                        .position(|f| f.2.as_bytes() == key)
-                        .unwrap_or(0)];
-                    mask |= bit;
-                    if words.on_off(name)? {
-                        flags |= bit
-                    }
-                }
-                (b"veth", b"peer") => {
-                    let mut peer = Changes::default();
-                    peer.read(ip, words, true)?;
-                    self.peer = Some(peer.into())
-                }
-                _ => {
-                    let text = [kind, b": unknown option \"", key, b"\"?"].concat();
-                    return Err(say(&[&text], 255));
-                }
+        kinds::makeable(kind)?;
+        if kind != b"veth" {
+            self.data = kinds::read(ip, kind, words, new)?;
+            return Ok(());
+        }
+        match words.next() {
+            Some(b"peer") => {
+                let mut peer = Changes::default();
+                peer.read(ip, words, true)?;
+                self.peer = Some(peer.into());
+                Ok(())
             }
+            Some(_) => Err(kinds::misused(kind, &[])),
+            None => Ok(()),
         }
-        if mask != 0 {
-            let both = [flags.to_ne_bytes(), mask.to_ne_bytes()].concat();
-            self.data.push((2, both))
-        }
-        Ok(())
     }
     /// Whether only the settings that an ioctl can make are asked for.
     pub fn simple(&self) -> bool {
@@ -1178,12 +1252,12 @@ impl<'a> Changes<'a> {
             && self.mask & !UP == 0
             && self.attrs.iter().all(|a| a.0 == MTU)
     }
-    fn request(&self, ip: &mut Ip, flags: u16, index: u32) -> Result<Request> {
+    fn request(&self, flags: u16, index: u32) -> Result<Request> {
         let mut r = Request::new(NEW, flags, &header(0, index, self.flags, self.mask));
-        self.attributes(ip, &mut r)?;
+        self.attributes(&mut r)?;
         Ok(r)
     }
-    fn attributes(&self, ip: &mut Ip, r: &mut Request) -> Result<()> {
+    fn attributes(&self, r: &mut Request) -> Result<()> {
         for (attr, value) in &self.attrs {
             r.attr(*attr, value);
         }
@@ -1196,8 +1270,10 @@ impl<'a> Changes<'a> {
         if let Some(g) = self.group {
             r.u32(GROUP, g);
         }
-        if let Some(name) = self.link {
-            let parent = ip.index(name)?;
+        if let Some(n) = self.link_namespace {
+            r.u32(PARENT_NAMESPACE, n);
+        }
+        if let Some(parent) = self.parent {
             r.u32(PARENT, parent);
         }
         if let Some(mode) = self.generation {
@@ -1211,12 +1287,17 @@ impl<'a> Changes<'a> {
             return Ok(());
         };
         let mut inner = Ok(());
+        // The settings that a link has from its master go with its kind.
+        let (kind, name, data) = match kind.strip_suffix(b"_slave") {
+            Some(master) => (master, PORT_KIND, PORT_DATA),
+            None => (kind, KIND, DATA),
+        };
         r.nest(INFO, true, |r| {
-            r.name(KIND, kind);
+            r.name(name, kind);
             if self.data.is_empty() && self.peer.is_none() {
                 return;
             }
-            r.nest(DATA, true, |r| {
+            r.nest(data, true, |r| {
                 for (attr, value) in &self.data {
                     r.attr(*attr, value);
                 }
@@ -1224,7 +1305,7 @@ impl<'a> Changes<'a> {
                     // The peer is a whole link message inside an attribute.
                     r.nest(1, true, |r| {
                         r.raw(&header(0, p.index.unwrap_or(0), p.flags, p.mask));
-                        inner = p.attributes(ip, r);
+                        inner = p.attributes(r);
                     });
                 }
             });

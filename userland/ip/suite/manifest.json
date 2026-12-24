@@ -1174,6 +1174,555 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "kinds-change",
+      "argv": [
+        "-d",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "kinds-change",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-bridge",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "bridge"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-bridge-port",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "master",
+        "br0"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-bond",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "bond"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-bond-port",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "master",
+        "bo0"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-vxlan",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "vxlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-macvlan",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "macvlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-vlan",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "vlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-ipvlan",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "ipvlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-macvtap",
+      "argv": [
+        "-d",
+        "-j",
+        "-p",
+        "link",
+        "show",
+        "type",
+        "macvtap"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-text",
+      "argv": [
+        "-d",
+        "link",
+        "show",
+        "master",
+        "br0"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "kinds-protodown",
+      "argv": [
+        "link",
+        "show",
+        "mv0"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-bridge-number",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "bridge",
+        "stp_state",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-bond-choice",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "bond",
+        "mode",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-bond-switch",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "bond",
+        "coupled_control",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-bond-target",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "bond",
+        "arp_ip_target",
+        "127.5.0.1,zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-no-id",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "local",
+        "127.5.0.1",
+        "dstport",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-twice",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "id",
+        "5",
+        "learning",
+        "nolearning"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-both",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "id",
+        "5",
+        "remote",
+        "127.5.0.1",
+        "group",
+        "239.1.1.1"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-external",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "external",
+        "id",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-group",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "id",
+        "5",
+        "group",
+        "127.5.0.1"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vxlan-family",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vxlan",
+        "id",
+        "5",
+        "local",
+        "::1",
+        "remote",
+        "127.5.0.1"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-macvlan-mode",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "macvlan",
+        "mode",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-macvlan-limit",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "macvlan",
+        "bclim",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-ipvlan-mode",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "ipvlan",
+        "mode",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-vlan-map",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vlan",
+        "id",
+        "5",
+        "ingress-qos-map",
+        "1:zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-dummy-arguments",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "dummy",
+        "zz"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-link-reason",
+      "argv": [
+        "link",
+        "set",
+        "x0",
+        "protodown_reason",
+        "32",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-link-index",
+      "argv": [
+        "link",
+        "set",
+        "x0",
+        "index",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-link-vlan-name",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "link",
+        "test9",
+        "type",
+        "vlan",
+        "id",
+        "5"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-kind-gre",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "gre",
+        "local",
+        "127.5.0.1"
+      ],
+      "source": "manual",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-kind-arguments",
+      "argv": [
+        "link",
+        "add",
+        "x0",
+        "type",
+        "vrf",
+        "table",
+        "9"
+      ],
+      "source": "manual",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }
