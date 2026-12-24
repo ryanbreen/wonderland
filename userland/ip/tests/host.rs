@@ -175,3 +175,17 @@ fn a_number_too_great_for_its_field_is_refused() {
         assert_eq!(got, (String::new(), want, Some(255)), "{args:?}");
     }
 }
+
+#[test]
+fn a_closed_pipe_ends_it_quietly() {
+    use std::os::unix::process::ExitStatusExt;
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = Command::new(env!("CARGO_BIN_EXE_ip"))
+        .arg("-V")
+        .stdout(writer)
+        .output()
+        .unwrap();
+    // 13 is SIGPIPE on every system.
+    assert_eq!((out.status.signal(), out.stderr), (Some(13), Vec::new()));
+}
