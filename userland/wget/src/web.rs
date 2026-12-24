@@ -1061,8 +1061,13 @@ impl<'a> Fetch<'_, '_, 'a> {
             facts.push(("user.xdg.referrer.url", start));
         }
         for (name, value) in facts {
-            // Not every file system has them.
-            let _ = bu_sys::xattr::set(file, name.as_bytes(), value.as_bytes());
+            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
+            // Not every file system has them, and that is no news.
+            if set.is_err() && cfg!(target_os = "breenix") {
+                let place = self.target.shown(self.opt);
+                self.opt
+                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
+            }
         }
     }
 
@@ -1174,6 +1179,14 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         Err(told(8))
     }
+}
+
+#[cfg(not(target_os = "breenix"))]
+use bu_sys::xattr::set as set_attribute;
+/// bu-sys sets no attributes on Breenix yet.
+#[cfg(target_os = "breenix")]
+fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// The most text that rules for robots can have (RFC 9309 section 2.5).
