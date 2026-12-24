@@ -323,24 +323,35 @@ fn storing(data: &'static [u8], sized: bool) -> (String, Log) {
 
 /// The size of a text at a server can count each end of a line as one byte or
 /// as two. The original takes it for a place in the local file, and leaves out
-/// what is between the two.
+/// what is between the two. A file that is not the start of this one, or longer,
+/// keeps all that it has, and gets no less than from the original.
 #[test]
 fn a_text_that_goes_on_has_all_its_lines() {
     let dir = Dir::new("text");
     dir.write("text", "A\nBC");
-    for (there, args, status, want) in [
-        (&b"A"[..], &[][..], 0, Some("APPE \r\nBC")),
-        (b"A\r\n", &[], 0, Some("STOR A\r\nBC")),
-        (b"A\n", &[], 0, Some("STOR A\r\nBC")),
-        (b"A\r\n", &["-a"], 36, None),
+    for (there, args, want) in [
+        (&b""[..], &[][..], Some("STOR A\r\nBC")),
+        (b"A", &[], Some("APPE \r\nBC")),
+        (b"A\r\n", &[], Some("APPE BC")),
+        (b"A\r\n", &["-a"], Some("APPE BC")),
+        (b"A\r\nB", &[], Some("APPE C")),
+        (b"A\r\nBC", &[], None),
+        (b"A\r\nBCD", &[], None),
+        (b"A\n", &[], Some("APPE BC")),
+        (b"A\nB", &[], Some("APPE C")),
+        (b"A\nBC", &[], None),
+        (b"12", &[], Some("APPE BC")),
+        (b"123", &[], Some("APPE C")),
+        (b"1234", &[], None),
+        (b"12345", &[], None),
     ] {
         let (url, log) = storing(there, true);
         let url = url + "/f";
         let own = ["-B", "-C", "-", "-T", "text", &url];
         let out = dir.curl(&[args, &own].concat());
-        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
         let log = log.lock().unwrap();
-        assert_eq!(log.first().map(String::as_str), want);
+        assert_eq!(log.first().map(String::as_str), want, "{there:?}");
     }
 }
 /// A TFTP server whose file never ends.
@@ -885,7 +896,8 @@ fn a_cookie_that_a_server_replaced_does_not_return() {
     assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
 }
 
-/// The original empties the file that the link leads to.
+/// The original empties the file that the link leads to, in a directory that
+/// takes no new file too.
 #[test]
 fn a_new_jar_takes_the_place_of_a_link() {
     let dir = Dir::new("link");
@@ -897,6 +909,38 @@ fn a_new_jar_takes_the_place_of_a_link() {
     assert_eq!(dir.read("real"), b"text");
     assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+/// Root can write there, so this is for the other users.
+#[test]
+fn a_file_behind_a_link_stays_where_no_new_one_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("closed");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    dir.write("real", "text that is longer than a new jar, ".repeat(9));
+    let old = dir.read("real");
+    let closed = dir.0.join("closed");
+    fs::create_dir(&closed).unwrap();
+    std::os::unix::fs::symlink("../real", closed.join("link")).unwrap();
+    fs::write(closed.join("jar"), &old).unwrap();
+    let mode = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o555);
+    let free = fs::write(closed.join("new"), "").is_ok();
+    let args = ["--no-silent", "-c", "closed/link", &url];
+    let out = dir.curl(&[&args[..], &["--next", "-c", "closed/jar", &url]].concat());
+    mode(0o755);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    if free {
+        return;
+    }
+    assert_eq!(dir.read("real"), old);
+    let jar = dir.read("closed/jar");
+    assert!(jar.starts_with(b"# Netscape") && jar.ends_with(b"\ta\tnew\n"));
+    let error = String::from_utf8(out.stderr).unwrap();
+    let words = error.split_whitespace().filter(|word| *word != "Warning:");
+    let error = words.collect::<Vec<_>>().join(" ");
+    let want = "failed to save cookies in closed/link: Permission denied";
+    assert!(error.contains(want), "{error}");
 }
 
 /// The program of --libcurl does with the cookies what the command does.

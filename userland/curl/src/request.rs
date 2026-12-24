@@ -396,6 +396,11 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         }
     }
     buf.extend(b"\r\n");
+    // As much as the original sends. A shared connection has room for that, and a request that
+    // did not fit would end it for the other transfers too.
+    if buf.len() >= 1 << 20 {
+        return Err((100, "HTTP request too large"));
+    }
     Ok((buf, chunked))
 }
 

@@ -227,20 +227,24 @@ impl Shared {
             } else {
                 store::replace(name, &text)
             };
-            if done.is_err() {
-                let name = String::from_utf8_lossy(name);
-                console::warn(&format!("failed to save cookies in {name}"));
-            }
+            unsaved("cookies in ", name, done);
         }
         if let Some(strict) = &*held(&self.strict) {
             for name in opts.all("hsts").filter(|name| !name.is_empty()) {
-                let _ = store::replace(name, strict.text(now()).as_ref());
+                let done = store::replace(name, strict.text(now()).as_ref());
+                unsaved("", name, done);
             }
         }
         if let Some(name) = opts.get("alt-svc").filter(|name| !name.is_empty()) {
             let text = held(&self.services).text(now());
-            let _ = store::replace(name, text.as_ref());
+            unsaved("", name, store::replace(name, text.as_ref()));
         }
+    }
+}
+fn unsaved(what: &str, name: &[u8], done: io::Result<()>) {
+    if let Err(error) = done {
+        let (name, why) = (String::from_utf8_lossy(name), reason(&error));
+        console::warn(&format!("failed to save {what}{name}: {why}"));
     }
 }
 

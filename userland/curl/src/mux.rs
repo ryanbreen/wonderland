@@ -166,6 +166,8 @@ struct State {
     ahead: Option<Arc<Ahead>>,
     /// Why the connection ended. What arrived before that is there to read.
     lost: Option<io::Error>,
+    /// Over HTTP/2, something could not go out. The next turn makes that `lost`.
+    failed: bool,
     /// A thread looks after the connection, and waits for the network.
     driven: bool,
     /// The threads that wait for that one, and what each one needs.
@@ -195,8 +197,10 @@ impl State {
         let result = self.core.flush();
         // Over HTTP/2, the next turn has the error, as what the server said
         // before that is still to be read.
-        if let (Err(error), Core::Three(_)) = (result, &self.core) {
-            self.lost = Some(error);
+        match (result, &self.core) {
+            (Err(error), Core::Three(_)) => self.lost = Some(error),
+            (Err(_), Core::Two(_)) => self.failed = true,
+            _ => {}
         }
     }
 }
@@ -240,6 +244,7 @@ impl Hub {
             core,
             ahead,
             lost: None,
+            failed: false,
             driven: false,
             waiting: BTreeMap::new(),
             count: 0,
@@ -356,8 +361,9 @@ impl Hub {
     /// Let one of those that wait look after the connection.
     fn pass(&self, state: &State) {
         if state.driven {
-            // It may have more to wait for by now.
-            let more = state.lost.is_some() || state.core.wake().is_some();
+            // It may have more to wait for by now, or nothing.
+            let ends = state.failed || state.lost.is_some();
+            let more = ends || state.core.wake().is_some();
             if more || self.socket.0.queued() {
                 self.ring();
             }
@@ -964,4 +970,65 @@ impl Handle {
             at: 0,
         }
     }
+}
+
+/// The server says nothing, and no byte waits for the network when a write
+/// fails. The transfer that waits must hear of it all the same.
+#[test]
+fn a_write_that_fails_wakes_the_one_that_waits() {
+    struct Fails(Arc<AtomicBool>);
+    impl Read for Fails {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+    impl Write for Fails {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            match self.0.load(Relaxed) {
+                true => Err(io::ErrorKind::BrokenPipe.into()),
+                false => Ok(bytes.len()),
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl crate::connect::Stream for Fails {
+        fn quiet(&mut self) -> bool {
+            true
+        }
+        fn waits(&mut self) -> bool {
+            false
+        }
+    }
+    let fails = Arc::new(AtomicBool::new(false));
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    let socket = Connection::udp(socket, Some(end));
+    let trunks = Arc::new(Trunks::default());
+    trunks.prepare(false);
+    let mux = h2::Mux::new(Box::new(Fails(fails.clone())) as Wire);
+    let hub = Hub::new(Core::Two(Box::new(mux)), socket.clone(), None, &trunks);
+    let ask = |state: &mut State| {
+        let request = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+        state.core.ask(request, (false, false), |_| ()).unwrap()
+    };
+    let id = hub.now(ask);
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            hub.until(&socket, Want::Reply(id), |state| {
+                match state.core.read(id, &mut Vec::new()) {
+                    Ok(Got::Nothing) => None,
+                    got => Some(got),
+                }
+            })
+        });
+        while !held(&hub.state).driven {
+            std::thread::yield_now();
+        }
+        fails.store(true, Relaxed);
+        hub.now(ask);
+        let error = waits.join().unwrap().map(|_| ()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+    });
 }

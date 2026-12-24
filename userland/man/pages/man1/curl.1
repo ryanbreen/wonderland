@@ -218,9 +218,11 @@ there is no full list of those. Like the files of
 and
 .BR \-\-alt\-svc ,
 FILE stays as it is when nothing asked a web server. Each of the three is a new file that takes the place
-of the old one in one step, with its permissions, and of a symbolic link too. The original also empties
-the file that the link leads to. In a directory that takes no new file, the old one gets the
-text, and the original leaves it empty.
+of the old one in one step, with its owner, group, and permissions. Where the user may not do that, or the
+directory takes no new file, the old one gets the text. The original makes the file one of the user, and
+leaves it empty in such a directory. A symbolic link gives way to a new file of the user, as in the original,
+which also empties the file that the link leads to. That one stays as it is here, and so does
+the link where the directory takes no new file, with a warning.
 .TP
 .B \-j, \-\-junk\-session\-cookies
 Leave out the cookies in the file of
@@ -1113,12 +1115,11 @@ dash, resume a download from the length of the local file, and an upload over FT
 the file on the server. An upload that is there in whole sends nothing, and one to a server that names
 no length starts over. With
 .BR \-B ,
-that length does not tell how many lines the server has, as some servers count the end of a line as two
-bytes and others as one. So such an upload starts over once the server has more than the first line, and
-with
-.B \-a
-too, it ends with status 36. The original takes the length for a place in the local file, and can leave
-out a part of it.
+that length does not tell how many lines the server has, as some servers keep the end of a line as two
+bytes and others as one. So once the server has more than the first line, the command reads the last 64 KiB of
+the file there, and goes on behind them. When they are not in the local file or no one may read them, it
+does what the original always does, which takes the length for a place in the local file and can leave
+out a part of it. Either way, the file at the server keeps what it has.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
 length as the local file succeeds without appending, and so does a complete response of exactly
@@ -1268,7 +1269,8 @@ sense, 22 for HTTP failure with
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
-95 for HTTP/3, 96 for QUIC over a Unix socket, and 97 for a SOCKS proxy.
+95 for HTTP/3, 96 for QUIC over a Unix socket, 97 for a SOCKS proxy, and 100 for a request header of 1 MiB
+or more.
 .SH LIMITS
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing

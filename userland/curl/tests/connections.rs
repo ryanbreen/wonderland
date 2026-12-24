@@ -332,7 +332,9 @@ fn crowd(manners: Manners) -> (String, Arc<AtomicUsize>) {
         let first = seen.fetch_add(1, Relaxed) == 0;
         let all = all.clone();
         thread::spawn(move || {
-            stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+            if stream.read_exact(&mut [0; h2::PREFACE.len()]).is_err() {
+                return;
+            }
             let mut out = Vec::new();
             h2::frame(
                 &mut out,
@@ -404,6 +406,26 @@ fn transfers_at_the_same_time_share_a_connection() {
     assert_eq!(most, (1, format!("{good} {good}")));
     let hurries = together(EASY, 5, &["--parallel-immediate"]);
     assert_eq!(hurries, (5, good));
+}
+
+/// The original sends no request of that size, and here it would end the
+/// connection for the transfer beside it.
+#[test]
+fn a_request_that_is_too_large_fails_alone() {
+    let (url, _) = crowd(Manners { crowd: 1, ..EASY });
+    let path = std::env::temp_dir().join(format!("curl-huge-{}", std::process::id()));
+    let row = format!("X-Long: {}\n", "a".repeat(100_000));
+    std::fs::write(&path, row.repeat(25)).unwrap();
+    let fields = format!("@{}", path.display());
+    let own = ["--http2-prior-knowledge", "-w", "%{exitcode}\\n", "-o"];
+    let own = [&own[..], &["/dev/null", &url]].concat();
+    let next = ["--next", "-sS", "-m", "10", "-H", &fields];
+    let done = curl(&[&["-Z"], &own[..], &next, &own].concat());
+    std::fs::remove_file(&path).unwrap();
+    let text = String::from_utf8(done.stdout).unwrap();
+    let mut codes: Vec<_> = text.lines().collect();
+    codes.sort();
+    assert_eq!(codes, ["0", "100"], "{:?}", done.stderr);
 }
 
 /// Another connection takes what is more than the server allows on one.

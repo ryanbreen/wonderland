@@ -208,48 +208,61 @@ pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
     }
 }
 
-/// Write a file that another run may be reading: it gets a new file at once, in place of a
-/// symbolic link too. Where the directory takes no new file, the old one gets the text.
+/// Write a file that another run may be reading: a new one takes its place in one step, with the
+/// owner, the group, and the mode of the old one. Where this side may not do that, the old one gets
+/// the text. A symbolic link gives way to a new file of this user, as in the original, and nothing
+/// writes to the file that it leads to.
 pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
     let path = Path::new(OsStr::from_bytes(name));
     let mut options = OpenOptions::new();
     options.write(true);
-    let old = match options.open(path) {
-        Ok(old) => Some(old),
+    let mut old = match options.open(path) {
+        Ok(old) => Some((old.metadata()?, old)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
-    let mut kept = None;
-    if let Some(mut old) = old.as_ref() {
-        let kind = old.metadata()?;
-        if !kind.is_file() {
-            return old.write_all(text);
-        }
-        kept = Some(kind);
+    if let Some((_, old)) = old.as_mut().filter(|(kind, _)| !kind.is_file()) {
+        return old.write_all(text);
     }
+    let place = |kind: &Metadata| (kind.dev(), kind.ino());
+    let own = std::fs::symlink_metadata(path).ok();
+    let link = matches!((&own, &old), (Some(own), Some((kind, _))) if place(own) != place(kind));
     let mode = |kind: &Metadata| kind.permissions().mode() & 0o777;
-    // Until it belongs to the same people, no one else can open it.
-    let first = kept.as_ref().map_or(0o666, |old| mode(old) & 0o700);
-    let mut own = [0; 8];
-    bu_sys::random_bytes(&mut own)?;
-    let word = format!(".{:016x}.tmp", u64::from_ne_bytes(own));
-    let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
-    let Ok(mut new) = options.create_new(true).mode(first).open(&beside) else {
-        return std::fs::write(path, text);
+    let first = match &old {
+        None => 0o666,
+        Some((kind, _)) if link => mode(kind),
+        // Until it belongs to the same people, no one else can open it.
+        Some((kind, _)) => mode(kind) & 0o700,
     };
-    // The people who share the file keep it, whatever the umask is.
-    let same = kept.as_ref().map_or(Ok(()), |old| {
+    let mut word = [0; 8];
+    bu_sys::random_bytes(&mut word)?;
+    let word = format!(".{:016x}.tmp", u64::from_ne_bytes(word));
+    let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
+    let new = options.create_new(true).mode(first).open(&beside);
+    let new = new.and_then(|new| {
+        // The people who share the file keep it, whatever the umask is.
+        let Some((kind, _)) = old.as_ref().filter(|_| !link) else {
+            return Ok(new);
+        };
         let own = new.metadata()?;
-        if (own.uid(), own.gid()) != (old.uid(), old.gid()) {
-            fchown(&new, Some(old.uid()), Some(old.gid()))?;
-        }
-        new.set_permissions(Permissions::from_mode(mode(old)))
+        let same = if (own.uid(), own.gid()) == (kind.uid(), kind.gid()) {
+            Ok(())
+        } else {
+            fchown(&new, Some(kind.uid()), Some(kind.gid()))
+        };
+        same.and_then(|()| new.set_permissions(Permissions::from_mode(mode(kind))))
+            .inspect_err(|_| drop(std::fs::remove_file(&beside)))?;
+        Ok(new)
     });
-    if same.is_err() {
-        // This side may not do that, and the old file has it all.
-        let _ = std::fs::remove_file(&beside);
-        return std::fs::write(path, text);
-    }
+    let mut new = match (new, old) {
+        (Ok(new), _) => new,
+        // This has no moment in which the file is empty.
+        (Err(_), Some((_, mut old))) if !link => {
+            old.write_all(text)?;
+            return old.set_len(text.len() as u64);
+        }
+        (Err(error), _) => return Err(error),
+    };
     let done = new
         .write_all(text)
         .and_then(|()| std::fs::rename(&beside, path));
