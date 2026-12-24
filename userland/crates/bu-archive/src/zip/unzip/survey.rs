@@ -7,7 +7,7 @@
 use super::*;
 use crate::zip::directory::{at, long, short, take, wide};
 use crate::zip::directory::{DESCRIPTOR, DIRECTORY_LIMIT, MEMBER_LIMIT};
-use bu_locale::charset::Charset;
+use bu_locale::charset::CODE_PAGE_850;
 use std::borrow::Cow;
 use std::io::SeekFrom;
 
@@ -201,19 +201,20 @@ fn converted(text: &[u8], creator: u16) -> Cow<'_, [u8]> {
     if !foreign || std::str::from_utf8(text).is_ok() {
         return text.into();
     }
-    let latin = |&b: &u8| {
-        let (c, _) = Charset::parse("CP850")?.decode(&[b]).ok()?;
-        u8::try_from(u32::from(c)).ok()
+    let latin = |&b: &u8| match b.checked_sub(128) {
+        Some(high) => u8::try_from(CODE_PAGE_850[usize::from(high)]).ok(),
+        None => Some(b),
     };
     text.iter().map(latin).collect::<Option<Vec<u8>>>().map_or(text.into(), Cow::from)
 }
 
 /// The way back for a password. None: it is the same, or has no such form.
 pub(super) fn to_dos(password: &[u8]) -> Option<Vec<u8>> {
-    let page = Charset::parse("CP850")?;
-    let mut buf = [0; 4];
-    let mut byte = |&b: &u8| page.encode(char::from(b), &mut buf).map(|b| b[0]);
-    let other = password.iter().map(&mut byte).collect::<Option<Vec<u8>>>()?;
+    let byte = |&b: &u8| match b {
+        0..=127 => Some(b),
+        _ => (128..=255).zip(CODE_PAGE_850).find(|(_, c)| **c == u16::from(b)).map(|(own, _)| own),
+    };
+    let other = password.iter().map(byte).collect::<Option<Vec<u8>>>()?;
     (other != password).then_some(other)
 }
 

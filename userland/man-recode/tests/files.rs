@@ -121,3 +121,19 @@ fn text_is_lost_only_on_request() {
     assert_eq!(host.run(BIN, &similar).0, 0);
     assert_eq!(host.read("wide.like"), b"news ? cafe\n");
 }
+
+/// The line that declares the set is in the same one as the rest.
+#[test]
+fn one_set_for_the_whole_page() {
+    let page = |set| format!("'\\\" -*- coding: {set} -*- \u{e9}\ncaf\u{e9}\n");
+    let host = Host::new("man-recode-line");
+    host.file("page.1", page("UTF-8"));
+    let args = ["-t", "UTF-16", "--in-place", "page.1"];
+    assert_eq!(host.run(BIN, &args).0, 0);
+    let units = host.read("page.1");
+    let units = units
+        .chunks(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
+    let text = String::from_utf16(&units.collect::<Vec<_>>()).unwrap();
+    assert_eq!(text, format!("\u{feff}{}", page("UTF-16")));
+}
