@@ -128,7 +128,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
             | "socks-scheme" | "socks-tls" | "preproxy" | "tunnel" | "tunnel-tls" | "addresses"
             | "field-order",
         ) => 49433,
-        ("curl", "tls-older" | "tls-least" | "certificate-older" | "tls-too-old") => 49434,
+        ("curl", "tls-older" | "tls-least" | "certificate-older" | "tls-too-old" | "tls-login") => 49434,
         (
             "wget",
             "kept" | "kept-redirect" | "kept-lost" | "kept-lost-once" | "kept-lost-tries"

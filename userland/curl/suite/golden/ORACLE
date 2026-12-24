@@ -272,6 +272,21 @@ web-ciphers-each	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7b
 web-ciphers-words	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-ciphers-none	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-ciphers-level	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-bare	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-nameless	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-wrong	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-unknown	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-group	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-next	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-modern	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-half	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-proxy	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+tls-login	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-type	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-proxytype	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-blank	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-login-less	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-ahead	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-ahead-upload	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 web-ahead-two	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
@@ -330,12 +345,6 @@ lacks-http3	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dac
 lacks-http3-only	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --http3-only http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-proxy-negotiate	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-negotiate http://h.test/; captured from alpine:3.21, curl 8.14.1-r2, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-tlsauthtype	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --tlsauthtype SRP http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-tlsuser	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --tlsuser u http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-tlspassword	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --tlspassword p http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-proxy-tlsauthtype	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlsauthtype SRP http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-proxy-tlsuser	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlsuser u http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-proxy-tlspassword	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlspassword p http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-alt-svc	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --alt-svc f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-doh-url	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --doh-url https://d.test/ http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-interface	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --interface lo http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7

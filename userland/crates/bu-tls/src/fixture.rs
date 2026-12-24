@@ -8,7 +8,7 @@ use std::{net::TcpStream, sync::Mutex, time::Instant};
 mod staple;
 pub use staple::Staple;
 
-fn bytes(hex: &str) -> Vec<u8> {
+pub(super) fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
@@ -120,6 +120,11 @@ fn rsa() -> io::Result<Identity> {
     Identity::read(text, text).map_err(io::Error::other)
 }
 
+/// The login that a server knows. It answers to the name TRAP with a group that
+/// no client should take.
+pub const LOGIN: (&[u8], &[u8]) = (b"user", b"secret");
+const TRAP: &[u8] = b"trap";
+
 /// What a fixture server chooses.
 #[derive(Clone, Copy)]
 pub struct Site<'a> {
@@ -190,6 +195,8 @@ struct Offer {
     suites: Vec<u8>,
     modern: bool,
     extended: bool,
+    /// The name for a login.
+    name: Option<Vec<u8>>,
     /// Whether it knows the points of curves.
     points: bool,
     /// Whether it wants the HMAC of CBC over what is encrypted.
@@ -237,6 +244,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                 }
             }
             11 => offer.points = true,
+            12 => offer.name = Some(vector(&mut val, 1)?.to_vec()),
             22 => offer.outside = true,
             23 => offer.extended = true,
             41 => {
@@ -587,7 +595,10 @@ fn older_suite(site: &Site, own: &Identity, client: &Offer) -> io::Result<(Suite
     let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
     let curved = cert::curved(scheme);
     let mut fits = OLDER.to_vec();
-    fits.retain(|suite| (suite.by == By::Ecdsa) == curved);
+    fits.retain(|suite| {
+        let login = matches!(suite.by, By::Password | By::PasswordRsa);
+        (suite.by == By::Ecdsa) == curved && (client.name.is_some() || !login)
+    });
     Ok((client.suite(site, fits)?, scheme))
 }
 fn accept_older<S: Local>(
@@ -606,6 +617,13 @@ fn accept_older<S: Local>(
         choice = older_suite(site, own, &client);
     }
     let (suite, scheme) = choice?;
+    let login = matches!(suite.by, By::Password | By::PasswordRsa);
+    let name = client.name.as_deref().filter(|_| login).unwrap_or(LOGIN.0);
+    if name != LOGIN.0 && name != TRAP {
+        // unknown_psk_identity (RFC 5054 section 2.5.1.3)
+        stream.write_all(&[21, 3, 3, 0, 2, 2, 115])?;
+        return Err(invalid("unknown name"));
+    }
     let protocol = client.protocol(site);
     let extended = site.extended && client.extended;
     let mut random = random::<32>()?;
@@ -675,8 +693,10 @@ fn accept_older<S: Local>(
     }
     hs.log.extend(hello(&random, &session, suite, &ext));
     let chain: Vec<u8> = own.chain.iter().flat_map(|raw| sized(3, raw)).collect();
-    hs.log.extend(message(11, &sized(3, &chain)));
-    if let Some(staple) = staple {
+    if suite.by != By::Password {
+        hs.log.extend(message(11, &sized(3, &chain)));
+    }
+    if let Some(staple) = staple.filter(|_| suite.by != By::Password) {
         hs.log.extend(message(22, &staple));
     }
     let first = client.groups.first().copied();
@@ -684,8 +704,18 @@ fn accept_older<S: Local>(
     let mut group = site.group.or(first).unwrap_or(X25519);
     let secrets = Secrets::new(&[group])?;
     let field = dh::Secret::named(2048)?;
-    let mut exchange = match suite.by {
-        By::Field => {
+    let mut prime = bytes(srp::Host::SMALL);
+    let secret = super::random()?;
+    let host = login.then(|| srp::Host::new(&prime, LOGIN, secret));
+    let mut exchange = match (suite.by, &host) {
+        (_, Some(host)) => {
+            if name == TRAP {
+                prime[127] ^= 2;
+            }
+            let group = [sized(2, &prime), sized(2, &[2])].concat();
+            [group, sized(1, &srp::Host::SALT), sized(2, &host.public)].concat()
+        }
+        (By::Field, _) => {
             let [modulus, base] = field.field();
             [modulus, base, &field.public()]
                 .map(|own| sized(2, own))
@@ -698,10 +728,13 @@ fn accept_older<S: Local>(
     };
     if suite.by != By::Rsa {
         let text = [&client.random[..], &random, &exchange].concat();
-        exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+        if suite.by != By::Password {
+            exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+        }
         hs.log.extend(message(12, &exchange));
     }
-    if site.asks {
+    let asks = site.asks && suite.by != By::Password;
+    if asks {
         let mut ask = vec![2, 64, 1];
         ask.extend(sized(2, &schemes()));
         ask.extend([0, 0]);
@@ -711,23 +744,24 @@ fn accept_older<S: Local>(
     plain(&mut stream, &hs.log[start..])?;
 
     let mut chain = Vec::new();
-    if site.asks {
+    if asks {
         let cert = hs.next(&mut stream, None, 11)?;
         chain = Shown::read(&cert[4..], false, false)?.chain;
         hs.log.extend(cert);
     }
     let exchange = hs.next(&mut stream, None, 16)?;
     let mut body = &exchange[4..];
-    let shared = match suite.by {
-        By::Rsa => own.opened(vector(&mut body, 2)?),
-        By::Field => field.shared(vector(&mut body, 2)?).map(premaster::bare),
+    let shared = match (suite.by, &host) {
+        (_, Some(host)) => host.shared(&prime, vector(&mut body, 2)?),
+        (By::Rsa, _) => own.opened(vector(&mut body, 2)?),
+        (By::Field, _) => field.shared(vector(&mut body, 2)?).map(premaster::bare),
         _ => Some(secrets.shared(group, vector(&mut body, 1)?)?),
     };
     let shared = shared.ok_or_else(|| invalid("no secret from the client"))?;
     ensure(
         body.is_empty() && (suite.by != By::Rsa || shared.len() == 48 && shared[..2] == [3, 3]),
     )?;
-    if matches!(suite.by, By::Rsa | By::Field) {
+    if login || matches!(suite.by, By::Rsa | By::Field) {
         group = 0;
     }
     hs.log.extend(&exchange);
@@ -861,7 +895,8 @@ mod tests {
     fn every_suite_in_both_versions() {
         let rsa = cert::tests::rsa_identity();
         let modern = MODERN.map(|suite| (suite.id, Version::Tls13, false));
-        let older = OLDER.map(|suite| (suite.id, Version::Tls12, suite.by != By::Ecdsa));
+        let known = |by| !matches!(by, By::Ecdsa | By::Password);
+        let older = OLDER.map(|suite| (suite.id, Version::Tls12, known(suite.by)));
         for (id, version, rsa_key) in modern.into_iter().chain(older) {
             for extended in [true, false] {
                 let site = Site {
@@ -876,6 +911,7 @@ mod tests {
                 let settings = Settings {
                     protocols: &[b"three", b"two"],
                     identity: rsa_key.then_some(&rsa),
+                    login: Some(LOGIN),
                     ..Settings::default()
                 };
                 let (got, protocol, _, known) = fetch(site, settings).unwrap();
@@ -883,6 +919,51 @@ mod tests {
                 assert_eq!(known, extended && rsa_key, "{id:x}");
             }
         }
+    }
+
+    /// A login needs the right name and password, in a known group. Without one,
+    /// a server cannot choose a suite that has no certificate.
+    #[test]
+    fn logins() {
+        let site = Site {
+            newest: Version::Tls12,
+            ..Site::default()
+        };
+        let suites = &[0xc020];
+        for (login, want) in [
+            (Some(LOGIN), None),
+            (Some((LOGIN.0, &b"other"[..])), Some(20)),
+            (Some((b"nobody", LOGIN.1)), Some(115)),
+            (Some((TRAP, LOGIN.1)), Some(71)),
+            (None, Some(80)),
+        ] {
+            let settings = Settings {
+                login,
+                suites,
+                ..Settings::default()
+            };
+            let got = fetch(site, settings).err();
+            assert_eq!(got.is_some(), want.is_some(), "{want:?} {got:?}");
+        }
+        // A server that chooses it anyway.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let mut hs = Handshake::default();
+            hs.next(&mut stream, None, 1).unwrap();
+            let suite = *OLDER.iter().find(|suite| suite.id == 0xc020).unwrap();
+            let own = hello(&[7; 32], &[], suite, &extension(0xff01, &[0]));
+            plain(&mut stream, &own).unwrap();
+            // The alert: illegal parameter.
+            assert_eq!(frame(&mut stream, |_| ()).unwrap().1, [2, 47]);
+        });
+        let settings = Settings {
+            trust: Trust::Anyone,
+            ..Settings::default()
+        };
+        assert!(Client::connect(socket, b"127.0.0.1", &settings).is_err());
+        worker.join().unwrap();
     }
 
     /// A client keeps to its lists, whatever the server would like.

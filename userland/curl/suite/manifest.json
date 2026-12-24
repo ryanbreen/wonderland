@@ -4827,6 +4827,270 @@
       }
     },
     {
+      "id": "web-login",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "secret",
+        "--tlsauthtype",
+        "SRP",
+        "--tls-max",
+        "1.2",
+        "-w",
+        "%{ssl_verify_result} %{num_certs}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-bare",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "secret",
+        "--ciphers",
+        "aSRP",
+        "--tls-max",
+        "1.2",
+        "-w",
+        "%{ssl_verify_result} %{num_certs}\\n",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-nameless",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--cacert",
+        "ca.pem",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "secret",
+        "--ciphers",
+        "aSRP",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "authority",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-wrong",
+      "argv": [
+        "-sSk",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "other",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-unknown",
+      "argv": [
+        "-sSk",
+        "--tlsuser",
+        "nobody",
+        "--tlspassword",
+        "secret",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-group",
+      "argv": [
+        "-sSk",
+        "--tlsuser",
+        "trap",
+        "--tlspassword",
+        "secret",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-next",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "secret",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a",
+        "--next",
+        "-sSk",
+        "-A",
+        "t",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "other",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-modern",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--tlsuser",
+        "user",
+        "--tlspassword",
+        "other",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-half",
+      "argv": [
+        "-sSk",
+        "--tlsuser",
+        "user",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-proxy",
+      "argv": [
+        "-sS",
+        "--proxy-insecure",
+        "--proxy-tlsuser",
+        "",
+        "--proxy-tlspassword",
+        "secret",
+        "-x",
+        "https://127.0.0.1:49433",
+        "http://a.example/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tls-login",
+      "argv": [
+        "-sS",
+        "--proxy-insecure",
+        "--proxy-tlsuser",
+        "user",
+        "--proxy-tlspassword",
+        "secret",
+        "--proxy-tlsauthtype",
+        "SRP",
+        "-x",
+        "https://127.0.0.1:49434",
+        "http://a.example/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-login-type",
+      "argv": [
+        "-sS",
+        "--tlsauthtype",
+        "srp",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "web-login-proxytype",
+      "argv": [
+        "-sS",
+        "--proxy-tlsauthtype",
+        "x",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "web-login-blank",
+      "argv": [
+        "-sS",
+        "--tlsuser",
+        "",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "web-login-less",
+      "argv": [
+        "-sSk",
+        "--ciphers",
+        "SRP",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-ahead",
       "argv": [
         "-sSk",
@@ -5791,60 +6055,6 @@
       "id": "lacks-proxy-negotiate",
       "argv": [
         "--proxy-negotiate",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-tlsauthtype",
-      "argv": [
-        "--tlsauthtype",
-        "SRP",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-tlsuser",
-      "argv": [
-        "--tlsuser",
-        "u",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-tlspassword",
-      "argv": [
-        "--tlspassword",
-        "p",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-tlsauthtype",
-      "argv": [
-        "--proxy-tlsauthtype",
-        "SRP",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-tlsuser",
-      "argv": [
-        "--proxy-tlsuser",
-        "u",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-tlspassword",
-      "argv": [
-        "--proxy-tlspassword",
-        "p",
         "http://h.test/"
       ],
       "source": "manual"

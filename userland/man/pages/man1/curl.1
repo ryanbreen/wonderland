@@ -310,6 +310,10 @@ do not.
 Show this certificate to a proxy that asks for one, as the options without proxy\-
 do for a server.
 .TP
+.B \-\-proxy\-tlsuser NAME, \-\-proxy\-tlspassword PASSWORD, \-\-proxy\-tlsauthtype SRP
+Log in to an HTTPS proxy during the handshake, as the options without proxy\- do
+at a server.
+.TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
 ADDRESS, as the client.
@@ -526,7 +530,8 @@ RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name besid
 known one changes nothing, and a list that leaves no suite ends with status 59.
 .IP
 In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS;
-the exchanges ECDHE, DHE, and kRSA; the keys ECDSA and aRSA; the ciphers AES,
+the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is
+SRP without a certificate; the ciphers AES,
 AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
 suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had
 them. A plus joins words that all have to fit. An exclamation mark in front keeps
@@ -554,6 +559,29 @@ The signature algorithms have the names of RFC 8446, as in ecdsa_secp256r1_sha25
 ed25519, and rsa_pss_rsae_sha256, or those of a key and a hash, as in
 ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. None with SHA-1 is safe enough to
 offer, and there is no support for DSA and ML-DSA.
+.TP
+.B \-\-tlsuser NAME, \-\-tlspassword PASSWORD, \-\-tlsauthtype SRP
+Log in with this name and this password during the handshake (TLS-SRP, RFC 5054).
+The server sees the name in clear text, as does anyone on the way, but no one sees
+the password, and a server that does not know it cannot go on. SRP is the one type
+there is, and the other two options need no
+.BR \-\-tlsauthtype .
+Only TLS 1.2 has this login. A server that speaks TLS 1.3 never looks at it, so add
+.B \-\-tls\-max 1.2
+to insist on it. All suites for TLS 1.2 are then those with SRP, unless
+.B \-\-ciphers
+names others. The login goes to the first server only, and not to one that it
+redirects to.
+.IP
+A server can have no certificate with this. The password is then the one thing that
+vouches for it, which only
+.B \-k
+accepts, and
+.B \-\-pinnedpubkey
+and
+.B \-\-cert\-status
+have nothing to look at. A server that picks a group of numbers outside of RFC 5054
+ends the transfer. Suites with a DSA certificate have no support.
 .TP
 .B \-\-cert\-status
 Ask the server for proof from its authority that the certificate still counts
@@ -902,15 +930,15 @@ in Debian's build of the original. The command refuses an address with a control
 character in it, and a line of the server that is longer than 64 KiB. It takes the
 words of a server in small letters too, and it waits two minutes for each reply.
 .PP
-HTTP/3, logins with Negotiate, Kerberos, or SRP, alternative services, name
+HTTP/3, logins with Negotiate or Kerberos, alternative services, name
 servers of one's own choice, and DNS over HTTPS have no support. The options
 below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-vlan\-priority
 Unsupported.
 .TP
-.B \-\-proxy\-negotiate, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-proxy\-negotiate
 Unsupported.
 .TP
 .B \-\-engine NAME

@@ -104,6 +104,22 @@ pub struct Settings<'a> {
     /// take it, which `Client::early` tells.
     pub early: Option<&'a [u8]>,
     pub watch: Option<&'a Arc<dyn Watch>>,
+    /// The name and the password for a login by SRP (RFC 5054), which only TLS 1.2
+    /// has. It needs one of its suites. Some of these have no certificate of the
+    /// server, which proves itself by the password alone. `Client::certificates`
+    /// is empty then.
+    pub login: Option<Login<'a>>,
+}
+pub type Login<'a> = (&'a [u8], &'a [u8]);
+impl Settings<'_> {
+    /// The suites of TLS 1.2 to offer.
+    pub(super) fn older(&self) -> impl Iterator<Item = &'static Suite> + '_ {
+        let older = OLDER.iter().filter(|_| self.oldest == Version::Tls12);
+        older.filter(|suite| {
+            let login = matches!(suite.by, By::Password | By::PasswordRsa);
+            allows(self.suites, suite.id) && (self.login.is_some() || !login)
+        })
+    }
 }
 /// Whether one of the lists in the settings has this code.
 pub(super) fn allows(list: &[u16], code: u16) -> bool {
@@ -128,6 +144,7 @@ impl Default for Settings<'_> {
             session: None,
             early: None,
             watch: None,
+            login: None,
         }
     }
 }
@@ -305,6 +322,8 @@ impl<S: Read + Write> Client<S> {
             }
             let raw = hello.clone();
             hs.log.extend(raw);
+            // Without a login, a suite that needs one proves nothing.
+            ensure(settings.older().any(|suite| suite.id == reply.suite))?;
             let both = (&reply, &own_random);
             let agreed = older::handshake(stream, hs, both, &groups, host, settings, judge)?;
             if let Some(watch) = settings.watch {

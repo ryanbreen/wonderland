@@ -34,6 +34,7 @@ mod premaster;
 mod record;
 mod rsa;
 mod session;
+mod srp;
 mod x25519;
 mod x448;
 pub use cert::{Naming, Revocations, Sheet, Status};
@@ -60,6 +61,10 @@ pub enum Fault {
     /// The settings leave no group, or no signature, to offer.
     NoGroup,
     NoScheme,
+    /// The same for the suites.
+    NoSuite,
+    /// The group that the server chose for a login is not a known one.
+    Group,
     /// The key of the server's certificate is on a curve that was not offered.
     Curve,
     /// The field that the server chose for a Diffie-Hellman exchange is too small.
@@ -108,7 +113,8 @@ impl Fault {
             Some(Self::Field) => Some(40),
             Some(Self::Unexpected) => Some(10),
             Some(Self::Cut) => Some(50),
-            Some(Self::NoGroup | Self::NoScheme) => Some(80),
+            Some(Self::NoGroup | Self::NoScheme | Self::NoSuite) => Some(80),
+            Some(Self::Group) => Some(71),
             Some(Self::Untrusted(Reason::Form)) => Some(43),
             Some(Self::Untrusted(Reason::Path(code))) => Some(cert::refusal(code)),
             None => match error.kind() {
@@ -127,6 +133,8 @@ impl std::fmt::Display for Fault {
             Self::Cut => return f.write_str("the connection ended before TLS did"),
             Self::Unexpected => return f.write_str("unexpected TLS message"),
             Self::NoGroup => return f.write_str("no suitable groups"),
+            Self::NoSuite => return f.write_str("no ciphers available"),
+            Self::Group => return f.write_str("the server's group is not one of RFC 5054"),
             Self::Curve => return f.write_str("wrong curve"),
             Self::Field => return f.write_str("dh key too small"),
             Self::NoScheme => return f.write_str("no suitable signature algorithm"),

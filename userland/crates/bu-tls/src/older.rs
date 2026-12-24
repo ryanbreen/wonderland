@@ -128,17 +128,21 @@ pub(super) fn handshake(
         });
     }
 
-    let certs = hs.next(stream, None, 11)?;
-    let Shown { chain, .. } = Shown::read(&certs[4..], false, false)?;
-    let path = cert::trusted(&chain, host, settings, judge)?;
-    hs.log.extend(certs);
+    let mut chain = Vec::new();
+    let mut path = Vec::new();
+    if suite.by != By::Password {
+        let certs = hs.next(stream, None, 11)?;
+        chain = Shown::read(&certs[4..], false, false)?.chain;
+        path = cert::trusted(&chain, host, settings, judge)?;
+        hs.log.extend(certs);
+    }
     let mut status = None;
     // With the server's own key, it has nothing to add to its certificate.
     let after: &[u8] = match suite.by {
         By::Rsa => &[13, 14],
         _ => &[12],
     };
-    let mut next = if stapled {
+    let mut next = if stapled && suite.by != By::Password {
         hs.next_one_of(stream, None, &[after, &[22]].concat())?
     } else {
         hs.next_one_of(stream, None, after)?
@@ -164,23 +168,30 @@ pub(super) fn handshake(
         let whole = body;
         let theirs = Theirs::read(suite.by, &mut body)?;
         let params = &whole[..whole.len() - body.len()];
-        let own = number(&mut body, 2)? as u16;
-        let signature = vector(&mut body, 2)?;
         group = theirs.group();
-        let offered = schemes(settings).contains(&own) && (group == 0 || groups.contains(&group));
-        let curved = suite.by == By::Ecdsa;
-        ensure(body.is_empty() && offered && curved == cert::curved(own))?;
-        let proof = cert::Proof {
-            modern: false,
-            scheme: own,
-            message: &[random, reply.random, params].concat(),
-            signature,
-        };
-        cert::proven(&chain, &proof)?;
-        scheme = Some(own);
-        (half, shared) = theirs.answer(settings.short)?;
+        ensure(group == 0 || groups.contains(&group))?;
+        if suite.by != By::Password {
+            let own = number(&mut body, 2)? as u16;
+            let signature = vector(&mut body, 2)?;
+            let curved = suite.by == By::Ecdsa;
+            ensure(schemes(settings).contains(&own) && curved == cert::curved(own))?;
+            let proof = cert::Proof {
+                modern: false,
+                scheme: own,
+                message: &[random, reply.random, params].concat(),
+                signature,
+            };
+            cert::proven(&chain, &proof)?;
+            scheme = Some(own);
+        }
+        ensure(body.is_empty())?;
+        (half, shared) = theirs.answer(settings)?;
         hs.log.extend(&next);
-        next = hs.next_one_of(stream, None, &[13, 14])?;
+        // RFC 5246 section 7.4.4: a server without a certificate asks for none.
+        next = match suite.by {
+            By::Password => hs.next(stream, None, 14)?,
+            _ => hs.next_one_of(stream, None, &[13, 14])?,
+        };
     }
     let mut requested = None;
     if next[0] == 13 {

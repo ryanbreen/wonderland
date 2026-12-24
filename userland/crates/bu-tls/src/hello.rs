@@ -51,7 +51,7 @@ impl Offer<'_> {
         hello.extend(random);
         hello.extend(sized(1, &self.session));
         let modern = MODERN.iter().filter(|_| self.modern);
-        let older = OLDER.iter().filter(|_| self.older);
+        let older = self.settings.older().filter(|_| self.older);
         let mut suites: Vec<u16> = modern.chain(older).map(|suite| suite.id).collect();
         // Those of a list go out in its order.
         if !self.settings.suites.is_empty() {
@@ -67,7 +67,7 @@ impl Offer<'_> {
         };
         let suites: Vec<u8> = suites.iter().flat_map(|id| id.to_be_bytes()).collect();
         if suites.is_empty() {
-            return Err(invalid("no suite is left to offer"));
+            return Err(Fault::NoSuite.into());
         }
         hello.extend(sized(2, &suites));
         hello.extend([1, 0]);
@@ -85,6 +85,11 @@ impl Offer<'_> {
             let mut name = vec![0];
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
+        }
+        if let Some((name, _)) = self.settings.login.filter(|_| self.older) {
+            // Section 2.3 of RFC 5054.
+            ensure((1..256).contains(&name.len()))?;
+            ext.extend(extension(12, &sized(1, name)));
         }
         if self.older && curves {
             // Uncompressed points (RFC 8422).

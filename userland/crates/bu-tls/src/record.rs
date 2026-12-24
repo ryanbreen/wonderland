@@ -28,6 +28,9 @@ pub(super) enum By {
     Field,
     /// The client chooses it, and encrypts it with the server's key.
     Rsa,
+    /// Both know a password (RFC 5054). A certificate comes with it or not.
+    PasswordRsa,
+    Password,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -85,7 +88,7 @@ pub(super) const MODERN: [Suite; 3] = [
 /// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 7905, and
 /// RFC 8422 section 6). ChaCha20 comes first, as it is the fastest here, then
 /// what keeps past connections closed, and then CBC and the server's own key.
-pub(super) const OLDER: [Suite; 27] = [
+pub(super) const OLDER: [Suite; 31] = [
     aead(0xcca9, Kind::ChaCha, 256, By::Ecdsa),
     aead(0xcca8, Kind::ChaCha, 256, By::Curve),
     aead(0xccaa, Kind::ChaCha, 256, By::Field),
@@ -113,6 +116,10 @@ pub(super) const OLDER: [Suite; 27] = [
     cbc(0x003c, Kind::Aes128, 256, By::Rsa),
     cbc(0x0035, Kind::Aes256, 160, By::Rsa),
     cbc(0x002f, Kind::Aes128, 160, By::Rsa),
+    cbc(0xc021, Kind::Aes256, 160, By::PasswordRsa),
+    cbc(0xc020, Kind::Aes256, 160, By::Password),
+    cbc(0xc01e, Kind::Aes128, 160, By::PasswordRsa),
+    cbc(0xc01d, Kind::Aes128, 160, By::Password),
 ];
 
 pub(super) fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {

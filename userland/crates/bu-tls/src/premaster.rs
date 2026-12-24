@@ -8,12 +8,18 @@ pub(super) enum Theirs<'a> {
     Curve(u16, &'a [u8]),
     /// The modulus, the base, and the power of it.
     Field([&'a [u8]; 3]),
+    Password(srp::Offer<'a>),
 }
 impl<'a> Theirs<'a> {
     pub(super) fn read(by: By, body: &mut &'a [u8]) -> io::Result<Self> {
         if by == By::Field {
             let mut next = || vector(body, 2);
             return Ok(Self::Field([next()?, next()?, next()?]));
+        }
+        if matches!(by, By::Password | By::PasswordRsa) {
+            let group = [vector(body, 2)?, vector(body, 2)?];
+            let salt = vector(body, 1)?;
+            return Ok(Self::Password([group[0], group[1], salt, vector(body, 2)?]));
         }
         ensure(number(body, 1)? == 3)?;
         Ok(Self::Curve(number(body, 2)? as u16, vector(body, 1)?))
@@ -22,11 +28,11 @@ impl<'a> Theirs<'a> {
     pub(super) fn group(&self) -> u16 {
         match self {
             Self::Curve(group, _) => *group,
-            Self::Field(_) => 0,
+            Self::Field(_) | Self::Password(_) => 0,
         }
     }
-    /// What the client answers, and the secret. `short` is as in the settings.
-    pub(super) fn answer(&self, short: bool) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    /// What the client answers, and the secret.
+    pub(super) fn answer(&self, settings: &Settings) -> io::Result<(Vec<u8>, Vec<u8>)> {
         match *self {
             Self::Curve(group, key) => {
                 let own = Secrets::new(&[group])?;
@@ -35,13 +41,18 @@ impl<'a> Theirs<'a> {
             Self::Field([modulus, base, key]) => {
                 let bits = modulus.len() * 8;
                 let zeros = modulus.first().map_or(0, |b| b.leading_zeros() as usize);
-                if bits - zeros < if short { 1024 } else { 2048 } {
+                if bits - zeros < if settings.short { 1024 } else { 2048 } {
                     return Err(Fault::Field.into());
                 }
                 let bad = || invalid("invalid Diffie-Hellman parameters");
                 let own = dh::Secret::new(modulus, base)?.ok_or_else(bad)?;
                 let shared = own.shared(key).ok_or_else(bad)?;
                 Ok((sized(2, &own.public()), bare(shared)))
+            }
+            Self::Password(offer) => {
+                let login = settings.login.ok_or_else(|| invalid("no login"))?;
+                let (own, shared) = srp::answer(&offer, login)?;
+                Ok((sized(2, &own), shared))
             }
         }
     }

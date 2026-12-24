@@ -71,7 +71,7 @@ pub(crate) const GONE: [&str; 8] = [
 
 /// Options for parts of libcurl that this build does not have. The reference
 /// built without them says the same.
-pub(crate) const LACKING: [&str; 22] = [
+pub(crate) const LACKING: [&str; 16] = [
     "alt-svc",
     "dns-interface",
     "dns-ipv4-addr",
@@ -86,13 +86,7 @@ pub(crate) const LACKING: [&str; 22] = [
     "libcurl",
     "negotiate",
     "proxy-negotiate",
-    "proxy-tlsauthtype",
-    "proxy-tlspassword",
-    "proxy-tlsuser",
     "ssl-sessions",
-    "tlsauthtype",
-    "tlspassword",
-    "tlsuser",
     "vlan-priority",
 ];
 
@@ -290,8 +284,8 @@ const TABLE: &[Rule] = &[
     rule("proxy-ssl-allow-beast", 0, Switch),
     rule("proxy-ssl-auto-client-cert", 0, Switch),
     rule("proxy-tls13-ciphers", 0, Word),
-    rule("proxy-tlsauthtype", 0, Text),
-    rule("proxy-tlspassword", 0, Text),
+    rule("proxy-tlsauthtype", 0, Word),
+    rule("proxy-tlspassword", 0, Word),
     rule("proxy-tlsuser", 0, Text),
     rule("proxy-tlsv1", 0, Fixed),
     rule("proxy-user", b'U', Text),
@@ -356,9 +350,9 @@ const TABLE: &[Rule] = &[
     rule("tls-earlydata", 0, Switch),
     rule("tls-max", 0, Text),
     rule("tls13-ciphers", 0, Word),
-    rule("tlsauthtype", 0, Text),
+    rule("tlsauthtype", 0, Word),
     rule("tlspassword", 0, Text),
-    rule("tlsuser", 0, Text),
+    rule("tlsuser", 0, Word),
     rule("tlsv1", b'1', Fixed),
     rule("tlsv1.0", 0, Fixed),
     rule("tlsv1.1", 0, Fixed),

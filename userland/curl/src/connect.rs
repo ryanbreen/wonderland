@@ -1095,7 +1095,7 @@ pub(crate) struct Place {
     /// and so takes those for any server.
     server: Option<(Vec<u8>, u16, Vec<u8>, bool)>,
     /// Whether the server is the one of the user, and not one that a redirect
-    /// names, where --cert makes that a difference.
+    /// names, where --cert or --tlsuser makes that a difference.
     own: bool,
     /// The options that shape a connection, as the ones after --next can
     /// differ.
@@ -1139,12 +1139,16 @@ const SHAPE: &[&str] = &[
     "proxy-pass",
     "proxy-pinnedpubkey",
     "proxy-tls13-ciphers",
+    "proxy-tlspassword",
+    "proxy-tlsuser",
     "resolve",
     "sigalgs",
     "socks5-basic",
     "tcp-nodelay",
     "tls-max",
     "tls13-ciphers",
+    "tlspassword",
+    "tlsuser",
     "tlsv1",
     "tlsv1.0",
     "tlsv1.1",
@@ -1186,7 +1190,7 @@ impl Place {
         Ok(Self {
             path,
             server,
-            own: own || opts.get("cert").is_none(),
+            own: own || opts.get("cert").is_none() && opts.get("tlsuser").is_none(),
             shape,
         })
     }

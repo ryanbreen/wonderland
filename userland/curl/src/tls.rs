@@ -22,7 +22,7 @@ pub(crate) enum Side {
 }
 /// The options about a server that an HTTPS proxy has too. It keeps to none of
 /// the others, such as --tls-max and --curves.
-const PAIRS: [(&str, &str); 12] = [
+const PAIRS: [(&str, &str); 15] = [
     ("cacert", "proxy-cacert"),
     ("capath", "proxy-capath"),
     ("cert", "proxy-cert"),
@@ -35,6 +35,9 @@ const PAIRS: [(&str, &str); 12] = [
     ("pass", "proxy-pass"),
     ("pinnedpubkey", "proxy-pinnedpubkey"),
     ("tls13-ciphers", "proxy-tls13-ciphers"),
+    ("tlsauthtype", "proxy-tlsauthtype"),
+    ("tlspassword", "proxy-tlspassword"),
+    ("tlsuser", "proxy-tlsuser"),
 ];
 impl Side {
     fn name(self, name: &'static str) -> Option<&'static str> {
@@ -415,7 +418,8 @@ pub(crate) struct Peer<'a> {
     /// Whether the connection has TLS of its own, to a proxy.
     pub(crate) inner: bool,
     /// Whether it is the server or the proxy of the user, and not a server that
-    /// a redirect names. It alone sees the certificate of --cert.
+    /// a redirect names. It alone sees the certificate of --cert and the login of
+    /// --tlsuser.
     pub(crate) own: bool,
     pub(crate) server: (&'a [u8], u16),
     pub(crate) protocols: &'a [&'a [u8]],
@@ -545,11 +549,12 @@ pub(crate) struct Terms {
 impl Terms {
     pub(crate) fn read(opts: &Options, peer: &Peer) -> Result<Self> {
         let versions = versions(opts, peer.side)?;
-        let limits = Limits::read(opts, peer.side)?;
+        let mut limits = Limits::read(opts, peer.side)?;
         let identity = match peer.own {
             true => identity(opts, peer.side, limits.short)?,
             false => None,
         };
+        limits.finish(opts, peer)?;
         Ok(Self {
             versions,
             limits,
@@ -634,6 +639,7 @@ pub(crate) fn begin(
     let kept = !opts.lacks("sessionid");
     let keeper = Keeper(peer.sessions.clone(), kept.then(|| Key::new(opts, peer)));
     let keeper: Arc<dyn Watch> = Arc::new(keeper);
+    let login = limits.login.as_ref();
     let settings = bu_tls::Settings {
         trust: Trust::Later(&find),
         protocols: peer.protocols,
@@ -652,6 +658,7 @@ pub(crate) fn begin(
         session: session.as_deref(),
         early: early.as_ref().map(|early| early.data),
         watch: Some(&keeper),
+        login: login.map(|(name, password)| (&name[..], &password[..])),
     };
     let client = Client::connect(wire, peer.server.0, &settings);
     let verdict = match side {
@@ -675,6 +682,11 @@ pub(crate) fn begin(
             }
             message(60, text)
         }
+        // The original reads them even so.
+        Some(Fault::NoSuite) => {
+            let error = shown::failed(&e).unwrap_or(LOST);
+            grounds().err().unwrap_or(error)
+        }
         _ if e.kind() == io::ErrorKind::NotFound => {
             message(77, format!("error setting certificate file: {e}"))
         }
@@ -694,6 +706,14 @@ pub(crate) fn begin(
     }
     if !client.resumed() {
         info.certificates = client.certificates().to_vec();
+    }
+    if client.certificates().is_empty() {
+        // The password alone vouches for the server, which has no name then.
+        *verdict = 1;
+        return match anyone {
+            true => Ok(client),
+            false => Err((60, "SSL: could not get peer certificate")),
+        };
     }
     let sheet = client.certificates().first();
     let sheet = sheet
@@ -736,17 +756,16 @@ struct Limits {
     schemes: Vec<u16>,
     /// Whether keys of 1024 bits are enough.
     short: bool,
+    /// The name and the password of a login in the handshake.
+    login: Option<(Vec<u8>, Vec<u8>)>,
 }
 impl Limits {
+    /// The suites.
     fn read(opts: &Options, side: Side) -> Result<Self> {
         use bu_tls::names;
         let bad = |what: &str, list: &[u8]| {
             let list = String::from_utf8_lossy(list);
             message(59, format!("failed setting {what}: {list}"))
-        };
-        let quoted = |what: &str, list: &[u8]| {
-            let list = String::from_utf8_lossy(list);
-            message(59, format!("failed setting {what}: '{list}'"))
         };
         let given = |name| side.get(opts, name).filter(|list: &&[u8]| !list.is_empty());
         let mut limits = Self::default();
@@ -776,15 +795,46 @@ impl Limits {
                 }
             }
         }
+        Ok(limits)
+    }
+    /// The rest of it, once the certificate of the user is there.
+    fn finish(&mut self, opts: &Options, peer: &Peer) -> Result<()> {
+        use bu_tls::names;
+        let side = peer.side;
+        let quoted = |what: &str, list: &[u8]| {
+            let list = String::from_utf8_lossy(list);
+            message(59, format!("failed setting {what}: '{list}'"))
+        };
+        let given = |name| side.get(opts, name).filter(|list: &&[u8]| !list.is_empty());
         if let Some(list) = given("curves") {
             let groups = names::groups(list);
-            limits.groups = groups.ok_or_else(|| quoted("curves list", list))?;
+            self.groups = groups.ok_or_else(|| quoted("curves list", list))?;
         }
         if let Some(list) = given("sigalgs") {
             let schemes = names::schemes(list);
-            limits.schemes = schemes.ok_or_else(|| quoted("signature algorithms", list))?;
+            self.schemes = schemes.ok_or_else(|| quoted("signature algorithms", list))?;
         }
-        Ok(limits)
+        if let Some(name) = side.get(opts, "tlsuser").filter(|_| peer.own) {
+            let shown = String::from_utf8_lossy(name);
+            trace::info(&format!("Using TLS-SRP username: {shown}"));
+            if !(1..256).contains(&name.len()) {
+                return Err((43, "Unable to set SRP username"));
+            }
+            let password = side.get(opts, "tlspassword");
+            let password = password.ok_or((43, "failed setting SRP password"))?;
+            self.login = Some((name.to_vec(), password.to_vec()));
+            if given("ciphers").is_none() {
+                trace::info("Setting cipher list SRP");
+                if self.suites.is_empty() {
+                    self.suites = names::usual(Version::Tls13);
+                }
+                let older = names::usual(Version::Tls12);
+                self.suites.retain(|suite| !older.contains(suite));
+                let own = names::older_suites(b"SRP");
+                self.suites.extend(own.unwrap_or_default().0);
+            }
+        }
+        Ok(())
     }
 }
 

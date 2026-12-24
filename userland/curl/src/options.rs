@@ -487,6 +487,9 @@ impl Parser {
                     opts.proxy_headers.extend(lines);
                 }
             }
+            "tlsauthtype" | "proxy-tlsauthtype" if value != b"SRP" => {
+                return Err(Fault::Lacking);
+            }
             "engine" if value == b"list" => {
                 super::help::show(name, None);
                 return Err(Fault::Shown);

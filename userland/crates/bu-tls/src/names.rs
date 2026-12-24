@@ -4,7 +4,7 @@
 use super::record::{By, Kind, Suite, MODERN, OLDER};
 use super::{exchange, Version};
 
-pub const SUITES: [(&str, Version, u16); 30] = [
+pub const SUITES: [(&str, Version, u16); 34] = [
     ("TLS_AES_128_GCM_SHA256", Version::Tls13, 0x1301),
     ("TLS_AES_256_GCM_SHA384", Version::Tls13, 0x1302),
     ("TLS_CHACHA20_POLY1305_SHA256", Version::Tls13, 0x1303),
@@ -33,7 +33,11 @@ pub const SUITES: [(&str, Version, u16); 30] = [
     ("AES128-GCM-SHA256", Version::Tls12, 0x009c),
     ("AES256-SHA256", Version::Tls12, 0x003d),
     ("AES128-SHA256", Version::Tls12, 0x003c),
+    ("SRP-RSA-AES-256-CBC-SHA", Version::Tls12, 0xc021),
+    ("SRP-AES-256-CBC-SHA", Version::Tls12, 0xc020),
     ("AES256-SHA", Version::Tls12, 0x0035),
+    ("SRP-RSA-AES-128-CBC-SHA", Version::Tls12, 0xc01e),
+    ("SRP-AES-128-CBC-SHA", Version::Tls12, 0xc01d),
     ("AES128-SHA", Version::Tls12, 0x002f),
 ];
 
@@ -208,6 +212,8 @@ fn standard(suite: &Suite) -> String {
         By::Ecdsa => "ECDHE_ECDSA",
         By::Curve => "ECDHE_RSA",
         By::Field => "DHE_RSA",
+        By::Password => "SRP_SHA",
+        By::PasswordRsa => "SRP_SHA_RSA",
         _ => "RSA",
     };
     let cipher = match suite.kind {
@@ -230,6 +236,7 @@ fn standard(suite: &Suite) -> String {
 /// a TLS 1.2 suite.
 fn covers(word: &str, suite: &Suite, name: &str) -> bool {
     let ecdhe = matches!(suite.by, By::Ecdsa | By::Curve);
+    let login = matches!(suite.by, By::Password | By::PasswordRsa);
     let aead = suite.mac == 0;
     word == name
         || word == standard(suite)
@@ -243,7 +250,9 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
                 "ECDHE" | "EECDH" | "kECDHE" | "kEECDH" | "ECDH" => ecdhe,
                 "DHE" | "EDH" | "kDHE" | "kEDH" | "DH" => suite.by == By::Field,
                 "RSA" | "kRSA" => suite.by == By::Rsa,
-                "aRSA" => suite.by != By::Ecdsa,
+                "SRP" | "kSRP" => login,
+                "aSRP" => suite.by == By::Password,
+                "aRSA" => !matches!(suite.by, By::Ecdsa | By::Password),
                 "ECDSA" | "aECDSA" => suite.by == By::Ecdsa,
                 "AES" => suite.kind != Kind::ChaCha,
                 "AESGCM" => suite.kind != Kind::ChaCha && aead,
@@ -261,7 +270,8 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
 /// words. A word adds the suites that are not there yet, a - in front takes some
 /// away, a ! keeps them away, and a + moves them to the end. DEFAULT can come first.
 /// The other part tells whether keys of 1024 bits are enough, as with @SECLEVEL=1
-/// and 0. None when the list leaves no suite, or has an unknown command.
+/// and 0. The suites for a login are in it too, though they go out only with one.
+/// None when the list leaves no suite, or has an unknown command.
 pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     let list = std::str::from_utf8(list).ok()?;
     let all = SUITES.iter().filter_map(|(name, _, id)| {
@@ -353,7 +363,8 @@ fn lists() {
         let (all, own) = older_suites(list.as_bytes()).unwrap();
         assert_eq!((all.len(), own), (OLDER.len(), short));
     }
-    // What the pinned curl offers for each, without the suites that are not here.
+    // What the pinned curl offers for each with a login, without the suites that
+    // are not here.
     for (list, want) in [
         ("DEFAULT:!AES", &[0xcca9, 0xcca8, 0xccaa][..]),
         ("nope,ECDHE-RSA-AES128-GCM-SHA256", &[0xc02f]),
@@ -361,7 +372,13 @@ fn lists() {
             "TLS_DHE_RSA_WITH_AES_128_CBC_SHA:TLS_RSA_WITH_AES_256_GCM_SHA384",
             &[0x33, 0x9d],
         ),
-        ("AES256+SHA:+kRSA", &[0xc00a, 0xc014, 0x39, 0x35]),
+        (
+            "AES256+SHA:+kRSA",
+            &[0xc00a, 0xc014, 0x39, 0xc021, 0xc020, 0x35],
+        ),
+        ("aSRP:AES256+SRP", &[0xc020, 0xc01d, 0xc021]),
+        ("SRP+aRSA", &[0xc021, 0xc01e]),
+        ("SRP:!aRSA", &[0xc020, 0xc01d]),
         ("ECDHE+AESGCM:!aRSA", &[0xc02c, 0xc02b]),
         (
             "kRSA:+AES128:@STRENGTH",
@@ -369,11 +386,13 @@ fn lists() {
         ),
         (
             "kRSA+AES128:-SHA:AES128+SHA+aRSA",
-            &[0x9c, 0x3c, 0xc013, 0x33, 0x2f],
+            &[0x9c, 0x3c, 0xc013, 0x33, 0xc01e, 0x2f],
         ),
         (
             "ECDHE+SHA384;SSLv3+AES128 TLSv1@STRENGTH",
-            &[0xc024, 0xc028, 0xc00a, 0xc014, 0x33, 0x2f, 0xc009, 0xc013],
+            &[
+                0xc024, 0xc028, 0xc00a, 0xc014, 0x33, 0xc01e, 0xc01d, 0x2f, 0xc009, 0xc013,
+            ],
         ),
     ] {
         assert_eq!(

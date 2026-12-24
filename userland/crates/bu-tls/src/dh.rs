@@ -27,7 +27,19 @@ fn prime(bits: usize) -> Vec<u8> {
     [&[255; 8], &middle[..], &[255; 8]].concat()
 }
 
-/// A power of a number modulo an odd one, both of which are public.
+/// Call a function with as many limbs as this modulus takes.
+macro_rules! fitted {
+    ($name:ident($modulus:expr $(, $arg:expr)*)) => {
+        match $modulus.len() {
+            0..=256 => $name::<32>($modulus $(, $arg)*),
+            257..=384 => $name::<48>($modulus $(, $arg)*),
+            385..=512 => $name::<64>($modulus $(, $arg)*),
+            513..=768 => $name::<96>($modulus $(, $arg)*),
+            _ => $name::<128>($modulus $(, $arg)*),
+        }
+    };
+}
+/// A power of a number modulo an odd one, which is public.
 pub(super) fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
@@ -39,13 +51,18 @@ pub(super) fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
         f.decode(x).write(&mut out);
         out.split_off(8 * N - modulus.len())
     }
-    match modulus.len() {
-        0..=256 => sized::<32>(modulus, base, exponent),
-        257..=384 => sized::<48>(modulus, base, exponent),
-        385..=512 => sized::<64>(modulus, base, exponent),
-        513..=768 => sized::<96>(modulus, base, exponent),
-        _ => sized::<128>(modulus, base, exponent),
+    fitted!(sized(modulus, base, exponent))
+}
+/// a - b * c modulo a public odd number that is above each of them.
+pub(super) fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
+    fn sized<const N: usize>(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
+        let f = Field::<N>::new(Num::read(modulus));
+        let product = f.mul(f.encode(Num::read(b)), Num::read(c));
+        let mut out = vec![0; 8 * N];
+        f.sub(Num::read(a), product).write(&mut out);
+        out.split_off(8 * N - modulus.len())
     }
+    fitted!(sized(modulus, a, b, c))
 }
 
 /// A private exponent in a group.
@@ -102,7 +119,7 @@ impl Secret {
 }
 /// Whether a public number is above 1 and below the modulus less one (RFC 7919
 /// section 5.1).
-fn inside(modulus: &[u8], x: &[u8]) -> bool {
+pub(super) fn inside(modulus: &[u8], x: &[u8]) -> bool {
     let zeros = x.iter().take_while(|b| **b == 0).count();
     let x = &x[zeros..];
     let mut last = modulus.to_vec();
