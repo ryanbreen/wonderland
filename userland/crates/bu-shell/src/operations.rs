@@ -102,13 +102,21 @@ pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -
         },
         Place::First | Place::Every => {
             let mut done = 0;
-            // A pattern that matches nothing at all replaces nothing here.
+            // The original finds only these patterns in an empty text.
+            if text.is_empty() && pattern.is_repeated() && pattern.prefix(text).is_some() {
+                write(&mut out, b"");
+            }
             while let Some((start, end)) = pattern.find(text, done) {
                 out.extend(&text[done..start]);
                 write(&mut out, &text[start..end]);
                 done = end;
                 if place == Place::First || done == text.len() {
                     break;
+                }
+                if start == end {
+                    // Look for more after the next character.
+                    done += pattern.first_width(&text[end..]);
+                    out.extend(&text[end..done]);
                 }
             }
             out.extend(&text[done..]);

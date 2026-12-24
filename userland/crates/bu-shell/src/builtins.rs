@@ -952,7 +952,7 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(0);
     };
     if standard && known(name, shell).is_none() {
-        let found = exec::search(name, standard_path(shell));
+        let found = shell.search_path(name, standard_path(shell));
         shell.external(words, &[], found, false)?;
         return Ok(shell.status);
     }
@@ -1028,7 +1028,7 @@ fn describe(
         } else {
             shell.value(b"PATH").unwrap_or_default()
         };
-        match (hashed, exec::search(name, &path)) {
+        match (hashed, shell.search_path(name, &path)) {
             (Some(path), _) if verbose => [name, b" is hashed (", &path[..], b")\n"].concat(),
             (_, Found::Path(mut path)) if exec::is_executable(&path) => {
                 // Both reference shells preserve explicit paths for type.

@@ -1,0 +1,13 @@
+{prog}: line 1: exec: nope: not found
+{prog}: line 2: exec: nope: not found
+{prog}: line 4: exec: -x: invalid option
+exec: usage: exec [-cl] [-a name] [command [argument ...]] [redirection ...]
+{prog}: line 5: exec: -a: option requires an argument
+exec: usage: exec [-cl] [-a name] [command [argument ...]] [redirection ...]
+{prog}: line 6: /: Is a directory
+{prog}: line 6: exec: /: cannot execute: Is a directory
+{prog}: line 8: /nonexist: No such file or directory
+{prog}: line 9: exec: nope: not found
+{prog}: line 9: /: Is a directory
+{prog}: line 9: exec: /: cannot execute: Is a directory
+{prog}: line 9: exec: nope: not found

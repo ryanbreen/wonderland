@@ -1,0 +1,19 @@
++ (( i = 0   ))
++ (( i < 1   ))
++ trap 'echo "$BASH_COMMAND"' DEBUG
++ (( i++   ))
+++ echo '((i++  ))'
++ (( i < 1   ))
+++ echo '((i < 1  ))'
++ (( 1 ))
+++ echo '((1))'
++ (( 1 ))
+++ echo '((1))'
+++ echo break
++ break
++ (( 1 ))
+++ echo '((1))'
++ (( 1 ))
+++ echo '((1))'
+++ echo break
++ break

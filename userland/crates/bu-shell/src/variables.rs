@@ -710,6 +710,10 @@ impl Shell {
             // The next `getopts` starts over, even at the same number.
             self.getopts.1 = 0;
         }
+        if name == b"BASH_XTRACEFD" && self.bash {
+            let value = self.value(name);
+            self.move_trace(value.as_deref());
+        }
         Ok(())
     }
 
@@ -727,7 +731,11 @@ impl Shell {
         let all = self.option(Opt::AllExport);
         // Most assignments change the text of a variable without attributes.
         if let Some(variable) = self.variables.get_mut(name).filter(|v| v.is_plain()) {
-            if !matches!(name, b"PATH" | b"POSIXLY_CORRECT" | b"OPTIND") {
+            let watched = matches!(
+                name,
+                b"PATH" | b"POSIXLY_CORRECT" | b"OPTIND" | b"BASH_XTRACEFD"
+            );
+            if !watched {
                 variable.export |= all;
                 variable.bare = false;
                 variable.value = Value::Text(value);

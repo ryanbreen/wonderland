@@ -1,0 +1,16 @@
+posix          	off
+posix          	on
+posix          	on
+posix          	on
+posix          	on
+posix          	on
+posix          	on
+++ echo a
+a
++ echo b
+b
++ set -o posix
++ POSIXLY_CORRECT=2
++ true
++ shopt -o posix
+posix          	on

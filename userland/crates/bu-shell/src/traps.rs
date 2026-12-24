@@ -10,9 +10,9 @@ use bu_diag::TROUBLE;
 use bu_sys::{
     handlers::caught,
     signal::{
-        self, kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGCHLD,
-        SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGTTIN,
-        SIGTTOU, SIGUSR1, SIGUSR2, SIG_IGN,
+        self, kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGBUS,
+        SIGCHLD, SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM,
+        SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIG_IGN,
     },
 };
 use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
@@ -178,6 +178,14 @@ pub fn parse(word: &[u8]) -> Option<i32> {
         b"IOT" => Some(SIGABRT),
         b"IO" | b"POLL" => Some(SIGIO),
         short => real_time(short).or_else(|| named().find(|&n| name(n).as_bytes() == short)),
+    }
+}
+
+/// Let the signals for a fault end the process, as they do without a handler.
+pub fn restore_faults() {
+    for number in [SIGSEGV, SIGBUS] {
+        // A failure leaves the handler, which only changes how the shell dies.
+        let _ = sigaction(number, Some(&Sigaction::default_action()), None);
     }
 }
 

@@ -1,0 +1,12 @@
+D  f
+D f f
+D f echo a
+a
+D f echo b
+b
+D  echo c
+c
+D  x=$(echo d)
+D  echo $x
+D echo d d
+D  trap - DEBUG

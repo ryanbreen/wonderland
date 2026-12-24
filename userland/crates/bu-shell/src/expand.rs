@@ -678,9 +678,11 @@ impl Shell {
                 let value = match op {
                     Op::Transform(letter) => self.transform_one(name, value, *letter)?,
                     _ => {
+                        // Nothing is not even a place for a replacement.
+                        let kept = value.is_some() || !matches!(op, Op::Replace { .. });
                         let mut value = vec![value.unwrap_or_default()];
                         self.change(op, &mut value)?;
-                        value.pop()
+                        value.pop().filter(|_| kept)
                     }
                 };
                 out.text.extend(&value.unwrap_or_default(), result);

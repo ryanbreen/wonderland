@@ -322,9 +322,7 @@ pub fn caller(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let (lines, files) = (shell.call_lines(), shell.call_sources());
     let level = depth.unwrap_or(0);
-    let own = shell.line.to_string().into();
-    let line = lines.get(level).or(Some(&own).filter(|_| depth.is_none()));
-    let Some(line) = line else {
+    let Some(line) = lines.get(level) else {
         return Ok(1);
     };
     let file = files.get(level + 1);
@@ -334,7 +332,7 @@ pub fn caller(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             [&line[..], b" ", file, b"\n"].concat()
         }
         Some(level) => {
-            let names = shell.call_names();
+            let names = shell.all_call_names();
             let (Some(name), Some(file)) = (names.get(level + 1), file) else {
                 return Ok(1);
             };
@@ -644,8 +642,10 @@ impl Shell {
             return list;
         }
         let path = self.value(b"PATH").unwrap_or_default();
-        let found = exec::candidates(name, &path).filter(|path| exec::is_executable(path));
-        list.extend(found.filter(|_| !name.is_empty()).map(Meaning::File));
+        if !name.is_empty() {
+            let found = self.commands_in(name, &path);
+            list.extend(found.into_iter().map(Meaning::File));
+        }
         list
     }
 

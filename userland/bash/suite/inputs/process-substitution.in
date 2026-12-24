@@ -1,0 +1,1 @@
+cat <(echo a) <(echo b); echo x > >(cat); wait; sleep 0.1; f() { cat "$1"; }; f <(echo z); while read l; do echo "[$l]"; done < <(printf '1\n2\n'); x=<(:); echo ${x%/*}; wait $!; echo $?; cat <(exit 3); echo $?

@@ -262,6 +262,8 @@ pub struct Shell {
     pub from_stdin: bool,
     /// How many times a trace repeats the first character of `PS4`.
     pub levels: usize,
+    /// The descriptor that `BASH_XTRACEFD` names, if it is not standard error.
+    trace_file: Option<i32>,
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
@@ -349,6 +351,7 @@ impl Shell {
             from_string: false,
             from_stdin: false,
             levels: 0,
+            trace_file: None,
             captured: false,
             turns: 0,
             regex: None,
@@ -396,6 +399,9 @@ impl Shell {
         if !inside {
             return Vec::new();
         }
+        self.all_call_names()
+    }
+    pub fn all_call_names(&self) -> Vec<Bytes> {
         self.calls_with(|call| call.name.clone(), b"main".to_vec())
     }
     pub fn call_sources(&self) -> Vec<Bytes> {
@@ -448,6 +454,7 @@ impl Shell {
                 };
                 self.variables.insert(name, variable);
             } else if !self.import_function(&name, &value) {
+                self.refuse_function(&name, &value);
                 self.foreign
                     .extend(CString::new([&name[..], b"=", &value].concat()));
             }
@@ -586,8 +593,34 @@ impl Shell {
         }
         text.extend(words);
         text.push(b'\n');
-        self.outer_error_text(&text);
+        match self.trace_file {
+            // As in `error_text`, a failure cannot be reported.
+            Some(file) => drop(write_all(file, &text)),
+            None => self.outer_error_text(&text),
+        }
         Ok(())
+    }
+
+    /// Follow a new value of `BASH_XTRACEFD`, or its end.
+    pub fn move_trace(&mut self, value: Option<&[u8]>) {
+        let value = value.filter(|value| !value.is_empty());
+        let file = value.and_then(|value| std::str::from_utf8(value).ok()?.parse().ok());
+        if file.is_some() && file == self.trace_file {
+            return;
+        }
+        let open = |file: &i32| *file >= 0 && bu_sys::shell::access(*file).is_ok();
+        let file = file.filter(open);
+        if let (Some(value), None) = (value, file) {
+            let name = [b"BASH_XTRACEFD: ", value].concat();
+            self.error_about(&name, "invalid value for trace file descriptor");
+            return;
+        }
+        // Standard error has a way of its own.
+        let new = file.filter(|file| *file != 2);
+        // bash(1): the old one is closed.
+        if let Some(old) = std::mem::replace(&mut self.trace_file, new) {
+            bu_sys::shell::close(old);
+        }
     }
 
     /// Write to the standard error that the command itself does not have, if

@@ -1,0 +1,4 @@
+{prog}: line 1: a[-5]: bad array subscript
+{prog}: line 2: a[]: bad array subscript
+{prog}: line 3: m[]: bad array subscript
+{prog}: line 4: m: b: must use subscript when assigning associative array

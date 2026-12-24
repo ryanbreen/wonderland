@@ -9,6 +9,9 @@ use crate::{
 /// The settings that change what the shell does.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Toggle {
+    CdableVars,
+    /// The shell always checks the files that it remembers.
+    CheckHash,
     DotGlob,
     ExecFail,
     ExpandAliases,
@@ -44,9 +47,9 @@ use Kind::{Fixed, Prompt, Works};
 const TOGGLES: [(&str, bool, Kind); 57] = [
     ("autocd", false, Prompt),
     ("assoc_expand_once", false, Fixed),
-    ("cdable_vars", false, Fixed),
+    ("cdable_vars", false, Works(Toggle::CdableVars)),
     ("cdspell", false, Prompt),
-    ("checkhash", false, Fixed),
+    ("checkhash", false, Works(Toggle::CheckHash)),
     ("checkjobs", false, Prompt),
     ("checkwinsize", true, Prompt),
     ("cmdhist", true, Prompt),

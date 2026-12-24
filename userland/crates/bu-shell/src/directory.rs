@@ -3,6 +3,7 @@ use crate::{
     ast::Bytes,
     builtins::{letters, write_out},
     shell::{is_current, Flow, Opt, Shell},
+    toggles::Toggle,
 };
 use bu_diag::file_error;
 use std::{
@@ -89,7 +90,15 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let old = shell.value(b"PWD");
     // A script can unset PWD. OLDPWD still names the directory it was in.
     let before = old.is_none().then(|| physical().ok()).flatten();
-    let moved = change(&directory, old.as_deref(), follow);
+    let mut moved = change(&directory, old.as_deref(), follow);
+    if moved.is_err() && shell.toggles.is(Toggle::CdableVars) {
+        // The operand can be a variable with the name of the directory.
+        if let Some(value) = shell.value(&target).filter(|value| !value.is_empty()) {
+            let other = change(&value, old.as_deref(), follow);
+            announce |= other.is_ok();
+            moved = other.or(moved);
+        }
+    }
     let new = match moved {
         Ok(new) => new,
         Err(error) => {

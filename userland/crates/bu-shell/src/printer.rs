@@ -552,6 +552,23 @@ impl Shell {
         true
     }
 
+    /// Say that a value which looks like a function is not one.
+    pub fn refuse_function(&self, name: &[u8], value: &[u8]) {
+        let name = name
+            .strip_prefix(b"BASH_FUNC_")
+            .and_then(|name| name.strip_suffix(b"%%"));
+        let Some(name) = name.filter(|_| self.bash && value.starts_with(b"() {")) else {
+            return;
+        };
+        let own = &self.program.name.as_bytes();
+        if parse([name, value, b"\n"].concat(), self.dialect()).is_some() {
+            let text = b": ignoring function definition attempt\n";
+            self.error_text(&[own, &b": warning: "[..], name, text].concat());
+        }
+        let text = b": error importing function definition for `";
+        self.error_text(&[own, &text[..], name, b"'\n"].concat());
+    }
+
     /// The text of each process of a job of bash, which has `count` of them.
     pub fn job_commands(&self, source: &[u8], count: usize) -> Vec<Bytes> {
         let Some(list) = parse([source, b"\n"].concat(), self.dialect()) else {

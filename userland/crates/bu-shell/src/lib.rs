@@ -56,6 +56,8 @@ pub fn main(program: &'static Program, argv: impl Iterator<Item = OsString>) -> 
     if let Err(error) = bu_sys::default_sigchld() {
         return Diagnostics(program.name).error(error, TROUBLE);
     }
+    // The handlers of Rust's runtime would let `kill -SEGV $$` pass.
+    traps::restore_faults();
     let mut words: Vec<_> = argv.map(OsString::into_vec).collect();
     let name = if words.is_empty() {
         program.name.into()
@@ -142,6 +144,15 @@ fn long_options(
 
 /// Report a wrong use of the command.
 fn refuse(shell: &Shell, message: &[u8]) -> i32 {
+    if shell.bash && message.ends_with(b" option name") {
+        let own = if message.ends_with(b"shell option name") {
+            Vec::new()
+        } else {
+            [&shell.name[..], b": "].concat()
+        };
+        complain(shell, &[b"line 0: ", &own[..], message].concat());
+        return TROUBLE.into();
+    }
     complain(shell, message);
     let name = shell.program.name;
     shell.error_text(format!("Try '{name} --help' for more information.\n").as_bytes());
@@ -156,6 +167,11 @@ fn complain(shell: &Shell, message: &[u8]) {
 fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     // login, su, and sshd mark the shell that begins a session this way.
     let hyphen = shell.name.starts_with(b"-");
+    let last = shell.name.rsplit(|&b| b == b'/').next();
+    let named_sh = shell.bash && matches!(last, Some(b"sh" | b"-sh"));
+    if named_sh {
+        options::set_posix(shell, true);
+    }
     let known: &[u8] = if shell.bash { b"cislO" } else { b"cisl" };
     let parsed = match options::parse(shell, &words, known) {
         Ok(parsed) => parsed,
@@ -241,7 +257,9 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         shell.set_option(Opt::Monitor as usize, on);
     }
-    let mut ended = login && !startup.bare && read_profiles(shell).is_break();
+    // With --posix, bash reads no profile, but under the name sh it does.
+    let reads = !shell.bash || shell.lenient() || named_sh;
+    let mut ended = login && reads && !startup.bare && read_profiles(shell).is_break();
     if !ended && shell.lenient() && !shell.interactive {
         ended = read_env(shell, b"BASH_ENV").is_break();
     }

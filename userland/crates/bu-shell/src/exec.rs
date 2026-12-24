@@ -1,11 +1,12 @@
 //! Command execution, POSIX.1-2024 XCU 2.9.
 use crate::{
     ast::*,
-    builtins::{self, Builtin},
+    builtins::{self, number, Builtin},
     input::Input,
     jobs::Job,
     options,
     parser::{Parser, SyntaxError},
+    pattern::Pattern,
     quote,
     script::Script,
     shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
@@ -1180,6 +1181,7 @@ impl Shell {
         later: &[Redirect],
         tail: bool,
     ) -> Flow {
+        let posix = self.option(Opt::Posix);
         if !assignments.is_empty() {
             let outer = self.trace_scope.replace(scope);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
@@ -1199,10 +1201,23 @@ impl Shell {
                 self.call(&function, words.to_vec(), given)
             }
             Run::Builtin(builtin) => {
+                if self.bash && !builtin.special && !assignments.is_empty() {
+                    // POSIXLY_CORRECT counts for this command alone.
+                    let given = self.option(Opt::Posix);
+                    let result = (builtin.run)(self, words);
+                    if self.option(Opt::Posix) == given {
+                        self.set_option(Opt::Posix as usize, posix);
+                    }
+                    self.status = result?;
+                    return Ok(());
+                }
                 self.status = (builtin.run)(self, words)?;
                 Ok(())
             }
             Run::File => {
+                if self.bash {
+                    self.set_option(Opt::Posix as usize, posix);
+                }
                 let found = self.look_up(&words[0]);
                 let outer = self.trace_scope.replace(scope);
                 let result = self.external(words, later, found, tail);
@@ -1215,6 +1230,10 @@ impl Shell {
     pub fn put_back(&mut self, name: Bytes, variable: Option<Variable>) {
         if name == b"PATH" {
             self.hashed.clear();
+        }
+        if name == b"BASH_XTRACEFD" && self.bash {
+            let text = variable.as_ref().and_then(Variable::text);
+            self.move_trace(text.map(Vec::as_slice));
         }
         match variable {
             Some(variable) => drop(self.variables.insert(name, variable)),
@@ -1237,7 +1256,19 @@ impl Shell {
         }
         let name = words.remove(0);
         let line = self.line;
+        // Messages name the file of the function.
+        let mut source = None;
         if self.bash {
+            let most = self.value(b"FUNCNEST").and_then(|text| number(&text));
+            let most = most.and_then(|most| usize::try_from(most).ok());
+            if most.is_some_and(|most| most > 0 && self.frames.len() >= most) {
+                let most = most.unwrap_or_default();
+                let reason = format!("maximum function nesting level exceeded ({most})");
+                self.error_about(&name, &reason);
+                self.status = FAILURE.into();
+                return Err(Unwind::Discard);
+            }
+            source = Some(std::mem::replace(&mut self.source, function.file.to_vec()));
             self.calls.push(Call {
                 name,
                 file: function.file.clone(),
@@ -1260,6 +1291,7 @@ impl Shell {
         let mut result = Ok(());
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
+            self.line = function.body.line;
             result = self.run_pseudo(DEBUG);
         }
         if result.is_ok() {
@@ -1270,7 +1302,8 @@ impl Shell {
             self.bring_back_pseudo(traps);
         }
         self.fixed_line = fixed;
-        if self.bash {
+        if let Some(source) = source {
+            self.source = source;
             self.calls.pop();
             self.line = line;
         }
@@ -1332,7 +1365,7 @@ impl Shell {
             return Found::Path(name.to_vec());
         }
         if !self.option(Opt::HashAll) {
-            return search(name, &self.value(b"PATH").unwrap_or_default());
+            return self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         }
         if let Some((path, uses)) = self.hashed.get_mut(name) {
             if is_executable(path) {
@@ -1341,13 +1374,40 @@ impl Shell {
             }
             self.hashed.remove(name);
         }
-        let found = search(name, &self.value(b"PATH").unwrap_or_default());
+        let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
             if path.starts_with(b"/") {
                 self.hashed.insert(name.to_vec(), (path.clone(), 1));
             }
         }
         found
+    }
+
+    /// The files that a command could be, without those that `EXECIGNORE`
+    /// names.
+    pub fn commands_in(&self, name: &[u8], path: &[u8]) -> Vec<Bytes> {
+        let ignored = self.value(b"EXECIGNORE").unwrap_or_default();
+        let ignored = ignored.split(|&b| b == b':');
+        let ignored: Vec<_> = ignored
+            .map(|text| Pattern::plain(text, self.charset()))
+            .collect();
+        candidates(name, path)
+            .filter(|path| is_executable(path))
+            .filter(|path| !ignored.iter().any(|pattern| pattern.matches(path)))
+            .collect()
+    }
+
+    /// The file of a command.
+    pub fn search_path(&self, name: &[u8], path: &[u8]) -> Found {
+        let ignores = self.bash
+            && self
+                .value(b"EXECIGNORE")
+                .is_some_and(|text| !text.is_empty());
+        if !ignores || name.is_empty() || name.contains(&b'/') {
+            return search(name, path);
+        }
+        let mut files = self.commands_in(name, path).into_iter();
+        files.next().map_or(Found::Nothing, Found::Path)
     }
 
     /// Replace the process with a command, or set the status that says why

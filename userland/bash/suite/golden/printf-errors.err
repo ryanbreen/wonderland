@@ -1,0 +1,18 @@
+{prog}: line 1: printf: abc: invalid number
+{prog}: line 2: printf: 12x: invalid number
+{prog}: line 4: printf: warning: 99999999999999999999: Numerical result out of range
+{prog}: line 5: printf: warning: -99999999999999999999: Numerical result out of range
+{prog}: line 6: printf: abc: invalid number
+{prog}: line 7: printf: `|': invalid format character
+{prog}: line 8: printf: `%': missing format character
+{prog}: line 9: printf: `%5': missing format character
+printf: usage: printf [-v var] format [arguments]
+{prog}: line 11: printf: -x: invalid option
+printf: usage: printf [-v var] format [arguments]
+{prog}: line 12: printf: -v: option requires an argument
+printf: usage: printf [-v var] format [arguments]
+{prog}: line 13: printf: `1a': not a valid identifier
+{prog}: line 17: printf: zz: invalid number
+{prog}: line 18: printf: -v: option requires an argument
+printf: usage: printf [-v var] format [arguments]
+printf: usage: printf [-v var] format [arguments]

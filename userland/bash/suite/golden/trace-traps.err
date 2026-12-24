@@ -1,0 +1,20 @@
++ trap 'echo err' ERR
++ false
+++ echo err
++ trap - ERR
++ trap 'echo ret' RETURN
++ set -T
++ f
++ :
+++ echo ret
++ set +T
++ trap - RETURN
++ trap 'x=$(echo exit)' EXIT
++ eval 'echo ev'
+++ echo ev
++ . /dev/null
++++ echo a
+++ echo a
++ x=a
+++ echo exit
++ x=exit

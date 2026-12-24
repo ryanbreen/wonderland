@@ -754,6 +754,9 @@ impl Shell {
         if name == b"POSIXLY_CORRECT" && outer.is_none() {
             options::set_posix(self, false);
         }
+        if name == b"BASH_XTRACEFD" && self.bash {
+            self.move_trace(None);
+        }
         self.put_back(name.to_vec(), outer);
     }
 }

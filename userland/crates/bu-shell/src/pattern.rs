@@ -652,8 +652,22 @@ impl Pattern {
         Some(text.len() - len)
     }
 
-    /// The first place from `start` on where the pattern matches some text,
-    /// and where the longest match there ends.
+    /// Whether it starts with `*`, alone or before a group.
+    pub fn is_repeated(&self) -> bool {
+        matches!(
+            self.tokens.first(),
+            Some(Token::Many | Token::Group { kind: '*', .. })
+        )
+    }
+
+    /// The length of the first character of a text.
+    pub fn first_width(&self, text: &[u8]) -> usize {
+        self.charset.first(text)
+    }
+
+    /// The first place from `start` on where the pattern matches, and where the
+    /// longest match there ends. The match can be empty, but not at the end of
+    /// the text.
     pub fn find(&self, text: &[u8], start: usize) -> Option<(usize, usize)> {
         if let Some(own) = self.literal() {
             let at = find_text(&text[start..], &own)?;
@@ -674,7 +688,7 @@ impl Pattern {
                 } else {
                     self.prefix(rest)
                 };
-                if let Some(end) = end.filter(|&end| end > 0) {
+                if let Some(end) = end {
                     return Some((at, at + end));
                 }
             }

@@ -1,0 +1,2 @@
+coproc cat; echo hi >&${COPROC[1]}; read -u ${COPROC[0]} x; echo $x; [ -n "$COPROC_PID" ] && echo pid; eval "exec ${COPROC[1]}>&-"; wait $COPROC_PID; echo $?; coproc N { read y; echo "got $y"; }; echo z >&${N[1]}; cat <&${N[0]}; wait; echo ${#N[@]}; coproc M (exit 5); wait $M_PID; echo $?; echo ${COPROC[@]}
+coproc { read x; echo "a $x"; }; echo b >&"${COPROC[1]}"; read -r y <&"${COPROC[0]}"; echo "$y"; wait; echo ${#COPROC[@]}

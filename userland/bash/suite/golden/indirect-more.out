@@ -1,0 +1,9 @@
+hello el HELLO
+two three
+prefix_a prefix_b prefix_a prefix_b
+'it'\''s' HELLO Hello s='it'\''s'
+'x' 'y z' declare -a a=([0]="x" [1]="y z")
+k "v w" k v w
+quoted
+a A
+$'a\nb' a b

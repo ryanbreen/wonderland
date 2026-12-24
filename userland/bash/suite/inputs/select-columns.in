@@ -1,0 +1,1 @@
+select x in {a..z} aa bb cc dd ee ff gg hh ii jj kk ll; do break; done <<< 11; COLUMNS=20; select x in {a..l}; do break; done <<< 11; select x in a é ccc; do break; done <<< 1; COLUMNS=10; select x in aaaaaaaaaaaaaaa b; do break; done <<< 1; COLUMNS=60;  select x in {1..100}; do break; done <<< 1

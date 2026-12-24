@@ -1,0 +1,9 @@
+a b /dev/fd/63
+after 1
+= 0
+[]
+[y]
+off
+on
+[unset]
+= 0
