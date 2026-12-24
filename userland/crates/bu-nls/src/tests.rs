@@ -1,4 +1,4 @@
-use crate::{current_in, Numbers, Reader, Times};
+use crate::{current_in, Letters, Numbers, Reader, Times};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::{env, fs, process};
@@ -114,6 +114,46 @@ fn numbers_are_grouped_as_the_locale_says() {
     scratch.file("LC_NUMERIC", b",\n.\n3;2\n");
     let lines = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
     assert_eq!(lines.group(b"123456789"), b"12.34.56.789");
+    // No character has as many bytes as this mark.
+    scratch.file(
+        "LC_NUMERIC",
+        format!(",\n{}\n3\n", ".".repeat(17)).as_bytes(),
+    );
+    let long = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
+    assert!(long.is_plain());
+    // Nor does a locale have this much text.
+    scratch.file(
+        "LC_NUMERIC",
+        format!(",\n.\n3\n{}", "\n".repeat(1 << 16)).as_bytes(),
+    );
+    let long = Numbers::of(&scratch.variables(&["LC_NUMERIC"]), Reader::Program);
+    assert!(long.is_plain());
+}
+
+#[test]
+fn letters_come_from_the_tables_for_bytes() {
+    let scratch = Scratch::new("letters");
+    let get = scratch.variables(&["LC_CTYPE"]);
+    // A capital E with an accent, and the small one, as Latin-1 has them.
+    let (mut classes, mut upper) = (vec![0; 2 * 384], Vec::new());
+    for b in [0xc9, 0xe9] {
+        classes[2 * (128 + b)..][..2].copy_from_slice(&(1_u16 << 11 | 1 << 6).to_be_bytes());
+    }
+    for b in (0_u32..384).map(|at| at.wrapping_sub(128)) {
+        upper.extend(if b == 0xe9 { 0xc9 } else { b }.to_le_bytes());
+    }
+    scratch.file("LC_CTYPE", &compiled(0x2009_0720, &[&classes, &upper]));
+    let letters = Letters::of(&get, Reader::Program);
+    assert_eq!(letters.upper[0xe9], 0xc9);
+    assert_eq!(letters.upper[usize::from(b'a')], b'a');
+    assert!(letters.is_alnum[0xc9] && letters.is_print[0xe9]);
+    assert!(!letters.is_alnum[usize::from(b'a')]);
+    // Without the whole tables, the letters are those of ASCII.
+    scratch.file(
+        "LC_CTYPE",
+        &compiled(0x2009_0720, &[&classes, &upper[..900]]),
+    );
+    assert_eq!(Letters::of(&get, Reader::Program), Letters::default());
 }
 
 #[test]

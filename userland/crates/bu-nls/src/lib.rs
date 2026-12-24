@@ -6,16 +6,18 @@
 pub mod archive;
 pub mod find;
 pub mod format;
+pub mod letters;
 pub mod numbers;
 pub mod times;
 
 use find::Locales;
 use format::{Category, File, CATEGORIES};
+pub use letters::Letters;
 pub use numbers::Numbers;
 use std::borrow::Cow;
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
-use std::{env, fs};
 pub use times::{Era, Times};
 
 /// A value of a locale, in its character set.
@@ -45,9 +47,12 @@ pub fn current(category: &str) -> (OsString, bool) {
 }
 
 /// Whether a locale has the values of C. No file is needed for it.
-fn is_plain(name: &OsStr) -> bool {
+pub fn is_plain(name: &OsStr) -> bool {
     find::is_builtin(name) || find::normalized(name) == "C.utf8"
 }
+
+/// The lines of text of a category take a few thousand bytes.
+const MAX_TEXT: u64 = 64 * 1024;
 
 /// A category as the system has it.
 enum Values {
@@ -76,8 +81,12 @@ impl System<'_> {
         match self.locales.load(name, category) {
             Ok(file) => Some(Values::Compiled(file)),
             Err(find::Missing::Invalid) => None,
+            // These two are not lines of text there.
+            Err(find::Missing::NotFound) if matches!(category.name, "LC_CTYPE" | "LC_COLLATE") => {
+                None
+            }
             Err(find::Missing::NotFound) => {
-                let data = fs::read(self.path(name, category.name)).ok()?;
+                let data = find::read_all(&self.path(name, category.name), MAX_TEXT)?;
                 Some(Values::Lines(data))
             }
         }
@@ -100,8 +109,9 @@ impl System<'_> {
     fn is_there(&self, name: &OsStr, category: Category) -> bool {
         let path = self.path(name, category.name);
         // macOS has the file LC_MESSAGES in a directory of the same name.
-        let is_text = || path.is_file() || path.join(category.name).is_file();
-        self.locales.load(name, category).is_ok() || is_text()
+        let nested = path.join(category.name);
+        let is_nested = || category.name == "LC_MESSAGES" && nested.is_file();
+        self.locales.load(name, category).is_ok() || path.is_file() || is_nested()
     }
 }
 
@@ -126,7 +136,7 @@ fn values(get: &Variables, category: &str, reader: Reader) -> Option<Values> {
     }
     let system = System {
         get,
-        locales: Locales::of(get("LOCPATH")),
+        locales: Locales::of(get("LOCPATH")).lean(),
     };
     let category = Category::named(category.as_bytes())?;
     let own = system.load(&name, category);
@@ -144,6 +154,33 @@ fn values(get: &Variables, category: &str, reader: Reader) -> Option<Values> {
     }
     let default = system.load(&lang, category)?;
     Some(own.unwrap_or(default))
+}
+
+/// The weights that order text, or nothing where its bytes do: in the C locale,
+/// and in one that has no compiled weights.
+pub fn weights(get: &Variables, reader: Reader) -> Option<File> {
+    match values(get, "LC_COLLATE", reader)? {
+        Values::Compiled(file) => Some(file),
+        Values::Lines(_) => None,
+    }
+}
+
+/// Whether every category of the environment names a locale that is there.
+pub fn is_installed() -> bool {
+    let get = |key: &str| env::var_os(key);
+    let system = System {
+        get: &get,
+        locales: Locales::of(get("LOCPATH")).lean(),
+    };
+    // Other systems have only these.
+    let count = match cfg!(target_os = "linux") {
+        true => CATEGORIES.len(),
+        false => 6,
+    };
+    CATEGORIES[..count].iter().all(|&category| {
+        let (name, _) = current(category.name);
+        is_plain(&name) || system.is_there(&name, category)
+    })
 }
 
 #[cfg(test)]

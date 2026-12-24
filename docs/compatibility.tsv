@@ -23,7 +23,7 @@ base32	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	un
 base64	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basenc	GNU Coreutils	9.7	coreutils 9.7-3	15	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	156	https://ftp.gnu.org/gnu/bash/	5.2.37	0	none	5.2.37	bash 5.2.37-2+b10	same
+bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	158	https://ftp.gnu.org/gnu/bash/	5.2.37	0	none	5.2.37	bash 5.2.37-2+b10	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	49	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	none	none	0	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	not compared
 bits	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -73,7 +73,7 @@ col	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	8	https://www.kernel.org/pu
 colcrt	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 colrm	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 column	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	32	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
-comm	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+comm	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 coresched	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 cp	GNU Coreutils	9.7	coreutils 9.7-3	81	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cpio	GNU cpio	2.15	cpio 2.15+dfsg-2	122	https://ftp.gnu.org/gnu/cpio/	unknown	0	none	2.15	cpio 2.15+dfsg-2	same
@@ -224,7 +224,7 @@ ipmaddr	net-tools	2.10	net-tools 2.10-1.3	15	https://sourceforge.net/projects/ne
 iptunnel	net-tools	2.10	net-tools 2.10-1.3	13	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 irqtop	util-linux	2.41.6	util-linux 2.41.6-1.fc43	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 isosize	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-join	GNU Coreutils	9.7	coreutils 9.7-3	33	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+join	GNU Coreutils	9.7	coreutils 9.7-3	36	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 kbd_mode	kbd	2.7.1	kbd 2.7.1-2	3	https://www.kernel.org/pub/linux/utils/kbd/	unknown	6	none	2.7.1	kbd 2.7.1-2	same
 kbdinfo	kbd	2.7.1	kbd 2.7.1-2	8	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 kbdrate	kbd	2.7.1	kbd 2.7.1-2	6	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
@@ -258,7 +258,7 @@ logrotate	logrotate	3.22.0	logrotate 3.22.0-1+b2	12	https://github.com/logrotate
 logsave	e2fsprogs	1.47.2	logsave 1.47.2-3+b12	5	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	logsave 1.47.2-3+b12	same
 look	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 losetup	util-linux	2.41.5	mount 2.41.5-0+deb13u1	28	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	mount 2.41.5-0+deb13u1	same
-ls	GNU Coreutils	9.7	coreutils 9.7-3	61	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+ls	GNU Coreutils	9.7	coreutils 9.7-3	71	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 lsattr	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	9	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 lsblk	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	97	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsclocks	util-linux	2.42.4	util-linux-extra 2.42.4-1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
@@ -379,7 +379,7 @@ psfaddtable	kbd	2.7.1	kbd 2.7.1-2	13	https://www.kernel.org/pub/linux/utils/kbd/
 psfgettable	kbd	2.7.1	kbd 2.7.1-2	15	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfstriptable	kbd	2.7.1	kbd 2.7.1-2	11	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfxtable	kbd	2.7.1	kbd 2.7.1-2	19	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
-psh	GNU Bash	5.2.37	bash 5.2.37-2+b10	161	https://ftp.gnu.org/gnu/bash/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
+psh	GNU Bash	5.2.37	bash 5.2.37-2+b10	162	https://ftp.gnu.org/gnu/bash/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
 pslog	psmisc	23.7	psmisc 23.7-2	1	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 pstree	psmisc	23.7	psmisc 23.7-2	8	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 ptx	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -457,7 +457,7 @@ slabtop	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/ta
 sleep	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 snice	procps	4.0.4	procps 2:4.0.4-9	4	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 socat	socat	1.8.0.3	socat 1.8.0.3-1+deb13u1	36	http://www.dest-unreach.org/socat/	unknown	0	none	1.8.0.3	socat 1.8.0.3-1+deb13u1	same
-sort	GNU Coreutils	9.7	coreutils 9.7-3	91	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+sort	GNU Coreutils	9.7	coreutils 9.7-3	113	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 split	GNU Coreutils	9.7	coreutils 9.7-3	30	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ss	iproute2	6.15.0	iproute2 6.15.0-1	32	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
 sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	38	https://www.openssh.org/releasenotes.html	unknown	1	none	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
