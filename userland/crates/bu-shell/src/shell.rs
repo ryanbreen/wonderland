@@ -3,8 +3,11 @@ pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
     edit::Editing,
+    history::Past,
     input::Host,
+    interactive::Typing,
     jobs::{Jobs, Terminal},
+    mail::Mail,
     parser::{is_name, Dialect},
     pattern::Charset,
     quote,
@@ -47,6 +50,10 @@ pub enum Unwind {
     Fatal,
     /// An error that ends the rest of a line of bash's, and not the script.
     Discard,
+    /// The same for a subscript or the value of an integer. It ends the line
+    /// of the script itself, also from inside `eval` or a function, and all of
+    /// the text after `-c`.
+    Restart,
     /// The user interrupted a command of an interactive shell, or a command
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
@@ -134,6 +141,8 @@ pub const OPTIONS: [(u8, &str); 27] = [
 ];
 /// How many of them psh has.
 const POSIX_OPTIONS: usize = 15;
+/// The variable that says how many ends of the file in a row to ignore.
+pub const IGNORED_ENDS: &[u8] = b"IGNOREEOF";
 
 /// Places in `OPTIONS` of the settings that change what the shell does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,10 +165,13 @@ pub enum Opt {
     BraceExpand = 15,
     ErrTrace = 16,
     FuncTrace = 17,
+    HistExpand = 18,
+    History = 19,
     Comments = 20,
     OneCommand = 22,
     Physical = 23,
     Posix = 24,
+    Emacs = 26,
 }
 
 /// A descriptor to restore. It has no copy if the number was closed.
@@ -196,6 +208,10 @@ pub struct Shell {
     pub coprocesses: Vec<crate::bash::Coprocess>,
     /// How many commands this shell read, for the prompt.
     pub entries: usize,
+    /// Whether a typed command runs, which the history has already.
+    pub runs_typed: bool,
+    /// Whether the commands of `PROMPT_COMMAND` run.
+    pub prompts: bool,
     /// The command that runs, for `BASH_COMMAND`.
     pub running: Option<Rc<[u8]>>,
     /// Whether the action for DEBUG has run for the command that a child of
@@ -237,7 +253,13 @@ pub struct Shell {
     pub trapped: Option<(i32, usize)>,
     /// What a signal asked for while the shell read a line.
     pub unwind: Option<Unwind>,
+    /// Why a part of an arithmetic expression failed, after its message.
+    pub failed_part: Option<Unwind>,
     pub editing: Editing,
+    /// The history of bash, and its editor of lines.
+    pub past: Past,
+    pub typing: Typing,
+    pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
     /// Remembered command paths and their use counts.
@@ -276,6 +298,10 @@ pub struct Shell {
     /// after an error does not depend on `from_string`.
     pub nested: bool,
     pub from_stdin: bool,
+    /// Whether the shell still runs its startup files.
+    pub starting: bool,
+    /// Whether the files for the end of a login shell have run.
+    pub logged_out: bool,
     /// How many times a trace repeats the first character of `PS4`.
     pub levels: usize,
     /// The descriptor that `BASH_XTRACEFD` names, if it is not standard error.
@@ -325,6 +351,8 @@ impl Shell {
             ends: Vec::new(),
             coprocesses: Vec::new(),
             entries: 0,
+            runs_typed: false,
+            prompts: false,
             running: None,
             announced: false,
             starts: false,
@@ -350,7 +378,11 @@ impl Shell {
             traps: Traps::default(),
             trapped: None,
             unwind: None,
+            failed_part: None,
             editing: Editing::default(),
+            past: Past::default(),
+            typing: Typing::default(),
+            mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),
             numbers: Default::default(),
@@ -371,6 +403,8 @@ impl Shell {
             from_string: false,
             nested: false,
             from_stdin: false,
+            starting: false,
+            logged_out: false,
             levels: 0,
             trace_file: None,
             captured: false,
@@ -385,10 +419,36 @@ impl Shell {
         self.options[option as usize]
     }
     pub fn is_set(&self, index: usize) -> bool {
+        if self.bash && index == Opt::IgnoreEof as usize {
+            return self.variables.contains_key(IGNORED_ENDS);
+        }
         self.options[index]
     }
     pub fn set_option(&mut self, index: usize, on: bool) {
         self.options[index] = on;
+    }
+
+    /// How many ends of the file in a row do not end the session. The option
+    /// `ignoreeof` is a variable of bash, `IGNOREEOF`.
+    pub fn ignored_ends(&self) -> usize {
+        if !self.bash {
+            return if self.option(Opt::IgnoreEof) {
+                usize::MAX
+            } else {
+                0
+            };
+        }
+        let value = self
+            .variables
+            .contains_key(IGNORED_ENDS)
+            .then(|| self.value(IGNORED_ENDS));
+        let number = value.map(|n| {
+            std::str::from_utf8(&n.unwrap_or_default())
+                .ok()?
+                .parse()
+                .ok()
+        });
+        number.map_or(0, |n| n.unwrap_or(10))
     }
 
     /// The options that this shell has.
@@ -463,6 +523,19 @@ impl Shell {
         flags
     }
 
+    /// Count one shell less while another program takes this one's place.
+    /// The result is the variable as it was.
+    pub fn step_down(&mut self) -> Option<Variable> {
+        let level = self.value(b"SHLVL").unwrap_or_default();
+        let level = std::str::from_utf8(&level).ok();
+        let level = level.and_then(|n| n.parse::<i64>().ok()).unwrap_or(0);
+        let shown = Variable {
+            export: true,
+            ..Variable::new((level - 1).max(0).to_string().into())
+        };
+        self.variables.insert(b"SHLVL".to_vec(), shown)
+    }
+
     /// Import the environment and set the variables a shell starts with.
     pub fn start_environment(&mut self) {
         use std::os::unix::ffi::OsStringExt;
@@ -509,6 +582,11 @@ impl Shell {
         // Scripts test PS1 to see whether a user is there.
         let prompts = [("PS4", &b"+ "[..]), ("PS1", prompt), ("PS2", b"> ")];
         let count = if self.interactive { prompts.len() } else { 1 };
+        if self.bash && !self.interactive {
+            // Scripts, and what they start, see that nobody is there.
+            self.variables.remove(&b"PS1"[..]);
+            self.variables.remove(&b"PS2"[..]);
+        }
         for (name, value) in &prompts[..count] {
             // A raised privilege must not run text from the environment. A
             // program that raised its own can have both numbers of root, so
@@ -623,6 +701,21 @@ impl Shell {
         }
     }
 
+    /// The error of a subscript or of the value of an integer.
+    pub fn restart(&mut self) -> Unwind {
+        match self.discard() {
+            Unwind::Discard => Unwind::Restart,
+            unwind => unwind,
+        }
+    }
+
+    /// End a command after an error whose message is written, in a part of
+    /// its expression.
+    pub fn fail_part(&mut self) -> Unwind {
+        let kept = self.failed_part.take();
+        kept.unwrap_or_else(|| self.abort())
+    }
+
     /// Go on after an error whose message is written, unless `set -e` ends
     /// the shell.
     pub fn pass_error(&mut self) -> Flow {
@@ -638,6 +731,9 @@ impl Shell {
 
     /// The same for `${name?}` and `set -u`, which end a script of bash too.
     pub fn fail_expansion(&mut self) -> Unwind {
+        if self.lenient() && self.starting {
+            return self.restart();
+        }
         let unwind = self.abort();
         if self.lenient() && !self.interactive {
             let first = self.from_string && !self.nested;
@@ -654,7 +750,8 @@ impl Shell {
 
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
-        let mut text = self.source.clone();
+        let own = self.bash && self.session;
+        let mut text = if own { &self.name } else { &self.source }.clone();
         if !self.session {
             text.extend(format!(": line {}", self.line).as_bytes());
         }
@@ -667,6 +764,16 @@ impl Shell {
     pub fn error_text(&self, text: &[u8]) {
         // A failure of standard error itself cannot be reported there.
         let _ = write_all(2, text);
+    }
+
+    /// Tell the user at a prompt that the shell ends.
+    pub fn say_exit(&self) {
+        let ends = self.logged_out || self.traps.exits();
+        if self.bash && (self.starting || self.prompts || ends) {
+            return;
+        }
+        let login = self.bash && self.toggles.is(Toggle::LoginShell);
+        self.error_text(if login { b"logout\n" } else { b"exit\n" });
     }
 
     pub fn error_about(&self, subject: &[u8], reason: &str) {
@@ -896,8 +1003,13 @@ impl Shell {
     /// POSIX lets this come after the other expansions, so that a command in
     /// the prompt can use `!`.
     fn number_prompt(&mut self, prompt: &[u8]) -> Bytes {
-        self.open_history();
-        let number = self.history().numbers().end.to_string();
+        let number = if self.bash {
+            self.history_number(true)
+        } else {
+            self.open_history();
+            self.history().numbers().end
+        };
+        let number = number.to_string();
         let mut out = Vec::new();
         let mut bytes = prompt.iter().copied().peekable();
         while let Some(b) = bytes.next() {
@@ -911,7 +1023,7 @@ impl Shell {
     }
 
     /// Read a line that the terminal edits, if there is one.
-    fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+    pub fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
         let notify = first && self.notifies();
         if notify {
             self.traps.watch_children();
@@ -919,10 +1031,10 @@ impl Shell {
         let mut prompts = self.interactive;
         loop {
             if prompts {
-                if first {
+                if first && !self.bash {
                     self.notify();
                 }
-                let prompt = self.prompt(first);
+                let prompt = self.plain_prompt(first);
                 self.error_text(&prompt);
             }
             let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
@@ -948,6 +1060,7 @@ impl Host for Shell {
             groups: self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
+            no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
             charset: self.charset(),
         }
     }
@@ -959,16 +1072,39 @@ impl Host for Shell {
         self.aliases.get(name).cloned()
     }
 
-    fn read_line(&mut self, first: bool) -> io::Result<Option<Bytes>> {
-        if self.interactive && self.edits() {
+    fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>> {
+        if self.bash {
+            self.read_command(first, starts)
+        } else if self.interactive && self.edits() {
             self.edit_line(first)
         } else {
             self.read_plain(first)
         }
     }
 
-    fn read_script(&mut self) -> io::Result<Option<Bytes>> {
-        self.script_line()
+    fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>> {
+        loop {
+            let Some(line) = self.script_line()? else {
+                return Ok(None);
+            };
+            // Only `set -o history` and `set -H` let a script have these.
+            let kept = self.option(Opt::History) || self.option(Opt::HistExpand);
+            if !self.bash || !kept || self.interactive {
+                return Ok(Some(line));
+            }
+            if let Ok(line) = self.expand_events(starts, line) {
+                self.record_line(starts, &line);
+                return Ok(Some(line));
+            }
+        }
+    }
+
+    fn repeat_line(&mut self, starts: bool, line: &[u8]) {
+        if self.bash {
+            self.error_text(line);
+            // They go in the history also while that is off.
+            self.record_as(starts, line, true);
+        }
     }
 
     fn line_read(&mut self, line: &[u8]) {
@@ -978,6 +1114,9 @@ impl Host for Shell {
     }
 
     fn is_saved(&self, lines: &[u8]) -> bool {
+        if self.bash {
+            return false;
+        }
         let command = lines.strip_suffix(b"\n").unwrap_or(lines);
         let history = self.history();
         let mut numbers = history.numbers();

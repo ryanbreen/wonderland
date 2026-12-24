@@ -1,0 +1,40 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+1|/usr/share/zoneinfo/Europe 3 3$ unset PS0
+2|[3]
+3|/usr/share/zoneinfo/Europe 4 4$ PROMPT_COMMAND=('echo one $?' 'false; echo two $
+4|?')
+5|one 0
+6|two 1
+7|/usr/share/zoneinfo/Europe 5 5$ (exit 3)
+8|one 3
+9|two 1
+10|/usr/share/zoneinfo/Europe 6 6$ echo $?
+11|3
+12|one 0
+13|two 1
+14|/usr/share/zoneinfo/Europe 7 7$ unset PROMPT_COMMAND
+15|/usr/share/zoneinfo/Europe 8 8$ HOME=/usr
+16|~/share/zoneinfo/Europe 9 9$ PROMPT_DIRTRIM=1
+17|~/.../Europe 10 10$ HOME=/
+18|.../Europe 11 11$ PS1='\s-\v \V \W \j \101\\\[\e[1m\]$ '
+19|bash-5.2 5.2.37 Europe 0 A\$ shopt -u promptvars; PS1='$x% '
+20|$x% PS4='+\#:'; set -x; echo b; set +x; PROMPT_COMMAND='exit 7'
+21|+13:echo b
+22|b
+23|+13:set +x

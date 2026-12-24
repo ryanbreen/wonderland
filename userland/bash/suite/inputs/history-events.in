@@ -1,0 +1,44 @@
+set -o history -H
+echo one two three four
+echo !!
+!-1
+!e
+echo !?two?:2
+echo !$ !* !^
+echo !#
+echo !#:1
+echo one two three four
+echo !!:1-2 !!:-2
+echo one two three four
+echo !!:2*
+echo one two three four
+echo !!:2-
+^o^a
+echo one two three four
+!!:s/two/2/:p
+echo /tmp/dir/file.tar.gz
+echo !!:1:h !!:1:t !!:1:r !!:1:e
+echo a b a b
+!!:gs/a/c/
+!!:Gs/c/&&/
+!!:&
+echo 'one  two'
+echo !!:q
+echo !-2:x
+echo "in !! quotes" 'and !! not' \!!
+echo !(a) != ! x!
+echo !nothing
+echo after
+echo !!:9
+echo !!:s/zz/y/
+echo a!b
+histchars='@^'
+echo first
+@@
+histchars='@^#'
+echo x # @@
+histchars=
+echo !!
+history
+set +H
+echo !!

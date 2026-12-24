@@ -1,0 +1,11 @@
+declare -ai a=([0]="1")
+declare -- i="1"
+declare -ai b=([0]="1")
+declare -ai c=([0]="1" [1]="2")
+declare -- i="2"
+declare -ai d=([0]="1" [1]="2")
+declare -- i="2"
+declare -ai e=([0]="1")
+1
+1
+3

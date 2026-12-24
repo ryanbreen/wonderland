@@ -1,0 +1,28 @@
+echo echo one two three four
+echo echo one two three four
+echo echo one two three four
+echo one
+echo one one one
+echo echo 
+{prog}: line 9: :1: bad word specifier
+echo one two echo one two
+echo two three four
+echo two three
+echa two three
+{prog}: line 15: echa: command not found
+echo one 2 three four
+echo /tmp/dir file.tar.gz /tmp/dir/file.tar .gz
+echo c b c b
+eccho cc b cc b
+{prog}: line 21: eccho: command not found
+ecccho cc b cc b
+{prog}: line 22: ecccho: command not found
+echo 'echo '\''one  two'\'''
+echo 'echo' ''\''one' '' 'two'\'''
+echo "in echo 'echo' ''\''one' '' 'two'\''' quotes" 'and !! not' \!!
+{prog}: line 27: !: event not found
+{prog}: line 27: !nothing: event not found
+{prog}: line 28: :9: bad word specifier
+{prog}: line 28: :s/zz/y/: substitution failed
+{prog}: line 28: !b: event not found
+echo first

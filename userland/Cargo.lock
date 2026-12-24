@@ -1478,6 +1478,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-prompt"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
+]
+
+[[package]]
 name = "bu-psf"
 version = "0.1.0"
 dependencies = [
@@ -1570,9 +1577,11 @@ dependencies = [
  "bu-lines",
  "bu-locale",
  "bu-nls",
+ "bu-prompt",
  "bu-regex",
  "bu-screen",
  "bu-sys",
+ "bu-terminfo",
  "bu-time",
  "printf",
  "test",

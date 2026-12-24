@@ -1,0 +1,11 @@
+echo 'echo .bashrc' > .bashrc
+unset SHLVL
+export SSH_CLIENT='1 2 3'
+p() { echo "-- $*"; (exec -a "$@" 2>/dev/null); echo "[$?]"; }
+p bash bash -c 'echo command'
+p sh bash -c 'echo command'
+p bash bash --posix -c 'echo command'
+p bash bash --norc -c 'echo command'
+SHLVL=1
+export SHLVL
+p bash bash -c 'echo command'

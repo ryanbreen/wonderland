@@ -1,0 +1,17 @@
+-- bash bash -c echo command
+.bashrc
+command
+[0]
+-- sh bash -c echo command
+command
+[0]
+-- bash bash --posix -c echo command
+.bashrc
+command
+[0]
+-- bash bash --norc -c echo command
+command
+[0]
+-- bash bash -c echo command
+command
+[0]
