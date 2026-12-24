@@ -221,7 +221,7 @@ does the same, and compare. The real program is a black box throughout:
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
 - `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge.
+  Run it locally before a merge. It needs Python 3.11 or later.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -233,27 +233,38 @@ reference's output.
 > not rely on it to protect secrets.
 
 Install [rustup](https://rustup.rs). It reads the compiler version from
-`rust-toolchain.toml`. Then build `bu`, one program that holds the commands, and install a
+`rust-toolchain.toml`. On Linux, also install a C compiler, whose linker Rust uses:
+`apt install gcc` on Debian and Ubuntu. The [static build](#a-static-linux-binary) below
+needs none. Then build `bu`, one program that holds the commands, and install a
 link for each command:
 
 ```sh
 cargo build --manifest-path userland/Cargo.toml --release --locked -p bu
 userland/target/release/bu --list
 userland/target/release/bu --install DIR --symlink
+export MANPATH="$PWD/userland/man/pages:"
 ```
 
-Put DIR on your PATH to use the commands by name. `--hardlink` makes hard links
-instead. The list has a few more names than the tables above, because some commands
+Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
+shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
+has a few more names than the tables above, because some commands
 have a second spelling, such as `bracket` for `[`. The 17 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
+
+On macOS, `ar`, `nm`, `objcopy`, `objdump`, `ranlib`, `readelf`, `size`, and `strip` get no
+link either, unless you add `--object-tools`. They handle ELF files. Apple's linker rejects
+the archives they write, and they cannot read macOS object files, so with DIR first in PATH
+they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
 one, and `--workspace` builds the 669 workspace members.
 
-For a static Linux binary, add the musl target and link with the linker that comes
-with Rust:
+### A static Linux binary
+
+This build needs no C compiler, and works on macOS too. Add the musl target, and link with
+the linker that comes with Rust. For x86-64:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
@@ -261,6 +272,17 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
   cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
   --target x86_64-unknown-linux-musl
 ```
+
+For AArch64:
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+  cargo build --manifest-path userland/Cargo.toml --release --locked -p bu \
+  --target aarch64-unknown-linux-musl
+```
+
+`bu` is then in `userland/target/TARGET/release/`.
 
 ## What is where
 
