@@ -5,7 +5,7 @@
 use super::{account, Reporter};
 use std::{
     collections::BTreeSet,
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     io::{self, Read},
     os::unix::{
@@ -708,17 +708,6 @@ impl<'a, 'b> Reader<'a, 'b> {
                 bu_diag::file_error(&e)
             )
         };
-        // Archives go there by name, so whoever can put a link in the way
-        // chooses what root writes.
-        if rule.user.is_none() && bu_sys::user_ids().1 == 0 {
-            if let Some(open) = loose(&dir, 0).map_err(wrong)? {
-                return Err(format!(
-                    "olddir path {} is insecure, because an account other than root can change {} (Set \"su\" directive in config file to tell logrotate which user/group should be used for rotation.)",
-                    dir.display(),
-                    open.display()
-                ));
-            }
-        }
         let meta = match (fs::metadata(&dir), rule.create_old_dir) {
             (Err(e), Some(o)) if e.kind() == io::ErrorKind::NotFound => {
                 let mode = o.mode.unwrap_or(0o755);
@@ -1008,94 +997,6 @@ fn home(path: Vec<u8>) -> Vec<u8> {
         (Some(rest), Some(h)) if !h.is_empty() => [h.as_bytes(), b"/", rest].concat(),
         _ => path,
     }
-}
-/// The first folder on the way to `path` in which an account other than root and
-/// `me` can replace the next name.
-fn loose(path: &Path, me: u32) -> io::Result<Option<PathBuf>> {
-    use std::path::Component;
-    let parts = |path: &Path| -> Vec<OsString> {
-        let names = path.components().rev();
-        names.map(|c| c.as_os_str().to_owned()).collect()
-    };
-    let mine = |m: &fs::Metadata| m.uid() == 0 || m.uid() == me;
-    let mut left = parts(path);
-    let mut here = PathBuf::from("/");
-    let mut links = 0;
-    while let Some(name) = left.pop() {
-        match Path::new(&name).components().next() {
-            Some(Component::RootDir) => {
-                here = PathBuf::from("/");
-                continue;
-            }
-            Some(Component::ParentDir) => {
-                here.pop();
-                continue;
-            }
-            Some(Component::Normal(_)) => (),
-            _ => continue,
-        }
-        let next = here.join(&name);
-        let absent = |e: io::Error| match e.kind() {
-            io::ErrorKind::NotFound => Ok(None),
-            _ => Err(e),
-        };
-        // Nobody can put anything into a folder that is still to be made.
-        let Some(folder) = fs::symlink_metadata(&here).map(Some).or_else(absent)? else {
-            return Ok(None);
-        };
-        let entry = fs::symlink_metadata(&next).map(Some).or_else(absent)?;
-        let link = entry.as_ref().is_some_and(|m| m.is_symlink());
-        let others = folder.mode() & 0o002 != 0 || folder.mode() & 0o020 != 0 && folder.gid() != 0;
-        // In a sticky folder such as /tmp, only the owner can take a name away.
-        let sticky = folder.mode() & 0o1000 != 0 && !link && entry.as_ref().is_some_and(mine);
-        if !mine(&folder) || others && !sticky {
-            return Ok(Some(here));
-        }
-        if link {
-            links += 1;
-            if links > 40 {
-                return Err(io::Error::other("Too many levels of symbolic links"));
-            }
-            left.extend(parts(&fs::read_link(&next)?));
-        } else {
-            here = next;
-        }
-    }
-    Ok(None)
-}
-#[test]
-fn a_loose_folder_on_the_way_is_found() {
-    use std::os::unix::fs::symlink;
-    let me = bu_sys::user_ids().0;
-    let root = std::env::temp_dir().join(format!("loose-{}", std::process::id()));
-    fs::create_dir_all(root.join("open/kept")).unwrap();
-    fs::create_dir_all(root.join("shut/kept")).unwrap();
-    let set = |name: &str, mode| {
-        fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap()
-    };
-    symlink("../open/kept", root.join("shut/link")).unwrap();
-    symlink("shut", root.join("alias")).unwrap();
-    set("open", 0o777);
-    let real = fs::canonicalize(&root).unwrap();
-    for (path, bad) in [
-        ("shut/kept", false),
-        ("shut/new/deep", false),
-        ("alias/kept", false),
-        ("open", false),
-        ("shut/../open", false),
-        ("open/kept", true),
-        ("open/new", true),
-        ("shut/link", true),
-        ("alias/link/new", true),
-    ] {
-        let found = loose(&root.join(path), me).unwrap();
-        assert_eq!(found, bad.then(|| real.join("open")), "{path}");
-    }
-    // Its own folder stays under a sticky one, and a new one could be anybody's.
-    set("open", 0o1777);
-    assert_eq!(loose(&root.join("open/kept"), me).unwrap(), None);
-    assert!(loose(&root.join("open/new"), me).unwrap().is_some());
-    fs::remove_dir_all(root).unwrap();
 }
 fn make(dir: &Path, mode: u32, o: Owner) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(dir)?;

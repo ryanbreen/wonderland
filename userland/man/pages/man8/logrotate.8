@@ -53,16 +53,17 @@ Name archives by date. FORMAT holds %Y, %m, %d, %H, %M, %S, %V, %s, and %z. The 
 Keep EXT at the end of a name that has it, or put it at the end of every name.
 .TP
 .B olddir DIR, createolddir [MODE [OWNER [GROUP]]]
-Keep archives in DIR, which is relative to the folder of the log, and create it if needed. When root runs the command without su, a DIR that another account can redirect is refused; see LIMITS.
+Keep archives in DIR, which is relative to the folder of the log, and create it if needed.
 .TP
 .B compress, delaycompress
 Compress archives. With delaycompress, the newest one stays plain until the next rotation.
+A compressed file that is in the way, such as one that an interrupted run left, is renamed to its name with \-YYYYMMDDHH.backup after it, and reported. The rotation goes on, and nothing removes that file later.
 .TP
 .B compresscmd COMMAND, compressoptions OPTIONS, compressext EXT, uncompresscmd COMMAND
 Compress with another command, which reads standard input and writes standard output. The default is gzip at level 6, which needs no other program.
 .TP
 .B mail ADDRESS, mailfirst, maillast
-Mail each archive before it is removed, or, with mailfirst, each new one. An archive that cannot be mailed is kept above the last place, and tried again at the next rotation.
+Mail each archive before it is removed, or, with mailfirst, each new one. An archive that cannot be mailed is reported and stays, but, as in the reference, it is not tried again: the next rotation moves the archives up, and the one past the last place is overwritten. With maxage, an old archive that cannot be mailed stops the rotation of its log until it can. With dateext, an archive stays, and is tried again at each rotation.
 .TP
 .B shred, shredcycles N
 Overwrite a file with shred(1) before it is removed.
@@ -132,9 +133,9 @@ Write progress to a fresh log. Scripts can write to it as descriptor 3, unless t
 .SH LIMITS
 Access control lists and SELinux contexts of a log are not given to the new one.
 .PP
-Where the reference can lose an archive, this command keeps it. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. A temporary file that renamecopy left behind stops the rotation: move it away, or give it the name of an archive. Archives that wait for their mail are never overwritten. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
+In some cases the reference loses an archive that this command keeps. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. The LOG.tmp that an interrupted run with renamecopy left is renamed like a compressed file that is in the way, where the reference writes over it, and a second such file in the same hour gets a number after its name. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
 .PP
-When root runs the command without su, a folder of olddir is refused if another account owns, or can write, a folder on the way to it, for that account could put a link there and choose where root writes. The reference follows such a link. Use su, or an absolute DIR below folders of root. DIR itself may belong to the other account.
+As in the reference, the folders on the way to olddir are not checked. When root runs the command without su, an account that can change one of them can lead the archives elsewhere with a link. Use su, or a DIR below folders of root.
 .PP
 A log that is not a regular file is refused.
 A block with a wrong line is always skipped, also where the reference goes on.

@@ -193,6 +193,48 @@
         "b.log",
         "b.log.1"
       ]
+    },
+    {
+      "id": "mail-fails",
+      "argv": [
+        "-f",
+        "-m",
+        "./missing",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "mail-fails",
+      "tree": [
+        "a",
+        "a.1",
+        "a.2",
+        "a.3",
+        "b",
+        "b.1",
+        "b.2",
+        "c",
+        "c.1",
+        "c.2"
+      ]
+    },
+    {
+      "id": "olddir",
+      "argv": [
+        "-f",
+        "-s",
+        "/dev/null",
+        "config"
+      ],
+      "source": "gnu",
+      "fixture": "olddir",
+      "tree": [
+        "logs/a",
+        "logs/b",
+        "logs/old",
+        "open/old/a.1"
+      ]
     }
   ]
 }

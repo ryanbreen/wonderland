@@ -37,6 +37,10 @@ End with status 1, and leave the disk as it was
 .B help
 Show a short guide
 .PP
+Once every partition of the table is in use, sfdisk writes it and reads no
+further, as the reference does. An abort after the line that fills the table comes
+too late: to try a script, use \-\-no\-act.
+.PP
 A script without a partition line and without label: makes no new table. The one
 on the disk stays, and a disk without one is left alone with status 1.
 .PP
@@ -133,7 +137,9 @@ Show this guide
 Show the version
 .SH LIMITS
 Disks must have sectors of 512 bytes. A DOS table has four primary partitions:
-extended and logical ones are neither shown nor made. A GPT has 128 entries.
+one of them can have the type of an extended partition, but logical ones are
+neither shown nor made, and a script that has them is refused before anything is
+written. A GPT has 128 entries.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A script with an unknown type word, a size larger than the disk, or a line that
 is not understood is refused before anything is written, where the reference may

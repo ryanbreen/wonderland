@@ -310,6 +310,13 @@ impl Header {
     }
 }
 
+/// Whether no partition can be added, not even a logical one. 5 is the only
+/// extended type that a table may have here.
+fn is_full(t: &Table) -> bool {
+    let mut slots = t.slots.iter();
+    slots.all(|slot| slot.as_ref().is_some_and(|p| p.kind != "5"))
+}
+
 /// Run a script. `None` means that it gave up, and that nothing may be
 /// written.
 pub fn script<W: Write>(
@@ -352,6 +359,14 @@ pub fn script<W: Write>(
     let mut input = io::Read::take(input, 65537);
     let mut line = Vec::new();
     loop {
+        // Nothing fits into a full table, so what follows is not read. With an
+        // extended partition, the lines for logical ones can follow.
+        if !matches!(plan, Plan::One(_)) && table.as_ref().is_some_and(is_full) {
+            if !quiet {
+                writeln!(out, "All partitions used.")?;
+            }
+            return Ok(Some(Done { table, sure: false }));
+        }
         if terminal {
             out.write_all(&prompt(next, table.is_some()))?;
             out.flush()?;
@@ -499,11 +514,7 @@ pub fn script<W: Write>(
             let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
             writeln!(out, "{}", added(t.gpt, i, p))?;
         }
-        let full = t.slots.iter().all(Option::is_some);
-        if matches!(plan, Plan::One(_)) || full {
-            if full && !matches!(plan, Plan::One(_)) && !quiet {
-                writeln!(out, "All partitions used.")?;
-            }
+        if matches!(plan, Plan::One(_)) {
             return Ok(Some(Done { table, sure: false }));
         }
         next = i + 1;

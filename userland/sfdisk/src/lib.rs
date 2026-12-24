@@ -287,7 +287,10 @@ fn fields(line: &str) -> Result<Vec<&str>> {
 fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<usize> {
     let i = slot
         .or_else(|| t.slots.iter().position(Option::is_none))
-        .ok_or_else(invalid)?;
+        .unwrap_or(t.slots.len());
+    if !t.gpt && i >= t.slots.len() {
+        return Err(Error::other("logical partitions are not supported"));
+    }
     if t.slots.get(i).is_none_or(Option::is_some) {
         return Err(invalid());
     }

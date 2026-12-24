@@ -374,8 +374,6 @@ struct Log {
     dispose: Vec<PathBuf>,
     /// Whether the log was put aside, so that the steps after that are due.
     moved: bool,
-    /// Whether an old archive could not be removed.
-    failed: bool,
 }
 struct Runner<'a> {
     opts: &'a Options<'a>,
@@ -616,24 +614,13 @@ impl Runner<'_> {
             return Ok(None);
         }
         self.report.tell("  log needs rotating");
-        let log = Log {
+        Ok(Some(Log {
             path: path.to_owned(),
             meta,
             archive: PathBuf::new(),
             dispose: Vec::new(),
             moved: false,
-            failed: false,
-        };
-        // A temporary file from a run that stopped halfway holds the only copy.
-        // It stops the rotation here, before any archive is moved for it.
-        let kept = Self::holding(&log);
-        if rule.rename_copy && exists(&kept) {
-            return self.report.fail(&format!(
-                "{} was left by a run that did not finish, skipping {name}",
-                kept.display()
-            ));
-        }
-        Ok(Some(log))
+        }))
     }
     fn expired(&self, rule: &Rule, path: &Path) -> bool {
         rule.max_age.is_some_and(|days| {
@@ -750,6 +737,9 @@ impl Runner<'_> {
         }
         Ok(())
     }
+    /// Move each archive to the next place. The one past the last place is
+    /// disposed of after the rotation. If that fails, it stays there until the
+    /// next rotation moves another over it, as in the reference.
     fn shift(
         &mut self,
         log: &mut Log,
@@ -770,17 +760,8 @@ impl Runner<'_> {
             Some(n) => n.max(1),
             None => (0..).take_while(|n| taken(rule.start + n)).count() as u32,
         };
-        // An archive whose mail or preremove script failed is still beyond the
-        // last place. It moves on too, and is tried again below.
-        let mut top = rule.start + count;
-        let last = top;
-        let waits = rule.mail.is_some() || rule.scripts.remove.is_some();
-        if waits {
-            while taken(top) {
-                top += 1
-            }
-        }
-        for i in (rule.start..top).rev() {
+        let last = rule.start + count;
+        for i in (rule.start..last).rev() {
             for (n, end) in ends.iter().enumerate() {
                 let from = joined(&slot(i), end);
                 let to = joined(&slot(i + 1), end);
@@ -789,10 +770,8 @@ impl Runner<'_> {
                     continue;
                 }
                 if there && self.expired(rule, &from) {
-                    if self.dispose(&from, set).is_ok() {
-                        continue;
-                    }
-                    log.failed = true;
+                    self.dispose(&from, set)?;
+                    continue;
                 }
                 self.report.tell(&format!(
                     "renaming {} to {} (rotatecount {count}, logstart {}, i {i}), ",
@@ -818,18 +797,12 @@ impl Runner<'_> {
         }
         match rule.keep {
             None => (),
-            Some(keep) => {
-                // With `rotate 0`, an archive from before it is left alone, as the
-                // reference does, but not one that may wait for its mail.
-                if keep > 0 || waits {
-                    for i in (last..=top).rev() {
-                        let old = ends.iter().map(|end| joined(&slot(i), end));
-                        log.dispose.extend(old.filter(|p| exists(p)));
-                    }
-                }
-                if keep == 0 {
-                    log.dispose.push(log.archive.clone());
-                } else if log.dispose.is_empty() {
+            // An archive from before `rotate 0` is left alone.
+            Some(0) => log.dispose.push(log.archive.clone()),
+            Some(_) => {
+                let old = ends.iter().map(|end| joined(&slot(last), end));
+                log.dispose.extend(old.filter(|p| exists(p)));
+                if log.dispose.is_empty() {
                     self.report.tell(&format!(
                         "log {} doesn't exist -- won't try to dispose of it",
                         joined(&slot(last), ends[0]).display()
@@ -882,6 +855,37 @@ impl Runner<'_> {
     fn holding(log: &Log) -> PathBuf {
         joined(&log.path, b".tmp")
     }
+    /// Rename what is in the way of a new file, such as the output of a run that
+    /// was interrupted. The name is the reference's.
+    fn clear(&mut self, path: &Path) -> Step {
+        if !exists(path) {
+            return Ok(());
+        }
+        let tail = Timestamp::new(self.seconds, 0)
+            .and_then(|now| self.zone.format(now, "-%Y%m%d%H.backup"))
+            .unwrap_or_else(|_| "-.backup".into());
+        let mut to = joined(path, tail.as_bytes());
+        // A second one in the same hour does not replace the first.
+        for n in 1.. {
+            if !exists(&to) {
+                break;
+            }
+            to = joined(path, format!("{tail}.{n}").as_bytes());
+        }
+        self.report.error(&format!(
+            "destination {} already exists, renaming to {}",
+            path.display(),
+            to.display()
+        ));
+        fs::rename(path, &to).or_else(|e| {
+            self.report.fail(&format!(
+                "error renaming {} to {}: {}",
+                path.display(),
+                to.display(),
+                why(&e)
+            ))
+        })
+    }
     /// Put the log aside, and make the new one.
     fn rotate(&mut self, log: &mut Log, rule: &Rule) -> Step {
         if rule.copy {
@@ -900,6 +904,9 @@ impl Runner<'_> {
             to.display()
         ));
         if !self.opts.debug {
+            if rule.rename_copy {
+                self.clear(&to)?;
+            }
             let moved = if exists(&to) {
                 Err(io::ErrorKind::AlreadyExists.into())
             } else {
@@ -1016,6 +1023,7 @@ impl Runner<'_> {
             }
         };
         let name = joined(path, &rule.compress_suffix);
+        self.clear(&name)?;
         let mut out = match create_like(&name, &meta) {
             Ok(f) => f,
             Err(e) => {
@@ -1255,7 +1263,7 @@ impl Runner<'_> {
             return (result, false);
         }
         for log in logs.iter_mut() {
-            if self.rotate(log, rule).is_err() || log.failed {
+            if self.rotate(log, rule).is_err() {
                 result = Err(Failed);
             }
             if log.moved && !self.opts.debug {
@@ -1660,9 +1668,10 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    /// An archive that cannot be mailed, and one from before `compress`, both stay.
+    /// An archive that cannot be mailed stays until the next rotation, one from
+    /// before `compress` moves up, and what an interrupted run left is renamed.
     #[test]
-    fn archives_are_not_lost() {
+    fn archives_in_the_way() {
         let root = folder("archives");
         let log = root.join("log");
         let config = root.join("config");
@@ -1680,18 +1689,10 @@ mod tests {
         block("rotate 1\nmail someone");
         assert_eq!(opts.execute(&[config.as_os_str()]), 1);
         assert_eq!((get("log.1"), get("log.2")), ("new".into(), "old".into()));
-        // Those that still wait for their mail move on, and go once it works.
         put("log", "third");
         assert_eq!(opts.execute(&[config.as_os_str()]), 1);
-        assert_eq!((get("log.2"), get("log.3")), ("new".into(), "old".into()));
-        put("log", "fourth");
-        opts.mail = OsStr::new("/usr/bin/true");
-        assert_eq!(opts.execute(&[config.as_os_str()]), 0);
-        assert_eq!(get("log.1"), "fourth");
-        assert!(["log.2", "log.3", "log.4"]
-            .iter()
-            .all(|tail| !root.join(tail).exists()));
-        opts.mail = OsStr::new("/usr/bin/false");
+        assert_eq!((get("log.1"), get("log.2")), ("third".into(), "new".into()));
+        assert!(!root.join("log.3").exists());
 
         put("log.1", "new");
         put("log.2", "old");
@@ -1700,6 +1701,39 @@ mod tests {
         assert_eq!(opts.execute(&[config.as_os_str()]), 0);
         assert_eq!((get("log.2"), get("log.3")), ("new".into(), "old".into()));
         assert!(root.join("log.1.gz").exists() && !root.join("log.1").exists());
+
+        let saved = || {
+            let names = fs::read_dir(&root).unwrap().map(|e| e.unwrap().path());
+            let mut found: Vec<_> = names
+                .filter(|p| p.to_string_lossy().contains(".backup"))
+                .collect();
+            found.sort();
+            // The hour of the run, and a number for the second one of an hour.
+            assert!(found.iter().all(|p| {
+                let name = p.file_name().unwrap().to_str().unwrap();
+                let tail = name.split_once('-').unwrap().1;
+                tail[..10].bytes().all(|b| b.is_ascii_digit()) && tail[10..].starts_with(".backup")
+            }));
+            let text = found.iter().map(|p| fs::read_to_string(p).unwrap());
+            let text = text.collect::<Vec<_>>();
+            found.iter().for_each(|p| fs::remove_file(p).unwrap());
+            text
+        };
+        for (lines, tail) in [
+            ("rotate 9\ncompress\ndelaycompress", "log.1.gz"),
+            ("rotate 9\nrenamecopy", "log.tmp"),
+        ] {
+            block(lines);
+            put("log.1", "plain");
+            for text in ["first", "second"] {
+                put("log", text);
+                put(tail, text);
+                assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+                assert_eq!(get("log.1"), text);
+            }
+            // The hour can change between the two, but the order stays.
+            assert_eq!(saved(), ["first", "second"]);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1734,23 +1768,6 @@ mod tests {
         );
         assert_eq!(get("ran"), "\n");
         assert!(!root.join("a.log.tmp").exists() && !root.join("c.log.tmp").exists());
-
-        // What an earlier run left behind stops the block before anything moves.
-        fill();
-        put("b.log.tmp", "only copy");
-        block(":");
-        for _ in 0..2 {
-            assert_eq!(opts.execute(&[config.as_os_str()]), 1);
-        }
-        assert_eq!(
-            (get("a.log"), get("a.log.1")),
-            ("a.log".into(), "a.log".into())
-        );
-        assert_eq!(
-            (get("b.log.tmp"), get("ran")),
-            ("only copy".into(), "\n".into())
-        );
-        assert!(!root.join("a.log.2").exists());
         fs::remove_dir_all(root).unwrap();
     }
 

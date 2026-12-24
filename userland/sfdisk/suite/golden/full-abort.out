@@ -1,0 +1,34 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 128 KiB, 131072 bytes, 256 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Old situation:
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *       64   127      64  32K 83 Linux
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new DOS (MBR) disklabel with disk identifier 0x22222222.
+disk1: Created a new partition 1 of type 'Linux' and of size 8 KiB.
+disk2: Created a new partition 2 of type 'Linux' and of size 8 KiB.
+disk3: Created a new partition 3 of type 'Linux' and of size 8 KiB.
+disk4: Created a new partition 4 of type 'Linux' and of size 8 KiB.
+All partitions used.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0x22222222
+
+Device Boot Start End Sectors Size Id Type
+disk1           1  16      16   8K 83 Linux
+disk2          17  32      16   8K 83 Linux
+disk3          33  48      16   8K 83 Linux
+disk4          49  64      16   8K 83 Linux
+
+The partition table has been altered.

@@ -553,6 +553,39 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "full-abort",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "extended-abort",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "extended-last",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

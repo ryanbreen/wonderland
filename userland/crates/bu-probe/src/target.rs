@@ -211,24 +211,40 @@ fn swapped(dev: Number) -> bool {
 }
 
 /// How a loop device over this file is in use, or a partition of one. sysfs
-/// names each loop device's file, and lists its partitions below it.
+/// lists every loop device, and its partitions below it. Where sysfs is not
+/// mounted, /dev has the devices, and a claim on one covers its partitions.
 fn behind_loop(file: &Metadata) -> Option<Use> {
     if !DEVICES {
         return None;
     }
     let mut busy = None;
-    for entry in fs::read_dir("/sys/block").ok()?.flatten() {
-        let dir = entry.path();
-        let Ok(mut backing) = fs::read(dir.join("loop/backing_file")) else {
+    let all = fs::read_dir("/sys/block").or_else(|_| fs::read_dir("/dev"));
+    for name in all.ok()?.flatten().map(|entry| entry.file_name()) {
+        if !name.as_bytes().starts_with(b"loop") {
+            continue;
+        }
+        let dir = Path::new("/sys/block").join(&name);
+        let node = Path::new("/dev").join(&name);
+        let known = fs::metadata(&node)
+            .ok()
+            .filter(|m| m.file_type().is_block_device())
+            .map(|m| bu_mount::device(m.rdev()));
+        let Some(whole) = number(&dir).or(known) else {
             continue;
         };
-        if backing.last() == Some(&b'\n') {
-            backing.pop();
-        }
-        // The file may have more than one name, so its inode decides.
-        if !fs::metadata(OsStr::from_bytes(&backing))
-            .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
-        {
+        let known = known == Some(whole);
+        let status = File::open(&node).and_then(|f| bu_sys::loopdev::status(&f));
+        let same = match status.ok().filter(|_| known) {
+            // The device itself knows its file, whatever became of the name.
+            Some(s) => (s.device, s.inode) == (file.dev(), file.ino()),
+            // sysfs tells the name to those who may not open the device.
+            None => fs::read(dir.join("loop/backing_file")).is_ok_and(|name| {
+                let name = name.strip_suffix(b"\n").unwrap_or(&name);
+                fs::metadata(OsStr::from_bytes(name))
+                    .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
+            }),
+        };
+        if !same {
             continue;
         }
         let parts = fs::read_dir(&dir)
@@ -236,16 +252,15 @@ fn behind_loop(file: &Metadata) -> Option<Use> {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.join("partition").exists());
-        if std::iter::once(dir.clone())
+            .filter(|p| p.join("partition").exists())
+            .filter_map(|p| number(&p));
+        if std::iter::once(whole)
             .chain(parts)
-            .filter_map(|p| number(&p))
             .any(|n| mounted(n) || swapped(n))
         {
             return Some(Use::Mounted);
         }
-        let node = Path::new("/dev").join(entry.file_name());
-        if number(&dir).is_some_and(|n| is_same_device(node.as_os_str(), n)) && claimed(&node) {
+        if known && claimed(&node) {
             busy = Some(Use::Busy);
         }
     }
