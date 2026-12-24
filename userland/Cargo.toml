@@ -47,6 +47,9 @@ opt-level = 3
 [profile.release.package.cmp]
 opt-level = 3
 
+[profile.release.package.comm]
+opt-level = 3
+
 [profile.release.package.cut]
 opt-level = 3
 
