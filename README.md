@@ -169,9 +169,9 @@ Some of these names are large programs in their own right:
   certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
   NTLM. `curl` also speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS
   and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what a
-  WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel over shared
-  connections, and keeps cookies. `wget` downloads recursively, goes through proxies, and
-  writes WARC archives.
+  WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel, which share
+  connections over HTTP/2 and HTTP/3, and keeps cookies. `wget` downloads recursively, goes
+  through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
@@ -190,8 +190,9 @@ Some of these names are large programs in their own right:
   changes their settings. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents
   included, and `debugfs` copies files and whole directories out of them.
 - **`file`** names office documents, pictures, sound, video, archives, disk images, databases,
-  fonts, keys, compiled programs, and programming languages.
-  [docs/file-formats.md](docs/file-formats.md) lists the published document behind each.
+  fonts, keys, compiled programs, and programming languages. A format that it does not know,
+  such as a Mobipocket book, is only `data`. [docs/file-formats.md](docs/file-formats.md) lists
+  the formats and the specifications they were written from.
 - **`localedef`** compiles all 509 locales of Debian's `locales` package to the same bytes as
   the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
