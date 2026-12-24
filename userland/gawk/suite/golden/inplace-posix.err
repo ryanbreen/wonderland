@@ -1,0 +1,2 @@
+{prog}: inplace:30: @load "inplace"
+{prog}: inplace:30:  ^ syntax error
