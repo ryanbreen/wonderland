@@ -1,8 +1,10 @@
 //! Character maps, charmap(5), and repertoire maps, repertoiremap(5).
 use crate::lexer;
 use crate::report::Report;
-use bu_locale::charset::Charset;
+use bu_locale::charset::{Charset, Encoder};
 use std::collections::HashMap;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 /// An encoded character. Every published character map needs four bytes at
 /// most, and UTF-8 as first defined needs six.
@@ -51,19 +53,22 @@ impl Charmap {
         let mut map = Self {
             name: charset.name().as_bytes().to_vec(),
             max: match charset {
-                Charset::Ascii | Charset::Single(..) => 1,
                 Charset::Utf8 => 6,
-                _ => 4,
+                _ => charset.max_bytes() as u32,
             },
             by_code: Vec::new(),
             by_bytes: Vec::new(),
             named: HashMap::new(),
             columns: Vec::new(),
         };
+        let mut encoder = Encoder::new(charset);
+        let mut bytes = Vec::new();
         for c in '\0'..=char::MAX {
-            let mut buffer = [0; 4];
-            if let Some(bytes) = charset.encode(c, &mut buffer).and_then(Encoded::new) {
-                map.by_code.push((c as u32, bytes));
+            bytes.clear();
+            if encoder.push(c, &mut bytes) {
+                encoder.finish(&mut bytes);
+                map.by_code
+                    .extend(Encoded::new(&bytes).map(|b| (c as u32, b)));
             }
         }
         map.index();
@@ -77,17 +82,19 @@ impl Charmap {
         map
     }
 
-    pub fn parse(file: &[u8], data: &[u8], report: &Report) -> Self {
+    pub fn parse(path: &Path, data: &[u8], report: &Report) -> Self {
         let mut parser = Parser {
-            file,
+            file: path.as_os_str().as_bytes(),
             report,
             line: 0,
             escape: b'\\',
             comment: b'#',
             min: None,
         };
-        let map = parser.charmap(data);
-        parser.check(&map);
+        let mut map = parser.charmap(data);
+        if map.name.is_empty() {
+            map.name = path.file_name().unwrap_or_default().as_bytes().to_vec();
+        }
         map
     }
 
@@ -136,8 +143,13 @@ impl Charmap {
         self.name == b"UTF-8"
     }
 
+    /// Whether the characters that ISO C needs have the bytes of ASCII.
     pub fn is_ascii_compatible(&self) -> bool {
-        (0x20..0x7f).all(|c| self.encode(c) == Some(&[c as u8]))
+        let printed = (0x20..0x7f).filter(|&c| !b"$@`".contains(&(c as u8)));
+        [0, 9, 11, 12]
+            .into_iter()
+            .chain(printed)
+            .all(|c| self.encode(c) == Some(&[c as u8]))
     }
 }
 
@@ -412,12 +424,6 @@ impl Parser<'_> {
             self.error("unknown character in WIDTH definition");
         }
         Some(())
-    }
-
-    fn check(&self, map: &Charmap) {
-        if map.name.is_empty() {
-            self.report.error("no code set name in the character map");
-        }
     }
 }
 

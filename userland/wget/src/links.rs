@@ -2,7 +2,7 @@
 //! that hold one, and the url(...) and @import of style sheets. Only an
 //! unfinished token is held back, so the size of a page does not limit the
 //! scan.
-use super::letters::Letters;
+use super::letters::{Letters, Shift};
 use std::io::{self, Write};
 
 // Longer than any reference the URL parser accepts, with room for the
@@ -65,6 +65,9 @@ enum Place {
 pub(super) struct Mark {
     pub start: usize,
     pub end: usize,
+    /// The reference alone, where the mark has more than it.
+    pub from: usize,
+    pub to: usize,
     /// A new value here needs no quotes of its own.
     pub quoted: bool,
     /// It is in an attribute between apostrophes, which can hold more than it.
@@ -103,6 +106,9 @@ pub(super) struct Links {
     single: bool,
     /// The encoding of the document.
     pub letters: Letters,
+    /// The rest of the document has its characters of two bytes marked, up to the
+    /// end of `tail`.
+    shift: Option<Shift>,
     /// Comments end as SGML has it, with --strict-comments.
     strict: bool,
     /// A meta asks robots to follow nothing.
@@ -161,9 +167,14 @@ impl Links {
     }
 
     fn scan(&mut self, last: bool) {
-        let page = std::mem::take(&mut self.tail);
+        let mut page = std::mem::take(&mut self.tail);
         let mut at = 0;
         while at < page.len() {
+            // A meta can have named the encoding.
+            if self.shift.is_none() && self.letters.shifts() {
+                let shift = self.shift.insert(Shift::default());
+                shift.mark(&mut page[at..], true);
+            }
             let last = last || page.len() - at >= HELD;
             match self.token(&page[at..], last) {
                 Some(used) => {
@@ -391,7 +402,7 @@ impl Links {
                             self.set(value, at, element);
                         } else {
                             let mark = self.mark(value, at, quoted, element, inline);
-                            self.reference(value.trim_ascii(), mark);
+                            self.reference(value, mark);
                         }
                     }
                 }
@@ -403,6 +414,8 @@ impl Links {
         Mark {
             start: at,
             end: at + value.len(),
+            from: at,
+            to: at + value.len(),
             quoted,
             single: self.single,
             css: false,
@@ -466,15 +479,18 @@ impl Links {
             }) else {
                 return;
             };
-            let mut value = &content[url + 4..];
+            let mut from = url + 4;
+            let mut value = &content[from..];
             if let Some((quote @ (b'\'' | b'"'), rest)) = value.split_first() {
+                from += 1;
                 value = &rest[..rest.iter().position(|b| b == quote).unwrap_or(rest.len())];
             }
             let mark = Mark {
+                from: mark.start + from,
                 wait: Some(wait),
                 ..mark
             };
-            self.reference(value.trim_ascii(), mark);
+            self.reference(value, mark);
         }
     }
 
@@ -558,7 +574,7 @@ impl Links {
                 let start = page.len() - rest.len();
                 let mut mark = self.mark(value, self.offset + start, true, "", true);
                 mark.css = self.tag.name.is_empty();
-                self.reference(value.trim_ascii(), mark);
+                self.reference(value, mark);
                 Some(start + value.len() + usize::from(quote.is_some() && end.is_some()))
             }
             _ => Some(1),
@@ -589,7 +605,11 @@ impl Links {
         }
         raw
     }
-    fn reference(&mut self, value: &[u8], mark: Mark) {
+    /// Note a reference, which starts at `mark.from` with any white space.
+    fn reference(&mut self, value: &[u8], mut mark: Mark) {
+        mark.from += value.len() - value.trim_ascii_start().len();
+        let value = value.trim_ascii();
+        mark.to = mark.from + value.len();
         if value.len() > REFERENCE {
             return;
         }
@@ -605,6 +625,21 @@ impl Links {
             self.marks.push(mark);
         }
     }
+}
+
+/// Where the fragment of a reference starts that is written as in the document.
+/// `css` says that it is not HTML.
+pub(super) fn fragment(value: &[u8], css: bool) -> usize {
+    let mut at = 0;
+    while at < value.len() {
+        match numeric(&value[at..]).filter(|_| !css) {
+            Some(('#', _)) => break,
+            Some((_, rest)) => at = value.len() - rest.len(),
+            None if value[at] == b'#' => break,
+            None => at += 1,
+        }
+    }
+    at
 }
 
 /// Take an HTML numeric character reference such as `&#38;` or `&#x26;` from
@@ -634,7 +669,11 @@ fn numeric(text: &[u8]) -> Option<(char, &[u8])> {
 
 impl Write for Links {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let old = self.tail.len();
         self.tail.extend_from_slice(data);
+        if let Some(shift) = &mut self.shift {
+            shift.mark(&mut self.tail[old..], true);
+        }
         self.scan(false);
         Ok(data.len())
     }
@@ -790,5 +829,43 @@ fn what_a_page_needs() {
         let links = read(Links::default(), page, size);
         let needed: Vec<_> = links.marks.iter().map(|m| m.inline).collect();
         assert_eq!(needed, [true, false, false, true, true]);
+    }
+}
+
+#[test]
+fn characters_with_the_bytes_of_quotes() {
+    // In ISO-2022-JP the first of these has the bytes of `$"`, and the second
+    // those of `$<`.
+    let kana = b"\x1b$B$\"\x1b(B";
+    let page = [
+        &b"<meta http-equiv=content-type content='text/html; charset=ISO-2022-JP'>"[..],
+        b"<p>\x1b$B$<a>\x1b(B</p><a href=\"",
+        kana,
+        b"\"><img srcset='1",
+        kana,
+        b",2 2x'><style>i{background:url(\"3",
+        kana,
+        b"\")}</style><a href=last>",
+    ]
+    .concat();
+    for size in [1, page.len()] {
+        let links = read(Links::default(), &page, size);
+        let wanted = ["\u{3042}", "1\u{3042},2", "3\u{3042}", "last"];
+        assert_eq!(texts(&links), wanted);
+        let mark = links.marks[0];
+        assert_eq!(page[mark.from..mark.to], *kana);
+    }
+}
+
+#[test]
+fn fragments_in_the_letters_of_the_page() {
+    for (value, css, found) in [
+        ("a#b", false, "#b"),
+        ("a&#233;&#35;b", false, "&#35;b"),
+        ("a&#35;b", true, "#35;b"),
+        ("a", false, ""),
+    ] {
+        let at = fragment(value.as_bytes(), css);
+        assert_eq!(&value[at..], found);
     }
 }

@@ -16,6 +16,8 @@ These differ on purpose, and no case records them:
 - text that the new set lacks, or that does not decode, is an error that leaves the
   file as it was, unless `//IGNORE` or `//TRANSLIT` follows the set. The reference
   leaves the text out, says nothing, and ends with 0;
+- the line that declares the set, a backslash, a tilde, and a yen sign are as in
+  [manconv](../../manconv/suite/README.md);
 - a result never replaces another file, such as `p.1` when `p.1.gz` is converted.
   The reference replaces it.
 

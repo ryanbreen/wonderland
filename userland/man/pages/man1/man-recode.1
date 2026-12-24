@@ -11,6 +11,8 @@ declares the new one if it declared any.
 A page with a character that CODE lacks is reported and not converted, unless
 //IGNORE or //TRANSLIT follows CODE.
 .PP
+A backslash and a tilde stay what they are in every set, as in manconv(1).
+.PP
 The set of an undeclared page that is not UTF-8 is unknown. Its result has the
 same bytes when CODE is UTF-8. Otherwise it is reported and not converted, or
 with //IGNORE lacks the bytes that do not decode. manconv(1) converts such a page
