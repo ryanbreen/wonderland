@@ -4,7 +4,7 @@ use super::{
     code::{Dest, Source},
     pattern::Pattern,
     table::{Look, Table},
-    value::Value,
+    value::{Text, Value},
     ByteSlice, Flow, OsStr, OsStrExt, Res,
 };
 use bu_regex::find_byte;
@@ -367,29 +367,43 @@ pub(super) const DEFAULTS: [(&str, &str); 2] =
 /// The environment of commands and of the time zone, which is ENVIRON.
 /// With --posix it stays what it was at the start.
 #[derive(Default)]
-pub(super) struct Environment(pub(super) Option<Rc<RefCell<Table>>>);
+pub(super) struct Environment {
+    pub(super) table: Option<Rc<RefCell<Table>>>,
+    /// The values of DEFAULTS, which children do not see.
+    pub(super) defaults: Vec<Rc<[u8]>>,
+}
+
+/// The text of an element of ENVIRON. One that was only read has none, and
+/// one that is an array has an empty one.
+fn exported(value: &Value) -> Option<Text<'_>> {
+    match value {
+        Value::Unset | Value::Pending(_) if value.array().is_none() => None,
+        _ => Some(value.plain()),
+    }
+}
 
 impl Environment {
     pub(super) fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
-        match &self.0 {
-            Some(table) => Some(table.borrow().get(Look::Bytes(name))?.plain().to_vec()),
+        match &self.table {
+            Some(table) => Some(exported(table.borrow().get(Look::Bytes(name))?)?.to_vec()),
             None => std::env::var_os(OsStr::from_bytes(name)).map(OsString::into_vec),
         }
     }
     fn apply(&self, command: &mut Command) {
-        let Some(table) = &self.0 else {
+        let Some(table) = &self.table else {
             return;
         };
         command.env_clear();
         for (key, value) in table.borrow().iter() {
-            let (key, text) = (key.text(), value.plain());
-            let default = DEFAULTS
-                .iter()
-                .any(|(k, v)| *key == *k.as_bytes() && *text == *v.as_bytes())
-                && std::env::var_os(OsStr::from_bytes(&key)).is_none();
+            let Some(text) = exported(value) else {
+                continue;
+            };
+            let key = key.text();
+            let default = matches!(value, Value::Whole { buf, .. }
+                if self.defaults.iter().any(|d| Rc::ptr_eq(d, buf)));
             let named = !key.is_empty() && !key.contains(&b'=');
             let whole = !key.contains(&0) && !text.contains(&0);
-            if named && whole && !default && !value.is_unset() && !matches!(value, Value::Arr(_)) {
+            if named && whole && !default {
                 command.env(OsStr::from_bytes(&key), OsStr::from_bytes(&text));
             }
         }
@@ -650,8 +664,9 @@ impl Streams {
         for mut c in self.open.drain(..) {
             result = result.and(c.close(b"").map(|_| ()));
         }
-        result.and(self.flush_stdout().map_err(|e| {
-            Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))
-        }))
+        result.and(
+            self.flush_stdout()
+                .map_err(|e| Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))),
+        )
     }
 }

@@ -242,6 +242,8 @@
     {"id": "printf-quote", "argv": [], "source": "gnu"},
     {"id": "unknown-binary", "argv": [], "source": "gnu", "fixture": "unknown-binary"},
     {"id": "printf-quote-each", "argv": [], "source": "gnu"},
-    {"id": "read-file-status", "argv": [], "source": "gnu"}
+    {"id": "read-file-status", "argv": [], "source": "gnu"},
+    {"id": "read-file-name-status", "argv": [], "source": "gnu"},
+    {"id": "read-file-negated", "argv": [], "source": "gnu"}
   ]
 }

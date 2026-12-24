@@ -109,10 +109,15 @@ impl Editor {
                 text.push(b'%')
             } else if c == b'%' {
                 self.checked(&self.name)?;
-                // A name that the shell would split or act on is quoted as one word.
+                // A name that the shell would split or act on is quoted as one
+                // word. So is a name that could be an assignment, and a number
+                // in front of a redirection, whose descriptor it would be. At
+                // the end, `!!>` can add the redirection later.
                 let plain =
-                    |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:=@_".contains(b) || *b >= 128;
-                if self.name.iter().all(plain) {
+                    |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:@_".contains(b) || *b >= 128;
+                let descriptor = matches!(tail.first(), None | Some(b'<' | b'>'))
+                    && self.name.iter().all(u8::is_ascii_digit);
+                if self.name.iter().all(plain) && !descriptor {
                     text.extend_from_slice(&self.name)
                 } else {
                     text.push(b'\'');

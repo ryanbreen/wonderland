@@ -4,6 +4,7 @@
 use super::{Error, Options};
 use bu_bytes::{Charset, Unit};
 use bu_locale::Class;
+use std::ops::Range;
 type Result<T> = std::result::Result<T, Error>;
 
 /// What an assertion requires of the position it is tested at.
@@ -134,6 +135,28 @@ fn a_quantifier_after_an_interval_applies_to_all_of_it() {
     }
 }
 
+// As Debian's grep -E has them.
+#[test]
+fn a_reference_sees_no_group_of_another_branch() {
+    for (pattern, valid) in [
+        (r"(a)|b\1", false),
+        (r"(a)(b|\1)", true),
+        (r"((a)|b\2)", false),
+        (r"((a)|b)\2", true),
+        (r"(a)((b)|\1\3)", false),
+        (r"(a)((b)|\1)\3", true),
+        (r"(a)|(b)|(c)\3", true),
+        (r"(a)|(b)|(c)\1", false),
+        (r"(a)((b)|(b(c|\1)))\5", true),
+        (r"(a)((b)|(b(c|\3)))", false),
+        (r"(a)(b|(a|b)\3)\3", true),
+        (r"(a|\1)", false),
+    ] {
+        let parsed = parse(pattern.as_bytes(), Options::default(), false);
+        assert_eq!(parsed.is_ok(), valid, "{pattern}");
+    }
+}
+
 pub(super) fn targets(inst: &mut Inst, f: impl Fn(u32) -> u32) {
     match inst {
         Inst::Split(a, b) => {
@@ -155,6 +178,8 @@ struct Parser<'a> {
     /// Groups opened so far, and which of them are closed (for back-references).
     groups: u32,
     closed: Vec<bool>,
+    /// The groups of the other branches of each alternation around this place.
+    hidden: Vec<Range<u32>>,
     depth: u32,
 }
 
@@ -233,13 +258,11 @@ impl Parser<'_> {
         let mut jumps: Vec<u32> = Vec::new();
         // A back-reference sees the groups before it in its own branch, and
         // those before the alternation. What follows sees those of all.
-        let before = self.closed.clone();
+        let (first, level) = (self.groups, self.hidden.len());
+        self.hidden.push(first..first);
         self.branch()?;
-        let mut all = Vec::new();
         while self.at_alt() {
-            let mut own = before.clone();
-            own.resize(self.closed.len(), false);
-            all.push(std::mem::replace(&mut self.closed, own));
+            self.hidden[level].end = self.groups;
             self.i += if self.ere { 1 } else { 2 };
             self.insert(start, Inst::Split(start + 1, PENDING))?;
             self.emit(Inst::Jmp(PENDING))?;
@@ -249,11 +272,7 @@ impl Parser<'_> {
             start = next;
             self.branch()?;
         }
-        for closed in all {
-            for (known, one) in self.closed.iter_mut().zip(closed) {
-                *known |= one;
-            }
-        }
+        self.hidden.truncate(level);
         let end = self.len();
         for &j in jumps.as_slice() {
             self.set_inst(j, Inst::Jmp(end));
@@ -546,7 +565,8 @@ impl Parser<'_> {
             }
             b'1'..=b'9' => {
                 let n = (c - b'0') as u32;
-                if n > self.groups || !self.closed[(n - 1) as usize] {
+                let hidden = self.hidden.iter().any(|groups| groups.contains(&(n - 1)));
+                if n > self.groups || !self.closed[(n - 1) as usize] || hidden {
                     return Err(Error::Reference);
                 }
 
@@ -672,6 +692,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         },
         groups: 0,
         closed: Vec::new(),
+        hidden: Vec::new(),
         depth: 0,
     };
     parser.emit(Inst::Save(0))?;

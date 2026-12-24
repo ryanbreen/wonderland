@@ -362,8 +362,10 @@ impl Shell {
 
     /// The substitution `$(<file)`, which is the text of the file.
     fn copy_file(&mut self, redirects: &[Redirect]) -> Flow {
+        // The name of the file can hold `$?`.
+        let opened = self.redirect(redirects)?;
         self.status = FAILURE.into();
-        if self.redirect(redirects)? {
+        if opened {
             match copy_input() {
                 Ok(()) => self.status = 0,
                 Err(error) => self.error_about(b"command substitution", &file_error(&error)),

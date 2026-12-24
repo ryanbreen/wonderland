@@ -290,8 +290,11 @@ impl Vm {
             argv.insert(Look::Int(i as i64), Value::input(s));
         }
         let mut environ = Table::default();
+        let mut defaults = Vec::new();
         for (k, v) in DEFAULTS {
-            environ.set(k.as_bytes(), Value::input(v.as_bytes()));
+            let buf: Rc<[u8]> = v.as_bytes().into();
+            defaults.push(buf.clone());
+            environ.set(k.as_bytes(), Whole { input: true, buf });
         }
         for (k, v) in std::env::vars_os() {
             environ.set(&k.into_vec(), Value::input(&v.into_vec()));
@@ -300,7 +303,10 @@ impl Vm {
             vm.globals[slot as usize] = Arr(Rc::new(RefCell::new(table)));
         }
         if let (Arr(table), false) = (&vm.globals[ENVIRON as usize], vm.cfg.posix) {
-            vm.streams.environ = Environment(Some(table.clone()));
+            vm.streams.environ = Environment {
+                table: Some(table.clone()),
+                defaults,
+            };
         }
         if !vm.cfg.traditional {
             let info = Rc::new(RefCell::new(vm.process()));

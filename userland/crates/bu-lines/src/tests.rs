@@ -335,3 +335,24 @@ fn ex_replacement_reuses_captures_and_applies_case_escapes() {
     }
     assert_eq!(e.buffer.bytes(), b"[ONE]\n[TWO]\nThree-x-~\n");
 }
+
+#[test]
+fn a_shell_command_quotes_a_name_that_is_more_than_text_there() {
+    for (name, command, shown) in [
+        ("2", "!: %</dev/null", ": '2'</dev/null\n"),
+        ("2", "!: %>/dev/null", ": '2'>/dev/null\n"),
+        ("2", "!: %", ": '2'\n"),
+        ("2", "!: % >/dev/null", ": 2 >/dev/null\n"),
+        ("a.2", "!: %>/dev/null", ": a.2>/dev/null\n"),
+        ("a=b", "!: %", ": 'a=b'\n"),
+        ("a b", "!: %", ": 'a b'\n"),
+    ] {
+        let mut e = Editor::new(Options::default());
+        e.name = name.into();
+        let mut out = Vec::new();
+        e.command(command.as_bytes(), &mut io::empty(), &mut out)
+            .unwrap();
+        let first = out.split_inclusive(|&b| b == b'\n').next();
+        assert_eq!(first, Some(shown.as_bytes()), "{name} in {command}");
+    }
+}

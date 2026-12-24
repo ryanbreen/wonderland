@@ -21,8 +21,8 @@ replace the selected lines. Finish input with a line containing only a
 period. Use p to print, d to delete and u to undo a change.
 .PP
 Run a shell command with ! followed by its text. A % in it is the name of the
-file, in single quotes where the shell would split the name or act on it; the original puts
-the bare name there. Write the buffer with w
+file, in single quotes where the shell would split the name or act on it, as it
+does with a number in front of > or <; the original puts the bare name there. Write the buffer with w
 and leave with q. An unwritten change causes a warning on the first q.
 .PP
 s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each

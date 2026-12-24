@@ -502,6 +502,13 @@ impl<'a> Parser<'a> {
             format!("{}::{id}", self.space_name)
         }
     }
+    /// Whether ID, which has no namespace, is the program's own name although
+    /// gawk added a function with this name to awk. It is in a namespace other
+    /// than awk, where such a function needs awk::, and as a parameter.
+    fn own(&self, id: &str) -> bool {
+        let free = !self.space_name.is_empty() || self.params.iter().any(|p| p == id);
+        free && NEW.contains(&id) && modules::BUILTINS.contains(&id)
+    }
     /// Report a word or an operator that lint was asked to look for.
     fn note(&mut self, word: &str) -> Parsed<()> {
         let (lists, text): (&[&str], _) = match self.cfg.lint {
@@ -750,7 +757,8 @@ impl<'a> Parser<'a> {
                         | "dcgettext"
                         | "dcngettext"
                         | "bindtextdomain"
-                ) && !(self.cfg.traditional && NEW.contains(&s));
+                ) && !(self.cfg.traditional && NEW.contains(&s))
+                    && !(full == s && self.own(s));
                 if builtin {
                     self.note(s)?;
                 }
@@ -1364,7 +1372,7 @@ impl<'a> Parser<'a> {
                 self.pop();
                 self.action = "function";
                 if !modules::BUILTINS.contains(&self.tok) {
-                } else if !(self.cfg.traditional && NEW.contains(&self.tok)) {
+                } else if !(self.cfg.traditional && NEW.contains(&self.tok) || self.own(self.tok)) {
                     return Err(format!(
                         "`{}' is a built-in function, it cannot be redefined",
                         self.tok

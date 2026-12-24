@@ -74,7 +74,9 @@ A name after @ holds the name of the function to call: f = "tolower";
 print @f(x). @/re/ is a pattern to keep in a variable. SYMTAB holds the
 global variables by name, and FUNCTAB the functions. PROCINFO describes the
 process. @namespace "ns" puts the names that follow it in ns, and ns::name
-reaches them from elsewhere. Parameters and names in capitals stay outside. In
+reaches them from elsewhere. Parameters and names in capitals stay outside. The
+functions that gawk adds to awk, such as strftime() and gensub(), are called
+awk::strftime() there, because strftime alone is a name of the program's own. In
 _"text" the quote must follow at once, or _ is a variable.
 .PP
 ENVIRON is the environment of system(), pipes, and coprocesses, and its TZ is
