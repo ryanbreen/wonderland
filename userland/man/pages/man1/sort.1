@@ -41,6 +41,13 @@ memory than that, sort writes temporary runs sooner.
 Select numeric, general-numeric, human-numeric, month, random or version
 order. Check modes are diagnose-first, quiet and silent.
 .SH LIMITS
+Text is ordered by its bytes in every locale, as GNU sort orders it in the C
+locale, so capital letters come before small ones and accented letters after
+both: B, a, c. In a language's locale, such as en_US.UTF\-8, the GNU program follows the rules
+of that language instead, and gives a, B, c. LC_COLLATE and LC_ALL do not change
+the order here, and a file that the other sort wrote in such a locale can be
+out of order for this one. Set LC_ALL=C there to get one order from both.
+.PP
 Each record must fit in memory. Otherwise sort stops with status two, before it
 changes the file of -o.
 --parallel=N validates a worker limit. The sort still runs serially. A merge

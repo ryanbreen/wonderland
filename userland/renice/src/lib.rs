@@ -1,4 +1,4 @@
-//! renice(1), getpriority(2). Nice is recorded but not yet weighted by the scheduler.
+//! renice(1), getpriority(2).
 #![forbid(unsafe_code)]
 use bu_sys::process::{getpriority, setpriority, Scope};
 use std::{ffi::OsStr, io::Write, process::ExitCode};
