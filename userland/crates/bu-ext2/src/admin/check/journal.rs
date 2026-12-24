@@ -173,20 +173,22 @@ impl Volume<'_> {
     /// Check the journal, and write what it holds to its place. The answer says
     /// whether the volume needs a check for it.
     pub fn journal(&mut self) -> Result<bool> {
+        // A journal on a device of its own is named by its UUID.
+        if self.disk.sb[0xd0..0xe0] != [0; 16] {
+            self.told("Can't find external journal")?;
+            self.tally.errors = true;
+            return Err(Error::other(Halt::Elsewhere));
+        }
         let needed = self.disk.incompat() & NEEDS_RECOVERY != 0;
-        if self.disk.compat() & JOURNAL == 0 {
-            if needed {
-                return Err(Error::other(
-                    "the superblock asks for the replay of a journal, and says that there is none; nothing was changed",
-                ));
-            }
-            return Ok(false);
+        let named = self.disk.compat() & JOURNAL != 0;
+        if needed && !named {
+            return Err(Error::other(
+                "the superblock asks for the replay of a journal, and says that there is none; nothing was changed",
+            ));
         }
         let n = long(&self.disk.sb, 0xe0);
-        if n == 0 && long(&self.disk.sb, 0xe4) != 0 {
-            return Err(Error::other(
-                "a journal on another device is not handled; nothing was changed",
-            ));
+        if n == 0 && !named {
+            return Ok(false);
         }
         let mut found = self.journal_places(n);
         let mut head = Vec::new();
@@ -201,6 +203,9 @@ impl Volume<'_> {
             self.hide(Problem::new(text).line().clear())?;
             return Err(self.no_journal());
         };
+        if !named {
+            return Ok(false);
+        }
         let version = high(&head, 4);
         let (end, first, start) = (high(&head, 16), high(&head, 20), high(&head, 28));
         let mut log = Log {

@@ -451,6 +451,13 @@ impl Volume<'_> {
     /// After a check the file that lists orphans is empty.
     fn orphan_file_is_clean(&mut self) -> Result<()> {
         let Some(n) = self.orphan_file() else {
+            let features = self.disk.restrict() & !ORPHANS;
+            if features != self.disk.restrict() {
+                let text = "Feature orphan_present is set but feature orphan_file is not.";
+                if self.ask(Problem::new(text).line().clear())? {
+                    put32(&mut self.disk.sb, 100, features);
+                }
+            }
             return Ok(());
         };
         let inode = self.inode(n)?;

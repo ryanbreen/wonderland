@@ -74,6 +74,11 @@ impl Volume<'_> {
         if self.looks() || head == 0 && !present || word(&self.disk.sb, 58) & 2 != 0 {
             return Ok(false);
         }
+        if present && self.orphan_file().is_none() {
+            // This has the check say why it runs.
+            let state = word(&self.disk.sb, 58) & !1;
+            put(&mut self.disk.sb, 58, state);
+        }
         let mut said = Vec::new();
         let (table, changed) = (self.table.clone(), self.changed.clone());
         let sb = self.disk.sb.clone();
@@ -162,8 +167,10 @@ impl Volume<'_> {
                 }
             }
         }
-        let features = self.disk.restrict() & !ORPHANS;
-        put32(&mut self.disk.sb, 100, features);
+        if self.orphan_file().is_some() {
+            let features = self.disk.restrict() & !ORPHANS;
+            put32(&mut self.disk.sb, 100, features);
+        }
         Ok(true)
     }
     /// Remove a file without names, or what lies past the end of one with a name.

@@ -494,7 +494,7 @@ impl Volume<'_> {
         let group = self.group(g);
         let what = if group.says(INODES_UNUSED) {
             format!("in group {g} where _INODE_UNINIT is set.")
-        } else if group.expected == Some(group.sum) && i >= self.disk.ipg - group.unused {
+        } else if group.expected == Some(group.sum) && i + group.unused >= self.disk.ipg {
             format!("found in group {g}'s unused inodes area.")
         } else {
             return Ok(());

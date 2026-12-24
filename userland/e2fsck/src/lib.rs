@@ -348,7 +348,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 )?;
                 err.write_all(path.as_bytes())?;
                 writeln!(err, "\n{name}: Cannot proceed with file system check")?;
-            } else {
+            } else if halt != Halt::Elsewhere {
                 writeln!(err, "e2fsck: aborted")?;
             }
             Some(12)

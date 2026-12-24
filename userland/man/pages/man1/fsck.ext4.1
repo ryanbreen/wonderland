@@ -132,8 +132,9 @@ fsck.ext4 \-p /dev/sdb1
 .SH LIMITS
 A volume with a feature that this check does not know is refused, and nothing is
 written: bigalloc, casefold, ea_inode, encrypt, inline_data, journal_dev, mmp,
-project, quota, shared_blocks, stable_inodes, and verity, and a journal on another
-device or with fast commits to replay.
+project, quota, shared_blocks, stable_inodes, and verity, and a journal with fast
+commits to replay. A journal on another device is not looked for: the status is 12, as
+that of the original is when it cannot find one.
 .PP
 These are told and left, where the original repairs them:
 .IP \(bu 2

@@ -59,6 +59,8 @@ pub enum Halt {
     Aborted,
     /// The journal cannot be used.
     Journal,
+    /// The journal is on another device.
+    Elsewhere,
     /// The superblock cannot be true.
     Superblock,
     /// The volume was refused after a question about it.
@@ -353,8 +355,14 @@ impl<'a> Volume<'a> {
         self.device()?;
         let mut force = self.journal()? || force;
         self.superblock()?;
-        self.descriptors()?;
+        let settled = self.descriptors()?;
         force |= self.orphans()?;
+        // What a group says of itself is not trusted after that.
+        if settled == Some(false) && !force {
+            let why = "contains a file system with errors";
+            (self.tell)(&self.label, Event::Forced(why))?;
+        }
+        force |= settled.is_some();
         if force {
             self.times()?;
         } else {
@@ -362,7 +370,8 @@ impl<'a> Volume<'a> {
             if let Some(why) = &why {
                 (self.tell)(&self.label, Event::Forced(why))?;
             }
-            let listed = self.looks() && self.disk.restrict() & ORPHANS != 0;
+            let listed =
+                self.looks() && self.disk.restrict() & ORPHANS != 0 && self.orphan_file().is_some();
             if why.is_none() && !listed {
                 self.totals()?;
                 self.commit(End::Skipped)?;
@@ -501,18 +510,23 @@ impl<'a> Volume<'a> {
         }
         Ok(())
     }
-    /// Check what the groups say about themselves.
-    fn descriptors(&mut self) -> Result<()> {
+    /// Check what the groups say about themselves. The answer says whether all that
+    /// was wrong is right now, if anything was.
+    fn descriptors(&mut self) -> Result<Option<bool>> {
         let mut answer = None;
+        let mut settled = None;
+        let mut settle = |fixed| settled = Some(fixed && settled.unwrap_or(true));
         for g in 0..self.count() {
             let group = self.group(g);
             let Some(expected) = group.expected else {
                 if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 {
                     let text =
                         format!("Group descriptor {g} marked uninitialized without feature set.");
-                    if self.ask(Problem::new(text).line().quiet())? {
+                    let fixed = self.ask(Problem::new(text).line().quiet())?;
+                    if fixed {
                         self.describe(g, |d| d.clear(INODES_UNUSED | BLOCKS_UNUSED));
                     }
+                    settle(fixed);
                 }
                 continue;
             };
@@ -538,22 +552,38 @@ impl<'a> Volume<'a> {
                     group.sum
                 );
                 self.settled(&text, fix)?;
+                settle(fix);
                 if fix {
-                    self.describe(g, |_| {});
+                    // All of its bitmaps and inodes are read.
+                    self.describe(g, |d| {
+                        d.clear(INODES_UNUSED | BLOCKS_UNUSED);
+                        d.unused(0);
+                    });
+                    continue;
                 }
-                continue;
+            }
+            // The end of the volume is marked in the bitmap of the last group.
+            if g + 1 == self.count() && group.flags & BLOCKS_UNUSED != 0 {
+                let problem = Problem::new("Last group block bitmap uninitialized.");
+                let fixed = self.ask(problem.quiet())?;
+                if fixed {
+                    self.describe(g, |d| d.clear(BLOCKS_UNUSED));
+                }
+                settle(fixed);
             }
             if group.unused > group.free_inodes.min(self.disk.ipg) {
                 let text = format!(
                     "Group descriptor {g} has invalid unused inodes count {}.",
                     group.unused
                 );
-                if self.ask(Problem::new(text).quiet().small())? {
+                let fixed = self.ask(Problem::new(text).quiet().small())?;
+                if fixed {
                     self.describe(g, |d| d.unused(0));
                 }
+                settle(fixed);
             }
         }
-        Ok(())
+        Ok(settled)
     }
     /// Whether the descriptor of a group leads to other places than its first
     /// copy, which has the checksum that it should.
@@ -751,12 +781,14 @@ pub(super) mod tests {
         let (mut f, node, _) = volume("settled");
         for (at, value) in [
             // The superblock: reserved blocks, clusters, the first inode, the
-            // room for groups, a journal, the group's size, and quotas.
+            // room for groups, a journal elsewhere and here, the group's size, and
+            // quotas.
             (1024 + 8, 2049),
             (1024 + 28, 1),
             (1024 + 36, 100),
             (1024 + 84, 12),
             (1024 + 204, 0x0101_0000),
+            (1024 + 208, 1),
             (1024 + 224, 12),
             (1024 + 252, 48 << 16),
             (1024 + 372, 32),
@@ -772,8 +804,15 @@ pub(super) mod tests {
             write(&mut f, at, &was).unwrap();
         }
         // What was left is remembered until a check finds nothing.
-        assert!(repair(&mut f).unwrap().repaired);
+        let state = |f: &mut File| read(f, 1024 + 58, 1).unwrap()[0];
+        assert_eq!(state(&mut f), 3);
         assert!(!repair(&mut f).unwrap().repaired);
+        assert_eq!(state(&mut f), 1);
+        // Orphans in a file that there is none of are a mark to take away.
+        let features = read(&mut f, 1024 + 100, 4).unwrap();
+        write(&mut f, 1024 + 102, &[1]).unwrap();
+        assert!(repair(&mut f).unwrap().repaired);
+        assert_eq!(read(&mut f, 1024 + 100, 4).unwrap(), features);
     }
 
     #[test]

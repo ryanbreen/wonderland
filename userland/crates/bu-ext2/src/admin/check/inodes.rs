@@ -80,14 +80,15 @@ fn flaw(data: &[u8], mut at: usize, base: usize) -> Option<Flaw> {
             if size > data.len() || start + size > data.len() {
                 return Some(Flaw::Size(size));
             }
-            values.push((start, start + size));
+            // The kernel fills each value up to four bytes.
+            values.push((start, start + size.next_multiple_of(4)));
         }
         at = next;
     }
     values.sort_unstable();
     let mut free = at + 4;
     for (start, end) in values {
-        if start < free {
+        if start < free || end > data.len() {
             return Some(Flaw::Room);
         }
         free = end;
@@ -116,10 +117,17 @@ impl Volume<'_> {
             if group.says(INODES_UNUSED) {
                 continue;
             }
+            let kept = self.disk.ipg.saturating_sub(group.unused);
             let used = if group.expected == Some(group.sum) {
-                self.disk.ipg.saturating_sub(group.unused)
+                kept
             } else {
                 self.disk.ipg
+            };
+            // Inodes in use that a descriptor with a wrong checksum hides.
+            let hidden = match group.expected {
+                Some(_) if group.flags & INODES_UNUSED != 0 => 0,
+                Some(_) => kept,
+                None => used,
             };
             let blocks = (used * bytes).div_ceil(self.disk.size);
             let table = self.run(group.table, blocks)?;
@@ -135,6 +143,7 @@ impl Volume<'_> {
                 if !self.fields(n, &mut inode, &mut orphans)? {
                     continue;
                 }
+                self.tally.errors |= i >= hidden;
                 let pointers = (12..15).map(|i| long(&inode, 40 + i * 4)).find(|&b| b != 0);
                 let key = pointers.unwrap_or(attribute_block(&inode));
                 if n != 7 && key != 0 && !has_extents(&inode) && matches!(kind(&inode), 1 | 2 | 7) {
@@ -276,7 +285,7 @@ impl Volume<'_> {
             return Ok(word(inode, 26) != 0);
         }
         if n < first && n != 2 && !(n == 7 && self.disk.compat() & RESIZE != 0) {
-            let journal = self.disk.compat() & JOURNAL != 0 && long(&self.disk.sb, 0xe0) == n;
+            let journal = long(&self.disk.sb, 0xe0) == n;
             if !journal && inode[28..32].iter().chain(&inode[40..112]).any(|&b| b != 0) {
                 if n == 8 {
                     // Its blocks stay its own.
