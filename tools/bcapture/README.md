@@ -82,6 +82,7 @@ For output files, use the [tree field](https://github.com/ryanbreen/breenix/blob
 which the guide of Breenix's own test runner describes.
 The static tree helper runs in the same disposable tmpfs as the reference.
 It appends the tree and its little-endian byte length to the stdout pipe.
+A case with steps can have a tree too: the helper then runs the terminal driver.
 bcapture separates the streams before checking sizes or writing goldens.
 Both sides use the same bu-case recorder, including for non-UTF-8 paths.
 
@@ -250,6 +251,10 @@ Each run stages the suite's GNU cases before replacing files in
 `golden/`. Review the byte streams, normalized `{prog}:` diagnostics,
 newline-terminated status and `ORACLE` together. The latter maps each
 case ID to the oracle and version in tab-separated fields.
+For a curl or wget case with `BTEST_TIME`, a time, a speed, or a local port in
+what the client tells about a transfer becomes `{time}`, and the random end of a
+form's boundary becomes `{random:22}`.
+
 Manual files stay untouched. A suite with only manual cases has
 no case to capture and returns an error. A manual case that bcapture
 cannot drive still gets an ORACLE row, written by hand: the reference

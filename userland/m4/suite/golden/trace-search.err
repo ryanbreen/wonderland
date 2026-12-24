@@ -1,0 +1,7 @@
+m4debug: input read from search
+m4debug: path search for `found' found `lib/found'
+m4debug: input read from lib/found
+m4debug: input reverted to search, line 1
+m4debug: input read from more
+m4debug: input reverted to search, line 2
+m4debug: input exhausted

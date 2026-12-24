@@ -122,6 +122,64 @@ Write zstd, gzip, xz, or lzma.
 .TP
 .B \-\-priority=rt
 Accepted; it changes nothing.
+.SH DICTIONARIES
+A dictionary makes small files that are alike much smaller.
+Both directions need it: see \-D.
+.TP
+.B \-\-train
+Make a dictionary from the inputs and write it to the file of \-o, or to a file named dictionary, which it replaces.
+An older dictionary stays whole until the new one is complete, so its directory must be writable.
+If the name is a symbolic link, the file that it leads to is written, even if that is not there yet.
+Each input is one sample, of which the first 128 KiB count; with \-BN, each piece of N bytes is one, whatever its size.
+At least five samples are needed, and together they should be about a hundred times larger than the dictionary.
+Inputs that are not regular files are left out. \-MN limits the bytes read, which are 2 GiB otherwise.
+The level is the one that the dictionary will be used with.
+.TP
+.B \-\-train\-cover[=k=N,d=N,steps=N,split=N,shrink[=N]]
+Choose segments of k bytes whose strings of d bytes occur in the most samples.
+Without k, try steps lengths from 50 to 2000 (default 40), and without d, try 6 and 8.
+Train on split percent of the samples (default 100), at least one, and judge the result with the rest.
+With both k and d there is nothing to choose, and all samples are used.
+With shrink, take the smallest dictionary that is at most N percent worse than the best (default 1).
+.TP
+.B \-\-train\-fastcover[=k=N,d=N,f=N,steps=N,split=N,accel=N,shrink[=N]]
+Do the same with a table of 2^f entries (default 20), and count only one string in accel (default 1).
+The default split is 75. Without settings this is \-\-train, which tries four steps and a d of 8.
+.TP
+.B \-\-train\-legacy[=selectivity=N]
+Do the same, but use only strings that at least one sample in 2^N has. The default is 9.
+.TP
+.B \-\-maxdict=N
+Limit the size of the dictionary. The default is 112640 bytes, and the least is 256.
+.TP
+.B \-\-dictID=N
+Set the number that identifies the dictionary. Otherwise it follows from the content.
+.TP
+.B \-\-mmap\-dict, \-\-no\-mmap\-dict
+Accepted; a dictionary is always read as a whole.
+.SH MEASUREMENTS
+.TP
+.B \-b[N]
+Compress and restore the inputs in memory at level N, and show the sizes and the speeds of the fastest runs.
+Nothing is written. With \-d, the inputs are compressed files, and only restoring is timed.
+Without inputs, use ten million bytes of synthetic text. \-BN cuts the inputs into pieces of N bytes.
+.TP
+.B \-eN
+Go on to level N, or to 22, the highest one. \-\-adapt has no effect here.
+.TP
+.B \-iN
+Repeat each measurement for at least N seconds. The default is 3.
+.TP
+.B \-S
+Show a result for each file instead of one for all.
+.TP
+.B \-\-trace=file
+Add a line of comma-separated values for each input to a file: sizes, settings, time, ratio, and speed.
+A new file gets a header first. Inputs and results in other formats get no line.
+The file must not be an input, a dictionary, or a result of the same run, standard output and pipes included:
+that is an error, and nothing is done. With \-t, standard output is free for the lines, as there are no
+results. An input that is missing stays missing if the file has its name.
+Only a device such as /dev/null can be both. Other versions of zstd can mix the lines with the data.
 .SH FRAMES
 .TP
 .B \-C, \-\-check, \-\-no\-check
@@ -166,7 +224,7 @@ Show the version.
 ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
-Dictionaries can be used but not trained: the \-\-train options are not supported,
-and neither are the benchmark (\-b), \-\-trace, and the lz4 format.
+The three ways to train share one method, and choose other dictionaries than those of other programs.
+The lz4 format is not supported.
 .SH SEE ALSO
 unzstd(1), zstdcat(1), zstdmt(1), zstdgrep(1), zstdless(1), tar(1)

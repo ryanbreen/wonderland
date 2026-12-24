@@ -550,16 +550,19 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                 let categories = args
                     .first()
                     .and_then(|s| s.to_str())
-                    .ok_or("missing debug categories")?;
+                    .ok_or(
+                        "Missing argument after the -D option.\n\
+                         Try 'find --help' for more information.",
+                    )?;
                 for category in categories.split(',') {
                     match category {
                         "help" => {
                             return Ok(Err(DIAG.help(
-                                "Diagnostics: exec, opt, rates, search, stat, tree, all\n",
+                                "Diagnostics: exec, opt, rates, search, stat, time, tree, all\n",
                                 0,
                             )))
                         }
-                        "all" | "exec" | "opt" | "rates" | "search" | "stat" | "tree" => {
+                        "all" | "exec" | "opt" | "rates" | "search" | "stat" | "time" | "tree" => {
                             plan.debug.insert(category.into());
                         }
                         _ => eprintln!("find: Ignoring unrecognised debug flag ‘{category}’"),
@@ -624,6 +627,14 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
     }
     if p.plan.files.is_none() && p.plan.roots.is_empty() {
         p.plan.roots.push(".".into())
+    }
+    if p.plan.trace("time") {
+        let now = nanos(p.plan.now);
+        eprintln!(
+            "time: ages count back from @{}.{:09}",
+            now.div_euclid(1_000_000_000),
+            now.rem_euclid(1_000_000_000)
+        );
     }
     if p.plan.trace("tree") {
         eprintln!("tree: {}", describe(&expr));

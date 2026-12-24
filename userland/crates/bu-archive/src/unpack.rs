@@ -23,20 +23,41 @@ struct Group {
     source: Option<Vec<u8>>,
     empty: Option<Entry>,
 }
+/// Notes whether any of a member's data has been taken.
+struct Untouched<'a> {
+    inner: &'a mut dyn Read,
+    whole: bool,
+}
+impl Read for Untouched<'_> {
+    fn read(&mut self, b: &mut [u8]) -> Result<usize> {
+        self.whole = false;
+        self.inner.read(b)
+    }
+}
+/// Extract one name of a file with several. Names wait until the data comes, which
+/// the first name that can be created takes. The others become links to it.
 fn link_group(
     root: &mut Root,
     o: &Options,
     e: &mut Entry,
     group: &mut Group,
-    r: &mut impl Read,
+    r: &mut dyn Read,
 ) -> Result<()> {
+    let mut r = Untouched {
+        inner: r,
+        whole: true,
+    };
     if let Some(source) = &group.source {
         e.hard = true;
         e.link = source.clone();
-        return root.add(o, e, r);
+        if o.verbose {
+            cpio::pass::linked(&e.name, source);
+        }
+        return root.add(o, e, &mut r);
     }
     if e.stored == 0 && (group.aliases.len() as u64 + 1) < e.nlink {
         group.aliases.push(std::mem::take(&mut e.name));
+        root.skipped = false;
         group.empty = Some(Entry {
             mode: e.mode,
             uid: e.uid,
@@ -46,16 +67,39 @@ fn link_group(
         });
         return Ok(());
     }
-    root.add(o, e, r)?;
     group.empty = None;
-    group.source = Some(e.name.clone());
-    e.hard = true;
-    e.link = e.name.clone();
-    for alias in group.aliases.drain(..) {
-        e.name = alias;
-        root.add(o, e, r)?
+    let first = group.aliases.first().cloned();
+    let mut failure = None;
+    let mut skipped = false;
+    let mut linked = false;
+    let mut names = vec![std::mem::take(&mut e.name)];
+    names.append(&mut group.aliases);
+    for (n, name) in names.into_iter().enumerate() {
+        e.name = name;
+        let result = root.add(o, e, &mut r);
+        if n == 0 {
+            skipped = root.skipped || result.is_err();
+        }
+        match result {
+            // Part of the data is gone, so no other name can have all of it.
+            Err(err) if group.source.is_none() && !r.whole => return Err(err),
+            Err(err) => drop(failure.get_or_insert(err)),
+            Ok(()) if root.skipped => {}
+            Ok(()) if group.source.is_some() => linked |= n == 1 && !skipped,
+            Ok(()) => {
+                group.source = Some(e.name.clone());
+                e.hard = true;
+                e.link = e.name.clone();
+            }
+        }
     }
-    Ok(())
+    root.skipped = skipped;
+    if let (Some(first), Some(source)) = (first, &group.source) {
+        if o.verbose && linked {
+            cpio::pass::linked(source, &first);
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 pub(super) const METADATA_LIMIT: usize = 16 * 1024 * 1024;
 fn charge(e: &Entry) -> usize {
@@ -81,18 +125,40 @@ fn ordinary_files_fit_without_unbounding_long_paths() {
     assert!(50_000 * charge(&file) > METADATA_LIMIT);
 }
 
+/// A directory that receives members, and the top directory still to be made in it.
+struct Place<'a> {
+    dir: &'a Path,
+    root: Root,
+    top: Option<&'a [u8]>,
+}
+
 pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File>) -> Result<()> {
-    let mut root = if o.op == b'x' && !o.verify && !o.extraction.streaming() {
-        Some(Root::new(&o.dir, o)?)
-    } else {
-        None
-    };
+    // Names after a -C are unpacked in its directory, so each such directory is a root.
+    let mut roots = Vec::<Place>::new();
+    if o.op == b'x' && !o.verify && !o.extraction.streaming() {
+        let mut dirs: Vec<&Path> = o.files.iter().map(|f| f.base.as_path()).collect();
+        if !o.tar || dirs.is_empty() {
+            dirs = vec![&o.dir];
+        }
+        for dir in dirs {
+            if roots.iter().all(|place| place.dir != dir) {
+                roots.push(Place {
+                    dir,
+                    root: Root::new(dir, o)?,
+                    top: o.extraction.top.as_deref(),
+                });
+            }
+        }
+    }
     let mut failure = None;
-    let stream = members(o, r, file, &mut root, &mut failure);
+    let stream = members(o, r, file, &mut roots, &mut failure);
     // Finalize completed members even if the next header or body was short.
-    let finish = root.map_or(Ok(()), Root::finish);
-    if stream.is_ok() && finish.is_ok() && !o.tar && !o.quiet {
-        cpio::blocks(r.pos)
+    let mut finish = Ok(());
+    for place in roots {
+        finish = finish.and(place.root.finish());
+    }
+    if stream.is_ok() && finish.is_ok() && !o.tar {
+        o.blocks(r.pos)
     }
     failure.map_or(Ok(()), Err).and(stream).and(finish)
 }
@@ -127,11 +193,19 @@ fn skip_payload(
     skip(r, size - buffered as u64 - jump)
 }
 
+fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
+    if o.absolute {
+        extract::rooted(name, o.strip)
+    } else {
+        clean(name, o.strip, o.absolute)
+    }
+}
+
 fn members<R: Read>(
     o: &Options,
     r: &mut Input<BufReader<R>>,
     file: Option<&File>,
-    root: &mut Option<Root>,
+    roots: &mut [Place],
     failure: &mut Option<io::Error>,
 ) -> Result<()> {
     let mut fmt = o.format;
@@ -141,7 +215,6 @@ fn members<R: Read>(
     // member. This bounds deferred metadata even on streams of tiny files.
     let mut budget = METADATA_LIMIT;
     let mut requests = selection::Requests::new(o);
-    let mut pending_top = o.extraction.top.as_deref();
     while !requests.complete() {
         let next = if o.tar {
             tar::next(r, &mut global, failure, o)?
@@ -150,13 +223,20 @@ fn members<R: Read>(
         };
         let Some(mut e) = next else { break };
         e.validate()?;
+        let mut place = 0;
         let selected = if o.tar {
-            requests.select(&e)?.is_some()
+            let base = requests.select(&e)?;
+            place = roots
+                .iter()
+                .position(|place| Some(place.dir) == base)
+                .unwrap_or(0);
+            base.is_some()
         } else {
             o.files.is_empty()
                 || o.files
                     .iter()
                     .any(|p| bu_walk::matches_bytes(p.name(), &e.name, false))
+                    != o.cpio.nonmatching
         };
         if o.op == b't' && selected {
             o.preview(&mut e)?;
@@ -176,7 +256,8 @@ fn members<R: Read>(
         };
         // In newc the data may be carried by an unselected final alias.
         // Only publish a previously selected name in that case.
-        let pending = if !selected && !o.tar && e.stored != 0 && e.nlink > 1 {
+        let shared = !o.tar && e.stored != 0 && e.nlink > 1;
+        let pending = if !selected && shared {
             links.get_mut(&e.id).and_then(|group| group.aliases.pop())
         } else {
             None
@@ -185,40 +266,78 @@ fn members<R: Read>(
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
-                let root_dir = e.kind() == DIR
-                    && (o.incremental && e.dumpdir.is_some() || !e.xattrs.is_empty())
+                let root_dir = o.tar
+                    && e.kind() == DIR
                     && o.strip == 0
                     && e.name
                         .split(|&c| c == b'/')
                         .all(|part| part.is_empty() || part == b".")
                     && e.name.contains(&b'.');
+                let directory = e.kind() == DIR;
+                let place_of = |name| -> Result<Option<Vec<u8>>> {
+                    let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
+                        return Ok(None);
+                    };
+                    let climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
+                    if o.tar || name.starts_with(b"/") && !climbs {
+                        o.unrooted(&name, false)?;
+                    }
+                    if o.tar && climbs && !o.absolute {
+                        let reason = "Member name contains '..'";
+                        return Err(extract::refused(&name, reason));
+                    }
+                    let mut name = destination(o, &name)?;
+                    // cpio cannot make a file here, and then says so like for any name.
+                    if name.is_empty() && !o.tar && !directory {
+                        name.push(b'.');
+                    }
+                    Ok(Some(name))
+                };
+                // A name that waited for the data was shown when it came.
+                let mut told = pending.is_some();
                 e.name = match pending {
                     Some(alias) => alias,
-                    None => clean(
-                        &o.rewrite(std::mem::take(&mut e.name), 0)?,
-                        o.strip,
-                        o.absolute,
-                    )?,
+                    None => match place_of(std::mem::take(&mut e.name)) {
+                        Ok(Some(name)) => name,
+                        // The names accepted before this one still need its data.
+                        other => {
+                            let group = links.get_mut(&e.id).filter(|_| shared);
+                            let alias = group.and_then(|group| group.aliases.pop());
+                            told = alias.is_some();
+                            match (other, alias) {
+                                (Err(err), Some(alias)) => {
+                                    failure.get_or_insert(err);
+                                    alias
+                                }
+                                (_, Some(alias)) => alias,
+                                (other, None) => return other.map(drop),
+                            }
+                        }
+                    },
                 };
                 if e.hard {
-                    e.link = clean(
-                        &o.rewrite(std::mem::take(&mut e.link), 2)?,
-                        o.strip,
-                        o.absolute,
-                    )?;
+                    let link = o.rewrite(std::mem::take(&mut e.link), 2)?;
+                    let cut = if o.tar { o.unrooted(&link, true)? } else { 0 };
+                    e.link = destination(o, &link[cut..])?;
                     if e.link.is_empty() {
                         return Ok(());
                     }
                 } else if e.kind() == SYM {
                     e.link = o.rewrite(std::mem::take(&mut e.link), 1)?
                 }
-                if let Some(dest) = root.as_mut() {
+                let mut place = roots.get_mut(place);
+                let mut pending_top = place.as_ref().and_then(|place| place.top);
+                if let Some(Place {
+                    root: dest, top, ..
+                }) = place.as_mut()
+                {
                     // An exact non-directory match is the leaf itself. Only
                     // a directory or a child needs the top directory opened.
-                    if let Some(top) = pending_top {
-                        if root_dir || !e.name.is_empty() && (e.name != top || e.kind() == DIR) {
-                            dest.enter_top(top)?;
+                    if let Some(name) = pending_top {
+                        if root_dir || !e.name.is_empty() && (e.name != name || e.kind() == DIR) {
+                            dest.enter_top(name)?;
                             pending_top = None;
+                            *top = None;
                         }
                     }
                     if !e.name.is_empty() && pending_top.is_none() {
@@ -228,30 +347,23 @@ fn members<R: Read>(
                                 return Err(bad("member would replace extraction directory"));
                             }
                             e.name.push(b'.');
-                        } else if o.extraction.keep_link {
+                        } else if o.extraction.keep_link && !o.absolute {
                             let is_dir = e.kind() == DIR;
                             dest.resolve_links(&mut e.name, is_dir)?;
                         }
                     }
                     if e.hard {
                         o.extraction.relative(&mut e.link);
-                        if o.extraction.keep_link {
+                        if o.extraction.keep_link && !o.absolute {
                             dest.resolve_links(&mut e.link, false)?;
                         }
                     }
                 }
                 if root_dir && e.name.is_empty() {
-                    if let Some(dest) = root {
-                        if o.confirm("extract", b".")? {
-                            if o.incremental {
-                                dest.restore(o, &e)?;
-                            }
-                            dest.root_xattrs(o, &e);
-                        }
-                    }
+                    e.name.push(b'.');
                 }
                 if !e.name.is_empty() && o.confirm("extract", &e.name)? {
-                    if o.verbose {
+                    if o.verbose && o.tar {
                         display::listing(
                             o,
                             &e,
@@ -259,21 +371,37 @@ fn members<R: Read>(
                             original.as_deref().unwrap_or(&e.name),
                         )?;
                     }
-                    let Some(dest) = root else {
-                        return o.extraction.stream(o, &e, &mut body);
+                    let shown = e.name.clone();
+                    let mut swapped;
+                    let mut body: &mut dyn Read = if o.tar {
+                        &mut body
+                    } else {
+                        swapped = o.swapped(&e, &mut body);
+                        &mut swapped
+                    };
+                    let Some(Place { root: dest, .. }) = place else {
+                        o.extraction.stream(o, &e, &mut body)?;
+                        return if o.tar {
+                            Ok(())
+                        } else {
+                            cpio::pass::done(o, &e, &shown)
+                        };
                     };
                     budget = budget
                         .checked_sub(charge(&e))
                         .ok_or_else(|| bad("extraction metadata limit exceeded"))?;
                     if !o.tar && e.nlink > 1 && e.kind() == FILE {
                         let group = links.entry(e.id).or_default();
-                        link_group(dest, o, &mut e, group, &mut body)?
+                        link_group(dest, o, &mut e, group, body)?
                     } else {
                         if o.tar {
                             // A previous directory's failure must not reject this member.
                             dest.restore_before(&e.name, failure);
                         }
                         dest.add(o, &e, &mut body)?
+                    }
+                    if !o.tar && !dest.skipped && !told {
+                        cpio::pass::done(o, &e, &shown)?;
                     }
                 }
                 Ok(())
@@ -296,7 +424,7 @@ fn members<R: Read>(
     if o.tar {
         requests.finish()?;
     }
-    if let Some(dest) = root {
+    if let Some(Place { root: dest, .. }) = roots.first_mut() {
         // nlink includes names outside the archived subset. At the
         // trailer, a group with no data represents an empty inode.
         for mut group in links.into_values() {

@@ -1,0 +1,19 @@
+*   Trying 127.0.0.1:49416...
+* Connected to 127.0.0.1 (127.0.0.1) port 49416
+* using HTTP/1.x
+* Proxy auth using Basic with user 'u'
+> GET http://h.test/a HTTP/1.1
+> Host: h.test
+> Proxy-Authorization: Basic dTpw
+> User-Agent: t
+> Accept: */*
+> Proxy-Connection: Keep-Alive
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 89
+< 
+{ [89 bytes data]
+* shutting down connection #0

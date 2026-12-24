@@ -1,0 +1,7 @@
+Warning: --sslv2 is deprecated and has no function anymore
+Warning: --sslv3 is deprecated and has no function anymore
+Warning: --egd-file is deprecated and has no function anymore
+Warning: --random-file is deprecated and has no function anymore
+Warning: --metalink is deprecated and has no function anymore
+Warning: --ntlm-wb is deprecated and has no function anymore
+Warning: --npn is deprecated and has no function anymore

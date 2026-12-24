@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
+mod cli;
+mod debug;
 mod eval;
 mod frozen;
-
-mod cli;
 mod strings;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     cli::main(argv)
@@ -24,22 +24,50 @@ const EXTENSIONS:&str="__file__ __line__ __program__ builtin debugfile debugmode
 enum Definition {
     Text(Bytes),
     Builtin(&'static str),
+    /// A builtin of some other m4, which only a frozen file can name.
+    Missing(Bytes),
+}
+/// What a macro call leaves to scan: text, or the meaning of a builtin.
+enum Expansion {
+    Text(Bytes),
+    Builtin(&'static str),
 }
 struct Call {
     def: Definition,
     name: Bytes,
     args: Args,
+    /// Arguments that defn turned into a builtin have no text of their own.
+    tokens: Vec<Option<&'static str>>,
     parens: usize,
     leading: bool,
+    /// Where the call began, its number, and whether to trace it.
+    file: Bytes,
+    line: usize,
+    id: usize,
+    traced: bool,
 }
 struct Source {
     name: Bytes,
     line: usize,
+    /// The line of the call that the text in `expanded` came from.
+    origin: usize,
     reader: Box<dyn Read>,
     pending: VecDeque<u8>,
     expanded: usize,
     eof: bool,
     silent: bool,
+    /// Whether this is text from m4wrap and not a file.
+    wrapped: bool,
+}
+
+impl Source {
+    fn current(&self) -> usize {
+        if self.expanded > 0 {
+            self.origin
+        } else {
+            self.line
+        }
+    }
 }
 
 struct Processor<W> {
@@ -52,7 +80,8 @@ struct Processor<W> {
     files: Vec<Source>,
     stack: Vec<Call>,
     dirs: Vec<PathBuf>,
-    wrap: Args,
+    /// Text for the end of the input, and where each piece was given.
+    wrap: Vec<(Bytes, usize, Bytes)>,
     diversions: BTreeMap<i32, Bytes>,
     dest: i32,
     trace: HashSet<Bytes>,
@@ -72,13 +101,55 @@ struct Processor<W> {
     line_start: bool,
     last_line: usize,
     last_file: Bytes,
+    calls: usize,
+    /// Where the running builtin was called, for its messages.
+    at: Option<(Bytes, usize)>,
+    /// Where the text being copied began, for line directives.
+    token: (Bytes, usize),
+    /// Whether the remark on \\0 was made; once is enough.
+    zero: bool,
 }
 
-fn int(s: &[u8]) -> i32 {
-    std::str::from_utf8(s.trim_ascii())
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
+/// The number of arguments a builtin needs, and the most it uses.
+fn arity(op: &str) -> (usize, usize) {
+    match op {
+        "divnum" | "dnl" | "sysval" | "__file__" | "__line__" | "__program__" => (0, 0),
+        "changecom" | "changequote" => (0, 2),
+        "divert" | "m4exit" | "debugfile" | "debugmode" => (0, 1),
+        "decr" | "incr" | "include" | "sinclude" | "len" | "maketemp" | "mkstemp" | "syscmd"
+        | "esyscmd" => (1, 1),
+        "define" | "pushdef" => (1, 2),
+        "eval" => (1, 3),
+        "ifdef" => (2, 3),
+        "index" => (2, 2),
+        "substr" | "translit" | "regexp" | "patsubst" => (2, 3),
+        "defn" | "errprint" | "m4wrap" | "popdef" | "shift" | "undefine" | "builtin" | "format"
+        | "indir" => (1, usize::MAX),
+        _ => (0, usize::MAX),
+    }
+}
+/// Read a whole number as the C library does, keeping its low 32 bits. The
+/// rest of the input follows it.
+fn leading_int(s: &[u8]) -> (i32, &[u8]) {
+    let (value, rest) = leading_long(s);
+    (value as i32, rest)
+}
+/// The number at the start, or the nearest one that fits, and what follows it.
+fn leading_long(s: &[u8]) -> (i64, &[u8]) {
+    let (sign, digits) = match s.first() {
+        Some(b'-') => (-1, &s[1..]),
+        Some(b'+') => (1, &s[1..]),
+        _ => (1, s),
+    };
+    let count = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    if count == 0 {
+        return (0, s);
+    }
+    let value = digits[..count].iter().fold(0i64, |n, &d| {
+        n.saturating_mul(10)
+            .saturating_add(sign * i64::from(d - b'0'))
+    });
+    (value, &digits[count..])
 }
 fn arg(a: &[Bytes], idx: usize) -> &[u8] {
     a.get(idx).map(Vec::as_slice).unwrap_or_default()
@@ -105,10 +176,7 @@ impl<W: Write> Processor<W> {
         } else {
             &["__gnu__", "__unix__"]
         } {
-            defs.insert(
-                format!("{pre}{name}").into_bytes(),
-                vec![Definition::Text(Vec::new())],
-            );
+            defs.insert(name.as_bytes().to_vec(), vec![Definition::Text(Vec::new())]);
         }
         Self {
             out,
@@ -140,10 +208,15 @@ impl<W: Write> Processor<W> {
             line_start: true,
             last_line: 0,
             last_file: vec![],
+            calls: 0,
+            at: None,
+            token: (vec![], 0),
+            zero: false,
         }
     }
-    fn prepend(&mut self, text: &[u8]) {
+    fn prepend(&mut self, text: &[u8], line: usize) {
         let f = self.files.last_mut().unwrap();
+        f.origin = line;
         f.expanded += text.len();
         for &b in text.iter().rev() {
             f.pending.push_front(b);
@@ -153,11 +226,13 @@ impl<W: Write> Processor<W> {
         self.files.push(Source {
             name: name.to_vec(),
             line: 1,
+            origin: 1,
             reader: Box::new(reader),
             pending: VecDeque::new(),
             expanded: 0,
             eof: false,
             silent,
+            wrapped: false,
         });
     }
 
@@ -178,7 +253,8 @@ impl<W: Write> Processor<W> {
                         // buffered bytes from it or from a nested include.
                         if !f.silent {
                             self.status = 1;
-                            Self::report_file_error(parents, &f.name, e)?;
+                            let at = Self::reached(parents);
+                            Self::report_file_error(&at, &f.name, e)?;
                         }
                         0
                     }
@@ -193,19 +269,27 @@ impl<W: Write> Processor<W> {
         }
         Ok(None)
     }
-    fn resume(&mut self) {
+    fn resume(&mut self) -> Result<()> {
         while self.files.len() > 1
             && self
                 .files
                 .last()
                 .is_some_and(|f| f.eof && f.pending.is_empty())
         {
+            if self.files.last().is_some_and(|f| f.wrapped) {
+                self.files.pop();
+                continue;
+            }
+            let to = &self.files[self.files.len() - 2];
+            let (name, line) = (to.name.clone(), decimal(to.current()));
+            self.input_note(&[b"input reverted to ", &name, b", line ", &line])?;
             self.files.pop();
         }
+        Ok(())
     }
     // Called only after lookahead has established that the byte exists.
-    fn pop(&mut self) -> u8 {
-        self.resume();
+    fn pop(&mut self) -> Result<u8> {
+        self.resume()?;
         let f = self.files.last_mut().unwrap();
         let b = f.pending.pop_front().unwrap();
         if f.expanded > 0 {
@@ -213,12 +297,13 @@ impl<W: Write> Processor<W> {
         } else {
             f.line += usize::from(b == 10);
         }
-        b
+        Ok(b)
     }
-    fn discard(&mut self, n: usize) {
+    fn discard(&mut self, n: usize) -> Result<()> {
         for _ in 0..n {
-            self.pop();
+            self.pop()?;
         }
+        Ok(())
     }
     fn starts(&mut self, delimiter: fn(&Self) -> &[u8]) -> Result<bool> {
         let len = delimiter(self).len();
@@ -230,18 +315,53 @@ impl<W: Write> Processor<W> {
         Ok(len != 0)
     }
     fn location(&self) -> Bytes {
-        Self::location_in(&self.files)
+        match self.here() {
+            (_, 0) => b"m4: ".to_vec(),
+            (name, line) => [b"m4:", name.as_slice(), b":", &decimal(line), b": "].concat(),
+        }
     }
-    fn location_in(files: &[Source]) -> Bytes {
-        let Some(f) = files.last() else {
-            return b"m4: ".to_vec();
-        };
-        [b"m4:", f.name.as_slice(), b":", &decimal(f.line), b": "].concat()
+    /// Where the running builtin was called, or else the file and line that
+    /// the scanner has reached.
+    fn here(&self) -> (Bytes, usize) {
+        self.at
+            .clone()
+            .unwrap_or_else(|| Self::reached(&self.files))
+    }
+    fn reached(files: &[Source]) -> (Bytes, usize) {
+        let f = files.last();
+        f.map_or((vec![], 0), |f| (f.name.clone(), f.current()))
+    }
+    /// Report a problem that does not change the exit status.
+    fn complain(&mut self, parts: &[&[u8]]) -> Result<()> {
+        self.out.flush()?;
+        io::stderr().write_all(&[self.location().as_slice(), &parts.concat(), b"\n"].concat())
+    }
+    /// Report where `line` is, and stop.
+    fn give_up(&mut self, file: &[u8], line: usize, msg: &[u8]) -> Result<()> {
+        self.out.flush()?;
+        (self.status, self.exit) = (1, true);
+        io::stderr()
+            .write_all(&[b"m4:", file, b":", &decimal(line), b": ERROR: ", msg, b"\n"].concat())
+    }
+    fn numeric(&mut self, s: &[u8], name: &[u8]) -> Result<Option<i32>> {
+        let text = s.trim_ascii_start();
+        if s.is_empty() {
+            self.complain(&[b"empty string treated as 0 in builtin `", name, b"'"])?;
+            return Ok(Some(0));
+        }
+        let (value, rest) = leading_int(text);
+        if !rest.is_empty() || text.is_empty() {
+            self.complain(&[b"non-numeric argument to builtin `", name, b"'"])?;
+            return Ok(None);
+        }
+        if text.len() < s.len() {
+            self.complain(&[b"leading whitespace ignored in builtin `", name, b"'"])?;
+        }
+        Ok(Some(value))
     }
     fn warn(&mut self, msg: &[u8]) -> Result<()> {
         if !self.quiet {
-            io::stderr()
-                .write_all(&[self.location().as_slice(), b"Warning: ", msg, b"\n"].concat())?;
+            self.complain(&[b"Warning: ", msg])?;
             if self.fatal > 0 {
                 self.status = 1;
             }
@@ -252,29 +372,40 @@ impl<W: Write> Processor<W> {
         Ok(())
     }
     fn emit(&mut self, s: &[u8]) -> Result<()> {
+        if self.dest < 0 || s.is_empty() {
+            return Ok(());
+        }
+        let mut text = Vec::new();
+        if self.sync {
+            let (name, line) = self.token.clone();
+            if self.line_start && (self.last_line != line || self.last_file != name) {
+                write!(text, "#line {line}")?;
+                if self.last_file != name {
+                    text.extend([b" \"", name.as_slice(), b"\""].concat());
+                    self.last_file = name;
+                }
+                text.push(b'\n');
+                self.last_line = line;
+            }
+            self.line_start = s.ends_with(b"\n");
+            self.last_line += s.iter().filter(|&&b| b == 10).count();
+        }
+        text.extend(s);
+        self.store(&text)
+    }
+    /// Write to the current diversion as is.
+    fn store(&mut self, s: &[u8]) -> Result<()> {
         if self.dest > 0 {
             self.diversions.entry(self.dest).or_default().extend(s);
-        } else if self.dest == 0 {
-            if self.sync && !s.is_empty() {
-                if let Some(f) = self.files.last() {
-                    if self.line_start && (self.last_line != f.line || self.last_file != f.name) {
-                        write!(self.out, "#line {}", f.line)?;
-                        if self.last_file != f.name {
-                            self.out.write_all(b" \"")?;
-                            self.out.write_all(&f.name)?;
-                            self.out.write_all(b"\"")?;
-                            self.last_file.clone_from(&f.name);
-                        }
-                        self.out.write_all(b"\n")?;
-                        self.last_line = f.line;
-                    }
-                }
-                self.line_start = s.ends_with(b"\n");
-                self.last_line += s.iter().filter(|&&b| b == 10).count();
-            }
+        } else if self.dest == 0 && !s.is_empty() {
             self.out.write_all(s)?;
         }
         Ok(())
+    }
+    /// Text from elsewhere breaks the count of lines, so name the next one.
+    fn unsync(&mut self) {
+        self.last_file.clear();
+        self.last_line = 0;
     }
     fn literal(&mut self, s: &[u8]) -> Result<()> {
         if let Some(call) = self.stack.last_mut() {
@@ -289,9 +420,10 @@ impl<W: Write> Processor<W> {
         [self.left.as_slice(), s, &self.right].concat()
     }
     fn delimited(&mut self, comment: bool) -> Result<()> {
+        let (file, line) = self.here();
         let open: fn(&Self) -> &[u8] = if comment { |m| &m.comment } else { |m| &m.left };
         let close: fn(&Self) -> &[u8] = if comment { |m| &m.stop } else { |m| &m.right };
-        self.discard(open(self).len());
+        self.discard(open(self).len())?;
         let mut text = if comment {
             open(self).to_vec()
         } else {
@@ -301,7 +433,7 @@ impl<W: Write> Processor<W> {
         loop {
             if self.starts(close)? {
                 depth -= 1;
-                self.discard(close(self).len());
+                self.discard(close(self).len())?;
                 if depth > 0 || comment {
                     text.extend(close(self))
                 }
@@ -310,25 +442,32 @@ impl<W: Write> Processor<W> {
                 }
             } else if !comment && self.starts(open)? {
                 depth += 1;
-                self.discard(open(self).len());
+                self.discard(open(self).len())?;
                 text.extend(open(self));
             } else if self.peek(0)?.is_some() {
-                text.push(self.pop())
+                text.push(self.pop()?)
             } else if comment {
                 break;
             } else {
-                return Err(io::Error::other("ERROR: end of file in string"));
+                return self.give_up(&file, line, b"end of file in string");
             }
         }
         self.literal(&text)
     }
     fn word(&mut self) -> Result<()> {
         let mut name = Vec::new();
+        let (file, line) = self.here();
         while self
             .peek(0)?
             .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
-            name.push(self.pop())
+            name.push(self.pop()?)
+        }
+        if self.sync {
+            // A word can end an included file and go on in the one before it,
+            // which then gives the name but not the line.
+            self.resume()?;
+            self.token.0 = self.here().0;
         }
         let Some(def) = self.defs.get(&name).and_then(|v| v.last()).cloned() else {
             return self.literal(&name);
@@ -345,33 +484,67 @@ impl<W: Write> Processor<W> {
                 self.limit
             )));
         }
+        self.calls += 1;
         let mut call = Call {
             def,
+            traced: self.traced(&name),
             name,
             args: vec![],
+            tokens: vec![],
             parens: 0,
             leading: true,
+            file,
+            line,
+            id: self.calls,
         };
+        if call.traced && self.flag(b'c') {
+            self.trace_line(&call, self.stack.len() + 1, b" ...")?;
+        }
         if parens {
-            self.pop();
+            self.pop()?;
             call.args.push(vec![]);
+            call.tokens.push(None);
             self.stack.push(call);
             Ok(())
         } else {
             self.expand(call)
         }
     }
+    #[cfg(test)]
     fn process(&mut self, name: &[u8], text: &[u8]) -> Result<()> {
         self.stream(name, io::Cursor::new(text.to_vec()))
     }
     fn stream(&mut self, name: &[u8], reader: impl Read + 'static) -> Result<()> {
+        self.input_note(&[b"input read from ", name])?;
         self.source(name, reader, false);
+        self.unsync();
+        self.scan()?;
+        if !self.exit && self.flag(b'i') {
+            self.files.drain(1..);
+            self.debug_line(&[b"input exhausted"])?;
+        }
+        self.files.clear();
+        Ok(())
+    }
+    /// Scan the text that m4wrap saved, the newest piece first.
+    fn wrapped(&mut self) -> Result<()> {
+        self.unsync();
+        for (name, line, text) in std::mem::take(&mut self.wrap) {
+            self.source(&name, io::empty(), false);
+            self.prepend(&text, line);
+            let source = self.files.last_mut().unwrap();
+            (source.line, source.wrapped) = (line, true);
+        }
+        self.scan()?;
+        self.files.clear();
+        Ok(())
+    }
+    fn scan(&mut self) -> Result<()> {
         while !self.exit {
             let Some(b) = self.peek(0)? else { break };
-            self.resume();
-            if self.starts(|m| &m.left)? {
-                self.delimited(false)?;
-                continue;
+            self.resume()?;
+            if self.sync {
+                self.token = self.here();
             }
             if self.starts(|m| &m.comment)? {
                 self.delimited(true)?;
@@ -381,7 +554,11 @@ impl<W: Write> Processor<W> {
                 self.word()?;
                 continue;
             }
-            self.pop();
+            if self.starts(|m| &m.left)? {
+                self.delimited(false)?;
+                continue;
+            }
+            self.pop()?;
             if let Some(call) = self.stack.last_mut() {
                 match b {
                     b'(' => call.parens += 1,
@@ -393,6 +570,7 @@ impl<W: Write> Processor<W> {
                     b')' => call.parens -= 1,
                     b',' if call.parens == 0 => {
                         call.args.push(vec![]);
+                        call.tokens.push(None);
                         call.leading = true;
                         continue;
                     }
@@ -402,10 +580,12 @@ impl<W: Write> Processor<W> {
             }
             self.literal(&[b])?;
         }
-        if !self.exit && !self.stack.is_empty() {
-            return Err(io::Error::other("ERROR: end of file in argument list"));
+        if !self.exit {
+            if let Some(call) = self.stack.pop() {
+                self.give_up(&call.file, call.line, b"end of file in argument list")?;
+            }
+            self.resume()?;
         }
-        self.files.clear();
         Ok(())
     }
 
@@ -457,48 +637,74 @@ impl<W: Write> Processor<W> {
         out
     }
 
-    fn expand(&mut self, call: Call) -> Result<()> {
-        let Call {
-            name, def, args, ..
-        } = call;
-        let trace = self.trace_all || self.trace.contains(&name);
-        let text = match def {
-            Definition::Text(body) => self.substitute(&body, &name, &args),
-            Definition::Builtin(op) => self.builtin(op, &args)?,
-        };
-        if trace {
-            let mut line = format!("m4trace: -{}- ", self.stack.len() + 1).into_bytes();
-            line.extend(&name);
-            let show = |s: &[u8]| {
-                let v = if self.arglen > 0 && s.len() > self.arglen {
-                    [&s[..self.arglen], b"..."].concat()
-                } else {
-                    s.to_vec()
-                };
-                if self.flags.contains(&b'q') {
-                    self.quoted(&v)
-                } else {
-                    v
-                }
-            };
-            if self.flags.contains(&b'a') && !args.is_empty() {
-                line.push(b'(');
-                for (i, a) in args.iter().enumerate() {
-                    if i > 0 {
-                        line.extend(b", ")
-                    }
-                    line.extend(show(a))
-                }
-                line.push(b')');
-            }
-            if self.flags.contains(&b'e') && !text.is_empty() {
-                line.extend(b" -> ");
-                line.extend(show(&text))
-            }
-            line.push(10);
-            self.debug.write_all(&line)?;
+    fn traced(&self, name: &[u8]) -> bool {
+        self.flag(b't') || self.trace_all || self.trace.contains(name)
+    }
+    fn missing(&mut self, name: &[u8]) -> Result<()> {
+        self.complain(&[
+            b"builtin `",
+            name,
+            b"' requested by frozen file is not supported",
+        ])
+    }
+    fn expand(&mut self, mut call: Call) -> Result<()> {
+        let level = self.stack.len() + 1;
+        if call.traced && self.flag(b'c') {
+            let line = [self.trace_args(&call), b" -> ???".to_vec()].concat();
+            self.trace_line(&call, level, &line)?;
         }
-        self.prepend(&text);
+        let def = std::mem::replace(&mut call.def, Definition::Text(vec![]));
+        // Choosing the flags leaves an empty line in place of its own trace.
+        let blank = matches!(def, Definition::Builtin("debugmode")) && !call.args.is_empty();
+        let result = match def {
+            Definition::Text(body) => {
+                Expansion::Text(self.substitute(&body, &call.name, &call.args))
+            }
+            Definition::Builtin(op) => {
+                self.at = Some((call.file.clone(), call.line));
+                let result = self.builtin(op, &call.name, &call.args, &call.tokens);
+                self.at = None;
+                result?
+            }
+            Definition::Missing(_) => {
+                self.at = Some((call.file.clone(), call.line));
+                self.missing(&call.name)?;
+                self.at = None;
+                Expansion::Text(vec![])
+            }
+        };
+        if call.traced && blank {
+            self.report(&[])?;
+        } else if call.traced {
+            let mut line = if !self.flag(b'c') {
+                self.trace_args(&call)
+            } else if call.args.is_empty() {
+                vec![]
+            } else {
+                b"(...)".to_vec()
+            };
+            if let Expansion::Text(text) = &result {
+                if self.flag(b'e') && !text.is_empty() {
+                    line.extend(b" -> ");
+                    line.extend(self.shown(text));
+                }
+            }
+            self.trace_line(&call, level, &line)?;
+        }
+        match result {
+            Expansion::Text(text) => self.prepend(&text, call.line),
+            Expansion::Builtin(op) => {
+                // Only an argument with nothing in it yet can be a builtin.
+                if let Some(outer) = self.stack.last_mut() {
+                    if outer.args.last().is_some_and(Vec::is_empty) {
+                        if let Some(token) = outer.tokens.last_mut() {
+                            token.get_or_insert(op);
+                        }
+                        outer.leading = false;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -534,7 +740,8 @@ impl<W: Write> Processor<W> {
     fn undivert(&mut self, n: i32) -> Result<()> {
         if n != self.dest {
             if let Some(data) = self.diversions.remove(&n) {
-                self.emit(&data)?;
+                self.store(&data)?;
+                self.unsync();
             }
         }
         Ok(())
@@ -545,11 +752,23 @@ impl<W: Write> Processor<W> {
         }
         Ok(())
     }
-    fn builtin(&mut self, mut op: &'static str, mut args: &[Bytes]) -> Result<Bytes> {
+    fn builtin<'a>(
+        &mut self,
+        mut op: &'static str,
+        mut name: &'a [u8],
+        mut args: &'a [Bytes],
+        mut tokens: &[Option<&'static str>],
+    ) -> Result<Expansion> {
+        self.check_count(op, name, args)?;
         // An indirect call consumes its target before dispatching again.
         while matches!(op, "builtin" | "indir") {
+            if tokens.first().is_some_and(Option::is_some) {
+                self.warn(&[name, b": invalid macro name ignored"].concat())?;
+                return Ok(Expansion::Text(vec![]));
+            }
             let target = arg(args, 0);
-            let def = if op == "builtin" {
+            let direct = op == "builtin";
+            let def = if direct {
                 BUILTINS
                     .split_whitespace()
                     .chain(EXTENSIONS.split_whitespace())
@@ -559,21 +778,49 @@ impl<W: Write> Processor<W> {
                 self.defs.get(target).and_then(|v| v.last()).cloned()
             };
             args = args.get(1..).unwrap_or_default();
+            tokens = tokens.get(1..).unwrap_or_default();
+            name = target;
             match def {
                 Some(Definition::Builtin(n)) => op = n,
-                Some(Definition::Text(s)) => return Ok(self.substitute(&s, target, args)),
+                Some(Definition::Missing(_)) => {
+                    self.missing(target)?;
+                    return Ok(Expansion::Text(vec![]));
+                }
+                Some(Definition::Text(s)) => {
+                    return Ok(Expansion::Text(self.substitute(&s, target, args)))
+                }
                 None => {
-                    self.diagnostic(&[b"undefined macro `", target, b"'"].concat())?;
-                    return Ok(Vec::new());
+                    let what: &[u8] = if direct { b"builtin" } else { b"macro" };
+                    self.complain(&[b"undefined ", what, b" `", target, b"'"])?;
+                    return Ok(Expansion::Text(vec![]));
                 }
             }
+            self.check_count(op, name, args)?;
         }
         let x = arg(args, 0);
         let y = arg(args, 1);
         let z = arg(args, 2);
+        if self.exit {
+            return Ok(Expansion::Text(vec![]));
+        }
+        if args.len() < arity(op).0 {
+            return Ok(Expansion::Text(match op {
+                "index" | "regexp" => vec![b'0'],
+                "substr" | "translit" | "patsubst" => x.to_vec(),
+                _ => vec![],
+            }));
+        }
         let mut out = Vec::new();
         match op {
             "define" | "pushdef" => {
+                if tokens.first().is_some_and(Option::is_some) {
+                    self.warn(&[name, b": invalid macro name ignored"].concat())?;
+                    return Ok(Expansion::Text(out));
+                }
+                if let Some(Some(target)) = tokens.get(1) {
+                    self.define(x, Definition::Builtin(target), op == "pushdef");
+                    return Ok(Expansion::Text(out));
+                }
                 let mut pos = 0;
                 while let Some(re) = &self.sequence {
                     let Some(hit) = re.find_at_bytes(y, pos).map_err(io::Error::other)? else {
@@ -614,8 +861,18 @@ impl<W: Write> Processor<W> {
             }
             "defn" => {
                 for name in args {
-                    if let Some(Definition::Text(v)) = self.defs.get(name).and_then(|v| v.last()) {
-                        out.extend(self.quoted(v))
+                    match self.defs.get(name).and_then(|v| v.last()) {
+                        Some(Definition::Text(v)) => out.extend(self.quoted(v)),
+                        Some(Definition::Missing(_)) => self.missing(name)?,
+                        Some(Definition::Builtin(op)) if args.len() == 1 => {
+                            return Ok(Expansion::Builtin(op));
+                        }
+                        Some(Definition::Builtin(_)) => {
+                            self.warn(
+                                &[b"cannot concatenate builtin `", name.as_slice(), b"'"].concat(),
+                            )?;
+                        }
+                        None => (),
                     }
                 }
             }
@@ -626,24 +883,37 @@ impl<W: Write> Processor<W> {
                     args.to_vec()
                 };
                 names.sort();
-                for name in names {
-                    if let Some(def) = self.defs.get(&name).and_then(|v| v.last()) {
-                        self.debug.write_all(&name)?;
-                        self.debug.write_all(b":\t")?;
-                        match def {
-                            Definition::Text(v) => self.debug.write_all(v)?,
-                            Definition::Builtin(n) => write!(self.debug, "<{n}>")?,
-                        }
-                        self.debug.write_all(b"\n")?;
+                // Report every unknown name before the first definition.
+                for name in &names {
+                    if !self.defs.contains_key(name) {
+                        self.complain(&[b"undefined macro `", name, b"'"])?;
                     }
+                }
+                for name in names {
+                    let text = match self.defs.get(&name).and_then(|v| v.last()) {
+                        Some(Definition::Text(v)) if self.flag(b'q') => self.quoted(v),
+                        Some(Definition::Text(v)) => v.clone(),
+                        Some(Definition::Builtin(n)) => format!("<{n}>").into_bytes(),
+                        Some(Definition::Missing(n)) => [b"<", n.as_slice(), b">"].concat(),
+                        None => continue,
+                    };
+                    self.report(&[&name, b":\t", &text])?;
                 }
             }
             "ifdef" => out.extend(if self.defs.contains_key(x) { y } else { z }),
             "ifelse" => {
-                if args.len() > 1 {
+                // One argument is a comment.
+                if args.len() == 2 {
+                    self.warn(&[b"too few arguments to builtin `", name, b"'"].concat())?;
+                }
+                if args.len() > 4 && args.len() % 3 == 2 {
+                    let what = b"excess arguments to builtin `";
+                    self.warn(&[what, name, b"' ignored"].concat())?;
+                }
+                if args.len() > 2 {
                     while args.len() >= 3 {
                         if args[0] == args[1] {
-                            return Ok(args[2].clone());
+                            return Ok(Expansion::Text(args[2].clone()));
                         }
                         args = &args[3..];
                     }
@@ -668,60 +938,134 @@ impl<W: Write> Processor<W> {
             }
             "dnl" => {
                 while self.peek(0)?.is_some() {
-                    if self.pop() == 10 {
+                    if self.pop()? == 10 {
                         break;
                     }
                 }
             }
             "divnum" => out = decimal(self.dest),
-            "divert" => self.dest = int(x),
+            "divert" => {
+                let to = if args.is_empty() {
+                    Some(0)
+                } else {
+                    self.numeric(x, name)?
+                };
+                if let Some(to) = to.filter(|&to| to != self.dest) {
+                    self.dest = to;
+                    self.unsync();
+                }
+            }
             "undivert" if args.is_empty() => self.drain()?,
             "undivert" => {
-                for a in args {
+                for a in args.iter().filter(|a| !a.is_empty()) {
                     if let Some(n) = std::str::from_utf8(a).ok().and_then(|s| s.parse().ok()) {
                         self.undivert(n)?
-                    } else if !self.traditional {
+                    } else if self.traditional {
+                        self.complain(&[b"non-numeric argument to builtin `", name, b"'"])?;
+                    } else {
                         match self.file(a) {
-                            Ok((_, data)) => self.emit(&data)?,
-                            Err(e) => self.file_error(a, e)?,
+                            Ok((_, data)) => {
+                                self.store(&data)?;
+                            }
+                            Err(e) => {
+                                let why = bu_diag::file_error(&e);
+                                let why = why.as_bytes();
+                                self.complain(&[b"cannot undivert `", a, b"': ", why])?
+                            }
                         }
                     }
                 }
             }
-            "m4wrap" => self.wrap.push(if self.traditional {
-                x.to_vec()
-            } else {
-                args.join(&b' ')
-            }),
+            "m4wrap" => {
+                let text = if self.traditional {
+                    x.to_vec()
+                } else {
+                    args.join(&b' ')
+                };
+                let (name, line) = self.here();
+                self.wrap.push((name, line, text));
+            }
             "include" | "sinclude" => match self.open(x) {
-                Ok((name, reader)) => self.source(&name, reader, op == "sinclude"),
+                Ok((path, reader)) => {
+                    if path != x && self.flag(b'p') {
+                        self.debug_line(&[b"path search for `", x, b"' found `", &path, b"'"])?;
+                    }
+                    self.input_note(&[b"input read from ", &path])?;
+                    self.source(&path, reader, op == "sinclude")
+                }
                 Err(e) if op == "include" => self.file_error(x, e)?,
                 _ => (),
             },
             "__file__" => {
-                if let Some(f) = self.files.last() {
-                    out = self.quoted(&f.name)
-                }
+                out = self.quoted(&self.here().0);
             }
-            "__line__" => {
-                if let Some(f) = self.files.last() {
-                    out = decimal(f.line)
-                }
-            }
+            "__line__" => out = decimal(self.here().1),
             "__program__" => out = self.quoted(b"m4"),
             "m4exit" => {
+                // An earlier failure still shows when the macro says 0.
+                let code = if args.is_empty() {
+                    0
+                } else {
+                    self.numeric(x, name)?.unwrap_or(1)
+                };
+                match u8::try_from(code) {
+                    Ok(0) => (),
+                    Ok(code) => self.status = code,
+                    Err(_) => {
+                        self.complain(&[b"exit status out of range: `", x, b"'"])?;
+                        self.status = 1;
+                    }
+                }
                 self.exit = true;
-                self.status = int(x) as u8;
             }
-            "errprint" => io::stderr().write_all(&args.join(&b' '))?,
+            "errprint" => {
+                self.out.flush()?;
+                io::stderr().write_all(&args.join(&b' '))?
+            }
             "incr" | "decr" => {
-                out = decimal(int(x).wrapping_add(if op == "incr" { 1 } else { -1 }))
+                if let Some(n) = self.numeric(x, name)? {
+                    out = decimal(n.wrapping_add(if op == "incr" { 1 } else { -1 }))
+                }
             }
             "eval" => {
-                let base = if y.is_empty() { 10 } else { int(y) };
-                match eval::evaluate(x).and_then(|n| eval::number(n, base, int(z))) {
-                    Ok(v) => out = v,
-                    Err(e) => self.diagnostic(&[e.as_bytes(), b": ", x].concat())?,
+                let mut base = Some(10);
+                if !y.is_empty() {
+                    base = self.numeric(y, name)?;
+                }
+                let Some(base) = base else {
+                    return Ok(Expansion::Text(out));
+                };
+                if !(1..=36).contains(&base) {
+                    let radix = decimal(base);
+                    self.complain(&[b"radix ", &radix, b" in builtin `", name, b"' out of range"])?;
+                    return Ok(Expansion::Text(out));
+                }
+                let mut width = Some(1);
+                if !z.is_empty() {
+                    width = self.numeric(z, name)?;
+                }
+                let Some(width) = width else {
+                    return Ok(Expansion::Text(out));
+                };
+                let Ok(width) = usize::try_from(width) else {
+                    self.complain(&[b"negative width to builtin `", name, b"'"])?;
+                    return Ok(Expansion::Text(out));
+                };
+                if x.trim_ascii().is_empty() {
+                    self.complain(&[b"empty string treated as 0 in builtin `", name, b"'"])?;
+                    out = eval::number(0, base, width).map_err(io::Error::other)?;
+                    return Ok(Expansion::Text(out));
+                }
+                let (value, loose) = eval::evaluate(x);
+                for _ in 0..loose {
+                    self.warn(b"recommend ==, not =, for equality operator")?;
+                }
+                match value {
+                    Ok(n) => out = eval::number(n, base, width).map_err(io::Error::other)?,
+                    Err(e) if e == eval::INVALID => {
+                        self.diagnostic(&[e.as_bytes(), b": ", x].concat())?
+                    }
+                    Err(e) => self.complain(&[e.as_bytes(), b": ", x])?,
                 }
             }
             "len" => out = decimal(x.len()),
@@ -736,25 +1080,56 @@ impl<W: Write> Processor<W> {
                 }
             }
             "substr" => {
-                let start = int(y) as usize;
-                let len = if z.is_empty() {
-                    x.len()
+                let start = self.numeric(y, name)?;
+                let len = if args.len() < 3 {
+                    i32::MAX
                 } else {
-                    int(z).max(0) as usize
+                    let Some(n) = self.numeric(z, name)? else {
+                        return Ok(Expansion::Text(out));
+                    };
+                    n
                 };
-                if let Some(data) = x.get(start..) {
+                let start = start.and_then(|n| usize::try_from(n).ok());
+                if let Some(data) = start.and_then(|n| x.get(n..)) {
+                    let len = usize::try_from(len).unwrap_or(0);
                     out.extend(&data[..len.min(data.len())])
                 }
             }
             "translit" => out = strings::translit(x, y, z),
-            "regexp" | "patsubst" => match strings::regex(op == "patsubst", x, y, args.get(2)) {
-                Ok(v) => out = v,
-                Err(msg) => self.diagnostic(msg.as_bytes())?,
-            },
-            "format" => match strings::format(x, args.get(1..).unwrap_or_default()) {
-                Ok(v) => out = v,
-                Err(e) => self.warn(e.as_bytes())?,
-            },
+            "regexp" | "patsubst" => {
+                let global = op == "patsubst";
+                let replacement = if global {
+                    Some(z)
+                } else {
+                    args.get(2).map(Vec::as_slice)
+                };
+                let mut notes = vec![];
+                match strings::regex(global, x, y, replacement, &mut notes) {
+                    Ok(v) => out = v,
+                    Err(msg) => {
+                        let colon: &[u8] = if global { b" `" } else { b": `" };
+                        let msg = msg.as_bytes();
+                        self.complain(&[b"bad regular expression", colon, y, b"': ", msg])?
+                    }
+                }
+                for note in notes {
+                    let zero = note.starts_with("\\0");
+                    if !(zero && self.zero) {
+                        self.warn(note.as_bytes())?;
+                    }
+                    self.zero |= zero;
+                }
+            }
+            "format" => {
+                let (text, notes) = strings::format(x, args.get(1..).unwrap_or_default());
+                out = text;
+                for note in notes {
+                    match note {
+                        strings::Note::Warning(s) => self.warn(&s)?,
+                        strings::Note::Plain(s) => self.complain(&[&s])?,
+                    }
+                }
+            }
             "traceon" | "traceoff" => {
                 let on = op == "traceon";
                 if args.is_empty() {
@@ -769,8 +1144,20 @@ impl<W: Write> Processor<W> {
                     }
                 }
             }
-            "debugmode" => self.flags = x.to_vec(),
-            "debugfile" => self.set_debug(x)?,
+            "debugmode" => {
+                let spec = args.first().map(Vec::as_slice);
+                if !self.set_flags(spec.unwrap_or(b"-V")) {
+                    self.complain(&[b"Debugmode: bad debug flags: `", x, b"'"])?;
+                }
+            }
+            "debugfile" => {
+                if x.is_empty() && !args.is_empty() {
+                    self.debug = Box::new(io::sink());
+                } else if let Err(e) = self.set_debug(x) {
+                    let why = bu_diag::file_error(&e);
+                    self.complain(&[b"cannot set debug file `", x, b"': ", why.as_bytes()])?;
+                }
+            }
             "sysval" => out = decimal(self.sysval),
             "syscmd" | "esyscmd" => {
                 self.out.flush()?;
@@ -786,13 +1173,23 @@ impl<W: Write> Processor<W> {
                 } else {
                     cmd.status()
                 };
-                self.sysval = status.ok().and_then(|s| s.code()).unwrap_or(127);
+                use std::os::unix::process::ExitStatusExt;
+                self.sysval = status.map_or(127, |s| match s.signal() {
+                    Some(signal) => signal << 8,
+                    None => s.code().unwrap_or(127),
+                });
             }
             "maketemp" | "mkstemp" => {
-                let Some(prefix) = x.strip_suffix(b"XXXXXX") else {
-                    self.warn(b"invalid temporary file template")?;
-                    return Ok(out);
-                };
+                let count = x.iter().rev().take_while(|&&b| b == b'X').count();
+                if op == "maketemp" && self.traditional {
+                    // The old macro only makes up a name, from the process ID.
+                    self.complain(&[b"recommend using mkstemp instead"])?;
+                    out = x[..x.len() - count].to_vec();
+                    let digits = format!("{:0count$}", std::process::id());
+                    out.extend(&digits.as_bytes()[digits.len() - count..]);
+                    return Ok(Expansion::Text(out));
+                }
+                let prefix = &x[..x.len() - count.min(6)];
                 use std::hash::{BuildHasher, RandomState};
                 use std::os::unix::fs::OpenOptionsExt;
                 let suffix = RandomState::new().hash_one(x) % 0x1000000;
@@ -804,12 +1201,26 @@ impl<W: Write> Processor<W> {
                     .open(OsStr::from_bytes(&path))
                 {
                     Ok(_) => out = path,
-                    Err(e) => self.file_error(x, e)?,
+                    Err(e) => {
+                        let why = bu_diag::file_error(&e);
+                        let what = b": cannot create tempfile `";
+                        self.complain(&[name, what, x, b"': ", why.as_bytes()])?
+                    }
                 }
             }
             _ => return Err(io::Error::other("invalid builtin")),
         }
-        Ok(out)
+        Ok(Expansion::Text(out))
+    }
+    fn check_count(&mut self, op: &str, name: &[u8], args: &[Bytes]) -> Result<()> {
+        let (least, most) = arity(op);
+        if args.len() < least {
+            self.warn(&[b"too few arguments to builtin `", name, b"'"].concat())
+        } else if args.len() > most {
+            self.warn(&[b"excess arguments to builtin `", name, b"' ignored"].concat())
+        } else {
+            Ok(())
+        }
     }
     fn set_debug(&mut self, path: &[u8]) -> Result<()> {
         self.debug = if path.is_empty() {
@@ -821,26 +1232,21 @@ impl<W: Write> Processor<W> {
     }
     fn diagnostic(&mut self, msg: &[u8]) -> Result<()> {
         self.status = 1;
-        io::stderr().write_all(&[self.location().as_slice(), msg, b"\n"].concat())
+        self.complain(&[msg])
     }
     fn file_error(&mut self, path: &[u8], err: io::Error) -> Result<()> {
         self.status = 1;
-        Self::report_file_error(&self.files, path, err)
+        self.out.flush()?;
+        Self::report_file_error(&self.here(), path, err)
     }
-    fn report_file_error(files: &[Source], path: &[u8], err: io::Error) -> Result<()> {
-        let msg = err.to_string();
-        let msg = msg.split(" (os error").next().unwrap_or(&msg);
-        io::stderr().write_all(
-            &[
-                Self::location_in(files).as_slice(),
-                b"cannot open `",
-                path,
-                b"': ",
-                msg.as_bytes(),
-                b"\n",
-            ]
-            .concat(),
-        )
+    fn report_file_error(at: &(Bytes, usize), path: &[u8], err: io::Error) -> Result<()> {
+        let mut text = b"m4:".to_vec();
+        if at.1 > 0 {
+            text.extend([at.0.as_slice(), b":", &decimal(at.1), b":"].concat());
+        }
+        let msg = bu_diag::file_error(&err);
+        text.extend([b" cannot open `", path, b"': ", msg.as_bytes(), b"\n"].concat());
+        io::stderr().write_all(&text)
     }
 }
 

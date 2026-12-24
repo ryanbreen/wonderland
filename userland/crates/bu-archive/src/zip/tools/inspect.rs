@@ -87,38 +87,47 @@ impl Archive {
         Ok(())
     }
     pub(super) fn split(&mut self, dest: &Path, a: &Args) -> Result<()> {
-        let overhead = 22 + self.comment.len() as u64;
-        let mut groups: Vec<(u64, Vec<usize>)> = Vec::new();
+        // As with the reference, no part repeats a program before the archive.
+        self.stub = 0;
+        let source = self
+            .source
+            .as_mut()
+            .ok_or_else(|| bad("missing original archive"))?;
+        let costs: Vec<record::Cost> = self
+            .items
+            .iter()
+            .map(|item| item.cost(source))
+            .collect::<Result<_>>()?;
+        let mut parts: Vec<record::Part> = Vec::new();
         let mut order: Vec<_> = (0..self.items.len()).collect();
         if !a.has(b's') {
-            order.sort_by_key(|&i| std::cmp::Reverse(self.items[i].cost()))
+            order.sort_by_key(|&i| std::cmp::Reverse(costs[i].total()))
         }
         let mut used = 0;
         for i in order {
-            let n = self.items[i].cost();
-            if n + overhead > a.limit {
+            let take = |part: &mut record::Part| part.take(i, &costs, self.comment.len(), a.limit);
+            let mut alone = record::Part::default();
+            if !take(&mut alone) {
                 return Err(bad("member too large to split"));
             }
-            used += n;
-            let target = if a.has(b's') {
-                groups.last_mut().filter(|g| g.0 + n <= a.limit)
+            used += costs[i].total();
+            let taken = if a.has(b's') {
+                parts.last_mut().is_some_and(take)
             } else {
-                groups.iter_mut().find(|g| g.0 + n <= a.limit)
+                parts.iter_mut().any(take)
             };
-            if let Some(g) = target {
-                g.0 += n;
-                g.1.push(i)
-            } else {
-                groups.push((n + overhead, vec![i]))
+            if !taken {
+                parts.push(alone)
             }
         }
-        let count = groups.len();
+        let count = parts.len();
         if count == 0 {
             return Err(bad("empty archive"));
         }
         let test = a.has(b't');
         let mut out = io::stdout().lock();
         if !a.has(b'q') {
+            let overhead = 22 + self.comment.len() as u64;
             let efficiency = used.div_ceil(a.limit - overhead) * 100 / count as u64;
             writeln!(
                 out,
@@ -134,8 +143,7 @@ impl Archive {
             .file_stem()
             .ok_or_else(|| bad("invalid archive name"))?
             .as_bytes();
-        for (k, (_, mut indices)) in groups.into_iter().enumerate() {
-            indices.sort_unstable();
+        for (k, part) in parts.into_iter().enumerate() {
             let mut name = stem[..stem.len().min(8usize.saturating_sub(width))].to_vec();
             name.extend(format!("{:0width$}.zip", k + 1).bytes());
             let file = a.dir.join(path(&name));
@@ -143,7 +151,7 @@ impl Archive {
                 out.write_all(b"creating: ")?;
                 line(&mut out, file.as_os_str().as_bytes())?
             }
-            if let Err(e) = self.save(&file, &indices, false) {
+            if let Err(e) = self.save(&file, &part.indices, false) {
                 let Some(Create(cause)) = e.get_ref().and_then(|x| x.downcast_ref()) else {
                     return Err(e);
                 };
@@ -220,7 +228,10 @@ impl Archive {
                 }
                 let version = e.creator & 255;
                 let system = if e.creator >> 8 == 3 { "unx" } else { "fat" };
-                let kind = if e.attr & 1 != 0 { 't' } else { 'b' };
+                let mut kind = if e.attr & 1 != 0 { 't' } else { 'b' };
+                if e.flags & crypt::ENCRYPTED != 0 {
+                    kind.make_ascii_uppercase();
+                }
                 let mut ext = if e.extra.is_empty() { '-' } else { 'x' };
                 if e.flags & 8 != 0 {
                     ext = if ext == 'x' { 'X' } else { 'l' }

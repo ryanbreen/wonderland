@@ -1,0 +1,83 @@
+available options:
+ sh  long                val   description
+ --  ----                ---   -----------
+ 0   store                     store
+ 1   compress-1                compress fastest
+ 2   compress-2                compress faster
+ 3   compress-3                compress at level 3
+ 4   compress-4                compress at level 4
+ 5   compress-5                compress at level 5
+ 6   compress-6                compress at level 6
+ 7   compress-7                compress at level 7
+ 8   compress-8                compress at level 8
+ 9   compress-9                compress best
+ @   names-stdin               read names from standard input
+ A   adjust-sfx                correct offsets behind a stub
+ b   temp-path           req   directory of the temporary file
+ c   entry-comments            read entry comments
+ d   delete                    delete entries
+ db  display-bytes       neg   show bytes done and left
+ dc  display-counts      neg   show entries done and left
+ dd  display-dots        neg   show dots for each file
+ dg  display-globaldots  neg   show dots for the archive
+ ds  dot-size            req   bytes for each dot
+ du  display-usize       neg   show uncompressed sizes
+ dv  display-volume      neg   show volume numbers
+ D   no-dir-entries            no entries for directories
+ DF  difference-archive        write only changed files
+ e   encrypt                   encrypt entries, ask for password
+ f   freshen                   replace older entries
+ F   fix                       repair an archive
+ FF  fixfix                    salvage an archive
+ FI  fifo                neg   read named pipes
+ FS  filesync                  match the archive to the files
+ g   grow                      add to the archive
+ h   help                      help
+ H                             help
+ ?                             help
+ h2  more-help                 more help
+ i   include             list  include only matching names
+ j   junk-paths                store names without directories
+ J   junk-sfx                  strip a stub
+ k   DOS-names                 store MS-DOS names
+ l   to-crlf                   convert LF to CR LF
+ la  log-append          neg   append to the log
+ lf  logfile-path        req   log to this file
+ li  log-info            neg   log messages too
+ ll  from-crlf                 convert CR LF to LF
+ L   license                   license
+ m   move                      delete files once packed
+ MM  must-match                stop at a missing file
+ n   suffixes            req   suffixes to store
+ nw  no-wild                   take names and patterns literally
+ o   latest-time               use the newest entry's time
+ O   output-file         req   write a new archive
+ p   paths                     store names with directories
+ P   password            req   encrypt entries, option value is password
+ q   quiet                     say less
+ r   recurse-paths             recurse into directories
+ R   recurse-patterns          match patterns below here
+ RE  regex                     allow [list] in patterns
+ s   split-size          req   bytes in each volume
+ sb  split-bell                ring the bell for each volume
+ sc  show-command              show the command line
+ sf  show-files          neg   list the entries to work on
+ so  show-options              list the options
+ sp  split-pause               wait before each volume
+ su  show-unicode        neg   list, with escaped Unicode too
+ sU  show-just-unicode   neg   list in escaped Unicode
+ sv  split-verbose             report each volume
+ t   from-date           req   files changed since a date
+ tt  before-date         req   files changed before a date
+ T   test                      test the archive
+ TT  unzip-command       req   test with this command
+ u   update                    replace older entries and add files
+ U   copy-entries              copy entries to a new archive
+ UN  unicode             req   handling of Unicode names
+ v   verbose                   say more
+ ws  wild-stop-dirs            * stops at a slash
+ x   exclude             list  exclude matching names
+ X   no-extra                  no extra fields
+ y   symlinks                  store links as links
+ z   archive-comment           read an archive comment
+ Z   compression-method  req   store, deflate, or bzip2

@@ -6,12 +6,15 @@ use std::{
     fs,
     io::{self, Read, Write},
     os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
+mod bench;
 mod convert;
 mod options;
 mod report;
+mod train;
 use bu_zstd::Dictionary;
 use options::{refuse, Mode, Options, Output, Refusal, BRIEF};
 
@@ -48,6 +51,10 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
             files.push(file);
         }
     }
+    if let Some(t) = o.train.take() {
+        o.files = files;
+        return train::run(&o, &t);
+    }
     if files.is_empty() {
         if linked != 0 && linked == named {
             return Ok(1);
@@ -56,6 +63,11 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
             eprintln!("please provide correct input file(s) or non-empty directories -- ignored ");
         }
         return Ok(0);
+    }
+    if let Some(b) = o.bench {
+        let dictionary = dictionary(&o)?.map(|(d, _)| d);
+        o.files = files;
+        return bench::run(version, &mut o, b, dictionary.as_ref());
     }
     if o.mode == Mode::List {
         if files.iter().any(|f| f == "-") {
@@ -79,7 +91,24 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     if o.display >= 3 {
         eprintln!("{}", bu_diag::version_line(name, version));
     }
-    Ok(convert::Run::new(&o, dictionary).all(&files))
+    let mut run = convert::Run::new(&o, dictionary);
+    if let Some(path) = &o.trace {
+        run.trace(path, version, &files)?;
+    }
+    Ok(run.all(&files))
+}
+
+/// Where a file will be made that is not there yet: a link can lead to it.
+fn landing(name: &Path) -> PathBuf {
+    let mut path = name.to_path_buf();
+    // Links that change meanwhile could form a circle.
+    for _ in 0..40 {
+        let Ok(target) = fs::read_link(&path) else {
+            break;
+        };
+        path = path.parent().map(|dir| dir.join(&target)).unwrap_or(target);
+    }
+    path
 }
 
 fn warn(o: &Options, file: &OsStr, end: &str) {

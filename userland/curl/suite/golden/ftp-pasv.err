@@ -1,0 +1,32 @@
+*   Trying 127.0.0.1:49435...
+* Connected to 127.0.0.1 (127.0.0.1) port 49435
+< 220 Fixture FTP server ready.
+> USER anonymous
+< 331 Password required.
+> PASS ftp@example.com
+< 230 Login successful.
+> PWD
+< 257 "/" is the current directory.
+* Entry path is '/'
+* Request has same path as previous transfer
+> PASV
+* Connect data stream passively
+< 227 Entering Passive Mode (127,0,0,1,193,28).
+* Skip 127.0.0.1 for data connection, reuse 127.0.0.1 instead
+* Connecting to 127.0.0.1 (127.0.0.1) port 49436
+*   Trying 127.0.0.1:49436...
+* Connected 2nd connection to 127.0.0.1 port 49436
+> TYPE I
+< 200 Type set to I.
+> SIZE a
+< 213 2
+> RETR a
+< 150 Opening data connection.
+* Maxdownload = -1
+* Getting file with size: 2
+{ [2 bytes data]
+* abort upload
+{ [0 bytes data]
+* Remembering we are in dir ""
+< 226 Transfer complete.
+* Connection #0 to host 127.0.0.1 left intact

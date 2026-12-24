@@ -1,0 +1,2 @@
+{prog}: a.xz: File already has '.xz' suffix, skipping
+{prog}: t.txz: File already has '.txz' suffix, skipping

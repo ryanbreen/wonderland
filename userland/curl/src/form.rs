@@ -1,31 +1,82 @@
 //! The multipart/form-data body (RFC 7578) of -F and --form-string.
 use super::*;
+use crate::transfer::UNREAD;
 
 const MISUSED: Error = (2, "option -F: is badly used here");
-const UNREADABLE: Error = (26, "Failed to open/read local data from file/application");
 
+/// How the bytes of a part go out.
+#[derive(Clone, Copy, PartialEq)]
+enum Coding {
+    /// These two only name what the bytes are.
+    Plain(&'static str),
+    Base64,
+    Quoted,
+}
 #[derive(Default)]
 struct Part {
     file: Option<Vec<u8>>,
     kind: Option<Vec<u8>>,
     headers: Vec<Vec<u8>>,
+    coding: Option<Coding>,
     bytes: Vec<u8>,
+}
+/// Parts under one roof: the form, or a "=(" inside it.
+struct Level {
+    /// The disposition and the attributes of the part that holds them.
+    head: Vec<u8>,
+    part: Part,
+    boundary: Vec<u8>,
+    body: Vec<u8>,
 }
 
 /// The form that the options describe, or None without any.
 pub(crate) fn build(opts: &Options) -> Result<Option<Payload>> {
-    let mut body = Vec::new();
-    let boundary = boundary()?;
-    for o in &opts.0.options {
-        let raw = match (o.name, o.value) {
-            ("form" | "form-string", Some(value)) => value.as_bytes(),
-            _ => continue,
-        };
+    let names = ["form", "form-string"];
+    if opts.uses(&names).next().is_none() {
+        return Ok(None);
+    }
+    let escape = opts.has("form-escape");
+    let mut levels = vec![Level {
+        head: Vec::new(),
+        part: Part::default(),
+        boundary: boundary()?,
+        body: Vec::new(),
+    }];
+    let mut quoted = false;
+    for given in opts.uses(&names) {
+        let raw = given.value.unwrap_or_default();
         let (name, content) = split(raw, b'=');
-        if !raw.contains(&b'=') {
-            return Err(MISUSED);
+        let inner = levels.len() > 1;
+        let mut head = if inner {
+            b"attachment".to_vec()
+        } else {
+            b"form-data".to_vec()
+        };
+        if !name.is_empty() {
+            attribute(&mut head, b"name", name, escape);
         }
-        let mut parts = if o.name == "form" {
+        let form = given.name == "form";
+        if form && content.starts_with(b"(") {
+            let mut part = Part::default();
+            let mut rest = &content[1..];
+            word(&mut rest, b";");
+            attributes(&mut rest, b";", &mut part)?;
+            levels.push(Level {
+                head,
+                part,
+                boundary: boundary()?,
+                body: Vec::new(),
+            });
+            continue;
+        }
+        if form && name.is_empty() && content.starts_with(b")") {
+            if !inner {
+                return Err(MISUSED);
+            }
+            close(&mut levels, escape);
+            continue;
+        }
+        let mut parts = if form {
             parse(content)?
         } else {
             vec![Part {
@@ -33,36 +84,61 @@ pub(crate) fn build(opts: &Options) -> Result<Option<Payload>> {
                 ..Part::default()
             }]
         };
-        let mut disposition = b"form-data".to_vec();
-        if !name.is_empty() {
-            attribute(&mut disposition, b"name", name);
-        }
+        quoted |= parts.iter().any(|part| part.coding == Some(Coding::Quoted));
         if parts.len() > 1 {
             // Several files under one name are a part of parts.
-            let inner = self::boundary()?;
+            let line = boundary()?;
             let mut mixed = Vec::new();
             for part in &parts {
-                write(&mut mixed, &inner, b"attachment", part);
+                write(&mut mixed, &line, b"attachment", part, escape);
             }
-            finish(&mut mixed, &inner);
+            finish(&mut mixed, &line);
             parts = vec![Part {
-                kind: Some([b"multipart/mixed; boundary=", &inner[..]].concat()),
+                kind: Some([b"multipart/mixed; boundary=", &line[..]].concat()),
                 bytes: mixed,
                 ..Part::default()
             }];
         }
-        for part in &parts {
-            write(&mut body, &boundary, &disposition, part);
+        if let Some(level) = levels.last_mut() {
+            for part in &parts {
+                write(&mut level.body, &level.boundary, &head, part, escape);
+            }
         }
     }
-    if body.is_empty() {
-        return Ok(None);
+    while levels.len() > 1 {
+        close(&mut levels, escape);
     }
-    finish(&mut body, &boundary);
+    let Some(mut form) = levels.pop() else {
+        return Ok(None);
+    };
+    finish(&mut form.body, &form.boundary);
     Ok(Some(Payload {
-        bytes: body,
-        kind: Some([b"multipart/form-data; boundary=", &boundary[..]].concat()),
+        bytes: form.body,
+        kind: Some([b"multipart/form-data; boundary=", &form.boundary[..]].concat()),
+        sized: !quoted,
+        asks: quoted,
     }))
+}
+
+/// End the inner level, which becomes a part of the one around it.
+fn close(levels: &mut Vec<Level>, escape: bool) {
+    let Some(mut done) = levels.pop() else {
+        return;
+    };
+    finish(&mut done.body, &done.boundary);
+    let kind = done.part.kind.take();
+    let kind = kind.unwrap_or_else(|| b"multipart/mixed".to_vec());
+    done.part.kind = Some([&kind[..], b"; boundary=", &done.boundary].concat());
+    done.part.bytes = done.body;
+    if let Some(level) = levels.last_mut() {
+        write(
+            &mut level.body,
+            &level.boundary,
+            &done.head,
+            &done.part,
+            escape,
+        );
+    }
 }
 
 /// A line that no file is likely to hold: 131 random bits.
@@ -76,10 +152,13 @@ fn boundary() -> Result<Vec<u8>> {
     Ok([&b"------------------------"[..], &letters].concat())
 }
 
-fn attribute(line: &mut Vec<u8>, key: &[u8], value: &[u8]) {
+/// Add an attribute. Its quotes become escapes of URLs or, for --form-escape,
+/// get backslashes.
+fn attribute(line: &mut Vec<u8>, key: &[u8], value: &[u8], escape: bool) {
     line.extend([b"; ", key, b"=\""].concat());
     for &b in value {
         match b {
+            b'"' | b'\\' if escape => line.extend([b'\\', b]),
             b'"' => line.extend(b"%22"),
             b'\r' => line.extend(b"%0D"),
             b'\n' => line.extend(b"%0A"),
@@ -88,10 +167,10 @@ fn attribute(line: &mut Vec<u8>, key: &[u8], value: &[u8]) {
     }
     line.push(b'"');
 }
-fn write(out: &mut Vec<u8>, boundary: &[u8], disposition: &[u8], part: &Part) {
-    let mut line = disposition.to_vec();
+fn write(out: &mut Vec<u8>, boundary: &[u8], head: &[u8], part: &Part, escape: bool) {
+    let mut line = head.to_vec();
     if let Some(name) = &part.file {
-        attribute(&mut line, b"filename", name);
+        attribute(&mut line, b"filename", name, escape);
     }
     out.extend(
         [
@@ -106,24 +185,85 @@ fn write(out: &mut Vec<u8>, boundary: &[u8], disposition: &[u8], part: &Part) {
     if let Some(kind) = &part.kind {
         out.extend([b"Content-Type: ", &kind[..], b"\r\n"].concat());
     }
+    let coding = match part.coding {
+        None => None,
+        Some(Coding::Plain(name)) => Some(name),
+        Some(Coding::Base64) => Some("base64"),
+        Some(Coding::Quoted) => Some("quoted-printable"),
+    };
+    if let Some(coding) = coding {
+        out.extend(format!("Content-Transfer-Encoding: {coding}\r\n").bytes());
+    }
     for header in &part.headers {
         out.extend([header, &b"\r\n"[..]].concat());
     }
-    out.extend([b"\r\n", &part.bytes[..], b"\r\n"].concat());
+    out.extend(b"\r\n");
+    match part.coding {
+        Some(Coding::Base64) => {
+            let text = bu_http::auth::base64(&part.bytes);
+            out.extend(text.chunks(76).collect::<Vec<_>>().join(&b"\r\n"[..]));
+        }
+        Some(Coding::Quoted) => out.extend(printable(&part.bytes)),
+        _ => out.extend(&part.bytes),
+    }
+    out.extend(b"\r\n");
 }
 fn finish(out: &mut Vec<u8>, boundary: &[u8]) {
     out.extend([b"--", boundary, b"--\r\n"].concat());
 }
+/// Quoted-printable text (RFC 2045 section 6.7) in lines of 76 columns.
+fn printable(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut column = 0;
+    for (at, &byte) in bytes.iter().enumerate() {
+        let rest = &bytes[at + 1..];
+        let ends = rest.is_empty() || rest.starts_with(b"\r\n");
+        if byte == b'\r' && rest.starts_with(b"\n") {
+            out.push(byte);
+            continue;
+        }
+        if byte == b'\n' && at > 0 && bytes[at - 1] == b'\r' {
+            out.push(byte);
+            column = 0;
+            continue;
+        }
+        let blank = matches!(byte, b' ' | b'\t') && !ends;
+        let plain = blank || byte.is_ascii_graphic() && byte != b'=';
+        let width = if plain { 1 } else { 3 };
+        // The last column is for the sign that the line goes on.
+        if column + width > if ends { 76 } else { 75 } {
+            out.extend(b"=\r\n");
+            column = 0;
+        }
+        if plain {
+            out.push(byte);
+        } else {
+            out.extend(format!("={byte:02X}").bytes());
+        }
+        column += width;
+    }
+    out
+}
+
+fn read(path: &[u8]) -> Result<Vec<u8>> {
+    use std::{io::Read, os::unix::ffi::OsStrExt};
+    let mut data = Vec::new();
+    let read = if path == b"-" {
+        io::stdin().read_to_end(&mut data).map(|_| data)
+    } else {
+        std::fs::read(std::ffi::OsStr::from_bytes(path))
+    };
+    read.map_err(|_| UNREAD)
+}
 
 /// What follows "NAME=": @FILES, <FILE, or the value itself.
 fn parse(content: &[u8]) -> Result<Vec<Part>> {
-    let load = |path: &[u8]| super::read(path).map_err(|_| UNREADABLE);
     if let Some(mut rest) = content.strip_prefix(b"@") {
         let mut parts = Vec::new();
         loop {
             let path = word(&mut rest, b";,");
             let mut part = Part {
-                bytes: load(&path)?,
+                bytes: read(&path)?,
                 ..Part::default()
             };
             attributes(&mut rest, b";,", &mut part)?;
@@ -141,20 +281,15 @@ fn parse(content: &[u8]) -> Result<Vec<Part>> {
     }
     let mut part = Part::default();
     let mut rest = content.strip_prefix(b"<").unwrap_or(content);
-    if rest.starts_with(b"(") && rest.len() == content.len() {
-        // Parts of parts that the user builds are not supported.
-        return Err(MISUSED);
-    }
     let value = word(&mut rest, b";");
     part.bytes = if content.starts_with(b"<") {
-        load(&value)?
+        read(&value)?
     } else {
         value
     };
     attributes(&mut rest, b";", &mut part)?;
     Ok(vec![part])
 }
-
 /// A quoted word, or the trimmed text before any of the `stops`.
 fn word(rest: &mut &[u8], stops: &[u8]) -> Vec<u8> {
     *rest = rest.trim_ascii_start();
@@ -217,8 +352,7 @@ fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part) -> Result<()> {
                 let value = word(rest, stops);
                 match value.strip_prefix(b"@").or(value.strip_prefix(b"<")) {
                     Some(path) => part.headers.extend(
-                        super::read(path)
-                            .map_err(|_| UNREADABLE)?
+                        read(path)?
                             .split(|b| *b == b'\n')
                             .map(|line| line.trim_ascii().to_vec())
                             .filter(|line| !line.is_empty() && !line.starts_with(b"#")),
@@ -226,7 +360,17 @@ fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part) -> Result<()> {
                     None => part.headers.push(value),
                 }
             }
-            _ => return Err((2, "option -F: encoders are unsupported")),
+            _ => {
+                let name = word(rest, stops);
+                let known = ["binary", "7bit", "8bit"];
+                let plain = known.iter().find(|own| own.as_bytes() == name);
+                part.coding = Some(match (plain, &name[..]) {
+                    (Some(own), _) => Coding::Plain(own),
+                    (_, b"base64") => Coding::Base64,
+                    (_, b"quoted-printable") => Coding::Quoted,
+                    _ => return Err(MISUSED),
+                });
+            }
         }
     }
     // Nothing the user quotes can end a field early.
@@ -275,4 +419,8 @@ fn values_and_attributes() {
         assert_eq!(part.file.as_deref().unwrap_or_default(), file.as_bytes());
     }
     assert!(parse(b"x;headers=\"A: 1\r\nB: 2\"").is_err());
+    let long = [b'a'; 80];
+    let want = [&long[..75], b"=\r\n", &long[75..]].concat();
+    assert_eq!(printable(&long), want);
+    assert_eq!(printable(b"a=b \r\n\n"), b"a=3Db=20\r\n=0A");
 }

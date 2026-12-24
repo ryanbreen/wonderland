@@ -1,6 +1,6 @@
 .TH CPIO 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-cpio \- copy a list of files into an archive or recover its members
+cpio \- copy files into an archive, out of one, or to another directory
 .SH SYNOPSIS
 .B cpio \-o
 .RI [ option ...]
@@ -9,13 +9,20 @@ cpio \- copy a list of files into an archive or recover its members
 .RB { \-i | \-t }
 .RI [ option ...]
 .RI [ pattern ...]
+.br
+.B cpio \-p
+.RI [ option ...]
+.I directory
 .SH DESCRIPTION
 Copy-out reads one path per line from standard input and writes an
 archive to standard output. Include directory entries explicitly.
 Copy-in and listing read the archive on standard input. Optional shell
 patterns select members by full name. Quote patterns to prevent shell
-expansion. A block count goes to standard error.
-.SH OPTIONS
+expansion. Copy-pass reads paths as copy-out does and copies the files
+straight into
+.IR directory .
+A block count goes to standard error.
+.SH MODES
 .TP
 .B \-o, \-\-create
 Write the named files to the archive.
@@ -24,29 +31,139 @@ Write the named files to the archive.
 Restore selected members. Copy-in clears set-user-ID and set-group-ID
 bits even for the superuser. This differs from GNU cpio.
 .TP
+.B \-p, \-\-pass\-through
+Copy the named files below a directory without an archive.
+.TP
 .B \-t, \-\-list
 Print selected names without extracting them.
 On a terminal, control characters in names appear as backslash escapes.
 Other output keeps the exact bytes.
+.SH OPTIONS
+.TP
+.B \-0, \-\-null
+Separate input names with NUL bytes. This preserves newlines within names.
+.TP
+.B \-a, \-\-reset\-access\-time
+Put back the access time of each file after reading it.
+.TP
+.B \-A, \-\-append
+Add members to the end of the archive that \-O or \-F names. They take
+the format the archive already has. An archive with more data after its end,
+such as a Linux initramfs made of several archives, is refused and left as
+it was. GNU cpio writes over that data.
+.TP
+.B \-b, \-\-swap
+Swap both the halfwords of each word and the bytes of each halfword in
+the data of extracted files.
+.TP
+.B \-B
+Use blocks of 5120 bytes.
+.TP
+.B \-C N, \-\-io\-size=N
+Use blocks of N bytes.
+.TP
+.B \-\-block\-size=N
+Use blocks of N times 512 bytes. Output is padded to a whole block.
+.TP
+.B \-c
+Use the odc format.
+.TP
+.B \-d, \-\-make\-directories
+Create missing parents while unpacking or copying.
+.TP
+.B \-D DIR, \-\-directory=DIR
+Change to DIR first. The archive's own name is still taken from the
+starting directory.
+.TP
+.B \-E FILE, \-\-pattern\-file=FILE
+Read more patterns from FILE, one per line.
+.TP
+.B \-f, \-\-nonmatching
+Select the members that match none of the patterns.
+.TP
+.B \-F FILE, \-\-file=FILE
+Use FILE for archive data.
+.TP
+.B \-\-force\-local
+Take an archive name with a colon as a local file.
 .TP
 .B \-H FORMAT, \-\-format=FORMAT
 Choose bin (default output), odc, newc, or crc. Input normally detects
 the format. The crc format checks an unsigned sum of file bytes.
 .TP
-.B \-0, \-\-null
-Separate input names with NUL bytes. This preserves newlines within names.
+.B \-I FILE
+Read the archive from FILE.
 .TP
-.B \-d, \-\-make\-directories
-Create missing parents while unpacking.
+.B \-\-ignore\-devno
+Store zero as the device number.
+.TP
+.B \-\-ignore\-dirnlink
+Store 2 as the link count of every directory.
+.TP
+.B \-l, \-\-link
+Link files instead of copying them where the file system allows it.
+.TP
+.B \-L, \-\-dereference
+Copy the files that symbolic links refer to.
 .TP
 .B \-m, \-\-preserve\-modification\-time
-Set modification times from the archive.
+Keep the modification times of the originals.
 .TP
-.B \-R UID[:GID]
-Override the numeric owner on copy-out or privileged copy-in.
-Omitting GID keeps the original group. On copy-in this option
-conflicts with
+.B \-M TEXT, \-\-message=TEXT
+Accept a prompt for the next volume. Wonderland never asks for one.
+.TP
+.B \-n, \-\-numeric\-uid\-gid
+Show numbers for owners in a verbose listing.
+.TP
+.B \-\-no\-absolute\-filenames
+On copy-out, store names without a leading slash. On copy-in, keep names
+relative to the destination, which Wonderland does by default.
+.TP
+.B \-\-absolute\-filenames
+Create files under the exact names in the archive, even outside the
+current directory. Use it only with an archive you trust. With \-p, follow
+symbolic links to directories below the destination.
+.TP
+.B \-\-no\-preserve\-owner
+Leave new files with the owner who runs cpio.
+.TP
+.B \-O FILE
+Write the archive to FILE.
+.TP
+.B \-\-only\-verify\-crc
+Read the archive and check data sums without creating files.
+.TP
+.B \-\-quiet
+Omit the block count.
+.TP
+.B \-r, \-\-rename
+Ask on the terminal for a new name for each member. An empty answer
+skips the member.
+.TP
+.B \-R USER[:GROUP], \-\-owner=USER[:GROUP]
+Set the owner on copy-out, copy-pass, or privileged copy-in. Names and
+numbers both work, and a dot can stand for the colon. A colon with no
+group means the login group of USER. Without a colon the group stays as
+it was. This option conflicts with
 .BR \-\-no\-preserve\-owner .
+.TP
+.B \-\-renumber\-inodes
+Number the files from zero in the archive.
+.TP
+.B \-\-reproducible, \-\-device\-independent
+Combine \-\-ignore\-devno, \-\-ignore\-dirnlink, and \-\-renumber\-inodes.
+.TP
+.B \-s, \-\-swap\-bytes
+Swap the bytes of each halfword in extracted files.
+.TP
+.B \-S, \-\-swap\-halfwords
+Swap the halfwords of each word in extracted files.
+.TP
+.B \-\-sparse
+Leave holes for long runs of zero bytes.
+.TP
+.B \-\-to\-stdout
+Write the data of members to standard output.
 .TP
 .B \-u, \-\-unconditional
 Replace files even when the destination has the same or a newer timestamp.
@@ -54,26 +171,38 @@ Replace files even when the destination has the same or a newer timestamp.
 .B \-v, \-\-verbose
 Show copied paths or add file details to a listing.
 .TP
-.B \-\-no\-absolute\-filenames
-Keep names relative to the destination. Wonderland always confines
-writes there, rejects parent components, and defers symbolic links.
+.B \-V, \-\-dot
+Print a dot for each file.
 .TP
-.B \-F FILE, \-\-file=FILE
-Use FILE for archive data.
+.B \-W FLAG, \-\-warning=FLAG
+Accept none, truncate, or all.
 .TP
-.B \-\-reproducible
-Renumber inodes and zero the device number on output.
+.B \-\-help, \-\-usage
+Print a summary of the options.
 .TP
-.B \-\-only\-verify\-crc
-Read the archive and check data sums without creating files.
-.TP
-.B \-\-quiet
-Omit the block count.
+.B \-\-version
+Print the version.
+.SH LIMITS
+The tar, ustar, hpodc, and hpbin formats are not supported, nor are
+archives on another machine or archives split over several volumes, so
+\-\-rsh\-command has no effect.
+.PP
+Unless \-\-absolute\-filenames is given, copy-in writes only below the
+destination: it removes leading slashes, rejects parent components, and
+creates symbolic links last. Copy-pass refuses names that lead out of its
+directory, and names below a symbolic link in it. GNU cpio follows such a link.
+.PP
+Copy-pass refuses to copy a file onto itself and leaves it alone. GNU cpio
+removes the file.
+.PP
+When some names of a file with several are left out, or cannot be made, as with
+the answer . to \-r, the others still get its data. GNU cpio can leave them empty.
 .SH EXAMPLES
 .EX
 find src -print0 | cpio -o0 -H newc > src.cpio
 cpio -it < src.cpio
 cpio -idm --no-absolute-filenames < src.cpio
+find src -print0 | cpio -p0dm /backup
 .EE
 .SH SEE ALSO
 find(1), tar(1)

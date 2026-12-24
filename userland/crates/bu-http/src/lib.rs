@@ -11,7 +11,11 @@ mod pace;
 mod tests;
 pub mod url;
 pub use pace::{Pace, Paced};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::{
+    cell::RefCell,
+    io::{self, BufRead, BufReader, Read, Write},
+    rc::Rc,
+};
 
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "malformed HTTP message")
@@ -91,6 +95,8 @@ impl Request {
 }
 
 enum Framing {
+    /// No body, whatever the fields say.
+    Empty,
     Close,
     Length(u64),
     Chunked,
@@ -100,6 +106,8 @@ pub struct Response {
     pub version: &'static str,
     pub status: u16,
     pub reason: Vec<u8>,
+    /// The fields after a chunked body, once the body is read.
+    pub trailer: Rc<RefCell<Vec<u8>>>,
     fields: Vec<(Vec<u8>, Vec<u8>)>,
     framing: Framing,
     lasts: bool,
@@ -174,10 +182,10 @@ impl Response {
         }
     }
     pub fn length(&self) -> Option<u64> {
-        if let Framing::Length(len) = self.framing {
-            Some(len)
-        } else {
-            None
+        match self.framing {
+            Framing::Empty => Some(0),
+            Framing::Length(len) => Some(len),
+            Framing::Close | Framing::Chunked => None,
         }
     }
     pub fn read(input: &mut impl BufRead, head: bool, mut display: impl Write) -> io::Result<Self> {
@@ -285,7 +293,7 @@ impl Response {
                 continue;
             }
             let framing = if head || matches!(status, 101 | 204 | 304) {
-                Framing::Length(0)
+                Framing::Empty
             } else if chunked {
                 Framing::Chunked
             } else if let Some(n) = length {
@@ -306,9 +314,18 @@ impl Response {
                 version,
                 status,
                 reason: rest.get(4..).unwrap_or_default().to_vec(),
+                trailer: Rc::default(),
                 fields,
                 framing,
             });
+        }
+    }
+    /// Read the body up to the end of the connection, whatever length the
+    /// server gave. A reply that never has a body still has none.
+    pub fn to_end(&mut self) {
+        if matches!(self.framing, Framing::Length(_)) {
+            self.framing = Framing::Close;
+            self.lasts = false;
         }
     }
     /// Whether the server takes another request after this reply's body (RFC
@@ -353,12 +370,14 @@ impl Response {
         Body {
             input,
             state: match self.framing {
+                Framing::Empty => State::Done,
                 Framing::Close => State::Close,
                 Framing::Length(n) => State::Counted(n),
                 Framing::Chunked => State::Size,
             },
             chunked: matches!(self.framing, Framing::Chunked),
             count: 0,
+            trailer: self.trailer,
         }
     }
     /// The file name of a Content-Disposition field (RFC 6266), without any
@@ -425,6 +444,7 @@ pub struct Body<R> {
     state: State,
     chunked: bool,
     count: u64,
+    trailer: Rc<RefCell<Vec<u8>>>,
 }
 impl<R: BufRead> Read for Body<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -467,6 +487,9 @@ impl<R: BufRead> Read for Body<R> {
                                     break;
                                 }
                                 field(&row)?;
+                                let mut trailer = self.trailer.borrow_mut();
+                                trailer.extend(row);
+                                trailer.extend(b"\r\n");
                             }
                             State::Done
                         }

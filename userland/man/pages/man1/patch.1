@@ -8,40 +8,121 @@ Read edits from standard input or a patch file. Give ORIGINAL to specify
 the file directly. Otherwise the headers supply path names. Inspect a dry
 run before applying unfamiliar changes.
 .SH OPTIONS
+.SS Finding the file and the patch
 .TP
-.B \-p N, \-d DIR, \-i FILE
-Remove N leading path components, work under DIR or take edits from FILE.
+.B \-p N, \-\-strip=N
+Remove N leading path components from the names in the patch. Without this
+option, patch uses only the last component of each name.
+.TP
+.B \-d DIR, \-i FILE
+Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
-Select unified, context, normal or ed input. Git-style text patches can
-carry file modes.
+Accept only unified, context, normal, or ed input. Git-style text patches can
+carry file modes, and a change of the mode alone needs no hunks. The mode changes when
+some hunks are rejected, but not when all are.
 .TP
-.B \-R, \-N, \-t, \-f
-Reverse changes, skip already applied changes, use batch decisions or
-force the given direction.
+.B \-\-follow\-symlinks
+Read the file that a symbolic link names. The patched file replaces the link.
+Without this option, patch refuses a link.
 .TP
-.B \-F N, \-l, \-\-merge
-Limit ignored context lines, tolerate spacing differences or mark
-conflicting unified edits in the output.
+.B \-\-read\-only=ACTION
+Handle a file that you may not write. ACTION is ignore, warn (the default),
+or fail.
+.SS Applying changes
 .TP
-.B \-b, \-B PREFIX, \-V METHOD, \-z SUFFIX
-Keep backups and choose their prefix, naming policy and suffix.
+.B \-R, \-N
+Reverse the changes, or skip a patch that is already applied.
 .TP
-.B \-o FILE, \-r FILE, \-E
-Redirect the result or rejected changes, or remove empty files.
+.B \-t, \-f
+Ask nothing. With \-t, skip a patch whose file is missing, and turn a patch
+around when it is already applied. With \-f, apply it as it is.
 .TP
-.B \-\-dry\-run, \-s, \-\-quiet
-Check without modifying files or suppress progress messages.
-.TP
-.B \-Y TEXT, \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
-Prefix the backup basename or choose whether imperfect matches cause
-backups. --posix disables implicit mismatch backups.
+.B \-F N, \-l
+Allow N lines of context to differ (2 by default), or ignore differences in
+spaces and tabs.
 .TP
 .B \-\-binary
-Accept byte input. This does not enable Git binary patches.
+Keep the carriage returns of a patch whose headers end in them. Otherwise
+patch removes them and says so. This does not enable Git binary patches.
+.TP
+.B \-\-merge[=STYLE]
+Mark conflicting edits in the output. STYLE is merge or diff3, which adds the
+old text.
+.TP
+.B \-D NAME, \-\-ifdef=NAME
+Keep both versions of each change between preprocessor lines. A compiler sees
+the new text when NAME is defined. A patch that deletes a file cannot do so
+here, because the old lines stay. It is reported, and the exit status is 1.
+.TP
+.B \-Z, \-T
+Set the time of each patched file from its header, which \-Z reads as UTC and
+\-T as local time. A file whose time or contents do not match the old header
+keeps the current time, unless you also give \-f.
+.SS Backups
+.TP
+.B \-b
+Keep the old file under the name plus .orig.
+.TP
+.B \-V METHOD
+Choose how to name backups: simple, numbered, or existing, which numbers them
+only when a numbered one is there.
+.TP
+.B \-B TEXT, \-Y TEXT, \-z TEXT
+Put TEXT before the whole path, before the last component, or after the name.
+These make simple names, and combine. Missing directories are created. They
+do not ask for a backup, which takes \-b or an imperfect match.
+.TP
+.B \-\-backup\-if\-mismatch, \-\-no\-backup\-if\-mismatch
+Decide whether a patch that does not fit exactly causes a backup. It does,
+unless POSIXLY_CORRECT is set.
+.TP
+.B \-\-posix
+Keep a file that a patch would delete, empty, unless \-E is given. The other
+rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
+.SS Output
+.TP
+.B \-o FILE, \-r FILE, \-E
+Redirect the result or the rejected changes, or remove empty files. A FILE of
+\- means standard output, and with \-r it discards the rejects. A FILE that you
+may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
+changed then.
+.TP
+.B \-\-reject\-format=FORMAT
+Write rejects as context or unified text. The default is the format of the
+patch.
+.TP
+.B \-\-dry\-run
+Check without modifying files.
+.TP
+.B \-s, \-\-quiet, \-\-silent, \-\-verbose
+Report only problems, or also report the text before each patch and every
+hunk.
+.TP
+.B \-\-quoting\-style=STYLE
+Quote file names in messages: literal, shell (the default), shell\-always, c,
+or escape. QUOTING_STYLE in the environment sets it too.
+.TP
+.B \-g N, \-x N
+Accepted. Patch never gets files from version control, and has no debugging
+output.
+.SH EXIT STATUS
+The status is 0 when every hunk applied, 1 when some did not, and 2 for a
+larger problem.
 .SH LIMITS
 Binary Git patches and unsupported Git metadata fail. An ed script cannot
-be reversed.
+be reversed, and only its a, c, d, w, and q commands work. A name that leads
+outside the directory or through a link is refused. In a reject, a line that
+ends its file without a newline keeps the marker that says so.
+.PP
+With \-o, a file that is there already stays as it is when patch read no file to
+write in its place, or when it is itself a file whose patch was refused. The exit
+status is then 1. GNU patch 2.7.6 leaves the file empty, and returns 0 when a change
+of the mode alone names a file that is not there.
+.PP
+A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
+every hunk as a conflict. GNU patch 2.7.6 sets the mode that the patch gives, which
+can let others read a private file.
 .SH EXAMPLE
 .EX
 patch --dry-run -p1 -i changes.diff

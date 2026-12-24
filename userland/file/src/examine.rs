@@ -1,6 +1,6 @@
 //! Turn one operand into its description.
 use crate::{inside, Inside, Settings};
-use bu_magic::{Input, Report};
+use bu_magic::{patterns, Input, Report};
 use bu_sys::OpenFlags;
 use std::{
     ffi::OsStr,
@@ -29,7 +29,7 @@ pub fn describe(settings: &Settings, name: &OsStr) -> (Vec<u8>, bool) {
     };
     if name == "-" {
         return match standard_input(settings) {
-            Ok(text) => (settings.escaped(text), false),
+            Ok(result) => settings.outcome(result),
             Err(e) => (failure("ERROR: cannot read", &e), true),
         };
     }
@@ -57,7 +57,7 @@ pub fn describe(settings: &Settings, name: &OsStr) -> (Vec<u8>, bool) {
     let result = head(&file, settings).map(|head| {
         // A generated file can have contents and still report no size.
         if head.is_empty() && metadata.is_file() && metadata.len() == 0 {
-            return entry(settings, &metadata, "empty", "inode/x-empty");
+            return Ok(entry(settings, &metadata, "empty", "inode/x-empty"));
         }
         contents(settings, &file, &head, &metadata)
     });
@@ -69,7 +69,7 @@ pub fn describe(settings: &Settings, name: &OsStr) -> (Vec<u8>, bool) {
         }
     }
     match result {
-        Ok(text) => (settings.escaped(text), false),
+        Ok(result) => settings.outcome(result),
         Err(e) => (failure("ERROR: cannot read", &e), true),
     }
 }
@@ -109,7 +109,7 @@ fn open(settings: &Settings, name: &OsStr, checked: &Metadata) -> io::Result<Ope
     })
 }
 
-fn standard_input(settings: &Settings) -> io::Result<Vec<u8>> {
+fn standard_input(settings: &Settings) -> io::Result<Answer> {
     let mut file = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     let metadata = file.metadata()?;
     // Offsets count from the start of the file, so a reader that begins later
@@ -131,13 +131,15 @@ fn head(file: &File, settings: &Settings) -> io::Result<Vec<u8>> {
     Ok(head)
 }
 
-fn contents(settings: &Settings, file: &File, head: &[u8], metadata: &Metadata) -> Vec<u8> {
+fn contents(settings: &Settings, file: &File, head: &[u8], metadata: &Metadata) -> Answer {
     // Generated files report no size.
     let size = Some(metadata.len()).filter(|&n| metadata.is_file() && n != 0);
     let read_at = |offset, buffer: &mut [u8]| file.read_exact_at(buffer, offset);
     identify(settings, head, size, Some(&read_at), Some(metadata))
 }
 
+/// What a file is, or why the caller's patterns cannot tell.
+type Answer = Result<Vec<u8>, Vec<u8>>;
 type ReadAt<'a> = dyn Fn(u64, &mut [u8]) -> io::Result<()> + 'a;
 
 fn identify(
@@ -146,26 +148,31 @@ fn identify(
     size: Option<u64>,
     read_at: Option<&ReadAt>,
     metadata: Option<&Metadata>,
-) -> Vec<u8> {
+) -> Answer {
     let report = |head: &[u8], size, read_at| {
         let input = Input {
             head,
             size,
             read_at,
         };
-        bu_magic::identify(&input, settings.tests, &settings.limits)
+        inspect(settings, &input)
     };
     let look = settings.inside != Inside::No && settings.compressed;
     let Some(unpacked) = look
         .then(|| inside::unpack(head, settings.limits.bytes))
         .flatten()
     else {
-        let outer = report(head, size, read_at);
-        return prefixed(settings, metadata, &outer, render(settings, &outer));
+        let outer = report(head, size, read_at)?;
+        return Ok(prefixed(
+            settings,
+            metadata,
+            &outer,
+            render(settings, &outer),
+        ));
     };
     let mut text = match unpacked {
         Ok(bytes) => {
-            let inner = report(&bytes, None, None);
+            let inner = report(&bytes, None, None)?;
             prefixed(settings, metadata, &inner, render(settings, &inner))
         }
         Err(reason) if settings.mime_type => {
@@ -176,14 +183,52 @@ fn identify(
         Err(reason) => format!("ERROR:[{reason}]").into_bytes(),
     };
     if settings.inside == Inside::Report {
-        let outer = render(settings, &report(head, None, None));
+        let outer = render(settings, &report(head, None, None)?);
         match (settings.mime_type, settings.charset) {
             (true, true) => text.extend([b" compressed-encoding=", &outer[..]].concat()),
             (false, false) => text.extend([b" (", &outer[..], b")"].concat()),
             _ => {}
         }
     }
-    text
+    Ok(text)
+}
+
+/// The caller's patterns, or the formats of this program.
+fn inspect(settings: &Settings, input: &Input) -> Result<Report, Vec<u8>> {
+    let trace = |text: String| eprintln!("{text}");
+    let Some(sets) = &settings.patterns else {
+        let report = bu_magic::identify(input, settings.tests, &settings.limits);
+        if settings.trace {
+            for found in &report.matches {
+                trace(format!(
+                    "format: {}",
+                    String::from_utf8_lossy(&found.description)
+                ));
+            }
+        }
+        return Ok(report);
+    };
+    let kinds = settings.mime_type;
+    let search = patterns::Options {
+        wanted: match settings {
+            Settings {
+                mime_type: true, ..
+            } => |found| !found.mime.is_empty(),
+            Settings { apple: true, .. } => |found| !found.apple.is_empty(),
+            Settings {
+                extension: true, ..
+            } => |found| !found.extensions.is_empty(),
+            _ => |found| found.said,
+        },
+        all: settings.keep_going,
+        kinds,
+        // Known once the text is classified.
+        readable: false,
+        raw: settings.raw,
+        bounds: settings.limits.patterns,
+        trace: settings.trace.then_some(&trace),
+    };
+    bu_magic::identify_with(sets, &search, input, settings.tests, &settings.limits)
 }
 
 fn mime(settings: &Settings, kind: &[u8], charset: &str) -> Vec<u8> {
@@ -202,19 +247,19 @@ fn render(settings: &Settings, report: &Report) -> Vec<u8> {
         std::slice::from_ref(first)
     };
     if settings.mime_type || settings.charset {
-        let kinds: Vec<_> = shown.iter().map(|found| found.mime.as_bytes()).collect();
+        let kinds: Vec<_> = shown.iter().map(|found| &found.mime[..]).collect();
         return mime(settings, &kinds.join(&b"\n- "[..]), report.charset);
     }
     if settings.apple {
-        return Some(first.apple)
+        return Some(&first.apple[..])
             .filter(|s| !s.is_empty())
-            .unwrap_or("UNKNUNKN")
+            .unwrap_or(b"UNKNUNKN")
             .into();
     }
     if settings.extension {
-        return Some(first.extensions)
+        return Some(&first.extensions[..])
             .filter(|s| !s.is_empty())
-            .unwrap_or("???")
+            .unwrap_or(b"???")
             .into();
     }
     let texts: Vec<_> = shown.iter().map(|found| &found.description[..]).collect();
@@ -222,6 +267,13 @@ fn render(settings: &Settings, report: &Report) -> Vec<u8> {
 }
 
 impl Settings {
+    /// The text to print, and whether it is a failure.
+    fn outcome(&self, answer: Answer) -> (Vec<u8>, bool) {
+        match answer {
+            Ok(text) => (self.escaped(text), false),
+            Err(text) => ([b"ERROR: ", &self.escaped(text)[..]].concat(), true),
+        }
+    }
     /// Whether answers are sentences. The other forms have no room for modes.
     fn prose(&self) -> bool {
         !(self.mime_type || self.charset || self.apple || self.extension)

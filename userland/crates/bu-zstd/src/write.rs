@@ -312,13 +312,13 @@ fn squeeze(weights: &[usize]) -> Option<Vec<u8>> {
     (out.len() < 128).then_some(out)
 }
 
-/// Literals with a Huffman tree, when that is smaller than storing them.
-fn huffman(literals: &[u8]) -> Option<Vec<u8>> {
-    if literals.len() < 64 {
-        return None;
-    }
-    let counts = histogram(literals.iter().map(|&b| b as usize), 256);
-    let lengths = lengths(&counts)?;
+/// A Huffman code and its length.
+type Code = (usize, usize);
+
+/// A Huffman tree's description (section 4.2.1), and each symbol's code and
+/// its length.
+fn tree(counts: &[usize]) -> Option<(Vec<u8>, Vec<Code>)> {
+    let lengths = lengths(counts)?;
     let log = lengths.iter().copied().max()?;
     let weights: Vec<usize> = lengths
         .iter()
@@ -353,6 +353,41 @@ fn huffman(literals: &[u8]) -> Option<Vec<u8>> {
             slot += 1 << (weight - 1);
         }
     }
+    Some((body, codes))
+}
+
+/// Add one to each count, so that a table has every symbol.
+fn all(counts: &[usize]) -> Vec<usize> {
+    counts.iter().map(|n| 8 * n + 1).collect()
+}
+
+/// The tables of a dictionary (section 5): literals, then the codes of
+/// offsets, match lengths, and literal lengths.
+pub(super) fn tables(literals: &[usize], codes: &[Vec<usize>; 3]) -> Vec<u8> {
+    let mut literals = all(literals);
+    let mut out = loop {
+        if let Some((head, _)) = tree(&literals) {
+            break head;
+        }
+        // Weights that vary too much, or not at all, have no description.
+        literals.iter_mut().for_each(|n| *n = *n / 4 + 1);
+        literals[usize::from(b' ')] += literals.iter().sum::<usize>() / 16;
+    };
+    for (counts, log) in codes.iter().zip([8, 9, 9]) {
+        let total: usize = counts.iter().sum();
+        let log = if total == 0 { 6 } else { log };
+        out.extend(describe(&normalize(&all(counts), log), log));
+    }
+    out
+}
+
+/// Literals with a Huffman tree, when that is smaller than storing them.
+fn huffman(literals: &[u8]) -> Option<Vec<u8>> {
+    if literals.len() < 64 {
+        return None;
+    }
+    let counts = histogram(literals.iter().map(|&b| b as usize), 256);
+    let (mut body, codes) = tree(&counts)?;
     let stream = |part: &[u8]| {
         let mut bits = Bits::default();
         for &b in part.iter().rev() {

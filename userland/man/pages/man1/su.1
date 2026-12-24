@@ -53,5 +53,9 @@ Show this help and exit.
 Show version information and exit.
 .SH EXIT STATUS
 The status of the shell or command, 128 plus the signal number if a signal ended it, 126 if it cannot run, 127 if it does not exist, or 1 if su itself failed.
+.SH FILES
+.TP
+.I /var/log/auth.log
+One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.

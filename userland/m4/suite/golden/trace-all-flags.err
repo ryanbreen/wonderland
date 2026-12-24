@@ -1,0 +1,31 @@
+m4debug: input read from main
+m4trace:main:1: -1- id 1: define ...
+m4trace:main:1: -1- id 1: define(`add', `eval($1+$2)') -> ???
+m4trace:main:1: -1- id 1: define(...)
+m4trace:main:1: -1- id 2: dnl ...
+m4trace:main:1: -1- id 2: dnl -> ???
+m4trace:main:1: -1- id 2: dnl
+m4trace:main:2: -1- id 3: add ...
+m4trace:main:2: -2- id 4: len ...
+m4trace:main:2: -2- id 4: len(`abc') -> ???
+m4trace:main:2: -2- id 4: len(...) -> `3'
+m4trace:main:2: -1- id 3: add(`1', `3') -> ???
+m4trace:main:2: -1- id 3: add(...) -> `eval(1+3)'
+m4trace:main:2: -1- id 5: eval ...
+m4trace:main:2: -1- id 5: eval(`1+3') -> ???
+m4trace:main:2: -1- id 5: eval(...) -> `4'
+m4trace:main:3: -1- id 6: include ...
+m4trace:main:3: -1- id 6: include(`more') -> ???
+m4debug:main:3: input read from more
+m4trace:main:3: -1- id 6: include(...)
+m4trace:more:1: -1- id 7: incr ...
+m4trace:more:1: -1- id 7: incr(`4') -> ???
+m4trace:more:1: -1- id 7: incr(...) -> `5'
+m4debug:more:2: input reverted to main, line 3
+m4trace:main:3: -1- id 8: add ...
+m4trace:main:3: -1- id 8: add(`2', `2') -> ???
+m4trace:main:3: -1- id 8: add(...) -> `eval(2+2)'
+m4trace:main:3: -1- id 9: eval ...
+m4trace:main:3: -1- id 9: eval(`2+2') -> ???
+m4trace:main:3: -1- id 9: eval(...) -> `4'
+m4debug:main:5: input exhausted

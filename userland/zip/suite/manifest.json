@@ -103,6 +103,20 @@
     {"id": "literal-delete", "argv": ["-nw", "-d", "all.zip", "[b]", "c", "-x", "[c]"], "source": "gnu", "fixture": "literal", "tree": ["all.zip"]},
     {"id": "literal-missing", "argv": ["-nw", "-X0", "all.zip", "[b]"], "source": "gnu", "fixture": "literal", "tree": ["all.zip"]},
     {"id": "literal-tree", "argv": ["-nw", "-R", "-sf", "out.zip", "[b]"], "source": "gnu", "fixture": "literal"},
-    {"id": "volumes-test", "argv": ["-X0", "-s", "64k", "-T", "-TT", "test -s", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]}
+    {"id": "volumes-test", "argv": ["-X0", "-s", "64k", "-T", "-TT", "test -s", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
+    {"id": "sealed", "argv": ["-v", "-X0", "-P", "secret", "out.zip", "long", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "sealed-tree", "argv": ["--password=secret", "-r", "out.zip", "d", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "sealed-empty", "argv": ["-P", "", "out.zip", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "sealed-unasked", "argv": ["-e", "out.zip", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "volumes-wait", "argv": ["-X0", "-s", "64k", "-sp", "-sb", "out.zip", "big"], "source": "gnu", "fixture": "big"},
+    {"id": "fifo", "argv": ["-X0", "-FI", "out.zip", "b"], "source": "gnu", "tree": ["out.zip"], "fixture": "files"},
+    {"id": "log", "argv": ["-X0", "-lf", "zip.log", "-li", "out.zip", "b"], "source": "gnu", "tree": ["out.zip"], "fixture": "files"},
+    {"id": "log-append", "argv": ["-X0", "-la", "-lf", "text", "out.zip", "b"], "source": "gnu", "tree": ["out.zip"], "fixture": "files"},
+    {"id": "license", "argv": ["-L"], "source": "manual"},
+    {"id": "help", "argv": ["-h"], "source": "manual"},
+    {"id": "more-help", "argv": ["-h2"], "source": "manual"},
+    {"id": "show-options", "argv": ["-so"], "source": "manual"},
+    {"id": "sealed-ask", "argv": ["--encrypt", "-T", "out.zip", "b"], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"wait": "Enter password:", "row": 1, "col": 1}, {"send": "secret\n"}, {"wait": "Verify password:", "row": 2, "col": 1}, {"send": "secret\n"}, {"exit": true}], "fixture": "files"},
+    {"id": "sealed-differ", "argv": ["-e", "out.zip", "b"], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"wait": "Enter password:", "row": 1, "col": 1}, {"send": "secret\n"}, {"wait": "Verify password:", "row": 2, "col": 1}, {"send": "other\n"}, {"exit": true}], "fixture": "files"}
   ]
 }

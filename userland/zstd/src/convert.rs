@@ -1,7 +1,7 @@
 //! Open inputs, choose and write outputs, and run a codec between them.
 use crate::{
-    options::{Format, Mode, Options, Output},
-    report::{self, Progress},
+    options::{refuse, Format, Mode, Options, Output, Refusal},
+    report::{self, Progress, Trace},
 };
 use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
@@ -12,13 +12,14 @@ use std::{
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
     io::{self, BufReader, BufWriter, IsTerminal, Read, Seek, SeekFrom, Write},
     os::{
-        fd::AsFd,
+        fd::{AsFd, OwnedFd},
         unix::{
             ffi::OsStrExt,
             fs::{FileTypeExt, MetadataExt, PermissionsExt},
         },
     },
     path::{Component, Path, PathBuf},
+    time::Instant,
 };
 
 const STDIN: &[u8] = b"/*stdin*\\";
@@ -51,6 +52,15 @@ enum Failure {
     Shown,
 }
 type Attempt<T> = Result<T, Failure>;
+
+/// What became of an input.
+enum Done {
+    Zstd,
+    /// Another format was read or written.
+    Other,
+    /// It was only copied.
+    Copy,
+}
 
 /// The place where outputs go: standard output, one file, or a file for each.
 enum Sink<'a> {
@@ -168,6 +178,7 @@ pub struct Run<'a> {
     /// What no output may replace: the inputs, also those that are skipped, and
     /// the outputs placed so far.
     taken: RefCell<BTreeSet<Id>>,
+    trace: Option<Trace>,
 }
 
 /// A yes or no from standard input.
@@ -191,7 +202,67 @@ impl<'a> Run<'a> {
             dictionary: dictionary.map(|(d, _)| d),
             source,
             taken,
+            trace: None,
         }
+    }
+    /// Open the file of --trace, which must not be one that the run needs: a
+    /// line in a dictionary would make what was compressed with it unreadable.
+    pub fn trace(
+        &mut self,
+        path: &OsStr,
+        version: &str,
+        files: &[OsString],
+    ) -> Result<(), Refusal> {
+        let refused = |why: &str| {
+            refuse(
+                1,
+                [b"zstd: ", path.as_bytes(), why.as_bytes(), b"\n"].concat(),
+            )
+        };
+        let outputs: Vec<PathBuf> = match &self.o.output {
+            _ if self.o.mode == Mode::Test => Vec::new(),
+            Output::File(path) => vec![path.into()],
+            Output::Stdout => Vec::new(),
+            Output::Beside => files.iter().flat_map(|f| self.beside(f).ok()).collect(),
+        };
+        let open = |fd: io::Result<OwnedFd>| fd.and_then(|fd| File::from(fd).metadata()).ok();
+        let mut streams = Vec::new();
+        if files.iter().any(|f| f == "-") {
+            streams.extend(open(io::stdin().as_fd().try_clone_to_owned()));
+        }
+        // What standard input holds goes to standard output unless -o is given.
+        // A test writes no results.
+        let piped = matches!(self.o.output, Output::Beside) && !streams.is_empty();
+        let writes = piped || matches!(self.o.output, Output::Stdout);
+        if writes && self.o.mode != Mode::Test {
+            streams.extend(open(io::stdout().as_fd().try_clone_to_owned()));
+        }
+        // A terminal or /dev/null can serve as several files. An input that was
+        // missing can be the trace itself, once that is made.
+        let inputs = files.iter().filter(|f| *f != "-").map(Path::new);
+        let busy = |m: &Metadata| {
+            let names = outputs.iter().map(PathBuf::as_path).chain(inputs.clone());
+            let found = names.filter_map(|p| fs::metadata(p).ok());
+            !m.file_type().is_char_device()
+                && (self.taken.borrow().contains(&id(m))
+                    || found
+                        .chain(streams.iter().cloned())
+                        .any(|f| id(&f) == id(m)))
+        };
+        let trace = Trace::new(path, version, busy)
+            .map_err(|e| refused(&format!(": {}", bu_diag::file_error(&e))))?;
+        if trace.is_none() {
+            for file in inputs {
+                if let Err(e) = fs::metadata(file) {
+                    let why = bu_diag::file_error(&e);
+                    return Err(refuse(1, bu_zstd::cannot_stat(file.as_os_str(), &why)));
+                }
+            }
+            let why = " is an input, a dictionary, or an output; --trace needs its own file";
+            return Err(refused(why));
+        }
+        self.trace = trace;
+        Ok(())
     }
     fn say(&self, level: i32, text: impl AsRef<[u8]>) {
         if self.o.display >= level {
@@ -633,6 +704,7 @@ impl<'a> Run<'a> {
         if restores {
             with(&|p| p.start());
         }
+        let start = Instant::now();
         let reader = Count(input, &from, &tick);
         let copied = match sink {
             Sink::None => self.convert(reader, Count(io::sink(), &to, &tick), size),
@@ -650,10 +722,25 @@ impl<'a> Run<'a> {
         };
         with(&|p| p.clear());
         let sizes = (from.get(), to.get());
+        // As with the reference, the other formats leave no line.
+        if let (Some(trace), Ok(Done::Zstd)) = (&self.trace, &copied) {
+            let level = if restores { None } else { Some(self.o.level) };
+            // One piece of work is too short to share.
+            let shared = self.o.workers > 1 && sizes.0 > 512 << 10;
+            let workers = if shared && !restores {
+                self.o.workers
+            } else {
+                0
+            };
+            let dictionary = self.dictionary.as_ref().map_or(0, Dictionary::len);
+            trace
+                .add(level, workers, dictionary, sizes, start.elapsed())
+                .map_err(|e| failed(b"trace", &e))?;
+        }
         match copied {
             Err(e) => Err(self.explain(name, &e)),
-            Ok(true) => Ok(sizes),
-            Ok(false) => {
+            Ok(Done::Copy) => Ok(sizes),
+            Ok(_) => {
                 if place.1 == 1 && !self.quiet() {
                     let summary = match self.restores() {
                         true => report::restored(name, sizes.1),
@@ -666,13 +753,12 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Returns true when the input was only copied.
     fn convert(
         &self,
         mut input: impl Read,
         out: impl Write,
         size: Option<u64>,
-    ) -> io::Result<bool> {
+    ) -> io::Result<Done> {
         let level = self.o.level.clamp(1, 9) as u8;
         if !self.restores() {
             match self.o.format {
@@ -687,6 +773,7 @@ impl<'a> Run<'a> {
                     };
                     let (settings, _) = self.o.settings(size, self.dictionary.as_ref());
                     bu_zstd::encode_with((&head[..]).chain(input), out, &settings)?;
+                    return Ok(Done::Zstd);
                 }
                 Format::Gzip => {
                     let (mut input, mut out) = (BufReader::new(input), BufWriter::new(out));
@@ -710,8 +797,9 @@ impl<'a> Run<'a> {
                     out.flush()?;
                 }
             }
-            return Ok(false);
+            return Ok(Done::Other);
         }
+        let mut done = Done::Other;
         let mut head = Vec::new();
         input.by_ref().take(6).read_to_end(&mut head)?;
         let whole = (&head[..]).chain(input);
@@ -735,8 +823,7 @@ impl<'a> Run<'a> {
             }
             _ if copies && bu_zstd::is_plain(&head) => {
                 io::copy(&mut { whole }, &mut out)?;
-                out.flush()?;
-                return Ok(true);
+                done = Done::Copy;
             }
             _ => {
                 let limits = Limits {
@@ -746,10 +833,11 @@ impl<'a> Run<'a> {
                 };
                 // The decoder writes whole blocks.
                 bu_zstd::decode_with(whole, &mut out, &limits)?;
+                done = Done::Zstd;
             }
         }
         out.flush()?;
-        Ok(false)
+        Ok(done)
     }
 
     /// The reference's words for a failure, where a capture shows them.

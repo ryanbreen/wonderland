@@ -48,6 +48,8 @@ pub(super) struct Writer<'a, W> {
     failure: Option<io::Error>,
     dest: Option<Identity>,
     inodes: BTreeMap<Identity, u64>,
+    /// How many files have a new inode number.
+    numbered: u64,
     links: BTreeMap<Identity, Link>,
     walk: ignore::Walk,
     pending: BTreeMap<Identity, Vec<(PathBuf, Entry)>>,
@@ -106,7 +108,9 @@ impl<W: Write> Writer<'_, W> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
         let mut data = None;
-        let collect = self.o.xattrs.enabled && matches!(e.kind(), FILE | DIR) && !e.hard;
+        let labels = self.o.labels.acls || self.o.labels.selinux;
+        let collect =
+            (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
         if e.stored > 0 || collect {
             let mut file = match self.o.metadata.open(p) {
                 Err(e) if self.o.ignore_failed => {
@@ -120,7 +124,10 @@ impl<W: Write> Writer<'_, W> {
                 return Err(bad("source changed before reading"));
             }
             if collect {
-                e.xattrs = self.o.xattrs.collect(&file)?;
+                if self.o.xattrs.enabled {
+                    e.xattrs = self.o.xattrs.collect(&file)?;
+                }
+                e.labels = tar::acls::Labels::collect(self.o, &file, source.mode())?;
             }
             let has_data = e.stored > 0;
             if has_data && self.o.sparse && matches!(self.format, Format::Gnu | Format::Pax) {
@@ -195,8 +202,11 @@ impl<W: Write> Writer<'_, W> {
                 self.reject_source(original, "utime", err)?;
             }
         }
-        if !self.o.tar && self.o.verbose {
-            display::listing(self.o, &e, 0, &e.name)?;
+        if !self.o.tar {
+            // A linked file was named when it was read, before its group was complete.
+            if !original.is_empty() {
+                cpio::pass::done(self.o, &e, &e.name)?;
+            }
         }
         Ok(complete)
     }
@@ -231,10 +241,25 @@ impl<W: Write> Writer<'_, W> {
             return Err(bad("archive name too long"));
         }
         let p = root.base.join(path(name));
+        let cut = if self.o.tar {
+            self.o.unrooted(name, false)?
+        } else {
+            0
+        };
         let m = match self.o.source_metadata(&p) {
             Err(e) if self.o.ignore_failed => return self.reject_source(name, "stat", e),
             Err(e) if self.o.tar && e.kind() == io::ErrorKind::NotFound => {
                 return Err(tar::edit::missing(name, "stat")?);
+            }
+            Err(e) if !self.o.tar => {
+                let reason = bu_diag::file_error(&e);
+                return Err(report(&[
+                    b"cpio: ",
+                    name,
+                    b": Cannot stat: ",
+                    reason.as_bytes(),
+                    b"\n",
+                ]));
             }
             other => other?,
         };
@@ -292,14 +317,20 @@ impl<W: Write> Writer<'_, W> {
             return Ok(());
         }
         let mut archive_name = name;
-        if !self.o.absolute {
-            while let Some(rest) = archive_name.strip_prefix(b"/") {
-                archive_name = rest
+        if self.o.tar {
+            archive_name = &name[cut..];
+            if archive_name.is_empty() {
+                archive_name = b".";
             }
-        }
-        if !self.o.tar {
+        } else {
+            if self.o.cpio.relative && name.starts_with(b"/") {
+                archive_name = &name[self.o.unrooted(name, false)?..];
+            }
             while let Some(rest) = archive_name.strip_prefix(b"./") {
-                archive_name = rest
+                archive_name = rest;
+                while let Some(rest) = archive_name.strip_prefix(b"/") {
+                    archive_name = rest;
+                }
             }
         }
         let size = if kind == FILE { m.len() } else { 0 };
@@ -341,9 +372,12 @@ impl<W: Write> Writer<'_, W> {
             if track_link {
                 if let Some(old) = self.links.get(&id) {
                     e.hard = true;
-                    e.link = self.o.rewrite(old.first.clone(), 2)?;
+                    let cut = self.o.unrooted(&old.first, true)?;
+                    e.link = self.o.rewrite(old.first[cut..].to_vec(), 2)?;
                     e.stored = 0;
                     e.size = 0
+                } else {
+                    self.o.unrooted(name, true)?;
                 }
             }
         } else {
@@ -357,8 +391,21 @@ impl<W: Write> Writer<'_, W> {
                 e.id.0 &= 0o777777
             }
             if self.o.renumber {
-                let n = self.inodes.len() as u64;
-                e.id.1 = *self.inodes.entry(id).or_insert(n)
+                // Only the number of a linked file means anything, so it alone
+                // must differ from the numbers already in an archive that grows.
+                let linked = m.nlink() > 1 && kind != DIR;
+                e.id.1 = match self.inodes.get(&id) {
+                    Some(&n) if linked => n,
+                    _ => {
+                        let mut n = self.numbered;
+                        self.numbered += 1;
+                        if linked {
+                            n += self.o.cpio.resume.map_or(0, |(_, inode)| inode);
+                            self.inodes.insert(id, n);
+                        }
+                        n
+                    }
+                };
             } else {
                 e.id.1 &= match self.format {
                     Format::Bin => 65535,
@@ -368,6 +415,7 @@ impl<W: Write> Writer<'_, W> {
             }
             // cpio(5) new ASCII: hard-linked files carry data only on the last record.
             if kind == FILE && m.nlink() > 1 && matches!(self.format, Format::Newc | Format::Crc) {
+                cpio::pass::done(self.o, &e, &e.name)?;
                 let group = self.pending.entry(id).or_default();
                 group.push((p, e));
                 if group.len() as u64 == m.nlink() {
@@ -423,7 +471,7 @@ impl<W: Write> Writer<'_, W> {
                 self.links
                     .entry(id)
                     .or_insert_with(|| Link {
-                        first: archive_name.to_vec(),
+                        first: name.to_vec(),
                         expected: m.nlink(),
                         stored: 0,
                     })
@@ -514,6 +562,9 @@ pub(super) fn run(
         .transpose()?;
     let file = (o.archive != b"-")
         .then(|| {
+            if let Some((end, _)) = o.cpio.resume {
+                return o.reopen(end);
+            }
             o.backup.archive(path(&o.archive))?;
             if o.volume.multi {
                 tar::volume::output(path(&o.archive))
@@ -524,6 +575,7 @@ pub(super) fn run(
                     .truncate(true)
                     .read(o.tar && o.verify)
                     .open(path(&o.archive))
+                    .map_err(|err| o.unopened(err))
             }
         })
         .transpose()?;
@@ -537,7 +589,7 @@ pub(super) fn run(
             o,
             dest,
             sink,
-            0,
+            o.cpio.resume.map_or(0, |(end, _)| end),
             &tar::edit::Times::default(),
             backup.as_mut(),
             rejected,
@@ -591,6 +643,7 @@ pub(super) fn archive(
         failure: None,
         dest,
         inodes: BTreeMap::new(),
+        numbered: 0,
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),
@@ -639,11 +692,9 @@ pub(super) fn archive(
     } else {
         cpio::finish(w, format)?;
         // GNU cpio default block size.
-        zeros(w, pad(w.pos, 512))?;
+        zeros(w, pad(w.pos, o.cpio.block.unwrap_or(512)))?;
         w.flush()?;
-    }
-    if !o.tar && !o.quiet {
-        cpio::blocks(w.pos)
+        o.blocks(w.pos - o.cpio.resume.map_or(0, |(end, _)| end));
     }
     writer.failure.map_or(Ok(()), Err)
 }
@@ -671,6 +722,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         failure: None,
         dest: None,
         inodes: BTreeMap::new(),
+        numbered: 0,
         links: BTreeMap::new(),
         walk: ignore::Walk::default(),
         pending: BTreeMap::new(),

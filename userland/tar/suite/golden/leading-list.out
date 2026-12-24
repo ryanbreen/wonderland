@@ -1,0 +1,3 @@
+-rw-r--r-- user/group        6 2000-01-01 00:00 /data/one
+-rw-r--r-- user/group        7 2000-01-01 00:00 ../data/two
+hrw-r--r-- user/group        0 2000-01-01 00:00 ../data/again link to data/two

@@ -1,0 +1,3 @@
+divert(1)never
+divert(0)now
+m4exit(3)

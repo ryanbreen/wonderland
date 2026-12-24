@@ -1,0 +1,2 @@
+{prog}:stdin:1: Warning: definition of `f' contains sequence `ab!'
+{prog}:stdin:1: Warning: definition of `f' contains sequence `cd!'
