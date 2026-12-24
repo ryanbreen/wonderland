@@ -8,7 +8,7 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 // Safe, portable portions of Breenix's FIPS 197 and RFC 8439
 // implementations, kept self-contained for the portable core.
-mod aes;
+pub mod aes;
 mod cbc;
 mod cert;
 mod chacha;

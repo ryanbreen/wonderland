@@ -118,7 +118,8 @@ leave out the archive and its comment, and given twice, all but the lines of the
 .BI \-P " password"
 Use this password for encrypted members. Other users can see it in the list of
 processes. Without this option, unzip asks on the terminal, at most three times for a member, and
-tries a password that was right for the others too. An empty answer leaves out all that follow.
+tries the last answer for the others too. An empty answer that is not the password leaves out all that
+follow. A password that does not fit is also tried as MS-DOS would have it: from Latin-1 to code page 850.
 .TP
 .BR \-a ", " \-aa ", " \-b
 Convert the ends of lines, CR LF and CR, to LF, and leave out Control-Z, in members that the archive
@@ -166,20 +167,50 @@ A dash in front of a letter turns the option off, as in
 .BR UNZIP ", " UNZIPOPT
 Options that go before the ones on the command line. The second counts if the first is not set or
 empty. Quotes hold words together.
+.SH ENCRYPTED MEMBERS
+The traditional encryption keeps out only a casual reader. The method that WinZip published as AE-1 and
+AE-2, with AES and keys of 128, 192, or 256 bits, is a strong one. The original unzip leaves such members out,
+so other programs need another tool for them, such as 7z. Their data have a code that shows any change. It
+is at the end, so with
+.B \-p
+and
+.B \-c
+the data are written before it is checked. Look at the exit status.
+.PP
+The strong encryption of PKWARE is not supported.
+.SH ARCHIVES IN SEVERAL PARTS
+.BR zip (1)
+with
+.B \-s
+writes NAME.z01, NAME.z02, and so on, and NAME.zip as the last part. Name the last one, with the others in the
+same directory. A file with all parts one after the other works as well, if all but the last have the same
+size. The original unzip gets only at members that are wholly in the last part, and so does this one if a
+part is missing.
+.PP
+Some archives in parts do not open. If all disks of a set have a file of the same name, give the files the names
+above first. If a program just cut a whole archive in pieces, such as NAME.zip.001, join them with
+.BR cat (1).
 .SH LIMITS
-Members that are stored, or packed with deflate, bzip2, LZMA, or xz, are unpacked. Those packed with
-shrink, reduce, implode, Deflate64, PPMd, WavPack, or a method of PKWARE or IBM are left out, with exit
-status 81. Traditional encryption works, but strong encryption and AES do not.
+Members that are stored, or packed with deflate, Deflate64, bzip2, LZMA, or xz, are unpacked. Those packed with
+shrink, reduce, implode, PPMd, WavPack, or a method of PKWARE or IBM are left out, with exit status 81.
 .PP
 The options
 .BR \-M ,
-.BR \-O ,
-.BR \-I ,
+which shows a page at a time,
 .BR \-F ,
 and
 .B \-:
-are refused. Names keep the bytes that the archive has, whatever its system or the locale. An archive in
-several parts has to be joined first.
+are refused. So are
+.BR \-O ,
+.BR \-I ,
+and
+.BR \-i ,
+which name a character set in some versions of unzip. Debian's does not have them.
+.PP
+Names keep the bytes that the archive has, whatever the locale, with one exception. The names and comments
+of members from MS-DOS, OS/2, and version 5.0 of Windows NT go from code page 850 to Latin-1, as in the
+original. Those that are UTF-8 or have a character that Latin-1 lacks stay as they are, while the
+original changes them to something else.
 .PP
 A directory may take up to 16 MiB and have up to 131072 members, and the members to unpack may have 16 GiB
 in all. LZMA and xz may use 72 MiB of memory. An archive on standard input is kept in memory, and may have
