@@ -42,7 +42,10 @@ Allow this many seconds between sends. The default is one second.
 Fractional seconds down to one millisecond are accepted.
 .TP
 .BR \-l ", " \-\-preload
-Send this many requests at once first.
+Send this many requests at once first. The one that is due anyway follows
+at once, and \-c does not hold any of these back. So "\-c 1 \-l 1" sends two
+requests and ends with the first reply, and counts the other one as lost, as
+the reference does.
 .TP
 .BR \-n ", " \-\-numeric
 Show no names of hosts that report errors.
