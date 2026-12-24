@@ -656,12 +656,40 @@ fn a_refused_command_leaves_the_staged_files_of_another() {
     for name in staged {
         fs::write(file(name), "theirs").unwrap();
     }
-    for line in ["groupadd new", "userdel ann", "chage -M 30 ann", "grpck -s", "passwd -l ann", "useradd -D -g no"] {
-        assert!(!attempt(&root, line).status.success(), "{line}");
-        for name in staged {
+    // Nobody locks this one, so not even a command that succeeds takes its name.
+    fs::create_dir_all(file("default")).unwrap();
+    fs::write(file("default/useradd+"), "theirs").unwrap();
+    let staged = [&staged[..], &["default/useradd+"]].concat();
+    for (line, works) in [
+        ("groupadd new", false),
+        ("userdel ann", false),
+        ("chage -M 30 ann", false),
+        ("grpck -s", false),
+        ("passwd -l ann", false),
+        ("useradd -D -g no", false),
+        ("useradd -D -b /srv", true),
+    ] {
+        assert_eq!(attempt(&root, line).status.success(), works, "{line}");
+        for name in &staged {
             assert!(file(name).exists(), "{line} removed {name}");
         }
     }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A new subuid that the journal could not read back would leave every later
+/// edit of the accounts to an administrator.
+#[test]
+fn a_file_that_grows_past_the_limit_changes_nothing() {
+    let root = tree("ranges-limit", true);
+    let line = "svc:100000:65536\n";
+    let text = line.repeat((1 << 20) / line.len());
+    fs::write(root.join("etc/subuid"), &text).unwrap();
+    let done = attempt(&root, "usermod --add-subuids 200000-265535 ann");
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(said.contains("subuid would exceed 1 MiB"), "{said}");
+    assert_eq!(fs::read_to_string(root.join("etc/subuid")).unwrap(), text);
+    command(&root, "groupadd new");
     fs::remove_dir_all(&root).unwrap();
 }
 

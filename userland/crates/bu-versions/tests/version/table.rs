@@ -477,6 +477,7 @@ const COMMANDS: &[Row] = &[
     ("su", "su", portable!(::su::main)),
     ("sudo", "sudo", portable!(::sudo::main)),
     ("sudoedit", "sudoedit", portable!(::sudoedit::main)),
+    ("sudoreplay", "sudoreplay", portable!(::sudoreplay::main)),
     ("sulogin", "sulogin", portable!(::sulogin::main)),
     ("sum", "sum", portable!(::sum::main)),
     ("swaplabel", "swaplabel", portable!(::swaplabel::main)),

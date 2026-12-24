@@ -8,6 +8,13 @@ Authenticate to update your own entry. CHFN_RESTRICT in login.defs controls allo
 Without this setting, only root may change the profile.
 The login, password placeholder, profile, home, and shell must fit in
 1024 bytes including their terminating NULs.
+.PP
+Without an option that sets a field, chfn asks for each one, and shows its value.
+An empty line keeps the value, and a line of blanks clears it.
+Blanks around a new value are left out.
+Root is asked for the other information too, and for everyone else it stays as it is.
+Fields that CHFN_RESTRICT does not allow are shown and not asked for.
+A line may have up to 1024 bytes.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

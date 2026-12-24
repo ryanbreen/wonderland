@@ -455,6 +455,7 @@ stty
 su
 sudo
 sudoedit
+sudoreplay
 sulogin
 sum
 swaplabel
@@ -624,6 +625,7 @@ crates/bu-inet
 crates/bu-initctl
 crates/bu-intarg
 crates/bu-io
+crates/bu-iolog
 crates/bu-keyboard
 crates/bu-lines
 crates/bu-locale

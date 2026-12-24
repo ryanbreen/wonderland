@@ -82,10 +82,6 @@ const ALIASES: [(&str, Kind); 5] = [
     ("Cmnd_Alias", Kind::Command),
     ("Cmd_Alias", Kind::Command),
 ];
-/// Tags that ask for what this does not carry out. Their opposites say what is
-/// so in any case, and are taken.
-const LACKING: [Tag; 3] = [Tag::Intercept, Tag::LogInput, Tag::LogOutput];
-
 /// The tag that a word names, and whether the word turns it on.
 fn tag(word: &str) -> Option<(Tag, bool)> {
     let named = |&(tag, on, off, _)| match word {
@@ -886,7 +882,8 @@ impl<'a> Parser<'a> {
                     self.at = start;
                     break;
                 };
-                if on && LACKING.contains(&tag) {
+                // Its opposite says what is so in any case, and is taken.
+                if on && tag == Tag::Intercept {
                     self.at = start;
                     return refused(format!("the tag {word}"));
                 }

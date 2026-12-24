@@ -437,6 +437,7 @@ runuser = { path = "../../runuser" }
 sulogin = { path = "../../sulogin" }
 sudo = { path = "../../sudo" }
 sudoedit = { path = "../../sudoedit" }
+sudoreplay = { path = "../../sudoreplay" }
 visudo = { path = "../../visudo" }
 vlock = { path = "../../vlock" }
 ss = { path = "../../ss" }
