@@ -224,7 +224,7 @@ fn name(s: &str) -> bool {
 pub fn word(s: &str) -> &str {
     let part = |b: &u8| id_start(*b) || b.is_ascii_digit();
     let len = if name(s) {
-        s.bytes().take_while(|b| part(b)).count()
+        s.bytes().take_while(part).count()
     } else {
         0
     };

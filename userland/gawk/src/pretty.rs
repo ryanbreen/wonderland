@@ -101,7 +101,8 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
             Item::Rule(_) => None,
         })
         .collect();
-    functions.sort_by_key(|f| f.0);
+    // Those of awk come first.
+    functions.sort_by_key(|f| (f.0.contains("::"), f.0));
     if counts.is_some() && !functions.is_empty() {
         p.out += "\n\t# Functions, listed alphabetically\n";
     }
