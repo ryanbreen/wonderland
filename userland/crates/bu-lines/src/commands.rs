@@ -185,6 +185,12 @@ pub(crate) enum Later {
     Global(Vec<u64>, Vec<u8>),
 }
 
+impl Later {
+    pub(crate) fn is_global(&self) -> bool {
+        matches!(self, Self::Lines(_, true) | Self::Global(..))
+    }
+}
+
 impl Editor {
     /// Run commands with one on each line, until one asks something.
     fn run_list(&mut self, list: &mut &[u8], out: &mut dyn Write) -> Result<()> {
@@ -227,6 +233,14 @@ impl Editor {
             }
             Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut io::empty(), out),
         }
+    }
+    /// End the editor, unless there is text to save. ed says so once.
+    fn leave_text(&mut self, force: bool) -> Result<()> {
+        if !force && self.buffer.modified() && (!self.warned || self.options.ex) {
+            return Err(MODIFIED);
+        }
+        self.quit = true;
+        Ok(())
     }
     /// Undo or redo. On the screen the other commands of the line run when there is nothing.
     fn undone(
@@ -316,6 +330,7 @@ impl Editor {
         if self.in_global {
             return Err("Cannot nest global commands");
         }
+        self.substituted = (0, 0);
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
@@ -407,7 +422,12 @@ impl Editor {
         self.depth += 1;
         let result = (|| {
             while let Some(line) = command_line(&mut reader)? {
-                self.command(&line, &mut reader, out)?;
+                // Measured: on the screen all of the file is one change for undo.
+                if self.ask {
+                    self.execute(&line, &mut reader, out)?;
+                } else {
+                    self.command(&line, &mut reader, out)?;
+                }
                 if self.quit {
                     break;
                 }
@@ -799,7 +819,9 @@ impl Editor {
                 }
                 self.file_command(cmd, range, s.trim_ascii_start(), force, out)?;
                 if cmd == b'X' {
-                    self.quit = true
+                    // Measured: wq does not leave text that its file does not have, in ed
+                    // and in ex.
+                    self.leave_text(force)?;
                 }
             }
             b'!' => self.escape(range, s, out)?,
@@ -896,10 +918,7 @@ impl Editor {
                 if !ex {
                     self.print_suffix(s)?;
                 }
-                if cmd == b'q' && !force && self.buffer.modified() && (!self.warned || ex) {
-                    return Err(MODIFIED);
-                }
-                self.quit = true
+                self.leave_text(force || cmd == b'Q')?;
             }
             b'S' if ex => self.set(s, out)?,
             b'@' if ex => self.source(&self.filename(s.trim_ascii_start())?, out)?,

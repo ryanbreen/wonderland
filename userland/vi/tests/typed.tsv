@@ -931,3 +931,14 @@ abcdef\nq\n  xy\nabcdef	xjx1G:u|normal! aZ\r
 abcdef\nq\n  xy\nabcdef	xx:u|s/$/!/\ru
 abcdef\nq\n  xy\nabcdef	xx:undo|undo\r
 abcdef\nq\n  xy\nabcdef	xx:u\r:u\r
+  foo\nq	:s/foo/bar/|s/^  //|normal! x\r
+  foo\nq	:s/foo/bar/|s/^  //\rx
+  foo\nq	:s/foo/bar/|s/zzz//e|normal! x\r
+  foo\nq	:s/foo/bar/c|s/^  //|normal! x\ry
+  foo\nq	:s/foo/bar/|s/^  //|s/b/  b/|normal! x\r
+  foo\nq	:s/foo/bar/|>|normal! x\r	sw=2
+  foo\nq	:g/foo/s//bar/|s/^  //|normal! x\r
+foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d|undo\ry
+foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d\ryu
+foo\nfoo\nfoo\nfoo	:1s/foo/bar/|2d|undo\r
+foo\nfoo\nfoo\nfoo	:1s/foo/bar/c|2d|undo\rn

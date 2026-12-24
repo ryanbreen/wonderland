@@ -77,9 +77,10 @@ Print lines, with their numbers, or with the characters that do not show. = prin
 z a screen of lines, which z\-, z., z=, z^, and z+ place differently.
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
-Open, read, and write files, and leave. A name that starts with ! is a command to read from or to write
-to. w >>FILE adds to a file. With ! they go on where changes would be lost, those that another program made
-to the file too.
+Open, read, and write files, and leave. r !COMMAND reads from a command, and w !COMMAND writes to one,
+which saves nothing. w >>FILE adds to a file. wq and x do not leave while the file being edited lacks
+changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another
+program made to the file too.
 .TP
 .B n[ext], rew[ind], ar[gs]
 Go to the next file or the first one, and list them. N[ext] and prev[ious] go to the one before,

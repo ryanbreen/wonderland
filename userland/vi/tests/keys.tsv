@@ -163,6 +163,8 @@
 =	text 150	a\nb
 =	text 151	a\n  b\n\n c
 =	text 152	x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x
+=	text 153	  foo\nq
+=	text 154	foo\nfoo\nfoo\nfoo
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1096,6 +1098,17 @@ text 148	1	1		xjx1G:u|normal! aZ\r	bcdef\nqZ\n  xy\nabcdef\n	2	2	q
 text 148	1	1		xx:u|s/$/!/\ru	bcdef\nq\n  xy\nabcdef\n	1	1	b
 text 148	1	1		xx:undo|undo\r	=	1	1	b
 text 148	1	1		xx:u\r:u\r	=	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //|normal! x\r	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //\rx	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/zzz//e|normal! x\r	  ar\nq\n	1	3	b
+text 153	1	1		:s/foo/bar/c|s/^  //|normal! x\ry	ar\nq\n	1	1	b
+text 153	1	1		:s/foo/bar/|s/^  //|s/b/  b/|normal! x\r	  ar\nq\n	1	3	b
+text 153	1	1	sw=2	:s/foo/bar/|>|normal! x\r	    ar\nq\n	1	5	b
+text 153	1	1		:g/foo/s//bar/|s/^  //|normal! x\r	ar\nq\n	1	1	b
+text 154	1	1		:1s/foo/bar/c|2d|undo\ry	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/c|2d\ryu	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/|2d|undo\r	=	1	1	foo\n
+text 154	1	1		:1s/foo/bar/c|2d|undo\rn	=	2	1	foo\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

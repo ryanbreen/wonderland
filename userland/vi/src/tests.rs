@@ -315,6 +315,32 @@ fn a_visual_put_replaces_the_selection_as_one_change() {
     );
 }
 
+#[test]
+fn a_sourced_file_is_one_change_also_when_it_asks() {
+    // From Vim: :undo in the file takes back all that it did since the last answer began.
+    let path = std::env::temp_dir().join(format!("vi-source-{}", std::process::id()));
+    for (script, answers, after) in [
+        ("1s/foo/bar/\n2d\nundo", "", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/\n2d", "u", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/c\n2d", "y", "bar\nfoo\n"),
+        ("1s/foo/bar/c\n2d", "yu", "foo\nfoo\nfoo\n"),
+        ("1s/foo/bar/c\n2d\nundo", "y", "foo\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "yy", "bar\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "yn", "bar\nfoo\nfoo\n"),
+        ("1,2s/foo/bar/c\n2d\nundo", "nn", "foo\nfoo\nfoo\n"),
+    ] {
+        std::fs::write(&path, script).unwrap();
+        let keys = format!(":so {}\r{answers}", path.display());
+        let vi = edit(b"foo\nfoo\nfoo", keys.as_bytes());
+        assert_eq!(
+            vi.editor.buffer.bytes(),
+            after.as_bytes(),
+            "{script:?} {answers}"
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
 // The table's fields, as tests/keys.py quotes them.
 fn unquote(field: &str) -> Vec<u8> {
     let mut out = Vec::new();

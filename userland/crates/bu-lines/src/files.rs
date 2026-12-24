@@ -514,7 +514,9 @@ impl Editor {
     ) -> Result<()> {
         // Decide whether this is a shell command before expanding a
         // pathname. The current file's name may itself begin with '!'.
-        let pipe = arg.starts_with(b"!")
+        // Measured: of the commands of ex only :w and :r take a shell command. :wq, :x, :up,
+        // :sav, and :wn write a file of that name.
+        let pipe = arg.starts_with(b"!") && (!self.options.ex || matches!(cmd, b'w' | b'r' | b'f'))
             || (!self.options.ex && arg.is_empty() && self.name.starts_with(b"!"));
         let name = if arg.is_empty() {
             self.name.clone()
@@ -659,7 +661,8 @@ impl Editor {
                         self.io_error(&name, e);
                         self.blame(&name, "Cannot open output file")
                     })?;
-                    if full && cmd != b'W' && (!self.options.ex || current || self.name.is_empty())
+                    if full
+                        && (!self.options.ex || cmd != b'W' && (current || self.name.is_empty()))
                     {
                         self.buffer.saved()
                     }

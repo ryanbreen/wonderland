@@ -232,6 +232,96 @@ fn saveas_leaves_nothing_to_save_and_names_the_new_file() {
 }
 
 #[test]
+fn only_write_sends_the_text_to_a_command() {
+    // Measured in Vim: the others write a file whose name starts with !. The text of doc is
+    // saved only when :saveas has made that file the current one.
+    let name = format!("!true-{}", std::process::id());
+    for (command, saved, made) in [
+        ("w", false, false),
+        ("saveas", true, true),
+        ("wq", false, true),
+        ("x", false, true),
+        ("update", false, true),
+        ("wnext", false, true),
+    ] {
+        with_file("pipe", b"old\n", |e, _| {
+            run(e, "s/old/new/").unwrap();
+            let _ = run(e, format!("{command} {name}"));
+            let left = fs::read(&name);
+            let _ = fs::remove_file(&name);
+            assert_eq!(left.ok(), made.then(|| b"new\n".to_vec()), "{command}");
+            assert_eq!(e.buffer.modified(), !saved, "{command}");
+            assert!(!e.quit, "{command}");
+            assert_eq!(run(e, "q").is_ok(), saved, "{command}");
+        });
+    }
+}
+
+#[test]
+fn ed_does_not_quit_after_it_sent_the_text_to_a_command() {
+    let mut e = Editor::new(Options::default());
+    e.buffer.load(b"one\ntwo\n", false);
+    run(&mut e, "1d").unwrap();
+    assert_eq!(run(&mut e, "wq !cat >/dev/null"), Err(MODIFIED));
+    assert!(!e.quit);
+    run(&mut e, "q").unwrap();
+    assert!(e.quit);
+}
+
+/// An editor whose substitutions ask, as on the screen.
+fn asking(text: &[u8], line: &str) -> Editor {
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    e.ask = true;
+    e.buffer.load(text, false);
+    run(&mut e, line).unwrap();
+    e
+}
+
+#[test]
+fn what_waits_for_answers_goes_with_the_question() {
+    // The search for the second match takes too much work, so that it is refused.
+    let text = [b"foo\n", &b"a".repeat(60)[..], b"bc\n"].concat();
+    let refused = asking(&text, r"%s/foo\|\(a\+\)\+b\1c/bar/c|1d");
+    let interrupted = asking(b"foo\nfoo\n", "%s/foo/bar/c|1d");
+    for (mut e, key) in [(refused, b'y'), (interrupted, 3)] {
+        assert!(e.has_more());
+        assert!(e.reply(key).is_err());
+        assert!(e.question().is_none() && !e.has_more());
+        // The answers to another substitution do not run it.
+        e.buffer.load(b"zip\nzip\n", false);
+        run(&mut e, "%s/zip/zap/c").unwrap();
+        assert_eq!(e.reply(b'a'), Ok(Some((2, 0))));
+        assert!(!e.has_more());
+        assert_eq!(e.buffer.bytes(), b"zap\nzap\n");
+    }
+}
+
+#[test]
+fn each_substitution_of_a_line_has_its_own_count() {
+    // Measured: Vim says how many matches %s took, without those of the next command.
+    let text = b"foo\nfoo\nx\nx\nx\nfoo\n";
+    let mut e = asking(text, "%s/foo/bar/c|%s/x/y/c");
+    assert_eq!(e.reply(b'a'), Ok(Some((6, 0))));
+    assert_eq!(e.take_note(), "3 substitutions on 3 lines");
+    e.go_on(&mut io::sink()).unwrap();
+    assert_eq!(e.reply(b'l'), Ok(Some((3, 0))));
+    assert_eq!(e.take_note(), "");
+    // Those of :g are counted together, and said once.
+    let mut e = asking(text, "g/foo/s/foo/bar/c|s/a/A/");
+    for _ in 0..2 {
+        assert!(e.reply(b'y').unwrap().is_some());
+        assert_eq!(e.take_note(), "");
+        e.go_on(&mut io::sink()).unwrap();
+    }
+    e.reply(b'y').unwrap();
+    e.go_on(&mut io::sink()).unwrap();
+    assert_eq!(e.take_note(), "6 substitutions on 6 lines");
+}
+
+#[test]
 fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
     with_file("sort", b"\xff\nB\n\xfe\nb\n\xff\n", |e, _| {
         run(e, "sort iu").unwrap();

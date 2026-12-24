@@ -2,6 +2,7 @@
 //! (its reference manual, change.txt, sub-replace-special and s_flags).
 use super::{
     buffer::{Buffer, Text},
+    commands::Later,
     pattern::{Found, Pattern, Place, Source},
     substitute::Substitution,
     Editor, Result,
@@ -437,18 +438,28 @@ impl Editor {
             return Ok(false);
         };
         let found = asking.seek(&self.buffer);
-        if found != Ok(true) {
-            self.asking = None;
-            self.tell_last();
+        match found {
+            Ok(true) => {}
+            Ok(false) => self.end_asking(),
+            Err(_) => self.abandon(),
         }
         found
     }
 
-    /// Say how much was substituted, unless :g goes on to other lines.
-    fn tell_last(&mut self) {
-        if !self.in_global && self.later.is_empty() {
+    /// End a substitution that asks. It says how much it substituted, unless it is one of :g,
+    /// which says it at its end.
+    fn end_asking(&mut self) {
+        self.asking = None;
+        if !self.in_global && !self.later.iter().any(Later::is_global) {
             self.tell_substitutions();
         }
+    }
+
+    /// Give up a substitution that asks, with all that waits for its answers.
+    fn abandon(&mut self) {
+        self.asking = None;
+        self.later.clear();
+        self.tell_substitutions();
     }
 
     /// Answer the question with a key, as Vim has them: y, n, a for all, q, or l for the
@@ -462,14 +473,11 @@ impl Editor {
         self.buffer.focus(from.0);
         let yes = matches!(key, b'y' | b'a' | b'l');
         if key == 3 {
-            self.asking = None;
-            self.later.clear();
-            self.tell_substitutions();
+            self.abandon();
             return Err("Interrupted");
         }
         if !yes && key != b'n' {
-            self.asking = None;
-            self.tell_last();
+            self.end_asking();
             return Ok(Some(place));
         }
         loop {
@@ -486,8 +494,7 @@ impl Editor {
                 }
             }
             if key == b'l' {
-                self.asking = None;
-                self.tell_last();
+                self.end_asking();
                 return Ok(Some(place));
             }
             if !self.ask_next()? {

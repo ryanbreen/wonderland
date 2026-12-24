@@ -179,8 +179,8 @@ A command takes the lines that a range names: 5, 2,8, % for all lines, . for thi
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
 Save, also over a read-only file, to another file, at its end, or as the input of a command, save under
-a new name, save if something changed, and save and leave. When another program changed the file since vi
-read or wrote it, only :w! writes it.
+a new name, save if something changed, and save and leave. A command's input is not a saved file. When
+another program changed the file since vi read or wrote it, only :w! writes it.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.

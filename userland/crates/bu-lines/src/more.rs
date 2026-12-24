@@ -395,7 +395,7 @@ impl Editor {
             More::QuitAll => self.quit = true,
             More::Update => {
                 if self.buffer.modified() {
-                    self.file_command(b'w', range, args, bang, out)?;
+                    self.file_command(b'X', range, args, bang, out)?;
                 }
             }
             More::SaveAs => {
@@ -403,7 +403,7 @@ impl Editor {
                     return Err("Argument required");
                 }
                 let name = self.filename(args)?;
-                self.file_command(b'w', None, args, bang, out)?;
+                self.file_command(b'X', None, args, bang, out)?;
                 if name != self.name {
                     self.alternate = std::mem::replace(&mut self.name, name);
                     self.buffer.saved();
@@ -434,7 +434,7 @@ impl Editor {
                 return self.go_to_argument(self.arguments.len().saturating_sub(1), bang, out)
             }
             More::WriteNext => {
-                self.file_command(b'w', None, args, bang, out)?;
+                self.file_command(b'X', None, args, bang, out)?;
                 return self.go_to_argument(self.index + 1, bang, out);
             }
             More::Let => return self.let_leader(args),

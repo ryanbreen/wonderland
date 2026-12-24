@@ -208,13 +208,11 @@ impl Buffer {
             at + count
         };
     }
-    /// The text is no longer that of the last save, nor that before this change. A touch
-    /// or a save can come before an edit of the same change.
+    /// The text is another than before. Each edit counts, also in one change, so that what
+    /// compares revisions sees what every command of a line did.
     fn alter(&mut self) {
-        if self.version == self.pending.version || self.version == self.saved {
-            self.clock += 1;
-            self.version = self.clock;
-        }
+        self.clock += 1;
+        self.version = self.clock;
     }
     /// Screen edits use zero-based splice offsets just like Vec::splice.
     /// Consecutive replacements of the line being typed need only its

@@ -396,6 +396,9 @@ impl Editor {
         let re = self.pattern(&pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());
+        if !self.in_global {
+            self.substituted = (0, 0);
+        }
         if sub.confirm && self.ask && !count_only {
             let id = |row| self.buffer.line_id(row).unwrap_or_default();
             let asking = Asking::new(re, &sub, sub.global, (id(lo), id(hi)));
