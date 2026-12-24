@@ -1,6 +1,7 @@
 .TH IP 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-ip \- show and change addresses, links, routes, neighbours, and rules
+ip \- show and change addresses, links, routes, neighbours, rules, and network
+namespaces
 .SH SYNOPSIS
 .B ip
 [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
@@ -8,8 +9,10 @@ ip \- show and change addresses, links, routes, neighbours, and rules
 .B ip
 [\-force] \-batch FILE
 .SH DESCRIPTION
-OBJECT is address, link, route, neigh, or rule. It and its command may be cut
-short, as in "ip a" and "ip r s". Without a command, ip shows the object.
+OBJECT is address, link, route, neigh, rule, or netns. It and its command may be
+cut short, as in "ip a" and "ip r s". Without a command, ip shows the object. A
+device may be named with a label, as in eth0:1, which stands for eth0. link show
+alone refuses that.
 .SH OPTIONS
 Each option may start with one dash or two.
 .TP
@@ -62,10 +65,18 @@ Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
 .BI "\-b, \-batch " FILE
 Run a command from each line of FILE, or of standard input for \-. A line may
 end in a backslash to continue, and # starts a comment. A command that fails
-ends the run.
+ends the run. The options before the object belong before \-b, not in a line.
 .TP
 .B \-force
 Go on after a command of a batch fails. The exit status is still 1.
+.TP
+.BI "\-n, \-netns " NAME
+Work in the network namespace NAME, with its files of /etc/netns/NAME. This has
+the effect of "ip netns exec NAME ip" without another process.
+.TP
+.BR \-a ", " \-all
+Let netns delete and netns exec work on every namespace that has a name. Other
+commands ignore it.
 .TP
 .BR \-V ", " \-Version
 Print the version.
@@ -171,17 +182,65 @@ uidrange N\-N, tun_id N, or l3mdev.
 .TP
 .B rule flush \fR[SELECTOR]...
 Delete the rules that rule show would list, except the one of priority 0.
+.SH NETWORK NAMESPACES
+A network namespace has links, addresses, routes, and sockets of its own. Its
+name is a file in /run/netns that is bound to it, and keeps it when no process
+is in it. A name has at most 255 bytes, with no slash.
+.TP
+.B netns list
+List the names in order, with the number by which this namespace knows each one
+that has a number.
+.TP
+.B netns add NAME
+Make a namespace, and name it. Its only link is lo, which is down, beside the
+ones that the kernel gives every namespace.
+.TP
+.B netns attach NAME PID
+Name the namespace that a process is in.
+.TP
+.B netns set NAME \fR{NUMBER | auto}
+Give a namespace a number, or let the kernel choose one.
+.TP
+.B netns delete NAME
+Take the name away. The namespace ends with its last process, socket, and name.
+.TP
+.B netns identify \fR[PID]
+Print the name of the namespace that a process is in, or else an empty line.
+Without a PID, the process is ip itself.
+.TP
+.B netns pids NAME
+Print the processes that are in a namespace.
+.TP
+.B netns exec NAME COMMAND \fR[ARGUMENT]...
+Run a command in a namespace. It takes the place of ip, so the exit status is
+the command's. The command sees that namespace's devices in /sys. Each file of
+/etc/netns/NAME is bound over the file of that name in /etc, which must exist.
+Only the command sees these mounts. In a batch, ip goes on when the command
+ends.
+.TP
+.B ip \-all netns exec COMMAND \fR[ARGUMENT]...
+Run a command in each namespace that has a name, one after another, with a
+heading before each. The exit status is 0, unless a signal ends a command. That
+also ends the run, with status 1.
+.TP
+.B netns list\-id \fR[target\-nsid NUMBER] [nsid NUMBER]
+List the numbers of namespaces, or one of them. With target\-nsid, list the
+numbers that the namespace of that number gives, each with the one it has here.
 .SH EXIT STATUS
 0 on success, 1 for a wrong value or a failed command, 2 when the kernel
-refuses, and 255 for a word that ip doesn't know.
+refuses, and 255 for a word or a namespace that ip doesn't know.
 .SH FILES
 The names of tables, protocols, scopes, groups, and realms come from
-/etc/iproute2 or /usr/share/iproute2.
+/etc/iproute2 or /usr/share/iproute2. /run/netns holds the names of namespaces,
+and /etc/netns/NAME the files that stand in for those in /etc.
 .SH LIMITS
 Input files are limited to 1 MiB each and network tables to 4096 rows.
 .PP
-These parts of ip are left out: the other objects, such as netns, tunnel,
-monitor, and nexthop; \-n, \-M, \-D, and \-a; the vrf and novrf words;
+A batch that runs with \-n in a namespace that has files in /etc/netns cannot
+add or attach a name, because no other process would see it.
+.PP
+These parts of ip are left out: the other objects, such as tunnel, monitor, and
+nexthop; netns monitor; \-M and \-D; the vrf and novrf words;
 save, restore, and showdump; vf, xdp, encap, nhid, ttl\-propagate, and
 extern_valid. Of the settings that a kind of link has, \-d shows
 those of a vlan, and only the name of any other kind.
@@ -191,10 +250,12 @@ tables and interface requests. It shows addresses, links, neighbours, and IPv4
 routes of the main table, sets a link up or down or its MTU, adds and deletes
 IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other
 change, route get, and rule fail with "RTNETLINK answers: Operation not
-supported" and status 2. Those tables don't hold queue disciplines, address
+supported" and status 2. It has no network namespaces either: netns lists none,
+and refuses to make one. Those tables don't hold queue disciplines, address
 lifetimes, or how sure the kernel is of a neighbour, so ip infers them.
 .PP
 macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".
 .SH SEE ALSO
-ifconfig(8), route(8), arp(8), ss(8), netdevice(7), rtnetlink(7)
+ifconfig(8), route(8), arp(8), ss(8), nsenter(1), unshare(1), netdevice(7),
+rtnetlink(7)

@@ -177,6 +177,16 @@ fn a_number_too_great_for_its_field_is_refused() {
 }
 
 #[test]
+fn a_line_of_a_batch_has_no_options() {
+    // iproute2 6.15.0 says the same.
+    let root = Root::new("lines", &[("kernel", ""), ("lines", "-4 addr show lo\n")]);
+    let file = root.0.join("lines");
+    let file = file.to_str().unwrap();
+    let want = format!("Object \"-4\" is unknown, try \"ip help\".\nCommand failed {file}:1\n");
+    assert_eq!(ip(&root.0, &["-b", file]), (String::new(), want, Some(1)));
+}
+
+#[test]
 fn a_closed_pipe_ends_it_quietly() {
     use std::os::unix::process::ExitStatusExt;
     let (reader, writer) = std::io::pipe().unwrap();
