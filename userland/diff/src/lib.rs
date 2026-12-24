@@ -544,7 +544,7 @@ impl Job<'_> {
             // A file is equal to itself, and only a format that shows what is
             // common needs to read it.
             same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino())
-                && ((a == b"-") == (b == b"-") || whole_input());
+                && ((names[0] == b"-") == (names[1] == b"-") || whole_input());
             // So is a device that has two names.
             let device = |m: &fs::Metadata| {
                 let t = m.file_type();
