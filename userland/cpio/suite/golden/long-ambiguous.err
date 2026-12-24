@@ -1,0 +1,2 @@
+{prog}: option '--for' is ambiguous; possibilities: '--force-local' '--format'
+Try '{prog} --help' or 'cpio --usage' for more information.

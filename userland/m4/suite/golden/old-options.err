@@ -1,0 +1,5 @@
+{prog}: warning: `m4 -B' may be removed in a future release
+{prog}: warning: `m4 -S' may be removed in a future release
+{prog}: warning: `m4 -T' may be removed in a future release
+{prog}: warning: `m4 -N' is deprecated
+{prog}: warning: `m4 --diversions' is deprecated

@@ -1,0 +1,24 @@
+Usage: cpio -o [OPTION]... <NAMES >ARCHIVE
+       cpio -i|-t [OPTION]... [PATTERN]... <ARCHIVE
+       cpio -p [OPTION]... DIRECTORY <NAMES
+Copy the files named on standard input into an archive, take members out of
+one or list them, or copy the named files to a directory.
+Any mode:
+  -v names   -V dots   --quiet   no block count   -D DIR   change to DIR
+  -B, -C N, --block-size=N   blocks of 5120 bytes, N bytes, or N times 512 bytes
+  -R [USER][:GROUP]   set the owner
+Archives:
+  -F FILE   use FILE   -I FILE   read FILE   -O FILE   write FILE   -A   append
+  -H bin|odc|newc|crc   select the format   -c   the same as -H odc
+  --reproducible   normalize inode and device numbers and directory links
+  --renumber-inodes, --ignore-devno, --ignore-dirnlink   the same, one at a time
+  --[no-]absolute-filenames   keep or strip leading slashes
+Reading files (-o and -p):
+  -0   names end with NUL   -a   reset access times   -L   follow links
+Writing files (-i and -p):
+  -d   make directories   -m   keep times   -u   replace newer files
+  --sparse   make holes   --no-preserve-owner   -l   make links (-p)
+Copy-in:
+  -t   list   -n   show owners as numbers   -f   take files that match no PATTERN
+  -E FILE   read patterns from FILE   -r   ask for new names   --to-stdout
+  -s, -S, -b   swap bytes, halfwords, or both   --only-verify-crc

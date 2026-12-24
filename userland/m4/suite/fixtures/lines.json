@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "one",
+      "kind": "file",
+      "text": "a\ndnl gone\nb `c\nd'\ndefine(`two',`x\ny')two\ndivert(1)later\ndivert(0)e\ninclude(`inner')undivert(1)f\n"
+    },
+    {
+      "path": "inner",
+      "kind": "file",
+      "text": "i\nj\n"
+    },
+    {
+      "path": "last",
+      "kind": "file",
+      "text": "g\nm4wrap(`end\n')h\n"
+    }
+  ]
+}

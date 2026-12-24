@@ -1,0 +1,4 @@
+patching file f
+Hunk #1 FAILED at 1.
+Hunk #2 FAILED at 8.
+2 out of 2 hunks FAILED -- saving rejects to file f.rej

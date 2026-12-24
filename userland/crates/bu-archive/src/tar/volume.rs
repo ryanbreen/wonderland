@@ -650,7 +650,8 @@ fn open(name: &[u8]) -> Result<Box<dyn Read>> {
     if name == b"-" {
         Ok(Box::new(io::stdin()))
     } else {
-        Ok(Box::new(File::open(path(name))?))
+        let file = File::open(path(name)).map_err(|err| display::open_error(name, err))?;
+        Ok(Box::new(file))
     }
 }
 
