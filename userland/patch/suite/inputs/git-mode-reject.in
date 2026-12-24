@@ -1,0 +1,8 @@
+diff --git a/f b/f
+old mode 100644
+new mode 100755
+--- a/f
++++ b/f
+@@ -1 +1 @@
+-other
++new
