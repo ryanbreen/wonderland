@@ -57,23 +57,14 @@ fn answer(message: &str) -> Result<Secret> {
 }
 
 pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
-    let reject = "authentication failed";
-    let setting = std::str::from_utf8(stored)
-        .ok()
-        .and_then(|s| s.rsplit_once('$'))
-        .ok_or(reject)?
-        .0;
-    let computed = bu_crypt::crypt(&input.0, setting).map_err(|_| reject)?;
-    if computed.len() != stored.len()
-        || computed
-            .bytes()
-            .zip(stored)
-            .fold(0, |d, (a, b)| d | (a ^ b))
-            != 0
-    {
-        return Err(reject.into());
+    let checked = bu_crypt::check(stored, &input.0);
+    if checked.matches {
+        Ok(())
+    } else if checked.by.is_none() && bu_crypt::is_hash(stored) {
+        Err(bu_crypt::UNCHECKED.into())
+    } else {
+        Err("authentication failed".into())
     }
-    Ok(())
 }
 pub(super) fn hash(pw: &[u8], rounds: u32) -> Result<Vec<u8>> {
     if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
@@ -184,7 +175,12 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
         if uid != 0 {
             println!("Changing password for {}.", shown(user));
             let current = answer("Current password: ").map_err(|_| unchanged())?;
-            verify(&row[1], &current).map_err(|_| unchanged())?;
+            verify(&row[1], &current).map_err(|why| {
+                if why.to_string() == bu_crypt::UNCHECKED {
+                    eprintln!("passwd: {why}");
+                }
+                unchanged()
+            })?;
             let today = ac::today();
             if parse::id(&row[7]).is_some_and(|day| day < today)
                 || parse::id(&row[2])

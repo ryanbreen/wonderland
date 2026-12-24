@@ -457,25 +457,38 @@ impl Caller {
     }
 }
 
-/// The account rules for a caller who typed a password. A failure takes the
-/// time of one password check and gets the same answer.
+/// Why `check` refuses a hash that this system cannot check. The caller of su
+/// or login gets the usual answer, and the log has this.
+pub const FOREIGN: &str = "password hash not supported";
+
+/// The account rules for a caller who typed a password. A refusal takes the
+/// time of one check by each of the two that make them, whatever the reason,
+/// and so does not tell which names exist.
 pub fn check(found: Result<Status, String>, secret: &Secret) -> Result<Status, String> {
-    let status = match found {
-        Ok(status) if !status.entry.password_locked() => status,
-        other => {
-            decoy(&secret.0);
-            other?;
-            return Err("password".into());
-        }
-    };
-    let matches = status.entry.secret_matches(&secret.0);
+    let mut by = None;
+    let answer = found.and_then(|status| {
+        let checked = status.entry.check(&secret.0);
+        by = checked.by;
+        judge(status, checked)
+    });
+    if answer.is_err() {
+        decoy(&secret.0, by);
+    }
+    answer
+}
+
+fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
+    if checked.by.is_none() {
+        let why = if status.entry.foreign_hash() { FOREIGN } else { "password" };
+        return Err(why.into());
+    }
     if status.expired {
         return Err("account expired".into());
     }
     if !status.shell_listed {
         return Err("login shell not listed in /etc/shells".into());
     }
-    if !matches {
+    if !checked.matches {
         return Err("password".into());
     }
     if status.age == PasswordAge::Inactive {
