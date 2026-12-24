@@ -48,8 +48,8 @@ Docker, and the table then shows which commands to capture again.
 
 ## Commit messages
 
-Each commit message says what a running Breenix system needs, in two lines above the
-`Co-Authored-By:` and `Signed-off-by:` lines:
+The maintainers' own commits say what a running Breenix system needs, in two lines above the
+`Co-Authored-By:` and `Signed-off-by:` lines. If you are not a maintainer, leave them out:
 
 - `Kernel-sync: no`, always, because no kernel is built from this repository;
 - `Programs-sync: 3 (cpio, tar, unzip)`, or `Programs-sync: none`, or
@@ -96,9 +96,10 @@ a Breenix checkout beside this one, build the programs it reaches:
 ```sh
 python3 ../breenix/scripts/lanes.py run --task 'Breenix build of losetup' \
     --commit origin/main --wonderland "$PWD" -- sh -c '
-        userspace/programs/build.sh --arch aarch64 -p losetup &&
-        userspace/programs/build.sh --arch x86_64 -p losetup'
+        userspace/programs/build.sh --arch aarch64 -p losetup'
 ```
+
+Build with `--arch x86_64` too only when the change has code for one processor.
 
 A change that uses something new in Breenix's kernel or in `libbreenix` also names the
 Breenix commit that added it, in `libs/libbreenix/Cargo.toml`.
