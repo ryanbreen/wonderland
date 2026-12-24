@@ -74,6 +74,8 @@ pub fn absolute(path: &[u8]) -> bool {
                 .all(|p| !p.is_empty() && p != b"." && p != b".."))
 }
 
+/// The home directory and the shell may be empty. An `Account` then has `/` and
+/// `/bin/sh`, which passwd(5) gives for the shell.
 #[derive(Debug)]
 pub struct Passwd<'a> {
     pub fields: [&'a [u8]; 7],
@@ -86,7 +88,8 @@ impl<'a> Passwd<'a> {
         let f = byte_fields::<7>(line)?;
         core::str::from_utf8(f[5]).ok()?;
         core::str::from_utf8(f[6]).ok()?;
-        if !known_name(f[0]) || f[1] != b"x" || !absolute(f[5]) || !absolute(f[6]) {
+        let path = |f: &[u8]| f.is_empty() || absolute(f);
+        if !known_name(f[0]) || f[1] != b"x" || !path(f[5]) || !path(f[6]) {
             return None;
         }
         Some(Self {

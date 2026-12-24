@@ -274,13 +274,17 @@ pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
             groups.push(g.gid);
         }
     }
+    let or = |field: &[u8], usual| match field {
+        b"" => String::from(usual),
+        _ => text(field),
+    };
     Some(Account {
         name: name.into(),
         uid: p.uid,
         gid: p.gid,
         gecos: text(p.fields[4]),
-        home: text(p.fields[5]),
-        shell: text(p.fields[6]),
+        home: or(p.fields[5], "/"),
+        shell: or(p.fields[6], "/bin/sh"),
         groups,
     })
 }
@@ -465,7 +469,9 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
     }
     Ok(false)
 }
+/// The place of a home, by a name without the slashes that say nothing.
 pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
+    let home = &home.components().collect::<PathBuf>();
     if home == Path::new("/") || !parse::absolute(home.as_os_str().as_encoded_bytes()) {
         return Err("invalid home".into());
     }
@@ -488,10 +494,6 @@ pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
         }
     }
     Ok(path)
-}
-pub fn create_home(root: &Path, home: &Path, uid: u32, gid: u32) -> Result<()> {
-    let skeletons = SKELETONS.map(|dir| Path::new(dir));
-    fill_home(root, home, (uid, gid), 0o700, &skeletons)
 }
 /// The directories whose files a new home gets.
 pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];

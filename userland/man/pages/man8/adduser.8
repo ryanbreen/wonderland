@@ -8,6 +8,8 @@ Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, 
 .PP
 A name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
 .PP
+Nothing changes before there is a password. If none is given, there is no account, no home, and no mailbox, and the count of failed logins stays. The original leaves an account without a password then.
+.PP
 adduser has no configuration file: /etc/adduser.conf is not read, no question is asked for the public profile, and no program runs afterwards.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
@@ -16,7 +18,7 @@ Database files are limited to 1 MiB. Only a process without elevated IDs may sel
 Create a locked service account.
 .TP
 .B \-\-group
-Create a group or give a service its own group.
+Create a group or give a service its own group. Only one of \-\-group, \-\-ingroup, and \-\-gid can be given.
 .TP
 .B \-\-home DIR
 Choose a home path.
@@ -68,13 +70,16 @@ The user or the group exists.
 A group or a user that the command names does not exist.
 .TP
 .B 13
-The user exists, and is not a service as \-\-system asks.
+The user exists, and is not a service as \-\-system asks, or a service cannot have the \-\-uid because another account has it.
 .TP
 .B 21, 22
-The ID is in use, or no ID is free.
+The group ID is in use, or no ID is free.
 .TP
 .B 31, 32
 The name is not valid, or the home directory is not an absolute path.
 .TP
 .B 53
 Two options that exclude each other.
+.TP
+.B 82
+The \-\-uid of an ordinary user is in use.

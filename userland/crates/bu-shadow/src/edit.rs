@@ -50,8 +50,8 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
     } else {
         let mut errors = Vec::new();
         for (name, kept) in &db.kept {
-            for (_, line) in kept.iter().filter(|_| matches!(*name, "passwd" | "shadow")) {
-                errors.push(format!("{name}: invalid entry '{}'", shown(line)));
+            for other in kept.iter().filter(|_| matches!(*name, "passwd" | "shadow")) {
+                errors.push(format!("{name}: invalid entry {}", other.shown(name)));
             }
         }
         let names = |rows: &Table| rows.iter().map(|r| r[0].clone()).collect::<BTreeSet<_>>();
@@ -234,6 +234,19 @@ impl Defaults {
             .map(Vec::as_slice)
             .unwrap_or(fallback)
     }
+    /// An aging field of a new shadow entry. It is empty for -1, no limit, which
+    /// also stands for a key that nothing sets. As in the original, a value that
+    /// is no number is reported, and is no limit either.
+    pub(super) fn days(&self, key: &str) -> Vec<u8> {
+        let value = self.value(key, b"-1");
+        let days = count(value).or_else(|| {
+            let text = shown(value);
+            eprint!("configuration error - cannot parse {key} value: '{text}'");
+            None
+        });
+        days.flatten()
+            .map_or(vec![], |n| n.to_string().into_bytes())
+    }
     pub(super) fn number(&self, key: &str, default: u32) -> Result<u32> {
         self.0
             .get(key.as_bytes())
@@ -270,6 +283,23 @@ impl Defaults {
         };
         result.ok_or_else(|| "ID range exhausted".into())
     }
+}
+/// A count as login.defs(5) has one: decimal, octal behind 0, or hexadecimal
+/// behind 0x. `Some(None)` is -1.
+fn count(value: &[u8]) -> Option<Option<u32>> {
+    let text = std::str::from_utf8(value).ok()?.trim_start();
+    if text == "-1" {
+        return Some(None);
+    }
+    let text = text.strip_prefix('+').unwrap_or(text);
+    let (digits, radix) = match text.strip_prefix("0x").or(text.strip_prefix("0X")) {
+        Some(digits) => (digits, 16),
+        None if text.starts_with('0') => (text, 8),
+        None => (text, 10),
+    };
+    let whole = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    let number = u32::from_str_radix(digits, radix).ok();
+    number.filter(|n| whole && *n != u32::MAX).map(Some)
 }
 pub(super) fn insert_group(db: &mut Db, group: &[u8], gid: u32) -> Result<()> {
     if gid == 0
@@ -573,7 +603,109 @@ fn check_add(a: &Args) -> Result<()> {
     }
     Ok(())
 }
-fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+
+/// A home to make, the mode that it gets, and where its files come from.
+struct NewHome {
+    path: PathBuf,
+    mode: u32,
+    skeletons: Vec<PathBuf>,
+}
+/// The files of a new account.
+struct New {
+    user: Vec<u8>,
+    ids: ac::Ids,
+    home: Option<NewHome>,
+    /// An empty mailbox, for the group of mail if there is one.
+    mailbox: Option<Option<u32>>,
+    /// Clear the failed logins of an earlier user of the ID.
+    clear: bool,
+}
+/// The files that follow a new name or new IDs of an account.
+struct Follow {
+    home: Vec<u8>,
+    names: (Vec<u8>, Vec<u8>),
+    ids: (ac::Ids, ac::Ids),
+}
+/// What an edit does outside the databases. An edit only says it here, so that
+/// one that is refused, or that waits for a password, has not done anything yet.
+#[derive(Default)]
+pub(super) struct Files {
+    new: Option<New>,
+    /// A home that moves, and its new place.
+    moved: Option<(PathBuf, PathBuf)>,
+    follow: Option<Follow>,
+}
+impl Files {
+    /// What comes before the databases change, and is undone if they do not.
+    pub(super) fn before(&self, root: &Path) -> Result<ac::Made> {
+        let mut made = ac::Made::default();
+        if let Some((from, to)) = &self.moved {
+            made.move_home(from.clone(), to.clone())?;
+        }
+        let Some(new) = &self.new else {
+            return Ok(made);
+        };
+        if let Some(home) = &new.home {
+            made.create_parents(root, &home.path)?;
+            match fs::symlink_metadata(ac::home_path(root, &home.path)?) {
+                Ok(m) if m.is_dir() => warning(
+                    "useradd",
+                    &[
+                        b"home already exists, skipping skeleton: ",
+                        home.path.as_os_str().as_bytes(),
+                    ],
+                ),
+                Ok(_) => return Err("unsafe home".into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
+                    made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
+                }
+                Err(e) => return Err(ioerr(e)),
+            }
+        }
+        if let Some(mail) = new.mailbox {
+            made.create_mailbox(root, path(&new.user), new.ids.0, mail)?;
+        }
+        Ok(made)
+    }
+    /// What comes once the databases have changed. The account stays as it now is.
+    pub(super) fn after(&self, root: &Path, tool: &str) -> Result<()> {
+        if let Some(new) = self.new.as_ref().filter(|new| new.clear) {
+            if let Err(e) = ac::clear_failures(root, new.ids.0) {
+                eprintln!("{tool}: warning: the failed logins of the ID were not cleared: {e}");
+            }
+        }
+        let Some(Follow { home, names, ids }) = &self.follow else {
+            return Ok(());
+        };
+        let ((user, new), (from, to)) = (names, *ids);
+        let mut failed = vec![];
+        if from != to {
+            failed = ac::rehome(root, path(home), from, to).unwrap_or_else(|why| vec![why]);
+            if let Err(e) = ac::give_mailbox(root, path(user), from.0, to.0) {
+                eprintln!("{tool}: warning: the owner of the mailbox did not change: {e}");
+            }
+        }
+        if new != user {
+            rename_mailbox(root, user, new, to.0);
+        }
+        const SHOWN: usize = 10;
+        for why in failed.iter().take(SHOWN) {
+            eprintln!("{tool}: {why}");
+        }
+        if failed.len() > SHOWN {
+            eprintln!("{tool}: and {} more", failed.len() - SHOWN);
+        }
+        match failed.is_empty() {
+            true => Ok(()),
+            false => Err(UNCHANGED_OWNER.into()),
+        }
+    }
+}
+/// The account has its new IDs, and some of its files still have the old ones.
+pub(super) const UNCHANGED_OWNER: &str = "Failed to change ownership of the home directory";
+
+pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Files> {
     check_add(a)?;
     let c = Defaults::load(root)?.keyed(a)?;
     let explicit = a.get("uid").map(|v| typed("user ID", v)).transpose()?;
@@ -656,15 +788,7 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
         home.to_vec(),
         shell.to_vec(),
     ]);
-    // login.defs(5) takes -1, no limit, for an aging key it does not set,
-    // and the shadow field is then empty.
-    let age = |key| {
-        if system {
-            vec![]
-        } else {
-            c.value(key, b"").to_vec()
-        }
-    };
+    let age = |key| if system { vec![] } else { c.days(key) };
     db.passwords.push(vec![
         user.to_vec(),
         hash,
@@ -679,7 +803,8 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
     membership(db, a, Some(setting("groups", "GROUPS")), user, Some(user))?;
     let person = !system && uid >= min;
     if (person || a.has("add-subids-for-system")) && uid <= max {
-        for (file, mut text) in ranges(root)? {
+        for (file, before) in ranges(root)? {
+            let mut text = before.clone();
             let kind = if file == "subuid" { "SUB_UID" } else { "SUB_GID" };
             let count = c.number(&format!("{kind}_COUNT"), 65536)?;
             let first = c.number(&format!("{kind}_MIN"), 100_000)?;
@@ -690,48 +815,45 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
             let at = subids::free(&text, (first, last), count)
                 .ok_or_else(|| format!("no range of {count} IDs is free for /etc/{file}"))?;
             subids::give(&mut text, user, (at, at + u64::from(count) - 1));
-            db.subids.insert(file, text);
+            db.subids.insert(file, (before, text));
         }
     }
+    let mut new = New {
+        user: user.to_vec(),
+        ids: (uid, gid),
+        home: None,
+        mailbox: None,
+        clear: !a.has("no-log-init") && c.value("LOG_INIT", b"yes") != b"no",
+    };
     if a.has("create-home")
         || (!a.has("no-create-home") && !system && c.value("CREATE_HOME", b"no") == b"yes")
     {
-        db.preflight()?;
-        let mode = c.home_mode()?;
-        let first = path(match a.get("skel") {
-            Some(dir) => absolute("skeleton directory", trimmed(dir))?,
-            None => match c.value("SKEL", b"") {
-                b"" => ac::SKELETONS[0].as_bytes(),
-                dir => absolute("skeleton directory", trimmed(dir))?,
-            },
-        });
-        let second = path(match c.value("USRSKEL", b"") {
-            b"" => ac::SKELETONS[1].as_bytes(),
-            dir => absolute("skeleton directory", trimmed(dir))?,
-        });
-        let both = [first, second];
-        let skeletons = if a.has("skel") { &both[..1] } else { &both[..] };
-        ac::create_parents(root, path(home))?;
-        match fs::symlink_metadata(ac::home_path(root, path(home))?) {
-            Ok(m) if m.is_dir() => warning(
-                "useradd",
-                &[b"home already exists, skipping skeleton: ", home],
-            ),
-            Ok(_) => return Err("unsafe home".into()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                ac::fill_home(root, path(home), (uid, gid), mode, skeletons)?
-            }
-            Err(e) => return Err(ioerr(e)),
+        let skeleton = |dir| absolute("skeleton directory", trimmed(dir)).map(|d| path(d).into());
+        let mut skeletons = vec![match (a.get("skel"), c.value("SKEL", b"")) {
+            (Some(dir), _) => skeleton(dir)?,
+            (None, b"") => ac::SKELETONS[0].into(),
+            (None, dir) => skeleton(dir)?,
+        }];
+        if !a.has("skel") {
+            skeletons.push(match c.value("USRSKEL", b"") {
+                b"" => ac::SKELETONS[1].into(),
+                dir => skeleton(dir)?,
+            });
         }
+        new.home = Some(NewHome {
+            path: path(home).into(),
+            mode: c.home_mode()?,
+            skeletons,
+        });
     }
     if !system && c.value("CREATE_MAIL_SPOOL", b"no") == b"yes" {
         let mail = index(&db.groups, b"mail").and_then(|i| parse::id(&db.groups[i][2]));
-        ac::create_mailbox(root, path(user), uid, mail)?;
+        new.mailbox = Some(mail);
     }
-    if !a.has("no-log-init") && c.value("LOG_INIT", b"yes") != b"no" {
-        ac::clear_failures(root, uid)?;
-    }
-    Ok(())
+    Ok(Files {
+        new: Some(new),
+        ..Files::default()
+    })
 }
 
 fn warning(tool: &str, pieces: &[&[u8]]) {
@@ -780,7 +902,34 @@ pub(super) fn remove_files(
     }
     Ok(())
 }
-pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: bool) -> Result<()> {
+/// Whether a home directory is another account's too, or that one's home is in
+/// it. The names can differ: a slash at the end, or a way through a link.
+pub(super) fn home_in_use(db: &Db, root: &Path, home: &[u8]) -> bool {
+    let place = |home| root.join(path(relative(home)));
+    let own = match relative(home) {
+        // Nothing is removed there, and nothing is there.
+        b"" => return false,
+        _ => match fs::canonicalize(place(home)) {
+            Ok(own) => own,
+            Err(_) => return false,
+        },
+    };
+    db.users.iter().any(|u| {
+        let other = place(&u[5]);
+        // A home that does not exist is where its last existing directory is.
+        let real = other.ancestors().find_map(|dir| fs::canonicalize(dir).ok());
+        !relative(&u[5]).is_empty()
+            && (other.starts_with(place(home)) || real.is_none_or(|real| real.starts_with(&own)))
+    })
+}
+pub(super) fn user(
+    db: &mut Db,
+    tool: &str,
+    a: &Args,
+    root: &Path,
+    user: &[u8],
+    live: bool,
+) -> Result<Files> {
     if tool == "useradd" {
         return add(db, a, root, user);
     }
@@ -802,9 +951,10 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
     if deleting {
         let row = db.users.remove(i);
         db.passwords.remove(j);
-        db.subids = ranges(root)?;
-        for text in db.subids.values_mut() {
-            subids::clear(text, user);
+        for (file, before) in ranges(root)? {
+            let mut text = before.clone();
+            subids::clear(&mut text, user);
+            db.subids.insert(file, (before, text));
         }
         // The -r of userdel is about files, so no option speaks of groups.
         membership(db, &Args::none(), None, user, None)?;
@@ -829,13 +979,14 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
             }
         }
         if a.has("remove") {
-            if db.users.iter().any(|u| u[5] == home) {
+            if home_in_use(db, root, &home) {
                 return Err("shared home".into());
             }
             remove_files(tool, root, user, &home, uid)?;
         }
-        return Ok(());
+        return Ok(Files::default());
     }
+    let mut files = Files::default();
     check_change(a)?;
     let new = a.get("login").unwrap_or(user);
     if new != user {
@@ -902,8 +1053,7 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
             return Err("homedir must be an absolute path".into());
         }
         db.users[i][5] = v.to_vec();
-        if a.has("move-home") && v != home {
-            db.preflight()?;
+        if a.has("move-home") && path(v) != path(&home) {
             let old = ac::home_path(root, path(&home))?;
             let dest = ac::home_path(root, path(v))?;
             if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(&dest).is_ok() {
@@ -911,7 +1061,7 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
             }
             match fs::symlink_metadata(&old) {
                 Ok(m) if m.is_dir() && m.uid() == uid && uid != 0 => {
-                    fs::rename(old, dest).map_err(ioerr)?
+                    files.moved = Some((old, dest))
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => warning(
                     "usermod",
@@ -927,20 +1077,16 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
             }
         }
     }
-    if (new_uid, new_gid) != (uid, gid) {
-        db.preflight()?;
-        ac::rehome(root, path(&db.users[i][5]), (uid, gid), (new_uid, new_gid))?;
-        // The home's files have changed by now, so this is no reason to stop.
-        if let Err(e) = ac::give_mailbox(root, path(user), uid, new_uid) {
-            eprintln!("usermod: warning: the owner of the mailbox did not change: {e}");
-        }
-    }
+    files.follow = Some(Follow {
+        home: db.users[i][5].clone(),
+        names: (user.to_vec(), new.to_vec()),
+        ids: ((uid, gid), (new_uid, new_gid)),
+    });
     if new != user {
-        rename_mailbox(root, user, new, new_uid);
         db.users[i..].rotate_left(1);
         db.passwords[j..].rotate_left(1);
     }
-    Ok(())
+    Ok(files)
 }
 
 /// Options of usermod that cannot act, or not together.
@@ -990,17 +1136,18 @@ fn change_ranges(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> 
         let taken = taken.collect::<Result<Vec<_>>>()?;
         let given = a.all(add).rev().map(read_range);
         let given = given.collect::<Result<Vec<_>>>()?;
-        let mut text = read(root, file, 0o644)?.ok_or_else(|| {
+        let before = read(root, file, 0o644)?.ok_or_else(|| {
             let flags = if file == "subuid" { "-v or -V" } else { "-w or -W" };
             format!("/etc/{file} does not exist, you cannot use the flags {flags}")
         })?;
+        let mut text = before.clone();
         for range in taken {
             subids::take(&mut text, user, range);
         }
         for range in given {
             subids::give(&mut text, user, range);
         }
-        db.subids.insert(file, text);
+        db.subids.insert(file, (before, text));
     }
     Ok(())
 }

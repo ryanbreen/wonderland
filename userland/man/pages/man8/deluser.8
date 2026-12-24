@@ -20,7 +20,7 @@ Accepted without effect: the name still names a user, as in adduser 3.152's delu
 Remove only a system user, and accept that it does not exist.
 .TP
 .B \-\-remove\-home
-Also remove the user's home directory and mail.
+Also remove the user's home directory and mail. If the home is also that of another account, by whatever name, or has another account's home in it, deluser refuses with status 82 and changes nothing. The original removes it.
 .TP
 .B \-\-only\-if\-empty
 Accepted with \-\-group, without effect.

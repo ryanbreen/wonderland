@@ -148,6 +148,7 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
     let lock = ac::Lock::acquire_prefix(root)?;
     let old = Db::load(root)?;
     let mut db = old.clone();
+    let mut files = edit::Files::default();
     let check = matches!(tool, "pwck" | "grpck");
     if check {
         if args.has("sort") && args.has("read-only") {
@@ -160,7 +161,7 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
         match tool {
             "chage" => age::change(&mut db, args, user)?,
             "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, user)?,
-            _ => edit::user(&mut db, tool, args, root, user, live)?,
+            _ => files = edit::user(&mut db, tool, args, root, user, live)?,
         }
     }
     let writes = db.writes(root, &old)?;
@@ -182,7 +183,10 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
     if tool == "usermod" && writes.is_empty() && args.0.options.iter().all(field) {
         println!("usermod: no changes");
     }
-    let result = ac::replace_set(root, &writes, &mut || Ok(()));
+    let made = files.before(root)?;
+    ac::replace_set(root, &writes, &mut || Ok(()))?;
+    made.keep();
+    let result = files.after(root, tool);
     drop(lock);
     result
 }
@@ -354,6 +358,7 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         _ if error.starts_with("configuration error") || error.starts_with("-K ") => 3,
         "-Z requires SELinux enabled kernel" | "homedir must be an absolute path" => 3,
         "no options" => 2,
+        edit::UNCHANGED_OWNER => 12,
         _ if error.starts_with("options -")
             || error.contains(" flag is only allowed with the -")
             || error.contains(", you cannot use the flags -")

@@ -333,8 +333,8 @@ fn delete_user(db: &mut Db, a: &Args, root: &Path, user: &[u8], live: bool) -> D
     if !a.has("remove-home") {
         return Ok(None);
     }
-    if db.users.iter().any(|u| u[5] == home) {
-        return refuse(FAILED, "another user has the same home directory");
+    if edit::home_in_use(db, root, &home) {
+        return refuse(FAILED, "another user has a home in the same directory");
     }
     Ok(Some((home, uid)))
 }

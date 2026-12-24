@@ -177,6 +177,32 @@
       ]
     },
     {
+      "id": "aging",
+      "argv": [
+        "-P",
+        "db",
+        "-K",
+        "PASS_MAX_DAYS=-1",
+        "-K",
+        "PASS_MIN_DAYS=abc",
+        "-K",
+        "PASS_WARN_AGE=0x10",
+        "-s",
+        "",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/shadow"
+      ]
+    },
+    {
       "id": "bad-field",
       "argv": [
         "-P",

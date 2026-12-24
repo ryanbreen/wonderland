@@ -15,7 +15,7 @@ Add groups without removing existing memberships.
 Set comma-separated supplementary groups.
 .TP
 .B \-s, \-\-shell PATH
-Set the login shell.
+Set the login shell. With an empty PATH it is /bin/sh.
 .TP
 .B \-l, \-\-login NAME
 Rename the login and update memberships.
@@ -89,5 +89,11 @@ The mailbox follows a new login name and a new user ID.
 .TP
 .I /var/log/auth.log
 One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, usermod warns, and its exit status is still that of the change.
+.SH EXIT STATUS
+.TP
+.B 12
+The account has its new IDs, but some of its files still have the old ones, for example because they are immutable. usermod names the first ten, and all others have changed.
 .SH LIMITS
 The owner of files changes only in a home directory that belongs to the user, and links are not followed. Files elsewhere keep the old ID, and find(1) finds them with -nouser. -m renames the home, so it cannot move one to another file system. The user must have no running process for -d, -l, and -u.
+.PP
+-g is allowed while the user has processes, as in the original. A directory of the home belongs to root alone, with mode 0700, until everything in it has changed, so that no process can put another file in the place of one. For that time the user's processes cannot open files there by name. If usermod is killed with SIGKILL meanwhile, some directories stay root's.

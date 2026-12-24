@@ -8,7 +8,7 @@ The live database requires root. Database and configuration files are limited to
 A protected system account or a foreign home remains protected even with force.
 .TP
 .B \-r, \-\-remove
-Remove the owned home and mail spool.
+Remove the owned home and mail spool. If the home is also that of another account, by whatever name, or has another account's home in it, userdel refuses and changes nothing. The original removes it.
 .TP
 .B \-f, \-\-force
 Allow removal despite running processes.

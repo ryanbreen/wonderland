@@ -11,9 +11,26 @@ pub type Row = Vec<Vec<u8>>;
 pub type Table = Vec<Row>;
 /// A database, its mode, its new bytes, and its present bytes.
 pub type Change = (&'static str, u32, Vec<u8>, Vec<u8>);
-/// The lines of a database that are no records, each behind the name of the
-/// record before it. They are written back as they are.
-pub type Kept = Vec<(Vec<u8>, Vec<u8>)>;
+/// A line of a database that is no record. It is written back as it is.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Other {
+    /// The name of the record before it.
+    pub after: Vec<u8>,
+    pub line: Vec<u8>,
+    /// Its number in the file as it was read.
+    pub number: usize,
+}
+impl Other {
+    /// What a message can say of it: a line of shadow(5) or gshadow(5) can have
+    /// a hash, and messages go to terminals, mail, and logs.
+    pub fn shown(&self, name: &str) -> String {
+        if name.ends_with("shadow") {
+            return format!("on line {}", self.number);
+        }
+        format!("'{}'", shown(&self.line))
+    }
+}
+pub type Kept = Vec<Other>;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Db {
     pub users: Table,
@@ -21,8 +38,9 @@ pub struct Db {
     pub groups: Table,
     pub secrets: Option<Table>,
     pub kept: BTreeMap<&'static str, Kept>,
-    /// The new subuid(5) and subgid(5), for an edit that changes them.
-    pub subids: BTreeMap<&'static str, Vec<u8>>,
+    /// For an edit that changes subuid(5) or subgid(5), the file that it read
+    /// and the new one.
+    pub subids: BTreeMap<&'static str, (Vec<u8>, Vec<u8>)>,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -77,7 +95,11 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
         };
         if !shaped || !parse::known_name(&row[0]) {
             let before = rows.last().map(|row: &Row| row[0].clone());
-            kept.push((before.unwrap_or_default(), line.to_vec()));
+            kept.push(Other {
+                after: before.unwrap_or_default(),
+                line: line.to_vec(),
+                number: i + 1,
+            });
             continue;
         }
         if !valid || line.iter().any(u8::is_ascii_control) || !names.insert(row[0].clone()) {
@@ -94,7 +116,7 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
 pub(super) fn decode(bytes: &[u8], name: &str) -> Result<Table> {
     match split(bytes, name)? {
         (rows, kept) if kept.is_empty() => Ok(rows),
-        (_, kept) => Err(format!("invalid {name} entry '{}'", shown(&kept[0].1))),
+        (_, kept) => Err(format!("invalid {name} entry {}", kept[0].shown(name))),
     }
 }
 pub(super) fn encode(rows: &Table, name: &str) -> Result<Vec<u8>> {
@@ -152,8 +174,8 @@ impl Db {
             return Ok(data);
         };
         let behind = |name: &[u8]| {
-            let own = kept.iter().filter(|(before, _)| before == name);
-            own.flat_map(|(_, line)| [&line[..], b"\n"])
+            let own = kept.iter().filter(|other| other.after == name);
+            own.flat_map(|other| [&other.line[..], b"\n"])
                 .collect::<Vec<_>>()
         };
         let mut out = behind(b"").concat();
@@ -162,8 +184,8 @@ impl Db {
             out.push(b'\n');
             out.extend(behind(&row[0]).concat());
         }
-        for (before, line) in kept {
-            if !before.is_empty() && index(rows, before).is_none() {
+        for Other { after, line, .. } in kept {
+            if !after.is_empty() && index(rows, after).is_none() {
                 out.extend(line);
                 out.push(b'\n');
             }
@@ -288,10 +310,13 @@ impl Db {
         }
         queue("group", 0o644, &old.groups, &self.groups)?;
         queue("passwd", 0o644, &old.users, &self.users)?;
-        for (name, new) in &self.subids {
-            let original = read(root, name, 0o644)?.ok_or("missing original database")?;
-            if original != *new {
-                writes.push((name, 0o644, new.clone(), original))
+        for (name, (before, new)) in &self.subids {
+            // The caller may have read it without the lock.
+            if read(root, name, 0o644)?.as_ref() != Some(before) {
+                return Err("account database changed".into());
+            }
+            if before != new {
+                writes.push((name, 0o644, new.clone(), before.clone()))
             }
         }
         Ok(writes)

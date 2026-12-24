@@ -16,7 +16,7 @@ An ordinary account gets a range of subordinate user IDs and one of group IDs if
 Create the home, and fill it from the skeleton. Its mode is HOME_MODE of login.defs(5), or what UMASK there leaves, or 0700. Missing directories above it are created for root, with mode 0755.
 .TP
 .B \-s, \-\-shell PATH
-Set the login shell.
+Set the login shell. With an empty PATH it is /bin/sh.
 .TP
 .B \-G, \-\-groups LIST
 Set comma-separated supplementary groups.
@@ -70,7 +70,7 @@ Name the home DIR/LOGIN, unless -d gives the home.
 Take the files of a new home from DIR. This needs -m.
 .TP
 .B \-K, \-\-key KEY=VALUE
-Use VALUE in place of the setting KEY of /etc/login.defs. The option may repeat. The settings are those for the ranges of user, group, and subordinate IDs, CREATE_HOME, HOME_MODE, UMASK, USERGROUPS_ENAB, PASS_MAX_DAYS, PASS_MIN_DAYS, and PASS_WARN_AGE. MAIL_DIR, MAIL_FILE, MAX_MEMBERS_PER_GROUP, LASTLOG_UID_MAX, and FAILLOG_ENAB, which this version does not use, are refused, as is a name that login.defs(5) does not have.
+Use VALUE in place of the setting KEY of /etc/login.defs. The option may repeat. The settings are those for the ranges of user, group, and subordinate IDs, CREATE_HOME, HOME_MODE, UMASK, USERGROUPS_ENAB, PASS_MAX_DAYS, PASS_MIN_DAYS, and PASS_WARN_AGE. The last three are numbers of days, decimal, octal behind 0, or hexadecimal behind 0x. -1 is no limit, and so is a value that is no number, which useradd reports. MAIL_DIR, MAIL_FILE, MAX_MEMBERS_PER_GROUP, LASTLOG_UID_MAX, and FAILLOG_ENAB, which this version does not use, are refused, as is a name that login.defs(5) does not have.
 .TP
 .B \-l, \-\-no\-log\-init
 Keep the entry that an earlier user of the ID has in /var/log/faillog. Without this it is cleared.

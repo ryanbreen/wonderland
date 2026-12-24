@@ -161,6 +161,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = Vec::new();
+        let mut files = edit::Files::default();
         match tool {
             "passwd" => passwords::change(&mut db, a, uid, label)?,
             "chpasswd" => passwords::batch(&mut db, a)?,
@@ -170,23 +171,25 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "expiry" => batch::expiry(&mut db, a, uid, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
             "gpasswd" => groups::manage(&mut db, a, uid, label)?,
-            "adduser" => adduser::prepare(&mut db, a, label)?,
+            "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
         if old == db && homes.is_empty() {
             return Ok(());
         }
         guarded(&root, &old, |_| {
-            if tool == "adduser" {
-                adduser::create(&root, &db, a, label)?;
-            }
+            let made = match tool {
+                "adduser" => adduser::create(&root, &db, a, label, &files)?,
+                _ => ac::Made::default(),
+            };
             if old != db {
                 publish(&root, &old, &db)?;
             }
+            made.keep();
             for i in homes {
                 batch::home(&root, &db.users[i]);
             }
-            Ok(())
+            files.after(&root, tool)
         })
     };
     let result = action();

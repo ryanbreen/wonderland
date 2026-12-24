@@ -1,10 +1,13 @@
-"""What useradd, usermod, and userdel do outside /etc, which only root can see.
+"""What useradd, adduser, usermod, and userdel do outside /etc, which only root
+can see.
 
-Run as root in a throwaway container, with the directory of the standalone
-binaries as the first argument.
+Run as root in a throwaway container that has the LINUX_IMMUTABLE capability,
+with the directory of the standalone binaries as the first argument.
 """
+import fcntl
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +20,25 @@ def ids(path):
     status = os.lstat(path)
     return status.st_uid, status.st_gid
 
+
+def immutable(path, on):
+    """Set or clear the flag that chattr(1) calls i."""
+    get, change, flag = 0x80086601, 0x40086602, 0x10
+    with path.open("rb") as file:
+        flags, = struct.unpack("i4x", fcntl.ioctl(file, get, bytes(8)))
+        fcntl.ioctl(file, change, struct.pack("i4x", flags | flag if on else flags & ~flag))
+
+
+# Swap a directory of the home for a link to another place, over and over.
+SWAP = """
+import os
+while True:
+    for old, new in (("inner", "aside"), ("link", "inner"), ("inner", "link"), ("aside", "inner")):
+        try:
+            os.rename(old, new)
+        except OSError:
+            pass
+"""
 
 with tempfile.TemporaryDirectory(dir="/") as temp:
     root = Path(temp)
@@ -34,7 +56,8 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         return path
 
     def run(tool, *args, status=0, says=b""):
-        result = subprocess.run([bins / tool, "-R", root, *args], capture_output=True, check=False)
+        result = subprocess.run([bins / tool, "-R", root, *args], capture_output=True, check=False,
+                                stdin=subprocess.DEVNULL, start_new_session=True)
         assert result.returncode == status, (tool, args, result)
         assert says in result.stderr, (tool, args, result)
 
@@ -104,4 +127,50 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     run("useradd", "-u", "1002", "w")
     run("usermod", "-u", "1003", "w", says=b"mailbox did not change")
     assert ids(root / "etc/shadow") == (0, 0)
+
+    # A file that cannot change is named, the others change, and the account has
+    # its new IDs.
+    run("useradd", "-m", "-k", "/skel", "-u", "1100", "x")
+    home = root / "home/x"
+    immutable(home / "dir/file", True)
+    try:
+        run("usermod", "-u", "1101", "x", status=12, says=b"/home/x/dir/file: ")
+    finally:
+        immutable(home / "dir/file", False)
+    assert ids(home / "dir/file") == (1100, 1100)
+    for path in (home, home / "dir", home / "far", home / "near"):
+        assert ids(path) == (1101, 1100), path
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert b"\nx:x:1101:1100:" in (root / "etc/passwd").read_bytes()
+
+    # A process of the user cannot lead the change to files outside the home.
+    prey = put("prey/file", b"", owner=(0, 1500))
+    os.symlink(prey.parent, home / "link")
+    os.lchown(home / "link", 1101, 1100)
+    (home / "inner").mkdir()
+    for path in (home / "inner", *(put(f"home/x/inner/{name}", b"") for name in ("file", "more"))):
+        os.chown(path, 1101, 1100)
+    for part in (root, root / "home"):
+        assert part.stat().st_mode & 0o7777 == 0o755
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=1101, group=1100, extra_groups=(), cwd=home) as swap:
+        for _ in range(40):
+            run("usermod", "-g", "crew", "x")
+            os.chown(prey, 0, 1500)
+            run("usermod", "-g", "x", "x")
+            assert ids(prey) == (0, 1500) and swap.poll() is None
+        swap.kill()
+
+    # The options for the group exclude each other for a system user too.
+    for group in ("--gid", "--ingroup"):
+        run("adduser", "--system", "--group", group, "8", "svc", status=53, says=b"mutually exclusive")
+    # adduser that gets no password leaves nothing behind.
+    failures.write_bytes(b"\1" * 32 * 1300)
+    before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
+    run("adduser", "--uid", "1200", "--home", "/srv/new/y", "y", status=1)
+    assert not (root / "var/mail/y").exists() and not (root / "srv/new").exists()
+    assert failures.read_bytes().count(0) == 0
+    assert before == {name: (root / "etc" / name).read_bytes() for name in before}
+    run("adduser", "--uid", "1200", "--home", "/srv/new/y", "--disabled-password", "y")
+    assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/new/y")[0] == 1200
+    assert failures.read_bytes().count(0) == 32
 print("ok")

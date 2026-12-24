@@ -162,6 +162,95 @@ fn unset_aging_keys_stay_empty() {
     assert_eq!(aging(b"c:"), [&b""[..], b"90", b""]);
 }
 
+/// The values of strtol(3), of which -1 is no limit. What is no number is none
+/// either, and the entry stays one that can be read.
+#[test]
+fn aging_values() {
+    let f = Fixture::new("values");
+    let c = edit::Defaults::load(&f.0).unwrap();
+    assert_eq!(c.days("PASS_MAX_DAYS"), b"");
+    for (value, days) in [
+        ("-1", ""),
+        ("0", "0"),
+        ("0x10", "16"),
+        ("010", "8"),
+        ("+5", "5"),
+        ("08", ""),
+        ("+-5", ""),
+        ("-2", ""),
+        ("none", ""),
+        ("99999999999", ""),
+    ] {
+        f.put("login.defs", &format!("PASS_MAX_DAYS {value}\n"));
+        let c = edit::Defaults::load(&f.0).unwrap();
+        assert_eq!(c.days("PASS_MAX_DAYS"), days.as_bytes(), "{value}");
+    }
+    f.cmd("useradd", &[b"-K", b"PASS_MAX_DAYS=-1", b"b"])
+        .unwrap();
+    let shadow = fs::read(f.0.join("etc/shadow")).unwrap();
+    assert!(shadow.ends_with(b"::::::\n"), "{}", shown(&shadow));
+}
+
+/// An empty shell is /bin/sh, so the account still logs in.
+#[test]
+fn an_empty_shell_keeps_the_account() {
+    let f = Fixture::new("shell");
+    f.cmd("usermod", &[b"-s", b"", b"-d", b"", b"a"]).unwrap();
+    f.cmd("useradd", &[b"-s", b"", b"b"]).unwrap();
+    let db = ac::Database::read_for_login(&f.0).unwrap();
+    let (a, b) = (db.account("a").unwrap(), db.account("b").unwrap());
+    assert_eq!((&a.home[..], &a.shell[..]), ("/", "/bin/sh"));
+    assert_eq!((&b.home[..], &b.shell[..]), ("/home/b", "/bin/sh"));
+}
+
+/// userdel -r leaves a home that anybody else needs, by whatever name.
+#[test]
+fn a_home_in_use_stays() {
+    let f = Fixture::new("shared");
+    let uid = bu_sys::user_ids().1.max(1);
+    let home = f.0.join("home/a");
+    fs::create_dir(&home).unwrap();
+    std::os::unix::fs::symlink("home", f.0.join("people")).unwrap();
+    if bu_sys::user_ids().1 == 0 {
+        std::os::unix::fs::chown(&home, Some(uid), None).unwrap();
+    }
+    f.put("shadow", "a:!:1::::::\nb:!:1::::::\n");
+    let other = |dir: &str| {
+        let own = format!("a:x:{uid}:1000::/home/a:/bin/bsh");
+        f.put("passwd", &format!("{own}\nb:x:1:1000::{dir}:/bin/bsh\n"));
+        f.cmd("userdel", &[b"-r", b"a"])
+    };
+    for dir in [
+        "/home/a",
+        "/home/a/",
+        "//home/a",
+        "/people/a",
+        "/home/a/b",
+        "/people/a/b/c",
+    ] {
+        assert_eq!(other(dir).unwrap_err(), "shared home", "{dir}");
+        assert!(home.exists(), "{dir}");
+    }
+    other("/home/ab").unwrap();
+    assert!(!home.exists());
+}
+
+/// An edit that was made without the lock does not undo a later one.
+#[test]
+fn changed_ranges_are_refused() {
+    let f = Fixture::new("ranges");
+    f.put("subuid", "a:100000:65536\n");
+    let old = Db::load(&f.0).unwrap();
+    let mut db = old.clone();
+    let args = Args::none();
+    edit::add(&mut db, &args, &f.0, b"b").unwrap();
+    f.cmd("usermod", &[b"-v", b"300000-300009", b"a"]).unwrap();
+    assert_eq!(
+        db.writes(&f.0, &old).unwrap_err(),
+        "account database changed"
+    );
+}
+
 #[test]
 fn system_round_trip() {
     let f = Fixture::new("system");
