@@ -458,7 +458,7 @@ impl<'a> Merge<'a> {
             if !self.any || !order.unique || self.last.cmp(held, order, stored).is_ne() {
                 if final_pass && order.debug {
                     out.flush()?;
-                    order.annotate(out.out, &held.line, end)?;
+                    order.annotate(out.out, &held.line)?;
                 } else {
                     out.line(&held.line, end)?;
                 }
@@ -579,6 +579,23 @@ impl Rows {
             let first = self.rows.is_empty();
             if !first && self.size() >= most {
                 return false;
+            }
+            // Input in order has many equal rows together. They share a key.
+            let last = self.rows.last().filter(|_| stored);
+            let same = last.filter(|last| self.text[last.line.clone()] == self.text[line.clone()]);
+            if let Some(Row { rank, key, .. }) = same {
+                let row = Row {
+                    rank: *rank,
+                    line,
+                    key: key.clone(),
+                };
+                if !Self::grow(&mut self.rows, 1, &mut self.fixed, first) {
+                    return false;
+                }
+                self.end = row.line.end + 1;
+                self.seen = self.end;
+                self.rows.push(row);
+                continue;
             }
             let room = order.room(line.len());
             if !Self::grow(&mut self.keys, room, &mut self.fixed, first)
@@ -718,7 +735,7 @@ impl Rows {
                 let line = &self.text[row.line.clone()];
                 if final_pass && order.debug {
                     out.flush()?;
-                    return order.annotate(out.out, line, self.delimiter);
+                    return order.annotate(out.out, line);
                 }
                 out.line(line, self.delimiter)
             };

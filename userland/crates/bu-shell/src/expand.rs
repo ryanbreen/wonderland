@@ -8,7 +8,7 @@ use crate::{
     input::Input,
     operations,
     parser::{is_name, Parser},
-    pattern::{self, Charset, Paths, Pattern, Rules},
+    pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
     quote,
     shell::{Flow, Opt, Shell, Value},
     toggles::Toggle,
@@ -308,6 +308,11 @@ impl Shell {
             charset: self.charset(),
             groups: self.toggles.is(Toggle::ExtGlob),
             folds: self.toggles.is(Toggle::NoCaseMatch),
+            ranges: match self.bash {
+                false => Ranges::Numbered,
+                true if self.toggles.is(Toggle::AsciiRanges) => Ranges::Mixed,
+                true => Ranges::Localized,
+            },
         }
     }
 
@@ -323,13 +328,15 @@ impl Shell {
         };
         let ignored = self.value(b"GLOBIGNORE").filter(|_| self.bash);
         let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
-            return pattern::glob(field, &how);
+            return pattern::glob(field, &how, &|| self.collation());
         };
         how.dots = true;
         let charset = how.rules.charset;
         let ignored = ignored.split(|&b| b == b':');
-        let ignored: Vec<_> = ignored.map(|text| Pattern::plain(text, charset)).collect();
-        let mut found = pattern::glob(field, &how);
+        let localize = |own: Pattern| own.localized(how.rules, &|| self.collation());
+        let ignored = ignored.map(|text| localize(Pattern::plain(text, charset)));
+        let ignored: Vec<_> = ignored.collect();
+        let mut found = pattern::glob(field, &how, &|| self.collation());
         found.retain(|path| !ignored.iter().any(|pattern| pattern.matches(path)));
         found
     }
@@ -346,7 +353,7 @@ impl Shell {
 
     pub fn expand_pattern(&mut self, word: &Word) -> Flow<Pattern> {
         let text = self.expand_one(&word.0, 0)?;
-        Ok(Pattern::new(&text, self.rules()))
+        Ok(Pattern::new(&text, self.rules(), &|| self.collation()))
     }
 
     /// The same for the expansions where case always matters.
@@ -356,7 +363,7 @@ impl Shell {
             folds: false,
             ..self.rules()
         };
-        Ok(Pattern::new(&text, rules))
+        Ok(Pattern::new(&text, rules, &|| self.collation()))
     }
 
     /// Expand a subscript, which is an expression or the key of a map.

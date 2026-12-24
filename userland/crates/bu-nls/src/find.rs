@@ -98,6 +98,8 @@ pub fn aliases(text: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
 pub struct Locales {
     archive: Option<fs::File>,
     path: Option<Vec<PathBuf>>,
+    /// Whether only what compares text is read of LC_COLLATE.
+    is_lean: bool,
 }
 
 /// Why a locale cannot be used.
@@ -133,7 +135,19 @@ impl Locales {
             Some(_) => None,
             None => fs::File::open(Path::new(SYSTEM).join(archive::NAME)).ok(),
         };
-        Self { archive, path }
+        Self {
+            archive,
+            path,
+            is_lean: false,
+        }
+    }
+
+    /// The same, which read only the weights of bytes in LC_COLLATE.
+    pub(crate) fn lean(self) -> Self {
+        Self {
+            is_lean: true,
+            ..self
+        }
     }
 
     /// A compiled category of a locale other than C and POSIX.
@@ -164,8 +178,8 @@ impl Locales {
         let archive = self.archive.as_ref()?;
         let name = normalized(OsStr::from_bytes(name));
         let entry = archive::lookup(archive, name.as_bytes()).ok()??;
-        let at = CATEGORIES.iter().position(|&c| c == category)?;
-        File::parse(category, archive::part(archive, entry.place(at)).ok()?).ok()
+        let place = entry.place(CATEGORIES.iter().position(|&c| c == category)?);
+        self.parse(archive, place, category)
     }
 
     fn in_directory(&self, name: &[u8], category: Category) -> Option<File> {
@@ -194,21 +208,48 @@ impl Locales {
         for dir in self.path.as_deref().unwrap_or(&system) {
             for name in &names {
                 let path = dir.join(OsStr::from_bytes(name)).join(category.file());
-                if let Some(file) = read(&path, category) {
-                    return Some(file);
+                let file = open(&path, MAX_BYTES);
+                let file =
+                    file.and_then(|(file, size)| self.parse(&file, (0, size as u32), category));
+                if file.is_some() {
+                    return file;
                 }
             }
         }
         None
     }
+
+    /// Read a compiled category that is a part of a file.
+    fn parse(&self, file: &fs::File, place: archive::Place, category: Category) -> Option<File> {
+        if self.is_lean && category.name == "LC_COLLATE" {
+            return File::weights(category, place.1, |at, size| {
+                archive::part(file, (place.0.checked_add(at)?, size)).ok()
+            });
+        }
+        File::parse(category, archive::part(file, place).ok()?).ok()
+    }
+}
+
+/// Read a file, unless it is longer than any that belongs here. What is no
+/// file can have no end, or keep whoever opens it waiting.
+pub(crate) fn read_all(path: &Path, most: u64) -> Option<Vec<u8>> {
+    let (file, size) = open(path, most)?;
+    let mut data = Vec::new();
+    file.take(size).read_to_end(&mut data).ok()?;
+    Some(data)
+}
+
+fn open(path: &Path, most: u64) -> Option<(fs::File, u64)> {
+    let is_file = |meta: &fs::Metadata| meta.is_file() && meta.len() <= most;
+    fs::metadata(path).ok().filter(is_file)?;
+    let file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok().filter(is_file)?.len();
+    Some((file, size))
 }
 
 /// Read a compiled category.
 pub fn read(path: &Path, category: Category) -> Option<File> {
-    let mut data = Vec::new();
-    let file = fs::File::open(path).ok()?;
-    file.take(MAX_BYTES).read_to_end(&mut data).ok()?;
-    File::parse(category, data).ok()
+    File::parse(category, read_all(path, MAX_BYTES)?).ok()
 }
 
 /// The character set of a compiled category.

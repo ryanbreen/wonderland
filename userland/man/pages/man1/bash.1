@@ -191,6 +191,12 @@ by itself. But when the shell starts without a locale in LANG, one category that
 installed leaves the C locale in all of them, until the script sets a variable of theirs.
 The original also warns of a locale that is not installed, and after an assignment of one
 keeps the locale before it.
+.PP
+.B LC_COLLATE
+names the locale whose order the names from a pathname pattern have, and which < and > in
+[[ ]] go by, in the same way. The built-in test goes by bytes.
+.BR sort (1)
+says what that order is, and which systems have the files for it.
 .SH EXPANSIONS
 .TP
 .BR a{b,c}d ", " {1..9..2} ", " {a..e}
@@ -230,7 +236,12 @@ and
 .PP
 Pathname patterns are those of
 .BR psh (1).
-After
+Between two of the first 256 characters, a range such as [a\-c] goes by the numbers
+of the characters, and it has any other character that LC_COLLATE puts there. In
+the order of a language, that is \('a in no case, but a with a macron. After
+.BR "shopt \-u globasciiranges" ,
+and with a name as in [[.a.]\-c], LC_COLLATE decides for all of them, so [a\-c] also has
+\('a and B there. After
 .BR "shopt \-s extglob" ,
 the forms ?(A|B), *(A|B), +(A|B), @(A|B), and !(A|B) work everywhere, not only
 in [[ ]]. After
@@ -737,6 +748,9 @@ In vi mode, a find such as 3fx, with fewer than three matches in the line, does 
 gives other numbers for the same seed.
 .IP \(bu 2
 An associative array lists its subscripts in the order in which they came.
+.IP \(bu 2
+A range in the expression after =~ goes by the numbers of the characters in every
+locale.
 .IP \(bu 2
 .B "declare \-f"
 shows a command substitution as it was written.

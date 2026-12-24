@@ -986,6 +986,9 @@ dependencies = [
 [[package]]
 name = "bu-collate"
 version = "0.1.0"
+dependencies = [
+ "bu-nls",
+]
 
 [[package]]
 name = "bu-color"
@@ -1555,6 +1558,7 @@ name = "bu-shell"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-collate",
  "bu-diag",
  "bu-fmt",
  "bu-lines",
@@ -2693,9 +2697,9 @@ dependencies = [
 name = "comm"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
- "bu-locale",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4119,6 +4123,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6234,10 +6239,12 @@ dependencies = [
 name = "sort"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-choice",
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-locale",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -6876,6 +6883,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",

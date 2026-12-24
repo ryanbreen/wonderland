@@ -9,6 +9,7 @@ use crate::{
 /// The settings that change what the shell does.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Toggle {
+    AsciiRanges,
     CdableVars,
     /// The shell always checks the files that it remembers.
     CheckHash,
@@ -88,7 +89,7 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("extquote", true, Fixed),
     ("failglob", false, Works(Toggle::FailGlob)),
     ("force_fignore", true, Works(Toggle::ForceIgnore)),
-    ("globasciiranges", true, Fixed),
+    ("globasciiranges", true, Works(Toggle::AsciiRanges)),
     ("globskipdots", true, Fixed),
     ("globstar", false, Works(Toggle::GlobStar)),
     ("gnu_errfmt", false, Fixed),
