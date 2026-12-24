@@ -188,11 +188,11 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
         return Err(bad("expected one file name"));
     };
     let file = match File::options()
-        .read(digging)
+        // Both ways, so that a FIFO opens and then fails at once.
+        .read(true)
         .write(true)
         // Only plain reservation makes a file that is missing.
         .create(mode == 0)
-
         .truncate(false)
         .open(path)
     {
