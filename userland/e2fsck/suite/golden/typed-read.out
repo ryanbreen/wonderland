@@ -1,0 +1,22 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 16, i_blocks is 2, should be 0.  Fix? no
+
+Pass 2: Checking directory structure
+Entry 'pipe' in / (2) has an incorrect filetype (was 5, should be 1).
+Fix? no
+
+Entry 'two words' in /docs (14) has an incorrect filetype (was 1, should be 6).
+Fix? no
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Inode 16 ref count is 7, should be 1.  Fix? no
+
+Pass 5: Checking group summary information
+Block bitmap differences:  -26
+Fix? no
+
+
+disk: ********** WARNING: Filesystem still has errors **********
+
+disk: 20/24 files (5.0% non-contiguous), 40/60 blocks
