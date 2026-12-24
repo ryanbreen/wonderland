@@ -7,6 +7,11 @@
 # options, a program, and the version of the manual that its option list in tools/breplay/options.tsv
 #   came from, where the repository says so without a manpages.debian.org link in its suite's notes
 #   ("own": the list is our own manual's; "none": no manual's)
+# own, a program, and the cases whose ORACLE row names an original that did not give the expected
+#   output: the row's "manual:" note says why (neither its text nor its form is the original's)
+# capture, a program, a package, and how many cases it gave that only the suite's notes record
+# system, a program, a system of its suite's hosts.tsv, the version of the system or package that
+#   gave the output for that system ("unknown": no record says), and where the output came from
 # note, a program, and what its records leave out
 project	GNU Coreutils	https://ftp.gnu.org/gnu/coreutils/	coreutils
 project	GNU Grep	https://ftp.gnu.org/gnu/grep/	grep ggrep
@@ -139,3 +144,76 @@ note	chroot	The other commands of GNU Coreutils are compared with the release th
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
 note	crond	The record is of Debian's cron. README.md lists `crond` with cronie, which no case has run.
+own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
+own	deallocvt	release unused busy bad-number
+own	dnsdomainname	refuse
+own	dumpkeys	long compose
+own	fbset	info show mode database timing unknown
+own	fgconsole	active next
+own	halt	operand
+own	hexedit	bad-option extra-operand
+own	iostat	usage
+own	kbd_mode	ascii unicode keycode scancode guard query
+own	killall	namespace
+own	lesskey	bad-option missing-output-argument extra-operand
+own	loadkeys	us uk de fr dvorak default overlay bad-map xkb binary
+own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
+own	lsipc	segment queue semaphore-set
+own	lsirq	order pairs
+own	mpstat	usage
+own	ntpd	minsane foreground
+own	openvt	switch-wait first occupied force-exec user-root bad-byte
+own	pgrep	namespace environment
+own	pidof	separator
+own	pidstat	usage
+own	pkill	release
+own	poweroff	invalid
+own	ps	security groups namespace
+own	pstree	security namespace
+own	reboot	invalid
+own	sa1	usage
+own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
+own	setkeycodes	extended fixed overflow
+own	showkey	keys scan
+own	sshd	unsupported-keyword
+own	su	no-set-id
+own	sudo	no-set-id
+own	sysctl	roundtrip quiet config help
+own	syslogd	inet
+own	top	help geometry once keys inspect-shell
+own	uptime	operand
+own	vmstat	disk disk-sum
+own	watchdog	foreground
+capture	tset	ncurses-bin 6.5+20250216-2	1
+capture	utmpdump	util-linux 2.38.1-5+deb12u3	1
+system	chcon	freebsd	unknown	GNU's output with the system's own error for a file without a security context.
+system	chcon	macos	unknown	GNU's output with the system's own error for a file without a security context.
+system	date	macos	unknown	GNU's output with the system's own clock resolution.
+system	df	freebsd	FreeBSD 15.2	GNU's output with the system's own root device name, which widens a column.
+system	du	freebsd	unknown	GNU's output with the system's own disk use.
+system	getconf	freebsd	FreeBSD 15.2	The system's own value of `PATH_MAX`.
+system	getconf	macos	unknown	The system's own values.
+system	getent	freebsd	unknown	GNU's output with the system's own `/etc/hosts`.
+system	getfacl	freebsd	unknown	The original's output with the system's own group names.
+system	getfacl	macos	unknown	The original's output with the system's own group names.
+system	groups	freebsd	FreeBSD 15.2	The system's own accounts.
+system	groups	macos	unknown	The system's own accounts.
+system	id	freebsd	FreeBSD 15.2	The system's own accounts.
+system	id	macos	unknown	The system's own accounts.
+system	info	freebsd	unknown	GNU's output with the system's own value for a disabled terminal character.
+system	info	macos	unknown	GNU's output with the system's own value for a disabled terminal character.
+system	kill	freebsd	FreeBSD 15.2	The system's own signal list.
+system	kill	macos	unknown	The system's own signal list.
+system	lsfd	freebsd	unknown	pipe(2), whose ends can both be read and written there.
+system	lzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
+system	namei	freebsd	unknown	The original's output with the system's own group names.
+system	namei	macos	unknown	The original's output with the system's own group names.
+system	setarch	x86_64	util-linux 2.41.5-0+deb13u1	The original on an x86-64 kernel, with records of its own.
+system	showkey	macos	unknown	The original's output with the system's own error for a file that is not a terminal.
+system	stty	freebsd	FreeBSD 15.2	Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay).
+system	stty	macos	macOS 27.0.1	Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md).
+system	tset	freebsd	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container. The other cases came from 6.4.
+system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
+system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.

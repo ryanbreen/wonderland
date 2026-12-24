@@ -195,7 +195,8 @@ Wonderland is pre-release, and being on the list does not mean that every option
 
 - **Versions.** Compatibility is claimed against named versions of the originals, not
   whatever is newest. [docs/compatibility.md](docs/compatibility.md) names the version each
-  command is compared with, and the commands that have no record of one.
+  command is compared with, the cases that differ by system, and the commands that no
+  original has checked.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
   and modes for these commands. 3,935 of them, or 48%, are used by at least one test case. Of
   the 2,171 marked as being in daily use, 1,986 are, or 91%. An option without a case may
