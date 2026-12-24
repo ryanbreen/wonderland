@@ -179,13 +179,29 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with
 the current folder, is read instead of this library. Use
 \-i /usr/share/awk/inplace.awk where others can create files: that always means
 this library, and the file need not exist.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names and formats of strftime(). Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. Under \-N or \-P, input and output
+have its decimal mark; the program text always has a point. The flag \(aq of printf, as
+in %\(aqd, puts the marks of the locale between groups of digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH LIMITS
 The names of network files, which start with /inet/, /inet4/, or /inet6/, are
 refused as files and behind |&. Nothing is connected or run.
 .PP
 \-D
  (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
-here. filefuncs has no fts(). \-r, \-N, \-O, and \-s do not change evaluation.
+here. filefuncs has no fts(). \-r, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
 statement, and a library read with \-i appears as part of it. typeof() calls
@@ -194,8 +210,12 @@ statement, and a library read with \-i appears as part of it. typeof() calls
 A number in ENVIRON reaches a command as its text, where the original gives an
 empty value.
 .PP
-Numbers are read and written with a decimal point in every locale. The
-original uses the locale's own mark under \-N and \-P.
+Under \-N or \-P, the value of \-v can have the decimal mark of the locale, as an
+input field can. The original reads such a value only up to the mark.
+.PP
+The flag \(aq groups digits in one way with and without \-M. Under \-M, the original
+puts marks between the spaces and zeros that fill a width in %d too, leaves out marks
+of more than one byte, and makes groups of three in %f and %g in every locale.
 .PP
 \-L finds less than the original does. It says nothing about a field or an
 element that was never set, a pattern on the right of an assignment or a

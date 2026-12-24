@@ -8,7 +8,7 @@ use crate::{
     input::Input,
     joined::{Between, Lines},
     pattern::Pattern,
-    prompt::{format_time, now},
+    prompt::now,
     shell::{Flow, Opt, Shell},
     toggles::Toggle,
 };
@@ -671,17 +671,16 @@ fn list(shell: &mut Shell, rest: &[Bytes]) -> Flow<i32> {
         count = number.unsigned_abs() as usize;
     }
     let format = shell.value(b"HISTTIMEFORMAT").filter(|format| !format.is_empty());
-    let format = format.map(|format| String::from_utf8_lossy(&format).into_owned());
-    let zone = shell.value(b"TZ");
+    let format = format.map(|format| (format, shell.time_writer()));
     let list = &shell.past.list;
     let skipped = list.len().saturating_sub(count);
     let mut out = Vec::new();
     for (place, entry) in list.iter().enumerate().skip(skipped) {
         let mark = if entry.original.is_some() { '*' } else { ' ' };
         out.extend(format!("{:5}{mark} ", place + list.base()).as_bytes());
-        if let Some(format) = &format {
+        if let Some((format, write)) = &format {
             match entry.time {
-                Some(time) => out.extend(format_time(zone.as_deref(), time, format)),
+                Some(time) => out.extend(write(time, format)),
                 None => out.extend(b"??"),
             }
         }

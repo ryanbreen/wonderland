@@ -11,6 +11,7 @@ bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
 bu-lines = { path = "../bu-lines" }
 bu-locale = { path = "../bu-locale" }
+bu-nls = { path = "../bu-nls" }
 bu-prompt = { path = "../bu-prompt" }
 bu-regex = { path = "../bu-regex" }
 bu-screen = { path = "../bu-screen" }

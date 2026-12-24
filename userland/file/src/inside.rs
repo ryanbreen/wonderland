@@ -41,13 +41,14 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
         io::ErrorKind::UnexpectedEof => "File too short".to_owned(),
         _ => e.to_string(),
     };
+    let library;
     let (library, result) = match head {
         [0x1f, 0x8b, ..] => {
             let mut work = bu_flate::Work::default();
             let result = bu_flate::decode_member(&mut &head[..], &mut out, &mut work);
             ("zlib", result.map(drop).map_err(reason))
         }
-        [b'B', b'Z', b'h', ..] => {
+        [b'B', b'Z', b'h', b'1'..=b'9', ..] => {
             let mut meter = Default::default();
             // Only the end of a member has no block number.
             let seen = |block: Option<u64>, _, _| ended.set(ended.get() || block.is_none());
@@ -59,15 +60,41 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             };
             ("bzlib", result.map(drop).map_err(reason))
         }
-        [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => {
+        [0x1f, 0x9d, ..] => {
+            let result = bu_lzw::decode(&mut &head[..], &mut out, |_| Ok(()));
+            ("uncompress", result.map(drop).map_err(reason))
+        }
+        // RFC 1950 section 2.2: the method, the window, and a check of both.
+        [0x08 | 0x18 | 0x28 | 0x38 | 0x48 | 0x58 | 0x68 | 0x78, flags, ..]
+            if u16::from_be_bytes([head[0], *flags]).is_multiple_of(31) && flags & 0x20 == 0 =>
+        {
+            let mut work = bu_flate::Work::default();
+            let format = bu_flate::Format::Zlib;
+            let result = bu_flate::decode(&mut &head[..], &mut out, format, &mut work);
+            // Text can start with these two bytes, as in "HKG" and "x^2". Then it is
+            // compressed only if all of it is.
+            if result.is_err() && out.bytes.len() < limit && bu_magic::readable(head) {
+                return None;
+            }
+            ("zlib", result.map(drop).map_err(reason))
+        }
+        [0xfd, b'7', b'z', b'X', b'Z', 0, ..]
+        | [b'L', b'Z', b'I', b'P', 0 | 1, ..]
+        | [0x5d, 0, 0, _, _, _, _, _, _, _, _, _, _, _, ..] => {
+            let format = match head[0] {
+                0xfd => bu_xz::Format::Xz,
+                b'L' => bu_xz::Format::Lzip,
+                _ => bu_xz::Format::Lzma,
+            };
+            library = if head[0] == b'L' { "lzip" } else { "xzlib" };
             let options = bu_xz::Options {
-                format: bu_xz::Format::Xz,
+                format,
                 memory: 128 * bu_xz::MIB,
                 single: true,
                 ..Default::default()
             };
             let result = bu_xz::decode(head, &mut out, options, &mut Default::default());
-            ("xzlib", result.map_err(reason))
+            (library, result.map_err(reason))
         }
         [b'P', b'K', 3, 4, ..] => {
             let mut work = bu_flate::Work::default();
@@ -119,6 +146,20 @@ fn a_damaged_file_gives_the_part_before_the_damage() {
         Some(Err("xzlib: Unexpected end of input".into()))
     );
     assert_eq!(unpack(b"words\n", 64), None);
+}
+
+#[test]
+fn text_that_starts_like_zlib_is_text() {
+    for text in [
+        &b"HKG,LHR,12\nLHR,HKG,13\n"[..],
+        b"x^2 + y^2 = z^2\n",
+        b"HKJ\n",
+        b"BZhello\n",
+    ] {
+        assert_eq!(unpack(text, 64), None);
+    }
+    // Damage in something else is still an error.
+    assert!(unpack(b"HK\x07\0\x01\x02", 64).unwrap().is_err());
 }
 
 #[test]

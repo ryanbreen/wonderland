@@ -5,7 +5,7 @@ use crate::ctype::{self, garbage, Ctype, Translit};
 use crate::fields::Fields;
 use crate::lexer::{Lexer, Names, Token};
 use crate::report::Report;
-use locale::format::{Category, CATEGORIES};
+use bu_nls::format::{Category, CATEGORIES};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;

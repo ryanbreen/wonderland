@@ -1,35 +1,218 @@
-//! Names of hosts in other letters than those of ASCII, as DNS spells them
-//! (RFC 5890, with the Punycode of RFC 3492). The letters become small, but
-//! nothing composes them: "é" has to be one character.
+//! Names of hosts in other letters than those of ASCII, as DNS spells them:
+//! ToASCII of UTS 46, with the Punycode of RFC 3492. As the originals do, it
+//! checks hyphens and the characters that join others, and not the order of
+//! letters that run from right to left.
+mod tables;
+use std::iter::successors;
+use tables::{CLASSES, JOINS, MARKS, PAIRS, RULES, TEXT};
 
-/// The name for DNS, or None when it is not UTF-8 or too long.
+/// What becomes of a character.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// No name has it.
+    Never,
+    Stays,
+    Goes,
+    /// Capitals, each before its small letter.
+    Pairs,
+    /// The distance to the character in its place.
+    Moves(i32),
+    /// Where [`TEXT`] has what takes its place, and how long that is.
+    Reads(u16, u8),
+}
+
+/// The name for DNS, or None when it is not UTF-8, is too long, or has what no
+/// name can have.
 pub fn ascii(name: &[u8]) -> Option<Vec<u8>> {
+    /// A name of 253 letters can take more before some of it goes.
+    const LONGEST: usize = 4096;
     if name.is_ascii() {
         return Some(name.to_vec());
     }
-    let name = std::str::from_utf8(name).ok()?.to_lowercase();
-    // These count as dots too (RFC 3490 section 3.1).
-    let labels = name.split(['.', '\u{3002}', '\u{ff0e}', '\u{ff61}']);
-    let labels = labels.map(|label| {
-        if label.is_ascii() {
-            return Some(label.to_owned());
-        }
-        // Each character takes a letter or more, and to spell a long label takes
-        // the square of its length.
-        if label.chars().nth(63).is_some() {
-            return None;
-        }
-        let label = format!("xn--{}", punycode(label)?);
-        (label.len() < 64).then_some(label)
-    });
-    Some(labels.collect::<Option<Vec<_>>>()?.join(".").into_bytes())
+    let name = std::str::from_utf8(name).ok();
+    let name = spell(name.filter(|name| name.len() <= LONGEST)?)?;
+    // Some characters stand for others that end the name in a URL.
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    let size = name.strip_suffix('.').unwrap_or(&name).len();
+    (size <= 253 && name.bytes().all(fits)).then(|| name.into_bytes())
 }
 
+/// UTS 46 section 4.2.
+fn spell(name: &str) -> Option<String> {
+    let mut plain = String::new();
+    for char in name.chars() {
+        change(char, &mut plain)?;
+    }
+    let plain = composed(&plain);
+    let labels = plain.split('.').map(|label| {
+        let own = label.strip_prefix("xn--").map(decoded);
+        let (text, spelled) = match own {
+            Some(text) => {
+                let text = text?;
+                if text.is_ascii() || composed(&text) != text {
+                    return None;
+                }
+                (text, label.to_owned())
+            }
+            // Each character takes a letter or more, and to spell a long label
+            // takes the square of its length.
+            None if label.chars().nth(63).is_some() => return None,
+            None if label.is_ascii() => (label.to_owned(), label.to_owned()),
+            None => (label.to_owned(), format!("xn--{}", punycode(label)?)),
+        };
+        (valid(&text) && spelled.len() < 64).then_some(spelled)
+    });
+    Some(labels.collect::<Option<Vec<_>>>()?.join("."))
+}
+/// Add what stands for a character in a name.
+fn change(char: char, out: &mut String) -> Option<()> {
+    let code = u32::from(char);
+    let (start, rule) = RULES[RULES.partition_point(|(start, _)| *start <= code) - 1];
+    match rule {
+        Rule::Never => return None,
+        Rule::Goes => {}
+        Rule::Stays => out.push(char),
+        Rule::Pairs => out.push(char::from_u32(code + 1 - (code - start) % 2)?),
+        Rule::Moves(by) => out.push(char::from_u32(code.checked_add_signed(by)?)?),
+        Rule::Reads(at, size) => out.push_str(TEXT.get(at.into()..)?.get(..size.into())?),
+    }
+    Some(())
+}
+/// Section 4.1 for a label in its own letters.
+fn valid(label: &str) -> bool {
+    let chars: Vec<char> = label.chars().collect();
+    let hyphen = |at: usize| chars.get(at) == Some(&'-');
+    if hyphen(0) || chars.last() == Some(&'-') || hyphen(2) && hyphen(3) {
+        return false;
+    }
+    if chars.first().is_some_and(|char| found(MARKS, *char) > 0) {
+        return false;
+    }
+    let stays = |char: &char| {
+        let mut text = String::new();
+        change(*char, &mut text).is_some() && text.chars().eq([*char])
+    };
+    // RFC 5892 appendixes A.1 and A.2.
+    let mut places = (0..).zip(&chars);
+    chars.iter().all(stays)
+        && places.all(|(at, char)| {
+            let (before, after) = (&chars[..at], &chars[at + 1..]);
+            let halted = before.last().is_some_and(|char| found(CLASSES, *char) == 9);
+            let kind = |char: &char| found(JOINS, *char);
+            match char {
+                '\u{200c}' if !halted => {
+                    let first = before.iter().rev().map(kind).find(|kind| *kind != b'T');
+                    let last = after.iter().map(kind).find(|kind| *kind != b'T');
+                    matches!((first, last), (Some(b'L' | b'D'), Some(b'R' | b'D')))
+                }
+                '\u{200d}' => halted,
+                _ => true,
+            }
+        })
+}
+/// What a table has for a character, or 0.
+fn found(table: &[(u32, u32, u8)], char: char) -> u8 {
+    let code = u32::from(char);
+    let row = table.partition_point(|(start, ..)| *start <= code);
+    let row = row.checked_sub(1).map(|row| table[row]);
+    row.filter(|(_, end, _)| code <= *end)
+        .map_or(0, |(.., kind)| kind)
+}
+
+/// The first syllable of Hangul and the first letters of each kind, of which
+/// there are 19, 21, and 27 (section 3.12 of the Unicode Standard).
+const SYLLABLES: u32 = 0xac00;
+const LETTERS: [u32; 3] = [0x1100, 0x1161, 0x11a7];
+/// The two characters that one stands for.
+fn parts(code: u32) -> Option<[u32; 2]> {
+    let place = code.wrapping_sub(SYLLABLES);
+    if place < 19 * 21 * 28 {
+        return Some(match place % 28 {
+            0 => [LETTERS[0] + place / 588, LETTERS[1] + place % 588 / 28],
+            last => [code - last, LETTERS[2] + last],
+        });
+    }
+    let row = PAIRS.binary_search_by_key(&code, |row| row[0]).ok()?;
+    Some([PAIRS[row][1], PAIRS[row][2]])
+}
+/// The character that stands for two.
+fn joined(first: u32, second: u32) -> Option<u32> {
+    let place =
+        |from: u32, code: u32, most: u32| Some(code.wrapping_sub(from)).filter(|n| *n < most);
+    if let (Some(first), Some(second)) =
+        (place(LETTERS[0], first, 19), place(LETTERS[1], second, 21))
+    {
+        return Some(SYLLABLES + (first * 21 + second) * 28);
+    }
+    let open = place(SYLLABLES, first, 19 * 21 * 28).filter(|place| place % 28 == 0);
+    if let (Some(_), Some(last @ 1..)) = (open, place(LETTERS[2], second, 28)) {
+        return Some(first + last);
+    }
+    let row = PAIRS.iter().find(|row| row[1..] == [first, second]);
+    row.map(|row| row[0])
+}
+/// The text with each letter and its marks as one character where there is one
+/// (Normalization Form C of UAX 15).
+fn composed(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_owned();
+    }
+    let class = |code| char::from_u32(code).map_or(0, |char| found(CLASSES, char));
+    let mut apart: Vec<(u32, u8)> = Vec::new();
+    for char in text.chars() {
+        // The second of two parts has none of its own.
+        let firsts = successors(Some([char.into(), 0]), |[code, _]| parts(*code));
+        let own: Vec<[u32; 2]> = firsts.collect();
+        let first = own.last().map(|pair| pair[0]);
+        let marks = own[1..].iter().rev().map(|pair| pair[1]);
+        apart.extend(
+            first
+                .into_iter()
+                .chain(marks)
+                .map(|code| (code, class(code))),
+        );
+    }
+    for marks in apart.chunk_by_mut(|a, b| a.1 > 0 && b.1 > 0) {
+        marks.sort_by_key(|(_, class)| *class);
+    }
+    let mut out: Vec<(u32, u8)> = Vec::new();
+    let mut letter = None;
+    for (code, class) in apart {
+        if let Some(at) = letter {
+            // Another mark of the same class, or a lower one, keeps them apart.
+            let near = out.len() - 1 == at || out.last().is_some_and(|last| last.1 < class);
+            if let Some(one) = joined(out[at].0, code).filter(|_| near) {
+                out[at].0 = one;
+                continue;
+            }
+        }
+        if class == 0 {
+            letter = Some(out.len());
+        }
+        out.push((code, class));
+    }
+    out.iter()
+        .filter_map(|(code, _)| char::from_u32(*code))
+        .collect()
+}
+
+/// The numbers of RFC 3492 section 5.
+const BASE: u32 = 36;
+const LEAST: u32 = 1;
+const MOST: u32 = 26;
+/// Section 6.1. `count` is that of the characters so far.
+fn adapt(delta: u32, count: u32, first: bool) -> u32 {
+    let mut delta = delta / if first { 700 } else { 2 };
+    delta += delta / count;
+    let mut steps = 0;
+    while delta > (BASE - LEAST) * MOST / 2 {
+        delta /= BASE - LEAST;
+        steps += BASE;
+    }
+    steps + (BASE - LEAST + 1) * delta / (delta + 38)
+}
 /// RFC 3492 section 6.3, with the numbers of section 5.
 fn punycode(label: &str) -> Option<String> {
-    const BASE: u32 = 36;
-    const LEAST: u32 = 1;
-    const MOST: u32 = 26;
     // The letters are the first 26 digits, and 0 to 9 follow them.
     let digit = |n: u32| match n as u8 {
         n @ 0..26 => char::from(b'a' + n),
@@ -64,15 +247,7 @@ fn punycode(label: &str) -> Option<String> {
                 k += BASE;
             }
             out.push(digit(q));
-            // Section 6.1.
-            delta /= if done == basic { 700 } else { 2 };
-            delta += delta / (done + 1);
-            let mut steps = 0;
-            while delta > (BASE - LEAST) * MOST / 2 {
-                delta /= BASE - LEAST;
-                steps += BASE;
-            }
-            bias = steps + (BASE - LEAST + 1) * delta / (delta + 38);
+            bias = adapt(delta, done + 1, done == basic);
             delta = 0;
             done += 1;
         }
@@ -80,6 +255,119 @@ fn punycode(label: &str) -> Option<String> {
         n += 1;
     }
     Some(out)
+}
+
+/// RFC 3492 section 6.2, for a label without its "xn--".
+fn decoded(label: &str) -> Option<String> {
+    if label.len() > 63 {
+        return None;
+    }
+    let (basic, digits) = label.rsplit_once('-').unwrap_or(("", label));
+    let mut out: Vec<char> = basic.chars().collect();
+    let (mut n, mut i, mut bias) = (128_u32, 0_u32, 72_u32);
+    let mut digits = digits.bytes().peekable();
+    while digits.peek().is_some() {
+        let (old, mut weight, mut k) = (i, 1_u32, BASE);
+        loop {
+            let digit = match digits.next()? {
+                b @ b'a'..=b'z' => b - b'a',
+                b @ b'0'..=b'9' => b - b'0' + 26,
+                _ => return None,
+            };
+            let digit = u32::from(digit);
+            i = i.checked_add(digit.checked_mul(weight)?)?;
+            let t = k.saturating_sub(bias).clamp(LEAST, MOST);
+            if digit < t {
+                break;
+            }
+            weight = weight.checked_mul(BASE - t)?;
+            k += BASE;
+        }
+        let count = u32::try_from(out.len()).ok()? + 1;
+        bias = adapt(i - old, count, old == 0);
+        n = n.checked_add(i / count)?;
+        i %= count;
+        out.insert(i as usize, char::from_u32(n)?);
+        i += 1;
+    }
+    Some(out.into_iter().collect())
+}
+
+/// Every line of Unicode's own test for ToASCII, without the transitional way.
+#[test]
+fn published_test() {
+    /// Characters that the file writes as their numbers.
+    fn plain(cell: &str) -> Option<String> {
+        let cell = cell.trim();
+        let mut out = String::new();
+        let mut parts = cell.split("\\u");
+        out += parts.next()?;
+        for part in parts {
+            let (code, rest) = part.split_at(4);
+            out.push(char::from_u32(u32::from_str_radix(code, 16).unwrap())?);
+            out += rest;
+        }
+        Some(out)
+    }
+    let file = include_str!("../../../data/unicode/IdnaTestV2.txt");
+    let mut lines = 0;
+    for line in file.lines() {
+        let line = line.split('#').next().unwrap();
+        let cells: Vec<&str> = line.split(';').collect();
+        if cells.len() < 7 {
+            continue;
+        }
+        // An empty cell stands for another one.
+        let or = |cell: usize, other: usize| match cells[cell].trim() {
+            "" => cells[other].trim(),
+            text => text,
+        };
+        let shown = or(1, 0);
+        let name = match cells[3].trim() {
+            "" => shown,
+            name => name,
+        };
+        // Half of a character is no UTF-8.
+        let (Some(source), Some(name)) = (plain(&cells[0].replace("\"\"", "")), plain(name)) else {
+            continue;
+        };
+        let name = name.replace("\"\"", "");
+        // An empty label is for the caller, and the length of the whole name too.
+        // What is an error only with other options is none here.
+        let state = or(4, 2).trim_matches(['[', ']']);
+        let codes = state.split(',').map(str::trim);
+        let other = |code: &&str| {
+            !code.is_empty() && !["A4", "B", "U1"].iter().any(|own| code.starts_with(own))
+        };
+        let wrong =
+            codes.filter(other).count() > 0 || name.split('.').any(|label| label.len() > 63);
+        let want = (!wrong).then_some(name);
+        assert_eq!(spell(&source), want, "{line}");
+        lines += 1;
+    }
+    assert!(lines > 6000, "{lines}");
+}
+#[test]
+fn names_that_a_url_can_hold() {
+    let ascii = |name: &str| ascii(name.as_bytes()).map(|name| String::from_utf8(name).unwrap());
+    // A letter and its mark are one, in either order of the marks.
+    assert_eq!(ascii("bu\u{308}cher.test").unwrap(), "xn--bcher-kva.test");
+    assert_eq!(ascii("a\u{323}\u{302}"), ascii("a\u{302}\u{323}"));
+    assert_eq!(ascii("\u{ff41}\u{3002}\u{212b}.").unwrap(), "a.xn--5ca.");
+    // These would begin a path, a query, a login, and a port.
+    for name in [
+        "a\u{2100}b",
+        "a\u{ff1f}b",
+        "a\u{ff20}b",
+        "a\u{ff1a}1",
+        "a\u{a0}\u{e9}",
+    ] {
+        assert_eq!(ascii(name), None, "{name}");
+    }
+    // A name can have more than DNS holds before something goes.
+    let soft = "\u{ad}".repeat(1000);
+    assert_eq!(ascii(&format!("a{soft}")).unwrap(), "a");
+    assert_eq!(ascii(&"\u{e9}.".repeat(60)), None);
 }
 
 #[test]

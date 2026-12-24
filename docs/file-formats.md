@@ -26,19 +26,100 @@ that is not in this table is `data`, or it is text.
 | Zstandard | RFC 8878 | `pack.rs` |
 | tar | POSIX `pax`, "ustar Interchange Format", and the GNU tar manual, "Basic Tar Format" | `pack.rs` |
 | cpio | POSIX `pax`, "cpio Interchange Format", and cpio(5) | `pack.rs` |
+| JPEG 2000, JPEG XL, and BPG | ITU-T T.800 Annexes A and I; ISO/IEC 18181-2; Fabrice Bellard, "BPG Specification" 0.9.5 | `picture.rs` |
+| TIFF, and camera raw files | Adobe, TIFF 6.0 and TIFF Technical Note 2, and the makers' marks | `picture.rs` |
+| BMP, icons, cursors, DDS, and EMF | Microsoft, "Bitmap Storage", "Icons", "DDS_HEADER structure", and [MS-EMF]; IBM, "OS/2 Bitmap File Format" | `picture.rs` |
+| WebP | Google, "WebP Container Specification", and RFC 6386 | `picture.rs` |
+| Photoshop, GIMP, DjVu, OpenEXR, Radiance, KTX, QOI, farbfeld, MIFF, and VICAR | Each project's or maker's published format page, named in the code | `picture.rs` |
+| FITS, DICOM, DPX, and Cineon | FITS Standard 4.0; DICOM PS3.10; SMPTE 268M; Kodak Cineon 4.5 | `picture.rs` |
+| Netpbm, PCX, TGA, SGI, Sun raster, XWD, PICT, and ICNS | The Netpbm manual pages; ZSoft, Truevision, SGI, SunOS, X Consortium, and Apple documents, named in the code | `picture.rs` |
+| MP4, QuickTime, HEIF, and AVIF | ISO/IEC 14496-12 and 23008-12, the registered brands, and Apple's "QuickTime File Format" | `video.rs` |
+| Matroska, WebM, AVI, ASF, Flash, IVF, NUT, MXF, and others | RFC 8794 and RFC 9559; Microsoft's AVI and ASF documents; Adobe, "Video File Format Specification"; SMPTE 377M; the NUT and SWF specifications | `video.rs` |
+| MPEG streams | ISO/IEC 11172-1, 13818-1, and 14496-2; ITU-T H.264 | `video.rs` |
+| WAVE, AIFF, AU, CAF, VOC, and MIDI | "Multimedia Programming Interface and Data Specifications 1.0"; "EA IFF 85"; Apple's Core Audio specification; Creative Labs; "Standard MIDI Files 1.0" | `sound.rs`, `video.rs` |
+| MP3, AAC, AC-3, DTS, AMR, FLAC, and Ogg | ISO/IEC 11172-3, 13818-7, and 14496-3; ATSC A/52; ETSI TS 102 114; RFC 4867, RFC 9639, RFC 3533, and RFC 7845; the Vorbis I specification | `sound.rs` |
+| WavPack, TTA, Musepack, Monkey's Audio, DSD, trackers, SID, NSF, and SPC | Each format's published description, named in the code | `sound.rs` |
+| OLE 2 compound documents | [MS-CFB], [MS-OLEPS], and the classes of [MS-DOC], [MS-XLS], [MS-PPT], and [MS-OXMSG] | `compound.rs` |
+| Office Open XML, OpenDocument, EPUB, and packages in ZIP files | ECMA-376 part 2; OpenDocument 1.3 parts 2 and 3; OpenOffice.org XML File Format 1.0; EPUB OCF 3.3; the JAR File Specification; Android's "Application fundamentals"; Apple's "Bundle Programming Guide" | `office.rs` |
+| RTF, OneNote, CHM, Outlook, shortcuts, WordPerfect, Access, and DWG | RTF 1.9.1; [MS-ONESTORE]; [MS-CHM]; [MS-PST]; [MS-SHLLINK]; Corel's and the Open Design Alliance's documents | `office.rs` |
+| 7z, RAR, CAB, WIM, xar, ACE, ARJ, LHA, and ARC | The technical note or manual of each archiver, and [MS-CAB] | `archive.rs` |
+| ar, deb, and RPM | System V ABI, "Archive File"; ar(5); deb(5) and deb-split(5); Linux Standard Base Core 5.0 | `archive.rs` |
+| Git files | gitformat-bundle(5), gitformat-index(5), and gitformat-pack(5) | `archive.rs` |
+| lz4, lzip, LZMA, lzop, compress, zlib, Snappy, ZPAQ, PAR2, VCDIFF, SZDD, and CRX | The LZ4 frame description 1.6.4, the lzip manual, the LZMA specification, RFC 1950, RFC 3284, and the others that the code names | `archive.rs` |
+| SQLite, Berkeley DB, and GDBM | "Database File Format" of SQLite; the "Reference Guide" of Berkeley DB; the GDBM manual | `database.rs` |
+| HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, and CBOR | The specification of each format, and RFC 8949 | `database.rs` |
+| pcap, terminfo, gettext catalogs, time zones, and GnuPG's own files | The OPSAWG drafts for pcap and pcapng; term(5); the gettext manual; RFC 9636; the documents of GnuPG | `database.rs` |
+| Java, Python, Lua, WebAssembly, LLVM, DEX, Erlang, SPIR-V, Emacs Lisp, device trees, and U-Boot images | The Java Virtual Machine Specification; the numbers that each release of Python writes; the WebAssembly, LLVM, Dalvik, and SPIR-V documents; Devicetree Specification 0.4; mkimage(1) | `program.rs` |
+| Fonts | OpenType 1.9; Apple's TrueType Reference Manual; W3C WOFF 1.0 and 2.0; Adobe Type 1 Font Format 1.1; "PSF: Linux console fonts"; the FontForge page on PCF | `font.rs` |
+| FAT, NTFS, and partition tables | Microsoft's FAT32 specification 1.03, and UEFI 2.10 section 5.2.1 | `disk.rs` |
+| ISO 9660 and UDF | ECMA-119, ECMA-167, and "El Torito" 1.0 | `disk.rs` |
+| ext2 to ext4, XFS, Btrfs, F2FS, EROFS, SquashFS, cramfs, romfs, Minix, JFFS2, UBI, swap, LVM, and RAID | The kernel's and each project's published layouts, named in the code | `disk.rs` |
+| HFS, HFS+, and APFS | Apple, "Inside Macintosh: Files", TN1150, and "Apple File System Reference" | `disk.rs` |
+| QCOW, QED, VMDK, VDI, VHD, VHDX, and LUKS | QEMU's format documents; VMware, "Virtual Disk Format 5.0"; Microsoft's VHD 1.0 and [MS-VHDX]; the LUKS1 and LUKS2 on-disk formats | `disk.rs` |
+| OpenPGP and X.509 in binary | RFC 9580, RFC 5280, RFC 2986, and ITU-T X.690 | `key.rs` |
+| Keys and certificates in text | RFC 7468, RFC 5958, RFC 4253, OpenSSH's PROTOCOL.key, and RFC 9580 section 6 | `language.rs` |
+| JSON and CSV | RFC 8259 and RFC 4180 | `language.rs` |
+| XML, HTML, SGML, SVG, and PHP | XML 1.0, the HTML Living Standard, ISO 8879, SVG 2, and the PHP manual | `language.rs` |
+| Mail, news, contacts, calendars, and diffs | RFC 5322, 2045, 5536, 4155, 6350, and 5545; POSIX diff, and git-diff(1) | `language.rs` |
+| Text pictures and fonts, and PostScript | The Netpbm, Xlib, and XPM manuals; Adobe Technical Notes 5001, 5004, and 5005 | `language.rs` |
+| The languages of programs and documents | The standard or manual of each language, named beside its words | `language.rs` |
 | `#!` scripts | execve(2), "Interpreter scripts", and env(1) | `script.rs` |
 | ASCII | ECMA-6, with the controls of ECMA-48 | `text.rs` |
 | UTF-8 | RFC 3629 | `text.rs` |
 | UTF-16 with a byte order mark | RFC 2781 | `text.rs` |
+| UTF-32 with a byte order mark | The Unicode Standard, section 3.10 | `text.rs` |
 | 8-bit text | ISO/IEC 8859-1. Other 8-bit text is "Non-ISO extended-ASCII". | `text.rs` |
 
 An empty file is `empty`, and a file of one byte is too short to tell.
 
 ## Order
 
-The tar checksum is checked first. The formats with a signature follow, in the
-order of the code in `lib.rs`. A COFF object has no signature, so it comes after
-them, and its section names have to be readable. Scripts and text come last.
+The tar checksum is checked first, then JSON, CSV, and the properties of compound
+documents, which `-e` can turn off one by one. The formats with a signature follow,
+in the order of the code in `lib.rs`. A COFF object has no signature, so it comes
+after them, and its section names have to be readable. Pictures without a real
+signature are next. Scripts, languages, and text come last.
+
+A language has no signature either. A rule asks for a line that the grammar has and
+prose does not, such as a declaration that ends with a semicolon. The words of a rule
+come from the manual of the language, and how many lines have to agree was learned by
+running the reference on short texts of our own and on the files of Debian's packages.
+
+## Where the answers differ
+
+The reference's answer is kept where it is right. Ours differs where the reference
+shows a value that the file does not have, or misses a file that follows the document:
+
+- **Office files.** The parts of an Office file can come in any order in its ZIP file.
+  A folder with the name `word`, `xl`, `ppt`, or `visio` is not enough: the file also
+  needs the content types or the relationships that every package has. The folder decides
+  alone only if the list of members goes on past the bytes that are read. An IPA file
+  needs an application in `Payload`. Property strings are shown whole.
+  A shortcut shows the local path of its target, and not the other link details.
+- **Pictures, video, and sound.** WAVE files with other chunks before the format are
+  still described. The four letters of an IVF codec are shown. The details of E-AC-3
+  are left out, and PICT and SGI files have no unnamed numbers. The numbers of a TIFF
+  file are read with their types, so a big-endian width of 32 bits is not 0, and the
+  bits of a sample and the resolutions are the values and not their offsets.
+- **Disks.** An ext file system without a journal is ext4 if it has a feature that only
+  ext4 has, as blkid(8) says too. In an NTFS boot sector, a record size below one cluster
+  is shown with its sign, such as `2^(-1*-10)` for 1024 bytes. The numbers of a Minix file system are read in its own byte order. QCOW
+  images of versions 2 and 3 say once what they are, and are encrypted only if the
+  header says so. Before version 4, a SquashFS image gives only its version. UDF and
+  the boot record are found anywhere in the sequence of volume descriptors. Boot code
+  does not hide the partitions, and labels are shown whole.
+- **Data files.** Big-endian gettext catalogs show their messages. Matlab 7.3 files
+  are named so. CPython 3.14, Lua 5.5, and every version of WebAssembly are known.
+- **Keys.** The versions of X.509 are 1, 2, and 3. The packets in PGP armor have the
+  names of RFC 9580, and its newer algorithms are named.
+- **Text.** A mailbox needs a day of the week in its first line. An INF file needs a
+  signature in its `[Version]` section. JSON is also found in UTF-32 text. A page that
+  starts with its `<html>` tag is HTML, whatever languages are in it.
+- **-z.** Text can start with two bytes that pass for a zlib header, as `HKG` and `x^2`
+  do. It is only taken for zlib if all of it decodes, and is described as text otherwise.
+- **-k.** A format is one answer with all of its details, where the reference starts a
+  new line for some of them. The bytes of one format are not taken for another one,
+  such as an lzip file for an MS-DOS program, and one language is named once.
 
 ## Add a format
 

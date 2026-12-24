@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_human::{BlockSize, Display, Scale};
+use bu_human::{BlockSize, Display, Scale, Units};
+use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
 use bu_sys::{FsStatus, Mount};
@@ -205,14 +206,14 @@ impl Counts {
     fn row(
         &self,
         settings: &Settings,
-        unit: &BlockSize,
+        unit: &Units,
+        numbers: &Numbers,
         mount: &Mount,
         file: &std::ffi::OsStr,
     ) -> Vec<std::ffi::OsString> {
-        let inode = |count: u128| match unit {
-            BlockSize::Human(_) => unit.format(count),
-            _ => count.to_string(),
-        };
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        let size = |bytes| OsString::from_vec(unit.format(bytes, numbers));
+        let inode = |count| OsString::from_vec(unit.count(count, numbers));
         settings
             .fields
             .iter()
@@ -221,13 +222,13 @@ impl Counts {
                 "fstype" => mount.kind.clone(),
                 "target" => mount.target.clone(),
                 "file" => file.to_owned(),
-                "size" => unit.format(self.size).into(),
-                "used" => unit.format(self.used).into(),
-                "avail" => unit.format(self.avail).into(),
+                "size" => size(self.size),
+                "used" => size(self.used),
+                "avail" => size(self.avail),
                 "pcent" => percent(self.used, self.used + self.avail).into(),
-                "itotal" => inode(self.files).into(),
-                "iused" => inode(self.allocated).into(),
-                "iavail" => inode(self.free).into(),
+                "itotal" => inode(self.files),
+                "iused" => inode(self.allocated),
+                "iavail" => inode(self.free),
                 "ipcent" => percent(self.allocated, self.files).into(),
                 _ => unreachable!(),
             })
@@ -396,10 +397,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) => return DIAG.error(e, 1),
                 }
             }
-            "human-readable" => requested = Some(BlockSize::Human(Scale::Iec)),
-            "si" => requested = Some(BlockSize::Human(Scale::Si)),
-            "-k" => requested = bu_human::parse("1024"),
-            "-m" => requested = bu_human::parse("1048576"),
+            "human-readable" => requested = Some(BlockSize::Human(Scale::Iec).into()),
+            "si" => requested = Some(BlockSize::Human(Scale::Si).into()),
+            "-k" => requested = bu_human::parse("1024").map(Units::from),
+            "-m" => requested = bu_human::parse("1048576").map(Units::from),
             "output" => {
                 if let Err(e) = settings.output(arg) {
                     return DIAG.usage(e, 1);
@@ -436,9 +437,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Ok(m) => m,
         Err(e) => return DIAG.error(format!("cannot read table of mounted file systems: {}", bu_diag::file_error(&e)), 1),
     };
+    let numbers = unit.numbers();
     let mut status = 0;
     let mut rows = vec![settings
-        .headers(&unit)
+        .headers(&unit.size)
         .into_iter()
         .map(Into::into)
         .collect()];
@@ -489,7 +491,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         let mut counts = Counts::default();
         counts.add(&stat);
-        rows.push(counts.row(&settings, &unit, mount, file));
+        rows.push(counts.row(&settings, &unit, &numbers, mount, file));
         total.add(&stat);
     }
     if rows.len() == 1 {
@@ -509,7 +511,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             .into(),
         };
-        rows.push(total.row(&settings, &unit, &label, std::ffi::OsStr::new("-")));
+        rows.push(total.row(&settings, &unit, &numbers, &label, std::ffi::OsStr::new("-")));
     }
     DIAG.finish(
         bu_diag::stdout(|out| table(out, &settings.fields, &rows)),

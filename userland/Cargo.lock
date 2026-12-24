@@ -1155,6 +1155,7 @@ name = "bu-fmt"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-nls",
 ]
 
 [[package]]
@@ -1224,6 +1225,7 @@ name = "bu-human"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-nls",
  "bu-quote",
 ]
 
@@ -1375,6 +1377,10 @@ dependencies = [
  "bu-inet",
  "bu-sys",
 ]
+
+[[package]]
+name = "bu-nls"
+version = "0.1.0"
 
 [[package]]
 name = "bu-ntlm"
@@ -1533,6 +1539,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
  "bu-time",
@@ -1548,6 +1555,7 @@ dependencies = [
  "bu-fmt",
  "bu-lines",
  "bu-locale",
+ "bu-nls",
  "bu-prompt",
  "bu-regex",
  "bu-screen",
@@ -1635,6 +1643,9 @@ dependencies = [
 [[package]]
 name = "bu-time"
 version = "0.1.0"
+dependencies = [
+ "bu-nls",
+]
 
 [[package]]
 name = "bu-tls"
@@ -2823,6 +2834,7 @@ version = "0.1.5"
 dependencies = [
  "bu-choice",
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2847,6 +2859,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-human",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2898,6 +2911,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3025,6 +3039,7 @@ dependencies = [
  "bu-choice",
  "bu-diag",
  "bu-human",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3320,6 +3335,7 @@ dependencies = [
  "bu-flate",
  "bu-io",
  "bu-locale",
+ "bu-lzw",
  "bu-magic",
  "bu-mount",
  "bu-opt",
@@ -3429,6 +3445,7 @@ name = "free"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -3559,6 +3576,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-regex",
@@ -4294,6 +4312,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
 ]
@@ -4307,6 +4326,7 @@ dependencies = [
  "bu-hash",
  "bu-io",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-regex",
  "bu-sys",
@@ -4412,6 +4432,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5171,6 +5192,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -5418,6 +5440,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5914,6 +5937,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -6178,6 +6202,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-fmt",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6209,6 +6234,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6270,6 +6296,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6462,6 +6489,7 @@ dependencies = [
  "bu-choice",
  "bu-diag",
  "bu-fmt",
+ "bu-nls",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6579,6 +6607,7 @@ name = "timeout"
 version = "0.1.5"
 dependencies = [
  "bu-fmt",
+ "bu-nls",
  "bu-quote",
  "bu-run",
  "bu-sys",
@@ -6929,6 +6958,7 @@ name = "uptime"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -7086,6 +7116,7 @@ dependencies = [
 name = "w"
 version = "0.1.1"
 dependencies = [
+ "bu-nls",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -7168,6 +7199,7 @@ dependencies = [
  "bu-http",
  "bu-inet",
  "bu-locale",
+ "bu-ntlm",
  "bu-pcre",
  "bu-quote",
  "bu-regex",

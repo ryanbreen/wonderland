@@ -11,6 +11,7 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-flate = { path = "../crates/bu-flate" }
 bu-hash = { path = "../crates/bu-hash" }
 bu-locale = { path = "../crates/bu-locale" }
+bu-nls = { path = "../crates/bu-nls" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }

@@ -100,6 +100,8 @@ pub struct Variable {
     pub letters: Option<Letters>,
     /// An array that nothing was assigned to.
     pub bare: bool,
+    /// It came from the environment, and nothing was assigned to it.
+    pub inherited: bool,
     pub own: Option<Own>,
 }
 
@@ -498,7 +500,8 @@ impl Shell {
             }
             Own::EpochRealTime => {
                 let now = now();
-                text(format!("{}.{:06}", now.as_secs(), now.subsec_micros()))
+                let time = format!("{}.{:06}", now.as_secs(), now.subsec_micros());
+                text(self.numbers().text(&time))
             }
             Own::EpochSeconds => text(now().as_secs().to_string()),
             Own::Functions => list(self.call_names()),
@@ -713,6 +716,7 @@ impl Shell {
         let variable = self.variable(name);
         variable.export |= all;
         variable.bare = false;
+        variable.inherited = false;
         match (&mut variable.value, &place.key) {
             (Value::List(list), None) => set(list.entry(0).or_default()),
             (Value::List(list), Some(Key::Index(index))) => set(list.entry(*index).or_default()),
@@ -780,6 +784,7 @@ impl Shell {
             if !watched {
                 variable.export |= all;
                 variable.bare = false;
+                variable.inherited = false;
                 variable.value = Value::Text(value);
                 return Ok(());
             }

@@ -1,0 +1,3 @@
+Cookie coming from 127.0.0.1 attempted to set domain to Example.com
+Cookie coming from 127.0.0.1 attempted to set domain to 1
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/echo [70/70] -> "-" [1]

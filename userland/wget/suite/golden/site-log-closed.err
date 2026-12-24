@@ -1,0 +1,14 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/site/closed.html
+Connecting to 127.0.0.1:29417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 76 [text/html]
+Saving to: ‘site/closed.html’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/closed.html’ saved [76/76]
+
+nofollow attribute found in site/closed.html. Will not follow any links on this page
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 1 files, 76 in {time}s ({rate})

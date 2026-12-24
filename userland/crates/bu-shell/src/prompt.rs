@@ -5,6 +5,7 @@ use crate::{
     shell::{Flow, Shell},
     toggles::Toggle,
 };
+use bu_nls::Numbers;
 use bu_sys::shell as sys;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -35,15 +36,6 @@ pub fn now() -> i64 {
     now.map_or(0, |now| now.as_secs() as i64)
 }
 
-/// Format a time in the zone that `TZ` names.
-pub fn format_time(zone: Option<&[u8]>, seconds: i64, format: &str) -> Bytes {
-    let zone = zone.map(|zone| String::from_utf8_lossy(zone).into_owned());
-    let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
-    let format = if format.is_empty() { "%X" } else { format };
-    let text = Timestamp::new(seconds, 0).and_then(|time| zone.format(time, format));
-    text.unwrap_or_default().into()
-}
-
 /// The name of this machine.
 pub fn host_name() -> Bytes {
     let fields = bu_sys::system_fields();
@@ -64,6 +56,26 @@ fn literal(out: &mut Bytes, text: &[u8]) {
 }
 
 impl Shell {
+    /// Format a time as strftime(3) does, in the zone that `TZ` names and in
+    /// the language that `LC_TIME` names.
+    pub fn format_time(&self, seconds: i64, format: &[u8]) -> Bytes {
+        self.time_writer()(seconds, format)
+    }
+
+    /// The same for many times.
+    pub fn time_writer(&self) -> impl Fn(i64, &[u8]) -> Bytes + '_ {
+        let zone = self.value(b"TZ");
+        let zone = zone.map(|zone| String::from_utf8_lossy(&zone).into_owned());
+        let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
+        let names = self.times();
+        move |seconds, format| {
+            let format = if format.is_empty() { b"%X" } else { format };
+            let time = Timestamp::new(seconds, 0);
+            let text = time.and_then(|time| zone.strftime(time, format, &names));
+            text.unwrap_or_default()
+        }
+    }
+
     /// The working directory, with a tilde for the user's own.
     pub fn shown_directory(&self) -> Bytes {
         let pwd = self.value(b"PWD").unwrap_or_default();
@@ -109,8 +121,7 @@ impl Shell {
                 break;
             };
             at += 1;
-            let zone = self.value(b"TZ");
-            let time = |format: &str| format_time(zone.as_deref(), now(), format);
+            let time = |format: &[u8]| self.format_time(now(), format);
             let value: Bytes = match letter {
                 b'a' => vec![7],
                 b'e' => vec![0x1b],
@@ -120,17 +131,17 @@ impl Shell {
                 // These mark text without a width, for the editor of lines.
                 b'[' => vec![UNSEEN],
                 b']' => vec![SEEN],
-                b'd' => time("%a %b %d"),
-                b't' => time("%H:%M:%S"),
-                b'T' => time("%I:%M:%S"),
-                b'@' => time("%I:%M %p"),
-                b'A' => time("%H:%M"),
+                b'd' => time(b"%a %b %d"),
+                b't' => time(b"%H:%M:%S"),
+                b'T' => time(b"%I:%M:%S"),
+                b'@' => time(b"%I:%M %p"),
+                b'A' => time(b"%H:%M"),
                 b'D' if text.get(at) == Some(&b'{') => {
                     let rest = &text[at + 1..];
                     let end = rest.iter().position(|&b| b == b'}');
                     let format = &rest[..end.unwrap_or(rest.len())];
                     at += 1 + end.map_or(rest.len(), |end| end + 1);
-                    time(&String::from_utf8_lossy(format))
+                    time(format)
                 }
                 b'h' => {
                     let host = host_name();
@@ -219,7 +230,7 @@ impl Shell {
         if format.is_empty() {
             return;
         }
-        match written_times(&format, [real, user, system]) {
+        match written_times(&format, [real, user, system], &self.numbers()) {
             Ok(text) => self.error_text(&[&text[..], b"\n"].concat()),
             Err(bad) => {
                 let reason = [b"TIMEFORMAT: `", &[bad][..], b"': invalid format character"];
@@ -230,7 +241,11 @@ impl Shell {
 }
 
 /// Put the times into a format. The error is a letter that is none of its.
-fn written_times(format: &[u8], [real, user, system]: [f64; 3]) -> Result<Bytes, u8> {
+fn written_times(
+    format: &[u8],
+    [real, user, system]: [f64; 3],
+    numbers: &Numbers,
+) -> Result<Bytes, u8> {
     let mut out = Vec::new();
     let mut bytes = format.iter().copied().peekable();
     while let Some(b) = bytes.next() {
@@ -252,7 +267,7 @@ fn written_times(format: &[u8], [real, user, system]: [f64; 3]) -> Result<Bytes,
                 } else {
                     0.0
                 };
-                out.extend(format!("{share:.2}").bytes());
+                out.extend(&*numbers.localize(format!("{share:.2}").as_bytes(), false));
                 continue;
             }
             Some(b'R') => real,
@@ -270,11 +285,14 @@ fn written_times(format: &[u8], [real, user, system]: [f64; 3]) -> Result<Bytes,
         } else {
             String::new()
         };
-        out.extend(if long {
-            format!("{}m{}{part}s", seconds / 60, seconds % 60).into_bytes()
+        let (minutes, seconds) = if long {
+            (format!("{}m", seconds / 60), seconds % 60)
         } else {
-            format!("{seconds}{part}").into_bytes()
-        });
+            (String::new(), seconds)
+        };
+        let seconds = numbers.text(&format!("{seconds}{part}"));
+        let unit = if long { "s" } else { "" };
+        out.extend(format!("{minutes}{seconds}{unit}").bytes());
     }
     Ok(out)
 }

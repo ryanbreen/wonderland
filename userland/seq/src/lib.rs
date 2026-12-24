@@ -2,6 +2,7 @@
 //! and hexadecimal input need the floating-point formatter.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_nls::Numbers;
 use bu_num::Number;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style::Locale;
@@ -122,24 +123,31 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
     if equal && fmt.is_some() {
         return Err("format string may not be specified when printing equal width strings".into());
     }
+    let numbers = Numbers::current();
     let words: Vec<_> = parsed
         .operands
         .iter()
         .map(|s| {
             s.to_str()
+                .map(|s| (s, numbers.plain(s)))
                 .ok_or_else(|| format!("invalid floating point argument: {}", quote(s.as_bytes())))
         })
         .collect::<Result<_, _>>()?;
     let (first, step, last): (&str, &str, &str) = match &words[..] {
         [] => return Err("missing operand".into()),
-        [end] => ("1", "1", end),
-        [a, end] => (a, "1", end),
-        [a, b, end] => (a, b, end),
-        _ => return Err(format!("extra operand {}", Locale.quote(words[3]))),
+        [(_, end)] => ("1", "1", end),
+        [(_, a), (_, end)] => (a, "1", end),
+        [(_, a), (_, b), (_, end)] => (a, b, end),
+        _ => return Err(format!("extra operand {}", Locale.quote(words[3].0))),
+    };
+    // A message has the operand as it was given.
+    let given = |s: &str| {
+        let word = words.iter().find(|(_, plain)| plain == s);
+        Locale.quote(word.map_or(s, |(word, _)| word))
     };
     let parse = |s: &str| {
         decimal(s.trim_start())
-            .ok_or_else(|| format!("invalid floating point argument: {}", Locale.quote(s)))
+            .ok_or_else(|| format!("invalid floating point argument: {}", given(s)))
     };
     let infinite = |s: &str| {
         matches!(
@@ -149,6 +157,11 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
             "inf" | "infinity"
         )
     };
+    for word in [first, step, last] {
+        if !infinite(word) {
+            parse(word)?;
+        }
+    }
     let single = infinite(step);
     let by = if single {
         parse(if step.starts_with('-') { "-1" } else { "1" })?
@@ -156,10 +169,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         parse(step)?
     };
     if by.is_zero() {
-        return Err(format!(
-            "invalid Zero increment value: {}",
-            Locale.quote(step)
-        ));
+        return Err(format!("invalid Zero increment value: {}", given(step)));
     }
     let end = if infinite(last) {
         if last.starts_with('-') != by.is_negative() {
@@ -173,10 +183,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         if first.starts_with('-') == by.is_negative() && end.is_some() {
             return Ok(ExitCode::SUCCESS);
         }
-        return Err(format!(
-            "invalid floating point argument: {}",
-            Locale.quote(first)
-        ));
+        return Err(format!("invalid floating point argument: {}", given(first)));
     }
     let mut x = parse(first)?;
     if fmt.is_none()
@@ -284,7 +291,12 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                         out.write_all(sep)?;
                     }
                     out.write_all(&f.left)?;
-                    out.write_all(field.as_bytes())?;
+                    if numbers.is_plain() {
+                        out.write_all(field.as_bytes())?;
+                    } else {
+                        let field = bu_fmt::number_in(&f.spec, &input, &numbers);
+                        out.write_all(&field.unwrap_or_default())?;
+                    }
                     out.write_all(&f.right)?;
                     previous = field;
                 } else {
@@ -300,7 +312,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                         out.write_all(b"-")?
                     }
                     bu_io::pad(out, b'0', width.saturating_sub(s.len()))?;
-                    out.write_all(body.as_bytes())?;
+                    out.write_all(&numbers.localize(body.as_bytes(), false))?;
                 }
                 index += 1;
                 if single || final_field {

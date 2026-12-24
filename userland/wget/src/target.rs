@@ -1,7 +1,10 @@
 //! The local file for a URL. Nothing here follows a symbolic link, and
 //! nothing on disk changes before there is something to write.
 use super::*;
-use std::{collections::HashMap, os::unix::fs::PermissionsExt};
+use std::{
+    collections::HashMap,
+    os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+};
 
 #[cfg(not(target_os = "breenix"))]
 use bu_sys::xattr::set as set_attribute;
@@ -11,11 +14,59 @@ fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// The name of a file in a message. A byte outside UTF-8 is its number there, as
+/// in a name between quotes.
+#[derive(PartialEq)]
+pub(super) struct Name(pub OsString);
+impl AsRef<OsStr> for Name {
+    fn as_ref(&self) -> &OsStr {
+        &self.0
+    }
+}
+impl std::fmt::Display for Name {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for chunk in self.0.as_bytes().utf8_chunks() {
+            out.write_str(chunk.valid())?;
+            for byte in chunk.invalid() {
+                write!(out, "\\{byte:03o}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
     Entry {
         parent: parent.as_ref(),
         name: Path::new(name),
     }
+}
+/// The files that -K can have kept of a page, and the name for another. What -E
+/// added goes, so that page.html comes from page.orig. If something has a name of
+/// these already, page.html.orig is next, and then numbers follow. Any of them can
+/// be a file that is no original.
+pub(super) fn originals(
+    parent: &Option<File>,
+    name: &OsStr,
+    added: bool,
+) -> (Vec<OsString>, OsString) {
+    let there = |name: &OsString| entry(parent, name).status().is_ok();
+    let named = |name: &[u8]| OsString::from_vec([name, b".orig"].concat());
+    let name = name.as_bytes();
+    let cut = [&b".html"[..], b".css"].map(|end| name.strip_suffix(end));
+    let short = cut.into_iter().flatten().next().filter(|_| added);
+    let short = short.map(named);
+    let mut kept = Vec::from_iter(short.clone().filter(there));
+    let mut free = named(name);
+    for index in 1.. {
+        if !there(&free) {
+            break;
+        }
+        kept.push(free);
+        free = numbered(&named(name), index);
+    }
+    let free = short.filter(|_| kept.is_empty()).unwrap_or(free);
+    (kept, free)
 }
 /// Whether the name is that of a directory or of a link to one.
 fn folder(parent: &Option<File>, name: &OsStr) -> bool {
@@ -191,6 +242,8 @@ pub(super) struct Target {
     /// What a file that does not stay has after its name.
     pub suffix: String,
     pub spare: bool,
+    /// The name that -A and -R judge, when it is not that of the file.
+    pub judged: Option<OsString>,
     /// The file is the output of -O.
     single: bool,
     /// The file belongs to this program, so another run replaces it.
@@ -217,6 +270,8 @@ pub(super) struct Target {
     start: u64,
     /// The file holds a page named like a directory.
     pub nested: bool,
+    /// The name ends with what -E added.
+    pub added: bool,
 }
 impl Options {
     /// Whether a download that finds its name taken replaces that file.
@@ -225,15 +280,15 @@ impl Options {
         self.resume || self.timestamp || self.walks() && self.tree()
     }
     /// The name of a file as the messages have it.
-    pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> String {
+    pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> Name {
         match &self.output {
-            Some(name) => name.to_string_lossy().into_owned(),
+            Some(name) => Name(name.clone()),
             None => self.placed(dirs, name),
         }
     }
     /// The same for a file that -O does not take.
-    pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> String {
-        String::from_utf8_lossy(&self.path(dirs, name)).into_owned()
+    pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> Name {
+        Name(OsString::from_vec(self.path(dirs, name)))
     }
     pub fn path(&self, dirs: &[OsString], name: &OsStr) -> Vec<u8> {
         let mut path = Vec::new();
@@ -330,6 +385,7 @@ impl Target {
                 name.push(suffix);
                 if entry(&self.parent, &name).status().is_ok() {
                     self.name = name;
+                    self.added = true;
                     break;
                 }
             }
@@ -380,7 +436,14 @@ impl Target {
                 self.offset = file.metadata()?.len()
             }
             if opt.timestamp {
-                self.modified = Some(file.metadata()?.modified()?)
+                // -k changed the file later than the server did, so the time is that
+                // of the original. If several files can be that, the server sends the
+                // page again, as the time of a wrong one could hide a change.
+                let original = self.original(opt);
+                self.modified = match self.originals(opt).len() {
+                    0 | 1 => Some(original.as_ref().unwrap_or(file).metadata()?.modified()?),
+                    _ => None,
+                }
             }
         }
         Ok(())
@@ -398,7 +461,7 @@ impl Target {
         unreachable!("a directory has fewer files than there are numbers")
     }
     /// The name that the file will get, as the messages have it.
-    pub fn planned(&self, opt: &Options) -> String {
+    pub fn planned(&self, opt: &Options) -> Name {
         if !self.single && self.ready && self.file.is_none() && !opt.replaces() {
             if self.exists() && opt.backups == 0 {
                 if let Ok(name) = self.free(&self.whole()) {
@@ -413,7 +476,7 @@ impl Target {
         name.push(&self.suffix);
         name
     }
-    pub fn shown(&self, opt: &Options) -> String {
+    pub fn shown(&self, opt: &Options) -> Name {
         match self.single {
             true => opt.shown(&[], &self.name),
             false => opt.placed(&self.dirs, &self.whole()),
@@ -487,12 +550,20 @@ impl Target {
         }
         entry(&self.parent, &self.whole()).remove(false)
     }
-    /// The file as it came, if -k -K changed it.
+    fn originals(&self, opt: &Options) -> Vec<OsString> {
+        let kept = || originals(&self.parent, &self.name, self.added).0;
+        opt.backup.then(kept).unwrap_or_default()
+    }
+    /// The file as it came, if -k -K changed it. -k writes the page after that, so
+    /// a newer file is something else.
     pub fn original(&self, opt: &Options) -> Option<File> {
-        let mut name = self.name.clone();
-        name.push(".orig");
-        let file = || entry(&self.parent, &name).open_read_nofollow().ok();
-        opt.backup.then(file)?
+        let time = |file: &File| file.metadata()?.modified();
+        let names = self.originals(opt);
+        let file = entry(&self.parent, names.last()?)
+            .open_read_nofollow()
+            .ok()?;
+        let page = entry(&self.parent, &self.name).open_read_nofollow().ok()?;
+        (!self.written && time(&file).ok()? <= time(&page).ok()?).then_some(file)
     }
     /// The size to compare with the server's.
     pub fn size(&self, opt: &Options) -> Option<u64> {
@@ -556,7 +627,7 @@ impl Target {
                 0 => (&[][..], OsStr::new("")),
                 _ => (&self.dirs[..depth - 1], &*self.dirs[depth - 1]),
             };
-            let place = opt.placed(dirs, name);
+            let place = opt.placed(dirs, name).to_string();
             let place = place.trim_end_matches('/');
             opt.note(format_args!("{place}: {}\n", bu_inet::reason(&e)));
             e
@@ -611,7 +682,7 @@ impl Target {
         let name = self.whole();
         let temporary = !self.suffix.is_empty();
         if opt.backups > 0 && !temporary {
-            self.rotate(&name, opt.backups.into())?;
+            self.rotate(job, &name, opt.backups.into())?;
         }
         let mode = if temporary { 0o600 } else { 0o666 };
         for index in 0.. {
@@ -642,7 +713,7 @@ impl Target {
     /// Move the file with this name, and those with a number after it, one
     /// number up. When a directory would have to move or to make room, nothing
     /// does.
-    fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
+    fn rotate(&self, job: &mut Job<'_>, name: &OsStr, count: u64) -> Result<()> {
         let there = |index| {
             let name = numbered(name, index);
             entry(&self.parent, &name).status().is_ok()
@@ -654,8 +725,9 @@ impl Target {
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));
             match entry(&self.parent, &old).rename(&entry(&self.parent, &new)) {
+                Ok(()) => job.saved.replaced(job.opt, &self.dirs, &new),
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
+                Err(_) => {}
             }
         }
         Ok(())
@@ -692,6 +764,7 @@ impl Target {
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         if !self.single {
             self.make(job, url, append)?;
+            job.saved.replaced(job.opt, &self.dirs, &self.name);
         }
         let first = !std::mem::replace(&mut self.written, true);
         if self.onward {

@@ -20,7 +20,7 @@ variables http_proxy, https_proxy, ftp_proxy, ftps_proxy, and no_proxy name
 proxies. No setting stands for ftps_proxy.
 .PP
 The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
-that DNS has for it (RFC 5890), so http://b\(:ucher.example/ is
+that DNS has for it (RFC 5890 and UTS 46 for Unicode 17), so http://b\(:ucher.example/ is
 http://xn\-\-bcher\-kva.example/ in requests, in messages, and in the names of
 directories. The rest of a URL goes out in UTF-8.
 .SH LOGINS
@@ -31,8 +31,8 @@ arguments in a process list, so prefer
 .B \-i
 for a URL with a password.
 .PP
-For HTTP and HTTPS, answer a challenge with Digest (MD5, SHA-256, or
-SHA-512-256) when the server offers it, and otherwise with Basic. Nothing is
+For HTTP and HTTPS, answer a challenge with NTLM when the server offers it, then
+with Digest (MD5, SHA-256, or SHA-512-256), and otherwise with Basic. Nothing is
 sent before the server asks. Later requests to that server then
 include the login. Only the scheme, host, and port of the URL given by the
 user receive it. A redirect to another one, including HTTPS on the same host,
@@ -44,6 +44,19 @@ reads its list from a server, only URLs with the scheme, host, and port of the
 list get the login of the options, and an Authorization or Cookie field of
 .BR \-\-header .
 GNU wget sends these to all of them.
+.PP
+NTLM is for old servers of Windows. The user can be
+.I DOMAIN\eUSER
+or
+.IR DOMAIN/USER .
+It takes two more requests, with the body of a POST or PUT in each. All three go
+over one connection, which then belongs to that user at that server. Later
+requests of the same login share it without a field. The answer has version 2 when
+the server allows that, and version 1 otherwise. GNU wget always sends version 1,
+and fails with a name or password outside ASCII and with a server that asks again
+on the same connection. NTLM protects a password poorly: whoever records the
+exchange can try passwords against it. A proxy gets Basic alone.
+.PP
 Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
 A proxy that ftps_proxy names fetches an ftps:// URL itself, so the login and the
 file go to it and come from it in clear text.
@@ -173,7 +186,8 @@ extended attributes of a file. On Breenix, this only says that it cannot.
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
 directory. A dot at its start becomes %2E, so that a server cannot leave a
-hidden file such as .wgetrc.
+hidden file such as .wgetrc. After a redirect, the file name comes from the last
+URL if no Content-Disposition gives one.
 .TP
 .B \-\-trust\-server\-names
 After a redirect, take the file name from the last URL.
@@ -458,7 +472,9 @@ Follow links to DEPTH instead of five. Use 0 or inf for no limit.
 .TP
 .B \-np, \-\-no\-parent
 Restrict recursive links to the starting directory and its descendants.
-End a directory URL with a slash.
+End a directory URL with a slash. With
+.BR \-p ,
+what a page needs comes from the other directories too.
 .TP
 .B \-p, \-\-page\-requisites
 Also get the images, scripts, frames, icons, and style sheets that a page
@@ -468,7 +484,9 @@ follow no other links.
 .TP
 .B \-k, \-\-convert\-links
 After the downloads, change the links in saved pages. A link to a saved file
-becomes a relative one, and any other becomes a whole URL.
+becomes a relative one, and any other becomes a whole URL. This includes the
+address that a form is sent to, which no download follows, and a link inside the
+page itself. The base of the page becomes empty.
 .B \-\-convert\-file\-only
 changes only the name of the file in a link, and leaves the way to it alone.
 .TP
@@ -477,17 +495,36 @@ With
 .BR \-k ,
 keep each original as FILE.orig, which
 .B \-N
-then compares with the server's.
+then compares with the server's. A suffix that
+.B \-E
+added goes from this name, so the original of page.html is page.orig if the URL ends
+in page. GNU wget does this with .html, and drops the dot after .css.
+.IP
+An original never replaces a file. If something has the name already, such as the
+original of an earlier run or a page.orig that is the user's, it gets the next free one of
+page.html.orig, page.html.orig.1, and so on. A page that is the same as a file with one of
+these names, and no older than that file, gets no other original. So the original of each
+version of a page stays until the user removes it, where GNU wget writes over the one file.
+.IP
+.B \-N
+goes by an original only if there is one file with these names and it is no newer than
+the page. With several of them nothing tells which one the page came from, so
+.B \-N
+gets the page again without a look at its time. Remove those that are no longer needed to
+have it compared.
 .TP
 .BI "\-A, \-\-accept=" LIST ", \-R, \-\-reject=" LIST
 Save only, or do not save, files that fit LIST. An entry is the end of a file
 name or, with *, ?, or [, a pattern for the whole name. A query is not a part
 of the name when links are chosen, but it is in the name of the saved file. So
 .B \-A.png
-downloads image.png?v=1 and then removes it, as GNU wget does. An HTML page that
+downloads image.png?v=1 and then removes it, as GNU wget does. The number that tells
+two files of one name apart is no part of it, where GNU wget removes the second. An HTML page that
 does not fit is read for its links and not saved. A redirect to FTP can bring a file
 that does not fit, and it goes again. GNU wget writes it over a file of that name
-that is here already, and then removes that.
+that is here already, and then removes that. A file that an FTP URL of
+.B \-r
+names has to fit too, and GNU wget saves it in any case.
 .TP
 .BI "\-I, \-\-include\-directories=" LIST ", \-X, \-\-exclude\-directories=" LIST
 Follow links only into, or not into, these directories and those below them.
@@ -683,8 +720,8 @@ without the RSA key exchange, where whoever learns the key of the server later
 can read what was recorded.
 .TP
 .B \-\-no\-check\-certificate
-Go on, with a warning, when no authority vouches for the certificate or it is
-for another name. The connection remains
+Go on, with a warning for each fault, when no authority vouches for the
+certificate, it is out of date, or it is for another name. The connection remains
 encrypted, but an impostor can supply the file. Without this option,
 HTTPS requires a valid certificate and trusted roots, which are those in
 /etc/ssl/certs/ca\-certificates.crt, or without any there those in all files of
@@ -813,18 +850,24 @@ are unknown, as in builds of GNU wget without them.
 The options for FTP over TLS are only about ftps:// URLs. An ftp:// URL goes over
 plain FTP with them too, the login included, as in GNU wget.
 .PP
-A letter and an accent that is a character of its own make no name of a host here.
-Write them as one character, or give the name as DNS has it. The names for
+A name of a host with a character that no name can have is an error here, where GNU
+wget looks up the name as it is. So is one where a character that joins letters, such
+as U+200D, has none to join. GNU wget leaves that character out, and then asks for
+\(oqss\(cq in the place of \(oq\(ss\(cq. The names for
 .B \-\-domains
-do not become those of DNS either, as in GNU wget.
+do not become those of DNS, as in GNU wget.
 .PP
 A file over FTP that ends before the size that the server gave is asked for
 again, and the run ends with status 4 if the rest never comes. GNU wget keeps the
 short file, and calls it a success. A file that is here already stays as it is until
-the first bytes of the new one arrive.
+the first bytes of the new one arrive. One that
+.B \-nc
+keeps does not get the time that the server has for it, and
+.B \-\-spider
+finds a file in the first directory of a server too.
 .PP
-There is no login with NTLM. A server that offers nothing else gets no answer, and
-the run ends with status 6.
+There is no login with Negotiate. A server that offers nothing that is known here
+gets no answer, and the run ends with status 6, as in GNU wget.
 .PP
 .BR \-\-random\-file ,
 .BR \-\-egd\-file ,
@@ -832,16 +875,30 @@ and
 .B \-\-keep\-badhash
 change nothing in Debian's build of GNU wget either.
 .PP
+A server that asks for the certificate of
+.B \-\-certificate
+sees it before its own is checked, as with GNU wget. One that is refused then gets
+no request.
+.PP
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
-password of a URL, and the page that an FTP directory becomes leaves the login
-out. Control characters from a server show as escapes, such as \e033. An address
+password of a URL or an option, and the page that an FTP directory becomes leaves
+the login out. Control characters from a server show as escapes, such as \e033, and
+so does a byte outside UTF-8 in the name of a file. A download over FTP that goes on
+from a part of a file, and whose size the server does not give, shows no percentage.
+An address
 that has not answered when the next one starts gets the words "no answer yet." A
 Digest answer has its fields in another order. A
 .B \-k
 run does not touch a page that an earlier run converted and that is still
-current. A run that finds a file current or complete still follows the links
+current. The first base of a page counts, as in browsers, and not the last one, and a
+URL in quotes in a refresh has no quotes. A link in the text of a script does not
+count, and a converted link has %XX for each byte that a URL cannot have, and keeps
+its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
+apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
+angle brackets, and a fragment alone stays as it is, as it is one of the document that
+has the style. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
@@ -851,12 +908,18 @@ refused unless
 is given, except for the file of
 .BR \-O .
 .PP
+Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
+asks, and not the first, and # starts a comment anywhere. The rules say nothing about
+a query, and * stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another
+path than that of the request, only HTTPS can set one that is for HTTPS only, and
+one that GNU wget calls a syntax error can count here.
+.PP
 An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
 the login out. The record of a repetition has the digest of what it holds. The
 record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.
 .SH REFERENCES
-RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, and RFC 9112.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9309, and MS\-NLMP.
 .SH SEE ALSO
 .BR ftp (1)

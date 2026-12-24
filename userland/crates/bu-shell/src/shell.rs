@@ -17,6 +17,7 @@ use crate::{
     variables::Item,
     Program,
 };
+use bu_nls::{Numbers, Reader, Times};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
     screen::poll_input,
@@ -24,11 +25,11 @@ use bu_sys::{
     signal::SIGINT,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
-    ffi::CString,
+    ffi::{CString, OsStr, OsString},
     io::{self, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -56,6 +57,11 @@ pub enum Unwind {
     /// stopped. The shell goes back to its prompt, or to the next line.
     Interrupt,
 }
+
+/// What the locale says of one category, and the values of the variables that
+/// name the locale, with whether each is `inherited`. It is empty before the
+/// first use.
+type Localized<T> = Option<([Option<(OsString, bool)>; 5], Rc<T>)>;
 
 pub type Flow<T = ()> = Result<T, Unwind>;
 
@@ -255,6 +261,8 @@ pub struct Shell {
     pub substituted: Option<i32>,
     /// Remembered command paths and their use counts.
     pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
+    numbers: RefCell<Localized<Numbers>>,
+    times: RefCell<Localized<Times>>,
     pub saved: Vec<Saved>,
     /// The files that commands come from, the innermost last.
     pub scripts: Vec<Script>,
@@ -373,6 +381,8 @@ impl Shell {
             mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),
+            numbers: Default::default(),
+            times: Default::default(),
             saved: Vec::new(),
             scripts: Vec::new(),
             trace_scope: None,
@@ -503,6 +513,7 @@ impl Shell {
             if is_name(&name) {
                 let variable = Variable {
                     export: true,
+                    inherited: true,
                     ..Variable::new(value)
                 };
                 self.variables.insert(name, variable);
@@ -580,6 +591,50 @@ impl Shell {
 
     pub fn variable(&mut self, name: &[u8]) -> &mut Variable {
         self.variables.entry(name.to_vec()).or_default()
+    }
+
+    /// What a locale says, by the variables of the shell itself. CATEGORY is
+    /// the variable of it, and LOAD reads the files.
+    fn localized<T>(
+        &self,
+        kept: &RefCell<Localized<T>>,
+        category: &str,
+        load: impl Fn(&bu_nls::Variables, Reader) -> T,
+    ) -> Rc<T> {
+        let find = |name: &str| {
+            let variable = self.variables.get(name.as_bytes())?;
+            let value = OsStr::from_bytes(variable.text()?).to_owned();
+            Some((value, variable.inherited))
+        };
+        let keys = ["LC_ALL", category, "LANG", "LOCPATH", "PATH_LOCALE"];
+        let names = keys.map(find);
+        let mut kept = kept.borrow_mut();
+        match &*kept {
+            Some((of, value)) if *of == names => value.clone(),
+            _ => {
+                // The environment of the process stays as it was at the start,
+                // and has the other categories too.
+                let started = |key: &str| std::env::var_os(key);
+                let value = if names == keys.map(|key| Some((started(key)?, true))) {
+                    load(&started, Reader::ShellStart)
+                } else {
+                    load(&|key| Some(find(key)?.0), Reader::Shell)
+                };
+                let value = Rc::new(value);
+                *kept = Some((names, value.clone()));
+                value
+            }
+        }
+    }
+
+    /// How numbers are written.
+    pub fn numbers(&self) -> Rc<Numbers> {
+        self.localized(&self.numbers, "LC_NUMERIC", Numbers::of)
+    }
+
+    /// The names and the formats of dates.
+    pub fn times(&self) -> Rc<Times> {
+        self.localized(&self.times, "LC_TIME", Times::of)
     }
 
     /// What a character is, by the variables of the shell itself.
