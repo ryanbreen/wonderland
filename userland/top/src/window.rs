@@ -449,6 +449,17 @@ fn description(name: &str) -> &'static str {
         "ENVIRON" => "environment",
         "COMMAND" => "program or arguments",
         "Flags" => "task flags",
+        "WCHAN" => "waiting in function",
+        "CGROUPS" => "control groups",
+        "CGNAME" => "last control group",
+        "LXC" => "container",
+        "NU" => "last memory node",
+        "OOMa" => "out-of-memory adjustment",
+        "OOMs" => "out-of-memory score",
+        "LOGID" => "login user",
+        "AGID" => "autogroup",
+        "AGNI" => "autogroup nice",
+        name if name.starts_with("ns") => "namespace",
         _ => "",
     }
 }

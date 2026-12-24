@@ -1,0 +1,8 @@
+p
+├── run.sh
+└── sub
+    ├── deep
+    │   └── end.c
+    └── main.c
+
+3 directories, 3 files

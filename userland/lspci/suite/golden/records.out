@@ -1,0 +1,68 @@
+Slot:	00:00.0
+Class:	Host bridge
+Vendor:	First Vendor
+Device:	Host Part
+Rev:	02
+ProgIf:	00
+
+Slot:	00:01.0
+Class:	PCI bridge
+Vendor:	First Vendor
+Device:	Bridge Part
+Rev:	01
+ProgIf:	00
+
+Slot:	00:02.0
+Class:	Ethernet controller
+Vendor:	Virtual Vendor
+Device:	Virtual Network
+SVendor:	Virtual Vendor
+SDevice:	Device 0041
+Rev:	01
+ProgIf:	00
+
+Slot:	00:1f.0
+Class:	USB controller
+Vendor:	First Vendor
+Device:	Serial Bus Part
+SVendor:	Second "Quoted" Vendor [short]
+SDevice:	Board for Two
+ProgIf:	30
+
+Slot:	00:1f.3
+Class:	Serial bus controller [0c99]
+Vendor:	First Vendor
+Device:	Device 0009
+SVendor:	Second "Quoted" Vendor [short]
+SDevice:	Device 0005
+ProgIf:	00
+
+Slot:	01:00.0
+Class:	PCI bridge
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Switch
+ProgIf:	00
+
+Slot:	01:03.0
+Class:	Non-Volatile memory controller
+Vendor:	Vendor 3333
+Device:	Device 0010
+SVendor:	Unknown vendor 3333
+SDevice:	Device 0010
+Rev:	5a
+ProgIf:	02
+
+Slot:	02:00.0
+Class:	VGA compatible controller
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Graphics Part
+SVendor:	First Vendor
+SDevice:	Special Graphics Board
+ProgIf:	00
+
+Slot:	02:00.1
+Class:	Odd thing [ff00]
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Device 0012
+ProgIf:	00
+
