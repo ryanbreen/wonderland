@@ -62,6 +62,8 @@
     {"id": "merge-last-newline", "argv": ["-Z", "-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-last-newline", "tree": ["out"]},
     {"id": "merge-ignored-space", "argv": ["-b", "-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-ignored-space", "tree": ["out"]},
     {"id": "bad-option", "argv": ["-q", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-option"},
-    {"id": "question", "argv": ["-o", "out", "a", "b"], "env": {"LC_ALL": "C"}, "fixture": "question", "tree": ["out"], "source": "manual"}
+    {"id": "question", "argv": ["-o", "out", "a", "b"], "env": {"LC_ALL": "C"}, "fixture": "question", "tree": ["out"], "source": "manual"},
+    {"id": "all-space-over-space-change", "argv": ["-W", "-b", "-w", "40", "-o", "out", "folder/", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "all-space-over-space-change", "tree": ["out"]},
+    {"id": "merge-binary-in-folder", "argv": ["-o", "out", "folder", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-binary-in-folder", "tree": ["out"]}
   ]
 }

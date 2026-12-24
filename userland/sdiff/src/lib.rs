@@ -249,6 +249,8 @@ fn run(p: Parsed) -> io::Result<u8> {
             "left-column" => left = true,
             "suppress-common-lines" => hide = true,
             "ignore-case" => opts.ignore_case = true,
+            // The option that ignores more wins, in either order.
+            "ignore-space-change" if opts.space == bu_diff::Space::All => {}
             "ignore-space-change" => opts.space = bu_diff::Space::Changes,
             "ignore-all-space" => opts.space = bu_diff::Space::All,
             "ignore-trailing-space" => opts.trim_end = true,
@@ -400,6 +402,21 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
         File::create(path).map_err(|e| bu_diag::labeled(bu_diag::option_value(path), e))
     };
+    // Two binary files have no lines to merge. As from the original, there is an output file
+    // then, and it is empty, except that a file that was there keeps its text.
+    let unmerged = |line: &[u8], out: &mut dyn Write| {
+        if let Some(path) = dest {
+            let file = File::options().write(true).create_new(true).open(path);
+            if let Err(e) = file.map(drop) {
+                if e.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(bu_diag::labeled(bu_diag::option_value(path), e));
+                }
+            }
+        }
+        out.write_all(line)?;
+        out.flush()?;
+        Ok(1)
+    };
     if !text && program.is_none() && (a_data.contains(&0) || b_data.contains(&0)) {
         if a_data == b_data {
             // The original leaves the output empty, which loses the text.
@@ -408,14 +425,9 @@ fn run(p: Parsed) -> io::Result<u8> {
             }
             return Ok(0);
         }
-        use std::os::unix::ffi::OsStrExt;
-        out.write_all(b"Binary files ")?;
-        out.write_all(a.as_bytes())?;
-        out.write_all(b" and ")?;
-        out.write_all(b.as_bytes())?;
-        writeln!(out, " differ")?;
-        out.flush()?;
-        return Ok(1);
+        let [a, b] = [a, b].map(OsStr::as_encoded_bytes);
+        let line = [b"Binary files ", a, b" and ", b, b" differ\n"].concat();
+        return unmerged(&line, &mut out);
     }
     let ignored = |line: &[u8]| {
         patterns
@@ -431,13 +443,17 @@ fn run(p: Parsed) -> io::Result<u8> {
             passed.retain(|(word, _)| !["-W", "--left-column", "-t"].contains(word));
             let args: Vec<_> = passed.into_iter().flat_map(words).collect();
             let pair = [(a, &a_data[..]), (b, &b_data[..])];
-            compare_with("sdiff", program, &args, pair)?.map_err(|refusal| match refusal {
-                Refusal::Failed(text) => io::Error::other(text),
-                Refusal::Said(line) => {
-                    let line = String::from_utf8_lossy(&line);
-                    io::Error::other(line.trim_end_matches('\n').to_owned())
+            match compare_with("sdiff", program, &args, pair)? {
+                Ok(edits) => edits,
+                Err(Refusal::Failed(text)) => return Err(io::Error::other(text)),
+                Err(Refusal::Said(line)) if line.starts_with(b"Binary files ") => {
+                    return unmerged(&line, &mut out)
                 }
-            })?
+                Err(Refusal::Said(line)) => {
+                    let line = String::from_utf8_lossy(&line);
+                    return Err(io::Error::other(line.trim_end_matches('\n').to_owned()));
+                }
+            }
         }
         None => diff.edits().collect(),
     };
