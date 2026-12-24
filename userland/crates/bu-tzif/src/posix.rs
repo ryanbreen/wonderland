@@ -4,10 +4,10 @@ use super::*;
 
 fn spec(k: &Kind, default_offset: Option<i64>) -> Option<String> {
     let name = std::str::from_utf8(&k.name).ok()?;
-    if name.len() < 3
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-'))
+    // The reference takes a name of any length, though POSIX wants three
+    // characters or more.
+    if name.is_empty()
+        || name.bytes().any(|b| b.is_ascii_control() || b == b'>')
         || k.offset.abs() > DAY
     {
         return None;
@@ -41,7 +41,7 @@ fn signed(s: i64) -> String {
         t.strip_prefix('0').unwrap_or(&t)
     )
 }
-fn date(when: When, base: i64, before: i64) -> Option<String> {
+fn date(when: When, base: i64, before: i64, moved: &mut bool) -> Option<String> {
     let mut time = when.time + before - when.subtract(base, before - base);
     let m = when.month;
     let day = match when.on {
@@ -52,6 +52,7 @@ fn date(when: When, base: i64, before: i64) -> Option<String> {
             let week = ((start - 1).div_euclid(7) + 1).clamp(1, 4);
             let delta = start - (week - 1) * 7 - 1;
             time += delta * DAY;
+            *moved |= delta != 0;
             format!("M{m}.{week}.{}", (d - delta).rem_euclid(7))
         }
         On::Exact(n) => format!("J{}", 1 + (midnight(1970, m, n) / DAY)),
@@ -66,7 +67,8 @@ fn date(when: When, base: i64, before: i64) -> Option<String> {
         Some(format!("{day}/{}", signed(time)))
     }
 }
-pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64)> {
+/// The text, when the rules last had an exception, and whether a weekday moved.
+pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64, bool)> {
     let active: Vec<_> = rules.iter().filter(|r| r.to == i64::MAX).collect();
     if active.len() != 2 {
         return None;
@@ -75,19 +77,21 @@ pub(super) fn footer(era: &Era, rules: &[Rule]) -> Option<(String, i64)> {
     let start = active.iter().find(|r| r.save.dst)?;
     let std = era.kind(&end.save);
     let dst = era.kind(&start.save);
+    let mut moved = false;
     let text = format!(
         "{}{},{},{}",
         spec(&std, None)?,
         spec(&dst, Some(std.offset + 3600))?,
-        date(start.when, era.base, std.offset)?,
-        date(end.when, era.base, dst.offset)?
+        date(start.when, era.base, std.offset, &mut moved)?,
+        date(end.when, era.base, dst.offset, &mut moved)?
     );
     // A footer describes an annual cycle. Keep explicit transitions
     // through the last year in which either rule was missing.
     let missing = |r: &Rule, prior: &Rule| {
         r.when.nominal(r.from - 1) - r.when.subtract(era.base, prior.save.seconds)
     };
-    Some((text, missing(start, end).max(missing(end, start))))
+    let last = missing(start, end).max(missing(end, start));
+    Some((text, last, moved))
 }
 fn kind(text: &mut &str, dst: bool, default: i64) -> Result<Kind> {
     let name = if let Some(s) = text.strip_prefix('<') {

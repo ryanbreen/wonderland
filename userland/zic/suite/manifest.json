@@ -31,6 +31,25 @@
         "-"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "order",
+      "argv": ["-d", "out", "-"],
+      "fixture": "old",
+      "tree": ["out"],
+      "source": "gnu"
+    },
+    {
+      "id": "range",
+      "argv": ["-r", "@-600000000/@1000000000", "-d", "out", "-"],
+      "tree": ["out"],
+      "source": "gnu"
+    },
+    {
+      "id": "after",
+      "argv": ["-r", "@1700000000", "-R", "@1800000000", "-d", "out", "-"],
+      "tree": ["out"],
+      "source": "gnu"
     }
   ]
 }

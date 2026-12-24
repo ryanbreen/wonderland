@@ -38,19 +38,25 @@ impl Kind {
 }
 struct Zone {
     initial: Kind,
+    // The order in which a file lists its types. Types from elsewhere follow.
+    order: Vec<Kind>,
     changes: Vec<(i64, Kind)>,
     // Last explicit transition before the recurring footer takes over.
     footer_start: Option<i64>,
     tail: String,
+    // The tail names another weekday than the rule it comes from.
+    moved: bool,
     leaps: Vec<(i64, i32)>,
 }
 impl Zone {
     fn new(initial: Kind) -> Self {
         Self {
             initial,
+            order: vec![],
             changes: vec![],
             footer_start: None,
             tail: String::new(),
+            moved: false,
             leaps: vec![],
         }
     }
@@ -70,6 +76,22 @@ impl Zone {
             self.initial = k
         } else if self.at(t) != &k {
             self.changes.push((t, k))
+        }
+    }
+    /// A change that a rule or an era makes. The reference drops one that
+    /// repeats the type of the change before it, but keeps the first change of
+    /// a zone and one that takes the place of another at the same time.
+    fn compiled(&mut self, t: i64, k: Kind) {
+        match self.changes.last_mut() {
+            _ if t == i64::MIN => self.initial = k,
+            Some(last) if last.0 == t => last.1 = k,
+            Some(last) if last.1 == k => {}
+            _ => self.changes.push((t, k)),
+        }
+    }
+    fn list(&mut self, k: Kind) {
+        if !self.order.contains(&k) {
+            self.order.push(k)
         }
     }
 }

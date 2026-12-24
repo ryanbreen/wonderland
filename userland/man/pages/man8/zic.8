@@ -80,6 +80,19 @@ Warn about chained aliases and unusual abbreviation lengths.
 .B \-\-help, \-\-version
 Show usage or version information and exit.
 .SH LIMITS
+A slim file has the same bytes as the reference's.
+A fat file has the same changes, but leaves out the indicators for standard
+and universal time, and its 32-bit block has no entry for the changes that come
+before 1901.
+With both
+.B \-L
+and
+.BR \-r ,
+the file keeps every leap second, outside the range too.
+When the last rules leave a zone in daylight time for good, the footer names
+only the daylight type.
+A footer with an abbreviation of fewer than three characters isn't portable.
+.PP
 Input years range from \-10000 through 10000.
 Recurring rules without a representable POSIX footer are expanded
 through at least 2501.
