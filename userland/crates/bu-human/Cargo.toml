@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 bu-fmt = { path = "../bu-fmt" }
+bu-quote = { path = "../bu-quote" }
