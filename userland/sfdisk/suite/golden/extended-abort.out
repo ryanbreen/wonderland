@@ -1,0 +1,16 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 128 KiB, 131072 bytes, 256 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new DOS (MBR) disklabel with disk identifier 0x22222222.
+disk1: Created a new partition 1 of type 'Linux' and of size 8 KiB.
+disk2: Created a new partition 2 of type 'Linux' and of size 8 KiB.
+disk3: Created a new partition 3 of type 'Linux' and of size 8 KiB.
+disk4: Created a new partition 4 of type 'Extended' and of size 32 KiB.
+disk5: Leaving.
+

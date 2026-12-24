@@ -10,6 +10,7 @@ pub(crate) mod tests;
 pub(crate) use der::Der;
 use signature::Algorithm;
 pub(crate) use signature::{pkcs1, pss, Key};
+use std::cell::Cell;
 use std::io;
 use std::net::IpAddr;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -46,6 +47,8 @@ pub(crate) enum Judge<'a> {
     #[cfg(target_os = "macos")]
     System,
     Anyone,
+    /// This one, whose doubts go here instead of ending the connection.
+    Noted(&'a Judge<'a>, &'a Cell<Option<&'static str>>),
 }
 
 pub(crate) fn verify(
@@ -74,6 +77,25 @@ pub(crate) fn verify(
     if !leaf.key.verifies(algorithm, proof.message, proof.signature) {
         return Err(crate::invalid("the server's signature is wrong"));
     }
+    let (judge, noted) = match judge {
+        Judge::Noted(judge, cell) => (*judge, Some(cell)),
+        judge => (judge, None),
+    };
+    let verdict = trusted(&leaf, chain, host, judge);
+    let Some(cell) = noted else {
+        return verdict;
+    };
+    match verdict.as_ref().map_err(crate::Fault::of) {
+        Err(Some(crate::Fault::Untrusted(doubt))) => {
+            cell.set(Some(doubt));
+            Ok(())
+        }
+        _ => verdict,
+    }
+}
+
+fn trusted(leaf: &Certificate, chain: &[Vec<u8>], host: &[u8], judge: Judge) -> io::Result<()> {
+    let bad = |s| io::Error::new(io::ErrorKind::InvalidData, crate::Fault::Untrusted(s));
     if !matches!(judge, Judge::Anyone) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -82,11 +104,14 @@ pub(crate) fn verify(
         if !leaf.matches(host) {
             return Err(bad("the certificate is for another name"));
         }
-        if now > leaf.end || now < leaf.start {
-            return Err(bad("the certificate has expired or is not valid yet"));
+        if now > leaf.end {
+            return Err(bad("the certificate has expired"));
+        }
+        if now < leaf.start {
+            return Err(bad("the certificate is not valid yet"));
         }
         let trusted = match judge {
-            Judge::Roots(anchors) => path(&leaf, &chain[1..], anchors, now),
+            Judge::Roots(anchors) => path(leaf, &chain[1..], anchors, now),
             #[cfg(target_os = "macos")]
             Judge::System => {
                 let name = match crate::address(host) {
@@ -95,7 +120,7 @@ pub(crate) fn verify(
                 };
                 bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?
             }
-            Judge::Anyone => true,
+            Judge::Anyone | Judge::Noted(..) => true,
         };
         if !trusted {
             return Err(bad("no trusted authority vouches for the certificate"));

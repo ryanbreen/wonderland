@@ -33,7 +33,6 @@ pub(crate) enum Inst {
     Split(u32, u32),
     Jmp(u32),
     Save(u32),
-    Mark(u32),
     Clear(u32, u32),
     Assert(Assert),
     Backref(u32),
@@ -45,7 +44,6 @@ pub(crate) struct Prog {
     pub(crate) brackets: Vec<Bracket>,
     pub(crate) backrefs: bool,
     pub(crate) fragments: bool,
-    pub(crate) minimal: u32,
     pub(crate) nsub: usize,
     pub(crate) word_edges: super::WordEdges,
     pub(crate) latin1_icase: bool,
@@ -115,6 +113,20 @@ fn ere_braces_require_a_complete_interval() {
             parse(pattern.as_bytes(), Options::default(), false),
             Err(Error::Bounds)
         ));
+    }
+}
+
+#[test]
+fn a_quantifier_after_an_interval_applies_to_all_of_it() {
+    for (pattern, text, span) in [
+        ("a{1,2}?", "aaa", 0..2),
+        ("a{2}?", "ab", 0..0),
+        ("a{1,2}?b", "aaab", 1..4),
+        ("a{2}?*", "aaaaa", 0..4),
+        ("a{1,2}?|abc", "abc", 0..3),
+    ] {
+        let re = crate::Regex::new(pattern, Options::default()).unwrap();
+        assert_eq!(re.find(text), Ok(Some(span)), "{pattern}");
     }
 }
 
@@ -285,16 +297,9 @@ impl Parser<'_> {
             if !quantifiable {
                 return Err(Error::Repetition);
             }
+            // As in GNU's programs, a quantifier after another applies to
+            // all before it. None asks for the shortest match.
             self.repeat(start, min, max)?;
-            // GNU parses *?, +? and ?? as stacked quantifiers. Keep
-            // the existing minimal policy for interval suffixes.
-            if self.ere && c == Some(b'{') && self.peek() == Some(b'?') {
-                self.i += 1;
-                let tag = 2 * self.prog.minimal;
-                self.prog.minimal += 1;
-                self.insert(start, Inst::Mark(tag))?;
-                self.emit(Inst::Mark(tag + 1))?;
-            }
         }
     }
 
@@ -639,7 +644,6 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
             brackets: Vec::new(),
             backrefs: false,
             fragments: false,
-            minimal: 0,
             nsub: 0,
             icase: options.icase,
             word_edges: options.word_edges,

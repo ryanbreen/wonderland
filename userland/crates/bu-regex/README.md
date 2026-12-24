@@ -8,7 +8,9 @@ with -z passes the bytes between NULs as a string with embedded newlines.
 Set `newline` for line anchors and the REG_NEWLINE exclusions.
 Set `sed: true` to reject malformed ERE intervals such as `a{1,x}`.
 The default grep policy treats these as literal text. Both policies
-parse `*?`, `+?` and `??` as stacked quantifiers with longest-match semantics.
+apply a quantifier after another to all before it, so `a{1,2}?` is
+`(a{1,2})?`, and the longest match wins, as in GNU's programs. No
+quantifier asks for the shortest match.
 
 `captures_at` ranks equal whole matches by group length in opening order.
 `gnu_captures_at` uses branch order for sed substitutions. The alternatives
@@ -23,8 +25,8 @@ without normalization or multi-character expansions.
 
 Without references the search builds DFA transitions on demand. For a
 fixed pattern the number of transitions computed is at most linear in
-the record length, even when the cache fills. Capture requests and XBD
-minimal repetitions replay the selected region with tagged states.
+the record length, even when the cache fills. Capture requests
+replay the selected region with tagged states.
 For back-references without unbounded repetition, the undo stack tries
 starts in order and stops at the first successful start. With unbounded
 repetition, a reverse automaton first allows each reference to
@@ -34,6 +36,7 @@ leftmost order. Dense candidates can still require quadratic work.
 Each filtered search scans the remaining record, even for an early match.
 Reverse visits, verification instructions and individual reference
 comparisons share the step budget. Exhaustion returns `Error::Limit`.
+`is_match` ends at the first success, which can take far fewer steps.
 
 ## Suite
 

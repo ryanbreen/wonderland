@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+X-Two: one
+x-two: "2"
+Connection: close
+Content-Length: 7
+
+fields

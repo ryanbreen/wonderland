@@ -1,0 +1,4 @@
+*/15 0-23/2 1,15 */3 sun,2-4 echo "a%b"
+"A_B" = "c d"
+@annually echo x
+@midnight echo y

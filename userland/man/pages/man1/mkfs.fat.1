@@ -4,7 +4,7 @@ mkfs.fat \- create a FAT filesystem in an image
 .SH SYNOPSIS
 .B mkfs.fat [\-F BITS] [\-n LABEL] [\-s SECTORS] IMAGE [KIB]
 .SH DESCRIPTION
-Format a regular file with two FAT copies and 512-byte sectors.
+Format a block device or an image file with two FAT copies and 512-byte sectors.
 .TP
 .B \-F BITS
 Select FAT12, FAT16, or FAT32 using 12, 16, or 32
@@ -18,7 +18,10 @@ Use a power of two from 1 through 128 per cluster
 .B \-i HEX
 Supply the 32\-bit volume identifier
 .TP
+.B \-I
+Format a whole disk although it has partitions, which are lost
+.TP
 .B \-\-help
 Show this guide
 .SH LIMITS
-Only existing regular files with at most 4294967295 sectors are accepted. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.
+The image must be a block device or an existing file with at most 4294967295 sectors. One that is mounted, even through a loop device, or in use is refused. So is a disk on which the kernel knows partitions or mappings, unless \-I is given; a table inside an image file is not looked for, as in the reference. The kernel tells of partitions through /sys. Where /sys is not mounted, as in some recovery environments, a disk with partitions is formatted without \-I, also as in the reference, unless one of them is in use. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.

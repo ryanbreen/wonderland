@@ -139,7 +139,9 @@ pub fn run(
     let mut queue = crate::streams::AppendQueue::default();
     let sep = config.sep;
     side.reset();
-    while let Some(mut space) = input.read()? {
+    let mut space = Record::new(ByteString::default());
+    let mut scratch = ByteString::default();
+    while input.read(&mut space)? {
         let mut pc = 0;
         let mut success = false;
         let mut print = !config.quiet;
@@ -197,6 +199,7 @@ pub fn run(
                         sub,
                         patterns.get(sub.pattern)?,
                         &mut space.text,
+                        &mut scratch,
                         config.posix,
                         trace,
                     )? {
@@ -223,6 +226,11 @@ pub fn run(
                         .map(|c| map.get(&c).copied().unwrap_or(c))
                         .collect()
                 }
+                Action::MapBytes(map) => {
+                    for b in space.text.iter_mut() {
+                        *b = map[usize::from(*b)];
+                    }
+                }
                 Action::Simple('d' | 'D') => {
                     if matches!(cmd.action, Action::Simple('D')) {
                         if let Some(i) = space.text[start..].iter().position(|&b| b == sep) {
@@ -242,7 +250,12 @@ pub fn run(
                     if *kind == 'n' || !input.last()? {
                         queue.flush(out)?;
                     }
-                    let Some(next) = input.read()? else {
+                    let more = if *kind == 'n' {
+                        input.read(&mut space)?
+                    } else {
+                        input.append(&mut space)?
+                    };
+                    if !more {
                         if *kind == 'n'
                             || config.posix
                             || bu_bytes::var("POSIXLY_CORRECT").is_some()
@@ -250,20 +263,15 @@ pub fn run(
                             print = false
                         }
                         break;
-                    };
-                    if *kind == 'n' {
-                        space = next
-                    } else {
-                        space.append(&next, sep)
                     }
                     success = false;
                 }
                 Action::Simple(kind @ ('p' | 'P')) => {
                     out.print_slice(&space.text[start..], space.terminated, *kind == 'P')?
                 }
-                Action::Simple('h') => hold = space.clone(),
+                Action::Simple('h') => hold.copy(&space),
                 Action::Simple('H') => hold.append(&space, sep),
-                Action::Simple('g') => space = hold.clone(),
+                Action::Simple('g') => space.copy(&hold),
                 Action::Simple('G') => space.append(&hold, sep),
                 Action::Simple('x') => std::mem::swap(&mut hold, &mut space),
                 Action::Simple('z') => space.text.clear(),
@@ -276,7 +284,7 @@ pub fn run(
                 }
                 Action::Number('l', width) => out.print(
                     &Record::new(ByteString(
-                        replace::list(&space.text, width.unwrap_or(config.width)).into_bytes(),
+                        replace::list(&space.text, width.unwrap_or(config.width), sep).into_bytes(),
                     )),
                     false,
                 )?,
@@ -348,6 +356,7 @@ pub fn run(
                 if matches!(
                     cmd.action,
                     Action::Map(_)
+                        | Action::MapBytes(_)
                         | Action::Replace(_)
                         | Action::Simple('g' | 'G' | 'x' | 'z' | 'n' | 'N')
                 ) {

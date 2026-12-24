@@ -1,7 +1,7 @@
 //! Become the account, then replace this process with its program. Between
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
-use super::{complain, config::Config, proxy, session};
+use super::{complain, config::Config, job, proxy, session};
 use bu_sys::{
     launch,
     shell::{self, Fork, Limit},
@@ -62,6 +62,9 @@ pub enum Session {
     New,
     /// Run in a session of its own on a new pseudoterminal.
     Pty,
+    /// Run on a new pseudoterminal as a job of the caller's shell, whose
+    /// terminal this is. A command that starts in the background gets false.
+    Job(std::fs::File, bool),
 }
 
 pub struct Start<'a> {
@@ -124,7 +127,7 @@ pub fn arg0(shell: &OsStr, login: bool) -> OsString {
 }
 
 impl Start<'_> {
-    fn command(&self) -> Command {
+    pub(super) fn command(&self) -> Command {
         let mut command = Command::new(&self.file);
         command
             .arg0(&self.arg0)
@@ -134,7 +137,7 @@ impl Start<'_> {
         command
     }
     /// Returns only on failure, with the status a shell would report.
-    fn replace(&self, mut command: Command) -> u8 {
+    pub(super) fn replace(&self, mut command: Command) -> u8 {
         for &(limit, values) in self.limits {
             if let Err(e) = shell::set_limit(limit, values) {
                 complain(self.name, &[b"restore limits: ", e.to_string().as_bytes()]);
@@ -177,6 +180,7 @@ impl Start<'_> {
             Session::Same => return self.replace(self.command()),
             Session::New => self.supervise(),
             Session::Pty => self.on_pty(),
+            Session::Job(tty, keyboard) => job::run(self, tty, keyboard),
         };
         result.unwrap_or_else(|e| {
             complain(self.name, &[e.to_string().as_bytes()]);

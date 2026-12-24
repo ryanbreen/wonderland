@@ -75,6 +75,16 @@ pub fn parse_policy(text: &str) -> Result<Vec<Rule>, String> {
     Ok(rules)
 }
 
+/// The names that this grammar had. A wider set would let a rule turn into
+/// another one in sudoers, where a name in capitals is an alias.
+fn valid_name(name: &str) -> bool {
+    name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+
 fn parse_rule(line: &str) -> Option<Rule> {
     let mut words = line.split_whitespace().peekable();
     if words.next()? != "permit" {
@@ -82,15 +92,15 @@ fn parse_rule(line: &str) -> Option<Rule> {
     }
     let who = words.next()?;
     let who = match who.strip_prefix('%') {
-        Some(group) if parse::valid_name(group.as_bytes()) => Who::Group(group.into()),
-        None if parse::valid_name(who.as_bytes()) => Who::User(who.into()),
+        Some(group) if valid_name(group) => Who::Group(group.into()),
+        None if valid_name(who) => Who::User(who.into()),
         _ => return None,
     };
     let mut rule = Rule { who, target: "root".into(), command: None, nopass: false };
     if words.peek() == Some(&"as") {
         words.next();
         let target = words.next()?;
-        if !parse::valid_name(target.as_bytes()) {
+        if !valid_name(target) {
             return None;
         }
         rule.target = target.into();

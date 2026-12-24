@@ -57,6 +57,12 @@ opt-level = 3
 [profile.release.package.gawk]
 opt-level = 3
 
+[profile.release.package.sed]
+opt-level = 3
+
+[profile.release.package.grep]
+opt-level = 3
+
 [profile.release.package.bu-flate]
 opt-level = 3
 

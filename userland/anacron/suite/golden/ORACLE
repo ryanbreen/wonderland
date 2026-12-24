@@ -1,1 +1,5 @@
-validate	sha256:8f8619ec64c2e475065ea1d12fd038ade7c273dd06cc59cdba018e5cd23d8586 anacron	anacron 2.3-43
+validate	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 anacron	anacron 2.3-43
+periods	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 anacron	anacron 2.3-43
+bad-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 anacron	anacron 2.3-43
+run	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 anacron -d -q -n -f -t tab -S spool job*	anacron 2.3-43; manual: the reference gives up root with setgroups before it mails, which bcapture's container without capabilities refuses, so it ran as root in a Debian 13 container with the packaged version and this fixture; it wrote the line of job1 alone, printed nothing, and exited 0
+serial	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 anacron -d -q -s -t tab -S spool	anacron 2.3-43; manual: the reference gives up root with setgroups before it mails, which bcapture's container without capabilities refuses, so it ran as root in a Debian 13 container with the packaged version and this fixture; it wrote the lines of first and second in that order, printed nothing, and exited 0

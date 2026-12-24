@@ -1,171 +1,253 @@
-//! The command line.
+//! The command line, and the files with the same settings.
 use super::*;
 use bu_inet::Family;
-use line::{Line, Protocol, Security};
+use line::{Protocol, Security};
 use std::cell::{RefCell, RefMut};
 
-pub(super) const HELP: &str = "Usage: wget [OPTIONS] URL...
-Retrieve files over HTTP, HTTPS, or FTP.
-  -O, --output-document=FILE   combine downloads in FILE (- for stdout)
-  -P, --directory-prefix=DIR   save files below DIR
-  -o, --output-file=FILE       write messages to FILE (-a to append)
-  -q, --quiet                  silence progress and diagnostics
-  -nv, --no-verbose            print one line for each file
-  -c, --continue               resume a partial file
-  -nc, --no-clobber            skip files that exist
-  -i, --input-file=FILE        read one URL per line (- for stdin)
-  -4, --inet4-only             connect only to IPv4 addresses (-6 for IPv6)
-      --prefer-family=KIND     try addresses of KIND first (IPv4, IPv6, or none)
-      --no-http-keep-alive     open a connection for each request
-  -S, --server-response        show server replies
-  -t, --tries=N                try each file N times (0 or inf for no limit)
-  -T, --timeout=TIME           limit each connection and each read to TIME
-  -w, --wait=TIME              pause between files (--random-wait varies it)
-      --limit-rate=SIZE        receive at most SIZE bytes a second
-  -Q, --quota=SIZE             stop -r and -i once SIZE bytes have arrived
-      --user=NAME              log in to HTTP and FTP servers as NAME
-      --password=WORD          log in with WORD
-      --http-user=NAME         use NAME instead of --user for HTTP
-      --http-password=WORD     use WORD instead of --password for HTTP
-      --auth-no-challenge      send the login before the server asks
-      --header=TEXT            send TEXT as a field of each HTTP request
-  -U, --user-agent=NAME        identify as NAME (--referer=URL names a page)
-      --load-cookies=FILE      start with the cookies in FILE
-      --save-cookies=FILE      write the cookies to FILE at the end
-      --compression=TYPE       accept gzip (auto, gzip, or none)
-      --content-disposition    take the file name that the server gives
-      --trust-server-names     take the file name that a redirect ends at
-  -r, --recursive              follow links to depth five
-  -l, --level=DEPTH            follow links to DEPTH (0 or inf for no limit)
-  -p, --page-requisites        fetch the images and style sheets of a page
-  -k, --convert-links          make saved pages link to saved files
-  -K, --backup-converted       keep converted files as FILE.orig
-  -E, --adjust-extension       end names of pages in .html or .css
-  -A, -R LIST                  save only, or never, files with these suffixes
-  -I, -X LIST                  follow links only into, or never into, these
-                               directories
-  -H, --span-hosts             follow links to other hosts (-D LIST for some)
-  -np, --no-parent             stay under the starting directory
-  -nd, -nH, --cut-dirs=N       make no directories, or fewer of them
-  -N, --timestamping           skip unchanged files
-  -m, --mirror                 recurse without a depth limit and timestamp files
-      --spider                 check availability without saving files
-      --post-data=DATA         send DATA with POST to each HTTP URL
-      --post-file=FILE         send the contents of FILE with POST instead
-      --method=VERB            send VERB, with --body-data or --body-file
-      --ca-certificate=FILE    trust the authorities in FILE
-      --ca-directory=DIR       trust the authorities in the files of DIR
-      --certificate=FILE       show the server the certificate in FILE
-      --private-key=FILE       prove it with the key in FILE
-      --secure-protocol=NAME   take only this version of TLS (TLSv1_3, or auto)
-      --no-check-certificate   disable TLS identity checks (unsafe)";
+pub(super) const HELP: &str = include_str!("help.txt");
+pub(super) const USAGE: &str = "Usage: wget [OPTION]... [URL]...\n";
+const MORE: &str = "\nTry `wget --help' for more options.\n";
 
-/// What each long option is called for short, and whether it takes a value.
-const TABLE: &[(&str, &str, bool)] = &[
-    ("accept", "A", true),
-    ("adjust-extension", "E", false),
-    ("append-output", "a", true),
-    ("auth-no-challenge", "", false),
-    ("backup-converted", "K", false),
-    ("body-data", "", true),
-    ("body-file", "", true),
-    ("ca-certificate", "", true),
-    ("ca-directory", "", true),
-    ("certificate", "", true),
-    ("certificate-type", "", true),
-    ("compression", "", true),
-    ("connect-timeout", "", true),
-    ("content-disposition", "", false),
-    ("continue", "c", false),
-    ("convert-links", "k", false),
-    ("cut-dirs", "", true),
-    ("directory-prefix", "P", true),
-    ("domains", "D", true),
-    ("exclude-directories", "X", true),
-    ("exclude-domains", "", true),
-    ("force-directories", "x", false),
-    ("header", "", true),
-    ("help", "h", false),
-    ("http-password", "", true),
-    ("http-user", "", true),
-    ("include-directories", "I", true),
-    ("inet4-only", "4", false),
-    ("inet6-only", "6", false),
-    ("input-file", "i", true),
-    ("keep-session-cookies", "", false),
-    ("level", "l", true),
-    ("limit-rate", "", true),
-    ("load-cookies", "", true),
-    ("max-redirect", "", true),
-    ("method", "", true),
-    ("mirror", "m", false),
-    ("no-cache", "", false),
-    ("no-check-certificate", "", false),
-    ("no-clobber", "nc", false),
-    ("no-cookies", "", false),
-    ("no-directories", "nd", false),
-    ("no-host-directories", "nH", false),
-    ("no-http-keep-alive", "", false),
-    ("no-parent", "np", false),
-    ("no-verbose", "nv", false),
-    ("output-document", "O", true),
-    ("output-file", "o", true),
-    ("page-requisites", "p", false),
-    ("password", "", true),
-    ("post-data", "", true),
-    ("post-file", "", true),
-    ("prefer-family", "", true),
-    ("private-key", "", true),
-    ("private-key-type", "", true),
-    ("quiet", "q", false),
-    ("quota", "Q", true),
-    ("random-wait", "", false),
-    ("read-timeout", "", true),
-    ("recursive", "r", false),
-    ("referer", "", true),
-    ("reject", "R", true),
-    ("relative", "L", false),
-    ("retry-on-http-error", "", true),
-    ("save-cookies", "", true),
-    ("secure-protocol", "", true),
-    ("server-response", "S", false),
-    ("span-hosts", "H", false),
-    ("spider", "", false),
-    ("timeout", "T", true),
-    ("timestamping", "N", false),
-    ("tries", "t", true),
-    ("trust-server-names", "", false),
-    ("user", "", true),
-    ("user-agent", "U", true),
-    ("verbose", "v", false),
-    ("version", "V", false),
-    ("wait", "w", true),
-    ("waitretry", "", true),
+/// What an option takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// On, or a value of on or off. --no-NAME turns it off.
+    Flag,
+    Value,
+    /// This one value, for a name such as --no-parent.
+    Fixed(&'static str),
+    /// A value only after an equals sign.
+    Maybe,
+}
+use Kind::{Fixed, Flag, Maybe, Value};
+
+/// The long name, the letter, the kind, and the setting. The order is that of
+/// the names in a message about an ambiguous one.
+const TABLE: &[(&str, &str, Kind, &str)] = &[
+    ("accept", "A", Value, "accept"),
+    ("accept-regex", "", Value, "acceptregex"),
+    ("adjust-extension", "E", Flag, "adjustextension"),
+    ("append-output", "a", Value, "appendoutput"),
+    ("ask-password", "", Flag, "askpassword"),
+    ("auth-no-challenge", "", Flag, "authnochallenge"),
+    ("background", "b", Flag, "background"),
+    ("backup-converted", "K", Flag, "backupconverted"),
+    ("backups", "", Maybe, "backups"),
+    ("base", "B", Value, "base"),
+    ("bind-address", "", Value, "bindaddress"),
+    ("body-data", "", Value, "bodydata"),
+    ("body-file", "", Value, "bodyfile"),
+    ("ca-certificate", "", Value, "cacertificate"),
+    ("ca-directory", "", Value, "cadirectory"),
+    ("cache", "", Flag, "cache"),
+    ("certificate", "", Value, "certificate"),
+    ("certificate-type", "", Value, "certificatetype"),
+    ("check-certificate", "", Flag, "checkcertificate"),
+    ("clobber", "", Fixed("off"), "noclobber"),
+    ("compression", "", Value, "compression"),
+    ("config", "", Value, "config"),
+    ("connect-timeout", "", Value, "connecttimeout"),
+    ("continue", "c", Flag, "continue"),
+    ("convert-file-only", "", Flag, "convertfileonly"),
+    ("convert-links", "k", Flag, "convertlinks"),
+    ("content-disposition", "", Flag, "contentdisposition"),
+    ("content-on-error", "", Flag, "contentonerror"),
+    ("cookies", "", Flag, "cookies"),
+    ("crl-file", "", Value, "crlfile"),
+    ("cut-dirs", "", Value, "cutdirs"),
+    ("ciphers", "", Value, "ciphers"),
+    ("debug", "d", Flag, "debug"),
+    ("default-page", "", Value, "defaultpage"),
+    ("delete-after", "", Flag, "deleteafter"),
+    ("directories", "", Flag, "dirstruct"),
+    ("directory-prefix", "P", Value, "dirprefix"),
+    ("dns-cache", "", Flag, "dnscache"),
+    ("dns-timeout", "", Value, "dnstimeout"),
+    ("domains", "D", Value, "domains"),
+    ("dont-remove-listing", "", Fixed("off"), "removelisting"),
+    ("dot-style", "", Value, "dotstyle"),
+    ("egd-file", "", Value, "egdfile"),
+    ("exclude-directories", "X", Value, "excludedirectories"),
+    ("exclude-domains", "", Value, "excludedomains"),
+    ("execute", "e", Value, "execute"),
+    ("follow-ftp", "", Flag, "followftp"),
+    ("follow-tags", "", Value, "followtags"),
+    ("force-directories", "x", Flag, "forcedirectories"),
+    ("force-html", "F", Flag, "forcehtml"),
+    ("ftp-password", "", Value, "ftppassword"),
+    ("ftp-user", "", Value, "ftpuser"),
+    (
+        "ftps-clear-data-connection",
+        "",
+        Flag,
+        "ftpscleardataconnection",
+    ),
+    ("ftps-fallback-to-ftp", "", Flag, "ftpsfallbacktoftp"),
+    ("ftps-implicit", "", Flag, "ftpsimplicit"),
+    ("ftps-resume-ssl", "", Flag, "ftpsresumessl"),
+    ("glob", "g", Flag, "glob"),
+    ("header", "", Value, "header"),
+    ("help", "h", Fixed(""), "help"),
+    ("host-directories", "", Flag, "addhostdir"),
+    ("hsts", "", Flag, "hsts"),
+    ("hsts-file", "", Value, "hstsfile"),
+    ("html-extension", "", Flag, "adjustextension"),
+    ("htmlify", "", Flag, "htmlify"),
+    ("http-keep-alive", "", Flag, "httpkeepalive"),
+    ("http-passwd", "", Value, "httppassword"),
+    ("http-password", "", Value, "httppassword"),
+    ("http-user", "", Value, "httpuser"),
+    ("https-only", "", Flag, "httpsonly"),
+    ("ignore-case", "", Flag, "ignorecase"),
+    ("ignore-length", "", Flag, "ignorelength"),
+    ("ignore-tags", "", Value, "ignoretags"),
+    ("include-directories", "I", Value, "includedirectories"),
+    ("inet4-only", "4", Flag, "inet4only"),
+    ("inet6-only", "6", Flag, "inet6only"),
+    ("input-file", "i", Value, "input"),
+    ("iri", "", Flag, "iri"),
+    ("if-modified-since", "", Flag, "ifmodifiedsince"),
+    ("keep-badhash", "", Flag, "keepbadhash"),
+    ("keep-session-cookies", "", Flag, "keepsessioncookies"),
+    ("level", "l", Value, "reclevel"),
+    ("limit-rate", "", Value, "limitrate"),
+    ("load-cookies", "", Value, "loadcookies"),
+    ("local-encoding", "", Value, "localencoding"),
+    ("max-redirect", "", Value, "maxredirect"),
+    ("method", "", Value, "method"),
+    ("mirror", "m", Flag, "mirror"),
+    ("netrc", "", Flag, "netrc"),
+    ("no-clobber", "nc", Fixed("on"), "noclobber"),
+    ("no-config", "", Fixed("on"), "noconfig"),
+    ("no-directories", "nd", Fixed("off"), "dirstruct"),
+    ("no-host-directories", "nH", Fixed("off"), "addhostdir"),
+    ("no-parent", "np", Fixed("on"), "noparent"),
+    ("no-verbose", "nv", Fixed("off"), "verbose"),
+    ("output-document", "O", Value, "outputdocument"),
+    ("output-file", "o", Value, "logfile"),
+    ("page-requisites", "p", Flag, "pagerequisites"),
+    ("parent", "", Fixed("off"), "noparent"),
+    ("passive-ftp", "", Flag, "passiveftp"),
+    ("password", "", Value, "password"),
+    ("pinnedpubkey", "", Value, "pinnedpubkey"),
+    ("post-data", "", Value, "postdata"),
+    ("post-file", "", Value, "postfile"),
+    ("prefer-family", "", Value, "preferfamily"),
+    ("preserve-permissions", "", Flag, "preservepermissions"),
+    ("private-key", "", Value, "privatekey"),
+    ("private-key-type", "", Value, "privatekeytype"),
+    ("progress", "", Value, "progress"),
+    ("protocol-directories", "", Flag, "protocoldirectories"),
+    ("proxy", "", Flag, "useproxy"),
+    ("proxy__compat", "Y", Value, "useproxy"),
+    ("proxy-passwd", "", Value, "proxypassword"),
+    ("proxy-password", "", Value, "proxypassword"),
+    ("proxy-user", "", Value, "proxyuser"),
+    ("quiet", "q", Flag, "quiet"),
+    ("quota", "Q", Value, "quota"),
+    ("rejected-log", "", Value, "rejectedlog"),
+    ("random-file", "", Value, "randomfile"),
+    ("random-wait", "", Flag, "randomwait"),
+    ("read-timeout", "", Value, "readtimeout"),
+    ("recursive", "r", Flag, "recursive"),
+    ("referer", "", Value, "referer"),
+    ("regex-type", "", Value, "regextype"),
+    ("reject", "R", Value, "reject"),
+    ("reject-regex", "", Value, "rejectregex"),
+    ("relative", "L", Flag, "relativeonly"),
+    ("remote-encoding", "", Value, "remoteencoding"),
+    ("remove-listing", "", Flag, "removelisting"),
+    ("report-speed", "", Value, "reportspeed"),
+    ("restrict-file-names", "", Value, "restrictfilenames"),
+    ("retr-symlinks", "", Flag, "retrsymlinks"),
+    ("retry-connrefused", "", Flag, "retryconnrefused"),
+    ("retry-on-host-error", "", Flag, "retryonhosterror"),
+    ("retry-on-http-error", "", Value, "retryonhttperror"),
+    ("show-progress", "", Flag, "showprogress"),
+    ("save-cookies", "", Value, "savecookies"),
+    ("save-headers", "", Flag, "saveheaders"),
+    ("secure-protocol", "", Value, "secureprotocol"),
+    ("server-response", "S", Flag, "serverresponse"),
+    ("span-hosts", "H", Flag, "spanhosts"),
+    ("spider", "", Flag, "spider"),
+    ("start-pos", "", Value, "startpos"),
+    ("strict-comments", "", Flag, "strictcomments"),
+    ("timeout", "T", Value, "timeout"),
+    ("timestamping", "N", Flag, "timestamping"),
+    ("tries", "t", Value, "tries"),
+    ("trust-server-names", "", Flag, "trustservernames"),
+    ("unlink", "", Flag, "unlink"),
+    ("use-askpass", "", Value, "useaskpass"),
+    ("use-server-timestamps", "", Flag, "useservertimestamps"),
+    ("user", "", Value, "user"),
+    ("user-agent", "U", Value, "useragent"),
+    ("verbose", "v", Flag, "verbose"),
+    ("version", "V", Fixed(""), "version"),
+    ("wait", "w", Value, "wait"),
+    ("waitretry", "", Value, "waitretry"),
+    ("warc-cdx", "", Flag, "warccdx"),
+    ("warc-compression", "", Flag, "warccompression"),
+    ("warc-dedup", "", Value, "warccdxdedup"),
+    ("warc-digests", "", Flag, "warcdigests"),
+    ("warc-file", "", Value, "warcfile"),
+    ("warc-header", "", Value, "warcheader"),
+    ("warc-keep-log", "", Flag, "warckeeplog"),
+    ("warc-max-size", "", Value, "warcmaxsize"),
+    ("warc-tempdir", "", Value, "warctempdir"),
+    ("xattr", "", Flag, "xattr"),
+];
+/// Settings without an option of their own.
+const MORE_SETTINGS: &[&str] = &[
+    "dotbytes",
+    "dotsinline",
+    "dotspacing",
+    "ftpproxy",
+    "httpproxy",
+    "httpsproxy",
+    "login",
+    "noproxy",
+    "passwd",
+    "robots",
+    "timestamping",
 ];
 
 #[derive(Default)]
 pub(super) struct Options {
     pub output: Option<OsString>,
     pub input: Option<OsString>,
+    /// --force-html, and --base for the links of an input file.
+    pub html: bool,
+    pub base: Option<OsString>,
     pub quiet: bool,
     /// -nv: a line for each file, and nothing more.
     pub terse: bool,
+    pub background: bool,
     pub resume: bool,
+    pub start: Option<u64>,
     pub recursive: bool,
     pub no_parent: bool,
     pub timestamp: bool,
-    pub mirror: bool,
+    /// --no-if-modified-since and --no-use-server-timestamps.
+    pub no_since: bool,
+    pub no_times: bool,
     pub spider: bool,
     pub security: Security,
     pub show: bool,
+    pub progress: progress::Style,
     /// Link depth. The default is five, and 0 means unlimited.
     pub level: Option<usize>,
     /// Bytes, or 0 for unlimited.
     pub quota: u64,
     pub user: Option<OsString>,
     pub password: Option<OsString>,
+    /// --ask-password, and the program of --use-askpass.
+    pub ask_password: bool,
+    pub ask_program: Option<OsString>,
     pub http_user: Option<OsString>,
     pub http_password: Option<OsString>,
+    pub ftp_user: Option<OsString>,
+    pub ftp_password: Option<OsString>,
+    pub no_netrc: bool,
     /// Send the login with the first request.
     pub eager: bool,
     /// The body of a POST, given inline or named as a file.
@@ -176,6 +258,9 @@ pub(super) struct Options {
     pub body_data: Option<OsString>,
     pub body_file: Option<OsString>,
     pub headers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub save_headers: bool,
+    pub ignore_length: bool,
+    pub content_on_error: bool,
     pub agent: Option<OsString>,
     pub referer: Option<OsString>,
     pub fresh: bool,
@@ -184,19 +269,41 @@ pub(super) struct Options {
     /// Some(true) for -x, and Some(false) for -nd.
     pub directories: Option<bool>,
     pub no_host: bool,
+    pub scheme_directory: bool,
     pub cut: usize,
+    pub names: names::Style,
+    pub asked: names::Asked,
     pub accept: Vec<Vec<u8>>,
     pub reject: Vec<Vec<u8>>,
+    pub accept_pattern: Option<OsString>,
+    pub reject_pattern: Option<OsString>,
+    pub perl: bool,
+    pub accept_regex: Option<spider::Pattern>,
+    pub reject_regex: Option<spider::Pattern>,
+    pub ignore_case: bool,
     pub include: Vec<Vec<u8>>,
     pub exclude: Vec<Vec<u8>>,
     pub span: bool,
     pub domains: Vec<Vec<u8>>,
     pub other_domains: Vec<Vec<u8>>,
     pub relative: bool,
+    pub follow_ftp: bool,
+    pub https_only: bool,
+    pub follow_tags: Vec<Vec<u8>>,
+    pub ignore_tags: Vec<Vec<u8>>,
+    pub strict_comments: bool,
+    pub no_robots: bool,
+    pub rejected_log: Option<OsString>,
     pub requisites: bool,
     pub convert: bool,
+    /// --convert-file-only.
+    pub convert_name: bool,
     pub backup: bool,
     pub adjust: bool,
+    pub delete: bool,
+    pub backups: u32,
+    pub unlink: bool,
+    pub xattr: bool,
     pub no_clobber: bool,
     pub given_name: bool,
     pub last_name: bool,
@@ -204,15 +311,25 @@ pub(super) struct Options {
     /// Both -4 and -6 are an error.
     pub families: (bool, bool),
     pub family: Family,
+    pub bind: Option<OsString>,
     /// --no-http-keep-alive.
     pub single_use: bool,
-    /// The connection of the last request, if it can take another.
-    pub line: RefCell<Option<Line>>,
+    pub no_names_kept: bool,
+    pub net: line::Net,
+    /// The proxies for HTTP, HTTPS, and FTP, which win over the environment.
+    pub proxies: [Option<OsString>; 3],
+    pub no_proxy: Option<Vec<Vec<u8>>>,
+    pub direct: bool,
+    pub proxy_user: Option<OsString>,
+    pub proxy_password: Option<OsString>,
     /// Tries for each file, where 0 means unlimited.
     pub tries: Option<u64>,
     /// The longest pause before another try, in seconds.
     pub retry_wait: Option<Duration>,
+    pub retry_refused: bool,
+    pub retry_host: bool,
     pub retry_codes: Vec<u16>,
+    pub name_timeout: Option<Duration>,
     pub connect_timeout: Option<Duration>,
     pub read_timeout: Option<Duration>,
     pub wait: Option<Duration>,
@@ -223,23 +340,23 @@ pub(super) struct Options {
     pub save_cookies: Option<OsString>,
     pub keep_session: bool,
     pub no_cookies: bool,
+    pub no_hsts: bool,
+    pub hsts_file: Option<OsString>,
+    pub hsts: hsts::Store,
+    pub warc: warc::Settings,
+    pub archive: Option<warc::Archive>,
+    pub no_glob: bool,
+    pub active: bool,
+    pub keep_listing: bool,
+    /// --no-retr-symlinks.
+    pub keep_symlinks: bool,
+    pub keep_mode: bool,
+    pub no_index: bool,
     /// The command line has one URL.
     pub single: bool,
-    pub log: Option<(OsString, bool)>,
-    pub messages: Messages,
+    pub log_name: Option<(OsString, bool)>,
+    pub log: log::Log,
     pub cookies: Cookies,
-}
-
-/// Where messages go: a file, or standard error.
-#[derive(Default)]
-pub(super) struct Messages(Option<File>);
-impl Messages {
-    pub fn writer(&self) -> Box<dyn Write + '_> {
-        match &self.0 {
-            Some(file) => Box::new(file),
-            None => Box::new(io::stderr().lock()),
-        }
-    }
 }
 
 /// The cookies of the whole run.
@@ -258,20 +375,14 @@ impl Cookies {
 /// A verb with the body that goes along.
 type Submission<'a> = (&'a [u8], Option<Vec<u8>>);
 
-/// A file with the body to send that cannot be read: GNU's message stands
-/// alone, and the exit status is 3.
+/// The messages that end the program before it does anything, whole, and its
+/// status.
 #[derive(Debug)]
-pub(super) struct BodyFile(String);
-impl std::fmt::Display for BodyFile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
+pub(super) struct Stop(pub String, pub u8);
+fn usage(message: String, code: u8) -> Stop {
+    Stop(format!("wget: {message}\n{USAGE}{MORE}"), code)
 }
-impl std::error::Error for BodyFile {}
 
-fn invalid() -> io::Error {
-    io::Error::other("invalid option or missing argument\nTry 'wget --help' for usage.")
-}
 /// A byte count with an optional fraction and a binary suffix.
 pub(super) fn size(spec: &[u8]) -> Option<u64> {
     if spec == b"inf" {
@@ -317,92 +428,128 @@ fn period(spec: &[u8]) -> Option<Duration> {
 fn number<T: std::str::FromStr>(spec: &[u8]) -> Option<T> {
     std::str::from_utf8(spec).ok()?.parse().ok()
 }
+/// Add the words of a list. An empty list drops the words before.
 fn list(spec: &[u8], out: &mut Vec<Vec<u8>>) {
+    if spec.is_empty() {
+        out.clear();
+    }
     let words = spec.split(|b| *b == b',').map(<[u8]>::trim_ascii);
     out.extend(words.filter(|w| !w.is_empty()).map(<[u8]>::to_vec));
 }
+/// The name of a setting without its case, dashes, and underscores.
+fn plain(name: &[u8]) -> Vec<u8> {
+    let kept = name.iter().filter(|b| !matches!(b, b'-' | b'_'));
+    kept.map(u8::to_ascii_lowercase).collect()
+}
+/// The parts of a line such as `name = value`.
+fn assignment(line: &[u8]) -> Option<(&[u8], &[u8])> {
+    let line = line.trim_ascii();
+    let named = |b: &&u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    let end = line.iter().take_while(named).count();
+    let rest = line[end..].trim_ascii_start().strip_prefix(b"=")?;
+    (end > 0).then(|| (&line[..end], rest.trim_ascii()))
+}
 
-/// The entry for a long name or for an abbreviation that fits no other.
-fn long(name: &[u8]) -> Result<&'static (&'static str, &'static str, bool)> {
-    if let Some(entry) = TABLE.iter().find(|(long, ..)| long.as_bytes() == name) {
-        return Ok(entry);
+/// One reading of a long option: its place in the table, and whether the name
+/// has a "no-" in front that turns it off.
+fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
+    let mut fits = Vec::new();
+    for (index, (long, _, kind, _)) in TABLE.iter().enumerate() {
+        if *long == name {
+            return Ok((index, false));
+        }
+        if long.starts_with(name) {
+            fits.push((index, false, long.to_string()));
+        }
+        // The names under "no-" stand where netrc does.
+        if matches!(kind, Flag | Maybe) || matches!(kind, Fixed("on")) {
+            let off = format!("no-{long}");
+            if off == name && *kind != Fixed("on") {
+                return Ok((index, true));
+            }
+            if off.starts_with(name) {
+                fits.push((index, true, off));
+            }
+        }
     }
-    let mut fits = TABLE.iter().filter(|e| e.0.as_bytes().starts_with(name));
-    match (fits.next(), fits.next()) {
-        (Some(entry), None) if !name.is_empty() => Ok(entry),
-        _ => Err(invalid()),
+    match &fits[..] {
+        [] => Err(usage(format!("unrecognized option '--{word}'"), 2)),
+        [(index, off, _)] => Ok((*index, *off)),
+        _ => {
+            let (off, own): (Vec<_>, Vec<_>) = fits.iter().partition(|fit| fit.1);
+            let names = off.iter().chain(&own).map(|fit| format!(" '--{}'", fit.2));
+            Err(usage(
+                format!(
+                    "option '--{name}' is ambiguous; possibilities:{}",
+                    names.collect::<String>()
+                ),
+                2,
+            ))
+        }
     }
 }
 
 impl Options {
-    fn flag(&mut self, name: &str) -> Result<()> {
-        match name {
-            "adjust-extension" => self.adjust = true,
-            "auth-no-challenge" => self.eager = true,
-            "backup-converted" => self.backup = true,
-            "content-disposition" => self.given_name = true,
-            "continue" => self.resume = true,
-            "convert-links" => self.convert = true,
-            "force-directories" => self.directories = Some(true),
-            "inet4-only" => (self.families.0, self.family) = (true, Family::V4),
-            "inet6-only" => (self.families.1, self.family) = (true, Family::V6),
-            "keep-session-cookies" => self.keep_session = true,
-            // GNU's -m stands for -r -N -l inf, so a later -l changes the depth.
-            "mirror" => {
-                self.mirror = true;
-                self.level = Some(0);
-            }
-            "no-cache" => self.fresh = true,
-            "no-check-certificate" => self.security.insecure = true,
-            "no-clobber" => self.no_clobber = true,
-            "no-cookies" => self.no_cookies = true,
-            "no-directories" => self.directories = Some(false),
-            "no-host-directories" => self.no_host = true,
-            "no-http-keep-alive" => self.single_use = true,
-            "no-parent" => self.no_parent = true,
-            "no-verbose" => self.terse = true,
-            "page-requisites" => self.requisites = true,
-            "quiet" => self.quiet = true,
-            "random-wait" => self.random_wait = true,
-            "recursive" => self.recursive = true,
-            "relative" => self.relative = true,
-            "server-response" => self.show = true,
-            "span-hosts" => self.span = true,
-            "spider" => self.spider = true,
-            "timestamping" => self.timestamp = true,
-            "trust-server-names" => self.last_name = true,
-            "verbose" => (self.quiet, self.terse) = (false, false),
-            _ => return Err(invalid()),
-        }
-        Ok(())
-    }
-    /// Store the value of an option that takes one.
-    fn value(&mut self, name: &str, value: OsString) -> Result<()> {
+    /// Set `name`, one of the names in the table without its dashes. The error
+    /// is what follows the name in the message.
+    fn set(&mut self, name: &str, value: OsString) -> std::result::Result<(), String> {
         let raw = value.as_bytes();
-        let wrong = |what: &str, end: &str| {
-            let value = bu_quote::locale(&value);
-            io::Error::other(format!("--{name}: Invalid {what} {value}{end}"))
+        let quoted = || bu_quote::locale(&value);
+        let wrong = |what: &str, end: &str| format!("Invalid {what} {}{end}", quoted());
+        let on = || match &raw.to_ascii_lowercase()[..] {
+            b"on" | b"yes" | b"1" => Ok(true),
+            b"off" | b"no" | b"0" => Ok(false),
+            _ => Err(wrong("boolean", "; use `on' or `off'.")),
         };
-        let time = || period(raw).ok_or_else(|| wrong("time period", ""));
+        let time = || {
+            if raw.starts_with(b"-") {
+                return Err(format!("Negative time period {}", quoted()));
+            }
+            period(raw).ok_or_else(|| wrong("time period", ""))
+        };
         let bytes = || size(raw).ok_or_else(|| wrong("byte value", ""));
+        // As with atoi(3), a word is zero.
         let count = || match raw {
             b"inf" => Ok(0),
-            _ => number(raw).ok_or_else(|| wrong("number", ".")),
+            [b'-', ..] => Err(wrong("number", ".")),
+            _ => {
+                let digits = raw.iter().take_while(|b| b.is_ascii_digit()).count();
+                Ok(number(&raw[..digits]).unwrap_or(0u64))
+            }
         };
         let der = || match &raw.to_ascii_uppercase()[..] {
             b"PEM" => Ok(false),
             b"DER" | b"ASN1" => Ok(true),
             _ => Err(wrong("value", ".")),
         };
+        let given = |value: OsString| Some(value);
         match name {
             "accept" => list(raw, &mut self.accept),
-            "append-output" => self.log = Some((value, true)),
-            "body-data" => self.body_data = Some(value),
-            "body-file" => self.body_file = Some(value),
-            "ca-certificate" => self.security.authority = Some(value),
-            "ca-directory" => self.security.directory = Some(value),
-            "certificate" => self.security.certificate.0 = Some(value),
-            "certificate-type" => self.security.certificate.1 = der()?,
+            "acceptregex" => self.accept_pattern = given(value),
+            "addhostdir" => self.no_host = !on()?,
+            "adjustextension" => self.adjust = on()?,
+            "appendoutput" => self.log_name = Some((value, true)),
+            "askpassword" => self.ask_password = on()?,
+            "authnochallenge" => self.eager = on()?,
+            "background" => self.background = on()?,
+            "backupconverted" => self.backup = on()?,
+            "backups" => self.backups = count()?.try_into().unwrap_or(u32::MAX),
+            "base" => self.base = given(value),
+            "bindaddress" => self.bind = given(value),
+            "bodydata" => self.body_data = given(value),
+            "bodyfile" => self.body_file = given(value),
+            "cacertificate" => self.security.authority = given(value),
+            "cadirectory" => self.security.directory = given(value),
+            "cache" => self.fresh = !on()?,
+            "certificate" => self.security.certificate.0 = given(value),
+            "certificatetype" => self.security.certificate.1 = der()?,
+            "checkcertificate" => {
+                let quiet = raw.eq_ignore_ascii_case(b"quiet");
+                let unusual = || wrong("", "; use `on', `off' or `quiet'.").replace("  ", " ");
+                self.security.insecure = quiet || !on().map_err(|_| unusual())?;
+                self.security.quiet = quiet;
+            }
+            "ciphers" => self.security.ciphers = given(value),
             "compression" => {
                 self.decode = match raw {
                     b"auto" | b"gzip" => true,
@@ -410,12 +557,35 @@ impl Options {
                     _ => return Err(wrong("value", ".")),
                 }
             }
-            "connect-timeout" => self.connect_timeout = Some(time()?),
-            "cut-dirs" => self.cut = count()?,
-            "directory-prefix" => self.prefix = Some(value),
+            "connecttimeout" => self.connect_timeout = Some(time()?),
+            "contentdisposition" => self.given_name = on()?,
+            "contentonerror" => self.content_on_error = on()?,
+            "continue" => self.resume = on()?,
+            "convertfileonly" => self.convert_name = on()?,
+            "convertlinks" => self.convert = on()?,
+            "cookies" => self.no_cookies = !on()?,
+            "crlfile" => self.security.revoked = given(value),
+            "cutdirs" => self.cut = count()?.try_into().unwrap_or(usize::MAX),
+            "defaultpage" => self.names.page = Some(raw.to_vec()),
+            "deleteafter" => self.delete = on()?,
+            "dirprefix" => self.prefix = given(value),
+            "dirstruct" => self.directories = Some(on()?),
+            "dnscache" => self.no_names_kept = !on()?,
+            "dnstimeout" => self.name_timeout = Some(time()?),
             "domains" => list(raw, &mut self.domains),
-            "exclude-directories" => list(raw, &mut self.exclude),
-            "exclude-domains" => list(raw, &mut self.other_domains),
+            "dotstyle" => {
+                let _ = self.progress.dotted(&value.to_string_lossy());
+            }
+            "excludedirectories" => list(raw, &mut self.exclude),
+            "excludedomains" => list(raw, &mut self.other_domains),
+            "followftp" => self.follow_ftp = on()?,
+            "followtags" => list(raw, &mut self.follow_tags),
+            "forcedirectories" => self.directories = on()?.then_some(true),
+            "forcehtml" => self.html = on()?,
+            "ftppassword" => self.ftp_password = given(value),
+            "ftpproxy" => self.proxies[2] = given(value),
+            "ftpuser" => self.ftp_user = given(value),
+            "glob" => self.no_glob = !on()?,
             "header" => {
                 let (key, text) = split(raw, b':');
                 let text = text.trim_ascii();
@@ -430,29 +600,67 @@ impl Options {
                     self.headers.push((key.to_vec(), text.to_vec()));
                 }
             }
-            "http-password" => self.http_password = Some(value),
-            "http-user" => self.http_user = Some(value),
-            "include-directories" => list(raw, &mut self.include),
-            "input-file" => self.input = Some(value),
-            "level" => self.level = Some(count()?),
-            "limit-rate" => self.rate = bytes()?,
-            "load-cookies" => self.load_cookies = Some(value),
-            "max-redirect" => {
-                self.redirects = Some(number(raw).ok_or_else(|| wrong("number", "."))?)
+            "hsts" => self.no_hsts = !on()?,
+            "hstsfile" => self.hsts_file = given(value),
+            "htmlify" => self.no_index = !on()?,
+            "httpkeepalive" => self.single_use = !on()?,
+            "httppassword" | "passwd" => self.http_password = given(value),
+            "httpproxy" => self.proxies[0] = given(value),
+            "httpsonly" => self.https_only = on()?,
+            "httpsproxy" => self.proxies[1] = given(value),
+            "httpuser" => self.http_user = given(value),
+            "ifmodifiedsince" => self.no_since = !on()?,
+            "ignorecase" => self.ignore_case = on()?,
+            "ignorelength" => self.ignore_length = on()?,
+            "ignoretags" => list(raw, &mut self.ignore_tags),
+            "includedirectories" => list(raw, &mut self.include),
+            "inet4only" => {
+                self.families.0 = on()?;
+                self.family = if on()? { Family::V4 } else { Family::Any }
             }
+            "inet6only" => {
+                self.families.1 = on()?;
+                self.family = if on()? { Family::V6 } else { Family::Any }
+            }
+            "input" => self.input = given(value),
+            "keepsessioncookies" => self.keep_session = on()?,
+            "limitrate" => self.rate = bytes()?,
+            "loadcookies" => self.load_cookies = given(value),
+            "logfile" => self.log_name = Some((value, false)),
+            "login" => self.ftp_user = given(value),
+            "maxredirect" => self.redirects = Some(count()?.try_into().unwrap_or(usize::MAX)),
             "method" => {
                 let verb = raw.to_ascii_uppercase();
-                if !bu_http::token(&verb) {
+                if !verb.is_empty() && !bu_http::token(&verb) {
                     return Err(wrong("value", "."));
                 }
-                self.method = Some(verb)
+                self.method = Some(verb).filter(|verb| !verb.is_empty())
             }
-            "output-document" => self.output = Some(value),
-            "output-file" => self.log = Some((value, false)),
-            "password" => self.password = Some(value),
-            "post-data" => self.post_data = Some(value),
-            "post-file" => self.post_file = Some(value),
-            "prefer-family" => {
+            // The manual: -m stands for -r -N -l inf --no-remove-listing, so a
+            // later -l changes the depth.
+            "mirror" => {
+                if on()? {
+                    (self.recursive, self.timestamp) = (true, true);
+                    self.level = Some(0);
+                    self.keep_listing = true;
+                }
+            }
+            "netrc" => self.no_netrc = !on()?,
+            "noclobber" => self.no_clobber = on()?,
+            "noparent" => self.no_parent = on()?,
+            "noproxy" => {
+                let mut names = Vec::new();
+                list(raw, &mut names);
+                self.no_proxy = Some(names)
+            }
+            "outputdocument" => self.output = given(value),
+            "pagerequisites" => self.requisites = on()?,
+            "passiveftp" => self.active = !on()?,
+            "password" => self.password = given(value),
+            "pinnedpubkey" => self.security.pin = given(value),
+            "postdata" => self.post_data = given(value),
+            "postfile" => self.post_file = given(value),
+            "preferfamily" => {
                 let family = match &raw.to_ascii_lowercase()[..] {
                     b"ipv4" => Family::First4,
                     b"ipv6" => Family::First6,
@@ -464,79 +672,240 @@ impl Options {
                     self.family = family
                 }
             }
-            "private-key" => self.security.key.0 = Some(value),
-            "private-key-type" => self.security.key.1 = der()?,
+            "preservepermissions" => self.keep_mode = on()?,
+            "privatekey" => self.security.key.0 = given(value),
+            "privatekeytype" => self.security.key.1 = der()?,
+            "progress" => match self.progress.read(&value.to_string_lossy()) {
+                Ok(()) => {}
+                Err(Some(part)) => eprintln!(
+                    "Invalid dot style specification {}; leaving unchanged.",
+                    bu_quote::locale(part)
+                ),
+                Err(None) => return Err(wrong("progress type", ".")),
+            },
+            "protocoldirectories" => self.scheme_directory = on()?,
+            "proxypassword" => self.proxy_password = given(value),
+            "proxyuser" => self.proxy_user = given(value),
+            "quiet" => self.quiet = on()?,
             "quota" => self.quota = bytes()?,
-            "read-timeout" => self.read_timeout = Some(time()?),
-            "referer" => self.referer = Some(value),
-            "reject" => list(raw, &mut self.reject),
-            "retry-on-http-error" => {
-                for code in raw.split(|b| *b == b',') {
-                    let code = number(code.trim_ascii()).ok_or_else(|| wrong("number", "."))?;
-                    self.retry_codes.push(code)
+            "randomwait" => self.random_wait = on()?,
+            "readtimeout" => self.read_timeout = Some(time()?),
+            "reclevel" => self.level = Some(count()?.try_into().unwrap_or(usize::MAX)),
+            "recursive" => self.recursive = on()?,
+            "referer" => self.referer = given(value),
+            "regextype" => {
+                self.perl = match raw {
+                    b"posix" => false,
+                    b"pcre" => true,
+                    _ => return Err(wrong("value", ".")),
                 }
             }
-            "save-cookies" => self.save_cookies = Some(value),
-            "secure-protocol" => {
+            "reject" => list(raw, &mut self.reject),
+            "rejectedlog" => self.rejected_log = given(value),
+            "rejectregex" => self.reject_pattern = given(value),
+            "relativeonly" => self.relative = on()?,
+            "removelisting" => self.keep_listing = !on()?,
+            "reportspeed" => {
+                if raw != b"bits" {
+                    return Err(wrong("value", "."));
+                }
+                self.progress.bits = true
+            }
+            "restrictfilenames" => self.names.read(raw).map_err(|()| {
+                let kinds = "[unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii]";
+                wrong("restriction", &format!(",\n    use {kinds}."))
+            })?,
+            "retrsymlinks" => self.keep_symlinks = !on()?,
+            "retryconnrefused" => self.retry_refused = on()?,
+            "retryonhosterror" => self.retry_host = on()?,
+            "retryonhttperror" => {
+                let codes = raw.split(|b| *b == b',').map(<[u8]>::trim_ascii);
+                self.retry_codes = codes.filter_map(number).collect()
+            }
+            "robots" => self.no_robots = !on()?,
+            "savecookies" => self.save_cookies = given(value),
+            "saveheaders" => self.save_headers = on()?,
+            "secureprotocol" => {
                 self.security.protocol = Protocol::read(raw).ok_or_else(|| wrong("value", "."))?
             }
+            "serverresponse" => self.show = on()?,
+            "showprogress" => self.progress.show = Some(on()?),
+            "spanhosts" => self.span = on()?,
+            "spider" => self.spider = on()?,
+            "startpos" => self.start = Some(bytes()?),
+            "strictcomments" => self.strict_comments = on()?,
             "timeout" => {
-                self.connect_timeout = Some(time()?);
-                self.read_timeout = self.connect_timeout
+                let time = Some(time()?);
+                self.name_timeout = time;
+                self.connect_timeout = time;
+                self.read_timeout = time
             }
-            "tries" => self.tries = Some(count()? as u64),
-            "user" => self.user = Some(value),
-            "user-agent" => self.agent = Some(value),
+            "timestamping" => self.timestamp = on()?,
+            "tries" => self.tries = Some(count()?),
+            "trustservernames" => self.last_name = on()?,
+            "unlink" => self.unlink = on()?,
+            "useproxy" => self.direct = !on()?,
+            "useaskpass" => self.ask_program = given(value),
+            "user" => self.user = given(value),
+            "useragent" => self.agent = given(value),
+            "useservertimestamps" => self.no_times = !on()?,
+            "verbose" => {
+                self.terse = !on()?;
+                self.quiet &= self.terse;
+            }
             "wait" => self.wait = Some(time()?),
             "waitretry" => self.retry_wait = Some(time()?),
-            _ => return Err(invalid()),
+            "warccdx" => self.warc.index = on()?,
+            "warccdxdedup" => self.warc.known = given(value),
+            "warccompression" => self.warc.plain = !on()?,
+            "warcdigests" => self.warc.undigested = !on()?,
+            "warcfile" => self.warc.file = given(value),
+            "warcheader" => {
+                if raw.is_empty() {
+                    self.warc.headers.clear();
+                } else if !raw.contains(&b':') || raw.iter().any(u8::is_ascii_control) {
+                    return Err(wrong("WARC header", "."));
+                } else {
+                    self.warc.headers.push(raw.to_vec());
+                }
+            }
+            "warckeeplog" => self.warc.no_log = !on()?,
+            "warcmaxsize" => self.warc.limit = bytes()?,
+            "warctempdir" => self.warc.temporary = given(value),
+            "xattr" => self.xattr = on()?,
+            // These change nothing here: a debug log, sources of random numbers,
+            // the encodings of names, and FTP over TLS.
+            _ => {}
         }
         Ok(())
     }
-    pub fn login(&self, url: &Url) -> Result<Option<auth::Login>> {
-        let (mut user, mut password) = (self.user.as_ref(), self.password.as_ref());
-        if url.scheme != Scheme::Ftp {
-            user = self.http_user.as_ref().or(user);
-            password = self.http_password.as_ref().or(password);
+    /// Read a file of settings. The error is what to print about all of it, or
+    /// None for a file that cannot be read.
+    fn read_settings(&mut self, name: &OsStr) -> std::result::Result<(), Option<String>> {
+        let text = std::fs::read(name).map_err(|_| None)?;
+        let place = name.to_string_lossy();
+        let mut wrong = String::new();
+        for (index, line) in text.split(|b| *b == b'\n').enumerate() {
+            let at = index + 1;
+            let line = line.trim_ascii();
+            if line.is_empty() || line.starts_with(b"#") {
+                continue;
+            }
+            let Some((name, value)) = assignment(line) else {
+                wrong += &format!("wget: Syntax error in {place} at line {at}.\n");
+                continue;
+            };
+            let shown = String::from_utf8_lossy(name);
+            let Some(setting) = setting(name) else {
+                let name = bu_quote::locale(&*shown);
+                wrong += &format!("wget: Unknown command {name} in {place} at line {at}.\n");
+                continue;
+            };
+            let value = OsStr::from_bytes(value).to_owned();
+            if let Err(error) = self.set(setting, value) {
+                let place = format!("wget: Error in {place} at line {at}.\n");
+                wrong += &format!("wget: {shown}: {error}\n{place}");
+            }
+        }
+        if wrong.is_empty() {
+            Ok(())
+        } else {
+            Err(Some(wrong))
+        }
+    }
+    /// The files that hold for every run: that of the system, and that of the
+    /// user or of --config.
+    fn settings(&mut self, config: Option<&OsStr>) -> std::result::Result<(), Stop> {
+        let system = OsStr::new("/etc/wgetrc");
+        if let Err(Some(text)) = self.read_settings(system) {
+            return Err(Stop(text, 2));
+        }
+        if let Some(name) = config {
+            return self.read_settings(name).map_err(|text| {
+                let name = name.to_string_lossy();
+                let text = text.unwrap_or_default();
+                Stop(format!("{text}Exiting due to error in {name}\n"), 2)
+            });
+        }
+        let name = match std::env::var_os("WGETRC").filter(|name| !name.is_empty()) {
+            Some(name) => {
+                if let Err(e) = std::fs::metadata(&name) {
+                    return Err(Stop(
+                        format!(
+                            "wget: WGETRC points to {}, which couldn't be accessed because of \
+                             error: {}.\n",
+                            name.to_string_lossy(),
+                            bu_inet::reason(&e)
+                        ),
+                        1,
+                    ));
+                }
+                name
+            }
+            None => match home(".wgetrc") {
+                Some(name) => name.into(),
+                None => return Ok(()),
+            },
+        };
+        match self.read_settings(&name) {
+            Err(Some(text)) => Err(Stop(text, 2)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The name and the password for a server, unless there is none to send.
+    /// Those of the options are for a server that the user named, which `own`
+    /// tells.
+    pub fn login(&self, url: &Url, own: bool) -> Result<Option<auth::Login>> {
+        let (user, password) = if url.scheme == Scheme::Ftp {
+            (&self.ftp_user, &self.ftp_password)
+        } else {
+            (&self.http_user, &self.http_password)
+        };
+        let user = user.as_ref().or(self.user.as_ref()).filter(|_| own);
+        let password = password.as_ref().or(self.password.as_ref());
+        let password = password.filter(|_| own);
+        if url.login.is_none() && user.is_none() && !self.no_netrc {
+            if let Some(login) = netrc(&url.host) {
+                return Ok(Some(login));
+            }
         }
         auth::Login::new(url.login.as_deref(), user, password)
     }
     /// Options that GNU refuses together, with its messages.
-    pub fn conflict(&self) -> Option<&'static str> {
+    pub fn conflict(&self) -> Option<String> {
         let post = self.post_data.is_some() || self.post_file.is_some();
         let body = self.body_data.is_some() || self.body_file.is_some();
         let single = self.single && self.input.is_none() && !self.walks();
+        let usage = |text: &str| format!("{text}\n{USAGE}");
         [
             (
-                self.families == (true, true),
-                "Cannot specify both --inet4-only and --inet6-only.",
+                (self.convert || self.convert_name) && self.output.is_some() && !single,
+                usage(
+                    "Cannot specify both -k or --convert-file-only and -O if multiple URLs \
+                     are given, or in combination\nwith -p or -r. See the manual for \
+                     details.\n",
+                ),
             ),
             (
                 self.post_data.is_some() && self.post_file.is_some(),
-                "You cannot specify both --post-data and --post-file.",
+                "You cannot specify both --post-data and --post-file.\n".into(),
             ),
             (
                 post && self.method.is_some(),
                 "You cannot use --post-data or --post-file along with --method. \
-                 --method expects data through --body-data and --body-file options",
+                 --method expects data through --body-data and --body-file options\n"
+                    .into(),
             ),
             (
                 body && self.method.is_none(),
                 "You must specify a method through --method=HTTPMethod to use with \
-                 --body-data or --body-file.",
+                 --body-data or --body-file.\n"
+                    .into(),
             ),
             (
                 self.body_data.is_some() && self.body_file.is_some(),
-                "You cannot specify both --body-data and --body-file.",
-            ),
-            (
-                self.no_clobber && self.timestamp && self.output.is_none(),
-                "Can't timestamp and not clobber old files at the same time.",
-            ),
-            (
-                self.convert && self.output.is_some() && !single,
-                "Cannot specify both -k and -O if multiple URLs are given, or in \
-                 combination\nwith -p or -r. See the manual for details.",
+                "You cannot specify both --body-data and --body-file.\n".into(),
             ),
         ]
         .into_iter()
@@ -549,13 +918,15 @@ impl Options {
         let name = self.body_file.as_ref().or(self.post_file.as_ref());
         let body = match (data, name) {
             (Some(data), _) => Some(data.as_bytes().to_vec()),
-            (None, Some(name)) => Some(std::fs::read(name).map_err(|e| {
-                io::Error::other(BodyFile(format!(
-                    "BODY data file {} missing: {}",
-                    bu_quote::locale(name),
-                    bu_inet::reason(&e)
-                )))
-            })?),
+            (None, Some(name)) => match std::fs::read(name) {
+                Ok(body) => Some(body),
+                Err(e) => {
+                    let name = bu_quote::locale(name);
+                    let reason = bu_inet::reason(&e);
+                    self.note(format_args!("BODY data file {name} missing: {reason}\n"));
+                    return Err(told(3));
+                }
+            },
             (None, None) => None,
         };
         Ok(match &self.method {
@@ -568,124 +939,296 @@ impl Options {
     pub fn walks(&self) -> bool {
         self.recursive || self.requisites
     }
-    /// Whether -A or -R leaves out this file, which is then only read for its
-    /// links. The listing of an FTP directory is not such a file.
-    pub fn skims(&self, url: &Url) -> bool {
-        let listing = url.scheme == Scheme::Ftp && url.path().ends_with(b"/");
-        self.walks() && self.output.is_none() && !listing && !spider::wants(self, url)
+    /// Whether the run only asks about files. --method=HEAD does the same.
+    pub fn checks(&self) -> bool {
+        self.spider || self.method.as_deref() == Some(b"HEAD")
+    }
+    pub fn converts(&self) -> bool {
+        self.convert || self.convert_name
     }
     /// Whether files go into directories named after the URL.
     pub fn tree(&self) -> bool {
-        self.directories.unwrap_or(self.walks())
+        let alone = self.checks() && !self.recursive;
+        self.directories.unwrap_or(self.walks() && !alone)
     }
-    /// Whether an option says something about the tries.
-    pub fn counts(&self) -> bool {
-        self.tries.is_some() || self.retry_wait.is_some() || !self.retry_codes.is_empty()
-    }
-    /// How often to try one file. Only a request for retries turns them on.
+    /// How often to try one file.
     pub fn attempts(&self) -> u64 {
         match self.tries {
             Some(0) => u64::MAX,
             Some(tries) => tries,
-            None if self.counts() => 20,
-            None => 1,
+            None => 20,
         }
-    }
-    pub fn say(&self, text: std::fmt::Arguments<'_>) {
-        if !self.quiet {
-            let _ = self
-                .messages
-                .writer()
-                .write_all(format!("{text}\n").as_bytes());
-        }
-    }
-    /// Open the file that -o or -a names.
-    pub fn open_log(&mut self) -> Result<()> {
-        if let Some((name, append)) = &self.log {
-            if name == "-" {
-                use std::os::fd::AsFd;
-                let out = io::stdout().as_fd().try_clone_to_owned()?;
-                self.messages = Messages(Some(out.into()));
-                return Ok(());
-            }
-            let file = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(*append)
-                .truncate(!append)
-                .open(name)
-                .map_err(|e| {
-                    let name = bu_quote::locale(name);
-                    io::Error::new(e.kind(), format!("{name}: {}", bu_inet::reason(&e)))
-                })?;
-            self.messages = Messages(Some(file));
-        }
-        Ok(())
     }
 
-    pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<(Self, Vec<OsString>)> {
+    pub fn parse(
+        args: impl Iterator<Item = OsString>,
+    ) -> std::result::Result<(Self, Vec<OsString>), Stop> {
+        let mut args: std::collections::VecDeque<OsString> = args.collect();
         let mut opt = Self::default();
         let mut urls = Vec::new();
-        while let Some(arg) = args.next() {
+        let mut words = Vec::new();
+        while let Some(arg) = args.pop_front() {
             let raw = arg.as_bytes();
-            let mut words = Vec::new();
             if raw == b"--" {
                 urls.extend(args);
                 break;
             } else if let Some(word) = raw.strip_prefix(b"--") {
                 let (name, value) = split(word, b'=');
-                let (name, _, takes) = long(name)?;
-                let attached = word.contains(&b'=');
-                if attached && !takes {
-                    return Err(invalid());
+                let whole = String::from_utf8_lossy(word);
+                let (index, off) = long(&String::from_utf8_lossy(name), &whole)?;
+                let (name, _, kind, setting) = TABLE[index];
+                let attached = word
+                    .contains(&b'=')
+                    .then(|| OsStr::from_bytes(value).to_owned());
+                if attached.is_some() && (off || matches!(kind, Fixed(_))) {
+                    let no = if off { "no-" } else { "" };
+                    return Err(usage(
+                        format!("option '--{no}{name}' doesn't allow an argument"),
+                        2,
+                    ));
                 }
-                words.push((*name, attached.then(|| OsStr::from_bytes(value).to_owned())));
+                let value = match (kind, attached) {
+                    _ if off => "off".into(),
+                    (Fixed(value), _) => value.into(),
+                    (_, Some(value)) => value,
+                    (Flag, None) => "on".into(),
+                    (Maybe, None) => "1".into(),
+                    (Value, None) => args.pop_front().ok_or_else(|| {
+                        usage(format!("option '--{name}' requires an argument"), 2)
+                    })?,
+                };
+                words.push((name.to_string(), setting, value));
             } else if raw.len() > 1 && raw.starts_with(b"-") {
-                let mut flags = &raw[1..];
-                while !flags.is_empty() {
-                    let fits = |e: &&(&str, &str, bool)| {
-                        !e.1.is_empty() && flags.starts_with(e.1.as_bytes())
+                let mut letters = &raw[1..];
+                while let Some((&letter, rest)) = letters.split_first() {
+                    letters = rest;
+                    let shown = char::from(letter);
+                    if letter == b'n' {
+                        // What follows are the letters of -nc, -nv, and so on.
+                        if letters.is_empty() {
+                            return Err(usage("option requires an argument -- 'n'".into(), 2));
+                        }
+                        for letter in std::mem::take(&mut letters) {
+                            let own = [b'n', *letter];
+                            let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == own);
+                            let Some((name, _, Fixed(value), setting)) = entry else {
+                                let shown = char::from(*letter);
+                                return Err(usage(format!("illegal option -- `-n{shown}'"), 1));
+                            };
+                            words.push((name.to_string(), *setting, value.into()));
+                        }
+                        break;
+                    }
+                    let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == [letter]);
+                    let Some((name, _, kind, setting)) = entry else {
+                        return Err(usage(format!("invalid option -- '{shown}'"), 2));
                     };
-                    let (name, short, takes) = TABLE.iter().find(fits).ok_or_else(invalid)?;
-                    flags = &flags[short.len()..];
-                    let value = takes.then(|| std::mem::take(&mut flags));
-                    let value = value.filter(|v| !v.is_empty());
-                    words.push((*name, value.map(|v| OsStr::from_bytes(v).to_owned())));
+                    let value = match kind {
+                        Fixed(value) => value.into(),
+                        Flag | Maybe => "on".into(),
+                        Value if letters.is_empty() => args.pop_front().ok_or_else(|| {
+                            usage(format!("option requires an argument -- '{shown}'"), 2)
+                        })?,
+                        Value => OsStr::from_bytes(std::mem::take(&mut letters)).to_owned(),
+                    };
+                    words.push((name.to_string(), *setting, value));
                 }
             } else {
                 urls.push(arg);
+            }
+        }
+        for (_, setting, _) in &words {
+            let text = match *setting {
+                "help" => HELP.to_owned(),
+                "version" => bu_diag::version_line("wget", env!("CARGO_PKG_VERSION")) + "\n",
+                _ => continue,
+            };
+            return Err(Stop(text, 0));
+        }
+        if !words.iter().any(|(_, setting, _)| *setting == "noconfig") {
+            let config = words.iter().rfind(|(_, setting, _)| *setting == "config");
+            opt.settings(config.map(|(_, _, value)| value.as_os_str()))?;
+        }
+        for (name, setting, value) in words {
+            if setting == "execute" {
+                opt.execute(&value)?;
                 continue;
             }
-            for (name, value) in words {
-                match name {
-                    "version" => {
-                        println!(
-                            "{}",
-                            bu_diag::version_line("wget", env!("CARGO_PKG_VERSION"))
-                        );
-                        return Ok((Self::default(), Vec::new()));
-                    }
-                    "help" => {
-                        println!("{HELP}");
-                        return Ok((Self::default(), Vec::new()));
-                    }
-                    _ if TABLE.iter().any(|e| e.0 == name && e.2) => {
-                        let value = value.or_else(|| args.next()).ok_or_else(invalid)?;
-                        opt.value(name, value)?
-                    }
-                    _ => opt.flag(name)?,
-                }
+            opt.set(setting, value)
+                .map_err(|error| Stop(format!("wget: --{name}: {error}\n"), 2))?;
+        }
+        if opt.ask_program.as_ref().is_some_and(|name| name.is_empty()) {
+            opt.ask_program = ["WGET_ASKPASS", "SSH_ASKPASS"]
+                .iter()
+                .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
+            if opt.ask_program.is_none() {
+                let text = "use-askpass requires a string or either environment variable \
+                            WGET_ASKPASS or SSH_ASKPASS to be set.\n";
+                return Err(Stop(text.into(), 2));
             }
         }
+        opt.clash()?;
         if urls.is_empty() && opt.input.is_none() {
-            return Err(io::Error::other("missing URL"));
+            return Err(usage("missing URL".into(), 1));
         }
         opt.single = urls.len() == 1;
-        opt.recursive |= opt.mirror;
-        opt.timestamp |= opt.mirror;
-        if opt.output.is_some() {
-            opt.timestamp = false
-        }
+        opt.prepare()?;
         Ok((opt, urls))
     }
+    /// Options that do not go together, in the order in which the original
+    /// looks at them, before it asks for a URL.
+    fn clash(&mut self) -> std::result::Result<(), Stop> {
+        let stop = |text: &str| Err(Stop(format!("{text}\n{USAGE}"), 1));
+        if self.no_clobber && self.timestamp {
+            return stop("Can't timestamp and not clobber old files at the same time.");
+        }
+        if self.families == (true, true) {
+            return stop("Cannot specify both --inet4-only and --inet6-only.");
+        }
+        if self.warc.file.is_some() {
+            // These would leave a reply out of the archive, or a part of it.
+            const LEAD: &str = "WARC output does not work with";
+            if std::mem::take(&mut self.no_clobber) {
+                eprintln!("{LEAD} --no-clobber, --no-clobber will be disabled.");
+            }
+            if std::mem::take(&mut self.timestamp) {
+                eprintln!("{LEAD} timestamping, timestamping will be disabled.");
+            }
+            if self.spider {
+                return Err(Stop(format!("{LEAD} --spider.\n"), 1));
+            }
+            if std::mem::take(&mut self.resume) | self.start.take().is_some() {
+                eprintln!("{LEAD} --continue or --start-pos, they will be disabled.");
+            }
+        }
+        if self.ask_password {
+            if self.password.is_some() {
+                return stop("Cannot specify both --ask-password and --password.");
+            }
+            if [&self.user, &self.http_user, &self.ftp_user]
+                .iter()
+                .all(|user| user.is_none())
+            {
+                eprintln!(
+                    "WARNING: No username set with --ask-password. \
+                     This is usually not what you want."
+                );
+            }
+        }
+        Ok(())
+    }
+    /// -e takes a line of the settings file.
+    fn execute(&mut self, line: &OsStr) -> std::result::Result<(), Stop> {
+        let parts = assignment(line.as_bytes());
+        let found = parts.and_then(|(name, value)| Some((name, setting(name)?, value)));
+        let Some((name, setting, value)) = found else {
+            let line = bu_quote::locale(line);
+            return Err(Stop(format!("wget: Invalid --execute command {line}\n"), 2));
+        };
+        self.set(setting, OsStr::from_bytes(value).to_owned())
+            .map_err(|error| {
+                let name = String::from_utf8_lossy(name);
+                Stop(format!("wget: {name}: {error}\n"), 2)
+            })
+    }
+    /// Drop what does not go with -O, and say so in the log.
+    pub fn settle(&mut self) {
+        if self.output.is_none() {
+            return;
+        }
+        if self.walks() {
+            self.note(format_args!(
+                "WARNING: combining -O with -r or -p will mean that all downloaded content\n\
+                 will be placed in the single file you specified.\n\n"
+            ));
+        }
+        if self.timestamp {
+            self.note(format_args!(
+                "WARNING: timestamping does nothing in combination with -O. See the manual\n\
+                 for details.\n\n"
+            ));
+            self.timestamp = false;
+        }
+    }
+    /// Settle what one option means for another.
+    fn prepare(&mut self) -> std::result::Result<(), Stop> {
+        for (given, regex) in [
+            (&self.accept_pattern, &mut self.accept_regex),
+            (&self.reject_pattern, &mut self.reject_regex),
+        ] {
+            if let Some(text) = given {
+                let pattern = spider::Pattern::new(text.as_bytes(), self.perl);
+                *regex = Some(pattern.map_err(|error| {
+                    let text = bu_quote::locale(text);
+                    Stop(format!("Invalid regular expression {text}, {error}\n"), 1)
+                })?);
+            }
+        }
+        if self.start.is_some() && self.resume {
+            self.note(format_args!(
+                "Specifying both --start-pos and --continue is not recommended; --continue \
+                 will be disabled.\n"
+            ));
+            self.resume = false;
+        }
+        Ok(())
+    }
+}
+/// The setting that a name in a file or after -e stands for.
+fn setting(name: &[u8]) -> Option<&'static str> {
+    let name = plain(name);
+    let names = TABLE
+        .iter()
+        .map(|entry| entry.3)
+        .chain(MORE_SETTINGS.iter().copied());
+    // Some options have a name for a file that differs from the setting.
+    let own = TABLE.iter().map(|entry| (entry.0, entry.3));
+    let known = |name: &&str| {
+        !matches!(
+            *name,
+            "help" | "version" | "execute" | "config" | "noconfig"
+        )
+    };
+    names
+        .filter(known)
+        .find(|setting| setting.as_bytes() == name)
+        .or_else(|| {
+            let same = |entry: &(&str, &str)| plain(entry.0.as_bytes()) == name;
+            own.filter(|entry| known(&entry.1))
+                .find(same)
+                .map(|entry| entry.1)
+        })
+}
+/// A file in the home directory.
+pub(super) fn home(name: &str) -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(Path::new(&home).join(name))
+}
+/// The login that ~/.netrc has for a host.
+pub(super) fn netrc(host: &[u8]) -> Option<auth::Login> {
+    let text = std::fs::read(home(".netrc")?).ok()?;
+    let mut words = text
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.trim_ascii_start().starts_with(b"#"))
+        .flat_map(|line| line.split(u8::is_ascii_whitespace))
+        .filter(|word| !word.is_empty());
+    let mut here = false;
+    let (mut user, mut password) = (None, None);
+    while let Some(word) = words.next() {
+        match word {
+            b"machine" | b"default" => {
+                if here && user.is_some() {
+                    break;
+                }
+                here = word == b"default" || words.next()?.eq_ignore_ascii_case(host);
+            }
+            b"login" if here => user = words.next(),
+            b"password" if here => password = words.next(),
+            _ => {}
+        }
+    }
+    Some(auth::Login {
+        user: user?.to_vec(),
+        password: password.unwrap_or_default().to_vec(),
+    })
 }

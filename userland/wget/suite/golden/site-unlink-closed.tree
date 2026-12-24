@@ -1,0 +1,4 @@
+636c6f736564 dir 0555 self:self 0 - - -
+636c6f7365642f61 symlink 0777 self:self 7 2e2e2f6b657074 - -
+636c6f7365642f61 symlink 0777 self:self 7 2e2e2f6b657074 - -
+6b657074 file 0644 self:self 11 - - c67c199595622dfbdc9e415c4a0ad6166eb49cbf74c6aac7bb3e958604d5ecb8

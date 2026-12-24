@@ -1,0 +1,16 @@
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+First usable LBA: 34
+Last usable LBA: 94
+Alternative LBA: 127
+Partition entries starting LBA: 2
+Allocated partition entries: 128
+Partition entries ending LBA: 33
+
+Device Start End Sectors Type-UUID                            UUID                                 Name   Attrs
+disk1     34  49      16 C12A7328-F81F-11D2-BA4B-00A0C93EC93B 11111111-2222-3333-4444-555555555555 boot x 
+disk2     50  57       8 0FC63DAF-8483-4772-8E79-3D69D8477DE4 11111111-2222-3333-4444-555555555556        

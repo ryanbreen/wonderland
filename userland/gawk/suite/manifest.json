@@ -527,6 +527,7 @@
     {"id": "default-order", "argv": ["BEGIN{a[\"x\"]=3; a[\"y\"]=\"b\"; a[10]=1; n=asort(a,b,o); print n,b[1],b[2],b[3]; n=asorti(a,b,\"\"); print n,b[1],b[2],b[3]; n=asorti(a,b,\"@ind_str_desc\"); print n,b[1],b[2],b[3]}"], "source": "gnu"},
     {"id": "non-decimal-input", "argv": ["--non-decimal-data", "{print $1+0,$2+0,$3+0,$4+0,$5+0,$6+0; n=split($0,a); print $1,$2==16,typeof($3),a[2]+0; $7=1; print; getline x; print x+1, x}"], "source": "gnu"},
     {"id": "bignum-printf", "argv": ["-M", "BEGIN{x=2^1024; printf \"%d\\n%x\\n%#o %.3e %g %u\\n\",x,x+255,2^70,-x,x,-x; printf \"%+d|%.25d|%#030x|%-25d|\\n\",2^70,2^70,2^70,2^70} {printf \"%d %x %.0f %s\\n\",$1,$1,$1,$1+1; printf \"%.31g %.3g\\n\",2^100+1,1250*1}"], "source": "gnu"},
-    {"id": "stray-bytes", "argv": ["BEGIN{FS=\"\\251\"} NR==1{print NF; print $1; print $2; n=split($0,a,\"\\251\",s); print n, a[1], length(s); RS=\"\\251\"} NR>1{print NR, $0}"], "source": "gnu"}
+    {"id": "stray-bytes", "argv": ["BEGIN{FS=\"\\251\"} NR==1{print NF; print $1; print $2; n=split($0,a,\"\\251\",s); print n, a[1], length(s); RS=\"\\251\"} NR>1{print NR, $0}"], "source": "gnu"},
+    {"id": "stacked-intervals", "argv": ["{ n = gsub(/a{2,3}?/, \"<&>\"); print n, $0 }"], "source": "gnu"}
   ]
 }

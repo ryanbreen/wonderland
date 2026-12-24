@@ -1,19 +1,52 @@
-use super::{compile, dfa, Assert, Error, Inst, Regex};
+use super::{compile, dfa, find_byte, Assert, Error, Inst, Regex};
 use std::ops::Range;
 
 /// One search program and a bounded transition cache for whole records.
 pub struct Union {
-    regex: Regex,
+    pub(super) regex: Regex,
+    /// A search of many lines at a time can start with a literal text.
+    prefixed: bool,
 }
 
 impl Union {
+    /// The first line of BLOCK with a match, without its LF. FROM is where a
+    /// line starts, and every line is a record of its own.
+    pub fn line(&self, block: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
+        let around = |place: usize| {
+            let start = block[from..place].iter().rposition(|&b| b == b'\n');
+            let end = find_byte(&block[place..], b'\n');
+            let start = start.map_or(from, |i| from + i + 1);
+            start..end.map_or(block.len(), |i| place + i)
+        };
+        if self.prefixed {
+            let found = self.regex.find_at_bytes(block, from)?;
+            return Ok(found.map(|m| around(m.start)));
+        }
+        if let Some(place) = self.regex.ask(|scanner, p| scanner.line(p, block, from)) {
+            return Ok(place.map(around));
+        }
+        let mut start = from;
+        while start < block.len() {
+            let line = around(start);
+            if self.find_at_bytes(&block[line.clone()], 0)?.is_some() {
+                return Ok(Some(line));
+            }
+            start = line.end + 1;
+        }
+        Ok(None)
+    }
+
+    /// A search with back-references can fail, when it takes too many steps.
+    pub fn has_backrefs(&self) -> bool {
+        self.regex.0.backrefs
+    }
+
     /// Whether searching a block of LF-terminated lines gives the same
     /// nonempty matches as searching each line separately.
-    pub fn can_scan_lines(&self) -> bool {
+    fn can_scan_lines(&self) -> bool {
         let p = &self.regex.0;
         !p.fragments
             && !p.backrefs
-            && p.minimal == 0
             && p.insts.iter().all(|&inst| match inst {
                 // LF is a non-word neighbor on either side. Both tests
                 // also hold on empty input, so the nullable check suffices.
@@ -37,6 +70,15 @@ impl Union {
             return Ok(dfa::fragments(p, text, from));
         }
         self.regex.find_at_bytes(text, from)
+    }
+
+    /// Whether TEXT has a match, which can take far less than finding it.
+    pub fn is_match_bytes(&self, text: &[u8]) -> Result<bool, Error> {
+        let p = &self.regex.0;
+        if p.fragments && !p.backrefs {
+            return Ok(dfa::fragments(p, text, 0).is_some());
+        }
+        self.regex.is_match_bytes(text)
     }
 
     pub fn find_in_chunk(
@@ -134,7 +176,6 @@ impl Regex {
             p.brackets.append(&mut arm.brackets);
             p.backrefs |= arm.backrefs;
             p.nsub = p.nsub.max(arm.nsub);
-            p.minimal = p.minimal.max(arm.minimal);
             p.insts.append(&mut arm.insts);
             exits.push(p.insts.len() - 1);
         }
@@ -146,8 +187,14 @@ impl Regex {
             p.insts.push(Inst::Assert(end));
         }
         p.insts.push(Inst::Match);
-        Ok(Union {
+        let mut union = Union {
             regex: Self::from_prog(p),
-        })
+            prefixed: false,
+        };
+        let prefix = &union.regex.1.prefix;
+        if prefix.as_ref().is_some_and(|p| p.complete || p.len() > 2) {
+            union.prefixed = union.can_scan_lines();
+        }
+        Ok(union)
     }
 }

@@ -23,7 +23,8 @@ fn checked_list(users: &Table, value: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
-    let i = lookup(&db.groups, group)?;
+    let i = index(&db.groups, group)
+        .ok_or_else(|| format!("group '{}' does not exist in /etc/group", shown(group)))?;
     let j = lookup(protected(db), group)?;
     let lists = a.has("administrators") || a.has("members");
     let modes = ["add", "delete", "remove-password", "restrict"]
@@ -53,7 +54,11 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         let mut current: Vec<_> = members(&secret[3]).collect();
         if a.has("delete") {
             if !current.contains(&v) {
-                return Err("not a member".into());
+                return Err(format!(
+                    "user '{}' is not a member of '{}'",
+                    shown(v),
+                    shown(group)
+                ));
             }
             current.retain(|m| *m != v)
         } else if !current.contains(&v) {
@@ -69,7 +74,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         secret[1] = b"!".to_vec()
     }
     if modes == 0 {
-        secret[1] = passwords::new_password()?
+        secret[1] = passwords::new_password(1)?
     }
     Ok(())
 }

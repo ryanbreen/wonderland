@@ -1,24 +1,14 @@
 //! Bounded image probes. Keep the exact signature bytes for wipefs.
 #![forbid(unsafe_code)]
 pub mod devices;
+pub mod entry;
 pub mod tags;
+mod target;
 use bu_uuid::Uuid;
-use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
-    path::Path,
+use std::io::{self, Read, Seek, SeekFrom, Write};
+pub use target::{
+    image, image_file, image_shared, in_use, is_divided, refuse_in_use, reread, sector, size, Use,
 };
-pub fn image(path: &Path, write: bool) -> io::Result<File> {
-    let reject = || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular image file");
-    if !fs::metadata(path)?.is_file() {
-        return Err(reject());
-    }
-    let file = OpenOptions::new().read(true).write(write).open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(reject());
-    }
-    Ok(file)
-}
 #[derive(Clone, Debug)]
 pub struct Signature {
     pub kind: &'static str,
@@ -179,6 +169,23 @@ fn root_label(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Result<Opt
     }
     Ok(None)
 }
+/// A version 1 swap area: the header after 1024 bytes of boot code, and the
+/// signature in the last ten bytes of the first page, whatever its size.
+fn swap(b: &[u8]) -> Option<Signature> {
+    let page = [4096, 8192, 16384, 32768, 65536]
+        .into_iter()
+        .find(|&page| b.get(page - 10..page) == Some(b"SWAPSPACE2"))?;
+    if u32at(b, 1024) != 1 {
+        return None;
+    }
+    let mut s = signature("swap", page as u64 - 10, b"SWAPSPACE2");
+    s.uuid = uuid(&b[1036..], false);
+    s.label = label(&b[1052..1068]);
+    s.version = "1".into();
+    s.block = page as u64;
+    s.blocks = u64::from(u32at(b, 1028)) + 1;
+    Some(s)
+}
 /// Read the first 80 KiB, bounded FAT root data, and selected backup sectors.
 pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     let size = f.seek(SeekFrom::End(0))?;
@@ -250,6 +257,9 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             groups.extend(date[4..].chunks(2));
             s.uuid = String::from_utf8(groups.join(&b'-')).unwrap();
         }
+        out.push(s)
+    }
+    if let Some(s) = swap(&b) {
         out.push(s)
     }
     let blocks = size / 4096;

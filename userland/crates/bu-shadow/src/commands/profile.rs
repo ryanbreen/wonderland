@@ -97,10 +97,16 @@ pub(super) fn change(
         if uid != 0 && (!list.contains(&row[6]) || !list.contains(&shell)) {
             return Err("restricted shell".into());
         }
-        let executable = root.join(path(&shell[1..]));
-        let m = fs::metadata(executable).map_err(ioerr)?;
-        if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
-            return Err("shell is not executable".into());
+        let warn = |why: &str| eprintln!("chsh: Warning: {} {why}", shown(&shell));
+        if !list.contains(&shell) {
+            warn("is an invalid shell");
+        }
+        match fs::metadata(root.join(path(&shell[1..]))) {
+            Ok(m) if m.is_file() && m.permissions().mode() & 0o111 != 0 => {}
+            Ok(_) if uid != 0 => return Err("shell is not executable".into()),
+            Err(e) if uid != 0 => return Err(ioerr(e)),
+            Ok(_) => warn("is not executable"),
+            Err(_) => warn("does not exist"),
         }
         row[6] = shell;
         return Ok(());
