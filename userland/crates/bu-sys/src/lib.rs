@@ -68,6 +68,7 @@ mod types;
 #[cfg(target_os = "macos")]
 pub use os::abi::disable_atime_updates;
 pub use tcp::connect_bound;
+pub mod udp;
 #[cfg(not(target_os = "breenix"))]
 pub type Mode = os::abi::Mode;
 pub use mode::mode_string;

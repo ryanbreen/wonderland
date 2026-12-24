@@ -820,7 +820,6 @@ fn wrong_options_end_the_command() {
         ("--no-max-time", 2),
         ("--no-no-buffer", 2),
         ("-m x", 2),
-        ("--http3", 2),
         ("--proto-default foo", 1),
         ("-K /none/there", 26),
         ("-d @/none/there", 26),

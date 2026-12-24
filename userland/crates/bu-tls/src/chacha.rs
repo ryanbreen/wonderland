@@ -6,33 +6,44 @@
 
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
+/// The same word of several blocks, which a processor can work on at once.
+const LANES: usize = 4;
+type Lanes = [u32; LANES];
+type State = [Lanes; 16];
+
 #[inline(always)]
-fn quarter_round(state: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
-    state[a] = state[a].wrapping_add(state[b]);
-    state[d] = (state[d] ^ state[a]).rotate_left(16);
-    state[c] = state[c].wrapping_add(state[d]);
-    state[b] = (state[b] ^ state[c]).rotate_left(12);
-    state[a] = state[a].wrapping_add(state[b]);
-    state[d] = (state[d] ^ state[a]).rotate_left(8);
-    state[c] = state[c].wrapping_add(state[d]);
-    state[b] = (state[b] ^ state[c]).rotate_left(7);
+fn each(a: Lanes, b: Lanes, f: impl Fn(u32, u32) -> u32) -> Lanes {
+    std::array::from_fn(|i| f(a[i], b[i]))
 }
 
-fn initial_state(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u32; 16] {
-    let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap());
-    let mut state = [0u32; 16];
-    state[..4].copy_from_slice(&CONSTANTS);
+#[inline(always)]
+fn quarter_round(state: &mut State, a: usize, b: usize, c: usize, d: usize) {
+    for (left, right) in [(16, 12), (8, 7)] {
+        state[a] = each(state[a], state[b], u32::wrapping_add);
+        state[d] = each(state[d], state[a], |d, a| (d ^ a).rotate_left(left));
+        state[c] = each(state[c], state[d], u32::wrapping_add);
+        state[b] = each(state[b], state[c], |b, c| (b ^ c).rotate_left(right));
+    }
+}
+
+/// The state for the blocks from `counter` on.
+fn initial_state(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> State {
+    let word = |bytes: &[u8]| [u32::from_le_bytes(bytes.try_into().unwrap()); LANES];
+    let mut state = [[0; LANES]; 16];
+    for (slot, constant) in state.iter_mut().zip(CONSTANTS) {
+        *slot = [constant; LANES];
+    }
     for (slot, chunk) in state[4..12].iter_mut().zip(key.chunks_exact(4)) {
         *slot = word(chunk);
     }
-    state[12] = counter;
+    state[12] = std::array::from_fn(|i| counter.wrapping_add(i as u32));
     for (slot, chunk) in state[13..].iter_mut().zip(nonce.chunks_exact(4)) {
         *slot = word(chunk);
     }
     state
 }
 
-fn block_words(input: &[u32; 16]) -> [u32; 16] {
+fn block_words(input: &State) -> State {
     let mut state = *input;
     for _ in 0..10 {
         quarter_round(&mut state, 0, 4, 8, 12);
@@ -45,32 +56,35 @@ fn block_words(input: &[u32; 16]) -> [u32; 16] {
         quarter_round(&mut state, 3, 4, 9, 14);
     }
     for (out, original) in state.iter_mut().zip(input) {
-        *out = out.wrapping_add(*original);
+        *out = each(*out, *original, u32::wrapping_add);
     }
     state
+}
+/// The bytes of one of the blocks.
+fn block_bytes(words: &State, lane: usize) -> [u8; 64] {
+    let mut out = [0; 64];
+    for (chunk, word) in out.chunks_exact_mut(4).zip(words) {
+        chunk.copy_from_slice(&word[lane].to_le_bytes());
+    }
+    out
 }
 
 /// The ChaCha20 block function: one 64-byte keystream block.
 pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] {
-    let words = block_words(&initial_state(key, counter, nonce));
-    let mut out = [0u8; 64];
-    for (chunk, word) in out.chunks_exact_mut(4).zip(words) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    out
+    block_bytes(&block_words(&initial_state(key, counter, nonce)), 0)
 }
 
 /// XOR `data` with the keystream that starts at block `counter`.
 /// Encryption and decryption are the same operation.
 pub fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [u8]) {
     let mut state = initial_state(key, counter, nonce);
-    for chunk in data.chunks_mut(64) {
+    for chunk in data.chunks_mut(64 * LANES) {
         let words = block_words(&state);
-        for (bytes, word) in chunk.chunks_mut(4).zip(words) {
-            for (byte, key_byte) in bytes.iter_mut().zip(word.to_le_bytes()) {
-                *byte ^= key_byte;
+        for (lane, part) in chunk.chunks_mut(64).enumerate() {
+            for (byte, own) in part.iter_mut().zip(block_bytes(&words, lane)) {
+                *byte ^= own;
             }
         }
-        state[12] = state[12].wrapping_add(1);
+        state[12] = state[12].map(|n| n.wrapping_add(LANES as u32));
     }
 }

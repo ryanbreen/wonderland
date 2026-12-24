@@ -51,7 +51,7 @@ fn meet(serve: impl FnOnce(Server<Pipe>) + Send + 'static) -> io::Result<Exchang
     let wire = Pipe(to_server, client_in);
     let mut end = Endpoint::new(wire, tls, connection, events);
     end.meet()?;
-    Exchange::new(end.with(Client::settled))
+    Exchange::new(end.with(|wire| wire, Client::settled))
 }
 fn text(count: usize) -> Vec<u8> {
     (0..count).map(|i| (i * 31 % 251) as u8).collect()

@@ -15,6 +15,7 @@ mod meter;
 mod options;
 mod output;
 mod plan;
+mod quic;
 mod report;
 mod request;
 mod route;

@@ -4,6 +4,7 @@ use super::cert::Judge;
 use super::client::{allows, kept, proven, request, respond};
 use super::hello::*;
 use super::*;
+use std::sync::Arc;
 
 /// The number space of a packet, whose keys come from one step of the
 /// handshake. This client sends no early data.
@@ -51,15 +52,16 @@ pub struct Keys {
     iv: [u8; 12],
     cipher: Cipher,
     /// The key for the headers, which stays the same when the others change.
-    header: Vec<u8>,
+    header: Arc<Cipher>,
 }
 impl Keys {
     fn new(suite: Suite, secret: Vec<u8>) -> Self {
         let bits = suite.bits;
         let header = label(bits, &secret, b"quic hp", &[], suite.kind.key());
-        Self::with(suite, secret, header)
+        let header = Cipher::new(suite.kind, &header);
+        Self::with(suite, secret, Arc::new(header))
     }
-    fn with(suite: Suite, secret: Vec<u8>, header: Vec<u8>) -> Self {
+    fn with(suite: Suite, secret: Vec<u8>, header: Arc<Cipher>) -> Self {
         let bits = suite.bits;
         let key = label(bits, &secret, b"quic key", &[], suite.kind.key());
         let iv = label(bits, &secret, b"quic iv", &[], 12);
@@ -91,16 +93,18 @@ impl Keys {
     /// The bytes that hide a part of a header (section 5.4).
     pub fn mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let mut out = [0; 5];
-        if self.suite.kind == Kind::ChaCha {
-            let (count, nonce) = sample.split_at(4);
-            let key = self.header[..].try_into().unwrap();
-            let count = u32::from_le_bytes(count.try_into().unwrap());
-            let block = chacha::chacha20_block(key, count, nonce.try_into().unwrap());
-            out.copy_from_slice(&block[..5]);
-        } else {
-            let mut block = *sample;
-            aes::Aes::new(&self.header).encrypt_block(&mut block);
-            out.copy_from_slice(&block[..5]);
+        match &*self.header {
+            Cipher::ChaCha(key) => {
+                let (count, nonce) = sample.split_at(4);
+                let count = u32::from_le_bytes(count.try_into().unwrap());
+                let block = chacha::chacha20_block(key, count, nonce.try_into().unwrap());
+                out.copy_from_slice(&block[..5]);
+            }
+            Cipher::Aes(aes) => {
+                let mut block = *sample;
+                aes.encrypt_block(&mut block);
+                out.copy_from_slice(&block[..5]);
+            }
         }
         out
     }
@@ -448,7 +452,7 @@ mod tests {
             assert_eq!(keys.secret, hex(secret));
             assert_eq!(label(256, &keys.secret, b"quic key", &[], 16), hex(key));
             assert_eq!(keys.iv[..], hex(iv));
-            assert_eq!(keys.header, hex(header));
+            assert_eq!(label(256, &keys.secret, b"quic hp", &[], 16), hex(header));
         }
     }
 
@@ -464,7 +468,7 @@ mod tests {
             hex("c6d98ff3441c3fe1b2182094f69caa2ed4b716b65488960a7a984979fb23e1c8")
         );
         assert_eq!(
-            keys.header,
+            label(256, &keys.secret, b"quic hp", &[], 32),
             hex("25a282b9e82f06f21f488917a4fc8f1b73573685608597d0efcb076b0ab7a7a4")
         );
         let next = keys.next();
@@ -472,7 +476,7 @@ mod tests {
             next.secret,
             hex("1223504755036d556342ee9361d253421a826c9ecdf3c7148684b36b714881f9")
         );
-        assert_eq!(next.header, keys.header);
+        assert!(Arc::ptr_eq(&next.header, &keys.header));
         let mut payload = [1];
         let tag = keys.seal(654_360_564, &hex("4200bff4"), &mut payload);
         let mut sealed = [&payload[..], &tag].concat();

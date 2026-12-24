@@ -373,86 +373,82 @@ impl Aes {
     }
 }
 
-/// Reduction polynomial for GF(2^128): x^128 + x^7 + x^2 + x + 1.
-/// Represented as the high byte 0xe1 in big-endian (MSB-first) format.
-const R: u128 = 0xe1 << 120;
-
-/// Multiply two elements in GF(2^128) using bit-by-bit schoolbook multiplication.
+/// The low half of a product of two polynomials over GF(2).
 ///
-/// The field uses the reduction polynomial x^128 + x^7 + x^2 + x + 1.
-/// Both inputs and the output are 128-bit values in big-endian (MSB-first) byte order.
-pub fn ghash_multiply(x: &[u8; 16], h: &[u8; 16]) -> [u8; 16] {
-    let mut x = u128::from_be_bytes(*x);
-    let mut v = u128::from_be_bytes(*h);
-    let mut product = 0;
-
-    // Walk the bits in the order specified by SP 800-38D. Each mask is
-    // either all zeros or all ones, so the loop has no data-dependent branches.
-    for _ in 0..128 {
-        let select = 0u128.wrapping_sub(x >> 127);
-        product ^= v & select;
-        x <<= 1;
-
-        let reduce = 0u128.wrapping_sub(v & 1);
-        v = (v >> 1) ^ (R & reduce);
-    }
-    product.to_be_bytes()
+/// An integer product is the same but for its carries. With three zeros after
+/// each bit that counts, no sum of bits here reaches past them.
+fn product(a: u64, b: u64) -> u64 {
+    const EACH: u64 = 0x1111_1111_1111_1111;
+    let parts = |n: u64| -> [u64; 4] { std::array::from_fn(|i| n & EACH << i) };
+    let (a, b) = (parts(a), parts(b));
+    let part = |i: usize| {
+        let sum = (0..4).fold(0, |sum, j| sum ^ a[j].wrapping_mul(b[(4 + i - j) % 4]));
+        sum & EACH << i
+    };
+    part(0) | part(1) | part(2) | part(3)
+}
+/// Both halves of such a product, the high one first. The bits of the high half
+/// are the low ones of the product of the reversed numbers.
+fn product_whole(a: u64, b: u64) -> (u64, u64) {
+    let high = product(a.reverse_bits(), b.reverse_bits());
+    (high.reverse_bits() >> 1, product(a, b))
 }
 
-/// XOR a 16-byte block into an accumulator in place.
-fn xor_block(acc: &mut [u8; 16], block: &[u8; 16]) {
-    for i in 0..16 {
-        acc[i] ^= block[i];
-    }
+/// Multiply two elements of GF(2^128) as SP 800-38D section 6.3 has them: the
+/// first bit is the coefficient of 1. The time does not depend on the values.
+fn multiply(a: u128, b: u128) -> u128 {
+    let halves = |n: u128| ((n >> 64) as u64, n as u64);
+    let ((a1, a0), (b1, b0)) = (halves(a), halves(b));
+    // Three products for four, as Karatsuba has it.
+    let whole = |(high, low): (u64, u64)| u128::from(high) << 64 | u128::from(low);
+    let (top, bottom) = (whole(product_whole(a1, b1)), whole(product_whole(a0, b0)));
+    let middle = whole(product_whole(a1 ^ a0, b1 ^ b0)) ^ top ^ bottom;
+    let (high, low) = (top ^ middle >> 64, bottom ^ middle << 64);
+    // The product has 255 bits, and the first one belongs at the top.
+    let (high, low) = (high << 1 | low >> 127, low << 1);
+    // x^128 is 1 + x + x^2 + x^7, for the low half and for what that moves past
+    // its end.
+    let low = low ^ low << 127 ^ low << 126 ^ low << 121;
+    high ^ low ^ low >> 1 ^ low >> 2 ^ low >> 7
 }
 
-/// Compute GHASH over associated data and ciphertext.
-///
-/// GHASH is defined as:
-///   1. Process AAD in 16-byte blocks (zero-padded to block boundary)
-///   2. Process ciphertext in 16-byte blocks (zero-padded to block boundary)
-///   3. Process a final block containing the bit lengths of AAD and ciphertext
-///      as 64-bit big-endian integers.
-///
-/// Each step: XOR the block into the accumulator, then multiply by H.
+/// GHASH over associated data and ciphertext (SP 800-38D section 6.4), each with
+/// zeros up to a whole block, and then their lengths in bits.
 pub fn ghash(h: &[u8; 16], aad: &[u8], ciphertext: &[u8]) -> [u8; 16] {
-    let mut acc = [0u8; 16];
-
-    // Process AAD blocks
-    let mut offset = 0;
-    while offset < aad.len() {
-        let mut block = [0u8; 16];
-        let remaining = aad.len() - offset;
-        let copy_len = if remaining >= 16 { 16 } else { remaining };
-        block[..copy_len].copy_from_slice(&aad[offset..offset + copy_len]);
-        // Remaining bytes stay zero (padding)
-
-        xor_block(&mut acc, &block);
-        acc = ghash_multiply(&acc, h);
-        offset += 16;
+    let h = u128::from_be_bytes(*h);
+    let mut sum = 0;
+    for chunk in aad.chunks(16).chain(ciphertext.chunks(16)) {
+        let mut block = [0; 16];
+        block[..chunk.len()].copy_from_slice(chunk);
+        sum = multiply(sum ^ u128::from_be_bytes(block), h);
     }
-
-    // Process ciphertext blocks
-    offset = 0;
-    while offset < ciphertext.len() {
-        let mut block = [0u8; 16];
-        let remaining = ciphertext.len() - offset;
-        let copy_len = if remaining >= 16 { 16 } else { remaining };
-        block[..copy_len].copy_from_slice(&ciphertext[offset..offset + copy_len]);
-
-        xor_block(&mut acc, &block);
-        acc = ghash_multiply(&acc, h);
-        offset += 16;
-    }
-
-    xor_block(&mut acc, &length_block(aad.len(), ciphertext.len()));
-    ghash_multiply(&acc, h)
+    let bits = |data: &[u8]| 8 * data.len() as u128;
+    multiply(sum ^ bits(aad) << 64 ^ bits(ciphertext), h).to_be_bytes()
 }
 
-/// Final GHASH block: 64-bit big-endian bit lengths.
-fn length_block(aad: usize, ciphertext: usize) -> [u8; 16] {
-    let mut block = [0u8; 16];
-    block[..8].copy_from_slice(&((aad as u64) * 8).to_be_bytes());
-    block[8..].copy_from_slice(&((ciphertext as u64) * 8).to_be_bytes());
-    block
+/// Against the definition, one bit after another.
+#[test]
+fn products_are_right() {
+    let slow = |mut a: u128, mut b: u128| {
+        let mut sum = 0;
+        for _ in 0..128 {
+            sum ^= if a >> 127 == 1 { b } else { 0 };
+            a <<= 1;
+            b = b >> 1 ^ if b & 1 == 1 { 0xe1 << 120 } else { 0 };
+        }
+        sum
+    };
+    let mut seed = 1u128;
+    let mut next = || {
+        const STEP: u128 = 0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645;
+        seed = seed.wrapping_mul(STEP).wrapping_add(1);
+        seed ^ seed >> 64
+    };
+    for _ in 0..500 {
+        let (a, b) = (next(), next());
+        assert_eq!(multiply(a, b), slow(a, b));
+    }
+    for (a, b) in [(u128::MAX, u128::MAX), (1, 1), (1 << 127, 3), (0, 5)] {
+        assert_eq!(multiply(a, b), slow(a, b));
+    }
 }

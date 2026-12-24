@@ -49,6 +49,13 @@ thread_local! {
     static AT: Cell<(u64, Option<u64>)> = const { Cell::new((0, None)) };
     static SHOWN: Cell<bool> = const { Cell::new(false) };
 }
+/// What this thread works on, for another one to join.
+pub(crate) fn here() -> (u64, Option<u64>) {
+    AT.get()
+}
+pub(crate) fn join(at: (u64, Option<u64>)) {
+    AT.set(at);
+}
 /// Say which transfer comes next in this thread.
 pub(crate) fn transfer(id: u64) {
     AT.set((id, None));

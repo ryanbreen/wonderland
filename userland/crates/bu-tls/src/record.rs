@@ -150,12 +150,12 @@ impl Cipher {
                 poly1305::poly1305(otk[..32].try_into().unwrap(), &mac)
             }
             Self::Aes(c) => {
-                let mut h = [0; 16];
-                c.encrypt_block(&mut h);
-                let mut block = [0; 16];
-                block[..12].copy_from_slice(nonce);
-                block[15] = 1;
-                c.encrypt_block(&mut block);
+                // One pass takes both blocks.
+                let mut blocks = [[0; 16]; 2];
+                blocks[1][..12].copy_from_slice(nonce);
+                blocks[1][15] = 1;
+                c.encrypt_blocks(&mut blocks);
+                let [h, mut block] = blocks;
                 for (b, g) in block.iter_mut().zip(aes::ghash(&h, aad, data)) {
                     *b ^= g
                 }

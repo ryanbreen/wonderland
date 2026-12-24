@@ -46,11 +46,15 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
         }
         Ok(())
     }
-    /// Go on with another handler of handshake messages.
-    pub fn with<T: Side>(self, next: impl FnOnce(S) -> T) -> Endpoint<W, T> {
+    /// Go on with another wire and another handler of handshake messages.
+    pub fn with<V: Wire, T: Side>(
+        self,
+        wire: impl FnOnce(W) -> V,
+        tls: impl FnOnce(S) -> T,
+    ) -> Endpoint<V, T> {
         Endpoint {
-            wire: self.wire,
-            tls: next(self.tls),
+            wire: wire(self.wire),
+            tls: tls(self.tls),
             connection: self.connection,
             input: self.input,
             output: self.output,
