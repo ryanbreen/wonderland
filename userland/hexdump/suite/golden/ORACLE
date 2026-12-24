@@ -5,3 +5,6 @@ raw-argument	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 raw-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 raw-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
 float-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+displays	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+format-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1
+missing-between	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 hexdump	bsdextrautils 2.41.5-0+deb13u1

@@ -33,6 +33,9 @@
     {"id": "raw-argument", "argv": [{"hex": "78ff2de9"}], "source": "gnu"},
     {"id": "raw-name", "argv": [{"hex": "642f78ff2de9"}], "source": "gnu"},
     {"id": "raw-input", "argv": [], "source": "gnu"},
-    {"id": "float-value", "argv": ["-e", "2/4 \"%e \" \"\\n\""], "source": "gnu"}
+    {"id": "float-value", "argv": ["-e", "2/4 \"%e \" \"\\n\""], "source": "gnu"},
+    {"id": "displays", "argv": ["-b", "-c", "-d", "-o", "-x", "data"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "displays"},
+    {"id": "format-file", "argv": ["-f", "form", "data"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "format-file"},
+    {"id": "missing-between", "argv": ["-C", "a", "none", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "missing-between"}
   ]
 }
