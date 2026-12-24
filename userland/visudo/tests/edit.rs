@@ -112,6 +112,20 @@ fn a_good_edit_is_installed_in_one_step() {
     );
 }
 
+/// sudo skips such a rule, so its author hears of it, although nothing is wrong.
+#[test]
+fn what_sudo_leaves_undone_is_named_after_an_edit() {
+    let dir = Scratch::new("lacking");
+    let done = dir.run(&["-If", "sudoers"], "echo '+net ALL=ALL' >>\"$f\"", "");
+    assert!(done.status.success() && dir.read("sudoers").ends_with("+net ALL=ALL\n"));
+    let text = err(&done);
+    assert!(
+        text.contains("sudoers:4:1: ") && text.contains("netgroups"),
+        "{text}"
+    );
+    dir.no_copies();
+}
+
 /// The check must see the edit, whatever names lead to the file.
 #[test]
 fn links_lead_to_the_file_that_is_checked() {

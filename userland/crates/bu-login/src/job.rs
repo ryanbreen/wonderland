@@ -44,7 +44,9 @@ const RELAYED: [i32; 8] = [
 /// How long a wait lasts, for a signal that comes just before it.
 const TICK: Duration = Duration::from_millis(500);
 /// Between the signals that end a command whose sudo is gone.
-const GRACE: Duration = Duration::from_secs(2);
+pub const GRACE: Duration = Duration::from_secs(2);
+/// What ends a command that has had its time. SIGKILL follows after the grace.
+pub const LATE: &[i32] = &[SIGHUP, SIGTERM];
 /// What a command that has ended can have left in the terminal, with room.
 const REST: usize = 1 << 20;
 
@@ -134,6 +136,7 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
         output: Vec::new(),
         resized: 0,
         signals: relayed.into_iter().map(|sig| (sig, 0)).collect(),
+        late: start.timeout.map(|left| (Instant::now() + left, LATE)),
     };
     let ended = relay.work();
     relay.cook();
@@ -173,6 +176,8 @@ struct Relay {
     output: Vec<u8>,
     resized: u32,
     signals: Vec<(i32, u32)>,
+    /// When the command has had its time, and the signals that it gets then.
+    late: Option<(Instant, &'static [i32])>,
 }
 impl Relay {
     fn in_front(&self) -> bool {
@@ -222,6 +227,18 @@ impl Relay {
                     send(&self.link, SIGNAL, *sig)?;
                 }
             }
+            let mut tick = TICK;
+            if let Some((at, signals)) = self.late {
+                let left = at.saturating_duration_since(Instant::now());
+                tick = tick.min(left);
+                if left.is_zero() {
+                    for &sig in signals {
+                        send(&self.link, SIGNAL, sig)?;
+                    }
+                    self.late = (signals == LATE).then(|| (at + GRACE, &[SIGKILL][..]));
+                    tick = TICK;
+                }
+            }
             let count = caught(SIGWINCH);
             if std::mem::replace(&mut self.resized, count) != count {
                 self.resize();
@@ -253,7 +270,7 @@ impl Relay {
             } else {
                 2
             };
-            if let Err(e) = wait_ready(&mut fds[..count], Some(TICK)) {
+            if let Err(e) = wait_ready(&mut fds[..count], Some(tick)) {
                 if transient(&e) {
                     continue;
                 }

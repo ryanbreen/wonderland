@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "policy",
+      "kind": "file",
+      "text": "Defaults log_output, runchroot=/srv\nua, !+net ALL=ALL\nua ALL=INTERCEPT: ALL, CHROOT=/srv ALL\nua ALL=LOG_INPUT: ALL\n"
+    }
+  ]
+}

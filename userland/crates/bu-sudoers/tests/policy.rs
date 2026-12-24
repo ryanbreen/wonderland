@@ -1,5 +1,5 @@
 //! The policy language: what parses, and which rule decides.
-use bu_sudoers::{load, Error, Lecture, Listing, Person, Policy, Tag, Task, Wish};
+use bu_sudoers::{load, seconds, Error, Kind, Lecture, Listing, Person, Policy, Tag, Task, Wish};
 use std::{
     ffi::OsString,
     fs,
@@ -47,111 +47,783 @@ fn decide(
     };
     let mut defaults = policy.defaults(Some((caller, target)));
     let args = words(args);
-    let task = Task::Run(Path::new(command), &args);
-    policy.command_defaults(&mut defaults, task);
+    let task = Task::Run(Path::new(command), Path::new(command), &args);
+    policy.command_defaults(&mut defaults, task).unwrap();
     policy
         .decide(&wish, task)
+        .unwrap()
         .map(|grant| grant.needs_password(&defaults))
 }
 
+/// Every mistake is found, and the policy goes on without what is wrong, unless
+/// that could lift a restriction.
 #[test]
-fn what_is_not_supported_or_not_correct_refuses_the_policy() {
-    for (text, at, why) in [
-        ("ua ALL=/nowhere/a\nua ALL", (2, 7), "'=' was expected"),
-        ("ua 10.0.0=ALL", (1, 4), "address is not correct"),
+fn mistakes_cost_their_line_or_the_policy() {
+    use Kind::{Broken, Lacking, Stop, Unknown};
+    for (text, at, why, kind) in [
+        (
+            "ua ALL=/nowhere/a\nua ALL",
+            (2, 7),
+            "'=' was expected",
+            Broken,
+        ),
+        ("ua 10.0.0=ALL", (1, 4), "address is not correct", Broken),
         (
             "ua ALL, !10.0.0.0/33=ALL",
             (1, 10),
             "address is not correct",
+            Stop,
         ),
-        ("ua 10.0.0.0/0=ALL", (1, 4), "address is not correct"),
-        ("ua ::1/129=ALL", (1, 4), "address is not correct"),
-        ("ua +net=ALL", (1, 4), "netgroups"),
-        ("ua ALL=relative", (1, 8), "absolute path"),
-        ("ua ALL=/nowhere/a b=c", (1, 20), "needs a backslash"),
-        ("ua ALL=(root ALL", (1, 14), "')' was expected"),
+        (
+            "ua 10.0.0.0/0=ALL",
+            (1, 4),
+            "address is not correct",
+            Broken,
+        ),
+        ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
+        ("ua +net=ALL", (1, 4), "netgroups", Lacking),
+        ("Defaults runchroot=*", (1, 20), "not supported", Lacking),
+        ("Defaults runchroot=/jail", (1, 20), "not supported", Stop),
+        ("ua, !+net ALL=ALL", (1, 6), "netgroups", Stop),
+        ("%:others ALL=ALL", (1, 1), "other databases", Lacking),
+        ("ua ALL=relative", (1, 8), "absolute path", Broken),
+        ("ua ALL=PASSWD: relative", (1, 16), "absolute path", Stop),
+        ("ua ALL=(root ALL", (1, 14), "')' was expected", Broken),
         (
             "ua ALL=INTERCEPT: ALL",
             (1, 8),
             "INTERCEPT is not supported",
+            Stop,
         ),
         (
             "ua ALL=LOG_OUTPUT: ALL",
             (1, 8),
             "LOG_OUTPUT is not supported",
+            Stop,
         ),
-        ("ua ALL=CWD=/ ALL", (1, 8), "CWD is not supported"),
         (
-            "ua ALL=sha224:00 /nowhere/a",
+            "ua ALL=CHROOT=/n ALL",
             (1, 8),
-            "sha224 is not supported",
+            "CHROOT is not supported",
+            Stop,
         ),
-        ("ua ALL=/nowhere/a ^x$", (1, 19), "regular expressions"),
+        (
+            "ua ALL=CWD=x ALL",
+            (1, 12),
+            "must start with a '/', '~', or '*'",
+            Stop,
+        ),
+        (
+            "ua ALL=TIMEOUT=1x ALL",
+            (1, 16),
+            "invalid timeout value",
+            Stop,
+        ),
+        (
+            "ua ALL=NOTAFTER=2030 ALL",
+            (1, 17),
+            "invalid notafter value",
+            Stop,
+        ),
+        (
+            "ua ALL=NOPASSWD: UMASK=1 ALL",
+            (1, 23),
+            "unexpected text",
+            Broken,
+        ),
+        (
+            "ua ALL=sha224:00 /n/a",
+            (1, 22),
+            "digest is not correct",
+            Stop,
+        ),
+        ("ua ALL=/nowhere/a ^x", (1, 21), "unterminated", Broken),
+        (
+            "ua ALL=/nowhere/a ^(x$",
+            (1, 19),
+            "unmatched parenthesis",
+            Broken,
+        ),
         (
             "ua ALL=/nowhere/ x",
-            (1, 19),
+            (1, 18),
             "a directory takes no arguments",
+            Broken,
         ),
-        ("User_Alias a = ua", (1, 12), "name of an alias"),
-        ("User_Alias A = ua : ALL = ub", (1, 21), "reserved word ALL"),
-        ("Cmnd_Alias A = NOPASSWD: /n/a", (1, 26), "name of an alias"),
+        ("User_Alias a = ua", (1, 12), "name of an alias", Broken),
+        (
+            "User_Alias A = ua : ALL = ub",
+            (1, 21),
+            "reserved word ALL",
+            Broken,
+        ),
+        (
+            "Cmnd_Alias A = NOPASSWD: /n/a",
+            (1, 26),
+            "name of an alias",
+            Broken,
+        ),
         (
             "Host_Alias A = x\nHost_Alias A = y",
             (2, 12),
             "defined at /nowhere/sudoers:1:12",
+            Stop,
         ),
         // What an exclusion names has to exist.
         (
             "ua ALL=ALL, !SHELLS",
             (1, 14),
             "Cmnd_Alias \"SHELLS\" referenced",
+            Stop,
         ),
         (
             "User_Alias A = ua\nua ALL=(A) ALL",
             (2, 9),
             "Runas_Alias \"A\" referenced",
+            Stop,
         ),
         (
             "User_Alias A = B : B = A\nA ALL=ALL",
             (1, 20),
             "cycle in User_Alias \"A\"",
+            Stop,
         ),
-        ("+net ALL=ALL", (1, 1), "netgroups"),
-        ("#4294967295 ALL=ALL", (1, 1), "numeric ID"),
-        ("\"ua ALL=ALL", (1, 1), "unclosed quote"),
-        ("Defaults:ua", (1, 12), "setting was expected"),
-        ("Defaults!/n/a -x setenv", (1, 15), "setting was expected"),
-        ("Defaults:ua umask=8", (1, 13), "octal"),
+        ("#4294967295 ALL=ALL", (1, 1), "numeric ID", Broken),
+        ("\"ua ALL=ALL", (1, 1), "unclosed quote", Broken),
+        ("Defaults:ua", (1, 12), "setting was expected", Broken),
         (
-            "Defaults env_reset, insults",
+            "Defaults:al!authenticate",
+            (1, 13),
+            "blank was expected",
+            Broken,
+        ),
+        (
+            "Defaults:al!noexec, requiretty",
+            (1, 13),
+            "blank was expected",
+            Stop,
+        ),
+        (
+            "Defaults!/n/a -x setenv",
+            (1, 15),
+            "setting was expected",
+            Broken,
+        ),
+        (
+            "Defaults !lecture=once",
+            (1, 18),
+            "'=' was not expected",
+            Broken,
+        ),
+        (
+            "Defaults noexec passwd_tries=2",
+            (1, 17),
+            "unexpected text",
+            Stop,
+        ),
+        (
+            "Defaults:ua umask=8",
+            (1, 19),
+            "value \"8\" is invalid for option \"umask\"",
+            Stop,
+        ),
+        (
+            "Defaults env_reset, bogus",
+            (1, 26),
+            "unknown defaults entry \"bogus\"",
+            Unknown,
+        ),
+        (
+            "Defaults log_output",
+            (1, 20),
+            "\"log_output\" is not supported",
+            Stop,
+        ),
+        (
+            "Defaults log_format=json",
             (1, 21),
-            "unknown defaults entry \"insults\"",
+            "\"log_format\" is not supported",
+            Lacking,
         ),
         (
             "Defaults timestamp_timeout=inf",
-            (1, 10),
-            "number of minutes",
+            (1, 28),
+            "value \"inf\" is invalid",
+            Stop,
         ),
-        ("Defaults secure_path=bin", (1, 10), "absolute paths"),
-        ("Defaults closefrom=2", (1, 10), "at least 3"),
+        (
+            "Defaults secure_path=bin",
+            (1, 22),
+            "value \"bin\" is invalid",
+            Stop,
+        ),
+        (
+            "Defaults closefrom=2",
+            (1, 20),
+            "value \"2\" is invalid",
+            Stop,
+        ),
         (
             "Defaults lecture=sometimes",
-            (1, 10),
-            "never, once, or always",
+            (1, 18),
+            "value \"sometimes\" is invalid",
+            Broken,
         ),
-        ("Defaults syslog=mail", (1, 10), "facility"),
-        ("Defaults mailerpath=sendmail", (1, 10), "absolute path"),
-        ("Defaults env_reset=1", (1, 10), "takes no value"),
-        ("@incldue /x", (1, 1), "unknown directive"),
+        (
+            "Defaults syslog=mail",
+            (1, 17),
+            "value \"mail\" is invalid",
+            Stop,
+        ),
+        (
+            "Defaults mailerpath=sendmail",
+            (1, 21),
+            "must start with a '/'",
+            Broken,
+        ),
+        (
+            "Defaults env_reset=1",
+            (1, 20),
+            "does not take a value",
+            Stop,
+        ),
+        (
+            "Defaults !env_reset, insults+=1",
+            (1, 31),
+            "invalid operator \"+=\"",
+            Broken,
+        ),
+        (
+            "Defaults rlimit_nofile=\"20,10\"",
+            (1, 24),
+            "is invalid",
+            Stop,
+        ),
+        (
+            "Defaults rlimit_nofile=20,10",
+            (1, 27),
+            "syntax error",
+            Stop,
+        ),
+        ("Defaults a1", (1, 11), "syntax error", Broken),
+        (
+            "Defaults badpass_message=\"a\\\\\"",
+            (1, 31),
+            "unclosed quote",
+            Broken,
+        ),
+        (
+            "ua ALL=/bin/a\\*",
+            (1, 8),
+            "path or ALL was expected",
+            Broken,
+        ),
+        ("ua ALL=/bin/a x\\-", (1, 16), "syntax error", Broken),
+        (
+            "ua ALL=/bin/a ^x(#)$",
+            (1, 18),
+            "unterminated regular expression",
+            Broken,
+        ),
+        ("@incldue /x", (1, 1), "unknown directive", Stop),
     ] {
-        let errors = read(text.as_bytes()).expect_err(text);
-        assert_eq!(errors[0].at, Some(at), "{text}: {errors:?}");
+        let errors = match read(text.as_bytes()) {
+            Ok(policy) => policy.mistakes,
+            Err(errors) => {
+                assert_eq!(kind, Stop, "{text}: {errors:?}");
+                errors
+            }
+        };
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        assert_eq!(
+            (errors[0].at, errors[0].kind),
+            (Some(at), kind),
+            "{text}: {errors:?}"
+        );
         assert!(errors[0].why.contains(why), "{text}: {errors:?}");
     }
     // Each bad line is named, and a continued one counts its own lines.
-    let errors = read(b"bad\nua ALL=/nowhere/a,\\\n  bad\nua ALL=ALL\nbad").unwrap_err();
-    let lines: Vec<_> = errors.iter().map(|e| e.at.unwrap().0).collect();
-    assert_eq!(lines, [1, 3, 5]);
+    let found = policy("bad\nua ALL=/nowhere/a,\\\n  bad\nua ALL=ALL\r\nbad");
+    let lines: Vec<_> = found.mistakes.iter().map(|e| e.at.unwrap().0).collect();
+    assert_eq!((lines, found.specs.len()), (vec![1, 3, 5], 1));
+}
+
+/// A rule that is lost can have asked for a password where the one before it
+/// does not, so that one asks now.
+#[test]
+fn a_lost_rule_leaves_no_more_than_it_gave() {
+    let ua = person("ua", 2001, &[]);
+    let rules = "ua ALL=NOPASSWD: ALL\nua ALL=(root /n/a\nua ALL=NOPASSWD: /n/b\n";
+    let rules = policy(rules);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/a", &[]), Some(true));
+    assert_eq!(decide(&rules, &ua, &root(), "/n/b", &[]), Some(false));
+    // It says nothing about others, unless its users are lost too.
+    for (lost, asks) in [
+        ("ub ALL=(root /n/a", false),
+        ("ALL ALL=(root /n/a", true),
+        ("SOME ALL=(root /n/a", true),
+        ("ub, ua ALL", true),
+        ("nonsense", false),
+        ("Host_Alias HOSTS", false),
+        ("+net ALL=ALL", false),
+        ("ua, +net ALL=/n/a", true),
+        ("= ALL", true),
+    ] {
+        let rules = policy(&format!("ua ALL=NOPASSWD: ALL\n{lost}\n"));
+        let found = decide(&rules, &ua, &root(), "/n/a", &[]);
+        assert_eq!(found, Some(asks), "{lost}");
+    }
+}
+
+#[test]
+fn options_digests_and_expressions() {
+    let ua = person("ua", 2001, &[]);
+    let ask = |rule: &str, command: &str, args: &[&str]| {
+        decide(
+            &policy(&format!("ua ALL={rule}\n")),
+            &ua,
+            &root(),
+            command,
+            args,
+        )
+        .is_some()
+    };
+    assert!(ask(
+        "NOTBEFORE=20200101000000Z NOTAFTER=20990101000000Z ALL",
+        "/n/a",
+        &[]
+    ));
+    assert!(!ask("NOTBEFORE=20990101000000Z ALL", "/n/a", &[]));
+    // A rule that has ended says nothing, neither yes nor no.
+    assert!(ask("ALL, NOTAFTER=20200101000000Z !/n/a", "/n/a", &[]));
+    assert!(!ask("NOTAFTER=20200101000000Z ALL", "/n/a", &[]));
+
+    let ls = "/nowhere/ls ^-[la]+ (a,b|c:d)$";
+    assert!(ask(ls, "/nowhere/ls", &["-la", "a,b"]) && ask(ls, "/nowhere/ls", &["-l", "c:d"]));
+    assert!(!ask(ls, "/nowhere/ls", &["-l", "a,b", "x"]) && !ask(ls, "/nowhere/ls", &[]));
+    assert!(ask("^/nowhere/(a|b)$ x, /nowhere/c", "/nowhere/b", &["x"]));
+    assert!(!ask(
+        "^/nowhere/(a|b)$ x, /nowhere/c",
+        "/nowhere/ab",
+        &["x"]
+    ));
+    assert!(ask("^(?i)/NOWHERE/a$", "/nowhere/A", &[]));
+    assert!(ask("/nowhere/a x=1", "/nowhere/a", &["x=1"]));
+
+    let path = std::env::temp_dir().join(format!("sudoers-digest-{}", std::process::id()));
+    let path = fs::canonicalize(path.parent().unwrap())
+        .unwrap()
+        .join(path.file_name().unwrap());
+    fs::write(&path, "abc").unwrap();
+    let file = path.to_str().unwrap();
+    let hex = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015ad";
+    let base = "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=";
+    let other = "0".repeat(64);
+    let rule = |digest: &str| ask(&format!("sha256:{digest} {file}"), file, &[]);
+    let found = [rule(hex), rule(base), rule(&other)];
+    let both = ask(&format!("sha256:{other}, sha256 : {hex} ALL"), file, &[]);
+    // An exclusion with another digest is about another file.
+    let excluded = ask(&format!("ALL, sha256:{hex} !{file}"), file, &[]);
+    let kept = ask(&format!("ALL, sha256:{other} !{file}"), file, &[]);
+    // What the match went by stays, whatever becomes of the file.
+    let root = root();
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &root,
+        group: None,
+    };
+    for rule in ["ONE", "ALL, TWO", &format!("sha256:{hex} {file}")] {
+        let text = format!(
+            "Cmnd_Alias ONE = /n/a, sha256:{hex} {file}\nCmnd_Alias TWO = ONE\nua ALL={rule}\n"
+        );
+        fs::write(&path, "abc").unwrap();
+        let rules = policy(&text);
+        let grant = rules.decide(&wish, Task::Run(&path, &path, &[]));
+        let grant = grant.unwrap().unwrap();
+        fs::write(&path, "abcd").unwrap();
+        assert_eq!(
+            (grant.digests.len(), &grant.digests[0][0].text[..]),
+            (1, hex),
+            "{rule}"
+        );
+    }
+    fs::remove_file(&path).unwrap();
+    assert_eq!(found, [true, true, false]);
+    assert_eq!((both, excluded, kept), (true, false, true));
+}
+
+/// Only the short name of the host is known. A rule that may not be for it
+/// gives nobody more than the author meant.
+#[test]
+fn a_host_without_its_full_name() {
+    let ua = person("ua", 2001, &[]);
+    let ask = |rules: &str, unnamed| {
+        let mut rules = policy(rules);
+        rules.host = b"db1".to_vec();
+        rules.unnamed = unnamed;
+        let doubts = rules.doubts(&ua).len();
+        (decide(&rules, &ua, &root(), "/n/a", &[]), doubts)
+    };
+    let free = "ua ALL=NOPASSWD: ALL\n";
+    for (rules, wanted) in [
+        ("ua ALL, !db1.example.com = ALL", (None, 1)),
+        ("ua ALL, !DB?.example.com = ALL", (None, 1)),
+        ("ua ALL, !*.example.com = ALL", (None, 1)),
+        ("Host_Alias X = db1.a, db1.b\nua ALL, !X = ALL", (None, 2)),
+        ("ua ALL, !db1.a, db1.b = ALL", (None, 2)),
+        // It cannot be one of these.
+        ("ua ALL, !db2.example.com = ALL", (Some(true), 0)),
+        ("ua ALL, !db1x.example.com = ALL", (Some(true), 0)),
+        ("ua ALL, !db.*.com = ALL", (Some(true), 0)),
+        (
+            "ub ALL, !db1.example.com = ALL\nua ALL = ALL",
+            (Some(true), 0),
+        ),
+        // The last member decides without it.
+        ("ua !db1.example.com, ALL = ALL", (Some(true), 0)),
+        // Such a rule allows nothing alone, and what it asks for still counts.
+        ("ua db1.example.com = ALL", (None, 1)),
+        (&format!("{free}ua db1.example.com = !/n/a"), (None, 1)),
+        (
+            &format!("{free}ua db1.example.com = NOEXEC: ALL"),
+            (Some(true), 1),
+        ),
+        // The last command that matches is the one that counts.
+        (
+            "ua ALL = /n/a\nua db1.example.com = !ALL, /n/a",
+            (Some(true), 1),
+        ),
+        ("ua ALL = /n/a\nua db1.example.com = /n/a, !ALL", (None, 1)),
+        (&format!("{free}ua db1.example.com = ALL"), (Some(true), 1)),
+        (
+            &format!("{free}ua db1.example.com = !/n/b"),
+            (Some(false), 1),
+        ),
+        (
+            &format!("ua db1.example.com = !/n/a\n{free}"),
+            (Some(false), 1),
+        ),
+        (
+            &format!("Defaults@db1.example.com insults\n{free}"),
+            (Some(false), 1),
+        ),
+        // A setting counts as far as it takes something away.
+        (
+            "Defaults !authenticate\nDefaults@db1.example.com authenticate\nua ALL = ALL",
+            (Some(true), 1),
+        ),
+        (
+            "Defaults@db1.example.com !authenticate\nua ALL = ALL",
+            (Some(true), 1),
+        ),
+    ] {
+        assert_eq!(ask(rules, true), wanted, "{rules}");
+        assert_eq!(ask(rules, false).1, 0, "{rules}");
+    }
+    let full = "ua ALL, !db1.example.com = ALL";
+    assert_eq!(ask(full, false), (Some(true), 0));
+}
+
+/// Two rules, one of which may not be for this host. What each asks for counts.
+#[test]
+fn rules_in_doubt_add_up() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let path = Path::new("/n/a");
+    let task = Task::Run(path, path, &[]);
+    // The time, the directory, NOEXEC, and SETENV.
+    let ask = |general: &str, own: &str| {
+        let mut rules = policy(&format!(
+            "Defaults command_timeout=50\nua ALL = {general}\nua db1.example.com = {own}\n"
+        ));
+        (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+        let grant = rules.decide(&wish, task).unwrap()?;
+        let settings = rules.defaults(None);
+        Some((
+            grant.timeout(&settings),
+            grant
+                .directory(&settings)
+                .map(|dir| String::from_utf8_lossy(dir).into_owned()),
+            grant.noexec(&settings),
+            grant.setenv(&settings),
+        ))
+    };
+    let dir = |name: &str| Some(name.to_string());
+    for (general, own, wanted) in [
+        ("/n/a", "/n/a", Some((50, None, false, false))),
+        (
+            "TIMEOUT=60 /n/a",
+            "TIMEOUT=60 /n/a",
+            Some((60, None, false, false)),
+        ),
+        (
+            "TIMEOUT=60 /n/a",
+            "TIMEOUT=70 /n/a",
+            Some((60, None, false, false)),
+        ),
+        ("TIMEOUT=60 /n/a", "/n/a", Some((50, None, false, false))),
+        ("/n/a", "TIMEOUT=9 /n/a", Some((9, None, false, false))),
+        ("NOEXEC: /n/a", "/n/a", Some((50, None, true, false))),
+        ("EXEC: /n/a", "NOEXEC: /n/a", Some((50, None, true, false))),
+        // ALL implies SETENV.
+        ("ALL", "ALL", Some((50, None, false, true))),
+        ("ALL", "SETENV: /n/a", Some((50, None, false, true))),
+        ("ALL", "/n/a", Some((50, None, false, false))),
+        ("/n/a", "ALL", Some((50, None, false, false))),
+        (
+            "CWD=/x /n/a",
+            "CWD=* /n/a",
+            Some((50, dir("/x"), false, false)),
+        ),
+        (
+            "CWD=* /n/a",
+            "CWD=/x /n/a",
+            Some((50, dir("/x"), false, false)),
+        ),
+        ("CWD=* /n/a", "/n/a", Some((50, None, false, false))),
+        ("CWD=/x /n/a", "CWD=/y /n/a", None),
+        ("CWD=/x /n/a", "/n/a", None),
+    ] {
+        assert_eq!(ask(general, own), wanted, "{general}; {own}");
+    }
+    let mut rules = policy(
+        "Defaults command_timeout=50\nDefaults@db1.a command_timeout=9\n\
+         Defaults@db1.b command_timeout=70, !noexec, setenv\nDefaults@db1.c noexec\n",
+    );
+    (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+    let settings = rules.defaults(None);
+    assert_eq!(
+        (settings.command_timeout, settings.noexec, settings.setenv),
+        (9, true, false)
+    );
+}
+
+/// Without the full name of the host, a call goes on when the rules allow it by
+/// each full name that the host could have, and only then.
+#[test]
+fn a_doubt_allows_what_every_name_allows() {
+    let ua = person("ua", 2001, &[]);
+    let names = [
+        "db1",
+        "db1.a.com",
+        "db1.b.com",
+        "db1.x.a.com",
+        "db1.x.b.com",
+        "db1.c.com",
+        "db1.org",
+    ];
+    let mut hosts = vec!["ALL".to_string()];
+    for name in [
+        "db1.a.com",
+        "db?.a.com",
+        "db1.b.com",
+        "db?.org",
+        "*.a.com",
+        "*.com",
+        "db1.*",
+        "db1.b.com, db1.a.com",
+    ] {
+        hosts.push(name.into());
+        hosts.push(format!("ALL, !{}", name.replace(", ", ", !")));
+    }
+    hosts.push("ALL, !db1.a.com, db1.b.com".into());
+    for one in &hosts {
+        for other in &hosts {
+            for not in 0..8 {
+                let mark = |bit: u32| if not & bit == 0 { "" } else { "!" };
+                let text = format!(
+                    "ua ALL = {}/n/a\nua {one} = {}/n/a\nua {other} = {}/n/a\n",
+                    mark(1),
+                    mark(2),
+                    mark(4)
+                );
+                let mut rules = policy(&text);
+                let mut ask = |name: &str, unnamed| {
+                    (rules.host, rules.unnamed) = (name.into(), unnamed);
+                    decide(&rules, &ua, &root(), "/n/a", &[]).is_some()
+                };
+                let every = names.iter().all(|name| ask(name, false));
+                assert_eq!(ask("db1", true), every, "{text}");
+            }
+        }
+    }
+    // Many patterns that no name can match together are no trouble, and with too
+    // many that one name can match, nothing is allowed.
+    let list = |end: &str| {
+        let names: Vec<_> = (0..40).map(|n| format!("*.{n}{end}")).collect();
+        format!("ua ALL = /n/a\nua {} = /n/a\n", names.join(", "))
+    };
+    for (end, allowed) in [(".com", true), (".*", false)] {
+        let mut rules = policy(&list(end));
+        (rules.host, rules.unnamed) = (b"db1".to_vec(), true);
+        let found = decide(&rules, &ua, &root(), "/n/a", &[]);
+        assert_eq!(found.is_some(), allowed, "{end}");
+    }
+}
+
+/// A command whose directory is a link has two paths. A rule that allows it has
+/// to be for the real one, and one that takes something away can be for either.
+#[test]
+fn a_typed_path_can_only_take_away() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    // The real path is /r/bin/sh, and the caller typed /l/sh.
+    let (real, typed) = (Path::new("/r/bin/sh"), Path::new("/l/sh"));
+    let task = Task::Run(real, typed, &[]);
+    // Whether it takes a password, and whether NOEXEC holds.
+    let ask = |text: &str| {
+        let rules = policy(text);
+        let mut settings = rules.defaults(None);
+        rules.command_defaults(&mut settings, task).unwrap();
+        let grant = rules.decide(&wish, task).unwrap()?;
+        Some((grant.needs_password(&settings), grant.noexec(&settings)))
+    };
+    let free = Some((false, false));
+    for (rule, wanted) in [
+        ("ALL, !^/l/(ba)?sh$", None),
+        ("ALL, !^/r/bin/(ba)?sh$", None),
+        ("ALL, !^/x/(ba)?sh$", free),
+        ("ALL, !OUT", None),
+        ("IN", None),
+        // Neither do the names of directories hide it from a pattern.
+        ("ALL, !/l*/sh", None),
+        ("ALL, !/*/", None),
+        ("ALL, !/l*/x", free),
+        ("^/l/sh$", None),
+        ("/l*/sh", None),
+        ("^/r/bin/sh$", free),
+        ("ALL, !/r/bin/sh, ^/l/sh$", None),
+        ("ALL, !^/l/sh$, ^/r/.*$", free),
+        ("ALL, PASSWD: ^/l/sh$", Some((true, false))),
+        ("ALL, NOEXEC: ^/l/sh$", Some((false, true))),
+        ("PASSWD: ALL, NOPASSWD: ^/l/sh$", Some((true, false))),
+        ("NOEXEC: ALL, EXEC: ^/l/sh$", Some((false, true))),
+    ] {
+        let text =
+            format!("Cmnd_Alias OUT = ^/l/sh$, /x : IN = ALL, !OUT\nua ALL = NOPASSWD: {rule}\n");
+        assert_eq!(ask(&text), wanted, "{rule}");
+    }
+    for (settings, wanted) in [
+        ("Defaults!^/l/sh$ noexec", (true, true)),
+        ("Defaults!^/r/bin/sh$ noexec", (true, true)),
+        ("Defaults!^/l/sh$ !authenticate", (true, false)),
+        ("Defaults!^/r/bin/sh$ !authenticate", (false, false)),
+        (
+            "Defaults !authenticate\nDefaults!^/l/sh$ authenticate",
+            (true, false),
+        ),
+        ("Defaults!ALL,!^/l/sh$ !authenticate", (true, false)),
+    ] {
+        let text = format!("{settings}\nua ALL = ALL\n");
+        assert_eq!(ask(&text), Some(wanted), "{settings}");
+    }
+}
+
+/// An expression that gives no answer refuses the call, and its line is named.
+#[test]
+fn an_expression_without_an_answer_refuses_the_call() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let path = Path::new("/n/a");
+    let hard = "^(a|aa)*(b*)\\2$";
+    let long = words(&[&("a".repeat(4000) + "c")]);
+    let short = words(&["aac"]);
+    let rules = policy(&format!("ua ALL = ALL, \\\n  !/n/a {hard}\n"));
+    assert!(rules
+        .decide(&wish, Task::Run(path, path, &short))
+        .unwrap()
+        .is_some());
+    let error = rules
+        .decide(&wish, Task::Run(path, path, &long))
+        .unwrap_err();
+    assert_eq!(
+        (error.kind, error.at),
+        (Kind::Stop, Some((2, 9))),
+        "{error}"
+    );
+    // One that nothing asks is no trouble.
+    let rules = policy(&format!("ua ALL = !/n/a {hard}, ALL\nua ALL = ALL"));
+    assert!(rules
+        .decide(&wish, Task::Run(path, path, &long))
+        .unwrap()
+        .is_some());
+}
+
+/// The original reads the line behind such a comment too.
+#[test]
+fn a_comment_ends_with_its_line() {
+    let ua = person("ua", 2001, &[]);
+    let rules = policy("ua ALL=ALL\nua ALL = bad # old \\\nua ALL=!/n/a\n");
+    assert_eq!(rules.mistakes.len(), 1);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/a", &[]), None);
+    assert_eq!(decide(&rules, &ua, &root(), "/n/b", &[]), Some(true));
+    // What is in front of a comment counts, and a number sign in a word is none.
+    for (line, refuses) in [
+        ("ua ALL = bad # !/n/a", false),
+        ("ua ALL = bad \\#a, !/n/a", true),
+        ("ua ALL = bad \"#a\", !/n/a", true),
+    ] {
+        assert_eq!(read(line.as_bytes()).is_err(), refuses, "{line}");
+    }
+}
+
+#[test]
+fn a_wrong_definition_leaves_no_part_of_an_alias() {
+    for line in [
+        "OUT = ub, uc ud",
+        "IN = ux : OUT = ub, uc ud",
+        "OUT = ub, uc : IN = (",
+    ] {
+        let text = format!("User_Alias {line}\nALL, !OUT ALL=ALL\n");
+        let errors = read(text.as_bytes()).unwrap_err();
+        let why = "User_Alias \"OUT\" referenced but not defined";
+        assert!(errors.iter().any(|e| e.why == why), "{line}: {errors:?}");
+    }
+}
+
+#[test]
+fn time_limits_are_read_as_the_original_does() {
+    for (text, wanted) in [
+        ("90", Some(90)),
+        (" 1D2h3M4s", Some(93784)),
+        ("1d2d3h", Some(270_000)),
+        ("1s1s", Some(2)),
+        ("1m30", Some(90)),
+        ("0", Some(0)),
+        ("30s10m", None),
+        ("12m2w", None),
+        ("", None),
+        ("-1", None),
+        ("1.5", None),
+        ("99999999999", None),
+    ] {
+        assert_eq!(seconds(text), wanted, "{text}");
+    }
+}
+
+#[test]
+fn names_have_one_case_only_if_the_policy_says_so() {
+    let ua = person("ua", 2001, &[("ops", 2100)]);
+    let ask = |text: &str| decide(&policy(text), &ua, &root(), "/n/a", &[]).is_some();
+    assert!(ask("UA2, Ua ALL=ALL\nUser_Alias UA2 = ub\n") && ask("%OPS ALL=ALL\n"));
+    assert!(!ask("Ua ALL=ALL\nDefaults !case_insensitive_user\n"));
+    assert!(!ask("%OPS ALL=ALL\nDefaults !case_insensitive_group\n"));
 }
 
 #[test]
@@ -206,9 +878,9 @@ fn runas_lists_cover_users_and_groups() {
             target: target.unwrap_or(&ua),
             group: group.map(|(name, gid)| (name.as_bytes(), gid)),
         };
-        rules
-            .decide(&wish, Task::Run(Path::new("/nowhere/a"), &[]))
-            .is_some()
+        let path = Path::new("/nowhere/a");
+        let grant = rules.decide(&wish, Task::Run(path, path, &[]));
+        grant.unwrap().is_some()
     };
     let zero = root();
     assert!(ask("", Some(&zero), None) && ask("", Some(&zero), Some(("root", 0))));
@@ -263,9 +935,10 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     assert!(ask("/n/*/b", "/n/a/b", &[]) && ask("/n/", "/n/.a", &[]) && !ask("/n/", "/n/a/b", &[]));
     assert!(
         ask("/n/[[\\:alpha\\:]]?", "/n/ab", &[])
-            && ask("/n/a\\*", "/n/a*", &[])
-            && !ask("/n/a\\*", "/n/ab", &[])
+            && ask("/n/a[*]", "/n/a*", &[])
+            && !ask("/n/a[*]", "/n/ab", &[])
     );
+    assert!(ask("/n/a x\\*", "/n/a", &["x*"]) && !ask("/n/a x\\*", "/n/a", &["xy"]));
     // No arguments, exact ones, and a pattern that covers slashes and blanks.
     assert!(
         ask("/n/a", "/n/a", &["x"])
@@ -278,8 +951,10 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     assert!(
         ask("/n/a -x *", "/n/a", &["-x", "/y z"]) && !ask("/n/a -x *", "/n/a", &["-y", "-x", "z"])
     );
-    // Escaped quotes are an argument.
-    assert!(ask("/n/a \\\"\\\"", "/n/a", &["\"\""]) && !ask("/n/a \\\"\\\"", "/n/a", &[]));
+    // Quotes behind anything else are an argument.
+    assert!(
+        ask("/n/a \"\" \"\"", "/n/a", &["\"\"", "\"\""]) && !ask("/n/a \"\" \"\"", "/n/a", &[])
+    );
     // Bytes that are not text match themselves and one `?`.
     let rules = read(b"ua ALL=/n/\xff, /n/b \xfe?").unwrap();
     let (ua, zero) = (person("ua", 1, &[]), root());
@@ -291,9 +966,9 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     };
     let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
     let allowed = |path: &[u8], args: &[OsString]| {
-        rules
-            .decide(&wish, Task::Run(Path::new(&bytes(path)), args))
-            .is_some()
+        let path = PathBuf::from(bytes(path));
+        let grant = rules.decide(&wish, Task::Run(&path, &path, args));
+        grant.unwrap().is_some()
     };
     assert!(
         allowed(b"/n/\xff", &[])
@@ -357,9 +1032,15 @@ fn includes_are_read_in_place_and_in_order() {
         files.len() == 129 && errors[0].why.contains("too many levels"),
         "{errors:?}"
     );
-    // One bad file among them refuses everything.
-    fs::write(dir.0.join("d/9"), "bad").unwrap();
-    assert_eq!(load("main").unwrap_err().1[0].file, dir.0.join("d/9"));
+    // A bad line in one of them, or an include that is not there, costs that much.
+    fs::write(dir.0.join("d/9"), "bad\nua ALL=/n/b\n@include nothing\n").unwrap();
+    let rules = load("main").unwrap();
+    let wrong: Vec<_> = rules.mistakes.iter().map(|e| &e.file).collect();
+    assert_eq!(wrong, [&dir.0.join("d/9"), &dir.0.join("d/nothing")]);
+    assert_eq!((rules.files.len(), rules.specs.len()), (4, 5));
+    // What a file that cannot be read says is not known.
+    fs::create_dir(dir.0.join("d/nothing")).unwrap();
+    assert_eq!(load("main").unwrap_err().1[1].kind, Kind::Stop);
 }
 
 #[test]
@@ -488,6 +1169,42 @@ fn hosts_can_be_addresses_and_networks() {
     }
 }
 
+/// The caller cannot pick a reading of the characters in which a rule that
+/// forbids something does not hold.
+#[test]
+fn a_character_is_one_in_utf8_and_in_bytes() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
+    for (rule, arg, forbidden) in [
+        (&b"/n/a /n/?"[..], "/n/é".as_bytes(), true),
+        (b"/n/a /n/??", "/n/é".as_bytes(), true),
+        (b"/n/a /n/???", "/n/é".as_bytes(), false),
+        (b"/n/a /n/?", b"/n/\xff", true),
+        (b"/n/a /n/[!\xff]", b"/n/a", true),
+        (b"/n/a ^/n/.$", "/n/é".as_bytes(), true),
+        (b"/n/a ^/n/..$", "/n/é".as_bytes(), true),
+        (b"/n/a ^/n/.$", b"/n/\xff", true),
+        (b"/n/a ^/n/...$", "/n/é".as_bytes(), false),
+    ] {
+        let rules = read(&[b"ua ALL=ALL, !", rule].concat()).unwrap();
+        let args = [bytes(arg)];
+        let path = Path::new("/n/a");
+        let found = rules.decide(&wish, Task::Run(path, path, &args));
+        assert_eq!(
+            found.unwrap().is_none(),
+            forbidden,
+            "{} {arg:?}",
+            rule.escape_ascii()
+        );
+    }
+}
+
 /// Each decision is the reference's, but for wildcards, which do not match the
 /// names `.` and `..` here.
 #[test]
@@ -518,12 +1235,14 @@ fn sudoedit_has_rules_of_its_own() {
         let rules = policy(&format!("ua ALL={rule}"));
         let files: Vec<OsString> = files.split(' ').map(OsString::from).collect();
         let found = rules.decide(&wish, Task::Edit(&files));
-        assert_eq!(found.is_some(), allowed, "{rule}");
+        assert_eq!(found.unwrap().is_some(), allowed, "{rule}");
     }
     // The files it may open are no arguments of a program.
     let args = words(&["/n/a"]);
-    let program = Task::Run(Path::new("/usr/bin/sudoedit"), &args);
-    assert!(policy("ua ALL=sudoedit").decide(&wish, program).is_none());
+    let path = Path::new("/usr/bin/sudoedit");
+    let rules = policy("ua ALL=sudoedit");
+    let found = rules.decide(&wish, Task::Run(path, path, &args));
+    assert!(found.unwrap().is_none());
 }
 
 #[test]
@@ -540,9 +1259,9 @@ fn tags_and_settings_say_how_a_command_runs() {
          ua ALL=/n/a, EXEC: NOFOLLOW: NOMAIL: /n/b, NOEXEC: MAIL: /n/c, NOINTERCEPT: !/n/d\n",
     );
     let ask = |command: &str| {
-        let (grant, allowed) = rules
-            .last_match(&wish, Task::Run(Path::new(command), &[]))
-            .unwrap();
+        let path = Path::new(command);
+        let found = rules.last_match(&wish, Task::Run(path, path, &[]));
+        let (grant, allowed) = found.unwrap().unwrap();
         let mut defaults = rules.defaults(None);
         assert_eq!(defaults.lecture, Lecture::Once);
         grant.mail(&mut defaults);
@@ -605,8 +1324,7 @@ fn defaults_can_be_for_some_calls_only() {
     assert!(d.env_check.contains(&b"X".to_vec()) && d.env_delete.is_empty());
 }
 
-/// The settings that Debian ships. A setting that this sudo does not carry out
-/// refuses the file.
+/// The settings that Debian ships.
 #[test]
 fn a_distribution_policy_reads() {
     let rules = policy(
@@ -617,5 +1335,4 @@ fn a_distribution_policy_reads() {
     let defaults = rules.defaults(None);
     assert!(defaults.mail_badpass && defaults.use_pty);
     assert!(!policy("Defaults !use_pty\n").defaults(None).use_pty);
-    assert!(read(b"Defaults insults\n").is_err());
 }

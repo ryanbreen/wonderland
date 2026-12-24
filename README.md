@@ -229,7 +229,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 596 names, second spellings included, 569 were compared with Debian stable's
+  with. Of the 598 names, second spellings included, 571 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,513 options
@@ -446,13 +446,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,350 cases. bcapture records the 11,309 marked
-`"source":"gnu"`, and the 1,041 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 11,790 rows, for 574 commands: 11,677 name a pinned reference
-program (411 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 12,495 cases. bcapture records the 11,453 marked
+`"source":"gnu"`, and the 1,042 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 11,935 rows, for 575 commands: 11,822 name a pinned reference
+program (413 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 595 of 12,350
-cases have no ORACLE row (595 of the 1,041 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 595 of 12,495
+cases have no ORACLE row (595 of the 1,042 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

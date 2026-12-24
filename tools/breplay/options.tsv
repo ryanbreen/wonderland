@@ -73,6 +73,7 @@ ifquery	--list --state	--list --state -a,--all --allow -v,--verbose
 #alias	sha512sum	cksum	@sha512sum	binary	-b	data	empty
 # Each #witness row gives a command, an option, and a reviewed case with its exact argv.
 # The case exits nonzero because the option took effect. Only that option is credited.
+#witness	bash	-e	command-errexit	-ec	a=(1); [[ ${a[0]} == 2 ]]; echo no
 #witness	tftpd	-l	listen-elsewhere	-l	-a	192.0.2.1:6969	.
 #witness	tftpd	-s	secure-one	-s	.	extra
 #witness	e2fsck	-y	repair	-fy	disk

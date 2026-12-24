@@ -1,24 +1,33 @@
-policy:3:10: "timestamp_timeout" needs a number of minutes
-policy:7:8: syntax error
+policy:1:13: syntax error
+Defaults:ua!authenticate
+            ^~~~~~~~~~~~
+policy:2:10: syntax error
+Defaults A
+         ^
+policy:3:18: syntax error
+Defaults !insults=1
+                 ^
+policy:4:26: unexpected line break in string
+Defaults passprompt="a\\"
+                         ^
+policy:10:8: syntax error
 ua ALL ALL
        ^~~
-policy:8:8: expected a fully-qualified path name
+policy:11:8: expected a fully-qualified path name
 ua ALL=ls
        ^~
-policy:9:14: syntax error
+policy:12:14: syntax error
 ua ALL=(root ALL
              ^~~
-policy:10:8: the tag or digest INTERCEPT is not supported
-policy:11:17: '=' in a command needs a backslash
-policy:12:8: the tag or digest sha224 is not supported
-policy:13:16: regular expressions are not supported
-policy:14:1: netgroups are not supported
-policy:15:14: unexpected line break in string
+policy:14:26: syntax error
+ua ALL=sha224:abc /bin/ls
+                         ^
+policy:16:14: unexpected line break in string
 "open ALL=ALL
              ^
-policy:16:11: syntax error
+policy:17:11: syntax error
 @unknown x
           ^
-policy:18:5: expected a fully-qualified path name
+policy:19:5: expected a fully-qualified path name
     bad
     ^~~

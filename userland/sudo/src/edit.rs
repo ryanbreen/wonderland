@@ -153,7 +153,9 @@ impl Work<'_> {
     fn with<T>(&self, whose: As, work: impl FnOnce() -> T) -> T {
         let changed = |done: io::Result<()>| {
             if let Err(e) = done {
-                std::process::exit(fail(&[b"change identity: ", bu_diag::file_error(&e).as_bytes()]).into());
+                std::process::exit(
+                    fail(&[b"change identity: ", bu_diag::file_error(&e).as_bytes()]).into(),
+                );
             }
         };
         changed(match whose {
@@ -318,10 +320,11 @@ impl Work<'_> {
             env: std::env::vars_os().collect(),
             ..*start
         };
-        wait::stand_by(|| match close() {
+        let run = || match close() {
             Ok(()) => start.run(Session::Same),
             Err(status) => status,
-        })
+        };
+        wait::stand_by(run, start.timeout)
     }
 
     /// Write a copy back if the editor changed it, and if it is `whole`. The
@@ -647,6 +650,7 @@ impl Call<'_> {
         self.record(&target, group.as_ref(), command);
         self.settle(db, &target, Some(task))?;
         let permit = self.permit(db, &target, group.as_ref(), task)?;
+        self.check_shell(&target.account)?;
 
         let mut caller = self.caller.account.clone();
         caller.gid = bu_sys::real_gid();
@@ -687,8 +691,10 @@ impl Call<'_> {
             name: name(),
             account: &work.caller,
             umask,
-            limits: self.limits,
+            limits: &self.limits(),
             enter_home: false,
+            directory: None,
+            timeout: self.timeout(&permit),
             env: Default::default(),
             file: OsString::new(),
             arg0: OsString::new(),
@@ -699,14 +705,15 @@ impl Call<'_> {
             ended: None,
         };
         let ran = work.run(&editor, &drafts, &start, &|| self.close());
-        let (end, told) = ran.map_err(|e| {
+        let wait::Outcome { end, told, late } = ran.map_err(|e| {
             drafts.iter().for_each(|draft| work.discard(&draft.copy));
             fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()])
         })?;
         // An editor that a signal ended, maybe one of its own as at the limit
         // for the size of a file, can have written half of a copy. A shell
-        // tells it by a status above 128.
-        let whole = told.is_none() && end.is_ok_and(|code| code <= 128);
+        // tells it by a status above 128. One that was told to end can do the
+        // same, and then end with any status.
+        let whole = told.is_none() && !late && end.is_ok_and(|code| code <= 128);
         let mut good = true;
         for draft in &drafts {
             good &= work.install(draft, whole);
