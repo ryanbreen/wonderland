@@ -76,8 +76,11 @@ pub(crate) fn verify(
         if !leaf.matches(host) {
             return Err(bad("the certificate is for another name"));
         }
-        if now > leaf.end || now < leaf.start {
-            return Err(bad("the certificate has expired or is not valid yet"));
+        if now > leaf.end {
+            return Err(bad("the certificate has expired"));
+        }
+        if now < leaf.start {
+            return Err(bad("the certificate is not valid yet"));
         }
         let trusted = match judge {
             Judge::Roots(anchors) => path(&leaf, &chain[1..], anchors, now),

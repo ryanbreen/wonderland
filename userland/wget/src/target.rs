@@ -1,0 +1,670 @@
+//! The local file for a URL. Nothing here follows a symbolic link, and
+//! nothing on disk changes before there is something to write.
+use super::*;
+use std::collections::HashMap;
+
+pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
+    Entry {
+        parent: parent.as_ref(),
+        name: Path::new(name),
+    }
+}
+fn identity(file: &File) -> Result<(u64, u64)> {
+    let meta = file.metadata()?;
+    Ok((meta.dev(), meta.ino()))
+}
+fn numbered(name: &OsStr, index: u64) -> OsString {
+    let mut name = name.to_owned();
+    if index > 0 {
+        name.push(format!(".{index}"));
+    }
+    name
+}
+fn changed() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "the file changed between two tries",
+    )
+}
+
+/// What this run knows about the files it saved.
+#[derive(Default)]
+pub(super) struct Kept(HashMap<(u64, u64), About>);
+#[derive(Clone, Copy, Default)]
+struct About {
+    /// The whole file is a page of this run.
+    page: bool,
+    /// A page that shares its name with a directory, stored inside it.
+    nested: bool,
+}
+impl Kept {
+    /// Remember a file once its transfer ended, complete or not. `page` says
+    /// that the transfer wrote the file or found it up to date.
+    pub fn record(&mut self, target: &Target, page: bool) -> Result<()> {
+        if let Some(file) = &target.file {
+            let about = self.0.entry(identity(file)?).or_default();
+            about.page |= page;
+            about.nested = target.nested;
+        }
+        Ok(())
+    }
+    /// Whether this run saved the file, and so has read its links.
+    pub fn has(&self, file: &File) -> Result<bool> {
+        Ok(self.0.contains_key(&identity(file)?))
+    }
+    /// Whether another page of this run needs the file kept as it is. Plain
+    /// pages with one local name replace each other, as `/` and `/index.html`
+    /// do. A nested page and the directory's own index can differ.
+    fn holds(&self, file: &File, nested: bool) -> Result<bool> {
+        let about = self.0.get(&identity(file)?);
+        Ok(about.is_some_and(|about| nested || about.nested))
+    }
+    /// A directory needs the name of a page this run saved. Turn the page into
+    /// the directory's index.html. Leave other files alone.
+    fn make_room(&mut self, parent: &Option<File>, name: &OsStr) -> Result<()> {
+        let page = entry(parent, name);
+        let id = identity(&page.open_read_nofollow()?)?;
+        let Some(about) = self.0.get_mut(&id).filter(|about| about.page) else {
+            return Err(io::ErrorKind::NotADirectory.into());
+        };
+        let mut aside = OsString::new();
+        for index in 0.. {
+            aside = format!(".wget-{}-{index}", std::process::id()).into();
+            match page.publish(&entry(parent, &aside), false) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                result => {
+                    result?;
+                    break;
+                }
+            }
+        }
+        let aside = entry(parent, &aside);
+        let made = page.create_directory(0o777);
+        let empty = made.is_ok();
+        let moved = made.and_then(|()| {
+            let directory = Some(page.open_component(false)?);
+            aside.publish(&entry(&directory, OsStr::new("index.html")), false)
+        });
+        if moved.is_err() {
+            // Put the page back under its own name.
+            if empty {
+                let _ = page.remove(true);
+            }
+            let _ = aside.publish(&page, false);
+        }
+        about.nested = true;
+        moved
+    }
+}
+
+/// How much went to an output that takes nothing back, and a sum of it, which
+/// tells whether a server sends the same bytes again.
+struct Taken {
+    size: u64,
+    sum: u64,
+}
+impl Default for Taken {
+    /// The 64-bit FNV-1a hash (RFC 9923).
+    fn default() -> Self {
+        Self {
+            size: 0,
+            sum: 0xcbf2_9ce4_8422_2325,
+        }
+    }
+}
+impl Taken {
+    fn add(&mut self, data: &[u8]) {
+        self.size += data.len() as u64;
+        self.sum = data.iter().fold(self.sum, |sum, byte| {
+            (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3)
+        });
+    }
+}
+/// Write what such an output does not have yet.
+struct Onward<'a> {
+    out: Box<dyn Write + 'a>,
+    taken: &'a mut Taken,
+    /// What the server sent again so far, while it is not all of that.
+    again: Option<Taken>,
+}
+impl Write for Onward<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if let Some(again) = &mut self.again {
+            let left = self.taken.size - again.size;
+            let n = left.min(data.len() as u64) as usize;
+            again.add(&data[..n]);
+            if again.size == self.taken.size {
+                if again.sum != self.taken.sum {
+                    return Err(changed());
+                }
+                self.again = None;
+            }
+            return Ok(n);
+        }
+        let n = self.out.write(data)?;
+        self.taken.add(&data[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> Result<()> {
+        // The file is shorter now.
+        if self.again.is_some() {
+            return Err(changed());
+        }
+        self.out.flush()
+    }
+}
+
+/// Errors with the text of the system.
+const ENOENT: i32 = 2;
+const EISDIR: i32 = 21;
+
+#[derive(Default)]
+pub(super) struct Target {
+    /// The directory of the file, once that is open.
+    parent: Option<File>,
+    ready: bool,
+    /// The names of the directories below the -P directory.
+    pub dirs: Vec<OsString>,
+    pub name: OsString,
+    /// What a file that does not stay has after its name.
+    pub suffix: String,
+    pub spare: bool,
+    /// The file is the output of -O.
+    single: bool,
+    /// The file belongs to this program, so another run replaces it.
+    fixed: bool,
+    pub file: Option<File>,
+    /// How much of the file is there already.
+    pub offset: u64,
+    pub modified: Option<SystemTime>,
+    /// This run wrote to the file.
+    pub written: bool,
+    /// The output is standard output, a pipe, or a character device. It takes
+    /// nothing back, so another try sends it only the rest.
+    onward: bool,
+    taken: Taken,
+    /// The ETag and Last-Modified fields, or what FTP has in their place, and the
+    /// size of the file that `taken` is a part of.
+    version: [Option<Vec<u8>>; 3],
+    /// Where the file starts in the output of -O.
+    start: u64,
+    /// The file holds a page named like a directory.
+    pub nested: bool,
+}
+impl Options {
+    /// Whether a download that finds its name taken replaces that file.
+    /// Others take the next free number.
+    fn replaces(&self) -> bool {
+        self.resume || self.timestamp || self.unlink || self.walks() && self.tree()
+    }
+    /// The name of a file as the messages have it.
+    pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> String {
+        match &self.output {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => self.placed(dirs, name),
+        }
+    }
+    /// The same for a file that -O does not take.
+    pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> String {
+        let mut path = Vec::new();
+        if let Some(prefix) = &self.prefix {
+            let mut prefix = prefix.as_bytes();
+            while let [rest @ .., b'/'] = prefix {
+                if rest.is_empty() {
+                    break;
+                }
+                prefix = rest;
+            }
+            path.extend(prefix);
+        }
+        for part in dirs.iter().map(|dir| &**dir).chain([name]) {
+            if !path.is_empty() && !path.ends_with(b"/") {
+                path.push(b'/');
+            }
+            path.extend(part.as_bytes());
+        }
+        String::from_utf8_lossy(&path).into_owned()
+    }
+}
+impl Target {
+    /// The file for a URL. Pages `/p` and pages below `/p/` need one name for
+    /// a file and a directory in a recursive HTTP download. The page is then
+    /// kept as `p/index.html`, whichever comes first. If this run already
+    /// filled that name, the later page takes the next free `index.html.1`,
+    /// as a plain download does beside an existing file. It cannot tell whose
+    /// an existing numbered file is, so it leaves that alone.
+    pub fn new(job: &Job, url: &Url, suffix: &str) -> Result<Self> {
+        let opt = job.opt;
+        let mut target = Self {
+            dirs: opt.folders(url),
+            name: opt.file_name(url),
+            suffix: suffix.into(),
+            spare: !suffix.is_empty(),
+            single: opt.output.is_some(),
+            offset: opt.start.unwrap_or(0),
+            ..Self::default()
+        };
+        if let Some(name) = &opt.output {
+            target.onward = name == "-";
+            target.name = name.clone();
+            if let Some(file) = &job.output {
+                let about = file.metadata()?;
+                target.onward = !about.is_file() && !about.file_type().is_block_device();
+                if opt.resume && about.is_file() {
+                    target.offset = about.len();
+                } else if !target.onward {
+                    target.start = (&*file).stream_position()?;
+                }
+            }
+            return Ok(target);
+        }
+        target.look(job, url)?;
+        Ok(target)
+    }
+    /// A file of this program, which -O does not take.
+    pub fn apart(job: &Job, url: &Url, name: OsString) -> Result<Self> {
+        let mut target = Self {
+            dirs: job.opt.folders(url),
+            name,
+            fixed: true,
+            ..Self::default()
+        };
+        target.look(job, url)?;
+        target.offset = 0;
+        target.modified = None;
+        Ok(target)
+    }
+    /// Find what is there, without changing it.
+    fn look(&mut self, job: &Job, url: &Url) -> Result<()> {
+        let opt = job.opt;
+        let mut parent = None;
+        if let Some(prefix) = &opt.prefix {
+            let Ok(file) = File::open(prefix) else {
+                return Ok(());
+            };
+            parent = Some(file);
+        }
+        for dir in &self.dirs {
+            let Ok(file) = entry(&parent, dir).open_component(false) else {
+                return Ok(());
+            };
+            parent = Some(file);
+        }
+        self.parent = parent;
+        self.ready = true;
+        if opt.adjust && url.scheme != Scheme::Ftp && !self.exists() {
+            // An earlier run learned the type of the file.
+            for suffix in [".html", ".css"] {
+                let mut name = self.name.clone();
+                name.push(suffix);
+                if entry(&self.parent, &name).status().is_ok() {
+                    self.name = name;
+                    break;
+                }
+            }
+        }
+        // What is wrong with the name comes up when there is a file for it.
+        let _ = self.locate(job, url);
+        Ok(())
+    }
+    /// Find the file that the download continues, compares, or replaces.
+    fn locate(&mut self, job: &Job, url: &Url) -> Result<()> {
+        let opt = job.opt;
+        let shares = opt.walks() && opt.tree() && url.scheme != Scheme::Ftp;
+        // A file that does not stay is not what a local one of that name is.
+        while (opt.replaces() || self.fixed) && self.suffix.is_empty() {
+            match entry(&self.parent, &self.name).open_write_nofollow() {
+                Ok(file) => {
+                    let meta = file.metadata()?;
+                    if !meta.is_file() || meta.nlink() != 1 && !opt.unlink {
+                        return Err(io::Error::other("unsafe output file"));
+                    }
+                    if !shares || !job.kept.holds(&file, self.nested)? {
+                        self.file = Some(file);
+                        break;
+                    }
+                    self.name = self.free(&self.name.clone())?;
+                    self.nested = true;
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                Err(e) if shares && e.kind() == io::ErrorKind::IsADirectory => {
+                    let name = std::mem::replace(&mut self.name, "index.html".into());
+                    self.parent = Some(entry(&self.parent, &name).open_component(false)?);
+                    self.dirs.push(name);
+                    self.nested = true;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(file) = &self.file {
+            if opt.resume {
+                self.offset = file.metadata()?.len()
+            }
+            if opt.timestamp {
+                self.modified = Some(file.metadata()?.modified()?)
+            }
+        }
+        Ok(())
+    }
+    /// The first name with a number that no file has.
+    fn free(&self, name: &OsStr) -> Result<OsString> {
+        for index in 1u64.. {
+            let name = numbered(name, index);
+            match entry(&self.parent, &name).status() {
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(name),
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!("a directory has fewer files than there are numbers")
+    }
+    /// The name that the file will get, as the messages have it.
+    pub fn planned(&self, opt: &Options) -> String {
+        if !self.single && self.ready && self.file.is_none() && !opt.replaces() {
+            if self.exists() && opt.backups == 0 {
+                if let Ok(name) = self.free(&self.whole()) {
+                    return opt.placed(&self.dirs, &name);
+                }
+            }
+        }
+        self.shown(opt)
+    }
+    fn whole(&self) -> OsString {
+        let mut name = self.name.clone();
+        name.push(&self.suffix);
+        name
+    }
+    pub fn shown(&self, opt: &Options) -> String {
+        match self.single {
+            true => opt.shown(&[], &self.name),
+            false => opt.placed(&self.dirs, &self.whole()),
+        }
+    }
+    /// Take the name that a reply gives the file.
+    pub fn rename(&mut self, job: &Job, url: &Url, name: OsString) {
+        if self.single || name == self.name {
+            return;
+        }
+        self.name = name;
+        self.file = None;
+        self.modified = None;
+        self.offset = job.opt.start.unwrap_or(0);
+        if self.ready {
+            let _ = self.locate(job, url);
+        }
+    }
+    /// Whether there is a file of this name.
+    pub fn exists(&self) -> bool {
+        self.ready && entry(&self.parent, &self.name).status().is_ok()
+    }
+    /// The file, to read it.
+    pub fn read(&self) -> Result<File> {
+        if !self.ready {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let file = entry(&self.parent, &self.whole()).open_read_nofollow()?;
+        if let Some(saved) = &self.file {
+            if identity(&file)? != identity(saved)? {
+                return Err(io::Error::other("local file changed"));
+            }
+        }
+        Ok(file)
+    }
+    /// Remove what this run wrote.
+    pub fn remove(&self) -> Result<()> {
+        if !self.ready || !self.written {
+            return Err(io::Error::from_raw_os_error(ENOENT));
+        }
+        entry(&self.parent, &self.whole()).remove(false)
+    }
+    /// The file as it came, if -k -K changed it.
+    pub fn original(&self, opt: &Options) -> Option<File> {
+        let mut name = self.name.clone();
+        name.push(".orig");
+        let file = || entry(&self.parent, &name).open_read_nofollow().ok();
+        opt.backup.then(file)?
+    }
+    /// The size to compare with the server's.
+    pub fn size(&self, opt: &Options) -> Option<u64> {
+        let original = self.original(opt);
+        let file = original.as_ref().or(self.file.as_ref())?;
+        Some(file.metadata().ok()?.len())
+    }
+    /// Whether another try can ask for the rest. What was a list or compressed
+    /// comes whole again, which only a file can start over with.
+    pub fn stuck(&self, whole: bool) -> bool {
+        whole && self.taken.size > 0
+    }
+    /// Get ready for another try after a transfer that failed.
+    pub fn again(&mut self, job: &Job, whole: bool) -> Result<()> {
+        if !self.written {
+            return Ok(());
+        }
+        self.modified = None;
+        if self.onward {
+            self.offset = self.taken.size;
+            return Ok(());
+        }
+        let output = job.output.as_ref().filter(|_| self.single);
+        let Some(file) = output.or(self.file.as_ref()) else {
+            return Ok(());
+        };
+        let about = file.metadata()?;
+        let lead = job.opt.start.unwrap_or(0);
+        // A block device has no length to continue from.
+        self.offset = if whole || !about.is_file() {
+            lead
+        } else {
+            about.len() - self.start + lead
+        };
+        Ok(())
+    }
+    /// Check that a reply is about the file that the output has a part of.
+    pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2]) -> Result<()> {
+        if !self.onward {
+            return Ok(());
+        }
+        if size.is_some_and(|n| n < self.taken.size) {
+            return Err(changed());
+        }
+        let size = size.map(|n| n.to_string().into_bytes());
+        let version = [marks[0].map(Vec::from), marks[1].map(Vec::from), size];
+        if self.taken.size == 0 {
+            self.version = version;
+            return Ok(());
+        }
+        let mut pairs = self.version.iter().zip(&version);
+        if pairs.any(|(old, new)| old.is_some() && new.is_some() && old != new) {
+            return Err(changed());
+        }
+        Ok(())
+    }
+    /// Make the directories.
+    pub fn enter(&mut self, job: &mut Job<'_>, url: &Url) -> Result<()> {
+        let opt = job.opt;
+        let fail = |depth: usize, e: io::Error| {
+            let (dirs, name) = match depth {
+                0 => (&[][..], OsStr::new("")),
+                _ => (&self.dirs[..depth - 1], &*self.dirs[depth - 1]),
+            };
+            let place = opt.placed(dirs, name);
+            let place = place.trim_end_matches('/');
+            opt.note(format_args!("{place}: {}\n", bu_inet::reason(&e)));
+            e
+        };
+        if !self.ready {
+            let mut parent = None;
+            if let Some(prefix) = &opt.prefix {
+                std::fs::create_dir_all(prefix).map_err(|e| fail(0, e))?;
+                parent = Some(File::open(prefix)?);
+            }
+            for (index, name) in self.dirs.iter().enumerate() {
+                let dir = entry(&parent, name);
+                if let Err(e) = dir.create_directory(0o777) {
+                    if e.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(fail(index + 1, e));
+                    }
+                }
+                let mut opened = dir.open_component(false);
+                let file = |e: &io::Error| e.kind() == io::ErrorKind::NotADirectory;
+                if opt.walks() && url.scheme != Scheme::Ftp && opened.as_ref().is_err_and(file) {
+                    let moved = job.kept.make_room(&parent, name);
+                    opened = moved.and_then(|()| dir.open_component(false));
+                }
+                parent = Some(opened.map_err(|e| fail(index + 1, e))?);
+            }
+            self.parent = parent;
+            self.ready = true;
+        }
+        Ok(())
+    }
+    /// Make the directories and the file.
+    fn make(&mut self, job: &mut Job<'_>, url: &Url) -> Result<()> {
+        let opt = job.opt;
+        if self.ready && self.file.is_some() && !opt.unlink {
+            return Ok(());
+        }
+        self.enter(job, url)?;
+        if self.file.is_none() {
+            self.locate(job, url)?;
+        }
+        if opt.unlink && self.file.take().is_some() {
+            entry(&self.parent, &self.name).remove(false)?;
+        }
+        if self.file.is_some() {
+            return Ok(());
+        }
+        let name = self.whole();
+        let temporary = !self.suffix.is_empty();
+        if opt.backups > 0 && !temporary {
+            self.rotate(&name, opt.backups.into())?;
+        }
+        let mode = if temporary { 0o600 } else { 0o666 };
+        for index in 0.. {
+            let own = numbered(&name, index);
+            match entry(&self.parent, &own).create_new(mode) {
+                Ok(file) => {
+                    self.file = Some(file);
+                    self.name = own;
+                    self.suffix.clear();
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    let about = entry(&self.parent, &own).status()?;
+                    if about.st_mode & 0o170_000 == 0o040_000 {
+                        return Err(io::Error::from_raw_os_error(EISDIR));
+                    }
+                    if (opt.replaces() || self.fixed) && !temporary {
+                        return Err(e);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+    /// Move the file with this name, and those with a number after it, one
+    /// number up.
+    fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
+        for index in (0..count).rev() {
+            let (old, new) = (numbered(name, index), numbered(name, index + 1));
+            match entry(&self.parent, &old).rename(&entry(&self.parent, &new)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// Get the file ready, from `offset` on if `append` is set. An error is
+    /// told here.
+    pub fn open(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
+        let opt = job.opt;
+        let result = self.prepare(job, url, append);
+        result.map_err(|e| {
+            let (name, reason) = (self.shown(opt), bu_inet::reason(&e));
+            opt.note(format_args!("{name}: {reason}\n"));
+            self.unwritable(opt, &e)
+        })
+    }
+    /// Say that a write failed.
+    pub fn unwritable(&self, opt: &Options, error: &io::Error) -> io::Error {
+        let name = bu_quote::locale(self.shown(opt));
+        opt.say(format_args!("\n"));
+        if error.kind() == io::ErrorKind::InvalidData {
+            // The server is at fault, not the output.
+            opt.note(format_args!("wget: {error}\n"));
+            return told(4);
+        }
+        opt.note(format_args!(
+            "Cannot write to {name} ({}).\n",
+            bu_inet::reason(error)
+        ));
+        told(3)
+    }
+    fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
+        if !self.single {
+            self.make(job, url)?;
+        }
+        let first = !std::mem::replace(&mut self.written, true);
+        if self.onward {
+            return Ok(());
+        }
+        let lead = job.opt.start.unwrap_or(0);
+        let output = job.output.as_ref().filter(|_| self.single);
+        let Some(mut file) = output.or(self.file.as_ref()) else {
+            return Ok(());
+        };
+        let regular = file.metadata()?.is_file();
+        let place = self.start + if append { self.offset - lead } else { 0 };
+        if append && regular {
+            let fresh = first && lead > 0;
+            if file.seek(SeekFrom::End(0))? != place && !fresh {
+                return Err(io::Error::other("partial file changed during transfer"));
+            }
+        } else if regular {
+            file.set_len(place)?;
+        }
+        file.seek(SeekFrom::Start(place))?;
+        Ok(())
+    }
+    /// Where the bytes of the file go. `append` is that of `open`.
+    pub fn writer<'a>(&'a mut self, job: &'a Job<'_>, append: bool) -> Box<dyn Write + 'a> {
+        self.writer_to(job.output.as_ref(), append)
+    }
+    /// The same, with the output of -O.
+    pub fn writer_to<'a>(
+        &'a mut self,
+        output: Option<&'a File>,
+        append: bool,
+    ) -> Box<dyn Write + 'a> {
+        let output = output.filter(|_| self.single);
+        if self.onward {
+            let again = !append && self.taken.size > 0;
+            return Box::new(Onward {
+                out: match output {
+                    Some(file) => Box::new(file),
+                    None => Box::new(io::stdout().lock()),
+                },
+                taken: &mut self.taken,
+                again: again.then(Taken::default),
+            });
+        }
+        match output.or(self.file.as_ref()) {
+            Some(file) => Box::new(file),
+            None => Box::new(io::sink()),
+        }
+    }
+    /// Give the file the time that the server has for it.
+    pub fn stamp(&self, job: &Job, time: Option<SystemTime>) -> Result<()> {
+        let output = job.output.as_ref().filter(|_| self.single);
+        let file = output.or(self.file.as_ref());
+        let (Some(file), Some(time)) = (file, time.filter(|_| !job.opt.no_times)) else {
+            return Ok(());
+        };
+        if file.metadata()?.is_file() {
+            file.set_modified(time)?;
+        }
+        Ok(())
+    }
+}

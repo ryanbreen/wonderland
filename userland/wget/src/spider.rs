@@ -8,65 +8,48 @@ use super::*;
 use bu_walk::matches_bytes;
 use links::Links;
 use std::{
-    collections::{hash_map::RandomState, HashMap, HashSet, VecDeque},
+    collections::{hash_map::RandomState, HashSet, VecDeque},
     hash::BuildHasher,
     rc::Rc,
 };
 
 struct Link {
     base: Rc<Url>,
+    /// The page with the link, which is not the base if that says so.
+    page: Option<Rc<Url>>,
     reference: Box<[u8]>,
     depth: usize,
 }
 
-/// What this walk knows about a file it saved.
-#[derive(Clone, Copy, Default)]
-struct Saved {
-    /// The whole file is a page of this walk.
-    page: bool,
-    /// A page that shares its name with a directory, stored inside it.
-    nested: bool,
-}
-
 pub(super) struct Walk {
     root: Url,
-    /// The same host over HTTPS, once a redirect has led there.
-    secure: Option<Url>,
     seen: HashSet<[u64; 2]>,
     keys: [RandomState; 2],
     pending: VecDeque<Link>,
-    saved: HashMap<(u64, u64), Saved>,
-    pub robots: Option<Vec<u8>>,
-    /// The robots.txt of other hosts, by origin, for -H.
-    pub others: HashMap<Vec<u8>, Vec<u8>>,
-    pub auth: auth::Auth,
 }
 impl Walk {
-    pub fn new(root: Url, login: Option<auth::Login>) -> Self {
+    pub fn new(root: Url) -> Self {
         let mut walk = Self {
             root: root.clone(),
-            secure: None,
             seen: HashSet::new(),
             keys: Default::default(),
             pending: VecDeque::new(),
-            saved: HashMap::new(),
-            robots: None,
-            others: HashMap::new(),
-            auth: auth::Auth::new(root.clone(), login),
         };
         walk.visit(&root);
         walk.pending.push_back(Link {
             base: Rc::new(root),
+            page: None,
             reference: Box::default(),
             depth: 0,
         });
         walk
     }
-    pub fn next(&mut self) -> Option<(Url, usize)> {
+    /// The next URL, the page that led to it, and how far it is from the root.
+    pub fn next(&mut self) -> Option<(Url, Option<Rc<Url>>, usize)> {
         while let Some(link) = self.pending.pop_front() {
-            // enqueue admits only references that resolve.
-            if let Ok(url) = link.base.resolve(&link.reference) {
-                return Some((url, link.depth));
+            // Only references that resolve are queued.
+            if let Ok(url) = web::resolve(&link.base, &link.reference) {
+                return Some((url, link.page, link.depth));
             }
         }
         None
@@ -76,6 +59,10 @@ impl Walk {
     fn visit(&mut self, url: &Url) -> bool {
         let id = [0, 1].map(|i| self.keys[i].hash_one(url));
         self.seen.insert(id)
+    }
+    fn visited(&self, url: &Url) -> bool {
+        self.seen
+            .contains(&[0, 1].map(|i| self.keys[i].hash_one(url)))
     }
     pub fn descend(&self, opt: &Options, depth: usize) -> bool {
         opt.recursive
@@ -90,138 +77,109 @@ impl Walk {
     pub fn reads(&self, opt: &Options, depth: usize) -> bool {
         opt.requisites || self.descend(opt, depth)
     }
-    /// Whether the URL is on the server that the walk began at.
-    pub fn home(&self, url: &Url, no_parent: bool) -> bool {
-        self.root.allows(url, no_parent)
-            || self
-                .secure
-                .as_ref()
-                .is_some_and(|root| root.allows(url, no_parent))
+    /// Whether the URL is above the directory that the walk began in. A site
+    /// that moved to HTTPS still has the same directories, but another port
+    /// has another site.
+    fn above(&self, url: &Url) -> bool {
+        self.root.host == url.host
+            && (self.root.port == url.port || self.root.scheme != url.scheme)
+            && !url.path().starts_with(self.root.dir())
     }
-    pub fn enqueue(
-        &mut self,
-        base: &Rc<Url>,
+    /// Why the options leave a link out, by the names that --rejected-log
+    /// uses.
+    fn judge(
+        &self,
+        url: &Url,
         reference: &[u8],
         depth: usize,
         opt: &Options,
-    ) -> Result<()> {
-        let Ok(url) = base.resolve(reference) else {
-            return Ok(());
-        };
-        let home = self.home(&url, false);
-        let near = if home {
-            self.home(&url, opt.no_parent)
-        } else {
-            opt.span && url.scheme != Scheme::Ftp
-        };
+    ) -> Option<&'static str> {
+        let ftp = url.scheme == Scheme::Ftp;
         let relative = !reference.starts_with(b"/") && !reference.windows(3).any(|w| w == b"://");
-        // An unwanted page can still lead to wanted files.
-        let useful = wants(opt, &url) || leads(&url) && self.reads(opt, depth + 1);
-        if !near || opt.relative && !relative || !follows(opt, &url) || !useful {
-            return Ok(());
-        }
-        let full = |_| io::Error::other("not enough memory to follow more links");
-        self.seen.try_reserve(1).map_err(full)?;
-        self.pending.try_reserve(1).map_err(full)?;
-        if self.visit(&url)
-            && !self
-                .robots
-                .as_deref()
-                .is_some_and(|rules| home && blocked(rules, url.path()))
-        {
-            self.pending.push_back(Link {
-                base: base.clone(),
-                reference: reference.into(),
-                depth: depth + 1,
-            });
-        }
-        Ok(())
+        // The list has nothing to say about the page of a directory, and
+        // other unwanted pages can still lead to wanted files.
+        let useful =
+            || last(url).is_empty() || wants(opt, url) || leads(url) && self.reads(opt, depth + 1);
+        let home = url.host == self.root.host;
+        let regex = |pattern: &Option<Pattern>, wanted: bool| match pattern {
+            Some(pattern) => pattern.fits(show(url).as_bytes()) == wanted,
+            None => true,
+        };
+        [
+            ("BLACKLIST", self.visited(url)),
+            ("NOTHTTPS", opt.https_only && url.scheme != Scheme::Https),
+            (
+                "NONHTTP",
+                ftp && !opt.follow_ftp && self.root.scheme != Scheme::Ftp,
+            ),
+            ("ABSOLUTE", opt.relative && !relative),
+            ("DOMAIN", !resides(opt, url)),
+            ("PARENT", opt.no_parent && self.above(url)),
+            ("LIST", !inside(opt, url)),
+            (
+                "REGEX",
+                !regex(&opt.accept_regex, true) || !regex(&opt.reject_regex, false),
+            ),
+            ("RULES", !useful()),
+            ("SPANNEDHOST", !home && !opt.span),
+        ]
+        .into_iter()
+        .find_map(|(reason, out)| out.then_some(reason))
     }
-    /// Queue the links of a page read from `page`.
-    pub fn follow(&mut self, page: &Url, links: Links, depth: usize, opt: &Options) -> Result<()> {
-        // A site that moved to HTTPS often still writes http:// links. Accept
-        // the origin the user gave and the one its redirect led to.
-        if self.secure.is_none()
-            && self.root.scheme == Scheme::Http
-            && page.scheme == Scheme::Https
-            && self.root.host == page.host
-        {
-            let mut root = self.root.clone();
-            root.scheme = page.scheme;
-            root.port = page.port;
-            self.secure = Some(root);
-        }
+    /// Queue the links of a page read from `page`. `barred` asks the rules for
+    /// robots of a link that passes the others.
+    pub fn follow(
+        &mut self,
+        page: &Url,
+        links: Links,
+        depth: usize,
+        opt: &Options,
+        barred: &mut dyn FnMut(&Url) -> bool,
+    ) -> Result<()> {
         if depth == 0 {
             self.visit(page);
         }
-        let base = links.base.and_then(|base| page.resolve(&base).ok());
-        let base = Rc::new(base.unwrap_or_else(|| page.clone()));
+        // The tags that are left would not have a base among them.
+        let base = links.base.filter(|_| opt.follow_tags.is_empty());
+        let base = base.and_then(|base| web::resolve(page, &base).ok());
+        let page = Rc::new(page.clone());
+        let base = base.map_or(page.clone(), Rc::new);
         let all = !opt.requisites || self.descend(opt, depth);
-        for (link, mark) in links.found.iter().zip(&links.marks) {
-            if all || mark.real && mark.inline {
-                self.enqueue(&base, link, depth, opt)?;
-            }
-        }
-        Ok(())
-    }
-    /// Remember a file once its transfer ended, complete or not. `page` says
-    /// that the transfer wrote the file or found it up to date.
-    pub fn record(&mut self, file: &File, page: bool, nested: bool) -> Result<()> {
-        let saved = self.saved.entry(identity(file)?).or_default();
-        saved.page |= page;
-        saved.nested = nested;
-        Ok(())
-    }
-    /// Whether this walk saved the file, and so has read its links.
-    pub fn saved(&self, file: &File) -> Result<bool> {
-        Ok(self.saved.contains_key(&identity(file)?))
-    }
-    /// Whether another page of this walk needs the file kept as it is. Plain
-    /// pages with one local name replace each other, as `/` and `/index.html`
-    /// do. A nested page and the directory's own index can differ.
-    pub fn holds(&self, file: &File, nested: bool) -> Result<bool> {
-        Ok(self
-            .saved
-            .get(&identity(file)?)
-            .is_some_and(|saved| nested || saved.nested))
-    }
-    /// A directory needs the name of a page this walk saved. Turn the page
-    /// into the directory's index.html. Leave other files alone.
-    pub fn make_room(&mut self, parent: &Option<File>, name: &OsStr) -> Result<()> {
-        let page = entry(parent, name);
-        let id = identity(&page.open_read_nofollow()?)?;
-        let Some(saved) = self.saved.get_mut(&id).filter(|saved| saved.page) else {
-            return Err(io::Error::other(
-                "a file that is not a page of this download has the name of a directory",
-            ));
+        let named = |tags: &[Vec<u8>], tag: &str| {
+            tags.iter()
+                .any(|own| own.eq_ignore_ascii_case(tag.as_bytes()))
         };
-        let mut aside = OsString::new();
-        for index in 0.. {
-            aside = format!(".wget-{}-{index}", std::process::id()).into();
-            match page.publish(&entry(parent, &aside), false) {
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                result => {
-                    result?;
-                    break;
+        for (link, mark) in links.found.iter().zip(&links.marks) {
+            let plain = mark.tag.is_empty()
+                || (opt.follow_tags.is_empty() || named(&opt.follow_tags, mark.tag))
+                    && !named(&opt.ignore_tags, mark.tag);
+            if !(all || mark.inline) || !plain {
+                continue;
+            }
+            let Ok(url) = web::resolve(&base, link) else {
+                continue;
+            };
+            let mut reason = self.judge(&url, link, depth, opt);
+            if reason.is_none() {
+                let full = |_| io::Error::other("not enough memory to follow more links");
+                self.seen.try_reserve(1).map_err(full)?;
+                self.pending.try_reserve(1).map_err(full)?;
+                self.visit(&url);
+                if !opt.no_robots && url.scheme != Scheme::Ftp && barred(&url) {
+                    reason = Some("ROBOTS");
                 }
             }
-        }
-        let aside = entry(parent, &aside);
-        let made = page.create_directory(0o777);
-        let empty = made.is_ok();
-        let moved = made.and_then(|()| {
-            let directory = Some(page.open_component(false)?);
-            aside.publish(&entry(&directory, OsStr::new("index.html")), false)
-        });
-        if moved.is_err() {
-            // Put the page back under its own name.
-            if empty {
-                let _ = page.remove(true);
+            match reason {
+                Some(reason) => reject(opt, reason, &url, link, &page)?,
+                None => self.pending.push_back(Link {
+                    base: base.clone(),
+                    page: Some(page.clone()),
+                    reference: link.clone(),
+                    depth: depth + 1,
+                }),
             }
-            let _ = aside.publish(&page, false);
         }
-        saved.nested = true;
-        moved
+        Ok(())
     }
     #[cfg(test)]
     pub fn queue(&self) -> Vec<Url> {
@@ -231,12 +189,71 @@ impl Walk {
             .collect()
     }
 }
-pub fn identity(file: &File) -> Result<(u64, u64)> {
-    let meta = file.metadata()?;
-    Ok((meta.dev(), meta.ino()))
+
+/// Start the file of --rejected-log.
+pub(super) fn begin_log(opt: &Options) -> Result<()> {
+    let Some(name) = &opt.rejected_log else {
+        return Ok(());
+    };
+    let mut row = "REASON".to_string();
+    let parts = "URL SCHEME HOST PORT PATH PARAMS QUERY FRAGMENT";
+    for side in ["U", "P"] {
+        for part in parts.split(' ') {
+            row += &format!("\t{side}_{part}");
+        }
+    }
+    std::fs::write(name, row + "\n")
 }
-/// Whether -I, -X, -D, and --exclude-domains let the walk go to a URL.
-fn follows(opt: &Options, url: &Url) -> bool {
+/// Add a line for a link that is not followed.
+fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Result<()> {
+    let Some(name) = &opt.rejected_log else {
+        return Ok(());
+    };
+    let mut row = reason.as_bytes().to_vec();
+    for (url, fragment) in [(url, split(link, b'#').1), (page, &b""[..])] {
+        let name = match url.scheme {
+            Scheme::Http => "SCHEME_HTTP",
+            Scheme::Https => "SCHEME_HTTPS",
+            Scheme::Ftp => "SCHEME_FTP",
+        };
+        let (path, query) = split(&url.target[1..], b'?');
+        row.extend(format!("\t{}\t{name}\t", show(url).replace(':', "%3A")).bytes());
+        row.extend(&url.host);
+        row.extend(format!("\t{}\t", url.port).bytes());
+        row.extend([path, b"\t\t", query, b"\t", fragment].concat());
+    }
+    row.push(b'\n');
+    OpenOptions::new().append(true).open(name)?.write_all(&row)
+}
+
+/// A regular expression of --accept-regex or --reject-regex.
+pub(super) enum Pattern {
+    Posix(bu_regex::Regex),
+    Perl(bu_pcre::Regex),
+}
+impl Pattern {
+    pub fn new(text: &[u8], perl: bool) -> std::result::Result<Self, String> {
+        if perl {
+            let regex = bu_pcre::Regex::new_bytes(text);
+            return regex.map(Self::Perl).map_err(|e| e.to_string());
+        }
+        let options = bu_regex::Options {
+            extended: true,
+            ..Default::default()
+        };
+        let regex = bu_regex::Regex::new_bytes(text, options);
+        regex.map(Self::Posix).map_err(|e| e.to_string())
+    }
+    fn fits(&self, text: &[u8]) -> bool {
+        match self {
+            Self::Posix(regex) => regex.is_match_bytes(text).unwrap_or(false),
+            Self::Perl(regex) => regex.is_match_bytes(text).unwrap_or(false),
+        }
+    }
+}
+
+/// Whether -D and --exclude-domains let the walk go to a host.
+fn resides(opt: &Options, url: &Url) -> bool {
     let host = |domain: &Vec<u8>| {
         let domain = domain
             .strip_prefix(b".")
@@ -245,6 +262,10 @@ fn follows(opt: &Options, url: &Url) -> bool {
         let rest = url.host.strip_suffix(&domain[..]);
         rest.is_some_and(|rest| rest.is_empty() || rest.ends_with(b"."))
     };
+    (opt.domains.is_empty() || opt.domains.iter().any(host)) && !opt.other_domains.iter().any(host)
+}
+/// Whether -I and -X let the walk go to a directory.
+pub(super) fn inside(opt: &Options, url: &Url) -> bool {
     let path = url::decode(url.dir());
     let path = path.strip_suffix(b"/").unwrap_or(&path);
     // A plain name covers what is below it. A pattern stands for whole
@@ -256,16 +277,20 @@ fn follows(opt: &Options, url: &Url) -> bool {
         if wild(name) {
             let (names, parts) = (name.split(|b| *b == b'/'), path.split(|b| *b == b'/'));
             names.clone().count() == parts.clone().count()
-                && names.zip(parts).all(|(n, p)| matches_bytes(n, p, false))
+                && names
+                    .zip(parts)
+                    .all(|(n, p)| matches_bytes(n, p, opt.ignore_case))
         } else {
-            path.strip_prefix(name)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/"))
+            path.get(..name.len()).is_some_and(|start| {
+                if opt.ignore_case {
+                    start.eq_ignore_ascii_case(name)
+                } else {
+                    start == name
+                }
+            }) && matches!(path.get(name.len()), None | Some(b'/'))
         }
     };
-    (opt.domains.is_empty() || opt.domains.iter().any(host))
-        && !opt.other_domains.iter().any(host)
-        && (opt.include.is_empty() || opt.include.iter().any(inside))
-        && !opt.exclude.iter().any(inside)
+    (opt.include.is_empty() || opt.include.iter().any(inside)) && !opt.exclude.iter().any(inside)
 }
 fn wild(name: &[u8]) -> bool {
     name.iter().any(|b| b"*?[".contains(b))
@@ -274,20 +299,27 @@ fn last(url: &Url) -> &[u8] {
     &url.path()[url.dir().len()..]
 }
 /// Whether -A and -R keep a file. Each entry is a suffix, or a pattern for
-/// the whole name. The query is not a part of the name.
-pub(super) fn wants(opt: &Options, url: &Url) -> bool {
-    let name = match last(url) {
-        b"" => b"index.html".to_vec(),
-        name => url::decode(name),
-    };
+/// the whole name.
+pub(super) fn fits(opt: &Options, name: &[u8]) -> bool {
     let fits = |entry: &Vec<u8>| {
         if wild(entry) {
-            matches_bytes(entry, &name, false)
-        } else {
-            name.ends_with(entry)
+            return matches_bytes(entry, name, opt.ignore_case);
         }
+        let start = name.len().checked_sub(entry.len());
+        let end = start.map(|start| &name[start..]);
+        end.is_some_and(|end| match opt.ignore_case {
+            true => end.eq_ignore_ascii_case(entry),
+            false => end == entry,
+        })
     };
     (opt.accept.is_empty() || opt.accept.iter().any(fits)) && !opt.reject.iter().any(fits)
+}
+/// Whether they keep the file of a URL. The query is not a part of the name.
+pub(super) fn wants(opt: &Options, url: &Url) -> bool {
+    match last(url) {
+        b"" => fits(opt, opt.names.page.as_deref().unwrap_or(b"index.html")),
+        name => fits(opt, &url::decode(name)),
+    }
 }
 /// Whether the name says that the URL has links.
 fn leads(url: &Url) -> bool {

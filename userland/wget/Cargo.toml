@@ -15,6 +15,9 @@ bu-tls = { path = "../crates/bu-tls" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-quote = { path = "../crates/bu-quote" }
 bu-ftp = { path = "../crates/bu-ftp" }
+bu-flate = { path = "../crates/bu-flate" }
+bu-pcre = { path = "../crates/bu-pcre" }
+bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 bu-walk = { path = "../crates/bu-walk" }
