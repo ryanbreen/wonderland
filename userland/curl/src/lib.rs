@@ -20,6 +20,7 @@ mod request;
 mod route;
 mod store;
 mod table;
+mod tls;
 mod trace;
 mod transfer;
 mod variable;

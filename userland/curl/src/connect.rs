@@ -4,13 +4,13 @@ use super::*;
 use crate::request::{agent, field};
 use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
-use crate::{meter, report::Report, trace};
+use crate::{meter, report::Report, tls, trace};
 use bu_http::auth::Gate;
 use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Paced, Response};
 use bu_inet::{socks, Family};
 use bu_sys::accounts::session::{wait_ready, Ready};
-use bu_tls::{Authorities, Client, Fault, Identity, IdentityError, Trust, Version};
+use bu_tls::Fault;
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
@@ -382,12 +382,12 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
+fn introduce(opts: &Options, (server, own): (End, End), wire: &mut Wire) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
     }
-    let ((to, port), (from, own)) = connection.ends();
+    let ((to, port), (from, own)) = (server, own);
     let line = if own == 0 {
         b"PROXY UNKNOWN\r\n".to_vec()
     } else {
@@ -396,7 +396,7 @@ fn introduce(opts: &Options, connection: &mut Connection) -> Result<()> {
         let ports = format!("{own} {port}\r\n");
         [b"PROXY", kind, from, &to, ports.as_bytes()].join(&b' ')
     };
-    connection.write_all(&line).map_err(sending)
+    wire.write_all(&line).map_err(sending)
 }
 /// The addresses that --resolve gives a name. The last entry for a name or for
 /// the wildcard counts, and one for the name goes before the wildcard.
@@ -652,7 +652,7 @@ fn ask(
     shared: &Shared,
     proxy: &Proxy,
     (name, port): (&[u8], u16),
-    stream: &mut Connection,
+    stream: &mut Wire,
 ) -> Result<()> {
     let login = proxy.login.as_deref().map(|login| split(login, b':'));
     let literal = bu_inet::parse_ip(name).map(|ip| SocketAddr::new(ip, port));
@@ -704,9 +704,14 @@ fn tunnel(
     (name, port): (&[u8], u16),
     proxy: &Proxy,
     gate: Option<&mut Gate>,
-    stream: &mut Connection,
+    mut stream: Wire,
+    two: bool,
     info: &mut Report,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<(Wire, Vec<u8>)>> {
+    trace::info(&format!(
+        "CONNECT tunnel: HTTP/{} negotiated",
+        if two { "2" } else { "1.1" }
+    ));
     let place = if name.contains(&b':') {
         let bare = split(name, b'%').0;
         [b"[", bare, format!("]:{port}").as_bytes()].concat()
@@ -729,8 +734,9 @@ fn tunnel(
     let mut gate = gate;
     let asked = gate.as_mut().and_then(|g| g.field(b"CONNECT", &place, b""));
     let known = asked.is_some();
-    if let Some(login) = proxy.field().or(asked) {
-        own(&mut ask, b"Proxy-Authorization", &login)?;
+    let login = proxy.field().or(asked);
+    if let Some(login) = &login {
+        own(&mut ask, b"Proxy-Authorization", login)?;
     }
     if !agent(opts).is_empty() {
         own(&mut ask, b"User-Agent", agent(opts))?;
@@ -744,6 +750,20 @@ fn tunnel(
     }
     ask.extend(b"\r\n");
     let shown = String::from_utf8_lossy(&place);
+    let known_as = || {
+        if let (Some(field), Some(own)) = (&login, &proxy.login) {
+            let kind = String::from_utf8_lossy(split(field, b' ').0);
+            let user = String::from_utf8_lossy(split(own, b':').0);
+            trace::info(&format!("Proxy auth using {kind} with user '{user}'"));
+        }
+    };
+    if two {
+        known_as();
+        trace::info(&format!("Establish HTTP/2 proxy tunnel to {shown}"));
+        return tunnel_two(opts, &ask, gate.filter(|_| !known), stream, info);
+    }
+    trace::info("allocate connect buffer");
+    known_as();
     trace::info(&format!("Establish HTTP proxy tunnel to {shown}"));
     stream.write_all(&ask).map_err(sending)?;
     trace::asked(&ask);
@@ -767,7 +787,7 @@ fn tunnel(
     if (200..300).contains(&reply.status) {
         let status = reply.status;
         trace::info(&format!("CONNECT tunnel established, response {status}"));
-        return Ok(Some(head));
+        return Ok(Some((stream, head)));
     }
     let any = opts.has("proxy-anyauth");
     let gate = gate.filter(|_| reply.status == 407 && !known);
@@ -776,6 +796,47 @@ fn tunnel(
     }
     let text = format!("CONNECT tunnel failed, response {}", reply.status);
     Err(message(56, text))
+}
+
+/// A proxy that gave no tunnel over HTTP/2.
+pub(crate) const LOST: Error = (56, "Failure when receiving data from the peer");
+/// The same over HTTP/2, where the tunnel is one stream.
+fn tunnel_two(
+    opts: &Options,
+    ask: &[u8],
+    gate: Option<&mut Gate>,
+    stream: Wire,
+    info: &mut Report,
+) -> Result<Option<(Wire, Vec<u8>)>> {
+    let lost = |e: io::Error| if transport(e) == TIME { TIME } else { LOST };
+    let mut head = Vec::new();
+    info.asked += ask.len() as u64;
+    let (tunnel, reply) = h2::Tunnel::open(stream, ask, &mut head).map_err(lost)?;
+    info.answered += head.len() as u64;
+    info.tunnel = reply.status;
+    if (200..300).contains(&reply.status) {
+        let status = reply.status;
+        trace::info(&format!("CONNECT tunnel established, response {status}"));
+        trace::info("CONNECT phase completed");
+        return Ok(Some((Box::new(tunnel), head)));
+    }
+    let any = opts.has("proxy-anyauth");
+    let gate = gate.filter(|_| reply.status == 407);
+    if gate.is_some_and(|gate| gate.challenge(&reply, any).is_ok()) {
+        return Ok(None);
+    }
+    Err(LOST)
+}
+
+/// Where a connection leads through the proxies on its way.
+pub(crate) struct Reached {
+    /// What carries the bytes, with the TLS and the tunnels of the proxies.
+    pub(crate) wire: Wire,
+    pub(crate) connection: Connection,
+    /// The name of what it is connected to.
+    pub(crate) name: Vec<u8>,
+    /// The proxy that reads the requests speaks HTTP/2.
+    two: bool,
 }
 
 /// Connect to a server, and give its name too. The headers of a proxy that
@@ -790,14 +851,19 @@ pub(crate) fn reach(
     deadline: Option<Instant>,
     headers: &mut Vec<u8>,
     info: &mut Report,
-) -> Result<(Connection, Vec<u8>)> {
+) -> Result<Reached> {
     let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
     if let Some(connection) = local(opts, end, info) {
         info.reached = true;
         info.connects += usize::from(connection.is_ok());
-        return connection.map(|connection| (connection, url.host.clone()));
+        return connection.map(|connection| Reached {
+            wire: Box::new(connection.clone()),
+            connection,
+            name: url.host.clone(),
+            two: false,
+        });
     }
     let (host, port) = route::direct(opts, url)?;
     if (&host, port) != (&url.host, url.port) {
@@ -820,28 +886,66 @@ pub(crate) fn reach(
     let Some(first) = path.proxies.first() else {
         let stream = open(opts, shared, server, unknown(&host), end, info)?;
         info.connects += 1;
-        return Ok((stream, host));
+        return Ok(Reached {
+            wire: Box::new(stream.clone()),
+            connection: stream,
+            name: host,
+            two: false,
+        });
     };
     let name = String::from_utf8_lossy(&first.host);
     let dns = message(5, format!("Could not resolve proxy: {name}"));
     let mut gate = path.proxies.last().and_then(Proxy::gate);
     'fresh: loop {
-        let mut stream = open(opts, shared, (&first.host, first.port), dns, end, info)?;
+        let connection = open(opts, shared, (&first.host, first.port), dns, end, info)?;
         info.connects += 1;
+        let mut wire: Wire = Box::new(connection.clone());
+        let mut two = false;
         for (at, proxy) in path.proxies.iter().enumerate() {
             let next = path.proxies.get(at + 1);
             let next = next.map_or(server, |next| (&next.host[..], next.port));
             if proxy.way != Way::Http {
-                ask(opts, shared, proxy, next, &mut stream)?;
-            } else if path.tunneled {
-                match tunnel(opts, next, proxy, gate.as_mut(), &mut stream, info)? {
-                    Some(reply) => *headers = reply,
+                ask(opts, shared, proxy, next, &mut wire)?;
+                continue;
+            }
+            if proxy.secure {
+                let protocols: &[&[u8]] = if opts.has("proxy-http2") {
+                    &[b"h2", b"http/1.1"]
+                } else if url.scheme == Scheme::Http {
+                    &[]
+                } else {
+                    &[b"http/1.1"]
+                };
+                info.unverified.1 = opts.has("proxy-insecure");
+                let peer = tls::Peer {
+                    side: tls::Side::Proxy,
+                    inner: false,
+                    own: true,
+                    host: &proxy.host,
+                    protocols,
+                };
+                let tls = tls::secure(opts, &peer, wire)?;
+                two = tls.protocol() == Some(b"h2");
+                wire = Box::new(tls);
+            }
+            if path.tunneled {
+                match tunnel(opts, next, proxy, gate.as_mut(), wire, two, info)? {
+                    Some((stream, reply)) => {
+                        *headers = reply;
+                        wire = stream;
+                        two = false;
+                    }
                     // The answer goes over a connection of its own.
                     None => continue 'fresh,
                 }
             }
         }
-        return Ok((stream, first.host.clone()));
+        return Ok(Reached {
+            wire,
+            connection,
+            name: first.host.clone(),
+            two,
+        });
     }
 }
 
@@ -876,259 +980,7 @@ impl Speech {
     }
 }
 
-/// The versions of TLS between --tlsv1.x and --tls-max. This curl has none
-/// before 1.2, so an older minimum stands for that one.
-fn versions(opts: &Options) -> Result<(Version, Version)> {
-    let minimums = ["tlsv1", "tlsv1.0", "tlsv1.1", "tlsv1.2", "tlsv1.3"];
-    let oldest = match opts.last(&minimums) {
-        Some("tlsv1.3") => Version::Tls13,
-        _ => Version::Tls12,
-    };
-    let newest = match opts.get("tls-max") {
-        None | Some(b"default" | b"1.3") => Version::Tls13,
-        Some(b"1.2") => Version::Tls12,
-        Some(b"1.0" | b"1.1") => return Err((35, "TLS before 1.2 is unsupported")),
-        Some(_) => return Err((2, "option --tls-max: is badly used here")),
-    };
-    if newest < oldest {
-        return Err((35, "--tls-max is older than the least version of TLS"));
-    }
-    Ok((oldest, newest))
-}
-
-/// The file and the password of --cert, where "\:" is a colon of the name.
-fn certificate(value: &[u8]) -> Vec<u8> {
-    let mut name = Vec::new();
-    let mut rest = value.iter().copied().peekable();
-    while let Some(byte) = rest.next() {
-        match byte {
-            b':' => break,
-            b'\\' if matches!(rest.peek(), Some(b':' | b'\\')) => name.extend(rest.next()),
-            _ => name.push(byte),
-        }
-    }
-    name
-}
-/// The certificate of --cert and the key of --key, which can share a file.
-fn identity(opts: &Options) -> Result<Option<Identity>> {
-    let Some(value) = opts.get("cert") else {
-        return Ok(None);
-    };
-    let name = certificate(value);
-    let key = opts.get("key").unwrap_or(&name);
-    // The files tell what they are, so the types only have to agree.
-    let unread = |name: &[u8], own: bool| {
-        let shown = String::from_utf8_lossy(name);
-        let kind = opts.get(if own { "cert-type" } else { "key-type" });
-        let kind = String::from_utf8_lossy(kind.unwrap_or(b"PEM"));
-        let text = if own {
-            format!("could not load {kind} client certificate from {shown}")
-        } else {
-            format!("unable to set private key file: '{shown}' type {kind}")
-        };
-        message(58, text)
-    };
-    let read = |name: &[u8], own: bool| {
-        let kind = opts.get(if own { "cert-type" } else { "key-type" });
-        let kind = kind.unwrap_or(b"PEM");
-        let der = match &kind.to_ascii_uppercase()[..] {
-            b"PEM" => false,
-            b"DER" => true,
-            _ if own => {
-                let kind = String::from_utf8_lossy(kind);
-                let text = format!("not supported file type '{kind}' for certificate");
-                return Err(message(58, text));
-            }
-            _ => return Err((58, "not supported file type for private key")),
-        };
-        let data = std::fs::read(OsStr::from_bytes(name)).ok();
-        let data = data.filter(|data| (data.first() == Some(&48)) == der);
-        data.ok_or_else(|| unread(name, own))
-    };
-    let chain = read(&name, true)?;
-    let secret = read(key, false)?;
-    Identity::read(&chain, &secret)
-        .map(Some)
-        .map_err(|error| match error {
-            IdentityError::Certificate => unread(&name, true),
-            IdentityError::Key => unread(key, false),
-            IdentityError::Encrypted => {
-                let (code, text) = unread(key, false);
-                message(code, format!("{text}, which has a password"))
-            }
-            IdentityError::Mismatch => {
-                (58, "Private key does not match the certificate public key")
-            }
-        })
-}
-
-/// The authorities that --cacert and --capath name, or else those of the
-/// variables that curl(1) lists. None leaves it to the system.
-fn authorities(opts: &Options) -> Result<Option<Authorities>> {
-    let wrong = |name: &[u8]| {
-        let name = String::from_utf8_lossy(name);
-        message(77, format!("error setting certificate file: {name}"))
-    };
-    let set = |name: &str| {
-        let value = std::env::var_os(name)?.as_bytes().to_vec();
-        Some(value).filter(|value| !value.is_empty())
-    };
-    let own = |name: &str| opts.get(name).map(<[u8]>::to_vec);
-    let (mut file, mut directory) = (own("cacert"), own("capath"));
-    if file.is_none() && directory.is_none() {
-        file = set("CURL_CA_BUNDLE");
-        if file.is_none() {
-            file = set("SSL_CERT_FILE");
-            directory = set("SSL_CERT_DIR");
-        }
-    }
-    let mut roots: Option<Authorities> = None;
-    if let Some(name) = file {
-        let text = std::fs::read(OsStr::from_bytes(&name)).ok();
-        let found = text.and_then(|text| Authorities::read(&text));
-        roots = Some(found.ok_or_else(|| wrong(&name))?);
-    }
-    if let Some(name) = directory {
-        match Authorities::directory(std::path::Path::new(OsStr::from_bytes(&name))) {
-            Some(found) => match &mut roots {
-                Some(roots) => roots.join(found),
-                None => roots = Some(found),
-            },
-            // The variable for a directory is one more place to look.
-            None if roots.is_some() && opts.get("capath").is_none() => {}
-            None => return Err(wrong(&name)),
-        }
-    }
-    Ok(roots)
-}
-
-/// TLS over a connection, trusting the system's authorities, those that the
-/// user names, or with -k anyone. `own` tells that the server is the one of the
-/// user, which alone sees the certificate of --cert.
-fn secure(
-    opts: &Options,
-    connection: Connection,
-    host: &[u8],
-    speech: Speech,
-    own: bool,
-) -> Result<Client<Connection>> {
-    let roots = if opts.has("insecure") {
-        None
-    } else {
-        authorities(opts)?
-    };
-    let identity = if own { identity(opts)? } else { None };
-    let (oldest, newest) = versions(opts)?;
-    let limits = Limits::read(opts)?;
-    let settings = bu_tls::Settings {
-        trust: match &roots {
-            _ if opts.has("insecure") => Trust::Anyone,
-            Some(roots) => Trust::Only(roots),
-            None => Trust::System,
-        },
-        protocols: speech.protocols(opts),
-        identity: identity.as_ref(),
-        oldest,
-        newest,
-        suites: &limits.suites,
-        groups: &limits.groups,
-        schemes: &limits.schemes,
-    };
-    if !settings.protocols.is_empty() {
-        let offered = settings.protocols.join(&b","[..]);
-        let offered = String::from_utf8_lossy(&offered);
-        trace::info(&format!("ALPN: curl offers {offered}"));
-    }
-    let client = Client::connect(connection, host, &settings);
-    let client = client.inspect(|client| {
-        let version = match client.version() {
-            Version::Tls12 => "TLSv1.2",
-            Version::Tls13 => "TLSv1.3",
-        };
-        trace::info(&format!("SSL connection using {version}"));
-        match client.protocol() {
-            Some(name) => {
-                let name = String::from_utf8_lossy(name);
-                trace::info(&format!("ALPN: server accepted {name}"));
-            }
-            None if settings.protocols.is_empty() => {}
-            None => trace::info("ALPN: server did not agree on a protocol. Uses default."),
-        }
-        trace::info(match settings.trust {
-            Trust::Anyone => "SSL certificate verification failed, continuing anyway.",
-            _ => "SSL certificate verified.",
-        });
-    });
-    let client = client.map_err(|e| match Fault::of(&e) {
-        Some(Fault::Untrusted(reason)) => message(60, format!("SSL certificate problem: {reason}")),
-        _ if e.kind() == io::ErrorKind::InvalidData => {
-            message(35, format!("TLS connect error: {e}"))
-        }
-        _ if e.kind() == io::ErrorKind::NotFound => {
-            message(77, format!("error setting certificate file: {e}"))
-        }
-        _ if transport(e) == TIME => TIME,
-        _ => (35, "TLS connect error: the connection ended"),
-    })?;
-    // This client never asks for the status of a certificate, so no server
-    // sends one.
-    if opts.has("cert-status") {
-        return Err((91, "No OCSP response received"));
-    }
-    let pin = opts.get("pinnedpubkey");
-    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, client.public_key())) {
-        return Err((90, "SSL: public key does not match pinned public key"));
-    }
-    Ok(client)
-}
-/// What the user leaves of the suites, the groups, and the signatures.
-#[derive(Default)]
-struct Limits {
-    suites: Vec<u16>,
-    groups: Vec<u16>,
-    schemes: Vec<u16>,
-}
-impl Limits {
-    fn read(opts: &Options) -> Result<Self> {
-        use bu_tls::names;
-        let bad = |what: &str, list: &[u8]| {
-            let list = String::from_utf8_lossy(list);
-            message(59, format!("failed setting {what}: {list}"))
-        };
-        let quoted = |what: &str, list: &[u8]| {
-            let list = String::from_utf8_lossy(list);
-            message(59, format!("failed setting {what}: '{list}'"))
-        };
-        let given = |name| opts.get(name).filter(|list: &&[u8]| !list.is_empty());
-        let mut limits = Self::default();
-        let (older, modern) = (given("ciphers"), given("tls13-ciphers"));
-        if older.is_some() || modern.is_some() {
-            // The list for one version leaves the suites of the other.
-            for (list, version) in [(older, Version::Tls12), (modern, Version::Tls13)] {
-                let own = names::SUITES.iter().filter(|(_, v, _)| *v == version);
-                limits.suites.extend(match (list, version) {
-                    (None, _) => own.map(|(_, _, id)| *id).collect(),
-                    (Some(list), Version::Tls12) => {
-                        names::older_suites(list).ok_or_else(|| bad("cipher list", list))?
-                    }
-                    (Some(list), Version::Tls13) => names::modern_suites(list)
-                        .ok_or_else(|| bad("TLS 1.3 cipher suite", list))?,
-                });
-            }
-        }
-        if let Some(list) = given("curves") {
-            let groups = names::codes(&names::GROUPS, list);
-            limits.groups = groups.ok_or_else(|| quoted("curves list", list))?;
-        }
-        if let Some(list) = given("sigalgs") {
-            let schemes = names::codes(&names::SCHEMES, list);
-            limits.schemes = schemes.ok_or_else(|| quoted("signature algorithms", list))?;
-        }
-        Ok(limits)
-    }
-}
-
-trait Stream: Read + Write {
+pub(crate) trait Stream: Read + Write {
     /// Whether nothing waits on the socket, which does not block now, that the
     /// next request would take for its reply.
     fn quiet(&mut self) -> bool;
@@ -1138,12 +990,12 @@ impl Stream for Connection {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
 }
-impl Stream for Client<Connection> {
+impl Stream for h2::Tunnel<Wire> {
     fn quiet(&mut self) -> bool {
-        Client::quiet(self)
+        self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
 }
-type Wire = Box<dyn Stream>;
+pub(crate) type Wire = Box<dyn Stream>;
 type Two = h2::Exchange<Wire>;
 
 /// The protocol of a connection, and the bytes read ahead of their use.
@@ -1190,7 +1042,18 @@ const SHAPE: &[&str] = &[
     "key-type",
     "local-port",
     "pinnedpubkey",
+    "proxy-cacert",
+    "proxy-capath",
+    "proxy-cert",
+    "proxy-cert-type",
+    "proxy-ciphers",
     "proxy-header",
+    "proxy-http2",
+    "proxy-insecure",
+    "proxy-key",
+    "proxy-key-type",
+    "proxy-pinnedpubkey",
+    "proxy-tls13-ciphers",
     "resolve",
     "sigalgs",
     "socks5-basic",
@@ -1283,25 +1146,36 @@ impl Line {
         trace::connection(id);
         info.connection = Some(id);
         let reached = reach(opts, shared, url, &place.path, deadline, headers, info);
-        let (mut connection, name) = reached?;
-        introduce(opts, &mut connection)?;
+        let Reached {
+            mut wire,
+            connection: kept,
+            name,
+            two: proxied,
+        } = reached?;
+        introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
-        let kept = connection.clone();
         let (wire, two): (Wire, bool) = if secure {
-            info.unverified = opts.has("insecure");
-            let tls = self::secure(opts, connection, &url.host, speech, place.own)?;
+            info.unverified.0 = opts.has("insecure");
+            let peer = tls::Peer {
+                side: tls::Side::Server,
+                inner: place.path.proxies.iter().any(|proxy| proxy.secure),
+                own: place.own,
+                host: &url.host,
+                protocols: speech.protocols(opts),
+            };
+            let tls = tls::secure(opts, &peer, wire)?;
             info.secure += info.hop.elapsed();
             let two = tls.protocol() == Some(b"h2");
             (Box::new(tls), two)
         } else {
             let two = speech == Speech::OnlyTwo && place.path.reader().is_none();
-            (Box::new(connection), two)
+            (wire, two || proxied)
         };
         let shown = String::from_utf8_lossy(&name);
         let (address, port) = &kept.remote;
         let address = String::from_utf8_lossy(address);
         trace::info(&format!("Connected to {shown} ({address}) port {port}"));
-        trace::info(if two && secure {
+        trace::info(if two && (secure || proxied) {
             "using HTTP/2"
         } else {
             "using HTTP/1.x"
@@ -1620,7 +1494,9 @@ fn stream(request: &[u8], url: &[u8], id: u32) {
     let mut lines = text.lines();
     let first = lines.next().unwrap_or_default();
     let mut words = first.split(' ');
-    let (verb, path) = (words.next().unwrap_or_default(), words.next());
+    let verb = words.next().unwrap_or_default();
+    let target = h2::path(words.next().unwrap_or_default().as_bytes());
+    let target = std::str::from_utf8(target).unwrap_or_default();
     let scheme = url.split(':').next().unwrap_or_default();
     let fields: Vec<_> = lines
         .filter_map(|line| line.split_once(": "))
@@ -1631,9 +1507,11 @@ fn stream(request: &[u8], url: &[u8], id: u32) {
         (":method", verb),
         (":scheme", scheme),
         (":authority", host.map_or("", |(_, value)| value)),
-        (":path", path.unwrap_or_default()),
+        (":path", target),
     ];
-    let others = fields.iter().filter(|(name, _)| name != "host");
+    let others = fields
+        .iter()
+        .filter(|(name, _)| name != "host" && name != "proxy-connection");
     let others = others.map(|(name, value)| (&name[..], *value));
     for (name, value) in own.into_iter().chain(others) {
         trace::info(&format!("[HTTP/2] [{id}] [{name}: {value}]"));
@@ -1758,17 +1636,5 @@ fn the_last_entry_of_resolve_counts() {
         let found = given(&opts, b"x.test", 80).unwrap();
         let found: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
         assert_eq!(found.join(" "), want, "{entries}");
-    }
-}
-
-#[test]
-fn a_colon_ends_the_name_of_a_certificate() {
-    for (value, name) in [
-        ("a.pem", "a.pem"),
-        ("a.pem:pass:word", "a.pem"),
-        (r"C\:\\a.pem:x", r"C:\a.pem"),
-        (r"a\b", r"a\b"),
-    ] {
-        assert_eq!(certificate(value.as_bytes()), name.as_bytes());
     }
 }

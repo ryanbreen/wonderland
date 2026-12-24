@@ -282,7 +282,11 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         &mut Vec::new(),
         this.info,
     );
-    let (connection, host) = reached?;
+    let connect::Reached {
+        connection,
+        name: host,
+        ..
+    } = reached?;
     this.info.reached = true;
     connection.settle(opts, this.deadline);
     (this.info.remote, this.info.local) = connection.ends();

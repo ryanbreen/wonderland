@@ -251,11 +251,11 @@ URL, the certificate check, and the headers keep the first. An empty part
 matches anything, or changes nothing.
 .TP
 .B \-x, \-\-proxy [SCHEME://][USER:PASSWORD@]HOST[:PORT], \-\-proxy1.0 HOST[:PORT]
-Send requests through a proxy, on port 1080 unless the argument says otherwise.
-SCHEME is http (the default), socks4, socks4a, socks5, or socks5h. HTTPS goes
-through a CONNECT tunnel of an HTTP proxy, so the proxy sees only the name of
-the server. The second option asks for that tunnel with HTTP/1.0. FTP and TFTP
-cannot use a proxy, and TLS to a proxy is unsupported.
+Send requests through a proxy, on port 1080 unless the argument says otherwise,
+or 443 for an HTTPS proxy. SCHEME is http (the default), https for TLS to the
+proxy, socks4, socks4a, socks5, or socks5h. HTTPS goes through a CONNECT tunnel
+of an HTTP proxy, so the proxy sees only the name of the server. The second
+option asks for that tunnel with HTTP/1.0. FTP and TFTP cannot use a proxy.
 .IP
 Without this option, the variables http_proxy, https_proxy, HTTPS_PROXY,
 all_proxy, and ALL_PROXY name the proxy. An empty argument turns them off.
@@ -279,6 +279,17 @@ answer either challenge with a preference for Digest.
 Add a header for the proxy alone. A Proxy-Authorization field from
 .B \-H
 reaches only a proxy for HTTP, never the server at the end of a tunnel.
+.TP
+.B \-\-proxy\-http2
+Speak HTTP/2 with an HTTPS proxy that agrees to it.
+.TP
+.B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
+Do for the TLS to a proxy what the options without proxy\- in their names do for
+the server. No other option about TLS reaches the proxy, and neither do the
+variables that name authorities.
+.TP
+.B \-\-proxy\-cert FILE, \-\-proxy\-key FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-key\-type TYPE
+Show this certificate to a proxy that asks for one.
 .TP
 .B \-\-haproxy\-protocol, \-\-haproxy\-clientip ADDRESS
 Start each connection with a PROXY line of version 1, which names this side, or
@@ -656,15 +667,15 @@ URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
 HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, DNS over HTTPS, HTTPS proxies, FTP
-over TLS, private keys with a password, and certificate revocation lists have no
-support. The options below say so and end with status 2, as the original curl
+services, name servers of one's own choice, DNS over HTTPS, FTP over TLS,
+private keys with a password, and certificate revocation lists have no support.
+The options below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
 .B \-\-alt\-svc, \-\-aws\-sigv4, \-\-crlfile, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ntlm, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
 Unsupported.
 .TP
-.B \-\-proxy\-crlfile, \-\-proxy\-http2, \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-proxy\-crlfile, \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
 Unsupported.
 .TP
 .B \-\-engine NAME
@@ -683,7 +694,7 @@ Send small pieces at once, which is the default, or let the system gather them.
 .B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
 .TP
-.B \-\-proxy\-ca\-native, \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-cert FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-ciphers LIST, \-\-proxy\-insecure, \-\-proxy\-key FILE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tls13\-ciphers LIST, \-\-proxy\-tlsv1
+.B \-\-proxy\-ca\-native, \-\-proxy\-pass PASSWORD, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
 Change nothing.
 .TP
 .B \-2, \-\-sslv2, \-3, \-\-sslv3, \-\-egd\-file FILE, \-\-krb LEVEL, \-\-metalink, \-\-no\-npn, \-\-ntlm\-wb, \-\-random\-file FILE
