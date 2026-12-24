@@ -14,6 +14,7 @@ use std::io;
 pub(crate) mod number {
     pub const IOCTL: usize = 16;
     pub const SOCKET: usize = 41;
+    pub const EXECVE: usize = 59;
     pub const WAIT4: usize = 61;
     pub const PTRACE: usize = 101;
     pub const GETGROUPS: usize = 115;
@@ -28,6 +29,7 @@ pub(crate) mod number {
     pub const UNSHARE: usize = 272;
     pub const SETNS: usize = 308;
     pub const SECCOMP: usize = 317;
+    pub const EXECVEAT: usize = 322;
 }
 
 /// aarch64's numbers. The architectures this crate does not run on, which
@@ -46,10 +48,12 @@ pub(crate) mod number {
     pub const PRCTL: usize = 167;
     pub const SOCKET: usize = 198;
     pub const SWAPON: usize = 224;
+    pub const EXECVE: usize = 221;
     pub const SWAPOFF: usize = 225;
     pub const WAIT4: usize = 260;
     pub const SETNS: usize = 268;
     pub const SECCOMP: usize = 277;
+    pub const EXECVEAT: usize = 281;
 }
 
 /// The calls added since both architectures share one table.

@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path": "file",
+      "kind": "file",
+      "text": "one\n",
+      "mode": "0640"
+    },
+    {
+      "path": "edit",
+      "kind": "file",
+      "text": "#!/bin/sh\ncase $1 in -*) echo \"option $1\"; shift;; esac\nfor f; do cat \"$f\"; echo more >> \"$f\"; done\n",
+      "mode": "0644"
+    }
+  ]
+}

@@ -46,7 +46,7 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
             }
             writeln!(w)?;
         }
-        for (ip, len, scope) in n.v6(label)? {
+        for (ip, len, scope, _) in n.v6(label)? {
             let tag = match scope {
                 16 => "host",
                 32 => "link",

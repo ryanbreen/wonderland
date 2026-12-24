@@ -1,0 +1,30 @@
+
+{prog}: configuring interface e0=e0 (inet)
+
+
+ip link set dev e0 up 2>/dev/null || true
+if test -d /sys/class/net/e0 &&         ! ip link show e0.6 >/dev/null 2>&1;     then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x6 > /sys/class/net/e0/create_child;         else             ip link set up dev e0;             ip link add link e0 name e0.6 type vlan id 6; 	fi;     fi
+
+{prog}: configuring interface e0.6=e0.6 (inet6)
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+sysctl -q -e -w net.ipv6.conf.e0/6.use_tempaddr=2
+sysctl -q -e -w net.ipv6.conf.e0/6.accept_ra=0
+sysctl -q -e -w net.ipv6.conf.e0/6.autoconf=0
+if [ "$(cat /sys/class/net/e0.6/mtu)" -lt 1300 ]; then ip link set dev e0.6 mtu 1300; else sysctl -q -e -w net.ipv6.conf.e0/6.mtu=1300; fi
+ip addr flush dev e0.6 mngtmpaddr
+ip link set dev e0.6  up
+ip -6 addr add 2001:db8::1/64  dev e0.6 
+
+
+{prog}: configuring interface e0=e0 (inet)
+
+
+ip link set dev e0 up 2>/dev/null || true
+if test -d /sys/class/net/e0 &&         ! ip link show e0.7 >/dev/null 2>&1;     then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x7 > /sys/class/net/e0/create_child;         else             ip link set up dev e0;             ip link add link e0 name e0.7 type vlan id 7; 	fi;     fi
+
+{prog}: configuring interface e0.7=e0.7 (inet6)
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+
+sysctl -q -e -w net.ipv6.conf.e0/7.accept_ra=2
+sysctl -q -e -w net.ipv6.conf.e0/7.autoconf=1
+ip link set dev e0.7 up

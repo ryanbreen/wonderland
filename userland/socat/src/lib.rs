@@ -14,7 +14,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
     shell::{self, Fork},
-    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1},
+    signal::{sigaction, Sigaction, Signal, SignalSet, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1},
 };
 use log::*;
 use options::{integer, seconds, Options};
@@ -29,6 +29,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -61,6 +62,51 @@ enum Family {
     V4,
     V6,
     Any,
+}
+
+/// Hold back the signals that socat catches. Returns the old mask.
+fn hold_signals() -> io::Result<SignalSet> {
+    let mut set = SignalSet::default();
+    for signal in [
+        Signal::HUP,
+        Signal::INT,
+        Signal::QUIT,
+        Signal::TERM,
+        Signal::USR1,
+    ] {
+        set.insert(signal);
+    }
+    set.block()
+}
+
+/// The signal that has asked socat to stop, if one has.
+fn stopping() -> Option<i32> {
+    [SIGTERM, SIGQUIT, SIGHUP, SIGINT]
+        .into_iter()
+        .find(|&signal| caught(signal) != 0)
+}
+
+/// Do something that can wait without end, such as opening a FIFO. It holds up
+/// only a thread, so that a signal stops socat also when it came just before
+/// the wait, which it then cannot interrupt.
+fn waited<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let (send, receive) = mpsc::channel();
+    let thread = std::thread::Builder::new().spawn(move || {
+        let _ = send.send(work());
+    })?;
+    loop {
+        match receive.recv_timeout(Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) if stopping().is_none() => {}
+            Err(e) => return Err(io::Error::other(e)),
+            Ok(result) => {
+                // A later fork needs a process with one thread.
+                let _ = thread.join();
+                return result;
+            }
+        }
+    }
 }
 
 struct Context {
@@ -110,29 +156,41 @@ impl Context {
         }
         Ok(())
     }
+    /// Undo guard for a process that is about to become another program. The
+    /// signals are held back, and MASK is how it was before. One that came
+    /// earlier still ends the process, so that none is lost on the way.
+    fn release(&mut self, mask: SignalSet) -> Result<()> {
+        if std::mem::take(&mut self.guarded) {
+            for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1] {
+                let mut old = Sigaction::default();
+                sigaction(signal, None, Some(&mut old))?;
+                if old.handler != bu_sys::signal::SIG_IGN {
+                    sigaction(signal, Some(&Sigaction::default_action()), None)?;
+                }
+            }
+        }
+        self.check()?;
+        Ok(mask.restore()?)
+    }
     /// How often SIGUSR1 has asked for statistics.
     fn asked(&self) -> u32 {
         caught(SIGUSR1)
     }
     /// Fails after a signal that stops socat.
     fn check(&mut self) -> Result<()> {
-        for (signal, level) in [
-            (SIGTERM, Some(Warning)),
-            (SIGQUIT, Some(Error)),
-            (SIGHUP, None),
-            (SIGINT, None),
-        ] {
-            if caught(signal) != 0 {
-                if let Some(level) = level {
-                    self.log.say(level, format!("exiting on signal {signal}"));
-                }
-                return Err(Failure {
-                    text: Vec::new(),
-                    status: 128 + signal as u8,
-                });
-            }
-        }
-        Ok(())
+        let Some(signal) = stopping() else {
+            return Ok(());
+        };
+        let level = match signal {
+            SIGTERM => Warning,
+            SIGQUIT => Error,
+            _ => Notice,
+        };
+        self.log.say(level, format!("exiting on signal {signal}"));
+        Err(Failure {
+            text: Vec::new(),
+            status: 128 + signal as u8,
+        })
     }
     fn pause(&mut self, time: Duration) -> Result<()> {
         let end = Instant::now() + time;
@@ -497,7 +555,11 @@ fn host_name() -> Vec<u8> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut ctx = Context::new();
-    let result = run(&mut ctx, argv);
+    // A signal that stops socat also fails what it interrupts.
+    let result = run(&mut ctx, argv).map_err(|e| {
+        let stopped = (!e.text.is_empty()).then(|| ctx.check().err()).flatten();
+        stopped.unwrap_or(e)
+    });
     ctx.clean();
     match result {
         Ok(()) => ExitCode::SUCCESS,

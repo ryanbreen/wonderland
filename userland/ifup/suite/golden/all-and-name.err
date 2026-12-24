@@ -1,0 +1,2 @@
+{prog}: either use the --all option, or specify interface(s), but not both
+{prog}: Use --help for help

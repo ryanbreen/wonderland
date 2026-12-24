@@ -1,0 +1,306 @@
+.TH INTERFACES 5 "December 2026" "Wonderland" "File Formats"
+.SH NAME
+interfaces \- network interfaces for ifup and ifdown
+.SH SYNOPSIS
+.I /etc/network/interfaces
+.SH DESCRIPTION
+The file says how
+.BR ifup (8)
+configures network interfaces and how
+.BR ifdown (8)
+takes them down.
+A line that starts with # is a comment, and a backslash at the end of a line
+continues it on the next one.
+A line starts with a word that says what it is.
+The words below start a stanza or are a line of their own; other lines belong
+to the iface or mapping stanza above them.
+.TP
+.BI auto " INTERFACE\fR..."
+Interfaces for
+.BR "ifup \-a" .
+.TP
+.BI allow\- "CLASS INTERFACE\fR..."
+Interfaces that the option
+.B \-\-allow
+.I CLASS
+selects.
+"allow-auto" is the same as "auto".
+.TP
+.BI no\-auto\-down " PATTERN\fR..."
+Interfaces that
+.B "ifdown \-a"
+leaves up.
+.TP
+.BI no\-scripts " PATTERN\fR..."
+Interfaces, or logical names, for which the programs in
+.I /etc/network/if\-*.d
+do not run.
+.TP
+.BI rename " OLD\fB=\fINEW\fR..."
+Give the device
+.I OLD
+the name
+.I NEW
+when ifup starts, whichever interface it is to configure.
+.TP
+.BI source " FILE\fR..."
+Read other files at this place.
+The words can have quotes, variables of the environment, a leading ~, and
+patterns of the shell, whose matches are read in alphabetical order.
+Commands in the words are not run; a line with one has a message, and is
+skipped.
+A name without a leading slash belongs to the directory of the file with the
+line.
+The original looks there for a full name too when the word starts with a quote,
+so it skips such a file without a message.
+Files that do not exist are skipped, and so is a file that is being read
+already.
+An error in such a file ends only that file.
+.TP
+.BI source\-directory " DIRECTORY\fR..."
+Read the files in a directory whose names consist of letters, digits,
+underscores, and hyphens.
+.TP
+.BI mapping " PATTERN\fR..."
+Start a stanza that chooses a logical name.
+.TP
+.BI iface " NAME FAMILY METHOD \fR[\fBinherits\fI NAME\fR]"
+Start a stanza for the interface or the logical name
+.IR NAME .
+Several stanzas with one name are used together.
+After "inherits", the stanza starts with the family, the method, the options,
+and the commands of another one above it, and the family and the method can be
+left out.
+.SS Patterns for interfaces
+In auto, allow-, and rename lines, and among the arguments of ifup, a word
+.RI [ VARIABLE ]\fB/\fI VALUE [\fB/\fI NUMBER ][\fB=\fI LOGICAL ]
+stands for the present devices that match it.
+.I VALUE
+is a pattern of the shell for the name of the device; or for its hardware
+address, when
+.I VARIABLE
+is mac; or for the text of the file
+.IR /sys/class/net/ DEVICE / VARIABLE .
+.I NUMBER
+takes only one of the matches, counted from 1 in the order of the interface
+numbers.
+.SS Mappings
+The lines of a mapping stanza are
+.B script
+.I PROGRAM
+and any number of
+.B map
+.IR TEXT .
+When a pattern of the stanza matches the name of the interface, ifup runs the
+program with that name as its argument and the texts of the map lines as its
+input.
+The first line that it prints is the logical name.
+Later mappings that match the logical name are used in the same way.
+.SS Commands
+These options are in stanzas of every method, any number of times.
+The commands run in
+.I /bin/sh
+in the order of the file.
+.TP
+.BI pre\-up " COMMAND"
+Before the interface comes up.
+.TP
+.BR up ", " post\-up " \fICOMMAND\fR"
+After it comes up.
+.TP
+.BR down ", " pre\-down " \fICOMMAND\fR"
+Before it goes down.
+.TP
+.BI post\-down " COMMAND"
+After it goes down.
+.PP
+The programs in
+.I /etc/network/if\-pre\-up.d
+run after the pre-up commands, and those in
+.I if\-up.d
+after the up commands.
+The ones in
+.I if\-down.d
+run before the down commands, and those in
+.I if\-post\-down.d
+before the post-down commands.
+.PP
+The environment of all of them has only these variables:
+.BR IFACE ,
+the device;
+.BR LOGICAL ;
+.BR ADDRFAM ,
+the family;
+.BR METHOD ;
+.BR CLASS ,
+with
+.B \-\-allow
+or
+.BR \-a ;
+.BR MODE ,
+start or stop;
+.BR PHASE ,
+pre-up, post-up, pre-down, or post-down;
+.BR VERBOSITY ,
+1 with
+.BR \-v ;
+.BR PATH ;
+and, for each option of the stanza, a variable such as
+.B IF_ADDRESS
+or
+.BR IF_DNS_SEARCH .
+Any other name can be an option for the use of these programs.
+When an option is given more than once, its first value counts.
+.SS Options for every method
+.TP
+.BI description " TEXT"
+The alias of the interface.
+The first stanza's counts.
+.SS The inet family
+.TP
+.B loopback
+The loopback interface.
+If no stanza has this method, ifup and ifdown define one for lo.
+.TP
+.B static
+An IPv4 address, with these options:
+.BR address ,
+an address, which can have a prefix length and is required;
+.BR netmask ,
+a mask or a prefix length;
+.BR broadcast ,
+an address, or + or \- for the highest or the lowest one of the network;
+.BR metric " and " gateway ,
+for the default route;
+.BR pointopoint ,
+the address at the other end;
+.BR hwaddress ,
+a hardware address, or random;
+.BR mtu ;
+and
+.BR scope ,
+global, link, or host.
+Without a mask, the address has that of its class.
+.TP
+.B manual
+No address.
+The options are
+.BR hwaddress " and " mtu .
+.TP
+.B dhcp
+An address from a DHCP server.
+The first of the clients dhclient, udhcpc, and dhcpcd that is in
+.I /sbin
+is used.
+The options are
+.BR hostname ,
+for udhcpc and dhcpcd;
+.BR metric ,
+for dhclient and dhcpcd;
+.BR leasetime " and " vendor ,
+for dhcpcd;
+.BR client ;
+and
+.BR hwaddress .
+.TP
+.B bootp
+An address from bootpc, with the options
+.BR bootfile ,
+.BR server ,
+and
+.BR hwaddr .
+.TP
+.B ppp
+A connection by pon and poff, with the options
+.BR provider ,
+.BR unit ,
+and
+.BR options .
+.TP
+.B wvdial
+A connection by wvdial, with the option
+.BR provider .
+.TP
+.B ipv4ll
+A link-local address from avahi-autoipd.
+.SS The inet6 family
+.TP
+.B auto
+Addresses from the routers.
+The options are
+.BR privext ,
+0, 1, or 2 for addresses that change;
+.BR accept_ra ,
+0, 1, or 2, which is the default here;
+.BR dhcp ,
+1 to run dhclient too;
+.BR request_prefix ,
+1 to have it ask for a prefix; and
+.BR ll\-attempts " and " ll\-interval ,
+how often and with what pause to look for the link-local address that dhclient
+needs, by default 60 times, with 0.1 seconds between them.
+.TP
+.B loopback
+The address ::1.
+.TP
+.B static
+An IPv6 address, with these options:
+.BR address ,
+which can have a prefix length and is required;
+.BR netmask ,
+the prefix length;
+.BR metric " and " gateway ,
+for the default route;
+.BR hwaddress ;
+.BR mtu ;
+.BR accept_ra ,
+by default 0 with a gateway, and otherwise unchanged;
+.BR autoconf ,
+by default 0;
+.BR privext ;
+.BR scope ;
+.BR preferred\-lifetime ;
+and
+.BR dad\-attempts " and " dad\-interval ,
+how often and with what pause to look whether duplicate address detection is
+done, by default 60 times, with 0.1 seconds between them.
+With 0 attempts, the address is used without the detection.
+If the time is not enough, the interface fails.
+.TP
+.B manual
+No address.
+The options are
+.BR hwaddress " and " mtu .
+.TP
+.B dhcp
+An address from dhclient, with the options
+.BR hwaddress ,
+.BR accept_ra ,
+by default 1,
+.BR autoconf ,
+.BR request_prefix ,
+.BR ll\-attempts ,
+and
+.BR ll\-interval .
+.SH LIMITS
+These methods are not supported, and an interface that uses one fails with a
+message: tunnel of inet; tunnel, v4tunnel, and 6to4 of inet6; and all methods
+of the families can and ipx.
+Stanzas with them are read, so other interfaces of the same file work.
+On Breenix, only IPv4 addresses, default routes, MTU, and DHCP without options
+can be set, and every other command of a method fails with a message.
+.SH EXAMPLES
+.nf
+auto eth0
+iface eth0 inet static
+    address 192.0.2.5/24
+    gateway 192.0.2.1
+iface eth0 inet6 static
+    address 2001:db8::5/64
+
+iface eth0.5 inet dhcp
+
+source interfaces.d/*
+.fi
+.SH SEE ALSO
+ifup(8), ifdown(8), ip(8), run\-parts(8)

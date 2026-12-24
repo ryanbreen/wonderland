@@ -1,0 +1,16 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+
+{prog}: missing required variable: address
+run-parts /etc/network/if-pre-up.d
+{prog}: missing required variable: address
+ip link set dev lone   up
+
+run-parts /etc/network/if-up.d
+
+run-parts /etc/network/if-pre-up.d
+ip addr add 198.51.100.4/255.255.255.128 broadcast 198.51.100.127 	  dev child label child
+ip link set dev child mtu 1300  up
+
+echo base
+echo child
+run-parts /etc/network/if-up.d

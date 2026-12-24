@@ -106,7 +106,9 @@ impl Net {
         }
         Ok(v)
     }
-    pub fn v6(&self, dev: &[u8]) -> Result<Vec<(Ipv6Addr, u32, u32)>> {
+    /// The IPv6 addresses of an interface, each with the length of its
+    /// prefix, its scope, and its flags.
+    pub fn v6(&self, dev: &[u8]) -> Result<Vec<(Ipv6Addr, u32, u32, u32)>> {
         let mut out = vec![];
         for row in lines(&optional(self.root.join("proc/net/if_inet6"))?) {
             let f: Vec<_> = fields(row).take(6).collect();
@@ -116,7 +118,7 @@ impl Net {
             if f[5] == dev {
                 let a = u128::from_str_radix(std::str::from_utf8(f[0]).map_err(|_| invalid())?, 16)
                     .map_err(|_| invalid())?;
-                out.push((Ipv6Addr::from(a), hex(f[2])?, hex(f[3])?));
+                out.push((Ipv6Addr::from(a), hex(f[2])?, hex(f[3])?, hex(f[4])?));
             }
         }
         Ok(out)

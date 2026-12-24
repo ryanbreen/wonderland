@@ -14,6 +14,7 @@ bu-opt = { path = "../crates/bu-opt" }
 bu-proc = { path = "../crates/bu-proc" }
 bu-sudoers = { path = "../crates/bu-sudoers" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }
 
 [lints]

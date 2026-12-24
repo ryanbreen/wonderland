@@ -578,7 +578,7 @@ fn copy_skel(
     }
     Ok(())
 }
-/// Remove a home that `own_home` found.
+/// Remove a home at a place that `home_path` gave.
 pub fn remove_home(path: &Path) -> Result<()> {
     // Freeze the directory against the deleted user before traversing it.
     io(std::os::unix::fs::chown(

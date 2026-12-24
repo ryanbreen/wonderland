@@ -196,10 +196,13 @@ as btest and breplay do, so the reference's writes fail with EBADF.
 Scripted PTY cases cannot close stdout.
 
 The Linux container drops Docker's default capabilities. A `BTEST_ROOT` case of su,
-runuser, sudo, visudo, login, or sulogin gets SETUID, SETGID, and
+runuser, sudo, sudoedit, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
-name as the guest does. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
+name as the guest does. sudo and sudoedit also get a private `/var/tmp`, where
+sudoedit keeps its copies. The directory of a case is mounted without execute
+permission, so its editor is a script that `sh` runs. bu-harness puts a case's own
+directory in place of the container's in their messages. A `BTEST_ROOT` case of accton gets SYS_PACCT back,
 which acct(2) needs. A `BTEST_ROOT` case of fsfreeze gets SYS_ADMIN back,
 which FIFREEZE and FITHAW need. A `BTEST_ROOT` case of unshare or nsenter gets
 SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0

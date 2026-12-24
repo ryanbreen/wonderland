@@ -1,0 +1,1012 @@
+//! The steps for one interface, and the record of what is configured.
+use crate::{
+    config::{reason, say, Config, Mapping, Stanza},
+    methods::{complete, vlan, Action, Client, Job, Native},
+};
+use bu_netcfg::{glob, optional, prefix, Net, Result};
+use bu_sys::{
+    handlers::caught,
+    process::flock,
+    shell,
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIG_IGN},
+};
+use std::{
+    cell::Cell,
+    ffi::OsStr,
+    fs::{self, File},
+    io::{self, Read, Seek, Write},
+    net::Ipv4Addr as Ip,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
+
+/// The variables that tell a nested call which interfaces are in progress.
+const HELD: &str = "IFUPDOWN_";
+/// LOCK_EX of flock(2), which waits for its turn, and LOCK_NB, which doesn't.
+const EXCLUSIVE: i32 = 2;
+const AT_ONCE: i32 = 4;
+
+/// The signals that stop this program, with their names in strsignal(3).
+const STOP: [(i32, &str); 3] = [
+    (SIGINT, "Interrupt"),
+    (SIGTERM, "Terminated"),
+    (SIGHUP, "Hangup"),
+];
+
+/// While this lives, a signal does not end the process at once, so that the
+/// record can follow what became of the interface.
+struct Guard(Vec<(i32, Sigaction)>);
+impl Guard {
+    fn new() -> Self {
+        let mut before = Vec::new();
+        for (signal, _) in STOP {
+            let mut old = Sigaction::default();
+            let known = sigaction(signal, None, Some(&mut old)).is_ok();
+            // A signal that the caller ignores stays ignored.
+            if known
+                && old.handler != SIG_IGN
+                && sigaction(signal, Some(&Sigaction::counted()), None).is_ok()
+            {
+                before.push((signal, old));
+            }
+        }
+        Self(before)
+    }
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        for (signal, old) in &self.0 {
+            let _ = sigaction(*signal, Some(old), None);
+        }
+    }
+}
+
+pub struct Runner<'a> {
+    pub net: &'a mut Net,
+    pub config: Config,
+    pub cmd: &'a str,
+    pub up: bool,
+    pub dry: bool,
+    pub verbose: bool,
+    pub force: bool,
+    pub ignore: bool,
+    pub scripts: bool,
+    pub mappings: bool,
+    pub all: bool,
+    /// What --allow or -a selects.
+    pub class: Option<Vec<u8>>,
+    /// The interfaces that --allow selects.
+    pub only: Option<Vec<Vec<u8>>>,
+    /// The patterns of -X. They hold for what comes with an interface too.
+    pub excluded: Vec<Vec<u8>>,
+    /// Options from the command line, in place of the ones in the file.
+    pub options: Vec<(Vec<u8>, Vec<u8>)>,
+    pub dir: PathBuf,
+    /// The interfaces in progress, each with its phase.
+    pub held: Vec<(Vec<u8>, &'static str)>,
+    /// Whether the message about a signal is out.
+    pub told: Cell<bool>,
+}
+
+/// The old and the new names of interfaces.
+type Pairs = Vec<(Vec<u8>, Vec<u8>)>;
+
+/// What a command needs to know of its interface.
+struct Subject<'a> {
+    dev: &'a [u8],
+    logical: &'a [u8],
+    stanza: &'a Stanza,
+}
+
+/// A name that stays one word in the shell. The kernel allows more.
+fn plain(dev: &[u8]) -> bool {
+    let safe = |b: &u8| b.is_ascii_alphanumeric() || !b.is_ascii() || b"_.:-+@,%".contains(b);
+    !dev.is_empty() && dev[0] != b'-' && dev.iter().all(safe)
+}
+fn held(dev: &[u8]) -> Vec<u8> {
+    let word = |b: &u8| if b.is_ascii_alphanumeric() { *b } else { b'_' };
+    HELD.bytes().chain(dev.iter().map(word)).collect()
+}
+
+impl Runner<'_> {
+    pub fn say(&self, parts: &[&[u8]]) {
+        say(self.cmd, parts);
+    }
+    fn trace(&self, line: &[u8]) {
+        if self.dry || self.verbose {
+            let _ = io::stderr().lock().write_all(&[line, b"\n"].concat());
+        }
+    }
+    /// Whether to go on after a step.
+    fn on(&self, worked: bool) -> bool {
+        worked || (!self.up || self.ignore) && !self.stopped()
+    }
+    /// Whether a signal has asked for the end. What is running then ends by
+    /// itself, and nothing else starts.
+    pub fn stopped(&self) -> bool {
+        let Some((_, name)) = STOP.iter().find(|s| caught(s.0) != 0) else {
+            return false;
+        };
+        if !self.told.replace(true) {
+            eprintln!("Got signal {name}, terminating...");
+        }
+        true
+    }
+    pub fn excludes(&self, dev: &[u8]) -> bool {
+        self.excluded.iter().any(|p| glob(p, dev))
+    }
+
+    fn command(&self, program: &str, s: &Subject, phase: &str) -> Command {
+        let mut p = Command::new(program);
+        p.env_clear();
+        for (key, value) in std::env::vars_os() {
+            if key.as_bytes().starts_with(HELD.as_bytes()) {
+                p.env(key, value);
+            }
+        }
+        for (dev, phase) in &self.held {
+            p.env(OsStr::from_bytes(&held(dev)), phase);
+        }
+        p.env("IFACE", OsStr::from_bytes(s.dev))
+            .env("LOGICAL", OsStr::from_bytes(s.logical))
+            .env("ADDRFAM", OsStr::from_bytes(&s.stanza.family))
+            .env("METHOD", OsStr::from_bytes(&s.stanza.method))
+            .env("MODE", if self.up { "start" } else { "stop" })
+            .env("PHASE", phase)
+            .env("VERBOSITY", if self.verbose { "1" } else { "0" })
+            .env(
+                "PATH",
+                "/usr/lib/ifupdown:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            );
+        if let Some(class) = &self.class {
+            p.env("CLASS", OsStr::from_bytes(class));
+        }
+        for (key, value) in &s.stanza.options {
+            let letters = key.iter().filter_map(|b| match b {
+                b'-' | b'_' => Some(b'_'),
+                b if b.is_ascii_alphanumeric() => Some(b.to_ascii_uppercase()),
+                _ => None,
+            });
+            let name: Vec<_> = b"IF_".iter().copied().chain(letters).collect();
+            let first = value.split(|b| *b == b'\n').next().unwrap_or(value);
+            p.env(OsStr::from_bytes(&name), OsStr::from_bytes(first));
+        }
+        p
+    }
+    /// Run a command to its end. It has said itself what went wrong, unless it
+    /// did not start.
+    fn finish(&self, mut p: Command) -> bool {
+        let child = match p.spawn() {
+            Ok(child) => child.id() as i32,
+            Err(e) => {
+                let program = p.get_program().as_bytes().to_vec();
+                self.say(&[&program, b": ", reason(&e).as_bytes()]);
+                return false;
+            }
+        };
+        loop {
+            match shell::wait(child, true, false) {
+                Ok(Some((_, status))) => return status.success(),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    // A second signal does not wait for the command.
+                    let signals: u32 = STOP.iter().map(|s| caught(s.0)).sum();
+                    if self.stopped() && signals > 1 {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+    }
+    fn shell(&self, text: &[u8], s: &Subject, phase: &str) -> bool {
+        let mut p = self.command("/bin/sh", s, phase);
+        p.arg("-c").arg(OsStr::from_bytes(text));
+        self.finish(p)
+    }
+
+    /// Run the programs of a directory such as /etc/network/if-up.d.
+    fn programs(&self, s: &Subject, before: bool) -> bool {
+        let mut quiet = self.config.no_scripts.iter();
+        if !self.scripts || quiet.any(|p| glob(p, s.dev) || glob(p, s.logical)) {
+            return true;
+        }
+        let (name, phase) = match (self.up, before) {
+            (true, true) => ("pre-up", "pre-up"),
+            (true, false) => ("up", "post-up"),
+            (false, true) => ("down", "pre-down"),
+            (false, false) => ("post-down", "post-down"),
+        };
+        let path = format!("/etc/network/if-{name}.d");
+        let none = self.dry || self.net.fixture() || !Path::new(&path).is_dir();
+        if !none && self.stopped() {
+            return false;
+        }
+        let mut words = Vec::new();
+        if self.up && !self.ignore {
+            words.push("--exit-on-error");
+        }
+        if self.verbose {
+            words.push("--verbose");
+        }
+        words.push(&path);
+        self.trace(format!("run-parts {}", words.join(" ")).as_bytes());
+        if none {
+            return true;
+        }
+        let mut p = self.command("/usr/bin/run-parts", s, phase);
+        p.args(words);
+        self.finish(p)
+    }
+    /// The programs that -a runs once, before and after all interfaces.
+    pub fn everything(&self, before: bool) -> bool {
+        let stanza = Stanza {
+            family: b"meta".to_vec(),
+            method: b"none".to_vec(),
+            ..Stanza::default()
+        };
+        let subject = Subject {
+            dev: b"--all",
+            logical: self.class.as_deref().unwrap_or_default(),
+            stanza: &stanza,
+        };
+        let worked = self.step(&subject, before);
+        if !worked {
+            let phase: &[u8] = if before { b"pre" } else { b"post" };
+            self.say(&[phase, b"-up script failed"]);
+        }
+        worked
+    }
+    fn hooks(&self, s: &Subject, before: bool) -> bool {
+        let (names, phase): ([&[u8]; 2], _) = match (self.up, before) {
+            (true, true) => ([b"pre-up"; 2], "pre-up"),
+            (true, false) => ([b"up", b"post-up"], "post-up"),
+            (false, true) => ([b"down", b"pre-down"], "pre-down"),
+            (false, false) => ([b"post-down"; 2], "post-down"),
+        };
+        for (name, text) in &s.stanza.hooks {
+            if !names.contains(&&name[..]) {
+                continue;
+            }
+            if self.stopped() {
+                return false;
+            }
+            self.trace(text);
+            if !self.dry && !self.net.fixture() {
+                let worked = self.shell(text, s, phase);
+                if !self.on(worked) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn native(&mut self, dev: &[u8], request: Native) -> Result<()> {
+        match request {
+            Native::Mtu(size) => self.net.mtu(dev, size),
+            Native::Up(on) => self.net.up(dev, on),
+            Native::Address(ip, mask) => self.net.set_address(dev, ip, Some(mask)),
+            Native::Flush => self.net.set_address(dev, Ip::UNSPECIFIED, None),
+            Native::Route(add, gateway, metric) => {
+                let every = prefix(b"default")?;
+                self.net.route(add, every, Some(gateway), Some(dev), metric)
+            }
+            Native::Dhcp(renew) => self.net.dhcp(dev, renew),
+        }
+    }
+    /// Look at the IPv6 addresses of an interface until one is ready.
+    fn wait(&self, s: &Subject, names: [&str; 2], ready: impl Fn(&Net, &[u8]) -> bool) -> bool {
+        let option = |name: &str| std::str::from_utf8(s.stanza.option(name)?).ok();
+        let times = option(names[0]).and_then(|n| n.parse::<u32>().ok());
+        let pause = option(names[1]).and_then(|n| n.parse::<f64>().ok());
+        let pause = pause.and_then(|n| Duration::try_from_secs_f64(n).ok());
+        let pause = pause.unwrap_or(Duration::from_millis(100));
+        for _ in 0..times.unwrap_or(60) {
+            if ready(self.net, s.dev) {
+                return true;
+            }
+            let mut left = pause;
+            while !left.is_zero() {
+                if self.stopped() {
+                    return false;
+                }
+                let part = left.min(Duration::from_millis(100));
+                thread::sleep(part);
+                left -= part;
+            }
+        }
+        ready(self.net, s.dev)
+    }
+    fn act(&mut self, action: Action, s: &Subject, phase: &str) -> bool {
+        match action {
+            Action::Nothing => {
+                self.trace(b"");
+                true
+            }
+            _ if self.stopped() => false,
+            Action::Missing(name) => {
+                self.say(&[b"missing required variable: ", name.as_bytes()]);
+                false
+            }
+            Action::Settle => {
+                if self.dry || self.net.fixture() {
+                    return true;
+                }
+                self.trace(b"settle-dad.sh");
+                print!("Waiting for DAD... ");
+                let _ = io::stdout().flush();
+                let address = s.stanza.option("address").and_then(bu_inet::parse_ip);
+                // The kernel sets IFA_F_TENTATIVE until the address is known
+                // to be the only one of its kind.
+                let ready = |n: &Net, dev: &[u8]| {
+                    let list = n.v6(dev).unwrap_or_default();
+                    let mut same = list.iter().filter(|a| Some(a.0.into()) == address);
+                    same.all(|a| a.3 & 0x40 == 0)
+                };
+                let done = self.wait(s, ["dad-attempts", "dad-interval"], ready);
+                println!(
+                    "{}",
+                    match done {
+                        true => "Done",
+                        false if self.stopped() => "Stopped",
+                        false => "Timed out",
+                    }
+                );
+                done
+            }
+            Action::LinkLocal => {
+                self.trace(b"wait-for-ll6.sh");
+                if self.dry || self.net.fixture() {
+                    return true;
+                }
+                let ready = |n: &Net, dev: &[u8]| {
+                    let list = n.v6(dev).unwrap_or_default();
+                    list.iter().any(|a| a.0.is_unicast_link_local())
+                };
+                let done = self.wait(s, ["ll-attempts", "ll-interval"], ready);
+                if !done {
+                    println!("Could not get a link-local address");
+                }
+                done
+            }
+            Action::Shell(text, native) => {
+                self.trace(&text);
+                if self.dry {
+                    return true;
+                }
+                // A command without messages may fail: ::1 can be there.
+                let end = text.trim_ascii_end();
+                let quiet = end.ends_with(b"|| true") || end.ends_with(b"2>/dev/null");
+                if !self.net.fixture() && (self.net.netlink() || native.is_empty()) {
+                    return self.shell(&text, s, phase) || quiet;
+                }
+                for request in native {
+                    match self.native(s.dev, request) {
+                        Err(e) if !quiet => {
+                            self.say(&[s.dev, b": ", reason(&e).as_bytes()]);
+                            return false;
+                        }
+                        _ => {}
+                    }
+                }
+                true
+            }
+        }
+    }
+    fn actions(&mut self, list: Vec<Action>, s: &Subject, phase: &str) -> bool {
+        for action in list {
+            let worked = self.act(action, s, phase);
+            if !self.on(worked) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn client(&self) -> Client {
+        if !self.net.netlink() && cfg!(target_os = "breenix") {
+            return Client::Kernel;
+        }
+        for (path, client) in [
+            ("sbin/dhclient", Client::Dhclient),
+            ("sbin/udhcpc", Client::Udhcpc),
+            ("sbin/dhcpcd", Client::Dhcpcd),
+        ] {
+            if self.net.root.join(path).exists() {
+                return client;
+            }
+        }
+        Client::None
+    }
+
+    fn hold(&mut self, dev: &[u8], phase: &'static str) {
+        self.held.retain(|h| h.0 != dev);
+        self.held.push((dev.to_vec(), phase));
+    }
+    fn stanzas(&mut self, dev: &[u8], logical: &[u8], stanzas: &[Stanza]) -> bool {
+        let client = self.client();
+        let jobs: Vec<_> = stanzas
+            .iter()
+            .map(|stanza| Job {
+                dev,
+                stanza,
+                client,
+                all: self.all,
+            })
+            .collect();
+        for job in &jobs {
+            if job.commands(self.up).is_none() {
+                let (family, method) = (&job.stanza.family[..], &job.stanza.method[..]);
+                self.say(&[
+                    b"the ",
+                    method,
+                    b" method of ",
+                    family,
+                    b" is not supported",
+                ]);
+                return false;
+            }
+        }
+        let subject = |stanza| Subject {
+            dev,
+            logical,
+            stanza,
+        };
+        let (before, after) = match self.up {
+            true => ("pre-up", "post-up"),
+            false => ("pre-down", "post-down"),
+        };
+        self.hold(dev, before);
+        if self.up && !self.actions(jobs[0].first(), &subject(jobs[0].stanza), before) {
+            return false;
+        }
+        // On the way down, only a signal leaves something out.
+        let mut done = true;
+        for job in &jobs {
+            let s = &subject(job.stanza);
+            self.hold(dev, before);
+            if self.verbose {
+                let family = &job.stanza.family[..];
+                let text = [
+                    b"configuring interface ",
+                    dev,
+                    b"=",
+                    logical,
+                    b" (",
+                    family,
+                    b")",
+                ];
+                self.say(&text);
+            }
+            let missing = job.missing();
+            for name in &missing {
+                self.say(&[b"missing required variable: ", name.as_bytes()]);
+            }
+            if self.up && !self.ignore && !missing.is_empty() {
+                let family = &job.stanza.family[..];
+                let text = b"missing required configuration variables for interface ";
+                self.say(&[text, dev, b"/", family]);
+                return false;
+            }
+            let commands = job.commands(self.up).unwrap_or_default();
+            if self.up {
+                if !(self.hooks(s, true) && self.step(s, true)) {
+                    return false;
+                }
+                self.hold(dev, after);
+                let worked = self.actions(commands, s, after);
+                if !(worked && self.hooks(s, false) && self.step(s, false)) {
+                    return false;
+                }
+            } else {
+                done &= self.step(s, true) && self.hooks(s, true);
+                done &= self.actions(commands, s, before);
+                self.hold(dev, after);
+                done &= self.step(s, false) && self.hooks(s, false);
+            }
+        }
+        if !self.up {
+            done &= self.actions(jobs[0].last(), &subject(jobs[0].stanza), after);
+        }
+        done
+    }
+    fn step(&self, s: &Subject, before: bool) -> bool {
+        let worked = self.programs(s, before);
+        self.on(worked)
+    }
+
+    /// Ask a script for the logical name of an interface.
+    fn map(&self, mapping: &Mapping, dev: &[u8]) -> Option<Vec<u8>> {
+        let Some(script) = mapping.script.as_deref() else {
+            self.say(&[b"the mapping for ", dev, b" has no script"]);
+            return None;
+        };
+        if self.verbose {
+            self.say(&[b"running mapping script ", script, b" on ", dev]);
+        }
+        let held: Vec<_> = self.held.iter().map(|h| (held(&h.0), h.1)).collect();
+        let run = || -> Result<Option<Vec<u8>>> {
+            let mut child = Command::new(OsStr::from_bytes(script))
+                .envs(held.iter().map(|h| (OsStr::from_bytes(&h.0), h.1)))
+                .arg(OsStr::from_bytes(dev))
+                .current_dir("/")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let (input, output) = (child.stdin.take(), child.stdout.take());
+            let mut text = Vec::new();
+            // A script does not have to read its input, and then the rest of
+            // it must not end this program. The script has started with the
+            // usual action already.
+            let mut old = Sigaction::default();
+            sigaction(SIGPIPE, Some(&Sigaction::ignore()), Some(&mut old))?;
+            let read = thread::scope(|scope| {
+                scope.spawn(|| input.map(|mut pipe| pipe.write_all(&mapping.input)));
+                output.map(|mut pipe| pipe.read_to_end(&mut text))
+            });
+            sigaction(SIGPIPE, Some(&old), None)?;
+            read.transpose()?;
+            Ok(child.wait()?.success().then_some(text))
+        };
+        let failed = match run() {
+            Ok(Some(text)) => {
+                let line = text.split(|b| *b == b'\n').next().unwrap_or_default();
+                return Some(line.trim_ascii().to_vec());
+            }
+            Ok(None) => None,
+            Err(e) => Some(reason(&e)),
+        };
+        if let Some(why) = failed {
+            self.say(&[b"executing \"", script, b"\" failed: ", why.as_bytes()]);
+        }
+        let text = b"error trying to executing mapping script ";
+        self.say(&[text, script, b" on ", dev]);
+        None
+    }
+
+    fn marker(&self, dev: &[u8]) -> PathBuf {
+        let name = [b"ifstate.", dev].concat();
+        self.dir.join(OsStr::from_bytes(&name))
+    }
+    /// The logical name under which an interface is configured.
+    fn state(&self, dev: &[u8]) -> Option<Vec<u8>> {
+        let data = optional(self.marker(dev)).ok()?;
+        let line = data.split(|b| *b == b'\n').next()?.trim_ascii();
+        (!line.is_empty()).then(|| line.to_vec())
+    }
+    /// Wait for the other programs that work on this interface.
+    fn lock(&self, dev: &[u8]) -> Option<File> {
+        let path = self.marker(dev);
+        let name = path.as_os_str().as_bytes();
+        let open = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path);
+        let file = open
+            .map_err(|e| {
+                self.say(&[
+                    b"failed to open lockfile ",
+                    name,
+                    b": ",
+                    reason(&e).as_bytes(),
+                ])
+            })
+            .ok()?;
+        if flock(file.as_fd(), EXCLUSIVE | AT_ONCE).is_ok() {
+            return Some(file);
+        }
+        self.say(&[b"waiting for lock on ", name]);
+        loop {
+            match flock(file.as_fd(), EXCLUSIVE) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => {
+                    self.say(&[b"failed to lock ", name, b": ", reason(&e).as_bytes()]);
+                    return None;
+                }
+                Ok(()) => return Some(file),
+            }
+        }
+    }
+    /// Write or remove an interface's line in the list of all interfaces. The
+    /// file of its own decides.
+    fn list(&self, dev: &[u8], logical: Option<&[u8]>) -> Result<()> {
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join(".ifstate.lock"))?;
+        // Others hold this one for a moment only, and a signal must not keep
+        // the record from being right.
+        while let Err(e) = flock(lock.as_fd(), EXCLUSIVE) {
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+        let path = self.dir.join("ifstate");
+        let old = optional(&path)?;
+        let mut new = Vec::new();
+        let mut entry = logical.map(|logical| [dev, b"=", logical, b"\n"].concat());
+        for line in old.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            if line.split(|b| *b == b'=').next() != Some(dev) {
+                new.extend(line);
+                new.push(b'\n');
+            } else if let Some(entry) = entry.take() {
+                new.extend(entry);
+            }
+        }
+        new.extend(entry.unwrap_or_default());
+        let temporary = self.dir.join(".ifstate.tmp");
+        fs::write(&temporary, new)?;
+        fs::rename(temporary, path)
+    }
+    /// The interfaces in the record, the latest first.
+    pub fn configured(&self) -> Vec<Vec<u8>> {
+        let data = optional(self.dir.join("ifstate")).unwrap_or_default();
+        let lines = data.split(|b| *b == b'\n').rev();
+        let pairs = lines.filter_map(|l| l.iter().position(|b| *b == b'=').map(|at| &l[..at]));
+        pairs
+            .filter(|dev| plain(dev) && self.state(dev).is_some())
+            .map(<[u8]>::to_vec)
+            .collect()
+    }
+
+    fn known(&self, logical: &[u8]) -> bool {
+        self.config.named(logical).next().is_some()
+    }
+    fn busy(&self, dev: &[u8]) -> Option<String> {
+        let own = self.held.iter().find(|h| h.0 == dev);
+        let other = || std::env::var_os(OsStr::from_bytes(&held(dev)));
+        own.map(|h| h.1.to_owned())
+            .or_else(|| Some(other()?.to_string_lossy().into_owned()))
+    }
+
+    /// Configure or deconfigure an interface. The answer is whether that
+    /// worked; it is also true when there was nothing to do.
+    pub fn interface(&mut self, dev: &[u8], given: Option<&[u8]>, named: bool) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        if !plain(dev) && !dev.is_empty() {
+            self.say(&[b"interface name not supported: ", dev]);
+            return false;
+        }
+        let own = given.unwrap_or(dev);
+        let mapped = |name: &[u8]| {
+            let patterns = self.config.mappings.iter().flat_map(|m| &m.patterns);
+            given.is_none() && patterns.into_iter().any(|p| glob(p, name))
+        };
+        let marked = !self.up && !dev.is_empty() && self.marker(dev).exists();
+        if dev.is_empty() || !(self.known(own) || mapped(own) || marked) {
+            self.say(&[b"unknown interface ", own]);
+            return false;
+        }
+        if let Some(phase) = self.busy(dev) {
+            let phase = phase.as_bytes();
+            let text = b"recursion detected for interface ";
+            self.say(&[text, dev, b" in ", phase, b" phase"]);
+            return false;
+        }
+        // The parent's lock comes first, as it does when the parent goes down.
+        let mut above = None;
+        let parent = vlan(dev).filter(|_| self.up && (self.force || self.state(dev).is_none()));
+        if let Some((parent, _)) = parent.filter(|p| self.busy(p.0).is_none()) {
+            let allowed = |names: &Vec<Vec<u8>>| names.iter().any(|n| n == parent);
+            let wanted = self.known(parent)
+                && !self.excludes(parent)
+                && self.state(parent).is_none()
+                && self.only.as_ref().is_none_or(allowed);
+            if wanted && !self.interface(parent, None, false) {
+                self.say(&[b"could not bring up parent interface ", parent]);
+                return false;
+            }
+            if !self.dry {
+                above = self.lock(parent);
+                if above.is_none() {
+                    return false;
+                }
+            }
+            self.held.push((parent.to_vec(), "parent-lock"));
+        }
+        let worked = self.locked(dev, given, named);
+        drop(above);
+        self.held.retain(|h| {
+            h.0 != dev && !(h.1 == "parent-lock" && parent.is_some_and(|p| p.0 == h.0))
+        });
+        worked
+    }
+    fn locked(&mut self, dev: &[u8], given: Option<&[u8]>, named: bool) -> bool {
+        let marker = match self.dry {
+            true => None,
+            false => match self.lock(dev) {
+                Some(file) => Some(file),
+                None => return false,
+            },
+        };
+        let state = self.state(dev);
+        if !self.force && state.is_some() == self.up {
+            if named {
+                let text: &[u8] = match self.up {
+                    true => b" already configured",
+                    false => b" not configured",
+                };
+                self.say(&[b"interface ", dev, text]);
+            }
+            return true;
+        }
+        // From here on, a command that wants this interface would wait for
+        // its lock.
+        self.hold(dev, "parent-lock");
+        let mut logical = given.unwrap_or(dev).to_vec();
+        if !self.up {
+            logical = state.clone().unwrap_or(logical);
+        } else if self.mappings && given.is_none() {
+            for index in 0..self.config.mappings.len() {
+                let mapping = &self.config.mappings[index];
+                if mapping.patterns.iter().any(|p| glob(p, &logical)) {
+                    match self.map(mapping, dev) {
+                        Some(name) => logical = name,
+                        None => return false,
+                    }
+                }
+            }
+        }
+        let mut stanzas: Vec<_> = self.config.named(&logical).cloned().collect();
+        if stanzas.is_empty() {
+            if !self.force {
+                self.say(&[b"ignoring unknown interface ", dev, b"=", &logical]);
+            }
+            return self.save(marker.as_ref(), dev, None);
+        }
+        for stanza in &mut stanzas {
+            for (name, value) in &self.options {
+                match std::str::from_utf8(name) {
+                    _ if value.is_empty() => {}
+                    Ok("pre-up" | "up" | "post-up" | "down" | "pre-down" | "post-down") => {
+                        stanza.add(name, value);
+                    }
+                    Ok(name) => stanza.set(name, value),
+                    Err(_) => {}
+                }
+            }
+            *stanza = complete(stanza);
+        }
+        if !self.up {
+            // The VLANs on a device go down before it.
+            for child in self.configured() {
+                let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
+                if self.excludes(&child) || stays.any(|p| glob(p, &child)) {
+                    continue;
+                }
+                let known = self.state(&child).is_some_and(|l| self.known(&l));
+                if known && vlan(&child).is_some_and(|v| v.0 == dev) {
+                    self.interface(&child, None, false);
+                }
+            }
+        }
+        if self.stopped() {
+            return false;
+        }
+        let _guard = (!self.dry).then(Guard::new);
+        // The commands find the new state, and what they bring up comes after
+        // this interface.
+        let name = self.up.then_some(&logical[..]);
+        if !self.save(marker.as_ref(), dev, name) {
+            return false;
+        }
+        let worked = self.stanzas(dev, &logical, &stanzas);
+        if !worked && self.up {
+            self.say(&[b"failed to bring up ", &logical]);
+            self.save(marker.as_ref(), dev, None);
+        }
+        worked
+    }
+    fn save(&self, marker: Option<&File>, dev: &[u8], logical: Option<&[u8]>) -> bool {
+        let Some(mut marker) = marker else {
+            return true;
+        };
+        let line = [logical.unwrap_or_default(), b"\n"].concat();
+        let written = marker
+            .rewind()
+            .and_then(|()| marker.set_len(0))
+            .and_then(|()| marker.write_all(&line));
+        match written.and_then(|()| self.list(dev, logical)) {
+            Ok(()) => true,
+            Err(e) => {
+                // This file decides, and nothing is configured yet.
+                let _ = marker.set_len(0);
+                self.unrecorded(&e)
+            }
+        }
+    }
+    fn unrecorded(&self, error: &io::Error) -> bool {
+        let dir = self.dir.as_os_str().as_bytes();
+        let text = b"failed to record the state in ";
+        self.say(&[text, dir, b": ", reason(error).as_bytes()]);
+        false
+    }
+
+    /// The interfaces of the system, by number.
+    fn present(&self) -> Vec<Vec<u8>> {
+        let root = self.net.root.join("sys/class/net");
+        let mut list = Vec::new();
+        for entry in root.read_dir().into_iter().flatten().flatten() {
+            let index = optional(entry.path().join("ifindex")).unwrap_or_default();
+            if let Ok(index) = bu_netcfg::num::<u32>(index.trim_ascii()) {
+                list.push((index, entry.file_name().as_bytes().to_vec()));
+            }
+        }
+        if list.is_empty() {
+            let table = self.net.table("dev").unwrap_or_default();
+            let rows = bu_netcfg::lines(&table).skip(2);
+            let names = rows.filter_map(|r| Some(bu_netcfg::Device::parse(r).ok()?.dev.to_vec()));
+            return names.collect();
+        }
+        list.sort();
+        list.into_iter().map(|e| e.1).collect()
+    }
+    /// The interfaces that a word of the command line or of an auto line
+    /// stands for, each with the logical name that the word gives.
+    /// "[VAR]/VALUE[/N][=LOGICAL]" is a pattern for the interface's name, its
+    /// hardware address, or a value that sysfs(5) has for it.
+    pub fn expand(&self, word: &[u8]) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+        let equals = word.iter().position(|b| *b == b'=');
+        let (left, logical) = word.split_at(equals.unwrap_or(word.len()));
+        let logical = logical.strip_prefix(b"=").map(<[u8]>::to_vec);
+        let Some(slash) = left.iter().position(|b| *b == b'/') else {
+            return vec![(left.to_vec(), logical)];
+        };
+        let (key, mut value) = (&left[..slash], &left[slash + 1..]);
+        let mut number = None;
+        if let Some(last) = value.iter().rposition(|b| *b == b'/') {
+            if let Ok(n) = bu_netcfg::num::<usize>(&value[last + 1..]) {
+                number = Some(n);
+                value = &value[..last];
+            }
+        }
+        let matches = |dev: &Vec<u8>| {
+            let file = match key {
+                b"" => return glob(value, dev),
+                b"mac" => b"address",
+                _ => key,
+            };
+            let path = self.net.root.join("sys/class/net");
+            let path = path
+                .join(OsStr::from_bytes(dev))
+                .join(OsStr::from_bytes(file));
+            optional(path).is_ok_and(|text| !text.is_empty() && glob(value, text.trim_ascii()))
+        };
+        let found = self.present().into_iter().filter(matches);
+        let found = found.map(|dev| (dev, logical.clone()));
+        match number {
+            Some(0) => Vec::new(),
+            Some(n) => found.skip(n - 1).take(1).collect(),
+            None => found.collect(),
+        }
+    }
+
+    /// Give interfaces the names of the rename lines, and return the pairs.
+    pub fn rename(&mut self) -> std::result::Result<Pairs, ()> {
+        let mut pairs = Vec::new();
+        for word in self.config.renames.clone() {
+            for (old, new) in self.expand(&word) {
+                let Some(new) = new.filter(|new| !new.is_empty()) else {
+                    self.say(&[b"missing target name for interface ", &old]);
+                    return Err(());
+                };
+                if self.up {
+                    if !self.present().contains(&old) {
+                        continue;
+                    }
+                    if !plain(&old) || !plain(&new) {
+                        self.say(&[b"interface name not supported: ", &old, b"=", &new]);
+                        return Err(());
+                    }
+                    let stanza = Stanza::default();
+                    let subject = Subject {
+                        dev: &old,
+                        logical: &new,
+                        stanza: &stanza,
+                    };
+                    let text = [b"ip link set ", &old[..], b" name ", &new].concat();
+                    if !self.act(Action::Shell(text, Vec::new()), &subject, "pre-up") {
+                        self.say(&[b"unable to rename ", &old, b" to ", &new]);
+                        return Err(());
+                    }
+                }
+                pairs.push((old, new));
+            }
+        }
+        Ok(pairs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn runner(net: &mut Net) -> Runner<'_> {
+        Runner {
+            net,
+            config: Config::default(),
+            cmd: "ifup",
+            up: true,
+            dry: false,
+            verbose: false,
+            force: false,
+            ignore: false,
+            scripts: true,
+            mappings: true,
+            all: false,
+            class: Some(b"auto".to_vec()),
+            only: None,
+            excluded: Vec::new(),
+            options: Vec::new(),
+            dir: PathBuf::new(),
+            held: vec![(b"d0".to_vec(), "post-up")],
+            told: Cell::new(false),
+        }
+    }
+
+    #[test]
+    fn a_command_finds_its_stanza_in_the_environment() {
+        let mut net = Net::open().unwrap();
+        let mut stanza = Stanza {
+            family: b"inet".to_vec(),
+            method: b"static".to_vec(),
+            ..Stanza::default()
+        };
+        for (name, value) in [
+            ("address", "192.0.2.5/24"),
+            ("dns-search", "one two"),
+            ("dns-search", "three"),
+            (
+                "up",
+                "test \"$IFACE $LOGICAL $ADDRFAM $METHOD $MODE $PHASE $VERBOSITY $CLASS \
+                 $IFUPDOWN_d0 $IF_ADDRESS $IF_NETMASK $IF_DNS_SEARCH\" = \
+                 \"d0 office inet static start post-up 0 auto post-up 192.0.2.5 255.255.255.0 \
+                 one two\"",
+            ),
+            ("post-up", "test -z \"$HOME\""),
+        ] {
+            stanza.add(name.as_bytes(), value.as_bytes());
+        }
+        let subject = |stanza| Subject {
+            dev: b"d0",
+            logical: b"office",
+            stanza,
+        };
+        let runner = runner(&mut net);
+        let full = complete(&stanza);
+        assert!(runner.hooks(&subject(&full), false));
+        stanza.add(b"up", b"false");
+        let failing = complete(&stanza);
+        assert!(!runner.hooks(&subject(&failing), false));
+    }
+
+    #[test]
+    fn a_mapping_reads_its_lines_and_names_the_interface() {
+        let path = std::env::temp_dir().join(format!("ifup-map-{}", std::process::id()));
+        let text = "#!/bin/sh\nread a b\necho \"$1-$b\"\necho more\n";
+        // The script is complete before it has its name, so nothing holds it
+        // open for writing when it starts.
+        let new = path.with_extension("new");
+        fs::write(&new, text).unwrap();
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(&new, &path).unwrap();
+        let mapping = Mapping {
+            script: Some(path.as_os_str().as_bytes().to_vec()),
+            input: b"key value\n".to_vec(),
+            ..Mapping::default()
+        };
+        let mut net = Net::open().unwrap();
+        let name = runner(&mut net).map(&mapping, b"d0");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(name.as_deref(), Some(&b"d0-value"[..]));
+    }
+}

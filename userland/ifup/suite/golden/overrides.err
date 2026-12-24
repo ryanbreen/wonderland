@@ -1,0 +1,8 @@
+{prog}: ./parts/bad.cfg:2: option with empty value
+
+ip addr add 203.0.113.9/255.255.255.128 broadcast 203.0.113.127 	  dev child label child
+ip link set dev child mtu 1600  up
+
+echo base
+echo child
+echo z

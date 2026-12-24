@@ -308,6 +308,9 @@ impl Login<'_> {
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
         let greet = || self.greet(account, last.as_ref());
         Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: NAME,
             account,
             umask: self.defs.umask,

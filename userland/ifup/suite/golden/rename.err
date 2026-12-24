@@ -1,0 +1,8 @@
+{prog}: unknown interface e0
+
+{prog}: configuring interface e1=e1 (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+
+
+ip link set dev e1 up 2>/dev/null || true
+run-parts --exit-on-error --verbose /etc/network/if-up.d

@@ -868,6 +868,13 @@ fn warning(tool: &str, pieces: &[&[u8]]) {
     }
     let _ = writeln!(err);
 }
+/// A path of an account as the original shows it, with what -R or -P names.
+fn below(root: &Path, place: &[u8]) -> Vec<u8> {
+    match root == Path::new("/") {
+        true => place.to_vec(),
+        false => [root.as_os_str().as_bytes(), b"/", place].concat(),
+    }
+}
 /// The files that go with an account. They are looked at while a refusal still
 /// leaves everything as it is, and removed once the account is gone, so that its
 /// user cannot add files meanwhile.
@@ -893,20 +900,13 @@ impl Removal {
         };
         let mut mailbox = None;
         let mail = [b"/var/mail/", user].concat();
-        if let Some(owner) = ac::owner_of(root, path(&mail))? {
-            let place = ac::mailbox(root, path(user))?;
-            let m = fs::symlink_metadata(&place).map_err(ioerr)?;
-            mailbox = Some(if m.is_symlink() {
-                // Only the link goes. The original userdel wants the user to own
-                // what it leads to, and the original deluser does not.
-                match owner == uid || tool == "deluser" {
-                    true => Ok(place),
-                    false => foreign(&place),
-                }
-            } else if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
-                return Err("unsafe mail spool".into());
-            } else {
-                Ok(place)
+        // Of a link only the link goes. The original userdel wants the user to
+        // own what it leads to, and the original deluser does not.
+        let takes = |found: &ac::Found| found.uid == uid || found.is_link && tool == "deluser";
+        if let Some(found) = ac::find_home(root, path(&mail))? {
+            mailbox = Some(match takes(&found) {
+                true => Ok(ac::mailbox(root, path(user))?),
+                false => foreign(&found.place),
             });
         }
         let place = if home.is_empty() {
@@ -917,7 +917,17 @@ impl Removal {
                 false => foreign(root),
             })
         } else {
-            ac::own_home(root, path(home), uid)?.map(Ok)
+            match ac::find_home(root, path(home))? {
+                None => None,
+                Some(found) if !takes(&found) => Some(foreign(&found.place)),
+                Some(found) if found.is_dir || found.is_link && tool == "deluser" => {
+                    Some(Ok(ac::home_path(root, path(home))?))
+                }
+                Some(found) => Some(Err(format!(
+                    "{UNREMOVED}directory {}: not a directory",
+                    found.place.display()
+                ))),
+            }
         };
         Ok(Self {
             user: user.to_vec(),
@@ -925,10 +935,16 @@ impl Removal {
             mailbox,
         })
     }
+    /// Whether the home that would go is another account's too, or has another's
+    /// in it. One that stays in any case is not looked at.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path) -> Result<bool> {
+        let (home, place) = &self.home;
+        let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
+        Ok(matches!(place, Some(Ok(_))) && ac::home_in_use(root, path(home), &others)?)
+    }
     pub(super) fn run(&self, tool: &str, root: &Path) -> Result<()> {
-        let base = root.as_os_str().as_bytes();
         let absent = |what: &[u8], place: &[u8]| {
-            let place = [b" (", base, b"/", place, b") not found"].concat();
+            let place = [b" (", &below(root, place)[..], b") not found"].concat();
             warning(tool, &[&self.user, what, &place]);
             Ok(())
         };
@@ -941,7 +957,10 @@ impl Removal {
         };
         let (home, place) = &self.home;
         let home = match place {
-            Some(Ok(place)) => ac::remove_home(place)
+            Some(Ok(place)) => match fs::symlink_metadata(place) {
+                Ok(m) if m.is_symlink() => fs::remove_file(place).map_err(ioerr),
+                _ => ac::remove_home(place),
+            }
                 .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
             Some(Err(why)) => Err(why.clone()),
             None => absent(b" home directory", home),
@@ -956,11 +975,6 @@ impl Removal {
 pub(super) const UNREMOVED: &str = "error removing ";
 pub(super) const KEPT: &str = ", not removing";
 
-/// Whether a home directory is another account's too, or has another's in it.
-pub(super) fn home_in_use(db: &Db, root: &Path, home: &[u8]) -> Result<bool> {
-    let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
-    ac::home_in_use(root, path(home), &others)
-}
 pub(super) fn user(
     db: &mut Db,
     tool: &str,
@@ -1019,10 +1033,11 @@ pub(super) fn user(
         }
         let mut files = Files::default();
         if a.has("remove") {
-            if home_in_use(db, root, &home)? {
+            let removal = Removal::find(tool, root, user, &home, uid)?;
+            if removal.shares_home(db, root)? {
                 return Err("shared home".into());
             }
-            files.removal = Some(Removal::find(tool, root, user, &home, uid)?);
+            files.removal = Some(removal);
         }
         return Ok(files);
     }
@@ -1105,9 +1120,7 @@ pub(super) fn user(
                     "usermod",
                     &[
                         b"The previous home directory (",
-                        root.as_os_str().as_bytes(),
-                        b"/",
-                        &home,
+                        &below(root, &home),
                         b") does not exist or is inaccessible. Move cannot be completed.",
                     ],
                 ),

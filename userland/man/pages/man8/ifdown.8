@@ -2,26 +2,143 @@
 .SH NAME
 ifdown \- deconfigure network interfaces
 .SH SYNOPSIS
-.B ifdown [\-anv] [\-i FILE] [\-\-state\-dir=DIR] [IFACE[=LOGICAL] ...]
+.B ifdown
+[\fIoption\fR]...
+.B \-a
+.br
+.B ifdown
+[\fIoption\fR]... \fIinterface\fR[\fB=\fIlogical\fR]...
 .SH DESCRIPTION
-Read /etc/network/interfaces or the file selected by \-i.
-With \-a, bring down configured interfaces in state order.
-Use \-v for a trace and \-n or \-\-no\-act to print planned commands without
-changing interfaces, state files, or running hooks.
+Take down network interfaces that
+.BR ifup (8)
+configured, with the stanzas of
+.I /etc/network/interfaces
+that it used for them.
+The recorded name of the stanzas counts, also when
+.I logical
+is another one.
+An interface that is not configured is left alone, with a message.
+The VLANs on an interface go down before it, except those that
+.B \-X
+leaves out and, with
+.BR \-a ,
+those on "no-auto-down" lines.
+Then ifdown deletes a VLAN; ifup(8) says which names are those of VLANs.
 .PP
-Supported inet methods are manual, static, loopback, and dhcp.
-Static stanzas accept address with a prefix or netmask, gateway, metric,
-and mtu. DHCP control works only on Breenix.
-The default state directory is /run/network. Use \-\-force to override
-the recorded state and \-\-no\-loopback to suppress implicit loopback setup.
-Includes and mappings are unsupported. Configuration and state each
-accept up to 4096 nonempty lines.
+On SIGINT, SIGTERM, or SIGHUP, ifdown waits for the command that is running and
+starts no other one.
+The interface is then recorded as not configured, as with the original, but the
+exit status is 1.
+.PP
+A command that fails has its message, and ifdown goes on with the next
+command.
+An interface whose stanzas are no longer in the file is only removed from the
+record, with a message.
+.SH OPTIONS
+.TP
+.BR \-a ", " \-\-all
+All interfaces that are configured, the latest first, without the ones on
+"no-auto-down" lines.
+Interfaces with the manual method of inet lose their addresses, but their
+links stay up.
+.TP
+.BI \-\-allow " CLASS"
+Only interfaces on "allow-CLASS" lines; the others are skipped without a
+message.
+.TP
+.BR \-i ", " \-\-interfaces " \fIFILE\fR"
+Read
+.I FILE
+in place of
+.IR /etc/network/interfaces .
+.TP
+.BI \-\-state\-dir " DIR"
+Find in
+.I DIR
+what is configured, in place of
+.IR /run/network .
+.TP
+.BR \-X ", " \-\-exclude " \fIPATTERN\fR"
+Leave out the interfaces whose names match
+.IR PATTERN ,
+a pattern of the shell.
+The option can be given several times.
+.TP
+.BR \-n ", " \-\-no\-act
+Print the commands and run none of them.
+Nothing is written to the state directory.
+.TP
+.BR \-v ", " \-\-verbose
+Print each command, to standard error, before it runs.
+.TP
+.BR \-o ", " \-\-option " \fINAME\fB=\fIVALUE\fR"
+Use
+.I VALUE
+for the option
+.I NAME
+in every stanza, in place of the file's value.
+For up, down, and the other options with commands, add a command instead.
+.TP
+.B \-\-no\-mappings
+Accepted for the same command line as ifup; mappings are only used there.
+.TP
+.B \-\-no\-scripts
+Do not run the programs in the directories
+.IR /etc/network/if\-*.d .
+.TP
+.B \-\-no\-loopback
+Do not define the interface lo when no stanza has the loopback method.
+.TP
+.BR \-f ", " \-\-force
+Run the commands also when the interface is not configured.
+.TP
+.B \-\-ignore\-errors
+Accepted for the same command line as ifup; ifdown always goes on.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH FILES
+.TP
+.I /etc/network/interfaces
+The configuration.
+.TP
+.IR /etc/network/if\-down.d ", " /etc/network/if\-post\-down.d
+Programs that
+.BR run\-parts (8)
+runs for each stanza, before the interface goes down and after it.
+With
+.BR \-a ,
+they also run once before all interfaces and once after them, with the
+interface name "\-\-all".
+.TP
+.IR /run/network/ifstate. INTERFACE
+The logical name of a configured interface.
+The file is locked while ifup or ifdown works on the interface.
+.TP
+.I /run/network/ifstate
+A line for each configured interface.
+.SH EXIT STATUS
+.TP
+.B 0
+The interfaces were taken down, or were not configured.
+.TP
+.B 1
+An interface is unknown, a signal left something out, the file has an error, or
+the arguments are wrong.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+The limits of
+.BR ifup (8)
+hold for ifdown too.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
-live read or change there fails with "network configuration is not
-supported on this host".
+On Linux, the commands of the methods run in
+.IR /bin/sh ,
+and need ip(8) and, for some methods, others that interfaces(5) names.
+On Breenix, the addresses, routes, and leases of IPv4 are removed with the
+kernel's own requests.
+Other systems can only use
+.BR \-n .
 .SH SEE ALSO
-interfaces(5), ip(8)
+interfaces(5), ifup(8), ip(8), run\-parts(8)

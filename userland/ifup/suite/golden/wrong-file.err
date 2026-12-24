@@ -1,0 +1,6 @@
+
+run-parts --exit-on-error /etc/network/if-pre-up.d
+ip link set dev e0 mtu 1400
+
+ip link set dev e0 up 2>/dev/null || true
+run-parts --exit-on-error /etc/network/if-up.d

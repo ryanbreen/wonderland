@@ -36,7 +36,7 @@ fn word(text: &[u8]) -> Vec<u8> {
 
 impl Event {
     /// The fields after the time and the caller.
-    fn text(&self, why: Option<&[u8]>, host: Option<&[u8]>, tty: Option<&str>) -> Vec<u8> {
+    pub fn text(&self, why: Option<&[u8]>, host: Option<&[u8]>, tty: Option<&str>) -> Vec<u8> {
         let mut fields: Vec<Vec<u8>> = Vec::new();
         let mut field = |name: &str, value: Vec<u8>| {
             fields.push([name.as_bytes(), b"=", &value].concat());
@@ -89,7 +89,7 @@ fn wrap(text: &[u8], width: usize) -> Vec<u8> {
     out
 }
 
-fn time(year: bool) -> Option<String> {
+pub fn time(year: bool) -> Option<String> {
     let now = std::time::SystemTime::now();
     let now = now.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     let now = Timestamp::new(i64::try_from(now).ok()?, 0).ok()?;
@@ -106,18 +106,17 @@ fn time(year: bool) -> Option<String> {
 impl Call<'_> {
     /// Add a record to the log file, if there is one. A file that cannot be
     /// written is reported, and stops nothing.
-    pub fn note(&self, why: Option<&[u8]>) {
-        let (Some(event), Some(path)) = (&self.event, &self.defaults.logfile) else {
+    pub fn note(&self, fields: &[u8]) {
+        let Some(path) = &self.defaults.logfile else {
             return;
         };
-        let host = self.defaults.log_host.then(|| self.short());
         let mut text = time(self.defaults.log_year)
             .unwrap_or_default()
             .into_bytes();
         text.extend(b" : ");
         text.extend(&self.caller.person.name);
         text.extend(b" : ");
-        text.extend(event.text(why, host, self.tty.as_deref()));
+        text.extend(fields);
         let path = OsStr::from_bytes(path);
         let open = |new: bool| {
             let mut options = File::options();

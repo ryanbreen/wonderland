@@ -4,13 +4,17 @@ use super::*;
 use bu_sys::icmp::queue;
 
 #[derive(Default)]
-struct Metadata {
-    time: Option<SystemTime>,
-    ttl: Option<u8>,
-    error: Option<(Ipv4Addr, u8, u8)>,
+pub(super) struct Metadata {
+    pub time: Option<SystemTime>,
+    pub ttl: Option<u8>,
+    pub error: Option<(Ipv4Addr, u8, u8)>,
+    /// ee_info: the MTU, the gateway, or the pointer that the error names.
+    pub info: u32,
+    /// The options of the IP header, IP_RECVOPTS.
+    pub options: Vec<u8>,
 }
 
-fn controls(mut input: &[u8]) -> io::Result<Metadata> {
+pub(super) fn controls(mut input: &[u8]) -> io::Result<Metadata> {
     let mut meta = Metadata::default();
     while input.len() >= 16 {
         let len = usize::from_ne_bytes(input[..8].try_into().unwrap());
@@ -26,9 +30,11 @@ fn controls(mut input: &[u8]) -> io::Result<Metadata> {
                 }
             }
             (0, 2) if data.len() >= 4 => meta.ttl = u8::try_from(num(16)).ok(),
+            (0, 6) => meta.options = data.to_vec(),
             (0, 11) if data.len() >= 16 => match data[4] {
                 1 => return Err(io::Error::from_raw_os_error(num(16))),
                 2 if data.len() >= 32 && data[16..18] == 2u16.to_ne_bytes() => {
+                    meta.info = num(24) as u32;
                     meta.error = Some((
                         Ipv4Addr::new(data[20], data[21], data[22], data[23]),
                         data[5],
