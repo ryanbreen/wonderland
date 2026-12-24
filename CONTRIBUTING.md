@@ -30,10 +30,17 @@ Each command follows the conventions checklist:
 Versions are raised by the maintainers' bump (`scripts/bump-versions.py`), not by
 hand.
 
+The goal is for every command to match the version in the current Debian stable, which is
+Debian 13 (trixie) today, and to follow it as it updates. So capture from Debian stable's
+package. Where no package has the command, name the source you used, and why, in an `absent`
+line of `scripts/reference-projects.tsv`.
+
 After a capture, run `python3 scripts/reference-versions.py`. It rewrites
 [docs/compatibility.md](docs/compatibility.md) and `docs/compatibility.tsv`, which name the
-version of the original that each command is compared with. What the captures cannot say is
-in `scripts/reference-projects.tsv`.
+version of the original that each command was really compared with, beside Debian stable's.
+What the captures cannot say is in `scripts/reference-projects.tsv`. When Debian stable
+updates, `python3 scripts/reference-versions.py stable` reads its versions again, with
+Docker, and the table then shows which commands to capture again.
 
 ## Commit messages
 
