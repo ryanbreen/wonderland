@@ -237,7 +237,8 @@ impl Evaluator<'_> {
     async fn call(&mut self, name: &str, args: &[Expr]) -> Res<Value> {
         stack::boxed(self.stack, async move {
             if let Some(id) = name.strip_prefix('@') {
-                let id = syntax(&self.eval_string(&Expr::Var(id.into())).await?);
+                let id = self.eval_string(&Expr::Var(id.into())).await?;
+                let id = syntax(id.strip_prefix(b"awk::").unwrap_or(&id));
                 let known = self.program.functions.contains_key(&id)
                     || modules::BUILTINS.contains(&id.as_str())
                     || modules::function(&self.cfg.modules, &id).is_some();
@@ -594,6 +595,9 @@ impl Evaluator<'_> {
                             self.array(e).await?.borrow_mut().clear()
                         }
                     }
+                    Stmt::Inplace(Pattern::Begin) => self.set("inplace::enable", Num(1.)),
+                    Stmt::Inplace(Pattern::BeginFile) => self.begin_file()?,
+                    Stmt::Inplace(_) => self.end_edit("inplace:66: ")?,
                     Stmt::Break => return Err(Flow::Break),
                     Stmt::Continue => return Err(Flow::Continue),
                     Stmt::Next => return Err(Flow::Next),

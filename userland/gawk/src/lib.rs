@@ -394,9 +394,10 @@ impl Vm {
         for (k, v) in vm.cfg.vars.clone() {
             vm.set(&k, Input(v))
         }
-        if vm.cfg.inplace {
-            // The library sets this when it starts, whatever -v says.
-            vm.globals.insert("inplace::enable".into(), Num(1.));
+        // The variables that -v sets are known by now.
+        if let Arr(info) = vm.global("PROCINFO") {
+            info.borrow_mut()
+                .insert("identifiers".into(), vm.identifiers());
         }
         vm
     }
@@ -759,6 +760,12 @@ pub fn run_with_args(
         cfg.pretty.as_deref().map(format)
     };
     if let Some(result) = written {
+        let dump = cfg.dump.clone().filter(|_| !cfg.pot);
+        let result = result.and_then(|()| {
+            dump.map_or(Ok(()), |path| {
+                report::write(&path, &Vm::new(cfg, program).dump())
+            })
+        });
         return result.map_or_else(
             |e| {
                 eprintln!("{name}: {e}");

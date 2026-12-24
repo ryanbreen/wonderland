@@ -1,0 +1,8 @@
+POST /echo HTTP/1.1
+Content-Length: 16
+Content-Type: application/x-www-form-urlencoded
+Host: {loopback}:49416
+User-Agent: a	b
+X-Two: 1
+
+line oneline twob

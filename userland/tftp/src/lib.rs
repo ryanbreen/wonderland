@@ -79,9 +79,9 @@ impl Client {
                     }
                 };
                 let result = if *verb == b"get" {
-                    bu_tftp::get(&self.remote, src, self.binary, file)
+                    bu_tftp::get(&self.remote, src, self.binary, file, None)
                 } else {
-                    bu_tftp::put(&self.remote, dest, self.binary, file)
+                    bu_tftp::put(&self.remote, dest, self.binary, file, None)
                 };
                 if let Err(e) = result {
                     let Some(refused) = e.get_ref().and_then(|d| d.downcast_ref::<Refused>())
@@ -89,7 +89,13 @@ impl Client {
                         return Err(e);
                     };
                     let code = refused.code.to_string();
-                    let line = [b"Error code ", code.as_bytes(), b": ", &refused.message, b"\n"];
+                    let line = [
+                        b"Error code ",
+                        code.as_bytes(),
+                        b": ",
+                        &refused.message,
+                        b"\n",
+                    ];
                     let mut out = io::stdout().lock();
                     out.write_all(&line.concat())?;
                     out.flush()?;
@@ -180,7 +186,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(e) => {
             if let Some(BadMode(name)) = e.get_ref().and_then(|d| d.downcast_ref()) {
                 // The mode's bytes reach stderr unchanged.
-                let _ = io::stderr().write_all(&[b"tftp: invalid mode: ", &name[..], b"\n"].concat());
+                let _ =
+                    io::stderr().write_all(&[b"tftp: invalid mode: ", &name[..], b"\n"].concat());
                 return ExitCode::from(64);
             }
             eprintln!("tftp: {e}");

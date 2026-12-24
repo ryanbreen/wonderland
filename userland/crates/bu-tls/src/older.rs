@@ -1,6 +1,7 @@
 //! The TLS 1.2 handshake (RFC 5246 section 7.3) with ephemeral keys on a
 //! curve (RFC 8422) and the extended master secret (RFC 7627).
 use super::cert::Judge;
+use super::client::allows;
 use super::hello::{chosen, Reply, Secrets, SCHEMES};
 use super::*;
 
@@ -8,11 +9,13 @@ use super::*;
 const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 pub(super) const DONE: usize = 12;
 
-/// The keys of each direction, and the protocol that the server chose.
+/// The keys of each direction, the protocol that the server chose, and the
+/// public key of its certificate.
 pub(super) struct Agreed {
     pub(super) tx: Traffic,
     pub(super) rx: Traffic,
     pub(super) protocol: Option<Vec<u8>>,
+    pub(super) key: Vec<u8>,
 }
 
 /// The master secret: from the transcript through ClientKeyExchange when both
@@ -95,6 +98,7 @@ pub(super) fn handshake(
     let scheme = number(&mut body, 2)? as u16;
     let signature = vector(&mut body, 2)?;
     let offered = SCHEMES.chunks_exact(2).any(|s| s == scheme.to_be_bytes());
+    let offered = offered && allows(settings.schemes, scheme) && allows(settings.groups, group);
     ensure(body.is_empty() && offered && curve == matches!(scheme, 0x403 | 0x503))?;
     let proof = cert::Proof {
         modern: false,
@@ -159,5 +163,11 @@ pub(super) fn handshake(
     let theirs = hs.next(stream, Some(&mut rx), 20)?;
     let want = finished(bits, &master, "server", &hs.log);
     ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
-    Ok(Agreed { tx, rx, protocol })
+    let key = cert::public_key_info(&chain);
+    Ok(Agreed {
+        tx,
+        rx,
+        protocol,
+        key,
+    })
 }

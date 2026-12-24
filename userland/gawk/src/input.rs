@@ -54,7 +54,9 @@ impl Evaluator<'_> {
                 continue;
             }
             if !self.cfg.exec {
-                if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
+                if let Some(e) = cli::unqualified(&path, self.cfg.traditional) {
+                    eprintln!("{}: {e}", self.cfg.name());
+                } else if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
                     self.set(&k, Input(v));
                     continue;
                 }
@@ -98,7 +100,6 @@ impl Evaluator<'_> {
                 } else if directory && !list {
                     self.set("ERRNO", Str("Is a directory".into()));
                 }
-                self.begin_file(&path)?;
                 match self.hook(Pattern::BeginFile).await {
                     Err(Flow::NextFile) => {
                         if !directory || list {
@@ -182,7 +183,7 @@ impl Evaluator<'_> {
     async fn rules(&mut self) -> Res<()> {
         self.hook(Pattern::Begin).await?;
         let program = self.program.clone();
-        if !self.cfg.inplace && program.rules.iter().all(|(p, _)| *p == Pattern::Begin) {
+        if program.rules.iter().all(|(p, _)| *p == Pattern::Begin) {
             return Ok(());
         }
         let mut active = vec![false; program.rules.len()];
@@ -223,7 +224,6 @@ impl Evaluator<'_> {
             Err(Flow::Exit) => (),
             r => r?,
         }
-        self.end_edit()?;
         match self.hook(Pattern::End).await {
             Err(Flow::Exit) => Ok(()),
             r => r,

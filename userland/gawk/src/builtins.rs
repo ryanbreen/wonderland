@@ -624,7 +624,7 @@ impl Evaluator<'_> {
                 }
                 "mkbool" => x.truth().into(),
                 // There are no translations, so a message stands for itself.
-                "_" | "dcgettext" => Str(self.as_string(&x)?),
+                parser::MARK | "dcgettext" => Str(self.as_string(&x)?),
                 "dcngettext" => Str(self.as_string(&values[usize::from(values[2].num() != 1.)])?),
                 "bindtextdomain" => Str(match values.first() {
                     Some(directory) => self.as_string(directory)?,

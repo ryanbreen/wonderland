@@ -490,6 +490,16 @@
     {"id": "undefined", "argv": ["BEGIN{print 1; f(2)}"], "source": "gnu"},
     {"id": "divide", "argv": ["{print 6/$1}"], "source": "gnu"},
     {"id": "names", "argv": ["@namespace \"own\"\nfunction twice(n){return n*2}\nBEGIN{x=1; f=\"own::twice\"; print @f(4), own::x, awk::x, SYMTAB[\"own::x\"]; f=\"toupper\"; print @f(\"a\"), (\"twice\" in FUNCTAB), length(PROCINFO[\"argv\"])}"], "source": "gnu"},
-    {"id": "begin-file", "argv": ["BEGINFILE{print FILENAME, ERRNO; if (ERRNO) nextfile} ENDFILE{print FNR} {print}", "none", "a", ".", "b"], "source": "gnu", "fixture": "edit"}
+    {"id": "begin-file", "argv": ["BEGINFILE{print FILENAME, ERRNO; if (ERRNO) nextfile} ENDFILE{print FNR} {print}", "none", "a", ".", "b"], "source": "gnu", "fixture": "edit"},
+    {"id": "inplace-order", "argv": ["-e", "BEGINFILE{if (FILENAME==\"a\") nextfile} END{print \"last\"}", "-i", "inplace", "-e", "{print $1*2} END{print \"end\"}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-posix", "argv": ["--posix", "-i", "inplace", "{print 0}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "load-traditional", "argv": ["-c", "-l", "ordchr", "BEGIN{print ord(\"A\")}"], "source": "gnu"},
+    {"id": "profile-wins", "argv": ["-o-", "-p-", "BEGIN{print 123}"], "source": "gnu", "stdout_prefix_bytes": 29},
+    {"id": "module-fail", "argv": ["-l", "filefuncs", "-l", "intdiv", "BEGIN{print stat(\"a\",d), length(d); print stat(\"none\",d), length(d); print intdiv(7,2,r), length(r); print intdiv(1,0,r), length(r)}"], "source": "gnu", "fixture": "edit"},
+    {"id": "mark", "argv": ["BEGIN{_=\"start\"; print _ \"end\"; print _\"end\", _\t\"end\"}"], "source": "gnu"},
+    {"id": "indirect-pattern", "argv": ["BEGIN{f=\"int\"} @f($0)>1 {print}\n@f($0)", "a", "b"], "source": "gnu", "fixture": "edit"},
+    {"id": "namespace-local", "argv": ["@namespace \"n\"\nfunction f(x, i){for (i in x) s=s i; return s (i in x) n::i}\nfunction g(x){x=x n::x; return x}\nBEGIN{x=9; i=4; y[7]; print f(y), g(3), x, s}"], "source": "gnu"},
+    {"id": "namespace-print", "argv": ["-o-", "# top\nBEGIN{x=1; print n::x}\n# own\n@namespace \"own\" # it\n# rule\nBEGIN{x=awk::x; f=\"own::twice\"; print @f(4), NR, A_1}\n@namespace \"n\"\nfunction twice(n, i){for (i in y) awk::t++; return own::twice(n) i}\n@namespace \"awk\"\nfunction plain(a){return own::x a}\n"], "source": "gnu"},
+    {"id": "identifiers", "argv": ["-v", "x=7", "-v", "n::y=a", "function f(a){return a} BEGIN{i=\"identifiers\"; print PROCINFO[i][\"x\"], PROCINFO[i][\"n::y\"], PROCINFO[i][\"i\"], PROCINFO[i][\"f\"], PROCINFO[i][\"ENVIRON\"], PROCINFO[i][\"sin\"]}"], "source": "gnu"}
   ]
 }

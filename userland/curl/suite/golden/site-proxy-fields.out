@@ -1,0 +1,6 @@
+GET http://h.test/a HTTP/1.1
+Host: h.test
+Proxy-Authorization: Basic dTpw
+User-Agent: t
+X-Proxy: 1
+

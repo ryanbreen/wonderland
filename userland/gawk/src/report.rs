@@ -46,7 +46,7 @@ pub(super) fn messages(cfg: &cli::Config, program: &Program) -> Vec<u8> {
     parser::visit(program, &mut |e, line| {
         let Expr::Call(name, args) = e else { return };
         let (id, plural) = match (name.as_str(), &args[..]) {
-            ("_" | "dcgettext", [Expr::Str(id), ..]) => (id, None),
+            (parser::MARK | "dcgettext", [Expr::Str(id), ..]) => (id, None),
             ("dcngettext", [Expr::Str(id), Expr::Str(plural), ..]) => (id, Some(plural)),
             _ => return,
         };
@@ -132,16 +132,16 @@ impl Vm {
         let words = std::env::args_os().enumerate();
         let words = words.map(|(i, s)| (i.to_string().into_bytes(), Input(s.into_vec())));
         add("argv", Arr(Rc::new(RefCell::new(words.collect()))));
-        if self.cfg.source.contains("identifiers") {
-            add("identifiers", self.identifiers());
-        }
         info
     }
-    fn identifiers(&self) -> Value {
+    /// What each name is before the program runs, for PROCINFO.
+    pub(super) fn identifiers(&self) -> Value {
         let mut all = BTreeMap::new();
+        for name in ["SYMTAB", "FUNCTAB"] {
+            all.insert(name.into(), Str("array".into()));
+        }
         for name in self.variables() {
             let kind = match self.global(name) {
-                _ if matches!(name, "ARGV" | "ENVIRON" | "PROCINFO") => "array",
                 Arr(_) => "array",
                 Unset => "untyped",
                 _ => "scalar",

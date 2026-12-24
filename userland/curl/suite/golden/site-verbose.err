@@ -1,0 +1,19 @@
+*   Trying 127.0.0.1:49416...
+* Connected to 127.0.0.1 (127.0.0.1) port 49416
+* using HTTP/1.x
+> POST /echo HTTP/1.1
+> Host: 127.0.0.1:49416
+> User-Agent: t
+> Accept: */*
+> Content-Length: 2
+> Content-Type: application/x-www-form-urlencoded
+> 
+} [2 bytes data]
+* upload completely sent off: 2 bytes
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 125
+< 
+{ [125 bytes data]
+* shutting down connection #0
