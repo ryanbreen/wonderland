@@ -22,10 +22,9 @@ use std::{ops::Range, sync::Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WordEdges {
-    /// Malformed bytes count as their Latin-1 letters for assertions only.
+    /// Malformed bytes count as their Latin-1 letters for assertions only. This is
+    /// gawk's rule too.
     Sed,
-    /// Malformed bytes separate words.
-    Gawk,
     /// Each byte is projected to a scalar, but only ASCII forms words.
     GawkBytes,
     /// Like sed for explicit assertions, like gawk for -w.
@@ -75,6 +74,29 @@ pub enum Error {
     Range,
     Offset,
     Limit,
+}
+
+impl Error {
+    /// The message that regcomp(3) has for `pattern`, as GNU's programs print it.
+    pub fn regcomp(self, pattern: &[u8]) -> &'static str {
+        match self {
+            Self::Parenthesis if pattern.ends_with(br"\)") => r"Unmatched ) or \)",
+            Self::Parenthesis => r"Unmatched ( or \(",
+            Self::Bracket if pattern.ends_with(b"[") => "Invalid regular expression",
+            Self::Bracket => "Unmatched [, [^, [:, [., or [=",
+            Self::Escape => "Trailing backslash",
+            Self::Repetition => "Invalid preceding regular expression",
+            Self::Brace => r"Unmatched \{",
+            Self::Bounds if !pattern.contains(&b'}') => r"Unmatched \{",
+            Self::Bounds => r"Invalid content of \{\}",
+            Self::Class => "Invalid character class name",
+            Self::Range => "Invalid range end",
+            Self::Reference => "Invalid back reference",
+            Self::Collation => "Invalid collation character",
+            Self::Limit => "Regular expression too big",
+            Self::Pattern | Self::Offset => "Invalid regular expression",
+        }
+    }
 }
 
 impl std::fmt::Display for Error {

@@ -1,6 +1,8 @@
-absolute	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
-all	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
-relative	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
-raw-bytes	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
-relative-subdir	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
-missing-direct	Homebrew gwhich	GNU which v2.26, Copyright (C) 1999 - 2026 Carlo Wood.
+absolute	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+relative	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+raw-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+relative-subdir	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+missing-direct	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+mistaken-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+mistaken-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1

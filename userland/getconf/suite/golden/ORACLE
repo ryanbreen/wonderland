@@ -1,6 +1,6 @@
-path	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
-page	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
-spec	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
-bad	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
-raw-bytes	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
-missing-path	debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e getconf	getconf (Debian GLIBC 2.36-9+deb12u14) 2.36
+path	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6
+page	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6
+spec	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6
+bad	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6
+raw-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6
+missing-path	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 getconf	libc-bin 2.41-12+deb13u6

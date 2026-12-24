@@ -28,8 +28,15 @@
     {
       "id": "no-terminal",
       "argv": [],
-      "source": "manual"
+      "source": "gnu"
+    },
+    {
+      "id": "current",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
     }
   ],
-  "provenance": "No reference vlock is in the capture image. Unlocking needs a password, so bu-login/tests/sessions.py covers it."
+  "provenance": "Debian's vlock looks at its terminal first, so the option errors without one are Wonderland's own. Unlocking needs a password, so bu-login/tests/sessions.py covers it."
 }

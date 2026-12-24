@@ -1,0 +1,25 @@
+define f(x){return(x)}
+define f(x)
+{
+return(x)
+}
+define f(x) {
+return x
+}
+define f(x) {
+return(x)
+}
+f(5)
+if(1<2)5 else 6
+1<2
+a[1<2]
+f(1<2)
+ab=5;cd
+a&&b
+!a
+last
+for(;;)break
+continue
+print 5
+while(a++<2<3)break
+halt

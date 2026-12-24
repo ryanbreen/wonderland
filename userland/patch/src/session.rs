@@ -288,8 +288,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     let strip = number(p, "strip", "strip count")?;
     let fuzz = number(p, "fuzz", "fuzz factor")?.unwrap_or(2);
     // Files never come out of version control, whatever these say.
-    number(p, "get", "get value")?;
-    number(p, "debug", "debug value")?;
+    number(p, "get", "get option value")?;
+    number(p, "debug", "debugging option")?;
     let control = std::env::var_os("VERSION_CONTROL");
     let suffix = std::env::var_os("SIMPLE_BACKUP_SUFFIX");
     let backup = match bu_copy::Backup::from_env(
@@ -672,7 +672,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 Err(e) => return Err(e),
             }
         }
-        if exists {
+        // With -o the file is only read.
+        if exists && output.is_none() {
             skipped = s.refuses(&target, true, read_only)?;
         }
         // A creation has an empty old range, which matches an existing
@@ -735,7 +736,6 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
             } else {
                 s.progress(&[verb, b" file ", &shown])?;
             }
-            s.detail(&[b"Using Plan A..."])?;
         }
         // The branch for ordinary hunks counts and saves the ones it refuses.
         if skipped && (ed || bare) {
@@ -1089,7 +1089,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                         s.say(&[b"Not writing file ", &s.quoted(name), why])?;
                     }
                 } else if !regular || combined.is_some() {
-                    write_output(path, &combined.unwrap_or_default()).map_err(created(name))?;
+                    write_output(path, &combined.unwrap_or_default(), true)
+                        .map_err(created(name))?;
                 } else if status == 0 {
                     // Every other reason has been given.
                     let why = b", as no file was read for it";
@@ -1101,7 +1102,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         for (path, content) in pending_rejects {
             if has("reject-file") {
-                write_output(&path, &content).map_err(created(path.as_os_str()))?;
+                write_output(&path, &content, false).map_err(created(path.as_os_str()))?;
             } else {
                 publish(&path, &content, None, None)?;
             }

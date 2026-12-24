@@ -4,10 +4,25 @@ use Expr::*;
 
 fn number(s: &str) -> Result<Number> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-    let n = digits
-        .parse::<u64>()
-        .map_err(|_| format!("invalid argument ‘{s}’"))?;
+    // Blanks and one more plus may stand between the comparison and the digits.
+    let digits = digits.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let n = digits.parse::<u64>().map_err(|_| String::new())?;
     Ok(Number(s.chars().next().unwrap(), i128::from(n)))
+}
+/// A count of periods of `unit` nanoseconds, and the nanoseconds of its decimal part.
+fn period(value: &str, unit: i128) -> Result<(Number, i128)> {
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(String::new());
+    }
+    // Digits on one side of the point are enough.
+    let n = match whole {
+        "" | "+" | "-" if !fraction.is_empty() => number(&format!("{whole}0"))?,
+        _ => number(whole)?,
+    };
+    let digits = &fraction[..fraction.len().min(18)];
+    let part = digits.parse::<i128>().unwrap_or(0) * unit / 10i128.pow(digits.len() as u32);
+    Ok((n, part))
 }
 struct Parser<'a> {
     args: &'a [OsString],
@@ -17,6 +32,11 @@ struct Parser<'a> {
     prune: bool,
     explicit_depth: bool,
     prompt: bool,
+    /// Whether to warn, as -warn asks and a terminal input does.
+    warn: bool,
+    /// The last word read, and the first that is not an option.
+    last: &'a str,
+    first: &'a str,
 }
 impl<'a> Parser<'a> {
     fn peek(&self) -> &'a str {
@@ -31,16 +51,44 @@ impl<'a> Parser<'a> {
         let (word, rest) = self
             .args
             .split_first()
-            .ok_or_else(|| format!("missing argument to ‘{op}’"))?;
+            .ok_or_else(|| format!("missing argument to `{op}'"))?;
         self.args = rest;
         Ok(word)
+    }
+    fn number(&mut self, op: &str) -> Result<Number> {
+        let v = self.take(op)?;
+        number(v).map_err(|_| format!("non-numeric argument to {op}: ‘{v}’"))
+    }
+    fn warning(&self, text: &str) {
+        if self.warn {
+            eprintln!("find: warning: {text}")
+        }
+    }
+    /// The message for an expression that ends where a term should be.
+    fn unfinished(&self, end: &str) -> String {
+        match self.last {
+            "(" if end.is_empty() => "invalid expression; expected to find a ')' but didn't see one. Perhaps you need an extra predicate after '('".into(),
+            "(" => "invalid expression; empty parentheses are not allowed.".into(),
+            last if end.is_empty() => format!("expected an expression after '{last}'"),
+            last => format!("expected an expression between '{last}' and ')'"),
+        }
     }
     fn expression(&mut self, prec: u8, nesting: usize) -> Result<Expr> {
         if nesting > 256 {
             return Err("expression too deeply nested".into());
         }
         if prec == 3 {
+            if self.args.is_empty() {
+                return Err(self.unfinished(""));
+            }
             let op = self.take("expression")?;
+            if op == ")" {
+                return Err(self.unfinished(op));
+            }
+            self.last = op;
+            if self.first.is_empty() && !is_option(op) {
+                self.first = op;
+            }
             return match op {
                 "!" | "-not" => Ok(Not(Box::new(self.expression(3, nesting + 1)?))),
                 "(" => {
@@ -48,14 +96,12 @@ impl<'a> Parser<'a> {
                     if self.args.is_empty() {
                         return Err("invalid expression; I was expecting to find a ')' somewhere but did not see one.".into());
                     }
-                    if self.take("(")? != ")" {
-                        return Err("expected ')'".into());
-                    }
+                    self.args = &self.args[1..];
                     Ok(x)
                 }
-                ")" | "," | "-a" | "-and" | "-o" | "-or" => {
-                    Err(format!("unexpected operator ‘{op}’"))
-                }
+                "," | "-a" | "-and" | "-o" | "-or" => Err(format!(
+                    "invalid expression; you have used a binary operator '{op}' with nothing before it."
+                )),
                 _ => self.primary(op),
             };
         }
@@ -70,6 +116,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if rank < 2 || matches!(self.peek(), "-a" | "-and") {
+                self.last = self.peek();
                 self.args = &self.args[1..]
             }
             terms.push(self.expression(prec + 1, nesting)?);
@@ -107,14 +154,27 @@ impl<'a> Parser<'a> {
         })
     }
     fn primary(&mut self, op: &str) -> Result<Expr> {
+        if !self.first.is_empty() && is_global(op) {
+            self.warning(&format!("you have specified the global option {op} after the argument {}, but global options are not positional, i.e., {op} affects tests specified before it as well as those specified after it.  Please specify global options before other arguments.", self.first));
+        }
         match op {
             "-false" => return Ok(Const(false)),
-            "-true" | "-noleaf" | "-warn" | "-nowarn" => (),
+            "-true" | "-noleaf" => (),
+            "-warn" | "-nowarn" => self.warn = op == "-warn",
+            "-context" => {
+                self.operand(op)?;
+                return Err("invalid predicate -context: SELinux is not enabled.".into());
+            }
             "-maxdepth" | "-mindepth" => {
-                let v = self
-                    .take(op)?
+                let text = self.take(op)?;
+                if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(format!(
+                        "Expected a positive decimal integer argument to {op}, but got ‘{text}’"
+                    ));
+                }
+                let v = text
                     .parse()
-                    .map_err(|_| format!("{op} requires a non-negative integer"))?;
+                    .map_err(|_| format!("{text}: Numerical result out of range"))?;
                 if op == "-maxdepth" {
                     self.plan.max = v
                 } else {
@@ -122,6 +182,9 @@ impl<'a> Parser<'a> {
                 }
             }
             "-depth" | "-d" => {
+                if op == "-d" {
+                    self.warning("the -d option is deprecated; please use -depth instead, because the latter is a POSIX-compliant feature.");
+                }
                 self.plan.depth = true;
                 self.explicit_depth = true
             }
@@ -132,35 +195,43 @@ impl<'a> Parser<'a> {
             }
             "-follow" => self.plan.walk.follow = Follow::Logical,
             "-files0-from" => {
-                if self.plan.files.is_some() || !self.plan.roots.is_empty() {
-                    return Err("cannot combine -files0-from with other starting points".into());
+                if let Some(root) = self.plan.roots.first() {
+                    return Err(format!(
+                        "extra operand ‘{}’\nfind: file operands cannot be combined with -files0-from",
+                        root.as_os_str().as_bytes().diagnostic()
+                    ));
                 }
                 let file = self.operand(op)?;
                 self.plan.files = Some(file.to_owned());
             }
             "-regextype" => {
                 self.syntax = self.take(op)?;
-                if !matches!(
-                    self.syntax,
-                    "emacs"
-                        | "findutils-default"
-                        | "posix-basic"
-                        | "posix-extended"
-                        | "posix-awk"
-                        | "awk"
-                        | "egrep"
-                        | "grep"
-                        | "posix-egrep"
-                        | "gnu-awk"
-                        | "sed"
-                        | "ed"
-                        | "posix-minimal-basic"
-                ) {
-                    return Err(format!("Unknown regular expression type ‘{}’", self.syntax));
+                const SYNTAXES: [&str; 13] = [
+                    "findutils-default",
+                    "ed",
+                    "emacs",
+                    "gnu-awk",
+                    "grep",
+                    "posix-awk",
+                    "awk",
+                    "posix-basic",
+                    "posix-egrep",
+                    "egrep",
+                    "posix-extended",
+                    "posix-minimal-basic",
+                    "sed",
+                ];
+                if !SYNTAXES.contains(&self.syntax) {
+                    return Err(format!(
+                        "Unknown regular expression type ‘{}’; valid types are ‘{}’.",
+                        self.syntax,
+                        SYNTAXES.join("’, ‘")
+                    ));
                 }
             }
             "-regex" | "-iregex" => {
-                let mut pattern = self.operand(op)?.as_bytes().to_vec();
+                let typed = self.operand(op)?.as_bytes();
+                let mut pattern = typed.to_vec();
                 let basic = matches!(
                     self.syntax,
                     "emacs"
@@ -201,8 +272,9 @@ impl<'a> Parser<'a> {
                 )
                 .map_err(|e| {
                     format!(
-                        "failed to compile regular expression ‘{}’: {e}",
-                        pattern.diagnostic()
+                        "failed to compile regular expression '{}': {}",
+                        typed.diagnostic(),
+                        e.regcomp(typed)
                     )
                 })?;
                 return Ok(Expr::Regex(Box::new(re)));
@@ -211,6 +283,25 @@ impl<'a> Parser<'a> {
             | "-ilname" => {
                 let fold = op.starts_with("-i");
                 let p = self.operand(op)?;
+                let bytes = p.as_bytes();
+                if op.ends_with("name") && !op.ends_with("lname") && !op.ends_with("wholename") {
+                    if bytes.len() > 1 && bytes.contains(&b'/') {
+                        let whole = op.replace("name", "wholename");
+                        self.warning(&format!("‘{op}’ matches against basenames only, but the given pattern contains a directory separator (‘/’), thus the expression will evaluate to false all the time.  Did you mean ‘{whole}’?"));
+                    }
+                } else if !op.ends_with("lname")
+                    && bytes.ends_with(b"/")
+                    && !self
+                        .plan
+                        .roots
+                        .iter()
+                        .any(|r| r.as_os_str().as_bytes().ends_with(b"/"))
+                {
+                    eprintln!(
+                        "find: warning: {op} {} will not match anything because it ends with /.",
+                        bytes.diagnostic()
+                    );
+                }
                 return Ok(Glob(
                     op.trim_start_matches('-').trim_start_matches('i').into(),
                     p.into(),
@@ -219,26 +310,56 @@ impl<'a> Parser<'a> {
             }
             "-type" | "-xtype" => {
                 let types = self.take(op)?;
-                if !types
-                    .split(',')
-                    .all(|s| s.len() == 1 && "bcdflps".contains(s))
-                {
-                    return Err(format!("Unknown argument to {op}: {types}"));
+                if types.is_empty() {
+                    return Err(format!(
+                        "Arguments to {op} should contain at least one letter"
+                    ));
+                }
+                let mut rest = types.chars();
+                let mut seen = String::new();
+                while let Some(c) = rest.next() {
+                    if c == 'D' {
+                        return Err(format!("{op} D is not supported because Solaris doors are not supported on the platform find was compiled on."));
+                    }
+                    if !"bcdflps".contains(c) {
+                        return Err(format!("Unknown argument to {op}: {c}"));
+                    }
+                    if seen.contains(c) {
+                        return Err(format!(
+                            "Duplicate file type '{c}' in the argument list to {op}."
+                        ));
+                    }
+                    seen.push(c);
+                    match rest.next() {
+                        Some(',') if rest.as_str().is_empty() => {
+                            return Err(format!("Last file type in list argument to {op} is missing, i.e., list is ending on: ','"))
+                        }
+                        None | Some(',') => (),
+                        Some(_) => return Err(format!("Must separate multiple arguments to {op} using: ','")),
+                    }
                 }
                 return Ok(Type(op == "-xtype", types.into()));
             }
             "-size" => {
                 let v = self.take(op)?;
+                let invalid = |digits: &str| {
+                    number(digits).map_err(|_| format!("Invalid argument `{v}' to -size"))
+                };
                 let unit = match v.as_bytes().last() {
+                    None => return Err("invalid null argument to -size".into()),
                     Some(b'c') => 1,
                     Some(b'w') => 2,
                     Some(b'b') => 512,
                     Some(b'k') => 1024,
                     Some(b'M') => 1 << 20,
                     Some(b'G') => 1 << 30,
-                    _ => return Ok(Size(number(v)?, 512)),
+                    Some(b'0'..=b'9') => return Ok(Size(invalid(v)?, 512)),
+                    _ => {
+                        let last = v.chars().next_back().unwrap();
+                        return Err(format!("invalid -size type `{last}'"));
+                    }
                 };
-                return Ok(Size(number(&v[..v.len() - 1])?, unit));
+                return Ok(Size(invalid(&v[..v.len() - 1])?, unit));
             }
             "-perm" => {
                 let v = self.take(op)?;
@@ -266,7 +387,12 @@ impl<'a> Parser<'a> {
                         })
                     })
                     .ok_or_else(|| {
-                        format!("‘{}’ is not a known {}", name.diagnostic(), &op[1..])
+                        let id = if user { "UID" } else { "GID" };
+                        format!(
+                            "invalid {} name or {id} argument to {op}: ‘{}’",
+                            &op[1..],
+                            name.diagnostic()
+                        )
                     })?;
                 return Ok(Count(
                     if user { "-uid" } else { "-gid" }.into(),
@@ -274,9 +400,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser")),
-            "-uid" | "-gid" | "-links" | "-inum" => {
-                return Ok(Count(op.into(), number(self.take(op)?)?))
-            }
+            "-uid" | "-gid" | "-links" | "-inum" => return Ok(Count(op.into(), self.number(op)?)),
             "-readable" => return Ok(Access(bu_sys::Access::READ)),
             "-writable" => return Ok(Access(bu_sys::Access::WRITE)),
             "-executable" => return Ok(Access(bu_sys::Access::EXECUTE)),
@@ -286,21 +410,20 @@ impl<'a> Parser<'a> {
                 let m = self.reference(op)?;
                 return Ok(Same(m.dev(), m.ino()));
             }
-            "-used" => return Ok(Used(number(self.take(op)?)?)),
+            "-used" => {
+                let value = self.take(op)?;
+                let (n, part) =
+                    period(value, DAY).map_err(|_| format!("Invalid argument {value} to {op}"))?;
+                return Ok(Used(n.0, n.1 * DAY + part));
+            }
             "-mtime" | "-mmin" | "-atime" | "-amin" | "-ctime" | "-cmin" => {
                 let minute = op.ends_with("min");
-                let unit = if minute { 60 } else { 86400 } * 1_000_000_000i128;
+                let unit = if minute { 60_000_000_000 } else { DAY };
                 let value = self.take(op)?;
-                let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-                let n = number(whole)?;
-                if !fraction.bytes().all(|b| b.is_ascii_digit()) || value.ends_with('.') {
-                    return Err(format!("invalid argument ‘{value}’"));
-                }
                 // Shift the reference instant by the fractional unit, keeping
                 // the original integer comparison and its half-open window.
-                let digits = &fraction[..fraction.len().min(18)];
-                let shift =
-                    digits.parse::<i128>().unwrap_or(0) * unit / 10i128.pow(digits.len() as u32);
+                let (n, shift) = period(value, unit)
+                    .map_err(|_| format!("invalid argument `{value}' to `{op}'"))?;
                 let mut base = nanos(self.plan.now);
                 if self.plan.daystart {
                     let z = &self.plan.zone;
@@ -334,9 +457,12 @@ impl<'a> Parser<'a> {
                 let x = op.as_bytes()[6] as char;
                 let y = op.as_bytes()[7] as char;
                 if !"acmB".contains(x) || !"acmBt".contains(y) {
-                    return Err(format!("invalid predicate ‘{op}’"));
+                    return Err(format!("invalid predicate `{op}'"));
                 }
                 let t = if y == 't' {
+                    if self.args.is_empty() {
+                        return Err(format!("The ‘{op}’ test needs an argument"));
+                    }
                     let input = self.take(op)?;
                     self.plan.zone.parse(input, self.plan.now).map_err(|_| {
                         format!("I cannot figure out how to interpret ‘{input}’ as a date or time")
@@ -365,6 +491,9 @@ impl<'a> Parser<'a> {
                 let mut words: Vec<OsString> = vec![];
                 loop {
                     let w = self.operand(op)?;
+                    if words.is_empty() && w == ";" {
+                        return Err(format!("invalid argument `;' to `{op}'"));
+                    }
                     if !ask && w == "+" {
                         if let Some(prev) = words
                             .last()
@@ -388,7 +517,13 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                let fmt = if op.ends_with("printf") {
+                let fmt = if op == "-fprintf" && self.args.is_empty() {
+                    let file = file.unwrap_or_default().as_bytes();
+                    return Err(format!(
+                        "invalid argument `{}' to `{op}'",
+                        file.diagnostic()
+                    ));
+                } else if op.ends_with("printf") {
                     Some(self.operand(op)?)
                 } else {
                     None
@@ -399,7 +534,7 @@ impl<'a> Parser<'a> {
             _ if !op.starts_with('-') => {
                 return Err(format!("paths must precede expression: `{op}'"))
             }
-            _ => return Err(format!("unknown predicate ‘{op}’")),
+            _ => return Err(format!("unknown predicate `{op}'")),
         }
         Ok(Const(true))
     }
@@ -413,6 +548,31 @@ impl<'a> Parser<'a> {
             )
         })
     }
+}
+/// An option applies to the whole traversal wherever it is written, and find warns of one that
+/// follows a test or an action.
+fn is_global(op: &str) -> bool {
+    matches!(
+        op,
+        "-depth"
+            | "-d"
+            | "-maxdepth"
+            | "-mindepth"
+            | "-mount"
+            | "-xdev"
+            | "-noleaf"
+            | "-files0-from"
+            | "-ignore_readdir_race"
+            | "-noignore_readdir_race"
+    )
+}
+/// The first word that none of these is the one that the warning names.
+fn is_option(op: &str) -> bool {
+    is_global(op)
+        || matches!(
+            op,
+            "-daystart" | "-follow" | "-regextype" | "-warn" | "-nowarn"
+        )
 }
 use std::ffi::OsStr;
 // Among equally expensive tests, short-circuit AND on an unlikely
@@ -547,13 +707,10 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         match a.to_str().unwrap_or("") {
             "-D" => {
                 args = &args[1..];
-                let categories = args
-                    .first()
-                    .and_then(|s| s.to_str())
-                    .ok_or(
-                        "Missing argument after the -D option.\n\
+                let categories = args.first().and_then(|s| s.to_str()).ok_or(
+                    "Missing argument after the -D option.\n\
                          Try 'find --help' for more information.",
-                    )?;
+                )?;
                 for category in categories.split(',') {
                     match category {
                         "help" => {
@@ -577,11 +734,19 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                 break;
             }
             s if s.starts_with("-O") => {
-                plan.level = s[2..]
-                    .parse::<u8>()
-                    .ok()
-                    .ok_or("invalid optimisation level")?
-                    .clamp(1, 3)
+                let level = &s[2..];
+                if level.is_empty() {
+                    return Err(
+                        "The -O option must be immediately followed by a decimal integer".into(),
+                    );
+                }
+                if !level.starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err("Please specify a decimal number immediately after -O".into());
+                }
+                plan.level = level
+                    .parse::<u16>()
+                    .map_err(|_| format!("Invalid optimisation level {level}"))?
+                    .clamp(1, 3) as u8
             }
             _ => break,
         }
@@ -602,6 +767,9 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         delete: false,
         explicit_depth: false,
         prompt: false,
+        warn: bu_sys::isatty_fd(0),
+        last: "",
+        first: "",
     };
     let expr = if args.is_empty() {
         Const(true)
@@ -617,7 +785,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         }
     };
     if !p.args.is_empty() {
-        return Err(format!("unexpected ‘{}’", p.peek()));
+        return Err("you have too many ')'".into());
     }
     if p.prune && p.delete && !p.explicit_depth {
         return Err("The -delete action automatically turns on -depth, but -prune does nothing when -depth is in effect.  If you want to carry on anyway, just explicitly use the -depth option.".into());

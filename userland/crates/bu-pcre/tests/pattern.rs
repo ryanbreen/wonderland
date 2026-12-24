@@ -184,10 +184,21 @@ fn caseless_matches_use_simple_fold_equivalence() {
 }
 
 #[test]
-fn punctuation_includes_connectors_and_only_latin1_symbols() {
-    let re = Regex::new("[[:punct:]]+").unwrap();
-    let prefix = "€→😀\u{301}";
-    let text = format!("{prefix}+£‿。");
-    assert_eq!(re.find(&text), Ok(Some(prefix.len()..text.len())));
-    assert_eq!(Regex::new(r"\w+").unwrap().find("!‿"), Ok(Some(1..4)));
+fn classes_hold_ascii_alone() {
+    let text = "é٣£x_3 \u{a0}Ém-";
+    for (pattern, matched) in [
+        (r"\w+", "x_3"),
+        ("[[:punct:]]+", "_"),
+        ("[[:space:]]+", " "),
+        ("(?i)[[:upper:]]+", "x"),
+        ("[[:graph:]]+", "x_3"),
+        (r"\bm\b", "m"),
+    ] {
+        let start = text.find(matched).unwrap();
+        assert_eq!(
+            Regex::new(pattern).unwrap().find(text),
+            Ok(Some(start..start + matched.len())),
+            "{pattern}"
+        );
+    }
 }

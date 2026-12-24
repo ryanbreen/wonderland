@@ -11,7 +11,7 @@
         "absent",
         "true"
       ],
-      "source": "manual",
+      "source": "gnu",
       "env": {
         "BTEST_ROOT": "1"
       }
@@ -23,7 +23,7 @@
         ".",
         "true"
       ],
-      "source": "manual",
+      "source": "gnu",
       "env": {
         "BTEST_ROOT": "1"
       }
@@ -40,7 +40,7 @@
     },
     {
       "id": "identity",
-      "source": "manual",
+      "source": "gnu",
       "argv": [
         "--userspec=0:0",
         "--groups=0",
@@ -53,8 +53,248 @@
         "BTEST_ROOT": "1"
       }
     },
-    {"id": "groups", "argv": ["--userspec=0:3", "--groups=1,2", "--skip-chdir", "/", "id", "-G"], "source": "manual", "env": {"BTEST_ROOT": "1"}},
-    {"id": "directory", "argv": ["--skip-chdir", "/", "touch", "made"], "source": "manual", "env": {"BTEST_ROOT": "1"}, "tree": ["made"]},
-    {"id": "shell", "argv": ["--skip-chdir", "/"], "source": "manual", "env": {"BTEST_ROOT": "1"}}
+    {
+      "id": "groups",
+      "argv": [
+        "--userspec=0:3",
+        "--groups=1,2",
+        "--skip-chdir",
+        "/",
+        "id",
+        "-G"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "directory",
+      "argv": [
+        "--skip-chdir",
+        "/",
+        "touch",
+        "made"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "tree": [
+        "made"
+      ]
+    },
+    {
+      "id": "shell",
+      "argv": [
+        "--skip-chdir",
+        "/"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "missing-quoted",
+      "argv": [
+        "it's absent",
+        "true"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "missing-bytes",
+      "argv": [
+        {
+          "hex": "61ff62"
+        },
+        "true"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "not-a-directory",
+      "argv": [
+        "plain",
+        "true"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "fixture": "not-a-directory",
+      "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [
+        "--skip-chdir",
+        "/",
+        "./nosuch"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "not-executable",
+      "argv": [
+        "--skip-chdir",
+        "/",
+        "./plain"
+      ],
+      "fixture": "not-a-directory",
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "status",
+      "argv": [
+        "--skip-chdir",
+        "/",
+        "id",
+        "nosuch"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "home",
+      "argv": [
+        "/",
+        "pwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-user",
+      "argv": [
+        "--userspec=nosuch",
+        "/",
+        "id"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-group",
+      "argv": [
+        "--userspec=1:nosuch",
+        "/",
+        "id"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "uid-without-group",
+      "argv": [
+        "--userspec=77777",
+        "/",
+        "id"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "user-and-group",
+      "argv": [
+        "--userspec=0:77778",
+        "/",
+        "id",
+        "-G"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "gid-alone",
+      "argv": [
+        "--userspec=:3",
+        "/",
+        "id",
+        "-g"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-groups",
+      "argv": [
+        "--groups=nosuch,1,other",
+        "/",
+        "id"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "empty-names",
+      "argv": [
+        "--groups=,1,",
+        "/",
+        "id",
+        "-G"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "no-groups",
+      "argv": [
+        "--userspec=0:0",
+        "--groups=",
+        "/",
+        "id",
+        "-G"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "dotted",
+      "argv": [
+        "--userspec=0.77778",
+        "--groups=5",
+        "--skip-chdir",
+        "/",
+        "id",
+        "-G"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      },
+      "source": "gnu"
+    }
   ]
 }

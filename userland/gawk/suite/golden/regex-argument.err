@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: regexp constant for parameter #1 yields boolean value
+{prog}: cmd. line:1: warning: regexp constant for parameter #2 yields boolean value

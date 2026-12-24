@@ -1,0 +1,1 @@
+{prog}: cmd. line:1: error: cannot open shared library `nolib' for reading: No such file or directory

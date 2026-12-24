@@ -14,7 +14,7 @@
         "keep",
         "table"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "select"
     },
     {
@@ -26,8 +26,209 @@
         "240",
         "table"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "bound"
+    },
+    {
+      "id": "next",
+      "argv": [
+        "-t",
+        "60",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "on-the-minute",
+      "argv": [
+        "-t",
+        "300",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "rounds-up",
+      "argv": [
+        "-t",
+        "301",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "tied-jobs",
+      "argv": [
+        "-l",
+        "-t",
+        "60",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "tables",
+      "argv": [
+        "-c",
+        "-t",
+        "60",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "all-runs",
+      "argv": [
+        "-f",
+        "-t",
+        "60",
+        "-q",
+        "8000",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "every-listing",
+      "argv": [
+        "-c",
+        "-l",
+        "-f",
+        "-t",
+        "60",
+        "-q",
+        "4000",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "include-user",
+      "argv": [
+        "-i",
+        "other",
+        "-t",
+        "301",
+        "-l",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "exclude-user",
+      "argv": [
+        "-e",
+        "other",
+        "-t",
+        "301",
+        "-c",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "command-text",
+      "argv": [
+        "-j",
+        "q\\\" %",
+        "-c",
+        "-t",
+        "60",
+        "table",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "no-match",
+      "argv": [
+        "-j",
+        "zz",
+        "-c",
+        "-t",
+        "60",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "missing-table",
+      "argv": [
+        "-t",
+        "60",
+        "absent",
+        "other"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "directory",
+      "argv": [
+        "-t",
+        "60",
+        "dir",
+        "table"
+      ],
+      "fixture": "directory",
+      "source": "gnu"
+    },
+    {
+      "id": "bad-lines",
+      "argv": [
+        "-c",
+        "-t",
+        "60",
+        "table"
+      ],
+      "fixture": "bad-lines",
+      "source": "gnu"
+    },
+    {
+      "id": "start-is-a-prefix",
+      "argv": [
+        "-t",
+        "60x",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "start-is-no-number",
+      "argv": [
+        "-t",
+        "x",
+        "table"
+      ],
+      "fixture": "next",
+      "source": "gnu"
+    },
+    {
+      "id": "empty-table",
+      "argv": [
+        "-t",
+        "60",
+        "table"
+      ],
+      "fixture": "empty-table",
+      "source": "gnu"
     }
   ]
 }

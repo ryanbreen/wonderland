@@ -2,14 +2,20 @@
 .SH NAME
 domainname \- read or set the NIS domain
 .SH SYNOPSIS
-.B domainname [-v] [-F FILE | NAME]
+.B domainname [-vy] [-F FILE | NAME]
 .SH DESCRIPTION
 Print the current NIS domain followed by a newline. A privileged caller can supply a new value.
 The NIS name is independent of the DNS search suffix and the node name.
+A name that is not set is shown as the system has it, which is (none) on Linux.
 .SH OPTIONS
 .TP
 .B \-F, \-\-file FILE
 Read the first nonempty name, discarding comments introduced by a number sign.
 .TP
 .B \-v, \-\-verbose
-Describe the operation on standard error.
+Describe the operation on standard error, and name FILE when it cannot be read.
+.TP
+.B \-y, \-\-nis
+Say so and exit with status 1 if the name is not set, as nisdomainname does.
+.SH LIMITS
+The other options of hostname are not here: use hostname(1) and dnsdomainname(1). The original has no \-v and no \-\-verbose.

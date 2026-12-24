@@ -110,15 +110,21 @@ impl Precision {
         sum
     }
 }
+fn bounded(n: &N) -> Result<i64> {
+    match integer(n) {
+        i64::MIN | i64::MAX => Err("integer out of range".into()),
+        n => Ok(n),
+    }
+}
 pub fn evaluate(name: &str, args: &[N], scale: usize, cache: &mut Option<(usize, N)>) -> Result<N> {
     let (order, x) = match (name, args) {
-        ("j", [n, x]) => (integer(n)?, x),
+        ("j", [n, x]) => (bounded(n)?, x),
         ("s" | "c" | "a" | "e" | "l", [x]) => (0, x),
         _ => return Err(format!("Function {name} not defined")),
     };
     let mut guard = 12 + x.to_string().len().saturating_sub(x.scale());
     if matches!(name, "e" | "j") {
-        let magnitude = integer(x)?.unsigned_abs() as usize;
+        let magnitude = bounded(x)?.unsigned_abs() as usize;
         // e^-3 < 0.1. Beyond this bound truncation is certainly zero.
         if name == "e" && x.is_negative() && magnitude > scale.saturating_mul(3) {
             return Ok(N::default().rescale(scale));

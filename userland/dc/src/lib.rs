@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use bu_diag::Diagnostics;
+use bu_diag::{file_error, Diagnostics};
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
 use std::{
@@ -13,11 +13,34 @@ type Result<T> = std::result::Result<T, String>;
 fn num(n: impl ToString) -> N {
     n.to_string().parse().unwrap()
 }
-fn integer(n: &N) -> Result<i64> {
-    n.rescale(0)
-        .to_string()
-        .parse()
-        .map_err(|_| "integer out of range".into())
+/// The integer part of a number, when dc's simple integers can hold it.
+fn integer(n: &N) -> Option<i64> {
+    let n = n.rescale(0).to_string().parse::<i64>().ok()?;
+    (n.unsigned_abs() <= 2_147_483_649).then_some(n)
+}
+/// A command's integer operand. One that is no number or is too large becomes
+/// -1, which each command then refuses in its own words.
+fn parameter(value: &Value) -> i64 {
+    let Value::Number(n) = value else {
+        return -1;
+    };
+    integer(n).unwrap_or_else(|| {
+        eprintln!("dc: value overflows simple integer; punting...");
+        -1
+    })
+}
+/// A command or register letter as diagnostics show it: with its octal code,
+/// and quoted when it prints.
+fn letter(c: char) -> String {
+    let code = match c as u32 {
+        0 => "0".into(),
+        n => format!("0{n:o}"),
+    };
+    if c.is_ascii_graphic() || c == ' ' {
+        format!("'{c}' ({code})")
+    } else {
+        code
+    }
 }
 fn arithmetic(e: bu_num::Error) -> String {
     match e {
@@ -51,11 +74,14 @@ struct Machine {
     output: u32,
     width: usize,
     limit: usize,
-    warned_ascii: bool,
 }
 // Unlike bc, dc accumulates even digits larger than the current radix.
 fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
     let body = token.trim_start_matches('-');
+    // A sign or a point alone is zero.
+    if !body.contains(|c: char| c.is_ascii_hexdigit()) {
+        return Ok(N::default());
+    }
     if body
         .chars()
         .filter_map(|c| c.to_digit(16))
@@ -79,9 +105,11 @@ fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
 }
 
 fn output(bytes: &[u8]) -> Result<()> {
-    io::stdout()
-        .write_all(bytes)
-        .map_err(|_| "write error".into())
+    io::stdout().write_all(bytes).map_err(|e| write_error(&e))
+}
+
+fn write_error(error: &io::Error) -> String {
+    format!("error writing to stdout: {}", file_error(error))
 }
 
 fn open_error(path: &std::ffi::OsStr) {
@@ -91,13 +119,19 @@ fn open_error(path: &std::ffi::OsStr) {
     let _ = writeln!(err);
 }
 fn modexp(mut x: N, exponent: &N, m: &N, scale: usize) -> Result<N> {
+    for (n, name) in [(&x, "base"), (exponent, "exponent"), (m, "modulus")] {
+        if n.scale() != 0 {
+            eprintln!("Runtime warning: non-zero scale in {name}");
+        }
+    }
+    // The reference refuses a negative exponent without a word.
     if exponent.is_negative() {
-        return Err("negative exponent".into());
+        return Err(String::new());
     }
     let mut e = exponent.rescale(0);
     // GNU dc applies k at each reduction, including intermediate squares.
     if m.is_zero() {
-        return Err("divide by zero".into());
+        return Err("remainder by zero".into());
     }
     let mut y = num(1);
     let two = num(2);
@@ -118,8 +152,17 @@ impl Machine {
     fn pop(&mut self) -> Result<Value> {
         self.stack.pop().ok_or_else(|| "stack empty".into())
     }
-    // Compute from borrowed operands. Commit the stack change only on success.
+    // Compute from borrowed operands. Commit the stack change only on success,
+    // except that a square root uses up its operand either way.
     fn calculate(&mut self, op: char, count: usize) -> Result<()> {
+        if op == 'v' {
+            let Value::Number(n) = self.pop()? else {
+                return Err("square root of nonnumeric attempted".into());
+            };
+            let root = n.sqrt(self.scale).map_err(arithmetic)?;
+            self.push(root);
+            return Ok(());
+        }
         let start = self.stack.len() - count;
         let mut operands = self.stack[start..].iter().rev().map(|v| match v {
             Value::Number(n) => Ok(n),
@@ -127,35 +170,35 @@ impl Machine {
         });
         let b = operands.next().unwrap()?;
         let mut quotient = None;
-        let result = if op == 'v' {
-            b.sqrt(self.scale).map_err(arithmetic)?
-        } else {
-            let a = operands.next().unwrap()?;
-            match op {
-                '+' => a.add(b),
-                '-' => a.sub(b),
-                '*' => a.mul(b, self.scale),
-                '^' => {
-                    let exponent = integer(b)?;
-                    if exponent == 0 && !b.is_zero() {
-                        return Err("exponent too large in raise".into());
-                    }
-                    if b.scale() != 0 {
-                        eprintln!("Runtime warning: non-zero scale in exponent");
-                    }
-                    a.pow(exponent, self.scale).map_err(arithmetic)?
+        let a = operands.next().unwrap()?;
+        let result = match op {
+            '+' => a.add(b),
+            '-' => a.sub(b),
+            '*' => a.mul(b, self.scale),
+            '^' => {
+                if b.scale() != 0 {
+                    eprintln!("Runtime warning: non-zero scale in exponent");
                 }
-                '|' => modexp(operands.next().unwrap()?.clone(), a, b, self.scale)?,
-                _ => {
-                    let (q, r) = a.div_rem(b, self.scale).map_err(arithmetic)?;
-                    if op == '/' {
-                        q
-                    } else {
-                        if op == '~' {
-                            quotient = Some(q);
-                        }
-                        r
+                match integer(b) {
+                    None => {
+                        eprintln!("Runtime error: exponent too large in raise");
+                        num(1)
                     }
+                    Some(exponent) if exponent < 0 && a.is_zero() => N::default(),
+                    Some(exponent) => a.pow(exponent, self.scale).map_err(arithmetic)?,
+                }
+            }
+            '|' => modexp(operands.next().unwrap()?.clone(), a, b, self.scale)?,
+            '%' if b.is_zero() => return Err("remainder by zero".into()),
+            _ => {
+                let (q, r) = a.div_rem(b, self.scale).map_err(arithmetic)?;
+                if op == '/' {
+                    q
+                } else {
+                    if op == '~' {
+                        quotient = Some(q);
+                    }
+                    r
                 }
             }
         };
@@ -189,6 +232,24 @@ impl Machine {
             .last_mut()
             .unwrap()
     }
+    /// Run a script, or standard input for `-`. True means that q ended the run,
+    /// which in a script is status 1.
+    fn path(&mut self, path: &std::ffi::OsStr) -> Result<bool> {
+        if path != "-" && std::path::Path::new(path).is_dir() {
+            let mut err = io::stderr().lock();
+            let _ = err.write_all(b"dc: Will not attempt to process directory ");
+            let _ = err.write_all(path.as_bytes());
+            let _ = writeln!(err);
+            return Ok(false);
+        }
+        match bu_io::input(path) {
+            Ok(file) => self.file(path, file),
+            Err(_) => {
+                open_error(path);
+                Ok(false)
+            }
+        }
+    }
     fn file(&mut self, path: &std::ffi::OsStr, mut f: impl BufRead) -> Result<bool> {
         let mut line = Vec::new();
         let terminal = path == "-" && bu_sys::isatty_fd(0);
@@ -218,15 +279,24 @@ impl Machine {
                     break;
                 }
             }
-            if self.execute(&line, path == "-" && !terminal)? {
+            let program = (path == "-").then_some(&mut f as &mut dyn BufRead);
+            if self.execute(&line, 0, program)? {
                 return Ok(true);
             }
         }
     }
     // Explicit frames keep recursive macros off the Rust call stack. Each
-    // cursor is a byte offset just past a command.
-    fn execute(&mut self, source: &[u8], piped_program: bool) -> Result<bool> {
-        let mut frames = vec![(Rc::<[u8]>::from(source), 0usize, 0usize)];
+    // cursor is a byte offset just past a command. A line of a file runs at
+    // level 0, and the text of -e, itself a string, at level 1: q and Q count
+    // from there. `program` is standard input when the line came from it.
+    // True means that q ended the run.
+    fn execute(
+        &mut self,
+        source: &[u8],
+        base: usize,
+        mut program: Option<&mut dyn BufRead>,
+    ) -> Result<bool> {
+        let mut frames = vec![(Rc::<[u8]>::from(source), 0usize, base)];
         while let Some((code, offset, depth)) = frames.pop() {
             let mut it = code[offset..].iter().copied().map(char::from).peekable();
 
@@ -237,50 +307,35 @@ impl Machine {
                     invert = true;
                     c = it.next().unwrap()
                 }
-                // Validate before popping. A recoverable error leaves the stack
-                // available for the following commands, including f.
-                let needed = match c {
-                    '|' => 3,
-                    '+' | '-' | '*' | '/' | '%' | '~' | '^' | 'r' | ':' | '<' | '>' | '=' => 2,
-                    'p' | 'n' | 'P' | 'a' | 'd' | 'R' | 'v' | 'i' | 'o' | 'k' | 'Z' | 'X' | 's'
-                    | 'S' | ';' | 'x' | 'Q' => 1,
-                    _ => 0,
-                };
-                if self.stack.len() < needed {
-                    if "sS:;<>=".contains(c) {
-                        it.next();
-                    }
-                    eprintln!("dc: stack empty");
-                    continue;
-                }
                 let name = if "sSlL:;<>=".contains(c) {
                     let Some(name) = it.next() else {
-                        eprintln!("dc: missing register");
+                        eprintln!("dc: unexpected EOS");
                         continue;
                     };
                     Some(name)
                 } else {
                     None
                 };
+                // Validate before popping. A recoverable error leaves the stack
+                // available for the following commands, including f.
+                let needed = match c {
+                    '|' => 3,
+                    '+' | '-' | '*' | '/' | '%' | '~' | '^' | ':' | '<' | '>' | '=' => 2,
+                    'p' | 'n' | 'P' | 'a' | 'd' | 'R' | 'v' | 'i' | 'o' | 'k' | 'Z' | 'X' | 's'
+                    | 'S' | ';' | 'x' | 'Q' => 1,
+                    _ => 0,
+                };
+                if self.stack.len() < needed {
+                    eprintln!("dc: stack empty");
+                    continue;
+                }
                 let parameter = if "Riko:;Q".contains(c) {
-                    let Value::Number(n) = self.top()? else {
-                        eprintln!("dc: non-numeric value");
-                        continue;
-                    };
-                    let n = match integer(n) {
-                        Ok(n) => n,
-                        Err(e) => {
-                            eprintln!("dc: {e}");
-                            continue;
-                        }
-                    };
-                    self.stack.pop();
-                    Some(n)
+                    Some(parameter(&self.pop()?))
                 } else {
                     None
                 };
                 match c {
-                    c if c.is_ascii_whitespace() => continue,
+                    ' ' | '\t' | '\n' => continue,
                     '#' => {
                         it.by_ref().take_while(|&x| x != '\n').for_each(drop);
                     }
@@ -340,16 +395,27 @@ impl Machine {
                         let v = self.pop()?;
                         self.show(&v)?
                     }
-                    'P' | 'a' => {
-                        let mut bytes = match self.pop()? {
+                    'a' => {
+                        let byte = match self.pop()? {
+                            Value::Text(s) => s.first().copied().unwrap_or(0),
+                            Value::Number(n) => {
+                                let (_, r) =
+                                    n.rescale(0).div_rem(&num(256), 0).map_err(arithmetic)?;
+                                integer(&r).unwrap_or(0) as u8
+                            }
+                        };
+                        self.stack.push(Value::Text([byte].into()))
+                    }
+                    'P' => {
+                        let bytes = match self.pop()? {
                             Value::Text(s) => s.to_vec(),
                             Value::Number(n) => {
                                 let mut x = n.rescale(0);
                                 let mut b = Vec::new();
                                 loop {
                                     let (q, r) = x.div_rem(&num(256), 0).map_err(arithmetic)?;
-                                    b.push(integer(&r)?.unsigned_abs() as u8);
-                                    if q.is_zero() || c == 'a' {
+                                    b.push(integer(&r).unwrap_or(0).unsigned_abs() as u8);
+                                    if q.is_zero() {
                                         break;
                                     }
                                     x = q
@@ -358,16 +424,7 @@ impl Machine {
                                 b
                             }
                         };
-                        if c == 'P' {
-                            output(&bytes)?
-                        } else {
-                            if !self.warned_ascii {
-                                eprintln!("dc: warning: 'a' command is deprecated\n\t(contact <bug-dc@gnu.org> if you actually use it)");
-                                self.warned_ascii = true;
-                            }
-                            bytes.resize(1, 0);
-                            self.stack.push(Value::Text(bytes.into()))
-                        }
+                        output(&bytes)?
                     }
                     'c' => self.stack.clear(),
                     'd' => self.stack.push(self.top()?.clone()),
@@ -385,7 +442,9 @@ impl Machine {
                     }
                     '+' | '-' | '*' | '/' | '%' | '~' | '^' | '|' | 'v' => {
                         if let Err(e) = self.calculate(c, needed) {
-                            eprintln!("dc: {e}");
+                            if !e.is_empty() {
+                                eprintln!("dc: {e}");
+                            }
                         }
                     }
                     'i' | 'o' | 'k' => {
@@ -394,7 +453,11 @@ impl Machine {
                             'i' if (2..=16).contains(&n) => self.input = n as u32,
                             'o' if (2..=i32::MAX.into()).contains(&n) => self.output = n as u32,
                             'k' if (0..=i32::MAX.into()).contains(&n) => self.scale = n as usize,
-                            _ => eprintln!("dc: parameter out of range"),
+                            'i' => eprintln!(
+                                "dc: input base must be a number between 2 and 16 (inclusive)"
+                            ),
+                            'o' => eprintln!("dc: output base must be a number greater than 1"),
+                            _ => eprintln!("dc: scale must be a nonnegative number"),
                         }
                     }
                     'I' => self.push(num(self.input)),
@@ -442,7 +505,7 @@ impl Machine {
                             self.reg(name).value.clone()
                         } else {
                             let Some(r) = self.regs.get_mut(&name).and_then(Vec::pop) else {
-                                eprintln!("dc: register empty");
+                                eprintln!("dc: stack register {} is empty", letter(name));
                                 continue;
                             };
                             if self.regs[&name].is_empty() {
@@ -455,12 +518,12 @@ impl Machine {
                     ':' | ';' => {
                         let name = name.unwrap();
                         let index = parameter.unwrap();
-                        if index < 0 {
-                            eprintln!("dc: negative array index");
+                        let value = if c == ':' { Some(self.pop()?) } else { None };
+                        if !(0..=i32::MAX.into()).contains(&index) {
+                            eprintln!("dc: array index must be a nonnegative integer");
                             continue;
                         }
-                        if c == ':' {
-                            let v = self.pop()?;
+                        if let Some(v) = value {
                             self.reg(name).array.insert(index, v);
                         } else {
                             let v = self
@@ -489,47 +552,79 @@ impl Machine {
                         };
                         self.stack.truncate(self.stack.len() - 2);
                         if matched != invert {
-                            if let Value::Text(s) = &self.reg(name).value {
-                                call = Some(s.clone())
+                            match self.reg(name).value.clone() {
+                                Value::Text(s) => call = Some(s),
+                                number => self.stack.push(number),
                             }
                         }
                     }
                     '?' => {
-                        // A piped program has no separate terminal input.
-                        // -e and -f leave standard input available for commands.
-                        if piped_program {
-                            return Ok(true);
-                        }
-                        io::stdout().flush().map_err(|e| e.to_string())?;
+                        io::stdout().flush().map_err(|e| write_error(&e))?;
                         let mut line = Vec::new();
-                        io::stdin()
-                            .lock()
-                            .read_until(b'\n', &mut line)
-                            .map_err(|e| e.to_string())?;
+                        if let Some(program) = program.as_deref_mut() {
+                            // The program and its answers share one stream:
+                            // the rest of the line that is running comes first.
+                            if depth == base {
+                                for c in it.by_ref() {
+                                    line.push(c as u8);
+                                    if c == '\n' {
+                                        break;
+                                    }
+                                }
+                            } else if let Some((code, offset, 0)) = frames.first_mut() {
+                                let rest = &code[*offset..];
+                                let end = rest.iter().position(|&b| b == b'\n');
+                                line.extend(&rest[..end.map_or(rest.len(), |n| n + 1)]);
+                                *offset += line.len();
+                            }
+                            if line.is_empty() {
+                                program.read_until(b'\n', &mut line)
+                            } else {
+                                Ok(0)
+                            }
+                        } else {
+                            io::stdin().lock().read_until(b'\n', &mut line)
+                        }
+                        .map_err(|e| e.to_string())?;
                         call = Some(line.into())
                     }
                     'q' | 'Q' => {
                         let n = if c == 'q' { 2 } else { parameter.unwrap() };
-                        if n > 0 {
-                            if n as usize > depth {
-                                if c == 'q' {
-                                    return Ok(true);
-                                }
-                                eprintln!("dc: Q command argument exceeded string execution depth");
+                        if n < 1 {
+                            eprintln!("dc: Q command requires a number >= 1");
+                            continue;
+                        }
+                        let target = depth.checked_sub(n as usize);
+                        if target.is_none() {
+                            if c == 'q' {
+                                return Ok(true);
+                            }
+                            // Too many levels end the text of -e, and send a
+                            // file on with the rest of its line.
+                            if base > 0 {
+                                return Ok(false);
+                            }
+                            eprintln!("dc: Q command argument exceeded string execution depth");
+                            if depth == 0 {
                                 continue;
                             }
-                            let target = depth - n as usize;
-                            while frames.last().is_some_and(|(_, _, level)| *level > target) {
-                                frames.pop();
-                            }
-                            break;
+                        } else if n == 1 {
+                            // The reference's 1Q leaves nothing.
+                            continue;
                         }
+                        let target = target.unwrap_or(0);
+                        while frames.last().is_some_and(|(_, _, level)| *level > target) {
+                            frames.pop();
+                        }
+                        break;
                     }
-                    c if !c.is_ascii() => eprintln!("dc: 0{:03o} unimplemented", c as u8),
-                    _ => eprintln!("dc: '{c}' unimplemented"),
+                    _ => {
+                        eprint!("dc: ");
+                        output(format!("{} unimplemented\n", letter(c)).as_bytes())?
+                    }
                 }
                 if let Some(s) = call {
-                    if depth >= self.limit {
+                    if depth - base >= self.limit {
                         return Err("recursion limit exceeded".into());
                     }
                     let remaining = it.len();
@@ -580,7 +675,6 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             })
             .unwrap_or(70),
         limit: usize::MAX,
-        warned_ascii: false,
     };
     let mut used = false;
     for o in opts.options {
@@ -598,33 +692,27 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             _ => {
                 used = true;
                 let quit = if o.name == "expression" {
-                    m.execute(v.as_bytes(), false)?
-                } else {
-                    match bu_io::input(v) {
-                        Ok(file) => m.file(v, file)?,
-                        Err(_) => {
-                            open_error(v);
-                            continue;
-                        }
+                    if m.execute(v.as_bytes(), 1, None)? {
+                        return Ok(ExitCode::SUCCESS);
                     }
+                    false
+                } else {
+                    m.path(v)?
                 };
                 if quit {
-                    return Ok(ExitCode::SUCCESS);
+                    return Ok(ExitCode::FAILURE);
                 }
             }
         }
     }
     for path in opts.operands {
-        let Ok(input) = bu_io::input(path) else {
-            open_error(path);
-            continue;
-        };
-        if m.file(path, input)? {
-            return Ok(ExitCode::SUCCESS);
+        used = true;
+        if m.path(path)? {
+            return Ok(ExitCode::FAILURE);
         }
     }
-    if !used {
-        m.file("-".as_ref(), io::stdin().lock())?;
+    if !used && m.path("-".as_ref())? {
+        return Ok(ExitCode::FAILURE);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -641,7 +729,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             io::stdout()
                 .flush()
                 .map(|_| status)
-                .map_err(|_| "write error".into())
+                .map_err(|e| write_error(&e))
         })
         .unwrap_or_else(|e| Diagnostics("dc").error(e, 1))
 }

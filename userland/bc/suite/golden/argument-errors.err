@@ -1,0 +1,6 @@
+Runtime error (func=(main), adr=3): Parameter number mismatch
+Runtime error (func=(main), adr=8): Parameter number mismatch
+Runtime error (func=(main), adr=6): Parameter type mismatch, parameter (null).
+Runtime error (func=(main), adr=7): Parameter number mismatch
+Runtime error (func=(main), adr=6): Parameter type mismatch parameter a.
+Runtime error (func=(main), adr=7): Parameter number mismatch

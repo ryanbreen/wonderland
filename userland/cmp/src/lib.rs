@@ -16,7 +16,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(options::OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage(e, 2),
+        Err(e) => return diag.error(format_args!("{e}\n{HINT}"), 2),
     };
     for o in &parsed.options {
         match o.name {
@@ -25,7 +25,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed) {
+    match run(parsed, &args) {
         Ok(s) => ExitCode::from(s),
         Err(e) => {
             let _ = io::stderr().write_all(&[b"cmp: ".as_slice(), &e, b"\n"].concat());
@@ -43,11 +43,13 @@ Compare bytes, reading stdin for an omitted second file or a dash.
   -n, --bytes=N           compare at most N bytes
   --help                  show usage    -v, --version  show release
 ";
-fn usage(reason: &[u8]) -> Vec<u8> {
-    [reason, b"\ncmp: Try 'cmp --help' for more information."].concat()
+const HINT: &str = "cmp: Try 'cmp --help' for more information.";
+/// A usage error that quotes a word.
+fn usage(reason: &str, word: &[u8]) -> Vec<u8> {
+    [reason.as_bytes(), b" '", word, b"'\n", HINT.as_bytes()].concat()
 }
 fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
-    let invalid = || usage(&[format!("invalid {option} value '").as_bytes(), raw, b"'"].concat());
+    let invalid = || usage(&format!("invalid {option} value"), raw);
     let s = std::str::from_utf8(raw).map_err(|_| invalid())?;
     if s.ends_with('b') {
         return Err(invalid());
@@ -142,7 +144,7 @@ fn common(left: &[u8], right: &[u8]) -> usize {
     let pairs = left[from..].iter().zip(&right[from..]);
     from + pairs.take_while(|(l, r)| l == r).count()
 }
-fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
+fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
     let (mut list, mut quiet, mut bytes, mut limit, mut skip) =
         (false, false, false, u64::MAX, [0, 0]);
     for o in p.options {
@@ -165,11 +167,17 @@ fn run(p: bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         }
     }
     if list && quiet {
-        return Err(usage(b"options -l and -s are incompatible"));
+        return Err(format!("options -l and -s are incompatible\n{HINT}").into());
     }
     let args = p.operands;
-    if args.is_empty() || args.len() > 4 {
-        return Err("expected one or two files and optional skips".into());
+    if args.is_empty() {
+        let last = argv
+            .last()
+            .map_or(b"cmp".as_slice(), |s| s.as_encoded_bytes());
+        return Err(usage("missing operand after", last));
+    }
+    if let Some(extra) = args.get(4) {
+        return Err(usage("extra operand", extra.as_encoded_bytes()));
     }
     for (i, s) in args.iter().skip(2).enumerate() {
         skip[i] = skip[i].max(count(s.as_encoded_bytes(), "--ignore-initial")?);

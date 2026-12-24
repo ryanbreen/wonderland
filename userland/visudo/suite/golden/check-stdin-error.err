@@ -1,1 +1,3 @@
-{prog}: stdin:2:3: syntax error: a name was expected
+stdin:2:3: syntax error
+ua
+  ^

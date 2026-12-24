@@ -10,14 +10,25 @@ case "$1" in
     klogd) printf '/opt/records/klogd\tsysklogd 1.5.1-r5\n'; exit ;;
     # Debian's ping package is one of two. ping6 is the other's, unpacked here.
     ping6) printf '/opt/iputils/usr/bin/ping6\t'; cat /opt/iputils/version; exit ;;
-    crond) set -- cron ;;
+    # Debian's package of cronie conflicts with cron's, and sysvinit's init with systemd's.
+    crond|cronnext)
+        if [ -d /opt/cronie ]; then
+            printf '%s\t' "$(find /opt/cronie/usr -name "$1" -type f)"
+            cat /opt/cronie/version
+            exit
+        fi ;;
+    halt|init|poweroff|reboot|runlevel|shutdown|telinit)
+        if [ -x "/opt/sysvinit-core/usr/sbin/$1" ]; then
+            printf '/opt/sysvinit-core/usr/sbin/%s\t' "$1"
+            cat /opt/sysvinit-core/version
+            exit
+        fi ;;
     tftpd) set -- in.tftpd ;;
-    last|lastb|lastlog|mesg|utmpdump|write|runlevel|init|shutdown|halt|reboot|poweroff)
+    last|lastb|lastlog|mesg|utmpdump|write)
         if [ -x "/opt/records/$1" ]; then
             package=util-linux
             if [ "$1" = lastlog ]; then package=login; fi
             if [ "$1" = write ]; then package=bsdextrautils; fi
-            case "$1" in runlevel|init|shutdown|halt|reboot|poweroff) package=sysvinit-core ;; esac
             printf '/opt/records/%s\t' "$1"
             grep "^$package " /opt/records/versions
             exit

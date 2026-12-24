@@ -1,0 +1,4 @@
+{"entries": [
+  {"path": "closed", "kind": "file", "text": "closed\n", "mode": "0000"},
+  {"path": "closed-link", "kind": "symlink", "target": "closed"}
+]}

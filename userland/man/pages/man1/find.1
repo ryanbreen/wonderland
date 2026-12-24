@@ -5,15 +5,15 @@ find \- walk directory trees and act on matching entries
 .B find [OPTION]... [PATH]... [EXPRESSION]
 .SH DESCRIPTION
 Start with the given paths or . and visit their descendants. Adjacent
-tests mean AND. Use -o for OR, ! to negate and quoted parentheses for
-grouping. Without an output, execution or deletion action, matches print
+tests mean AND. Use -o for OR, ! to negate, and quoted parentheses for
+grouping. Without an output, execution, or deletion action, matches print
 by default.
 The names of a directory come in the order the file system gives them, which
 is seldom alphabetical. Use sort(1) for a fixed order.
 .SH OPTIONS
 .TP
 .B \-H, \-L, \-P
-Follow only starting links, follow all links or inspect links themselves.
+Follow only starting links, follow all links, or inspect links themselves.
 Place these options before paths. The last one given applies.
 .TP
 .B \-D CATEGORY,...
@@ -32,32 +32,33 @@ Start testing or stop descending at depth N. The starting point has depth
 zero. Use -xdev to avoid crossing devices.
 .TP
 .B \-name GLOB, \-path GLOB, \-lname GLOB, \-regex RE
-Match the final name, path, link text or path expression. Prefix the test
+Match the final name, path, link text, or path expression. Prefix the test
 name with i for case folding. -regextype sets the expression syntax.
 .TP
 .B \-type LIST, \-empty, \-size N, \-perm MODE
-Test kinds such as f or d, emptiness, size or permissions. Use c for
+Test kinds such as f or d, emptiness, size, or permissions. Use c for
 bytes, k for KiB and + or - for greater or smaller counts.
 .TP
 .B \-user NAME, \-group NAME, \-inum N, \-samefile FILE
-Select ownership, inode number or identity. -readable, -writable and
+Select ownership, inode number, or identity. -readable, -writable, and
 -executable test access.
 .TP
 .B \-mtime N, \-mmin N, \-newer FILE
-Compare modification age in days or minutes, or select entries changed
-more recently than FILE's modification time. Use a or c in place of m for
+Compare modification age in days or minutes, which may have a decimal part, or
+select entries changed more recently than FILE's modification time. Use a or c in place of m for
 access or status changes.
 .TP
 .B \-print, \-print0, \-printf FORMAT, \-ls
-Write names with newline or NUL, format fields such as %p and %s or give a
+Write names with newline or NUL, format fields such as %p and %s, or give a
 long listing. %Z reports missing label data.
 .TP
 .B \-exec, \-execdir, \-ok, \-okdir
 Substitute {} in a command ending with a quoted semicolon. End -exec with
-{} + to batch names. The dir forms run locally and the ok forms ask first.
+{} + to batch names. The dir forms run locally and the ok forms ask first. The
+dir forms refuse a PATH that is empty or has an entry that is not absolute.
 .TP
 .B \-prune, \-depth, \-delete, \-quit
-Skip a subtree, process children first, remove matches or stop the walk.
+Skip a subtree, process children first, remove matches, or stop the walk.
 Deletion implies depth order, so pruning cannot protect the children.
 .TP
 .B \-files0\-from FILE, \-daystart, \-follow
@@ -65,16 +66,25 @@ Take starting points from NUL-separated records. Use -daystart for ages
 measured from the start of the day and -follow to dereference links.
 .TP
 .B \-xtype LIST, \-links N, \-uid N, \-gid N
-Test the other side of a symbolic link, the hard link count or a numeric
+Test the other side of a symbolic link, the hard link count, or a numeric
 owner or group. -nouser and -nogroup find IDs without account entries.
 .TP
 .B \-fstype TYPE, \-newerXY REF, \-used N
-Match a filesystem type, compare timestamp X against Y of a reference or
-test days between status change and access.
+Match a filesystem type, compare timestamp X against Y of a reference, or
+test the days from the last status change to the last access. The first day
+is 1, and N may have a decimal part.
+.TP
+.B \-warn, \-nowarn
+Warn of a pattern that cannot match, or of an option such as -maxdepth after
+a test, though it applies to the whole walk. Warnings are on when standard
+input is a terminal.
 .TP
 .B \-fprint, \-fprint0, \-fprintf, \-fls
 Give an output file after the action name. For -fprintf the format follows
 the file name.
+.SH LIMITS
+An age is a decimal number. The original also reads one with an exponent, in
+hexadecimal, or as inf.
 .SH EXAMPLE
 .EX
 find . -type f -name '*.rs' -print

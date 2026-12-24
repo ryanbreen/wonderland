@@ -9,7 +9,7 @@ use std::{
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -477,18 +477,125 @@ const TENS: [f64; 23] = [
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
-/// Whether --non-decimal-data is in effect, for every string there is.
-static NON_DECIMAL: AtomicBool = AtomicBool::new(false);
+/// Which numbers a string can spell.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Numbers {
+    Decimal,
+    /// Octal and hexadecimal ones too, with --non-decimal-data.
+    NonDecimal,
+    /// Those of strtod, with --posix.
+    Posix,
+}
+/// The choice for every string there is.
+static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
 
-pub(super) fn read_non_decimal(on: bool) {
-    NON_DECIMAL.store(on, Relaxed);
+pub(super) fn read_numbers_as(numbers: Numbers) {
+    NUMBERS.store(numbers as u8, Relaxed);
 }
 
-/// The octal or hexadecimal number at the start of S and its length, with
-/// --non-decimal-data.
-pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
-    if !NON_DECIMAL.load(Relaxed) {
+/// The hexadecimal number, infinity, or NaN that strtod finds at the start of
+/// S, and its length.
+fn strtod_only(s: &[u8]) -> Option<(f64, usize)> {
+    let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
+    let signed = |n: f64| if s[0] == b'-' { -n } else { n };
+    let rest = &s[sign..];
+    let starts = |word: &[u8]| {
+        rest.get(..word.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(word))
+    };
+    if starts(b"inf") {
+        let len = if starts(b"infinity") { 8 } else { 3 };
+        return Some((signed(f64::INFINITY), sign + len));
+    }
+    if starts(b"nan") {
+        let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+        let tail = rest[3..].strip_prefix(b"(").and_then(|tail| {
+            let n = tail.iter().take_while(|b| word(b)).count();
+            (tail.get(n) == Some(&b')')).then_some(n + 2)
+        });
+        return Some((signed(f64::NAN), sign + 3 + tail.unwrap_or(0)));
+    }
+    if !starts(b"0x") {
         return None;
+    }
+    let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
+    // The first digits, the power of two they are to be multiplied by, and
+    // whether a digit after them is not zero.
+    let (mut n, mut power, mut more) = (0u64, 0i64, false);
+    let (mut i, mut digits) = (2, 0);
+    let mut point = false;
+    loop {
+        if let Some(d) = digit(i) {
+            if n >> 60 == 0 {
+                n = n << 4 | u64::from(d);
+            } else {
+                more |= d != 0;
+                power += 4;
+            }
+            digits += 1;
+            power -= 4 * i64::from(point);
+        } else if !point && rest.get(i) == Some(&b'.') {
+            point = true;
+        } else {
+            break;
+        }
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    if matches!(rest.get(i), Some(b'p' | b'P')) {
+        let down = rest.get(i + 1) == Some(&b'-');
+        let from = i + 1 + usize::from(matches!(rest.get(i + 1), Some(b'+' | b'-')));
+        let len = rest[from.min(rest.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if len > 0 {
+            i = from + len;
+            let n = rest[from..i].iter().fold(0i64, |n, d| {
+                n.saturating_mul(10).saturating_add(i64::from(d - b'0'))
+            });
+            power = power.saturating_add(if down { -n } else { n });
+        }
+    }
+    Some((signed(scaled(n | u64::from(more), power)), sign + i))
+}
+
+/// N times two to POWER, rounded once, half to even. The last bit of a number of
+/// more than 60 bits may stand for smaller ones.
+fn scaled(n: u64, power: i64) -> f64 {
+    let bits = i64::from(u64::BITS - n.leading_zeros());
+    // Where the highest bit ends up.
+    let top = power.saturating_add(bits - 1);
+    if n == 0 || top < -1075 {
+        return 0.;
+    }
+    if top > 1023 {
+        return f64::INFINITY;
+    }
+    // A double has 53 bits, and fewer below 2^-1022.
+    let drop = (bits - 53).max(-1074 - power).max(0);
+    let whole = 1u128 << drop;
+    let (kept, rest) = (u128::from(n) / whole, u128::from(n) % whole);
+    let up = 2 * rest > whole || 2 * rest == whole && kept & 1 == 1;
+    let (n, power) = ((kept + u128::from(up)) as f64, (power + drop) as i32);
+    // powi divides by a power of two for a negative one, which 2^1074 is too
+    // large for. Each step is exact.
+    if power < -1000 {
+        n * 2f64.powi(power + 100) * 2f64.powi(-100)
+    } else {
+        n * 2f64.powi(power)
+    }
+}
+
+/// The number at the start of S and its length, when it is one that the
+/// language reads only by an option.
+pub(super) fn non_decimal(s: &[u8]) -> Option<(f64, usize)> {
+    match NUMBERS.load(Relaxed) {
+        n if n == Numbers::Decimal as u8 => return None,
+        n if n == Numbers::Posix as u8 => return strtod_only(s),
+        _ => {}
     }
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (base, from) = match &s[sign..] {
@@ -586,7 +693,7 @@ pub(super) fn prefix(s: &[u8]) -> f64 {
 /// The number S spells, when it spells one and nothing else.
 pub(super) fn looks_numeric(s: &[u8]) -> Option<f64> {
     let first = *s.first()?;
-    if first > b'9' {
+    if first > b'9' && NUMBERS.load(Relaxed) != Numbers::Posix as u8 {
         return None;
     }
     let s = if first <= b' ' || *s.last()? <= b' ' {

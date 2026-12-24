@@ -10,14 +10,19 @@ use super::{
     modules, parser,
     pattern::{Pattern, Subject},
     record::{Record, Span, Splitter},
-    streams::{Separator, Streams},
+    streams::{nameless, Separator, Streams},
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{integer, non_decimal, number, read_non_decimal, whole, Array, Text, Value},
+    value::{integer, non_decimal, number, read_numbers_as, whole, Array, Numbers, Text, Value},
     ByteSlice, Flow, OsStringExt, Res,
 };
-use std::{cell::RefCell, cmp::Ordering, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    cmp::Ordering,
+    collections::HashMap,
+    rc::Rc,
+};
 use Value::*;
 
 /// Where the caller resumes.
@@ -51,6 +56,8 @@ pub(super) struct Vm {
     pub(super) names: Vec<String>,
     pub(super) globals: Vec<Value>,
     pub(super) counts: Vec<u64>,
+    /// Has a warning named text that is not UTF-8?
+    malformed: Cell<bool>,
     /// The place in a library of ours, when no operation has one.
     pub(super) library: &'static str,
     pub(super) edit: Option<modules::Edit>,
@@ -193,11 +200,18 @@ impl Place {
 impl Vm {
     pub(super) fn new(cfg: cli::Config, program: &parser::Program) -> Result<Self, (u8, String)> {
         let mut code = code::compile(program, &cfg)?;
-        read_non_decimal(cfg.non_decimal);
+        read_numbers_as(if cfg.posix {
+            Numbers::Posix
+        } else if cfg.non_decimal {
+            Numbers::NonDecimal
+        } else {
+            Numbers::Decimal
+        });
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
             names: std::mem::take(&mut code.names),
             counts: vec![0; code.counts.len()],
+            malformed: Cell::new(false),
             library: "",
             edit: None,
             edited: None,
@@ -227,7 +241,7 @@ impl Vm {
             ofmt: Rc::default(),
             icase: false,
             lint: false,
-            exact: cfg.big || cfg.posix,
+            exact: cfg.big,
             before: 0.,
             dynamic: HashMap::new(),
             last: None,
@@ -337,18 +351,38 @@ impl Vm {
         }
     }
     pub(super) fn warn(&self, text: &str) {
-        eprintln!("{}warning: {text}", self.spot());
+        eprintln!("{}warning: {text}", self.record_spot());
     }
-    /// The start of a fatal message, with the record that was read.
+    /// Say once that S, whose characters are to be counted, has other bytes too.
+    pub(super) fn check_characters(&self, s: &[u8]) {
+        if !self.malformed.get()
+            && !self.cfg.bytes
+            && !s.is_ascii()
+            && std::str::from_utf8(s).is_err()
+        {
+            self.malformed.set(true);
+            self.warn(
+                "Invalid multibyte data detected. \
+                 There may be a mismatch between your data and your locale",
+            );
+        }
+    }
+    /// The start of a fatal message.
     pub(super) fn fatal(&self) -> String {
+        format!("{}fatal: ", self.record_spot())
+    }
+    /// The program's name, its line, and the record that was read.
+    fn record_spot(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
-        let record = if fnr > 0. {
+        // Between two files there is no record.
+        let between = self.at == usize::MAX && self.library.is_empty();
+        let record = if fnr > 0. && !between {
             let file = self.globals[FILENAME as usize].plain();
             format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
         } else {
             String::new()
         };
-        format!("{}{record}fatal: ", self.spot())
+        format!("{}{record}", self.spot())
     }
 
     // Text and numbers.
@@ -382,27 +416,8 @@ impl Vm {
             _ => Ok(Text::Ref(b"")),
         }
     }
-    /// The number that V is in arithmetic. --posix reads hexadecimal.
-    pub(super) fn number(&self, v: &Value) -> f64 {
-        if self.cfg.posix {
-            if let Some(s) = v.bytes() {
-                let s = s.trim_ascii();
-                if let Some(digits) = s.strip_prefix(b"0x").or_else(|| s.strip_prefix(b"0X")) {
-                    return digits
-                        .iter()
-                        .map_while(|&c| char::from(c).to_digit(16))
-                        .fold(0., |n, d| n * 16. + f64::from(d));
-                }
-            }
-        }
-        v.num()
-    }
     fn math(&self, m: Math, a: &Value, b: &Value, assigned: bool) -> Res<Value> {
-        let (x, y) = if self.exact {
-            (self.number(a), self.number(b))
-        } else {
-            (a.num(), b.num())
-        };
+        let (x, y) = (a.num(), b.num());
         if self.cfg.big {
             if let Some(v) = self.big(m, a, b, y) {
                 return Ok(v);
@@ -491,22 +506,14 @@ impl Vm {
 
     // Regular expressions.
 
-    fn build(&self, s: &[u8]) -> Res<Rc<Pattern>> {
-        let options = bu_regex::Options {
-            word_edges: if self.cfg.bytes {
-                bu_regex::WordEdges::GawkBytes
-            } else {
-                bu_regex::WordEdges::Gawk
-            },
-            latin1_icase: true,
-            icase: self.icase,
-            ..Default::default()
+    /// The parser has already warned about a FIXED pattern.
+    fn build(&self, s: &[u8], fixed: bool) -> Res<Rc<Pattern>> {
+        let warn = |text: &str| {
+            if !fixed {
+                self.warn(text);
+            }
         };
-        let mut pattern = parser::regex_pattern(s, self.cfg.bytes);
-        if self.cfg.bytes {
-            pattern = syntax(&pattern).into_bytes();
-        }
-        Pattern::new(&pattern, options)
+        Pattern::build(s, &self.cfg, self.icase, warn)
             .map(Rc::new)
             .map_err(|e| format!("invalid regexp: {e}").into())
     }
@@ -519,7 +526,7 @@ impl Vm {
         let re = match self.dynamic.get(s) {
             Some(re) => re.clone(),
             None => {
-                let re = self.build(s)?;
+                let re = self.build(s, false)?;
                 if self.dynamic.len() >= 500 {
                     self.dynamic.clear();
                 }
@@ -537,7 +544,7 @@ impl Vm {
                 if let Some(Some(re)) = self.fixed.get(i as usize) {
                     return Ok(re.clone());
                 }
-                let re = self.build(&self.code.regexes[i as usize])?;
+                let re = self.build(&self.code.regexes[i as usize], true)?;
                 self.fixed[i as usize] = Some(re.clone());
                 Ok(re)
             }
@@ -1303,7 +1310,7 @@ impl Vm {
                         Math::Sub
                     };
                     let v = match v {
-                        Num(n) if n.is_nan() && matches!(op, Op::Negate) => Num(-n),
+                        v if v.num().is_nan() && matches!(op, Op::Negate) => Num(-v.num()),
                         v => self.math(m, &Num(0.), &v, false)?,
                     };
                     self.stack.push(v);
@@ -1676,6 +1683,14 @@ impl Vm {
             return Err("redirection not allowed in sandbox mode".into());
         }
         let path = self.text(&path)?;
+        if path.is_empty() {
+            return Err(nameless(match dest {
+                Dest::Append => ">>",
+                Dest::Pipe => "|",
+                Dest::Coprocess => "|&",
+                _ => ">",
+            }));
+        }
         self.streams.output(dest, &path, data)
     }
 

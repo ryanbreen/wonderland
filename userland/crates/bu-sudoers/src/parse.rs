@@ -741,7 +741,7 @@ impl<'a> Parser<'a> {
         while let Some(byte) = self.peek() {
             match byte {
                 b' ' | b'\t' | b'\n' | b',' | b':' | b'#' => break,
-                b'=' => return Err("syntax error: '=' in a command needs a backslash".into()),
+                b'=' => return Err("'=' in a command needs a backslash".into()),
                 b'\\' => {
                     let byte = self.escaped()?;
                     if !b",:=#\\ \t\"".contains(&byte) {

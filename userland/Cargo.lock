@@ -2459,6 +2459,7 @@ dependencies = [
 name = "chroot"
 version = "0.1.5"
 dependencies = [
+ "bu-quote",
  "bu-run",
  "bu-sys",
 ]
@@ -2649,6 +2650,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -6343,6 +6345,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-initctl",
+ "bu-sys",
 ]
 
 [[package]]
