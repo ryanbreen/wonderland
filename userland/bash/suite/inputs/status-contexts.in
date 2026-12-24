@@ -1,0 +1,16 @@
+bash <<'END'; echo "= $?"
+f() { echo ${zz?bad}; echo no; }
+(f; echo no); echo $?
+x=$(f); echo $?
+eval 'echo ${q:?oops}'; echo no
+END
+bash <<'END'; echo "= $?"
+export 1a=2; echo after $?
+set -o nope; echo after2 $?
+. /nonexist; echo after3 $?
+unset 1x; echo $?
+END
+bash <<'END'; echo "= $?"
+eval 'if'; echo same $?
+echo next
+END

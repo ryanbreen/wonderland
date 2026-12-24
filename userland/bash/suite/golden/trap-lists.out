@@ -1,0 +1,12 @@
+trap -- 'a b' EXIT
+trap -- 'a b' SIGINT
+trap -- 'a b' DEBUG
+trap -- 'a b' ERR
+trap -- 'a b' RETURN
+trap -- 'a b' ERR
+trap -- '' ERR
+trap -- 'echo E' ERR
+E
+trap -- 'echo x' EXIT
+trap -- 'echo E' ERR
+trap -- 'echo x' EXIT trap -- 'echo E' ERR

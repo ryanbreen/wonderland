@@ -1,0 +1,20 @@
+trap 'echo "ERR $? $LINENO $BASH_COMMAND"' ERR
+false
+f() { false; return 3; }
+f
+(false)
+x=$(false)
+if false; then :; fi; false || true; ! true
+true | false
+[[ a == b ]]
+((0))
+set -E
+f
+(exit 4)
+trap - ERR; trap -p
+trap - ERR; set +E; trap 'echo "E $BASH_COMMAND"' ERR
+true; (exit 2)
+true; { true; false; } | true
+set -o pipefail
+true; { true; false; } | true
+true; true | (exit 3) | true

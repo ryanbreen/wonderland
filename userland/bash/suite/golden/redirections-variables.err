@@ -1,0 +1,5 @@
+{prog}: line 1: 9: Bad file descriptor
+{prog}: line 1: 9: Bad file descriptor
+{prog}: line 1: .: Is a directory
+{prog}: line 1: $x: ambiguous redirect
+{prog}: line 1: $fd: Bad file descriptor

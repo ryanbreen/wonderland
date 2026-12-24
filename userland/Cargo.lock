@@ -197,6 +197,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bash"
+version = "0.1.0"
+dependencies = [
+ "bu-shell",
+]
+
+[[package]]
 name = "battery"
 version = "0.1.0"
 dependencies = [
@@ -303,6 +310,7 @@ dependencies = [
  "base64",
  "basename",
  "basenc",
+ "bash",
  "bc",
  "beep",
  "bits",
@@ -1525,6 +1533,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-shell"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-fmt",
+ "bu-lines",
+ "bu-locale",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+ "printf",
+ "test",
+]
+
+[[package]]
 name = "bu-subid"
 version = "0.1.0"
 dependencies = [
@@ -1663,6 +1688,7 @@ dependencies = [
  "base64",
  "basename",
  "basenc",
+ "bash",
  "battery",
  "bc",
  "beep",
@@ -5448,16 +5474,8 @@ dependencies = [
 name = "psh"
 version = "0.1.1"
 dependencies = [
- "bu-bytes",
- "bu-diag",
- "bu-fmt",
- "bu-lines",
- "bu-locale",
- "bu-regex",
- "bu-screen",
+ "bu-shell",
  "bu-sys",
- "printf",
- "test",
 ]
 
 [[package]]

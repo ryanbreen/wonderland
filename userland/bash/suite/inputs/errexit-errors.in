@@ -1,0 +1,32 @@
+# Each ends a shell that has set -e, also where a condition runs it.
+try() { bash -c "set -e; readonly r=1
+if { $1
+echo in; }; then echo then; else echo else; fi
+echo after"; echo "= $?"; }
+try 'shopt -s failglob; echo /none/*.x'
+try 'r=2'
+try 'r+=2'
+try 'export r=2'
+try '((r=2))'
+try 'echo ${r:=2}${#r}; read r <<< 2'
+try 'for r in 1; do :; done'
+try 'a[]=1'
+try 'a[-5]=1'
+try 'echo "${a[-1]}"'
+try 'e="a b"; echo ${!e}'
+try 'echo ${r@Z}'
+try 'echo ${r!}'
+try 'printf -v r x'
+try 'mapfile r <<< x'
+# These go on with the next command.
+try 'echo $((1/0))'
+try '((1/0))'
+try 'x=abc; echo ${x:1:-9}'
+try 'let 1/0'
+try 'declare r=2'
+try 'unset r'
+try '(r=2)'
+try 'x=$(r=2; echo sub)'
+# A condition around eval excuses its errors.
+bash -c 'set -e; readonly r=1; if eval "r=2"; then :; else echo else; fi; echo after'; echo "= $?"
+bash -c 'set -e; trap "echo err" ERR; trap "echo exit \$?" EXIT; readonly r=1; r=2; echo no'; echo "= $?"

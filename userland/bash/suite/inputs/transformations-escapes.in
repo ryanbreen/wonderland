@@ -1,0 +1,1 @@
+e='a\tb\x41\n\u00e9\'; echo "${e@E}|"; e="it's"; echo "${e@E}|"; e='a"b\"c\'"'d"; echo "${e@E}|"; e=; echo "${e@E}|"; a=('\t1' 'x\ty'); echo "${a[@]@E}|"; x=abc; echo ${x@U}${x@u}${x@L}

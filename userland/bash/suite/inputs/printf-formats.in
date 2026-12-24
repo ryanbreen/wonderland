@@ -1,0 +1,24 @@
+export LC_ALL=C.UTF-8
+printf '[%5s][%.1s][%c]\n' é éa é
+printf '%b\n' 'a\cb'; echo x
+printf 'a\cb\n'
+printf '%q %q %q\n' 'a b' '' $'a\nb'
+printf '%Q\n' 'a b'
+printf '%.2Q\n' 'a b'
+printf '%s %s\n' a b c
+printf '%s\n'
+printf 'x\n' a b
+printf '%*d|%-*d|\n' 5 1 5 2
+printf '%2$s %1$s\n' a b
+printf '%(%Y)T\n' 0
+printf '%(%Y-%m-%d)T|%(%H:%M)T\n' 0 86399
+TZ=UTC; printf '%(%H %Z)T\n' 0
+printf '%10(%Y)T|\n' 0
+printf '%-10(%Y)T|\n' 0
+printf '%(%Y)T\n' abc
+printf '%(x%nY)T\n' 0
+printf '%(%Y)d' 0; echo
+printf '%d\n' "'a" "'é" '"b' "'"
+printf '%i %o %x %X %e %g %a\n' 10 8 255 255 1.5 1.5 1
+printf '%s\n' "$(printf '\x41\101\u00e9\U1F600')"
+printf '%hd %ld\n' 70000 5

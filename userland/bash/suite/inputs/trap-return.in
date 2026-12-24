@@ -1,0 +1,7 @@
+f() { trap 'echo R $? ${FUNCNAME[0]}' RETURN; echo in f; return 3; }
+g() { echo in g; }
+f; g; f() { echo new f; }; f
+trap -p
+trap 'echo RR' RETURN; g
+set -T; g
+echo 'echo sourced' > s; . ./s

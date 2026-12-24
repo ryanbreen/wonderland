@@ -1,0 +1,2 @@
+HOME=/h; echo a=~ a=b:~ --x=~/y ~ x~
+mkdir() { :; }; cd /; cd /usr; echo ~+ ~- ~+/a ~-/b "~+" x=~+ ~+x; a=~-; echo $a; unset OLDPWD; echo ~-; unset PWD; echo ~+; set -o posix; PWD=/q; echo ~+

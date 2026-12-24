@@ -1,0 +1,3 @@
+{prog}: line 7: mapfile: 18446744073709551615: invalid array origin
+{prog}: line 8: mapfile: -1: invalid line count
+{prog}: line 9: h: readonly variable

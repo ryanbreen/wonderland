@@ -1,0 +1,6 @@
+{prog}: illegal option -- d
+getopts: usage: getopts optstring name [arg ...]
+{prog}: line 2: getopts: `1x': not a valid identifier
+{prog}: line 2: getopts: -x: invalid option
+getopts: usage: getopts optstring name [arg ...]
+{prog}: option requires an argument -- a

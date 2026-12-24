@@ -1,0 +1,1 @@
+HOME=/h; echo ~{nope,x}/a {~,b}/c {a,~/x} a{~,b} {"~",'~'} {\~,~}/ ~{/a,/b} x=~{a,b} ~nope{/x,} "~"{a,b} ~$HOME ~/{a,b}; x={~,a}; echo $x; for i in {~,~nope}; do echo $i; done

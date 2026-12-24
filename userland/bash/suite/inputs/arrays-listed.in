@@ -1,0 +1,2 @@
+a=$'x\ny'; b='it'\''s'; c=; d='a b'; e=(1 'b c'); declare -A f=([k]=v); g=$'\t'; h=é; i=a#b; j='#a'
+set | while read -r l; do case $l in [a-j]=*) echo "$l";; esac; done

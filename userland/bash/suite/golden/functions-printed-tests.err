@@ -1,0 +1,6 @@
++ [[ -n x ]]
++ [[ ! -n x ]]
++ [[ -n x ]]
++ declare -f f
++ declare -f f
++ declare -f f

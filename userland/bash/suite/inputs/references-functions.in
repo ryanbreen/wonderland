@@ -1,0 +1,1 @@
+f() { local -n arr=$1; arr+=("$2"); arr[0]=z; echo "${#arr[@]}"; }; a=(1); f a "b c"; declare -p a; declare -n r=x; r=5; echo $x ${!r}; unset -n r; declare -p x; declare -A m=([k]=v); g() { local -n q=$1; for k in "${!q[@]}"; do echo "$k=${q[$k]}"; done; }; g m; for r2 in 1; do declare -n r2=a; done; declare -n e='a[1]'; echo "$e"; e=new; echo "${a[1]}"

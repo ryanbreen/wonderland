@@ -1,0 +1,1 @@
+readonly r=1; readonly -a q=(1); for l in -i +i -l +l -x +x -t -a -A -n +n -r +r -u -c; do declare $l r; echo "$l $?"; done; declare -p r; declare -i q; echo $?; declare -p q

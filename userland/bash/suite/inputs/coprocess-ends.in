@@ -1,0 +1,2 @@
+coproc cat; a=${COPROC[1]}; exec {fd}>&${COPROC[1]}-; echo $((COPROC[1]==a)) ${#COPROC[@]}; [[ ${COPROC[1]} == -1 ]] && echo minus; exec {fd}>&-; wait; echo "${#COPROC[@]}"
+coproc cat; eval "exec ${COPROC[1]}>&-"; [[ ${COPROC[1]} == -1 ]] && echo minus; read x <&${COPROC[0]}; echo $?; wait; echo "${#COPROC[@]}" ${COPROC_PID-unset}

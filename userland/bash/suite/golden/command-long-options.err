@@ -1,0 +1,1 @@
+echo $-; shopt login_shell
