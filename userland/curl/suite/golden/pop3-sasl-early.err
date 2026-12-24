@@ -1,0 +1,16 @@
+*   Trying 127.0.0.1:29474...
+* Connected to 127.0.0.1 (127.0.0.1) port 29474
+< +OK ready
+> CAPA
+< +OK here
+< TOP
+< UIDL
+< USER
+< SASL PLAIN LOGIN CRAM-MD5 DIGEST-MD5 XOAUTH2 OAUTHBEARER EXTERNAL
+< .
+> AUTH PLAIN AGFubgBwdw==
+< +OK Welcome
+> LIST
+< +OK here
+{ [4 bytes data]
+* Connection #0 to host 127.0.0.1 left intact

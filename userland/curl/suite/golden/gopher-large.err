@@ -1,0 +1,6 @@
+*   Trying 127.0.0.1:29479...
+* Connected to 127.0.0.1 (127.0.0.1) port 29479
+{ [48 bytes data]
+* Exceeded the maximum allowed file size (5) with 5 bytes
+* closing connection #0
+{prog}: (63) Exceeded the maximum allowed file size (5) with 5 bytes

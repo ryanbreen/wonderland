@@ -1,0 +1,12 @@
+== Info:   Trying {loopback}:29479...
+== Info: Connected to {loopback} ({loopback}) port 29479
+<= Recv data, 47 bytes (0x2f)
+0000: i/..error.host.1
+0012: 0Text./text.{loopback}.70
+002c: .
+i/		error.host	1
+0Text	/text	{loopback}	70
+.
+== Info: abort upload
+<= Recv data, 0 bytes (0x0)
+== Info: shutting down connection #0

@@ -46,6 +46,28 @@ impl std::fmt::Display for Larger {
     }
 }
 impl std::error::Error for Larger {}
+/// How long to wait for a server.
+#[derive(Clone, Copy)]
+pub struct Patience {
+    /// How often the request goes out, and how long each waits for an answer.
+    pub times: u32,
+    pub wait: Duration,
+    /// When the server has to have answered.
+    pub answer: Option<Instant>,
+    /// When the whole transfer has to end. A server can send blocks without an
+    /// end.
+    pub end: Option<Instant>,
+}
+impl Default for Patience {
+    fn default() -> Self {
+        Self {
+            times: TIMES,
+            wait: WAIT,
+            answer: None,
+            end: None,
+        }
+    }
+}
 /// The options to ask for (RFC 2347). A server can grant a smaller block, or
 /// know nothing of options, and then the blocks have 512 bytes.
 #[derive(Clone, Copy)]
@@ -151,11 +173,11 @@ struct Transfer {
     /// Whether the request has options, and then the server's answer to them.
     asks: bool,
     answer: Option<Vec<u8>>,
-    /// When the whole transfer has to end.
+    /// When the answer, and then the whole transfer, has to be there.
     deadline: Option<Instant>,
 }
 impl Transfer {
-    fn start(addr: SocketAddr, asks: bool, deadline: Option<Instant>) -> io::Result<Self> {
+    fn start(addr: SocketAddr, asks: bool, patience: Patience) -> io::Result<Self> {
         let timeout = Some(WAIT);
         let socket = if addr.ip().is_loopback() {
             // A transfer changes the remote port. Keep the unconnected
@@ -172,10 +194,10 @@ impl Transfer {
             addr,
             locked: false,
             block: BLOCK,
-            wait: WAIT,
+            wait: patience.wait,
             asks,
             answer: None,
-            deadline,
+            deadline: patience.answer.into_iter().chain(patience.end).min(),
         })
     }
     fn begin(
@@ -183,17 +205,17 @@ impl Transfer {
         packet: &[u8],
         (opcode, block): (u8, u16),
         terms: Option<Terms>,
-        deadline: Option<Instant>,
+        patience: Patience,
     ) -> io::Result<(Self, Vec<u8>)> {
         let mut last = io::Error::other("no address");
         // Only the original request may move between addresses.
-        for (&addr, index) in addresses.iter().zip(0..TIMES) {
+        for (&addr, index) in addresses.iter().zip(0..patience.times) {
             let attempts = if index as usize + 1 == addresses.len() {
-                TIMES - index
+                patience.times - index
             } else {
                 1
             };
-            let mut t = match Self::start(addr, terms.is_some(), deadline) {
+            let mut t = match Self::start(addr, terms.is_some(), patience) {
                 Ok(t) => t,
                 Err(e) => {
                     last = e;
@@ -202,6 +224,7 @@ impl Transfer {
             };
             match t.attempt(packet, opcode, block, attempts) {
                 Ok(data) => {
+                    (t.wait, t.deadline) = (WAIT, patience.end);
                     if let (Some(terms), Some(answer)) = (terms, &t.answer) {
                         (t.block, t.wait) = terms.agree(answer).inspect_err(|_| {
                             // The code is for options that do not suit (RFC 2347).
@@ -322,19 +345,18 @@ impl Transfer {
         }
     }
 }
-/// Read a file from a server, by the deadline if there is one. A server can send
-/// blocks without an end.
+/// Read a file from a server.
 pub fn get(
     addresses: &[SocketAddr],
     name: &[u8],
     binary: bool,
     mut output: impl Write,
     terms: Option<Terms>,
-    deadline: Option<Instant>,
+    patience: Patience,
 ) -> io::Result<()> {
     let mut first = request(false, name, binary)?;
     terms.map_or(Ok(()), |terms| terms.ask(&mut first))?;
-    let (mut t, mut data) = Transfer::begin(addresses, &first, (3, 1), terms, deadline)?;
+    let (mut t, mut data) = Transfer::begin(addresses, &first, (3, 1), terms, patience)?;
     if t.answer.is_some() {
         data = t.next(&[0, 4, 0, 0], 3, 1)?;
     }
@@ -363,18 +385,18 @@ pub fn get(
         data = t.next(&packet, 3, block)?;
     }
 }
-/// Write a file to a server, by the deadline if there is one.
+/// Write a file to a server.
 pub fn put(
     addresses: &[SocketAddr],
     name: &[u8],
     binary: bool,
     mut input: impl Read,
     terms: Option<Terms>,
-    deadline: Option<Instant>,
+    patience: Patience,
 ) -> io::Result<()> {
     let mut first = request(true, name, binary)?;
     terms.map_or(Ok(()), |terms| terms.ask(&mut first))?;
-    let (mut t, _) = Transfer::begin(addresses, &first, (4, 0), terms, deadline)?;
+    let (mut t, _) = Transfer::begin(addresses, &first, (4, 0), terms, patience)?;
     let mut block = 0u16;
     let mut pending = Vec::new();
     let mut buf = [0; 512];
@@ -452,7 +474,14 @@ mod tests {
             let (address, server) = serve(script);
             let mut out = Vec::new();
             known.set(None);
-            let result = get(&[address], b"f", true, &mut out, Some(terms), None);
+            let result = get(
+                &[address],
+                b"f",
+                true,
+                &mut out,
+                Some(terms),
+                Patience::default(),
+            );
             server.join().unwrap();
             (result.map_err(|e| e.to_string()), out, known.get())
         };
@@ -502,7 +531,14 @@ mod tests {
             script.extend(want.is_ok().then(|| (ack(2), vec![])));
             let (address, server) = serve(script);
             let mut out = Vec::new();
-            let got = get(&[address], b"f", true, &mut out, Some(small), None);
+            let got = get(
+                &[address],
+                b"f",
+                true,
+                &mut out,
+                Some(small),
+                Patience::default(),
+            );
             server.join().unwrap();
             let got = got.map_err(|e| e.to_string());
             match want {
@@ -545,7 +581,15 @@ mod tests {
                 script.push((block(i as u8 + 1, part), ack(i as u8 + 1)));
             }
             let (address, server) = serve(script);
-            put(&[address], b"f", true, &file[..], Some(terms), None).unwrap();
+            put(
+                &[address],
+                b"f",
+                true,
+                &file[..],
+                Some(terms),
+                Patience::default(),
+            )
+            .unwrap();
             server.join().unwrap();
         }
     }
@@ -576,7 +620,15 @@ mod tests {
             size: 1,
             known: &|_| (),
         };
-        put(&[address], b"f", true, &b"w"[..], Some(terms), None).unwrap();
+        put(
+            &[address],
+            b"f",
+            true,
+            &b"w"[..],
+            Some(terms),
+            Patience::default(),
+        )
+        .unwrap();
         server.join().unwrap();
     }
 
@@ -589,6 +641,44 @@ mod tests {
         let mut buf = [0; 600];
         let (n, peer) = socket.recv_from(&mut buf).unwrap();
         (buf[..n].to_vec(), peer)
+    }
+
+    /// The request goes out as often as it may, and no answer comes by the end. A
+    /// server that answers has as long as ever for the rest.
+    #[test]
+    fn a_silent_server_gets_little_time() {
+        let server = socket();
+        let to = server.local_addr().unwrap();
+        let start = Instant::now();
+        let patience = Patience {
+            times: 2,
+            wait: Duration::from_millis(80),
+            answer: Some(start + Duration::from_secs(1)),
+            end: None,
+        };
+        let error = get(&[to], b"f", true, io::sink(), None, patience).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() >= Duration::from_millis(160));
+        for _ in 0..2 {
+            packet(&server);
+        }
+        let worker = thread::spawn(move || {
+            let (_, client) = packet(&server);
+            let first = [&[0, 3, 0, 1][..], &[b'a'; 512]].concat();
+            server.send_to(&first, client).unwrap();
+            assert_eq!(packet(&server).0, [0, 4, 0, 1]);
+            thread::sleep(Duration::from_millis(600));
+            server.send_to(b"\0\x03\0\x02end", client).unwrap();
+            assert_eq!(packet(&server).0, [0, 4, 0, 2]);
+        });
+        let patience = Patience {
+            times: 1,
+            wait: Duration::from_millis(500),
+            answer: Some(Instant::now() + Duration::from_millis(500)),
+            end: None,
+        };
+        get(&[to], b"f", true, io::sink(), None, patience).unwrap();
+        worker.join().unwrap();
     }
 
     /// Packets of any size from another port, in the middle of a transfer.
@@ -621,7 +711,7 @@ mod tests {
             assert_eq!(packet(&transfer).0, [0, 4, 0, 2]);
         });
         let mut got = Vec::new();
-        get(&[to], b"f", true, &mut got, None, None).unwrap();
+        get(&[to], b"f", true, &mut got, None, Patience::default()).unwrap();
         worker.join().unwrap();
         assert_eq!(got, [&[b'a'; 512][..], b"end"].concat());
     }
@@ -638,7 +728,7 @@ mod tests {
             disturb(client);
             transfer.send_to(&[0, 4, 0, 1], client).unwrap();
         });
-        put(&[to], b"f", true, &b"data"[..], None, None).unwrap();
+        put(&[to], b"f", true, &b"data"[..], None, Patience::default()).unwrap();
         worker.join().unwrap();
     }
 }

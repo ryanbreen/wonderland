@@ -87,6 +87,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) tunneled: bool,
     /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
     pub(crate) upgrade: bool,
+    /// Ask for a WebSocket, with this key (RFC 6455 section 4.1).
+    pub(crate) socket: Option<&'a [u8]>,
     pub(crate) verb: &'a [u8],
     pub(crate) body: Option<&'a Payload>,
     /// Whether the server may be asked before the body goes out.
@@ -141,14 +143,18 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         return Err(BAD);
     }
     let old = opts.last(&["http1.0", "http1.1", "http2", "http2-prior-knowledge"]);
-    let old = old == Some("http1.0");
+    let old = old == Some("http1.0") && ask.socket.is_none();
     let mut buf = [verb, b" "].concat();
     match opts.get("request-target") {
         Some(target) if wrong(target) => return Err(BAD),
         Some(target) => buf.extend(target),
         None => {
             if ask.proxy.is_some() {
-                buf.extend([super::address::word(url.scheme).as_bytes(), b"://"].concat());
+                let word = match ask.socket {
+                    Some(_) => "ws",
+                    None => super::address::word(url.scheme),
+                };
+                buf.extend([word.as_bytes(), b"://"].concat());
                 buf.extend(host(url));
             }
             buf.extend(&url.target);
@@ -234,8 +240,10 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     } else {
         given_too(&mut buf, b"Authorization", &ask.login)?
     }
-    let sends = body.is_some_and(|body| body.kind.is_none());
-    if sends {
+    let form = |kind: &[u8]| kind.starts_with(b"multipart/");
+    if body.is_some_and(|body| body.kind.as_deref().is_some_and(form)) {
+        // The reference has no range for a form.
+    } else if body.is_some() {
         // A part of a file that goes up (RFC 9110 section 14.4).
         // The reference counts a size it does not know as -1.
         let whole = match body {
@@ -262,14 +270,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     if !json {
         own(&mut buf, b"Accept", b"*/*")?
     }
-    let coded = opts.has("tr-encoding");
+    let coded = opts.has("tr-encoding") && ask.socket.is_none();
     if coded && !ask.upgrade {
         own(&mut buf, b"Connection", b"TE")?
     }
     if coded {
         own(&mut buf, b"TE", b"gzip")?
     }
-    if opts.has("compressed") {
+    if opts.has("compressed") && ask.socket.is_none() {
         own(&mut buf, b"Accept-Encoding", b"deflate, gzip, br, zstd")?
     }
     if let Some(value) = ask.referer {
@@ -277,6 +285,10 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     }
     if ask.proxy.is_some() {
         own(&mut buf, b"Proxy-Connection", b"Keep-Alive")?
+    }
+    let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
+    if chunked && !wants {
+        own(&mut buf, b"Transfer-Encoding", b"chunked")?;
     }
     if ask.upgrade {
         let words: &[u8] = if coded {
@@ -288,8 +300,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Upgrade", b"h2c")?;
         own(&mut buf, b"HTTP2-Settings", h2::upgrade_field().as_bytes())?
     }
+    if let Some(key) = ask.socket {
+        own(&mut buf, b"Upgrade", b"websocket")?;
+        own(&mut buf, b"Connection", b"Upgrade")?;
+        own(&mut buf, b"Sec-WebSocket-Version", b"13")?;
+        own(&mut buf, b"Sec-WebSocket-Key", key)?
+    }
     let mut cookies = ask.cookies.clone().unwrap_or_default();
-    if ask.trusted {
+    if ask.trusted && ask.socket.is_none() {
         let own: Vec<_> = opts.all("cookie").filter(|c| c.contains(&b'=')).collect();
         if !own.is_empty() {
             if !cookies.is_empty() {
@@ -316,18 +334,16 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         own(&mut buf, b"Content-Type", b"application/json")?;
         own(&mut buf, b"Accept", b"application/json")?
     }
-    let chunked = body.is_some_and(|body| (wants || !body.sized) && !old);
     if let Some(body) = body {
         if !chunked {
             let length = body.bytes.len().to_string();
             own(&mut buf, b"Content-Length", length.as_bytes())?;
-        } else if !wants {
-            own(&mut buf, b"Transfer-Encoding", b"chunked")?;
         }
         if let Some(kind) = kind.filter(|_| !json) {
             own(&mut buf, b"Content-Type", kind)?;
         }
-        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old {
+        let changes = ask.upgrade || ask.socket.is_some();
+        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old && !changes {
             own(&mut buf, b"Expect", b"100-continue")?;
         }
     }
@@ -368,6 +384,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             proxy: None,
             tunneled,
             upgrade: false,
+            socket: None,
             verb: b"GET",
             body: None,
             asks: true,

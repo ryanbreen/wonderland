@@ -1,0 +1,18 @@
+POST / HTTP/1.1
+Host: {loopback}:29476
+User-Agent: t
+Accept: */*
+Content-Length: 1
+Content-Type: application/x-www-form-urlencoded
+
+GET /log HTTP/1.1
+Host: {loopback}:29476
+User-Agent: t
+Accept: */*
+Referer: http://{loopback}:29476/
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: (16 bytes)
+
+WS ws://ann:pw@{loopback}:29476/log 1 GET

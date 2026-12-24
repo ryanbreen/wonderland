@@ -3,14 +3,36 @@
 use super::{message, split, Error, Options, Result};
 use bu_http::url::{Scheme, Url};
 
-/// What this curl transfers with. IPFS goes through a gateway over HTTP.
-pub(crate) const SCHEMES: [&str; 8] = [
-    "file", "ftp", "ftps", "http", "https", "smtp", "smtps", "tftp",
+/// What this curl transfers with, and the port of each. IPFS goes through a
+/// gateway over HTTP.
+pub(crate) const SCHEMES: [(&str, u16); 18] = [
+    ("dict", 2628),
+    ("file", 0),
+    ("ftp", 21),
+    ("ftps", 990),
+    ("gopher", 70),
+    ("gophers", 70),
+    ("http", 80),
+    ("https", 443),
+    ("imap", 143),
+    ("imaps", 993),
+    ("pop3", 110),
+    ("pop3s", 995),
+    ("smtp", 25),
+    ("smtps", 465),
+    ("telnet", 23),
+    ("tftp", 69),
+    ("ws", 80),
+    ("wss", 443),
 ];
-/// The protocols whose URLs are read as ftp:// ones with a port of their own.
-const PORTS: [(&str, u16); 4] = [("ftps", 990), ("smtp", 25), ("smtps", 465), ("tftp", 69)];
 /// The names of servers that tell their protocol.
-const GUESSES: [&str; 2] = ["ftp", "smtp"];
+const GUESSES: [&str; 6] = ["dict", "ftp", "imap", "ldap", "pop3", "smtp"];
+
+/// A protocol that this curl has, by its name.
+pub(crate) fn known(name: &[u8]) -> Option<(&'static str, u16)> {
+    let own = |known: &&(&str, u16)| known.0.as_bytes() == name;
+    SCHEMES.iter().find(own).copied()
+}
 
 /// A URL in pieces, each as typed but for the scheme.
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -35,8 +57,7 @@ fn scheme(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
         return None;
     }
     let mut rest = &text[end + 1..];
-    let known = SCHEMES.iter().any(|known| known.as_bytes() == name);
-    let least: &[u8] = if known { b"/" } else { b"//" };
+    let least: &[u8] = if known(&name).is_some() { b"/" } else { b"//" };
     if !rest.starts_with(least) {
         return None;
     }
@@ -83,7 +104,9 @@ impl Parts {
                     let rest = name.get(guess.len()..).unwrap_or_default();
                     starts(name, guess.as_bytes()) && rest.starts_with(b".")
                 });
-                named.unwrap_or(guess.unwrap_or(&"http").as_bytes()).to_vec()
+                named
+                    .unwrap_or(guess.unwrap_or(&"http").as_bytes())
+                    .to_vec()
             }
         };
         parts
@@ -92,15 +115,9 @@ impl Parts {
     pub(crate) fn number(&self) -> Option<u16> {
         match &self.port {
             Some(port) if !port.is_empty() => std::str::from_utf8(port).ok()?.parse().ok(),
-            _ => match &self.scheme[..] {
-                b"http" => Some(80),
-                b"https" => Some(443),
-                b"ftp" => Some(21),
-                name => PORTS
-                    .iter()
-                    .find(|(own, _)| own.as_bytes() == name)
-                    .map(|(_, port)| *port),
-            },
+            _ => known(&self.scheme)
+                .map(|(_, port)| port)
+                .filter(|port| *port > 0),
         }
     }
     /// The URL with another path and query, for %{url_effective}.
@@ -136,7 +153,7 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     }
     let parts = Parts::read(Some(opts), text);
     let name = String::from_utf8_lossy(&parts.scheme);
-    if !SCHEMES.contains(&&*name) {
+    if known(&parts.scheme).is_none() {
         return Err(message(1, format!("Protocol \"{name}\" not supported")));
     }
     if parts.host.is_empty() {
@@ -169,9 +186,10 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     let port = port.map_or(String::new(), |_| {
         format!(":{}", parts.number().unwrap_or(0))
     });
-    let kind = match PORTS.iter().any(|(own, _)| own.as_bytes() == parts.scheme) {
-        true => b"ftp",
-        false => &parts.scheme[..],
+    // The other protocols have URLs of the same form as FTP does.
+    let kind: &[u8] = match &parts.scheme[..] {
+        own @ (b"http" | b"https") => own,
+        _ => b"ftp",
     };
     let text = [kind, b"://", &host, port.as_bytes(), path, &query].concat();
     let mut url = Url::parse_typed(&text).map_err(|_| HOST)?;
@@ -181,6 +199,14 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     url.login = parts.login.clone();
     url.port = parts.number().unwrap_or(url.port);
     Ok((parts, url))
+}
+
+/// The scheme of a reference that names one.
+pub(crate) fn absolute(text: &[u8]) -> Option<Vec<u8>> {
+    let mark = text.windows(3).position(|w| w == b"://")?;
+    scheme(text)
+        .map(|(name, _)| name)
+        .filter(|name| name.len() == mark)
 }
 
 /// Whether a protocol takes mails.

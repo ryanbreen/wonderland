@@ -303,7 +303,11 @@ impl Report {
             "referer" => Text(self.referer.clone()),
             "remote_ip" => text(&self.remote.0),
             "remote_port" => size(self.remote.1.into()),
-            "scheme" => Text(self.scheme.map(|scheme| scheme.into())),
+            "scheme" => Text(self.scheme.map(|scheme| match scheme {
+                // As the reference has them.
+                "ws" | "wss" => scheme.to_ascii_uppercase().into(),
+                _ => scheme.into(),
+            })),
             "size_download" => size(self.size),
             "size_header" => size(self.answered),
             "size_request" => size(self.asked),

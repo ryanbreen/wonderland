@@ -1,0 +1,17 @@
+*   Trying 127.0.0.1:29472...
+* Connected to 127.0.0.1 (127.0.0.1) port 29472
+< * OK ready
+> A001 CAPABILITY
+< * CAPABILITY IMAP4rev1
+< A001 OK done
+> A002 LOGIN ann pw
+< A002 OK done
+> A003 LIST "" *
+< * LIST (\HasNoChildren) "/" INBOX
+{ [35 bytes data]
+< * 2 EXISTS
+< * LIST () "/" "a b"
+{ [21 bytes data]
+* Exceeded the maximum allowed file size (50) with 50 bytes
+* shutting down connection #0
+{prog}: (63) Exceeded the maximum allowed file size (50) with 50 bytes
