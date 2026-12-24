@@ -83,7 +83,9 @@ impl Cursor<'_> {
         }
         Ok(sign * n)
     }
-    fn name(&mut self) -> Result<String> {
+    /// zic(8) writes the footer of a TZif file from any abbreviation, so there
+    /// a name can be shorter and hold more characters than POSIX has in TZ.
+    fn name(&mut self, footer: bool) -> Result<String> {
         let quoted = self.eat("<");
         let n = self
             .0
@@ -91,11 +93,12 @@ impl Cursor<'_> {
             .take_while(|c| {
                 c.is_ascii_alphabetic()
                     || quoted && (c.is_ascii_digit() || matches!(c, b'+' | b'-'))
+                    || quoted && footer && *c != b'>'
             })
             .count();
         let name = &self.0[..n];
         self.0 = &self.0[n..];
-        if n < 3 || quoted && !self.eat(">") {
+        if n < if footer { 1 } else { 3 } || quoted && !self.eat(">") {
             return Err(Bad);
         }
         Ok(name.into())
@@ -163,12 +166,15 @@ impl Zone {
     }
     /// POSIX offsets count westward. Store seconds east internally.
     pub fn posix(spec: &str) -> Result<Self> {
+        Self::rules(spec, false)
+    }
+    fn rules(spec: &str, footer: bool) -> Result<Self> {
         let mut c = Cursor(spec);
-        let name = c.name()?;
+        let name = c.name(footer)?;
         let east = if c.0.is_empty() { 0 } else { -c.time(24)? };
         let mut z = Self::fixed(&name, east);
         if !c.0.is_empty() {
-            let name = c.name()?;
+            let name = c.name(footer)?;
             let east = if c.0.is_empty() || c.0.starts_with(',') {
                 east + 3600
             } else {
@@ -355,7 +361,7 @@ impl Zone {
                 .and_then(|s| s.strip_suffix('\n'))
                 .ok_or(Bad)?;
             if !footer.is_empty() {
-                let z = Self::posix(footer)?;
+                let z = Self::rules(footer, true)?;
                 future = Some(Recurring {
                     standard: types.len(),
                     summer: z.future.and_then(|f| f.summer),

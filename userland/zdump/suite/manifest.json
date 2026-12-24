@@ -66,6 +66,13 @@
         "North",
         "South"
       ]
+    },
+    {
+      "id": "names",
+      "argv": ["-i", "-c", "2024,2025", "Short", "Under", "Comma"],
+      "fixture": "names",
+      "env": {"TZDIR": "."},
+      "source": "gnu"
     }
   ]
 }

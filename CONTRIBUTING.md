@@ -84,6 +84,16 @@ request attests, in the pull request template, that its author:
 ## Breenix build check
 
 A change to `bu-sys` or to any code behind `cfg(target_os = "breenix")` also carries a
-Breenix build check before merge: the change is imported into a Breenix tree and the
-userland is built for x86-64 and ARM64 Breenix. A build here cannot compile that code,
-because the real `libs/libbreenix` lives in the Breenix tree.
+Breenix build check before merge, because the real `libs/libbreenix` lives in the
+Breenix repository and a build here cannot compile that code. Commit the change, and with
+a Breenix checkout beside this one, build the programs it reaches:
+
+```sh
+python3 ../breenix/scripts/lanes.py run --task 'Breenix build of losetup' \
+    --commit origin/main --wonderland "$PWD" -- sh -c '
+        userspace/programs/build.sh --arch aarch64 -p losetup &&
+        userspace/programs/build.sh --arch x86_64 -p losetup'
+```
+
+A change that uses something new in Breenix's kernel or in `libbreenix` also names the
+Breenix commit that added it, in `libs/libbreenix/Cargo.toml`.
