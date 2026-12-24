@@ -1,0 +1,21 @@
+/
+   [W] recommended root FS passno is 1 (current is 0)
+/usr/bin
+   [E] wrong order: /usr/bin specified before /usr
+   [E] wrong order: /usr/bin specified before /usr
+   [E] wrong order: /usr/bin specified before /usr
+   [W] target specified more than once
+/usr
+   [W] target specified more than once
+   [W] target specified more than once
+/usr
+   [W] target specified more than once
+/no-such-place
+   [W] target specified more than once
+   [E] unreachable on boot required target: No such file or directory
+/no-such-place
+   [W] unreachable target: No such file or directory
+/usr/../usr
+   [W] non-canonical target path (real: /usr)
+/usr/bin
+   [E] unsupported source tag: NAME=x

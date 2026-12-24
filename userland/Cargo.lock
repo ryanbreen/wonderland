@@ -3302,6 +3302,7 @@ name = "findmnt"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-filter",
  "bu-mount",
  "bu-opt",
  "bu-probe",
@@ -4448,6 +4449,8 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-holds",
+ "bu-mount",
+ "bu-netcfg",
  "bu-proc",
  "bu-regex",
  "bu-sys",
@@ -5390,8 +5393,11 @@ name = "pstree"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
+ "bu-terminfo",
 ]
 
 [[package]]
