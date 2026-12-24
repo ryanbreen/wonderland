@@ -83,6 +83,7 @@ impl<W: Wire> Server<W> {
                 let read = self.end.connection.read(id, buffer.room());
                 if read == Read::End && id % 4 == 0 {
                     whole = Some(id);
+                    break;
                 }
             }
             if let Some(buffer) = whole.and_then(|id| self.open.remove(&id)) {

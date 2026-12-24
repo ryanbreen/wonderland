@@ -1121,8 +1121,10 @@ version = "0.1.0"
 dependencies = [
  "bu-hash",
  "bu-http",
+ "bu-http3",
  "bu-mac",
  "bu-ntlm",
+ "bu-quic",
  "bu-sys",
  "bu-tls",
 ]

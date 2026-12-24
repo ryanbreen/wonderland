@@ -2037,6 +2037,14 @@ impl Line {
         let stream = input.get_mut();
         stream.write_all(bytes).and_then(|()| stream.flush())
     }
+    /// The fields after a body over HTTP/2 and 3, once the reply is over.
+    pub(crate) fn trailer(&mut self) -> Vec<u8> {
+        match &mut self.talk {
+            Talk::One(_) => Vec::new(),
+            Talk::Two(input) => std::mem::take(&mut input.get_mut().trailer),
+            Talk::Three(input) => std::mem::take(&mut input.get_mut().trailer),
+        }
+    }
     /// The bytes from here on are those of a body, which the trace shows.
     pub(crate) fn body(&mut self) {
         self.told = Some(0);
@@ -2354,7 +2362,7 @@ pub(crate) fn failure(error: io::Error) -> Error {
         };
         return message(code, fault.to_string());
     }
-    if let Some(error) = quic::failure(&error) {
+    if let Some(error) = quic::failure(&error, true) {
         return error;
     }
     match error.get_ref().and_then(|e| e.downcast_ref::<Slow>()) {
@@ -2369,12 +2377,19 @@ fn unanswered(error: io::Error) -> (Again, Error) {
     if matches!(fault, Some(h2::Fault::Refused(_))) {
         return (Again::Refused, failure(error));
     }
-    let three = bu_http3::Fault::of(&error);
-    if matches!(three, Some(bu_http3::Fault::Refused(_))) {
-        return (Again::Refused, failure(error));
-    }
-    if let Some(error) = quic::failure(&error) {
-        return (Again::No, error);
+    if let Some(own) = quic::failure(&error, false) {
+        // Over HTTP/3, the reference has no second try on a new connection.
+        let gone = bu_quic::Fault::of(&error).is_some();
+        let refused = matches!(
+            bu_http3::Fault::of(&error),
+            Some(bu_http3::Fault::Refused(_))
+        );
+        let again = if gone || refused {
+            Again::Silent
+        } else {
+            Again::No
+        };
+        return (again, own);
     }
     let known = fault.is_some() || Fault::of(&error).is_some();
     let error = match failure(error) {

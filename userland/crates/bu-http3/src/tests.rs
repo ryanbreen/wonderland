@@ -95,6 +95,11 @@ fn requests_share_a_connection() {
         let length = [(":status", "200"), ("content-length", "9")];
         server.header(request.stream, &length);
         server.finish(request.stream);
+        // This one has less than it promises.
+        let request = server.request().unwrap();
+        server.header(request.stream, &length);
+        server.body(request.stream, b"part").unwrap();
+        server.finish(request.stream);
         server.linger();
     })
     .unwrap();
@@ -103,6 +108,7 @@ fn requests_share_a_connection() {
     own.read_to_end(&mut reply).unwrap();
     let want = "HTTP/3 103 \r\nlink: x\r\n\r\nHTTP/3 200 \r\ncontent-length: 5\r\n\r\nhello";
     assert_eq!(String::from_utf8(reply).unwrap(), want);
+    assert_eq!(own.trailer, b"after: all\r\n");
     assert!(own.alive());
     own.ask(POST, true).unwrap();
     assert_eq!(own.stream(), 4);
@@ -116,6 +122,11 @@ fn requests_share_a_connection() {
     let mut reply = Vec::new();
     own.read_to_end(&mut reply).unwrap();
     assert!(reply.ends_with(b"content-length: 9\r\n\r\n"));
+    assert!(own.trailer.is_empty());
+    own.ask(GET, false).unwrap();
+    let error = own.read_to_end(&mut reply).unwrap_err();
+    assert_eq!(Fault::of(&error), Some(Fault::Cut));
+    assert!(reply.ends_with(b"\r\n\r\npart"));
 }
 
 /// A reply can come before the end of the body, whose rest goes out only if
@@ -193,7 +204,6 @@ fn broken_servers() {
             head(&[(":status", "200"), ("connection", "x")]),
             code::MESSAGE,
         ),
-        ([&five[..], b"\x00\x04body"].concat(), code::MESSAGE),
         ([&five[..], b"\x00\x06bodies"].concat(), code::MESSAGE),
         (
             [&ok[..], &after, b"\x00\x01a"].concat(),

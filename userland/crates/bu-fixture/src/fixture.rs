@@ -173,7 +173,8 @@ fn dns_row(fields: &[&str], line: usize) -> io::Result<DnsRow> {
         return Err(fail(line, "dns rows are: dns PORT NAME TYPE TTL VALUE"));
     };
     let ttl = number(ttl, "TTL", line)?;
-    let host = |value: &str| encode_name(value.as_bytes()).ok_or_else(|| fail(line, "invalid name"));
+    let host =
+        |value: &str| encode_name(value.as_bytes()).ok_or_else(|| fail(line, "invalid name"));
     let (kind, data) = match *kind {
         "A" => {
             let ip: std::net::Ipv4Addr = number(value, "IPv4 address", line)?;
@@ -190,7 +191,9 @@ fn dns_row(fields: &[&str], line: usize) -> io::Result<DnsRow> {
             let (pref, exchange) = value
                 .split_once(' ')
                 .ok_or_else(|| fail(line, "MX values are: PREFERENCE HOST"))?;
-            let mut data = number::<u16>(pref, "preference", line)?.to_be_bytes().to_vec();
+            let mut data = number::<u16>(pref, "preference", line)?
+                .to_be_bytes()
+                .to_vec();
             data.extend(host(exchange)?);
             (15, data)
         }
@@ -319,7 +322,8 @@ impl Fixture {
 
     /// One line per service, for `fixtured --check`.
     pub fn describe(&self) -> String {
-        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let count =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut out = String::new();
         for (port, service) in &self.services {
             let detail = match service {
@@ -334,7 +338,10 @@ impl Fixture {
                 Service::Whois(rows) => count(rows.len(), "query", "queries"),
             };
             let transport = if service.udp() { "udp" } else { "tcp" };
-            out.push_str(&format!("{}\t{transport}\t{port}\t{detail}\n", service.name()));
+            out.push_str(&format!(
+                "{}\t{transport}\t{port}\t{detail}\n",
+                service.name()
+            ));
         }
         out
     }
@@ -394,9 +401,7 @@ pub fn start(fixture: Fixture, address: IpAddr) -> io::Result<Running> {
             }
             Service::Whois(rows) => {
                 let listener = TcpListener::bind(at)?;
-                work.push(Box::new(move || {
-                    accept(listener, move |s| whois(s, &rows))
-                }));
+                work.push(Box::new(move || accept(listener, move |s| whois(s, &rows))));
             }
         }
     }

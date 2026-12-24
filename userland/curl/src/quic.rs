@@ -5,7 +5,7 @@ use crate::origin::{self, Origin};
 use crate::report::Report;
 use crate::route::Way;
 use crate::transfer::{transport, TIME};
-use crate::{shown, tls, trace};
+use crate::{tls, trace};
 use bu_http::url::{Scheme, Url};
 use bu_http3::Exchange;
 use bu_quic::Endpoint;
@@ -403,22 +403,45 @@ fn reason(error: io::Error) -> (u8, Error) {
         // The number is the one that OpenSSL gives to this error on Linux.
         return (1, (7, "error:8000006F:system library::Connection refused"));
     }
-    if bu_quic::Fault::of(&error).is_some() {
-        return (1, message(7, format!("QUIC: {error}")));
+    if let Some(fault) = bu_quic::Fault::of(&error) {
+        trace::info(&format!("QUIC: {fault}"));
+        let text = match fault {
+            bu_quic::Fault::Closed { .. } | bu_quic::Fault::Reset => GONE,
+            _ => "error:0A00017E:SSL routines::quic protocol error",
+        };
+        return (1, (7, text));
     }
-    if let Some(error) = shown::failed(&error) {
-        return (1, error);
+    if error.raw_os_error().is_none() {
+        trace::info(&error.to_string());
+        let text = "error:0A000189:SSL routines::quic handshake layer error";
+        return (1, (7, text));
     }
     let text = super::reason(&error);
     (1, message(7, text.to_string()))
 }
 
-/// The error of an exchange, if QUIC or HTTP/3 is behind it.
-pub(crate) fn failure(error: &io::Error) -> Option<Error> {
-    let fault = bu_http3::Fault::of(error).map(|fault| fault.to_string());
-    let below = || bu_quic::Fault::of(error).map(|fault| format!("QUIC: {fault}"));
-    Some(message(95, fault.or_else(below)?))
+/// The error of an exchange, if QUIC or HTTP/3 is behind it. `begun` tells
+/// that the reply began before it. The reference does not say what the server
+/// gave as its reason, so -v has that.
+pub(crate) fn failure(error: &io::Error, begun: bool) -> Option<Error> {
+    use bu_http3::Fault::{Cut, Protocol, Refused, Stream};
+    if let Some(fault) = bu_quic::Fault::of(error) {
+        trace::info(&format!("QUIC: {fault}"));
+        return Some((56, GONE));
+    }
+    let fault = bu_http3::Fault::of(error)?;
+    let id = match fault {
+        Protocol(..) => return Some(message(95, fault.to_string())),
+        Cut => return Some((18, "partial file")),
+        Stream(id, _) | Refused(id) => id,
+    };
+    trace::info(&fault.to_string());
+    let code = if begun { 18 } else { 95 };
+    let text = format!("HTTP/3 stream {id} reset by server");
+    Some(message(code, text))
 }
+/// What the reference says when the server ends a connection.
+const GONE: &str = "QUIC connection has been shut down";
 
 /// What won the race: a connection over QUIC, or what `tcp` made.
 pub(crate) enum Won<T> {

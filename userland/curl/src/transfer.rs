@@ -1441,8 +1441,13 @@ impl Try<'_, '_> {
                 }
                 let trailer = reply.trailer.clone();
                 self.copy(reply, &mut line)?;
-                let trailer = trailer.take();
+                let lasts = line.finish(lasts)?;
+                let mut trailer = trailer.take();
+                trailer.extend(line.trailer());
                 if !trailer.is_empty() && !opts.has("raw") {
+                    trailer
+                        .split_inclusive(|b| *b == b'\n')
+                        .for_each(trace::answered);
                     if include {
                         self.put(&self.styled(&trailer))?;
                     }
@@ -1451,7 +1456,6 @@ impl Try<'_, '_> {
                     }
                 }
                 self.sink.finish()?;
-                let lasts = line.finish(lasts)?;
                 meter::last();
                 line.leave(lasts, self.pool);
             }

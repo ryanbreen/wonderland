@@ -354,6 +354,8 @@ pub struct Exchange<S: Read> {
     idle: usize,
     out: Vec<u8>,
     at: usize,
+    /// The fields after the body of the last reply, each with its line end.
+    pub trailer: Vec<u8>,
 }
 impl<S: Read + Write> Exchange<S> {
     /// Start a connection, which takes a request with `ask`.
@@ -386,6 +388,7 @@ impl<S: Read + Write> Exchange<S> {
         self.used[1] = 0;
         self.ended = false;
         self.replied = false;
+        self.trailer.clear();
         self.rest = None;
         self.expected = None;
         self.idle = 0;
@@ -429,6 +432,7 @@ impl<S: Read + Write> Exchange<S> {
             idle: 0,
             out: Vec::new(),
             at: 0,
+            trailer: Vec::new(),
         }
     }
     fn push(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -706,8 +710,8 @@ impl<S: Read + Write> Exchange<S> {
     fn fields(&mut self, fields: &[hpack::Field], ended: bool) -> Result<(), Fault> {
         ensure(!self.ended, "a header out of place")?;
         if self.replied {
-            // A trailer has nothing that a client here needs.
-            ensure(ended && crate::fields::trailer(fields), "invalid trailer")?;
+            let trailer = crate::fields::trailer(fields).filter(|_| ended);
+            self.trailer = trailer.ok_or(Fault::Protocol("invalid trailer"))?;
             return self.end(true);
         }
         let bad = "invalid header";

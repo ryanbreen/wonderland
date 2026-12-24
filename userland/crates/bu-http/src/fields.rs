@@ -16,9 +16,13 @@ fn legal((name, value): &Field) -> bool {
         && !name.iter().any(u8::is_ascii_uppercase)
         && !value.iter().any(|b| b.is_ascii_control() && *b != 9)
 }
-/// Whether fields after a body are valid ones.
-pub fn trailer(fields: &[Field]) -> bool {
-    fields.iter().all(legal)
+/// The fields after a body in the form of HTTP/1.1, if they are valid.
+pub fn trailer(fields: &[Field]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for (name, value) in fields {
+        out.extend([name, &b": "[..], value.trim_ascii(), b"\r\n"].concat());
+    }
+    fields.iter().all(legal).then_some(out)
 }
 
 /// What the header of a reply says.

@@ -62,6 +62,8 @@ pub enum Fault {
     /// The server says that it did nothing with this stream, so the request can
     /// go out again (section 4.1.1).
     Refused(u64),
+    /// The body has less than the server promised.
+    Cut,
     /// The server broke a rule or one of the limits, and the code to say so.
     Protocol(u64, &'static str),
 }
@@ -82,6 +84,7 @@ impl std::fmt::Display for Fault {
                 write!(f, "HTTP/3 stream {id} reset by server (error {code:#x})")
             }
             Self::Refused(id) => write!(f, "HTTP/3 stream {id} was refused"),
+            Self::Cut => f.write_str("the reply is not complete"),
             Self::Protocol(_, reason) => write!(f, "HTTP/3: {reason}"),
         }
     }
@@ -89,7 +92,11 @@ impl std::fmt::Display for Fault {
 impl std::error::Error for Fault {}
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
-        Self::new(io::ErrorKind::InvalidData, fault)
+        let kind = match fault {
+            Fault::Cut => io::ErrorKind::UnexpectedEof,
+            _ => io::ErrorKind::InvalidData,
+        };
+        Self::new(kind, fault)
     }
 }
 fn ensure(ok: bool, code: u64, reason: &'static str) -> Result<(), Fault> {
@@ -196,6 +203,8 @@ pub struct Exchange<W: Wire> {
     interim: usize,
     out: Vec<u8>,
     at: usize,
+    /// The fields after the body of the last reply, each with its line end.
+    pub trailer: Vec<u8>,
 }
 impl<W: Wire> Exchange<W> {
     /// Go on after the handshake of QUIC.
@@ -234,6 +243,7 @@ impl<W: Wire> Exchange<W> {
             interim: 0,
             out: Vec::new(),
             at: 0,
+            trailer: Vec::new(),
         })
     }
     /// What carries the datagrams.
@@ -272,6 +282,7 @@ impl<W: Wire> Exchange<W> {
         frame(&mut out, HEADERS, &qpack::encode(&fields));
         self.end.connection.write(self.id, &out);
         self.input = Buffer::default();
+        self.trailer.clear();
         (self.open, self.block, self.rest, self.expected) = (None, None, None, None);
         (self.ended, self.replied, self.trailed) = (false, false, false);
         (self.idle, self.interim) = (0, 0);
@@ -468,17 +479,20 @@ impl<W: Wire> Exchange<W> {
                     self.end.connection.reset_stream(self.id, code::NO_ERROR);
                 }
                 self.rest = None;
-                let whole = self.expected.is_none_or(|left| left == 0);
-                ensure(whole, code::MESSAGE, "a body of another length")
+                match self.expected {
+                    None | Some(0) => Ok(()),
+                    Some(_) => Err(Fault::Cut),
+                }
             }
         }
     }
     /// The fields of a reply, of an interim one, or of a trailer.
     fn fields(&mut self, fields: &[Field]) -> Result<(), Fault> {
         if self.replied {
-            // A trailer has nothing that a client here needs.
             self.trailed = true;
-            return ensure(fields::trailer(fields), code::MESSAGE, "invalid trailer");
+            let bad = Fault::Protocol(code::MESSAGE, "invalid trailer");
+            self.trailer = fields::trailer(fields).ok_or(bad)?;
+            return Ok(());
         }
         let before = self.out.len();
         let head = fields::reply(&mut self.out, "3", fields);
