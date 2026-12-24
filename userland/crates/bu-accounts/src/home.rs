@@ -1,5 +1,6 @@
 //! The files of an account outside /etc: its home directory's parents and
 //! owners, its mailbox, and its entry in the log of failed logins.
+use crate::carry::Copied;
 use crate::store::{io, owner, sync_dir};
 use crate::way::Home;
 use crate::{Result, home_path, parse};
@@ -20,6 +21,7 @@ pub struct Made {
     home: Option<PathBuf>,
     mailbox: Option<PathBuf>,
     moved: Option<(PathBuf, PathBuf)>,
+    copied: Option<Copied>,
 }
 impl Drop for Made {
     fn drop(&mut self) {
@@ -38,6 +40,11 @@ impl Drop for Made {
     }
 }
 impl Made {
+    /// Remove the old home of one that moved to another file system. That is for
+    /// when the account has the new one. The answer is what had to stay there.
+    pub fn leave_old_home(&mut self) -> Vec<String> {
+        self.copied.take().map(Copied::remove).unwrap_or_default()
+    }
     pub fn keep(mut self) {
         self.parents.clear();
         (self.home, self.mailbox, self.moved) = (None, None, None);
@@ -106,9 +113,19 @@ impl Made {
         Ok(())
     }
 
+    /// Move a home. The old one stays as well when that takes a copy, until
+    /// `leave_old_home`.
     pub fn move_home(&mut self, from: PathBuf, to: PathBuf) -> Result<()> {
-        io(fs::rename(&from, &to))?;
-        self.moved = Some((from, to));
+        match fs::rename(&from, &to) {
+            Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+                self.empty_home(&to)?;
+                self.copied = Some(Copied::new(&from, &to)?);
+            }
+            renamed => {
+                io(renamed)?;
+                self.moved = Some((from, to));
+            }
+        }
         Ok(())
     }
 

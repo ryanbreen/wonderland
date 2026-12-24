@@ -1,0 +1,4 @@
+USER:SUPP-GROUPS:SUPP-GIDS
+h01:green,red,blue:202,203,201
+h02:green,red:202,203
+h03::

@@ -302,7 +302,8 @@ fn run(
         _ if listed => members.clone(),
         (true, true) => members.clone(),
         (true, false) => {
-            let mut list = runner.configured().ok_or_else(stop)?;
+            // One that is not configured has nothing to do.
+            let mut list = runner.listed().ok_or_else(stop)?;
             list.retain(|dev| {
                 let left = runner.config.no_auto_down.iter().any(|p| glob(p, dev));
                 !left && (allow.is_none() || member(dev))

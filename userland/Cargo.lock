@@ -744,6 +744,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -1266,6 +1267,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-iolog"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-flate",
+ "bu-regex",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-keyboard"
 version = "0.1.0"
 dependencies = [
@@ -1297,6 +1309,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-opt",
  "bu-shadow",
  "bu-sys",
@@ -2148,6 +2161,7 @@ dependencies = [
  "su",
  "sudo",
  "sudoedit",
+ "sudoreplay",
  "sulogin",
  "sum",
  "swaplabel",
@@ -6363,6 +6377,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-iolog",
  "bu-login",
  "bu-opt",
  "bu-proc",
@@ -6377,6 +6392,19 @@ name = "sudoedit"
 version = "0.1.1"
 dependencies = [
  "sudo",
+]
+
+[[package]]
+name = "sudoreplay"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-iolog",
+ "bu-opt",
+ "bu-regex",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

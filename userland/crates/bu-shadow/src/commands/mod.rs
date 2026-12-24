@@ -101,6 +101,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return groups::forward(a);
     }
     if tool == "lslogins" {
+        bu_sys::default_sigpipe().map_err(ioerr)?;
         return logins::run(&root_path(tool, a)?, a);
     }
     if !offline && effective != 0 {
