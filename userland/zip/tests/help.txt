@@ -32,6 +32,8 @@ Choose what is stored:
   -k  use MS-DOS 8.3 names and attributes
   -l, -ll  convert the line ends of text to CR LF, or back
   -X  leave out times in seconds and owners
+  -fd, -fz  write sizes behind the data as a stream does, or in ZIP64 fields
+
   -c, -z  read comments for the entries, or for the archive
 
 Choose the output:

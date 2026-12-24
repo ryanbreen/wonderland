@@ -1,5 +1,6 @@
 //! The command line of zip(1). Short options have one or two letters and can
 //! be grouped; the longer spelling wins, so -dc is one option and not -d -c.
+use super::record::Form;
 use super::*;
 
 pub(super) const HELP: &str =
@@ -37,6 +38,8 @@ Choose what is stored:
   -k  use MS-DOS 8.3 names and attributes
   -l, -ll  convert the line ends of text to CR LF, or back
   -X  leave out times in seconds and owners
+  -fd, -fz  write sizes behind the data as a stream does, or in ZIP64 fields
+
   -e, -P PASSWORD  encrypt files. -e asks for the password; other users can
       see the one behind -P. This old method is weak
   -c, -z  read comments for the entries, or for the archive
@@ -97,6 +100,8 @@ enum Kind {
     Toggle,
     Value,
     List,
+    /// Known, so that its letters are not read as two other options.
+    Refused,
 }
 use Kind::*;
 
@@ -133,6 +138,13 @@ const OPTIONS: &[Entry] = &[
     Entry("DF", "difference-archive", Flag, "write only changed files"),
     Entry("e", "encrypt", Flag, "encrypt entries, ask for password"),
     Entry("f", "freshen", Flag, "replace older entries"),
+    Entry(
+        "fd",
+        "force-descriptors",
+        Flag,
+        "write sizes behind the data",
+    ),
+    Entry("fz", "force-zip64", Toggle, "use ZIP64 fields"),
     Entry("F", "fix", Flag, "repair an archive"),
     Entry("FF", "fixfix", Flag, "salvage an archive"),
     Entry("FI", "fifo", Toggle, "read named pipes"),
@@ -153,6 +165,7 @@ const OPTIONS: &[Entry] = &[
     Entry("ll", "from-crlf", Flag, "convert CR LF to LF"),
     Entry("L", "license", Flag, "license"),
     Entry("m", "move", Flag, "delete files once packed"),
+    Entry("mm", "", Refused, ""),
     Entry("MM", "must-match", Flag, "stop at a missing file"),
     Entry("n", "suffixes", Value, "suffixes to store"),
     Entry("nw", "no-wild", Flag, "take names and patterns literally"),
@@ -172,6 +185,7 @@ const OPTIONS: &[Entry] = &[
     Entry("s", "split-size", Value, "bytes in each volume"),
     Entry("sb", "split-bell", Flag, "ring the bell for each volume"),
     Entry("sc", "show-command", Flag, "show the command line"),
+    Entry("sd", "show-debug", Refused, "show debug"),
     Entry("sf", "show-files", Toggle, "list the entries to work on"),
     Entry("so", "show-options", Flag, "list the options"),
     Entry("sp", "split-pause", Flag, "wait before each volume"),
@@ -208,6 +222,7 @@ pub(super) fn listing() -> String {
             Toggle => "neg",
             Value => "req",
             List => "list",
+            Refused => continue,
         };
         text.push_str(&format!(" {short:<3} {long:<19} {value:<5} {about}\n"));
     }
@@ -271,6 +286,7 @@ pub(super) struct Options {
     pub tester: Option<Vec<u8>>,
     pub unicode: Unicode,
     pub password: Option<Vec<u8>>,
+    pub form: Form,
     /// The options as typed, for -sc and the hint of an empty result.
     pub typed: Vec<Vec<u8>>,
 }
@@ -408,6 +424,7 @@ impl Options {
             tester: None,
             unicode: Unicode::Warn,
             password: None,
+            form: Form::default(),
             typed: Vec::new(),
         };
         let words = ["ZIPOPT", "ZIP"]
@@ -488,6 +505,18 @@ impl Options {
                     ])
                 };
                 match kind {
+                    Refused if id == "mm" => {
+                        return Err(reason(&[b"-mm not supported, Must_Match is -MM"]));
+                    }
+                    Refused => {
+                        return Err(reason(&[
+                            b"option '",
+                            id.as_bytes(),
+                            b"' (",
+                            about.as_bytes(),
+                            b") not supported",
+                        ]));
+                    }
                     Flag | Toggle => {
                         let off = rest.first() == Some(&b'-');
                         if off {
@@ -583,6 +612,7 @@ impl Options {
             "f" => self.mode = Mode::Freshen,
             "FS" => self.mode = Mode::Sync,
             "d" => self.mode = Mode::Delete,
+            "fd" => self.form.descriptors = true,
             "U" => self.mode = Mode::Copy,
             "l" => self.ends = Some(Ends::CrLf),
             "ll" => self.ends = Some(Ends::Lf),
@@ -607,6 +637,9 @@ impl Options {
             if level == b'0' {
                 self.method = Method::Store;
             }
+        }
+        if id == "fz" {
+            self.form.zip64 = Some(on);
         }
         if on {
             self.flags.insert(id);

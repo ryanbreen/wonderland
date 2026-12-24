@@ -987,6 +987,8 @@ impl Zip {
         }
         self.archive.progress = Some(p);
         self.archive.password = self.o.password.clone();
+        self.archive.form = self.o.form;
+
         let all: Vec<usize> = (0..self.archive.items.len()).collect();
         let mut status;
         if self.target == b"-" {

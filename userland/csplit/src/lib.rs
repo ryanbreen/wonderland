@@ -41,20 +41,32 @@ struct Pattern<'a> {
     repeats: Option<usize>,
 }
 
-fn patterns<'a>(words: &[&'a OsStr]) -> Result<Vec<Pattern<'a>>, String> {
+/// The patterns, or what is wrong with the first faulty one. `warn` gets what
+/// is only doubtful.
+fn patterns<'a>(
+    words: &[&'a OsStr],
+    mut warn: impl FnMut(String),
+) -> Result<Vec<Pattern<'a>>, String> {
     let mut words = words.iter().copied().peekable();
     let mut result = Vec::new();
+    let mut last = 0;
     while let Some(word) = words.next() {
         let bytes = word.as_bytes();
         let error = || format!("{}: invalid pattern", bu_quote::locale(word));
         let cut = if let [mark @ (b'/' | b'%'), rest @ ..] = bytes {
-            let end = rest.iter().rposition(|c| c == mark).ok_or_else(error)?;
+            let end = rest.iter().rposition(|c| c == mark).ok_or_else(|| {
+                let name = bu_diag::input_name(word);
+                format!("{name}: closing delimiter '{}' missing", *mark as char)
+            })?;
             let offset = match &rest[end + 1..] {
                 [] => 0,
                 s => std::str::from_utf8(s)
                     .ok()
                     .and_then(|s| s.parse().ok())
-                    .ok_or_else(error)?,
+                    .ok_or_else(|| {
+                        let word = bu_quote::locale(word);
+                        format!("{word}: integer expected after delimiter")
+                    })?,
             };
             let re = Regex::new_bytes(
                 &rest[..end],
@@ -63,7 +75,12 @@ fn patterns<'a>(words: &[&'a OsStr]) -> Result<Vec<Pattern<'a>>, String> {
                     ..Options::default()
                 },
             )
-            .map_err(|e| format!("{}: {e}", bu_quote::locale(word)))?;
+            .map_err(|e| {
+                format!(
+                    "{}: invalid regular expression: {e}",
+                    bu_quote::locale(word)
+                )
+            })?;
             Cut::Match(Box::new(re), offset)
         } else {
             let n = word
@@ -73,17 +90,36 @@ fn patterns<'a>(words: &[&'a OsStr]) -> Result<Vec<Pattern<'a>>, String> {
             if n == 0 {
                 return Err("0: line number must be greater than zero".into());
             }
+            let line = bu_quote::locale(word);
+            if n < last {
+                return Err(format!(
+                    "line number {line} is smaller than preceding line number, {last}"
+                ));
+            }
+            if n == last {
+                warn(format!(
+                    "line number {line} is the same as preceding line number"
+                ));
+            }
+            last = n;
             Cut::Line(n)
         };
         let mut repeats = Some(0);
         if let Some(count) = words.next_if(|w| w.as_bytes().starts_with(b"{")) {
-            repeats = match count
-                .to_str()
-                .and_then(|s| s.strip_prefix('{')?.strip_suffix('}'))
-            {
-                Some("*") => None,
-                Some(s) => Some(s.parse().map_err(|_| error())?),
-                None => return Err(error()),
+            let Some(inner) = count.as_bytes()[1..].strip_suffix(b"}") else {
+                let count = bu_quote::locale(count);
+                return Err(format!("{count}: '}}' is required in repeat count"));
+            };
+            repeats = if inner == b"*" {
+                None
+            } else {
+                let number = std::str::from_utf8(inner).ok().and_then(|s| s.parse().ok());
+                // The quotation marks leave out the brace, as the reference's do.
+                Some(number.ok_or_else(|| {
+                    let start =
+                        bu_quote::locale(OsStr::from_bytes(&count.as_bytes()[..count.len() - 1]));
+                    format!("{start}}}: integer required between '{{' and '}}'")
+                })?)
             };
         }
         result.push(Pattern {
@@ -294,7 +330,8 @@ impl Input {
                 }
             }
         };
-        if boundary < self.first {
+        // A line that is behind already gives an empty piece.
+        if boundary < self.first && matches!(p.cut, Cut::Match(..)) {
             return Err(range());
         }
         while self.first < boundary {
@@ -302,7 +339,12 @@ impl Input {
                 return Err(range());
             }
         }
-        if matches!(p.cut, Cut::Line(_)) && !self.load(boundary)? {
+        // After an expression, the reference also wants a line behind those
+        // that the expression has seen.
+        let seen = self.search > 1;
+        if matches!(p.cut, Cut::Line(_))
+            && (!self.load(boundary)? || seen && !self.load(self.search)?)
+        {
             return Err(range());
         }
         if suppress {
@@ -390,7 +432,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => unreachable!(),
         }
     }
-    let cuts = match patterns(words) {
+    let warn = |text| {
+        diag.error(format_args!("warning: {text}"), 0);
+    };
+
+    let cuts = match patterns(words, warn) {
         Ok(p) => p,
         Err(e) => return diag.error(e, 1),
     };

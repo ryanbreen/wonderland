@@ -116,6 +116,16 @@ Encrypt the files that are added. \-e asks for the password twice on the termina
 With \-P, other users can see it in the list of processes; messages and the log don't show it.
 \-T needs the same option to test an encrypted archive.
 .TP
+.B \-fd, \-\-force\-descriptors
+Put the sizes and the checksum of each new file behind its data, as in a stream, where nothing can
+be written again.
+A file that would not shrink is compressed all the same.
+.TP
+.B \-fz, \-\-force\-zip64
+Use the fields of ZIP64 for each new file, whatever its size.
+With \-fz\- a file of unknown size, such as standard input, gets none, and the command fails if it
+grows to 4 GiB.
+.TP
 .B \-c, \-\-entry\-comments, \-z, \-\-archive\-comment
 Read one line for each entry as its comment, or an archive comment up to a line with a single dot.
 .TP
@@ -220,6 +230,9 @@ It is weak: whoever knows some of the plain data can find the rest.
 Use another program for secrets. Names, sizes, and times are not encrypted.
 Entries that are in the archive already stay as they are.
 AES is not supported.
+.PP
+\-sd, \-\-show\-debug is refused.
+
 .PP
 All volumes go to the directory of the archive, so \-sp accepts no other directory.
 .PP

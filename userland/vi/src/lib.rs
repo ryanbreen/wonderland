@@ -8,11 +8,12 @@ mod motion;
 mod tests;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
-use bu_opt::{Arg, Spec};
+use bu_opt::{Arg, OptionValue, Spec};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use edit::Visual;
 use std::{
+    ffi::{OsStr, OsString},
     io::{self, IsTerminal, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
@@ -59,7 +60,43 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     run_with_args("vi", env!("CARGO_PKG_VERSION"), argv)
 }
 
+type Words<'a> = (Vec<OptionValue<'a>>, Vec<&'a OsStr>);
+
+/// The options and the files. +COMMAND is another spelling of -c COMMAND, can
+/// stand between the files, and keeps its place among the options.
+fn words<'a>(table: &[Spec], args: &'a [OsString]) -> Result<Words<'a>, OsString> {
+    let (mut options, mut files) = (Vec::new(), Vec::new());
+    let mut rest = args;
+    loop {
+        let (part, result) = bu_opt::getopt_leading(table, rest);
+        result?;
+        let at = rest.len() - part.operands.len();
+        let value = part.options.last().and_then(|o| o.value);
+        let ended = at > 0 && rest[at - 1] == "--" && value.is_none_or(|v| v != "--");
+        options.extend(part.options);
+        if ended {
+            files.extend(part.operands);
+            return Ok((options, files));
+        }
+        let Some(&word) = part.operands.first() else {
+            return Ok((options, files));
+        };
+        match word.as_bytes().strip_prefix(b"+") {
+            Some(command) => options.push(OptionValue {
+                name: "",
+                value: Some(match command {
+                    b"" => OsStr::new("$"),
+                    _ => OsStr::from_bytes(command),
+                }),
+            }),
+            None => files.push(word),
+        }
+        rest = &rest[at + 1..];
+    }
+}
+
 pub fn run_with_args(
+
     name: &str,
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
@@ -73,8 +110,8 @@ pub fn run_with_args(
     let mut record = None;
     let args: Vec<_> = argv.skip(1).collect();
     let table = if name == "ex" { EX_OPTIONS } else { VI_OPTIONS };
-    let parsed = match bu_opt::getopt_native(table, &args) {
-        Ok(p) => p,
+    let (options, files) = match words(table, &args) {
+        Ok(words) => words,
         Err(err) => return diag.usage_os(&err, 1),
     };
     let mut opts = Options {
@@ -84,7 +121,7 @@ pub fn run_with_args(
         ..Default::default()
     };
     let mut initial = Vec::new();
-    for opt in parsed.options {
+    for opt in options {
         // A script file name must be its own argument, and a session records
         // to one script output: vim refuses the second before opening it.
         // Digits joined to -w still set the window.
@@ -177,15 +214,7 @@ pub fn run_with_args(
     if !opts.script {
         opts.prompt = Some(b":".to_vec())
     }
-    let mut files = parsed.operands.as_slice();
-    if let Some(cmd) = files.first().and_then(|s| s.as_bytes().strip_prefix(b"+")) {
-        initial.push(if cmd.is_empty() {
-            b"$".to_vec()
-        } else {
-            cmd.to_vec()
-        });
-        files = &files[1..]
-    }
+
     let script = opts.script;
     let window = opts.window;
     let mut editor = Editor::new(opts);

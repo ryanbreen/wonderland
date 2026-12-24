@@ -117,6 +117,11 @@
     {"id": "more-help", "argv": ["-h2"], "source": "manual"},
     {"id": "show-options", "argv": ["-so"], "source": "manual"},
     {"id": "sealed-ask", "argv": ["--encrypt", "-T", "out.zip", "b"], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"wait": "Enter password:", "row": 1, "col": 1}, {"send": "secret\n"}, {"wait": "Verify password:", "row": 2, "col": 1}, {"send": "secret\n"}, {"exit": true}], "fixture": "files"},
-    {"id": "sealed-differ", "argv": ["-e", "out.zip", "b"], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"wait": "Enter password:", "row": 1, "col": 1}, {"send": "secret\n"}, {"wait": "Verify password:", "row": 2, "col": 1}, {"send": "other\n"}, {"exit": true}], "fixture": "files"}
+    {"id": "sealed-differ", "argv": ["-e", "out.zip", "b"], "source": "manual", "env": {"TERM": "xterm"}, "steps": [{"wait": "Enter password:", "row": 1, "col": 1}, {"send": "secret\n"}, {"wait": "Verify password:", "row": 2, "col": 1}, {"send": "other\n"}, {"exit": true}], "fixture": "files"},
+    {"id": "force-descriptors", "argv": ["-X", "-fd", "out.zip", "text", "b", "d"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
+    {"id": "force-descriptors-named", "argv": ["-fd", "files.zip", "text"], "source": "gnu", "fixture": "delete"},
+    {"id": "force-zip64", "argv": ["-X", "-fz", "out.zip", "text", "b"], "source": "gnu", "fixture": "files"},
+    {"id": "force-zip64-off", "argv": ["-X", "-fz-", "out.zip", "text", "b"], "source": "gnu", "fixture": "files", "tree": ["out.zip"]},
+    {"id": "move-doubled", "argv": ["-mm", "out.zip", "text"], "source": "gnu", "fixture": "files", "tree": ["text"]}
   ]
 }

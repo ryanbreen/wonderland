@@ -11,6 +11,12 @@ range and % selects the whole buffer.
 .B \-c COMMAND
 Run COMMAND after opening the file.
 .TP
+.B +COMMAND
+The same as \-c COMMAND. It can stand between the options and the files, and
+all of these commands run in the order in which they are given.
+A + alone goes to the last line.
+
+.TP
 .B \-s
 Suppress prompts and notices during a scripted edit.
 .TP

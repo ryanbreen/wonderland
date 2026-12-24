@@ -190,7 +190,9 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
     let file = match File::options()
         .read(digging)
         .write(true)
-        .create(action.is_none() || action == Some("zero-range"))
+        // Only plain reservation makes a file that is missing.
+        .create(mode == 0)
+
         .truncate(false)
         .open(path)
     {
