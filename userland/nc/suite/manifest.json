@@ -80,6 +80,358 @@
         "49380"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "zero-listen",
+      "argv": [
+        "-zl",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unix-port",
+      "argv": [
+        "-U",
+        "a",
+        "b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unix-absent",
+      "argv": [
+        "-U",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unix-zero-absent",
+      "argv": [
+        "-zU",
+        "absent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "proxy-listen",
+      "argv": [
+        "-x",
+        "a",
+        "-l",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "proxy-udp",
+      "argv": [
+        "-x",
+        "a",
+        "-u",
+        "b",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "proxy-unix",
+      "argv": [
+        "-x",
+        "a",
+        "-U",
+        "b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "proxy-source",
+      "argv": [
+        "-x",
+        "a",
+        "-s",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "b",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "proxy-protocol",
+      "argv": [
+        "-X",
+        "6",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "only-6",
+      "argv": [
+        "-6",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "only-4",
+      "argv": [
+        "-4",
+        "::1",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "only-last",
+      "argv": [
+        "-46",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "source-family",
+      "argv": [
+        "-s",
+        "::1",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "timeout-text",
+      "argv": [
+        "-w",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "timeout-small",
+      "argv": [
+        "-w",
+        "-1",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "interval-small",
+      "argv": [
+        "-i",
+        "-1",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "quit-text",
+      "argv": [
+        "-q",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "quit-large",
+      "argv": [
+        "-q",
+        "9999999999",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "packets-small",
+      "argv": [
+        "-W",
+        "0",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "window-small",
+      "argv": [
+        "-O",
+        "0",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "window-text",
+      "argv": [
+        "-I",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "ttl-large",
+      "argv": [
+        "-M",
+        "300",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "ttl-text",
+      "argv": [
+        "-M",
+        "x",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "minttl-small",
+      "argv": [
+        "-m",
+        "-1",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "tos-name",
+      "argv": [
+        "-T",
+        "af44",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "tos-large",
+      "argv": [
+        "-T",
+        "256",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "table",
+      "argv": [
+        "-V",
+        "1",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "port-small",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "port-large",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "70000"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "port-range",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "1-70000"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "port-name",
+      "argv": [
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "nosuch"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "listen-port",
+      "argv": [
+        "-ln",
+        {
+          "hex": "3132372e302e302e31"
+        },
+        "nosuch"
+      ],
+      "source": "gnu"
     }
   ]
 }

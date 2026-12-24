@@ -369,6 +369,15 @@ pub fn duplicate_owned(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
+/// Duplicate a descriptor that the caller names by its number, which may not
+/// be open.
+pub fn duplicate_number(fd: i32) -> io::Result<OwnedFd> {
+    let copy = duplicate(fd, 3)?;
+    // SAFETY: the call above returned this new descriptor, so this is its
+    // only owner. Std has no safe type for a number that may not be open.
+    Ok(unsafe { OwnedFd::from_raw_fd(copy) })
+}
+
 pub fn close(fd: i32) {
     extern "C" {
         fn close(fd: i32) -> i32;
