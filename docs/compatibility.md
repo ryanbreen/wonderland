@@ -13,8 +13,8 @@ Debian's package can differ. The 595 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 524 | Debian stable's version, in every recorded case |
-| 35 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 525 | Debian stable's version, in every recorded case |
+| 34 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 19 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -42,7 +42,7 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,464 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,469 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.8 | 3.11 | grep 3.8-5 | 4 | `egrep fgrep` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.12 | 3.11 | unknown (Homebrew) | 90 | `grep` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 8 | `grep` |
@@ -51,8 +51,8 @@ the one that these cases were run from.
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 41 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 51 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | 4.10.0 | findutils 4.9.0-4 | 74 | `find xargs` |
-| [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
-| [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.8 | 3.10 | diffutils 1:3.8-4 | 49 | `cmp diff` |
+| [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 73 | `cmp diff diff3 sdiff` |
+| [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.8 | 3.10 | diffutils 1:3.8-4 | 31 | `diff` |
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | 2.8 | patch 2.7.6-7+deb12u1 | 85 | `patch` |
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 1 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.08.2 | 1.07.1 | unknown (Homebrew) | 50 | `bc dc` |
@@ -171,7 +171,6 @@ cases are to be captured again from Debian stable's.
 | `bits` | util-linux 2.42.4 (5) | 2.41.5 |  |
 | `chsh` | shadow-utils 4.17.5 (2), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `clear` | GNU ncurses 6.5+20250216 (5), GNU ncurses 6.6 (3) | 6.5+20250216 |  |
-| `cmp` | GNU Diffutils 3.8 (18) | 3.10 |  |
 | `column` | util-linux 2.38.1 (15) | 2.41.5 |  |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run. |
 | `dc` | GNU bc 1.08.2 (23), GNU bc 1.07.1 (2) | 1.07.1 |  |

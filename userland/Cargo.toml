@@ -30,6 +30,42 @@ lto = "thin"
 overflow-checks = true
 incremental = false
 
+[profile.release.package.basenc]
+opt-level = 3
+
+[profile.release.package.cmp]
+opt-level = 3
+
+[profile.release.package.cut]
+opt-level = 3
+
+[profile.release.package.expand]
+opt-level = 3
+
+[profile.release.package.fold]
+opt-level = 3
+
+[profile.release.package.join]
+opt-level = 3
+
+[profile.release.package.od]
+opt-level = 3
+
+[profile.release.package.rev]
+opt-level = 3
+
+[profile.release.package.sort]
+opt-level = 3
+
+[profile.release.package.tr]
+opt-level = 3
+
+[profile.release.package.unexpand]
+opt-level = 3
+
+[profile.release.package.wc]
+opt-level = 3
+
 [profile.release.package.bu-bzip2]
 opt-level = 3
 

@@ -154,7 +154,7 @@ mod key;
 mod runs;
 
 use key::{Key, Order};
-use runs::Storage;
+use runs::{Rows, Step, Storage};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -500,36 +500,45 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     if order.debug {
         order.explain();
     }
-    let mut rows = Vec::new();
-    let mut used = 0usize;
+    let mut rows = Rows::default();
     let end = store.end;
     let many = files.len() > 1;
     for file in files {
-        for line in input(&file)?.split(end) {
-            let line = line.map_err(|e| failure("read", &file, e))?;
-            used = used.saturating_add(line.capacity() + std::mem::size_of::<Vec<u8>>());
-            rows.push(line);
-            if used >= max {
-                store.spill(&mut rows, &order, merge)?;
-                used = 0
+        let mut input = input(&file)?;
+        loop {
+            let step = rows
+                .read(&mut *input, end, &order)
+                .map_err(|e| failure("read", &file, e))?;
+            match step {
+                Step::End => break,
+                Step::Row if rows.size() < max => {}
+                // Without the memory to go on, sort what there is.
+                Step::Full if rows.is_empty() => return Err(runs::exhausted()),
+                _ => store.spill(&mut rows, &order, merge)?,
             }
         }
         if merge && many && !rows.is_empty() {
-            store.spill(&mut rows, &order, true)?;
-            used = 0
+            store.spill(&mut rows, &order, true)?
         }
     }
     // No input descriptor is still being read, even for hard-linked output.
-    if store.spilled() && !rows.is_empty() {
-        store.spill(&mut rows, &order, merge)?
-    }
-    // Finish all scratch writes before -o can truncate an input.
-    let drain = store.spilled().then(|| store.prepare(&order)).transpose()?;
+    // Finish all scratch writes, and all that needs memory for each row,
+    // before -o can truncate an input.
+    let drain = if store.spilled() {
+        if !rows.is_empty() {
+            store.spill(&mut rows, &order, merge)?
+        }
+        rows = Rows::default();
+        Some(store.prepare(&order)?)
+    } else {
+        rows.arrange(&order, merge);
+        None
+    };
     let send = |w: &mut dyn Write| {
         if let Some(drain) = drain {
             drain(w)
         } else {
-            runs::write_rows(&mut rows, &order, end, merge, w, true)
+            rows.write(&order, end, w, true)
         }
     };
     if let Some(path) = output {

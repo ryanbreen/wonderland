@@ -442,13 +442,71 @@ impl Order {
             cmp
         }
     }
+    /// A number that never puts two rows in the wrong order, and whether it
+    /// holds all that the first key compares.
+    pub fn rank(&self, row: &[u8]) -> (u64, bool) {
+        let (flags, span) = match self.keys.first() {
+            Some(key) => {
+                let flags = key.flags.unwrap_or(self.flags);
+                (flags, key.range(row, self.sep, flags))
+            }
+            None if self.flags.blank => (self.flags, skip(row, 0)..row.len()),
+            None => (self.flags, 0..row.len()),
+        };
+        if flags.dict || flags.print || flags.fold {
+            return (0, false);
+        }
+        let text = &row[span];
+        let (rank, whole) = match flags.mode {
+            None => {
+                let mut front = [0; 8];
+                let n = text.len().min(front.len());
+                front[..n].copy_from_slice(&text[..n]);
+                (
+                    u64::from_be_bytes(front),
+                    n == text.len() && text.last() != Some(&0),
+                )
+            }
+            Some('n') => {
+                // Thousandths. Every number of 16 digits or more shares one rank.
+                const MOST: u64 = 1_000_000_000_000_000_000;
+                let (sign, whole, frac) = decimal(text);
+                let all = whole.len() <= 15 && frac.len() <= 3;
+                let size = if whole.len() > 15 {
+                    MOST
+                } else {
+                    let digits = whole.iter().chain(frac).chain(b"000");
+                    digits
+                        .take(whole.len() + 3)
+                        .fold(0, |n, &c| n * 10 + u64::from(c - b'0'))
+                };
+                let rank = if sign < 0 { MOST - size } else { MOST + size };
+                (rank, all)
+            }
+            _ => return (0, false),
+        };
+        (if flags.reverse { !rank } else { rank }, whole)
+    }
+    /// Compare rows by their ranks first, and by their text when those do not settle it.
+    pub fn ranked(&self, a: (&(u64, bool), &[u8]), b: (&(u64, bool), &[u8])) -> Ordering {
+        a.0 .0
+            .cmp(&b.0 .0)
+            .then_with(|| self.settle(a.1, b.1, a.0 .1 && b.0 .1))
+    }
     pub fn cmp(&self, a: &[u8], b: &[u8]) -> Ordering {
-        let cmp = if self.keys.is_empty() {
+        self.settle(a, b, false)
+    }
+    /// Compare two rows, whose first keys can be known to be equal.
+    fn settle(&self, a: &[u8], b: &[u8], first_equal: bool) -> Ordering {
+        let cmp = if self.keys.is_empty() && first_equal {
+            Ordering::Equal
+        } else if self.keys.is_empty() {
             let trim = |s: &[u8]| if self.flags.blank { skip(s, 0) } else { 0 };
             self.compare(&a[trim(a)..], &b[trim(b)..], self.flags)
         } else {
             self.keys
                 .iter()
+                .skip(usize::from(first_equal))
                 .map(|key| {
                     let f = key.flags.unwrap_or(self.flags);
                     self.compare(
