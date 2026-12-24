@@ -373,6 +373,7 @@ impl Parser<'_> {
                 extended: self.config.extended,
                 icase,
                 newline,
+                newline_in_sets: false,
                 sed: true,
                 word_edges: bu_regex::WordEdges::Sed,
                 latin1_icase: false,

@@ -1,0 +1,12 @@
+patsubst(`one
+two
+
+three',`^t.*$',`<\&>')
+patsubst(`a
+b',`$',`!')
+regexp(`a
+b',`a[^x]b') regexp(`a
+b',`a\Wb') regexp(`a
+b',`\(^\|x\)b')
+patsubst(`one
+two',`\'',`!')

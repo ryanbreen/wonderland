@@ -50,6 +50,8 @@ pub(crate) struct Prog {
     pub(crate) latin1_icase: bool,
     pub(crate) icase: bool,
     pub(crate) newline: bool,
+    /// Whether a negated bracket excludes a line break.
+    pub(crate) sets_stop: bool,
 }
 
 pub(crate) struct Bracket {
@@ -654,6 +656,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
             },
             latin1_icase: options.latin1_icase,
             newline: options.newline,
+            sets_stop: options.newline && !options.newline_in_sets,
         },
         groups: 0,
         closed: Vec::new(),

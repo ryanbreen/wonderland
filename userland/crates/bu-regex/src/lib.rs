@@ -47,6 +47,9 @@ pub struct Options {
     /// REG_NEWLINE: line anchors also see internal line breaks, and
     /// dot and negated brackets exclude them. Text anchors never move.
     pub newline: bool,
+    /// Under `newline`, let a negated bracket match a line break all the same,
+    /// as the syntax of Emacs does.
+    pub newline_in_sets: bool,
     /// Reject malformed ERE intervals as GNU sed does. Default to grep.
     pub sed: bool,
 }
@@ -60,6 +63,7 @@ impl Default for Options {
             latin1_icase: false,
             icase: false,
             newline: false,
+            newline_in_sets: false,
             sed: false,
         }
     }
@@ -498,7 +502,7 @@ impl Prog {
             Inst::AnyButNewline => c != '\n',
             Inst::Bracket(i) => {
                 let b = &self.brackets[i as usize];
-                if b.negate && self.newline && c == '\n' {
+                if b.negate && self.sets_stop && c == '\n' {
                     return false;
                 }
                 let hit = b.items.iter().any(|item| {

@@ -136,7 +136,8 @@ Unfinished tokens, macro arguments, and diversions can grow in memory.
 .SH LIMITS
 Custom word expressions, with \-W or the changeword builtin, are unavailable,
 as in most builds of other versions.
-Regular expressions work on characters, and those with an unknown class name or
+Regular expressions work on characters. A period does not match a line break,
+and ^ and $ also match at the start and the end of each line. Those with an unknown class name or
 a range in the wrong order are errors.
 The mkstemp and maketemp builtins fill in six hexadecimal digits.
 .SH EXIT STATUS

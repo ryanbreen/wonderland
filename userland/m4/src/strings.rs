@@ -28,13 +28,16 @@ pub fn translit(input: &[u8], from: &[u8], to: &[u8]) -> Bytes {
     input.iter().filter_map(|&n| table[n as usize]).collect()
 }
 
-/// Compile a pattern in the characters of the locale.
+/// Compile a pattern in the characters of the locale. Its ^ and $ hold at each
+/// line, and its period does not match a line break.
 pub fn compile(pat: &[u8]) -> Result<Regex, bu_regex::Error> {
     Regex::new_bytes(
         &bu_regex::emacs(pat),
         Options {
             extended: false,
             charset: Charset::of_locale(),
+            newline: true,
+            newline_in_sets: true,
             ..Options::default()
         },
     )

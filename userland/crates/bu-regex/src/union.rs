@@ -147,6 +147,7 @@ impl Regex {
                 word_edges: first.0.word_edges,
                 latin1_icase: first.0.latin1_icase,
                 newline: first.0.newline,
+                newline_in_sets: !first.0.sets_stop,
                 ..Default::default()
             },
             false,
@@ -170,6 +171,7 @@ impl Regex {
                 || arm.latin1_icase != p.latin1_icase
                 || arm.icase != p.icase
                 || arm.newline != p.newline
+                || arm.sets_stop != p.sets_stop
             {
                 return Err(Error::Pattern);
             }
