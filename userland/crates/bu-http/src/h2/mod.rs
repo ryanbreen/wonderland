@@ -46,9 +46,10 @@ pub const END_HEADERS: u8 = 4;
 const PADDED: u8 = 8;
 const PRIORITIZED: u8 = 32;
 
-/// Why an exchange failed. It is inside the `io::Error`.
 /// What is wrong with a server whose first bytes are no HTTP/2.
 pub const FOREIGN: &str = "the server did not start with its settings";
+
+/// Why an exchange failed. It is inside the `io::Error`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// The server ended this stream with this code (section 7).
