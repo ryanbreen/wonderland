@@ -79,6 +79,7 @@ mod scratch;
 pub mod screen;
 pub mod storage;
 pub mod server;
+pub mod sha;
 pub mod shell;
 mod stdio;
 #[cfg(target_os = "macos")]
