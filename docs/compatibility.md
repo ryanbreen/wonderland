@@ -13,8 +13,8 @@ Debian's package can differ. The 595 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 524 | Debian stable's version, in every recorded case |
-| 35 | [another version](#commands-on-another-version), in some cases or all |
+| 523 | Debian stable's version, in every recorded case |
+| 36 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 19 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -36,7 +36,9 @@ version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 A project's name links to where it announces new versions. The cases are the recorded
 cases of these commands' suites. A name without a suite of its own, such as `linux32`,
-which is `setarch`, shares its program's cases, which are counted once.
+which is `setarch`, shares its program's cases, which are counted once. Where the version
+in Debian stable has a project's name before it, the command there is that project's, not
+the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
@@ -87,7 +89,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 5 | `bits` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | 2.41.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 156 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 31 | `fuser killall peekfd prtstat pslog pstree` |
@@ -97,7 +99,8 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u5 | 13 | `sudo` |
-| [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 9 | `crond crontab` |
+| [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | cronie 1.7.2 | cron 3.0pl1-197 | 1 | `crond` |
+| [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 8 | `crontab` |
 | [anacron](https://tracker.debian.org/pkg/anacron) | 2.3 | same | anacron 2.3-43 | 1 | `anacron` |
 | [logrotate](https://github.com/logrotate/logrotate/releases) | 3.22.0 | same | logrotate 3.22.0-1+b2 | 1 | `logrotate` |
 | [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.06 | 3.14 | sysvinit-core 3.06-4 | 13 | `halt poweroff reboot runlevel shutdown` |
@@ -148,13 +151,17 @@ which is `setarch`, shares its program's cases, which are counted once.
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
 
-`crond`: The record is of Debian's cron. README.md lists `crond` with cronie, which no
-case has run. Debian 13 has cronie 1.7.2.
+`inetd`: Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is
+another program.
+
+`ipcalc`: Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another
+program.
 
 ## Commands on another version
 
 Some of these commands' cases, or all of them, came from a version that Debian stable does
-not have. Those cases are to be captured again from Debian stable's.
+not have, or from another project's program than the one that has the name there. Those
+cases are to be captured again from Debian stable's.
 
 | Program | Versions, with the cases from each | Debian 13 | Note |
 |---|---|---|---|
@@ -165,6 +172,7 @@ not have. Those cases are to be captured again from Debian stable's.
 | `clear` | GNU ncurses 6.5+20250216 (5), GNU ncurses 6.6 (3) | 6.5+20250216 |  |
 | `cmp` | GNU Diffutils 3.8 (18) | 3.10 |  |
 | `column` | util-linux 2.38.1 (15) | 2.41.5 |  |
+| `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run. |
 | `dc` | GNU bc 1.08.2 (23), GNU bc 1.07.1 (2) | 1.07.1 |  |
 | `diff` | GNU Diffutils 3.8 (31), GNU Diffutils 3.10 (19) | 3.10 |  |
 | `dos2unix` | dos2unix 7.4.3 (10) | 7.5.2 |  |
@@ -428,8 +436,9 @@ for each installed name:
 - `stable_version` and `stable_package`: Debian stable's version of the original, which is
   the goal, and the package that has it, or `none`;
 - `standing`: `same` for a command whose recorded cases all came from Debian stable's
-  version, `other` for one with cases from another, `no package` for one that no package in
-  Debian stable has, `not compared` for one with no record, and `own` for `psh`.
+  version, `other` for one with cases from another version or another project's program,
+  `no package` for one that no package in Debian stable has, `not compared` for one with
+  no record, and `own` for `psh`.
 
 A program measured against several packages has a list in each of `project`, `version`,
 `package`, `cases`, and `announced`, separated by a semicolon and a space, in one order:

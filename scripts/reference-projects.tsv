@@ -13,6 +13,7 @@
 # system, a program, a system of its suite's hosts.tsv, the version of the system or package that
 #   gave the output for that system ("unknown": no record says), and where the output came from
 # note, a program, and what its records leave out
+# reader, a program, and another project, whose program only read our output back
 # absent, programs that no package of Debian stable has, and the source used instead, and why. A
 #   package that brings one overrides its line: scripts/debian-stable.tsv lists them
 project	GNU Coreutils	https://ftp.gnu.org/gnu/coreutils/	coreutils
@@ -146,8 +147,11 @@ note	chroot	The other commands of GNU Coreutils are compared with the release th
 note	sed	Most of its cases ran Debian 12's package of the same release.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
-note	crond	The record is of Debian's cron. README.md lists `crond` with cronie, which no case has run. Debian 13 has cronie 1.7.2.
+note	crond	Its case ran `cron`, the daemon of Debian's cron. Debian 13's `crond` is cronie's, which no case has run.
+note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
+note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
+reader	zip	UnZip
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
 own	dnsdomainname	refuse
