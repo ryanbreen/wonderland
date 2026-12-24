@@ -61,7 +61,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | vim 2:9.1.1230-2+deb13u2 | 53 | `ex vi view` |
 | [Vim](https://github.com/vim/vim/tags) | 9.0.1378 | xxd 2:9.0.1378-2+deb12u2 | 12 | `xxd` |
-| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | nano 8.4-1+deb13u1 | 10 | `nano rnano` |
+| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | nano 8.4-1+deb13u1 | 117 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | ed 1.21.1-1 | 38 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | hexedit 1.6-2 | 5 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | less 668-1 | 77 | `less lessecho lesskey` |
@@ -102,7 +102,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | net-tools 2.10-1.3 | 68 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | iputils-arping 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 50 | `arping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 21 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
-| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 9 | `dig host nslookup` |
+| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 91 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | whois 5.6.3 | 7 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | netcat-openbsd 1.229-1 | 6 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | socat 1.8.0.3-1+deb13u1 | 4 | `socat` |
