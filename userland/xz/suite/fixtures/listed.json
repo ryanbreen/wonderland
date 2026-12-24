@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": "a.xz",
+      "kind": "file",
+      "hex": "fd377a585a000004e6d6b4460200210116000000742fe5a3e005cf01285d001882828f224ef8a655f7f099a5250d9045915a51b49bcaacdc0532ec85529fb1486defdce84bb961bae09c537f98c8a9540efc3d2ad306d766443d5664a6cd3dd7c71f44f418df020b3fe2c6c67be1e77f79441c79b742ae65b81bb50e84e19a820623395a7f72aa43faa59a1f92c0be4571794ad593c6900a39ad9c65872ab61a38c7e19317cad03e09eab052f0106026c05e5f10910db979787d974260d0a63877e123e8bb284f88522d7558263f66fde29cebd3af61d9357afffb62b13c7c931cf264b84d1c852ab15c000636014aebbc0548ef5c68b53c71819e2c6ce46706cf852a7509198cbc17440dcd3c69c636c49e9cd2ee3b35123e9352979d91e14d56315ecae59682af400c85a34956c8916a4035f914e4552d51352452848017202d5c038197cb000015e7be302784f02c0001c402d00b0000678ded19b1c467fb020000000004595a"
+    },
+    {
+      "path": "b.xz",
+      "kind": "file",
+      "hex": "fd377a585a000004e6d6b4460200210116000000742fe5a301000374776f0a006506d6ffc4c0f93a00011c046f2c9cc11fb6f37d010000000004595a"
+    },
+    {
+      "path": "list",
+      "kind": "file",
+      "text": "a.xz\nb.xz\n"
+    },
+    {
+      "path": "list0",
+      "kind": "file",
+      "text": "a.xz\u0000b.xz\u0000"
+    },
+    {
+      "path": "cut",
+      "kind": "file",
+      "text": "a.xz\nb.xz"
+    },
+    {
+      "path": "mixed",
+      "kind": "file",
+      "text": "a.xz\u0000b.xz\n"
+    },
+    {
+      "path": "wrong",
+      "kind": "file",
+      "text": "b.xz\nnone\n\nb.xz\n"
+    }
+  ]
+}

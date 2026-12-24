@@ -38,3 +38,13 @@ literal-delete	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f165
 literal-missing	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
 literal-tree	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
 volumes-test	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+sealed	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+sealed-tree	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+sealed-empty	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+sealed-unasked	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+volumes-wait	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+fifo	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+log	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+log-append	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 zip	zip 3.0-15+deb13u1
+sealed-ask	none zip manual: Breenix only; no reference golden: the pinned zip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none
+sealed-differ	none zip manual: Breenix only; no reference golden: the pinned zip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none

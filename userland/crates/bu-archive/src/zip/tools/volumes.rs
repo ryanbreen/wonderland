@@ -130,6 +130,34 @@ impl Seek for Source {
     }
 }
 
+/// -sp: wait before each new volume, so that a full disk can be changed.
+pub(super) struct Pause {
+    /// -sb.
+    pub bell: bool,
+    /// Ask on stderr, since -q keeps stdout empty.
+    pub stderr: bool,
+}
+impl Pause {
+    fn wait(&self, number: usize) -> Result<()> {
+        let bell = if self.bell { "\x07" } else { "" };
+        // The entry's line is still open on stdout.
+        let line = if self.stderr { "" } else { "\n" };
+        let text = format!("{bell}{line}\nOpening disk {number}\nHit ENTER to write to default path of\n  (current directory)\nor enter a new directory path (. for cur dir) and hit ENTER\n\nPath (or hit ENTER to continue): ");
+        if self.stderr {
+            io::stderr().write_all(text.as_bytes())?;
+        } else {
+            let mut out = io::stdout().lock();
+            out.write_all(text.as_bytes())?;
+            out.flush()?;
+        }
+        match super::record::answer()?.as_deref() {
+            Some(b"" | b".") => Ok(()),
+            Some(_) => Err(bad("volumes in different directories are not supported")),
+            None => Err(bad("input ended before the last volume")),
+        }
+    }
+}
+
 /// The volumes of a new archive. They keep temporary names until `keep`.
 pub(super) struct Volumes {
     size: u64,
@@ -139,6 +167,7 @@ pub(super) struct Volumes {
     used: u64,
     /// The volumes filled since the last call to `closed`.
     pub filled: Vec<usize>,
+    pub pause: Option<Pause>,
 }
 impl Volumes {
     pub fn create(temp: &Path, size: u64) -> Result<Self> {
@@ -151,6 +180,7 @@ impl Volumes {
             out,
             used: MARKER.len() as u64,
             filled: Vec::new(),
+            pause: None,
         })
     }
     /// The current volume, counted from 0, and the offset in it.
@@ -161,6 +191,9 @@ impl Volumes {
         let count = self.guards.len();
         if count >= usize::from(u16::MAX) - 1 {
             return Err(bad("too many volumes; choose a larger size"));
+        }
+        if let Some(pause) = &self.pause {
+            pause.wait(count + 1)?;
         }
         let name = volume(&self.temp, count + 1);
         let (guard, out) = bu_sys::ScratchFile::create_with_mode(name, 0o666)?;

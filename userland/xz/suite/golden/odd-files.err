@@ -1,0 +1,4 @@
+{prog}: dir: Is a directory, skipping
+{prog}: link: Is a symbolic link, skipping
+{prog}: suid: File has setuid or setgid bit set, skipping
+{prog}: sticky: File has sticky bit set, skipping
