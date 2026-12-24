@@ -21,6 +21,8 @@ pwd
     Show the current directory (print_working_directory, pwd).
 dump [-p] FILE DEST
     Copy a file out; -p keeps its mode, owner, and times (dump_inode, dump).
+rdump FILE... DIRECTORY
+    Copy files and whole directories out (rdump).
 cat FILE
     Write a file to standard output (cat).
 ssv FIELD VALUE, or ssv -l to list the fields

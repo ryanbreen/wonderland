@@ -1,0 +1,4 @@
+debugfs 1.47.2 (1-Jan-2025)
+bmap: No block for an inode with inline data while mapping logical block 0
+
+many/none: File not found by ext2_lookup 
