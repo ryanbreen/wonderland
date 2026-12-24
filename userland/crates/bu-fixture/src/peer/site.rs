@@ -297,6 +297,14 @@ fn reply(request: &Request, port: u16) -> Reply {
             <a href=\"files/\xb4\xc1\xbb\xfa\">letters</a>\n"
                 .into(),
         ),
+        // Places with names in the letters of the page.
+        "/japanese-places" => (
+            "200 OK",
+            "Content-Type: text/html; charset=Shift_JIS\r\n".into(),
+            b"<a name=\"\x95\x5c\">table</a>\n<a href=\"#\x95\x5c\">here</a>\n\
+            <a href=\"other#\x82\xa0&amp;&#233;\">there</a>\n"
+                .into(),
+        ),
         // A page that no field names as one.
         "/untyped" => ("200 OK", String::new(), b"<a href=/files/x>x</a>\n".into()),
         "/dated" => {

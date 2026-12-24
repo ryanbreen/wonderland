@@ -222,3 +222,5 @@ site-letters-japanese-meta	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767ac
 site-letters-japanese-remote	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-list-japanese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-list-chinese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-places-japanese	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-letters-japanese-lowercase	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2

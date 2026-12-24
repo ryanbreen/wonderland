@@ -49,6 +49,31 @@ impl Letters {
             settled: true,
         }
     }
+    /// Whether bytes of ASCII can be parts of characters that have two of them.
+    pub fn shifts(&self) -> bool {
+        matches!(self.charset, Some(Charset::EastAsian(set)) if set.is_shifted())
+    }
+    /// The bytes of a text, with those of such characters as `Shift` marks them.
+    pub fn marked<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
+        if !self.shifts() {
+            return raw.into();
+        }
+        let mut raw = raw.to_vec();
+        Shift::default().mark(&mut raw, true);
+        raw.into()
+    }
+    /// A part of a link in UTF-8, for a page that has its own bytes for the letters.
+    pub fn quoted(&self, link: &[u8]) -> Vec<u8> {
+        let own = other(self.charset, link).is_some();
+        let mut out = Vec::with_capacity(link.len());
+        for &byte in link {
+            match own && !byte.is_ascii() {
+                true => convert::quote(&mut out, byte),
+                false => out.push(byte),
+            }
+        }
+        out
+    }
     /// Read the content of a meta that stands for a Content-Type field.
     pub fn meta(&mut self, content: &[u8]) {
         if !self.settled {
@@ -57,11 +82,16 @@ impl Letters {
             }
         }
     }
-    /// The text in UTF-8. A byte that is no character stays.
+    /// The text in UTF-8, also of one that has marks. A byte that is no character
+    /// stays.
     pub fn text<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
         let Some(charset) = other(self.charset, raw) else {
             return raw.into();
         };
+        let mut raw = Cow::from(raw);
+        if self.shifts() {
+            Shift::default().mark(raw.to_mut(), false);
+        }
         let mut letters = Decoder::new(charset);
         let mut out = Vec::with_capacity(raw.len() * 2);
         let mut at = 0;
@@ -78,6 +108,35 @@ impl Letters {
             };
         }
         out.into()
+    }
+}
+/// Where a text in ISO-2022-JP (RFC 1468) has characters of two bytes. Each of the
+/// two can be the one of a quote or a bracket.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shift {
+    double: bool,
+    /// The last byte of an escape sequence that has not ended.
+    escape: u8,
+}
+impl Shift {
+    /// Set the high bit of the bytes of such characters, as EUC-JP has them, or
+    /// clear it. No byte that is marked ends a value or a tag.
+    pub fn mark(&mut self, text: &mut [u8], on: bool) {
+        for byte in text {
+            self.escape = match (self.escape, *byte) {
+                (_, 0x1b) | (0x1b, b'$' | b'(') => *byte,
+                (b'$', b'@' | b'B') | (b'(', b'B' | b'J') => {
+                    self.double = self.escape == b'$';
+                    0
+                }
+                (_, now) => {
+                    if self.double && matches!(now & 0x7f, 0x21..=0x7e) {
+                        *byte = now & 0x7f | if on { 0x80 } else { 0 };
+                    }
+                    0
+                }
+            };
+        }
     }
 }
 /// The encoding, if this text may be another one in UTF-8.
