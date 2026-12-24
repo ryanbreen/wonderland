@@ -48,7 +48,7 @@ fn snapshot() {
             &proc,
             3,
             args.iter().map(|a| a.as_bytes()).collect(),
-            None,
+            (None, None),
             &mut out,
         )
         .unwrap();
@@ -222,7 +222,7 @@ fn shares_of_several_processors_fit_their_columns() {
     let args = ["-q5,6,7", "--delimiter=|", "-opcpu=,c=,cp=,cuc=,cuu="];
     let args = args.iter().map(|a| a.as_bytes()).collect();
     let mut out = Vec::new();
-    assert!(execute(&proc, 5, args, None, &mut out).unwrap());
+    assert!(execute(&proc, 5, args, (None, None), &mut out).unwrap());
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "402|99|999|99.999|99.999\n100|99|999|99.999|99.999\n99.9|99|999|99.980|99.980\n"
@@ -397,7 +397,7 @@ fn formats_and_details() {
             &proc,
             5,
             args.iter().map(|a| a.as_bytes()).collect(),
-            None,
+            (None, None),
             &mut output,
         );
         if result.ok() != Some(!args.contains(&"99999999")) || output != *expected {
@@ -417,7 +417,7 @@ fn formats_and_details() {
             &proc,
             5,
             vec![b"-p6", b"--delimiter=|", b"-otrs=,drs="],
-            None,
+            (None, None),
             &mut output
         )
         .unwrap());
@@ -471,7 +471,7 @@ fn process_files() {
     let run = |args: &[&str]| {
         let mut out = Vec::new();
         let args = args.iter().map(|a| a.as_bytes()).collect();
-        let result = execute(&proc, 5, args, None, &mut out);
+        let result = execute(&proc, 5, args, (None, None), &mut out);
         result.map(|_| String::from_utf8(out).unwrap())
     };
     for (pid, expected) in [
@@ -551,7 +551,7 @@ fn help_and_info() {
     let run = |args: &[&str], width| {
         let mut out = Vec::new();
         let args = args.iter().map(|a| a.as_bytes()).collect();
-        let result = execute(&proc, 5, args, width, &mut out);
+        let result = execute(&proc, 5, args, (width, None), &mut out);
         result.map(|_| String::from_utf8(out).unwrap())
     };
     let info = run(&["--info"], Some(80)).unwrap();
@@ -560,6 +560,13 @@ fn help_and_info() {
         "\nscreen_cols=80 screen_rows=24\nEUID=2 TTY=136,65 page_size={page}\n"
     )));
     assert!(run(&["--info", "-e"], None).is_err());
+    for (args, rows) in [(&["--info"][..], 50), (&["--info", "--rows=9"], 9)] {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        execute(&proc, 5, args, (None, Some(50)), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains(&format!("screen_rows={rows}\n")), "{out}");
+    }
     let part = |name: &str| run(&["--help", name], None).unwrap();
     for (name, own) in [
         ("simple", "--deselect"),

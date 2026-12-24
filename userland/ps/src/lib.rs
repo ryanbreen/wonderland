@@ -414,10 +414,11 @@ fn execute(
     proc: &Proc,
     me: u32,
     args: Vec<&[u8]>,
-    width: Option<usize>,
+    (width, height): (Option<usize>, Option<usize>),
     out: &mut dyn Write,
 ) -> io::Result<bool> {
-    let opt = Options::parse(args, width)?;
+    let mut opt = Options::parse(args, width)?;
+    opt.height = opt.height.or(height);
     if opt.list_fields {
         for &(key, header, _, _) in columns::FIELDS {
             writeln!(out, "{key:13}{header:8}")?;
@@ -541,11 +542,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
                 .filter(|&n| n > 0)
                 .map(usize::from)
         });
+    // --headers and --info go by the height of the terminal even where the output is a pipe.
+    let (stdin, stdout, stderr) = (io::stdin(), io::stdout(), io::stderr());
+    let control = std::fs::File::open("/dev/tty").ok();
+    let mut terminals = vec![stdout.as_fd(), stderr.as_fd(), stdin.as_fd()];
+    terminals.extend(control.as_ref().map(AsFd::as_fd));
+    let mut sizes = terminals.into_iter().filter_map(|fd| {
+        let size = bu_sys::terminal::window_size(fd).ok()?;
+        Some(usize::from(size.ws_row))
+    });
+    let height = sizes.find(|&rows| rows > 0);
     match execute(
         &Proc::new("/"),
         std::process::id(),
         words,
-        width,
+        (width, height),
         &mut io::stdout().lock(),
     ) {
         Ok(true) => std::process::ExitCode::SUCCESS,

@@ -68,7 +68,8 @@ hour, and red after that.
 .TQ
 .B \-H PID, \-\-highlight\-pid=PID
 Highlight pstree or PID, with its ancestors, in bold. \-H is an error where TERM does not
-name a terminal that can do so.
+name a terminal that is known. Where that terminal has no bold text, such as dumb, nothing
+is highlighted.
 .TP
 .B \-l, \-\-long
 Do not cut lines. Without it a line ends with a + in the last column, which is that of

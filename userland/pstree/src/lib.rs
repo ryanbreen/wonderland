@@ -156,13 +156,14 @@ impl<'a> Forest<'a> {
     /// The process with each of its ancestors, itself first. A snapshot can span the reuse
     /// of an ID, so a circle ends the list.
     fn line(&self, id: u32) -> Vec<u32> {
-        let mut seen = Vec::new();
+        let mut line = Vec::new();
+        let mut seen = BTreeSet::new();
         let mut id = id;
-        while let Some(node) = self.nodes.get(&id).filter(|_| !seen.contains(&id)) {
-            seen.push(id);
+        while let Some(node) = self.nodes.get(&id).filter(|_| seen.insert(id)) {
+            line.push(id);
             id = node.parent;
         }
-        seen
+        line
     }
 
     /// The processes at the top of each tree that an account owns. An ancestor that it owns
