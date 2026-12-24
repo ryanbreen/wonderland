@@ -133,7 +133,7 @@ Write progress to a fresh log. Scripts can write to it as descriptor 3, unless t
 .SH LIMITS
 Access control lists and SELinux contexts of a log are not given to the new one.
 .PP
-In some cases the reference loses an archive that this command keeps. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. The LOG.tmp that an interrupted run with renamecopy left is renamed like a compressed file that is in the way, where the reference writes over it, and a second such file in the same hour gets a number after its name. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
+In some cases the reference loses an archive that this command keeps. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. The LOG.tmp that an interrupted run with renamecopy left is renamed like a compressed file that is in the way, where the reference writes over it, and a second such file in the same hour gets a number after its name. A state file with an unknown first line is reported and replaced, so that logs still rotate, but the old one is kept with .damaged added to its name, or .damaged.1 and so on if there is one already. A wrong line in it costs only that entry, not those after it.
 .PP
 As in the reference, the folders on the way to olddir are not checked. When root runs the command without su, an account that can change one of them can lead the archives elsewhere with a link. Use su, or a DIR below folders of root.
 .PP

@@ -72,6 +72,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("sendmail", "headers") => 29366,
         ("sendmail", "keep") => 29367,
         ("sendmail", "stop") => 29368,
+        ("sendmail", "cron" | "cron-quiet") => 29455,
         ("ntpd", "clock" | "panic" | "ignored" | "minsane" | "foreground") => 29369,
         ("wget", "chunk") => 29401,
         ("wget", "spider") => 29402,
@@ -237,7 +238,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453 | 29454 | 29470..=29481)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29455 | 29470..=29481)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -274,6 +275,7 @@ impl Peer {
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
                     29366..=29368 => submission::smtp(stream, port),
+                    29455 => submission::smtp_refusal(stream, id == "cron"),
                     29355 => {
                         check(source.port() == 29362)?;
                         let mut bytes = [0; 3];

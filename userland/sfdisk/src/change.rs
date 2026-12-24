@@ -508,7 +508,11 @@ pub fn script<W: Write>(
             _ => None,
         };
         let changed = was.is_some();
-        let i = add(t, slot, was, line)?;
+        let Some(i) = add(t, slot, was, line)? else {
+            out.flush()?;
+            writeln!(io::stderr(), "Failed to resize partition #{next}.")?;
+            return leave(out);
+        };
         if !changed && !quiet {
             let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
             writeln!(out, "{}", added(t.gpt, i, p))?;
