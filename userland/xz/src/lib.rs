@@ -483,7 +483,7 @@ impl Run<'_> {
         } else {
             operand.as_bytes()
         });
-        let _ = writeln!(err, ": {}", msg);
+        let _ = writeln!(err, ": {msg}");
         if let Some(need) = e
             .get_ref()
             .and_then(|e| e.downcast_ref::<bu_xz::MemoryNeeded>())
@@ -536,6 +536,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let cmd = match Command::parse(name, argv) {
         Ok(c) => c,
         Err(e) => {

@@ -655,6 +655,7 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let mut opts = Options {
         name,
         version,

@@ -55,8 +55,8 @@ pub fn page(name: &str, version: &str, mut args: Vec<OsString>) -> io::Result<u8
         terminal: io::stdout().is_terminal(),
     };
     match browser.all(&args) {
-        // Nobody reads the output any more, which needs no message.
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(1),
+        // Nobody reads the output any more, which is no failure.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(0),
         result => result,
     }
 }

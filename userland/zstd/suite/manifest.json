@@ -116,6 +116,7 @@
     {"id": "trace-restore", "argv": ["--trace=t.csv", "-d"], "source": "gnu"},
     {"id": "trace-name", "argv": ["--trace"], "source": "gnu"},
     {"id": "version", "argv": ["-V"], "source": "manual"},
-    {"id": "help", "argv": ["-h"], "source": "manual"}
+    {"id": "help", "argv": ["-h"], "source": "manual"},
+    {"id": "reader-leaves", "argv": ["-dc", "big.zst"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"}
   ]
 }

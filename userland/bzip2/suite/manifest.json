@@ -341,6 +341,7 @@
         "-L"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "reader-leaves", "argv": ["-dc", "big.bz2"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"}
   ]
 }
