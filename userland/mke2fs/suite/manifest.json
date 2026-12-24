@@ -200,6 +200,10 @@
     {"id": "large-journal", "argv": ["-J", "size=16", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "bad-uuid", "argv": ["-U", "x", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
     {"id": "bad-system", "argv": ["-o", "nonsense", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
-    {"id": "bad-conf", "argv": ["disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "MKE2FS_CONFIG": "mke2fs.conf"}, "source": "gnu", "fixture": "bad-conf"}
+    {"id": "bad-conf", "argv": ["disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC", "MKE2FS_CONFIG": "mke2fs.conf"}, "source": "gnu", "fixture": "bad-conf"},
+    {"id": "repeated-features", "argv": ["-O", "nonsense", "-O", "extent", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "grow-without-reserve", "argv": ["-t", "ext4", "-O", "^resize_inode,meta_bg", "-E", "resize=1G", "disk", "20M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "most-inodes", "argv": ["-n", "-t", "ext4", "-b", "4096", "-i", "4096", "-U", "12345678-1234-1234-1234-123456789001", "disk", "4294967295"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "earlier-offset", "argv": ["-E", "offset=1048576", "-E", "nodiscard", "disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "manual", "fixture": "ext4-whole", "tree": ["disk"]}
   ]
 }

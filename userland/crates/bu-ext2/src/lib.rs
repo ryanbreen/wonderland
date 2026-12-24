@@ -6,7 +6,7 @@
 mod admin;
 mod crc;
 mod make;
-pub use admin::{admin, feature, history, mount_options, now};
+pub use admin::{admin, feature, history, mount_options, now, spelled};
 use bu_uuid::Uuid;
 pub use make::{erase, feature as features, Erased, Format, Medium, Plan, Stats};
 use std::{

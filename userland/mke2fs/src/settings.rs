@@ -61,8 +61,9 @@ pub struct Settings<'a> {
     /// Whether to have a journal at any rate, and of how many MiB.
     journal: bool,
     megabytes: Option<usize>,
-    features: Option<&'a str>,
-    extended: Option<&'a str>,
+    /// Every -O and every -E, in their order.
+    features: Vec<&'a str>,
+    extended: Vec<&'a str>,
     errors: Option<usize>,
     creator: Option<&'a str>,
     percent: Option<f64>,
@@ -101,8 +102,8 @@ impl<'a> Settings<'a> {
             flex: None,
             journal: false,
             megabytes: None,
-            features: None,
-            extended: None,
+            features: Vec::new(),
+            extended: Vec::new(),
             errors: None,
             creator: None,
             percent: None,
@@ -123,11 +124,11 @@ impl<'a> Settings<'a> {
             match o.name {
                 "t" => set.kind = Some(s),
                 "T" => set.usage = Some(s),
-                "O" => set.features = Some(s),
-                "E" => set.extended = Some(s),
+                "O" => set.features.push(s),
+                "E" => set.extended.push(s),
                 "R" => {
                     writeln!(io::stderr(), "{name}: '-R' is deprecated, use '-E' instead")?;
-                    set.extended = Some(s);
+                    set.extended.push(s);
                 }
                 "o" => set.creator = Some(s),
                 "U" => set.uuid = Some(value),
@@ -367,12 +368,14 @@ impl<'a> Settings<'a> {
             edit(&mut words, list)?;
         }
         let by_type = words;
-        let list = self.features;
-        edit(
-            &mut words,
-            list.or_else(|| self.conf.text("default_features"))
-                .unwrap_or_default(),
-        )?;
+        if self.features.is_empty() {
+            edit(
+                &mut words,
+                self.conf.text("default_features").unwrap_or_default(),
+            )?;
+        } else {
+            edit(&mut words, &self.features.join(","))?;
+        }
         if hurd {
             // The Hurd reads what these name as something else.
             words[1] &= !(FILETYPE | SEED);
@@ -398,10 +401,7 @@ impl<'a> Settings<'a> {
             words[1] &= !SEED;
         }
         if words[0] & RESIZE != 0 && words[1] & META_BG != 0 {
-            return Err(plain(
-                "The resize_inode and meta_bg features are not compatible.\n\
-                 They can not be both enabled simultaneously.",
-            ));
+            return Err(two_ways_to_grow());
         }
         if words[1] & (WIDE | EXTENTS) == WIDE {
             let text = "Extents MUST be enabled for a 64-bit filesystem.  Pass -O extents to \
@@ -466,7 +466,9 @@ impl<'a> Settings<'a> {
         let [compat, incompat, restrict] = self.features(creator == 1, quiet, out)?;
         // Only a type has these.
         let options = self.conf.each("options").last().unwrap_or_default();
-        let lists = [options, self.extended.unwrap_or_default()];
+        // The original forgets all but the last -E. It would then write from the
+        // start of a disk that an earlier one gives an offset on.
+        let lists = [&[options], self.extended.as_slice()].concat();
         self.more = extended::parse(&lists, blocks, size)?;
         let conf = &self.conf;
         let asked = match self.inode {
@@ -577,7 +579,7 @@ impl<'a> Settings<'a> {
                 None => conf.truth(name)?.unwrap_or(usual),
             })
         };
-        Ok(Format {
+        let format = Format {
             size,
             inode: inode as usize,
             blocks,
@@ -612,7 +614,12 @@ impl<'a> Settings<'a> {
             checks: conf.truth("enable_periodic_fsck")? == Some(true),
             lazy_tables: switch(more.lazy_tables, "lazy_itable_init", clears_tables())?,
             lazy_journal: switch(more.lazy_journal, "lazy_journal_init", false)?,
-        })
+        };
+        // Room to grow brings resize_inode back.
+        if incompat & features::META_BG != 0 && format.keeps_room() {
+            return Err(two_ways_to_grow());
+        }
+        Ok(format)
     }
     pub fn discard(&self) -> Result<bool> {
         Ok(match self.more.discard {
@@ -623,6 +630,13 @@ impl<'a> Settings<'a> {
     pub fn is_zeroed(&self) -> bool {
         self.more.zeroed
     }
+}
+
+fn two_ways_to_grow() -> Error {
+    plain(
+        "The resize_inode and meta_bg features are not compatible.\n\
+         They can not be both enabled simultaneously.",
+    )
 }
 
 /// Whether the kernel clears the inode tables that were left for it.

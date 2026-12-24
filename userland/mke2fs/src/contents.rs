@@ -20,7 +20,7 @@ pub fn describe(
         let kind = kind.as_bytes();
         out.write_all(&[path, b" contains a ", kind, b" file system"].concat())?;
         if !label.is_empty() {
-            out.write_all(&[b" labelled '", label, b"'"].concat())?;
+            write!(out, " labelled '{}'", bu_ext2::spelled(label))?;
         }
         writeln!(out)?;
         if matches!(kind, b"ext2" | b"ext3" | b"ext4") {

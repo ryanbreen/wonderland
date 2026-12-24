@@ -43,6 +43,7 @@ to say whether experimental kernel code may mount the filesystem,
 utf8 to allow directories that ignore case, and
 .B encoding_flags=
 strict or nostrict.
+Of several of these lists, only the last counts, as for the reference.
 .TP
 .BI \-g " GROUP" "\fR, \fP\-u" " USER"
 Let the group or the user, by number or by name, use the reserved blocks.
@@ -64,6 +65,8 @@ Record where the filesystem was last mounted.
 Add default mount options, or remove them after a caret: debug, bsdgroups,
 user_xattr, acl, uid16, journal_data, journal_data_ordered,
 journal_data_writeback, nobarrier, block_validity, discard, and nodelalloc.
+Of the three for the journal, one replaces another. This option may be given
+once.
 .TP
 .BI \-T " TIME"
 Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].

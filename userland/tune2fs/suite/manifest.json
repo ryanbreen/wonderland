@@ -426,6 +426,23 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "ext4-journal-mode",
+      "argv": [
+        "-o",
+        "journal_data,journal_data_ordered",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "ext4-whole",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

@@ -401,7 +401,7 @@ fn field(data: &[u8]) -> &[u8] {
 }
 /// Text from the image with its control characters spelled out, so that whoever
 /// made the image does not control the terminal that shows it.
-fn spelled(text: &[u8]) -> String {
+pub fn spelled(text: &[u8]) -> String {
     let mut shown = String::new();
     for chunk in text.utf8_chunks() {
         for c in chunk.valid().chars() {

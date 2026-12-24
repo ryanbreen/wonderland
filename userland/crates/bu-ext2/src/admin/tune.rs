@@ -34,8 +34,10 @@ Valid extended options are:
 	encoding=<encoding>
 	encoding_flags=<flags>
 ";
-/// Default mount options, by their bits. The three ways to keep a journal are
-/// one number of two bits.
+/// The three ways to keep a journal are one number of two bits, in which one
+/// replaces another.
+const JOURNAL_WAYS: usize = 0x60;
+/// Default mount options, by their bits.
 const MOUNT: [(&str, usize); 12] = [
     ("debug", 1),
     ("bsdgroups", 2),
@@ -209,6 +211,9 @@ impl Changes {
                 "L" => changes.label = Some(value.as_bytes().into()),
                 "M" => changes.directory = Some(value.as_bytes().into()),
                 "U" => changes.uuid = Some(value.into()),
+                "o" if changes.mount.is_some() => {
+                    return Err(usage("-o may only be specified once"));
+                }
                 "o" => changes.mount = Some(value.into()),
                 "E" => changes.extended = Some(value.into()),
                 _ => {}
@@ -343,7 +348,14 @@ pub fn mount_options(mut bits: usize, options: &str) -> Option<usize> {
             continue;
         }
         let bit = mount_option(name)?;
-        bits = if clear { bits & !bit } else { bits | bit };
+        bits &= !if bit & JOURNAL_WAYS != 0 {
+            JOURNAL_WAYS
+        } else {
+            bit
+        };
+        if !clear {
+            bits |= bit;
+        }
     }
     Some(bits)
 }
@@ -565,10 +577,13 @@ impl Disk {
         for g in (1..self.count).filter(|&g| self.backup(g)) {
             let at = self.start(g) * self.size;
             let found = read(f, at, 1024)?;
+            // The copy names its group in 16 bits, as mke2fs does or by the lower
+            // half. Linux may leave 0 in a group that it added.
+            let named = [g.min(65535), g & 65535, 0].contains(&word(&found, 90));
             if word(&found, 56) != 0xef53
                 || found[4..8] != old[4..8]
                 || found[20..44] != old[20..44]
-                || word(&found, 90) != g & 65535
+                || !named
             {
                 return Err(refused(format!(
                     "the copy of the superblock in group {g} does not match, so nothing was \
@@ -579,7 +594,7 @@ impl Disk {
             // Only the superblock in use says that the disk is clean.
             let state = word(&copy, 58) & !1;
             put(&mut copy, 58, state);
-            put(&mut copy, 90, g & 65535);
+            put(&mut copy, 90, g.min(65535));
             if sums {
                 let sum = layout::superblock_sum(&copy);
                 put32(&mut copy, 1020, sum);
@@ -589,11 +604,59 @@ impl Disk {
         for (at, copy) in copies {
             write(f, at, &copy)?;
         }
+        f.sync_all()?;
         if sums {
             let sum = layout::superblock_sum(&self.sb);
             put32(&mut self.sb, 1020, sum);
         }
         write(f, 1024, &self.sb)?;
         f.sync_all()
+    }
+}
+
+#[test]
+fn copies_past_group_65535_are_written() {
+    let path = env::temp_dir().join(format!("tune-copies-{}", std::process::id()));
+    let mut f = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    fs::remove_file(&path).unwrap();
+    // sparse_super2 names the only copy. An ordinary disk of 10 TiB has one in
+    // this group, because it is 5 to the seventh.
+    let (per, last) = (256, 78125);
+    let mut sb = vec![0; 1024];
+    put(&mut sb, 56, 0xef53);
+    put32(&mut sb, 92, SPARSE_2);
+    put32(&mut sb, 0x24c, last);
+    let place = (1 + last * per) * 1024;
+    write(&mut f, place, &sb).unwrap();
+    let mut disk = Disk {
+        sb,
+        size: 1024,
+        blocks: 1 + (last + 1) * per,
+        held: 1 + (last + 1) * per,
+        first: 1,
+        per,
+        ipg: 8,
+        table: 1,
+        count: last + 1,
+        desc: 32,
+        ratio: 1,
+        seed: 0,
+        unchecked: false,
+        staged: BTreeMap::new(),
+    };
+    // By mke2fs, by the lower half, and by nothing. A wrong one stops it.
+    for (named, good) in [(65535, true), (last & 65535, true), (0, true), (7, false)] {
+        write(&mut f, place + 90, &(named as u16).to_le_bytes()).unwrap();
+        let before = disk.sb.clone();
+        disk.sb[120] += 1;
+        assert_eq!(disk.commit(&mut f, &before).is_ok(), good, "{named}");
+        let copy = read(&mut f, place, 1024).unwrap();
+        assert_eq!(word(&copy, 90), if good { 65535 } else { named });
+        assert_eq!(copy[120] == disk.sb[120], good);
     }
 }

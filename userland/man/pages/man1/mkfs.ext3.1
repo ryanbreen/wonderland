@@ -35,10 +35,10 @@ is the least size, and mke2fs.conf may give a larger one. Most systems cannot
 mount blocks that are larger than a page of memory
 .TP
 .B \-c
-Read every block first, and stop when one is bad
+Read every block first, and stop when one is bad, before anything is written or discarded
 .TP
 .B \-E LIST
-Set extended options, separated by commas. They are listed below
+Set extended options, separated by commas. They are listed below. Several of these lists add up, and of two values for one option the last counts
 .TP
 .B \-e ACTION
 On an error, have the kernel continue, remount\-ro, or panic
@@ -80,7 +80,7 @@ Request this many inodes, rounded up by group
 Show the layout without writing. IMAGE must exist, as for the reference
 .TP
 .B \-O LIST
-Add these features, separated by commas, after those of the type. A caret in front removes one, and none removes all before it. The features are listed below
+Add these features, separated by commas, after those of the type. A caret in front removes one, and none removes all before it. Several of these lists add up. The features are listed below
 .TP
 .B \-o SYSTEM
 Record linux, hurd, freebsd, lites, or a number as the creator. A file system for the Hurd has no filetype, huge_file, or metadata_csum
@@ -129,7 +129,7 @@ Do not clear the journal (default 0)
 Set the size of the orphan file, in blocks, or in bytes with a unit
 .TP
 .B resize=BLOCKS
-Leave room for the group descriptors of a file system that grows to this size (default 1024 times the size)
+Leave room for the group descriptors of a file system that grows to this size (default 1024 times the size). This adds resize_inode, and is refused with meta_bg, which needs no such room
 .TP
 .B root_owner[=UID:GID]
 Give the root directory to this user and group, or to those who run the command
@@ -189,6 +189,11 @@ mke2fs.conf
 undo_dir and sync_kludge in mke2fs.conf have no effect, because no undo file is
 kept and everything is written once at the end. A number or a word of
 mke2fs.conf that is wrong is refused, where the reference may use its default.
-\-c refuses a device with bad blocks, where the reference sets them aside.
+\-c refuses a device with bad blocks, where the reference sets them aside. It
+also discards the blocks first, and here that waits until all were read.
+.PP
+The reference forgets all but the last list of \-E. After \-E offset=SIZE \-E
+nodiscard it writes from the start of the disk, over what is there. Here each
+list counts, so that this is refused.
 .SH SEE ALSO
 mke2fs(1), e2fsck(1), dumpe2fs(8), tune2fs(8)

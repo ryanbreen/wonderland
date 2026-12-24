@@ -292,11 +292,10 @@ impl<'a> Format<'a> {
             ));
         }
         let first = usize::from(size == 1024);
-        let mut per = self.per.unwrap_or(8 * size).min(65528);
+        let (desc, mut per) = self.shape();
         if !per.is_multiple_of(8) || !(256..=8 * size).contains(&per) {
             return Err(bad());
         }
-        let desc = if self.incompat & WIDE != 0 { 64 } else { 32 };
         if self.blocks <= first {
             return Err(too_small());
         }
@@ -327,7 +326,7 @@ impl<'a> Format<'a> {
         let (groups, gdt, spare, ipg, table) = loop {
             let groups = (self.blocks - first).div_ceil(per);
             let gdt = (groups * desc).div_ceil(size);
-            let spare = self.spare(first, per, desc, gdt)?;
+            let spare = self.spare(per, desc, gdt)?;
             let mut copy = 1 + gdt + spare;
             if self.incompat & META_BG != 0 {
                 copy = 2;
@@ -354,6 +353,10 @@ impl<'a> Format<'a> {
                 continue;
             }
             ipg = ipg.min(most);
+            if ipg * groups >= 1 << 32 {
+                // Rounded up, there would be more than a number of 32 bits counts.
+                ipg = (each - step) / 8 * 8;
+            }
             let table = (ipg * self.inode).div_ceil(size);
             if 2 + table + copy + usize::from(groups > 1) > per {
                 return Err(no_inodes());
@@ -401,16 +404,38 @@ impl<'a> Format<'a> {
         Ok(plan)
     }
 
+    /// Bytes of a descriptor, and blocks of a group.
+    fn shape(&self) -> (usize, usize) {
+        let desc = if self.incompat & WIDE != 0 { 64 } else { 32 };
+        (desc, self.per.unwrap_or(8 * self.size).min(65528))
+    }
+    /// Blocks of the descriptors that a filesystem needs when it grows to a
+    /// size, without those it has.
+    fn room(&self, most: usize, per: usize, desc: usize, gdt: usize) -> usize {
+        let groups = (most - usize::from(self.size == 1024)).div_ceil(per);
+        let blocks = (groups * desc).div_ceil(self.size);
+        blocks.saturating_sub(gdt).min(self.size / 4)
+    }
+    /// Whether the size to grow to asks for blocks of their own.
+    pub fn keeps_room(&self) -> bool {
+        let (desc, per) = self.shape();
+        let first = usize::from(self.size == 1024);
+        let groups = self.blocks.saturating_sub(first).div_ceil(per);
+        let gdt = (groups * desc).div_ceil(self.size);
+        self.growth
+            .is_some_and(|most| self.room(most, per, desc, gdt) > 0)
+    }
     /// Blocks after the descriptors that keep room for more of them.
-    fn spare(&mut self, first: usize, per: usize, desc: usize, gdt: usize) -> Result<usize> {
-        let room = |most: usize| {
-            let groups = (most - first).div_ceil(per);
-            let blocks = (groups * desc).div_ceil(self.size);
-            blocks.saturating_sub(gdt).min(self.size / 4)
-        };
+    fn spare(&mut self, per: usize, desc: usize, gdt: usize) -> Result<usize> {
+        if self.incompat & META_BG != 0 {
+            return Ok(0);
+        }
         // The usual room is for more than what needs no block of its own.
-        let asked = self.growth.map_or(0, room);
-        let usual = room(self.blocks.saturating_mul(1024).min((1 << 32) - 1));
+        let asked = self
+            .growth
+            .map_or(0, |most| self.room(most, per, desc, gdt));
+        let most = self.blocks.saturating_mul(1024).min((1 << 32) - 1);
+        let usual = self.room(most, per, desc, gdt);
         if asked > 0 {
             self.compat |= RESIZE;
         }
@@ -498,13 +523,28 @@ impl Plan<'_> {
             for g in 0..self.groups {
                 let span = self.span(g);
                 let table = self.space.room(span.start, self.table).ok_or_else(full)?;
-                self.space.mark(table, self.table);
                 let start = table + self.table;
                 let goal = start + (stride * g) % span.end.saturating_sub(start).max(1);
-                let mut next = || Some(self.space.take_run(goal, 1)?.start);
+                // One that would be in the last block goes to the start of the
+                // group, before the table.
+                let last = span.end - 1;
+                let mut next = || {
+                    let mut free = [goal, span.start]
+                        .into_iter()
+                        .filter_map(|at| self.space.free(at).map(|run| run.start));
+                    let at = free.find(|&at| at < last)?;
+                    self.space.mark(at, 1);
+                    Some(at)
+                };
+                let (blocks, inodes) = next().zip(next()).ok_or_else(full)?;
+                let table = self.space.room(span.start, self.table).ok_or_else(full)?;
+                if table + self.table > span.end {
+                    return Err(full());
+                }
+                self.space.mark(table, self.table);
                 self.tables[g] = Tables {
-                    blocks: next().ok_or_else(full)?,
-                    inodes: next().ok_or_else(full)?,
+                    blocks,
+                    inodes,
                     table,
                 };
             }
@@ -1211,6 +1251,49 @@ fn set(map: &mut [u8], bits: Range<usize>) {
         } else {
             mark(map, at);
             at += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stride_keeps_the_tables_in_their_groups() {
+        // The places that Debian 13's mke2fs gives the last of three groups.
+        for (stride, want) in [
+            (7678, (24573, 24574, 16385)),
+            (7679, (24575, 16385, 16386)),
+            (7680, (16897, 16898, 16385)),
+        ] {
+            let plan = Format {
+                blocks: 24577,
+                inode: 256,
+                ratio: 4096,
+                stride,
+                compat: RESIZE,
+                restrict: SPARSE,
+                ..Format::default()
+            };
+            let plan = plan.plan().unwrap();
+            let last = plan.tables[2];
+            assert_eq!((last.blocks, last.inodes, last.table), want);
+        }
+        let plan = Format {
+            blocks: 220_160,
+            inode: 256,
+            ratio: 4096,
+            stride: 256,
+            compat: RESIZE,
+            restrict: SPARSE,
+            ..Format::default()
+        };
+        let plan = plan.plan().unwrap();
+        for (g, tables) in plan.tables.iter().enumerate() {
+            for at in [tables.blocks, tables.inodes, tables.table + plan.table - 1] {
+                assert!(plan.span(g).contains(&at), "group {g}: {at}");
+            }
         }
     }
 }

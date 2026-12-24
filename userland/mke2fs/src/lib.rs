@@ -314,16 +314,28 @@ fn run<'a>(
     }
     // The blocks that a last group is too small for are not part of the file.
     let whole = stats.blocks * format.size;
-    if whole > there {
-        file.set_len(whole as u64)?;
+    // A bad block stops this while the old contents are still there.
+    if has("c") {
+        if !quiet {
+            write!(io::stderr(), "Checking for bad blocks (read-only test): ")?;
+        }
+        let scanned = scan(&file, whole.min(there));
+        if !quiet {
+            let result = if scanned.is_ok() { "done" } else { "failed" };
+            writeln!(io::stderr(), "{result}{:49}", "")?;
+        }
+        scanned?;
     }
-    // The question takes time, in which the image can be mounted.
+    // The question and the scan take time, in which the image can be mounted.
     if let Some(how) = bu_probe::image_in_use(&file)? {
         return Err(plain(format!(
             "{} {}; will not make a filesystem here!",
             target.path.to_string_lossy(),
             how.text()
         )));
+    }
+    if whole > there {
+        file.set_len(whole as u64)?;
     }
     let mut medium = if target.fresh {
         Medium::Fresh
@@ -353,13 +365,6 @@ fn run<'a>(
     if !quiet {
         describe(out, &stats, &format, verbose)?;
         out.flush()?;
-    }
-    if has("c") {
-        scan(&file, whole)?;
-        if !quiet {
-            let text = "Checking for bad blocks (read-only test): done";
-            writeln!(io::stderr(), "{text}{:49}", "")?;
-        }
     }
     const LAST: &str = "Writing superblocks and filesystem accounting information";
     if !quiet {
