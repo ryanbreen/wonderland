@@ -350,7 +350,7 @@ case("unzip", "cve-2025-46394-list-name", "a member name erases its own line in 
 case("unzip", "cve-2025-46394-extract-name", "a member name and the comment erase lines during extraction",
      ["a.zip", "-d", "dest"], env=visible({}),
      files={**PEN, b"a.zip": F(Zip().add(HIDING).done(comment=b"c\x1b[2K"))},
-     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"\n",
+     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"  \n",
      tree={**PEN, b"dest/" + HIDING: F()})
 
 # --- gzip family -----------------------------------------------------------
