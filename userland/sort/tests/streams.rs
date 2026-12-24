@@ -1,0 +1,61 @@
+//! What sort reads and writes at the same time.
+use std::{
+    fs,
+    io::Write,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+/// GNU sort 9.7 in the Debian 13 capture image gives the same files.
+#[test]
+fn a_merge_can_add_to_one_of_its_inputs() {
+    let dir = std::env::temp_dir().join(format!("sort-append-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let rows: String = (0..60_000).map(|i| format!("{i:07}\n")).collect();
+    let both: String = rows.lines().map(|row| format!("{row}\n{row}\n")).collect();
+    for command in [
+        "-m one all >> all",
+        "-m one - < all >> all",
+        "-m one /dev/stdin < all >> all",
+    ] {
+        fs::write(dir.join("one"), &rows).unwrap();
+        fs::write(dir.join("all"), &rows).unwrap();
+        // The limit ends a merge that reads what it writes.
+        let out = Command::new("/bin/sh")
+            .args(["-c", &format!("ulimit -f 20000; exec \"$0\" {command}")])
+            .arg(env!("CARGO_BIN_EXE_sort"))
+            .current_dir(&dir)
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{command} {out:?}");
+        let all = fs::read_to_string(dir.join("all")).unwrap();
+        assert!(all == rows.clone() + &both, "{command} {}", all.len());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_check_ends_at_the_first_disorder() {
+    for (option, stderr) in [("-c", "sort: -:2: disorder: a\n"), ("-C", "")] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sort"))
+            .arg(option)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The input stays open.
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(b"z\na\n").unwrap();
+        let mut left = 100;
+        while child.try_wait().unwrap().is_none() && left > 0 {
+            std::thread::sleep(Duration::from_millis(100));
+            left -= 1;
+        }
+        let _ = child.kill();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{option} {out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), stderr);
+        drop(input);
+    }
+}

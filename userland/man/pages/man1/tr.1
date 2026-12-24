@@ -7,6 +7,7 @@ tr \- translate, delete or squeeze input bytes
 Read standard input. Each byte in the first array maps to the byte at the
 same position in the second. Quote ranges, character classes and
 repetitions such as [x*] to keep the shell from expanding them.
+A standard input that is closed or cannot be read is an error.
 .SH OPTIONS
 .TP
 .B \-c, \-C

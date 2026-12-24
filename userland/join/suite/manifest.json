@@ -84,6 +84,10 @@
       ],
       "source": "manual",
       "fixture": "cve-2013-0223-long-field"
-    }
+    },
+    {"id": "empty-rows", "argv": ["-t:", "-j2", "-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "empty-rows"},
+    {"id": "whole-rows", "argv": ["-t", "", "-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "whole-rows"},
+    {"id": "whole-rows-second", "argv": ["-t", "", "-2", "2", "-a2", "-e", "none", "-o", "0,1.1,2.1", "left", "right"], "source": "gnu", "fixture": "whole-rows-second"},
+    {"id": "fold-ascii", "argv": ["-i", "-a1", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "fold-ascii"}
   ]
 }
