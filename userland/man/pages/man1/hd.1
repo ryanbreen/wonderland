@@ -9,19 +9,21 @@ standard input if there are no files.
 .SH OPTIONS
 .TP
 .B \-b, \-X, \-c, \-C
-Print individual bytes in octal, hex or character notation. -C pairs
+Print individual bytes in octal, hex, or character notation. -C pairs
 hexadecimal bytes with a text column.
 .TP
 .B \-d, \-o, \-x
-Interpret two-byte words as decimal, octal or hexadecimal.
+Interpret two-byte words as decimal, octal, or hexadecimal.
 .TP
 .B \-s N, \-n N, \-v
-Skip initial bytes, limit the bytes read or keep repeated rows instead of
+Skip initial bytes, limit the bytes read, or keep repeated rows instead of
 collapsing them.
 .TP
 .B \-e FORMAT, \-f FILE
-Give a format directly or load formats from a file. A count and slash size
-before a quoted conversion set repetitions and bytes per value.
+Give a format directly, or load formats from a file, as hexdump(1) describes.
+.TP
+.B \-L[WHEN], \-\-color[=WHEN]
+Color the fields whose format names a color: always, never, or auto.
 .SH EXAMPLE
 .EX
 hd -s 16 -n 32 data

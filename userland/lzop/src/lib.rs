@@ -1,12 +1,13 @@
 //! lzop. The interface comes from the option list and the observed behavior
 //! of lzop 1.04. docs/lzop-format.md describes the file format.
 #![forbid(unsafe_code)]
+mod list;
 mod options;
 mod output;
 
 use bu_diag::file_error;
 use bu_lzo::{After, Error, Header, Reader, Sums, Work, MULTIPART};
-use bu_time::{Timestamp, Zone};
+use list::Totals;
 use options::{Mode, Names, Options, Warnings};
 use output::{Destination, Finished, Id, Output, Refusal};
 use std::{
@@ -73,13 +74,6 @@ struct Naming {
     files: bool,
     warned: bool,
     names: Names,
-}
-
-#[derive(Default)]
-struct Totals {
-    rows: u64,
-    plain: u64,
-    packed: u64,
 }
 
 struct Run {
@@ -320,6 +314,7 @@ impl Run {
         let header = Header {
             method,
             level,
+            versions: Default::default(),
             flags,
             filter: self.opts.filter,
             mode: source.meta.as_ref().map_or(0, |m| m.mode()),
@@ -474,7 +469,10 @@ impl Run {
         }
         match source.path.filter(|_| naming.files) {
             Some(path) => self.plain_path(path, header, naming.names),
-            None => ("<stdout>".into(), Origin::Unknown),
+            None => {
+                let output = self.opts.output.clone();
+                (output.unwrap_or_else(|| "<stdout>".into()), Origin::Unknown)
+            }
         }
     }
 
@@ -590,97 +588,6 @@ impl Run {
         }
     }
 
-    fn row(&mut self, name: &[u8], header: &Header, plain: u64, packed: u64) -> io::Result<()> {
-        let mut out = bu_sys::Stdout;
-        let long = self.opts.verbose > 0;
-        if self.totals.rows == 0 && !self.opts.quiet {
-            out.write_all(if long {
-                b"Method         Length    Packed  Ratio     Date    Time   Name\n\
-------         ------    ------  -----     ----    ----   ----\n"
-            } else {
-                &b"method      compressed  uncompr. ratio uncompressed_name\n"[..]
-            })?;
-        }
-        self.totals.rows += 1;
-        self.totals.plain += plain;
-        self.totals.packed += packed;
-        let method = match header.method {
-            1 => "LZO1X-1".into(),
-            2 => "LZO1X-1(15)".into(),
-            _ => format!("LZO1X-999/{}", header.level),
-        };
-        let ratio = ratio(plain, packed);
-        let mut line = if long {
-            let zone = std::env::var("TZ").ok();
-            let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
-            let date = i64::try_from(header.mtime)
-                .ok()
-                .and_then(|t| Timestamp::new(t, 0).ok())
-                .and_then(|t| zone.format(t, "%Y-%m-%d %H:%M").ok())
-                .unwrap_or_else(|| "-".into());
-            format!("{method:<11}{plain:>10}{packed:>10} {ratio:>5.1}%  {date}  ")
-        } else {
-            format!("{method:<11}{packed:>10}{plain:>10} {ratio:>5.1}% ")
-        }
-        .into_bytes();
-        line.extend_from_slice(name);
-        line.push(b'\n');
-        out.write_all(&line)
-    }
-
-    fn list(&mut self, input: impl Read, source: &Source) -> Result<(), Failure> {
-        let mut reader = Reader::new(BufReader::new(input), Sums::Skip);
-        let mut header = reader.first()?;
-        let mut naming = self.naming(source);
-        let mut first = true;
-        loop {
-            let (name, _) = self.name(source, &header, first, &mut naming);
-            first = false;
-            let (mut plain, mut packed) = (0, 0);
-            while let Some(sizes) = reader.skip()? {
-                plain += u64::from(sizes.plain);
-                packed += u64::from(sizes.packed);
-            }
-            self.row(bytes(&name), &header, plain, packed)
-                .map_err(Failure::Output)?;
-            match reader.after()? {
-                After::Member(next) => header = next,
-                After::End => return Ok(()),
-                After::Garbage { .. } => {
-                    self.warning(source.name(), b"ignoring trailing garbage in lzop file");
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    fn total(&self) -> io::Result<()> {
-        let Totals {
-            rows,
-            plain,
-            packed,
-        } = self.totals;
-        if rows < 2 || self.opts.quiet {
-            return Ok(());
-        }
-        let ratio = ratio(plain, packed);
-        let mut out = bu_sys::Stdout;
-        if self.opts.verbose > 0 {
-            writeln!(out, "{:14}-------   -------  -----{:20}----", "", "")?;
-            writeln!(
-                out,
-                "{:11}{plain:>10}{packed:>10} {ratio:>5.1}%{:20}{rows} files",
-                "", ""
-            )
-        } else {
-            writeln!(
-                out,
-                "{:11}{packed:>10}{plain:>10} {ratio:>5.1}% (totals -- {rows} files)",
-                ""
-            )
-        }
-    }
-
     fn announce(&self, source: &Source, target: &[u8]) {
         let words: [&[u8]; 2] = match (self.opts.mode, self.opts.unlink && source.path.is_some()) {
             (Mode::Compress, false) => [b"compressing ", b" into "],
@@ -700,7 +607,7 @@ impl Run {
         several: bool,
     ) -> bool {
         match self.opts.mode {
-            Mode::List => match self.list(input, source) {
+            Mode::List | Mode::Ls | Mode::Info => match self.list(input, source) {
                 Ok(()) => true,
                 Err(e) => {
                     self.failure(source.name(), b"<stdout>", &e);
@@ -885,14 +792,6 @@ impl Run {
     }
 }
 
-fn ratio(plain: u64, packed: u64) -> f64 {
-    if plain == 0 {
-        0.0
-    } else {
-        100.0 * packed as f64 / plain as f64
-    }
-}
-
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = bu_diag::Diagnostics("lzop");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -915,6 +814,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ));
             return out.finish(&diag, ExitCode::SUCCESS);
         }
+        Mode::System => return list::system(&diag),
         _ => {}
     }
     if files.is_empty() && io::stdin().is_terminal() {

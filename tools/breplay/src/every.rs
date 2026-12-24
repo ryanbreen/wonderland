@@ -1,7 +1,7 @@
 //! Replay every suite in a tree and add up the results.
 //!
-//! Each suite gets a run of breplay of its own: the Linux restrictions last
-//! until a process ends, and each suite has a time limit.
+//! Each suite gets a run of breplay of its own, because the Linux restrictions last
+//! until a process ends.
 use crate::{Operation, Result};
 use bu_case::json::Json;
 use bu_harness::scratch::remove_scratch;

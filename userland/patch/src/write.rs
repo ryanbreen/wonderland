@@ -3,7 +3,7 @@ use crate::invalid;
 use std::{
     fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicUsize, Ordering},
     time::SystemTime,
 };
@@ -35,62 +35,59 @@ pub(crate) fn write_output(path: &Path, bytes: &[u8], private: bool) -> io::Resu
     }
     writable(path)?;
     let private = private && !path.exists();
-    publish(path, bytes, None, None)?;
+    publish(path, bytes)?;
     if private {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     }
     Ok(())
 }
-// Write beside the destination. A short write must leave the old file intact.
-pub(crate) fn publish(
-    path: &Path,
-    bytes: &[u8],
-    original: Option<&Path>,
-    time: Option<SystemTime>,
-) -> io::Result<()> {
+/// Write beside the destination, so that a short write leaves the old file whole.
+pub(crate) fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
         return Err(invalid("not a regular file"));
     }
-    let like = original.map(fs::metadata).transpose()?;
-    let staged = stage(path, bytes, like.as_ref(), None, time)?;
+    let staged = path.with_file_name(own_name());
+    let like = fs::metadata(path).ok();
+    let look = Look {
+        like,
+        ..Look::default()
+    };
+    stage(&staged, bytes, look)?;
     let result = fs::rename(&staged, path);
     if result.is_err() {
         let _ = fs::remove_file(staged);
     }
     result
 }
-/// Write a file that a rename can put in the place of `path`. Its owner and mode are those
-/// of `like`, or else of the file that is there. `mode` replaces the mode.
-pub(crate) fn stage(
-    path: &Path,
-    bytes: &[u8],
-    like: Option<&fs::Metadata>,
-    mode: Option<u32>,
-    time: Option<SystemTime>,
-) -> io::Result<PathBuf> {
-    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
+/// A name for a file or a folder of this process. Each call gives another.
+pub(crate) fn own_name() -> String {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
-    let staged = path.with_file_name(format!(".patch-{}-{count}", std::process::id()));
-    let there;
-    let like = match like {
-        None if path.is_file() => {
-            there = fs::metadata(path)?;
-            Some(&there)
-        }
-        like => like,
-    };
+    format!(".patch-{}-{count}", std::process::id())
+}
+/// What a new file has besides its text.
+#[derive(Clone, Default)]
+pub(crate) struct Look {
+    /// The file whose owner and mode it gets.
+    pub like: Option<fs::Metadata>,
+    pub time: Option<SystemTime>,
+    /// This replaces the mode.
+    pub mode: Option<u32>,
+}
+/// Write a new file that a rename can put in its place.
+pub(crate) fn stage(path: &Path, bytes: &[u8], look: Look) -> io::Result<()> {
+    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
     // Keep even new outputs and rejects private while writing. The mode a
     // new file would have had comes last.
     let mut f = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(&staged)?;
+        .open(path)?;
     let result = (|| {
         f.write_all(bytes)?;
-        let bits = if let Some(src) = like {
+        let bits = if let Some(src) = look.like {
             let now = f.metadata()?;
             if (src.uid(), src.gid()) != (now.uid(), now.gid()) {
                 fchown(&f, Some(src.uid()), Some(src.gid()))?;
@@ -102,12 +99,11 @@ pub(crate) fn stage(
             bu_sys::replace_umask(mask);
             0o666 & !mask
         };
-        f.set_permissions(fs::Permissions::from_mode(mode.unwrap_or(bits)))?;
-        time.map_or(Ok(()), |time| f.set_modified(time))
+        f.set_permissions(fs::Permissions::from_mode(look.mode.unwrap_or(bits)))?;
+        look.time.map_or(Ok(()), |time| f.set_modified(time))
     })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(staged);
-        return Err(e);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
     }
-    Ok(staged)
+    result
 }

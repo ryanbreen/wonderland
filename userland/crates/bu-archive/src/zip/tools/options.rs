@@ -272,7 +272,7 @@ pub(super) struct Options {
     pub method: Method,
     pub ends: Option<Ends>,
     pub suffixes: Vec<Vec<u8>>,
-    include: Vec<Vec<u8>>,
+    pub include: Vec<Vec<u8>>,
     exclude: Vec<Vec<u8>>,
     pub since: Option<i64>,
     pub before: Option<i64>,
@@ -288,6 +288,20 @@ pub(super) struct Options {
     pub form: Form,
     /// The options as typed, for -sc and the hint of an empty result.
     pub typed: Vec<Vec<u8>>,
+}
+
+/// Why the options are not taken.
+#[derive(Debug)]
+pub enum Refusal {
+    /// Warnings, and then the reason.
+    Words(Vec<Vec<u8>>),
+    /// A file of patterns for this option does not open.
+    Patterns(std::io::Error, &'static str, Vec<u8>),
+}
+impl From<Vec<Vec<u8>>> for Refusal {
+    fn from(lines: Vec<Vec<u8>>) -> Self {
+        Self::Words(lines)
+    }
 }
 
 fn quoted(parts: &[&[u8]]) -> Vec<u8> {
@@ -399,8 +413,8 @@ impl Options {
 
     /// Parse the words of ZIPOPT and ZIP, then the command line. An error is
     /// the reason alone, without zip's prefix.
-    pub fn parse(argv: impl Iterator<Item = Vec<u8>>) -> std::result::Result<Self, Vec<Vec<u8>>> {
-        let reason = |parts: &[&[u8]]| vec![quoted(parts)];
+    pub fn parse(argv: impl Iterator<Item = Vec<u8>>) -> std::result::Result<Self, Refusal> {
+        let reason = |parts: &[&[u8]]| Refusal::from(vec![quoted(parts)]);
         let mut o = Self {
             flags: BTreeSet::new(),
             mode: Mode::Add,
@@ -576,9 +590,8 @@ impl Options {
                                 target.push(pattern);
                                 continue;
                             };
-                            let data = fs::read(path(file)).map_err(|_| {
-                                reason(&[b"can't read the patterns in '", file, b"'"])
-                            })?;
+                            let data = fs::read(path(file))
+                                .map_err(|e| Refusal::Patterns(e, id, pattern.clone()))?;
                             target.extend(
                                 data.split(|&b| b == b'\n')
                                     .map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec())

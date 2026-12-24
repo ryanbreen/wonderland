@@ -1,163 +1,261 @@
-use bu_bytes::Charset;
-use bu_fmt::escape::{expand, Mode};
+use crate::color::Rules;
 use std::io::{self, Write};
 
-/// The reference writes the text of a format as it is, in every locale.
-const ESCAPES: Mode = Mode::Format(Charset::Utf8);
+fn error(text: impl Into<String>) -> io::Error {
+    io::Error::other(text.into())
+}
 
-fn bad() -> io::Error {
-    io::Error::other("bad format")
+/// What a field shows.
+enum Kind {
+    /// The text before the field alone.
+    Text,
+    /// An offset. The other offset, of the end, is shown once, after the data.
+    Offset,
+    Character,
+    /// The text before the first zero byte.
+    Text8,
+    /// `_c`, `_p`, or `_u`.
+    Named(u8),
+    Signed,
+    Unsigned,
+    Float,
 }
 
 struct Field {
     literal: Vec<u8>,
+    kind: Kind,
+    /// `%`, the flags, the width, the precision, and a letter for `bu_fmt`.
     spec: String,
-    code: String,
-    bytes: usize,
+    left: bool,
     width: usize,
+    precision: Option<usize>,
+    /// The base and the padding of a number without other flags or a precision.
+    plain: Option<(u64, u8)>,
+    bytes: usize,
+    colors: Option<Rules>,
 }
 
-struct Unit {
+pub struct Unit {
     repeat: Option<usize>,
     fields: Vec<Field>,
-    final_only: bool,
+    /// The unit has the offset of the end.
+    end: bool,
+    /// What one round of the unit adds to the length of a block.
     size: usize,
 }
 
 pub struct Format(Vec<Unit>);
 
-fn count(text: &str) -> io::Result<usize> {
-    text.trim()
-        .parse()
-        .ok()
-        .filter(|n| (1..=1048576).contains(n))
-        .ok_or_else(bad)
+/// Digits at the front of a text, and what follows them.
+fn digits(text: &[u8]) -> (&[u8], &[u8]) {
+    text.split_at(text.iter().take_while(|b| b.is_ascii_digit()).count())
+}
+/// A count that is not written is no count. One that is too long is an error.
+fn count(digits: &[u8]) -> Option<Option<usize>> {
+    if digits.is_empty() {
+        return Some(None);
+    }
+    let n = std::str::from_utf8(digits).ok()?.parse::<usize>().ok()?;
+    (n <= 1 << 24).then_some(Some(n))
+}
+
+/// The text of a format: a few letters after a backslash have a meaning, and any other
+/// character stands for itself.
+fn unescaped(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.iter();
+    while let Some(&b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
+            continue;
+        }
+        out.extend(bytes.next().map(|&b| match b {
+            b'a' => 7,
+            b'b' => 8,
+            b'f' => 12,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'v' => 11,
+            b => b,
+        }));
+    }
+    out
 }
 
 impl Unit {
-    fn parse(head: &str, text: &[u8]) -> io::Result<Self> {
-        let (times, size) = head
-            .split_once('/')
-            .map_or((head, None), |(r, n)| (r, Some(n)));
-        let repeat = if times.trim().is_empty() {
-            None
-        } else {
-            Some(count(times)?)
-        };
-        let size = size.map(count).transpose()?;
+    fn parse(
+        repeat: Option<usize>,
+        count: Option<usize>,
+        text: &[u8],
+        color: bool,
+    ) -> io::Result<Self> {
+        let count = count.filter(|&n| n > 0);
         let mut fields = Vec::new();
         let mut src = text;
         let mut literal = Vec::new();
-        let mut final_only = false;
-        while let Some(split) = src.iter().position(|&b| b == b'%') {
-            let prefix = &src[..split];
-            let tail = &src[split + 1..];
-            expand(&mut literal, prefix, ESCAPES)?;
+        let mut end = false;
+        let mut conversions = 0;
+        while let Some(at) = src.iter().position(|&b| b == b'%') {
+            literal.extend(unescaped(&src[..at]));
+            let tail = &src[at + 1..];
             if let Some(rest) = tail.strip_prefix(b"%") {
                 literal.push(b'%');
                 src = rest;
                 continue;
             }
-            let n = tail
-                .iter()
-                .take_while(|b| b.is_ascii_digit() || b"#- +.".contains(b))
-                .count();
-            let rest = &tail[n..];
-            let layout = std::str::from_utf8(&tail[..n]).map_err(|_| bad())?;
-            let width = layout
-                .trim_start_matches(['#', '-', '+', ' '])
-                .split('.')
-                .next()
-                .unwrap_or("");
-            let width = if width.is_empty() {
-                0
-            } else {
-                width
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|&n| n <= 1048576)
-                    .ok_or_else(bad)?
-            };
-            let len = if rest.starts_with(b"_a") || rest.starts_with(b"_A") {
-                3
-            } else if rest.starts_with(b"_") {
-                2
-            } else {
-                1
-            };
-            let code = std::str::from_utf8(rest.get(..len).ok_or_else(bad)?).map_err(|_| bad())?;
-            src = &rest[len..];
-            let bytes = match code {
-                "_ax" | "_ad" | "_ao" => 0,
-                "_Ax" | "_Ad" | "_Ao" => {
-                    final_only = true;
-                    0
+            let flags = tail.iter().take_while(|b| b"#- +0".contains(b)).count();
+            let (width, rest) = digits(&tail[flags..]);
+            let (precision, rest) = match rest.strip_prefix(b".") {
+                Some(rest) => {
+                    let (digits, rest) = digits(rest);
+                    (Some(digits), rest)
                 }
-                "c" | "_p" | "_c" | "_u" => 1,
-                "s" => size
-                    .or_else(|| layout.split_once('.').and_then(|(_, p)| count(p).ok()))
-                    .ok_or_else(bad)?,
-                "d" | "i" | "o" | "u" | "x" | "X" => size.unwrap_or(4),
-                "e" | "E" | "f" | "g" | "G" => size.unwrap_or(8),
-                _ => return Err(bad()),
+                None => (None, rest),
             };
-            if code != "s" && !matches!(bytes, 0 | 1 | 2 | 4 | 8) {
-                return Err(bad());
+            // `_a` and `_A` have one more letter, the base.
+            let len = match rest {
+                [b'_', b'a' | b'A', ..] => 3,
+                [b'_', ..] => 2,
+                _ => 1,
+            };
+            let code = String::from_utf8_lossy(&rest[..len.min(rest.len())]).into_owned();
+            let unknown = || error(format!("bad conversion character %{code}"));
+            let whole = |n| self::count(n).ok_or_else(|| error("bad format"));
+            let width = whole(width)?.unwrap_or(0);
+            let precision = precision.map(whole).transpose()?.map(|n| n.unwrap_or(0));
+            let (kind, sizes, letter): (_, &[usize], _) = match code.as_bytes() {
+                [b'_', which @ (b'a' | b'A'), base @ (b'd' | b'o' | b'x')] => {
+                    end |= *which == b'A';
+                    (Kind::Offset, &[0], *base)
+                }
+                b"c" => (Kind::Character, &[1], b'c'),
+                b"_c" | b"_p" | b"_u" => (Kind::Named(code.as_bytes()[1]), &[1], b's'),
+                b"s" => (Kind::Text8, &[], b's'),
+                [letter @ (b'd' | b'i')] => (Kind::Signed, &[4, 1, 2, 8], *letter),
+                [letter @ (b'o' | b'u' | b'x' | b'X')] => (Kind::Unsigned, &[4, 1, 2, 8], *letter),
+                [letter @ (b'e' | b'E' | b'f' | b'g' | b'G')] => (Kind::Float, &[8, 4], *letter),
+                _ => return Err(unknown()),
+            };
+            let bytes = match kind {
+                Kind::Offset => 0,
+                Kind::Text8 => count
+                    .or(precision.filter(|&n| n > 0))
+                    .ok_or_else(|| error("%s requires a precision or a byte count"))?,
+                _ => count.unwrap_or(sizes[0]),
+            };
+            if !sizes.is_empty() && !sizes.contains(&bytes) {
+                return Err(error(format!(
+                    "bad byte count for conversion character {code}"
+                )));
             }
+            conversions += usize::from(bytes > 0);
+            if count.is_some() && conversions > 1 {
+                return Err(error("byte count with multiple conversion characters"));
+            }
+            src = &rest[len..];
+            let mut colors = None;
+            if let Some(rest) = src.strip_prefix(b"_L") {
+                let rules = rest.strip_prefix(b"[");
+                let rules = rules.and_then(|r| Some((r, r.iter().position(|&b| b == b']')?)));
+                let (rest, at) = rules.ok_or_else(|| error("bad conversion character %_L"))?;
+                if color {
+                    let rules = Rules::parse(&rest[..at], bytes)
+                        .ok_or_else(|| error("bad byte count for conversion character _L"))?;
+                    colors = Some(rules);
+                }
+                src = &rest[at + 1..];
+            }
+            let layout = String::from_utf8_lossy(&tail[..tail.len() - rest.len()]);
+            let base = match letter {
+                b'o' => Some(8),
+                b'd' if matches!(kind, Kind::Offset) => Some(10),
+                b'u' => Some(10),
+                b'x' => Some(16),
+                _ => None,
+            };
+            let padding = match &tail[..flags] {
+                b"" => Some(b' '),
+                b"0" => Some(b'0'),
+                _ => None,
+            };
+            let plain = base.zip(padding).filter(|_| precision.is_none());
             fields.push(Field {
                 literal: std::mem::take(&mut literal),
-                spec: format!("%{layout}"),
-                code: code.into(),
-                bytes,
+                kind,
+                spec: format!("%{layout}{}", letter as char),
+                left: tail[..flags].contains(&b'-'),
                 width,
-            })
+                precision,
+                plain,
+                bytes,
+                colors,
+            });
         }
-        expand(&mut literal, src, ESCAPES)?;
+        literal.extend(unescaped(src));
         if !literal.is_empty() {
             fields.push(Field {
                 literal,
+                kind: Kind::Text,
                 spec: String::new(),
-                code: String::new(),
-                bytes: 0,
+                left: false,
                 width: 0,
-            })
+                precision: None,
+                plain: None,
+                bytes: 0,
+                colors: None,
+            });
         }
-        let used = fields.iter().map(|f| f.bytes).sum::<usize>();
-        if size.is_some_and(|n| n != used) {
-            return Err(bad());
-        }
+        let size = count.unwrap_or_else(|| fields.iter().map(|f| f.bytes).sum());
         Ok(Self {
             repeat,
             fields,
-            final_only,
-            size: used,
+            end,
+            size,
         })
+    }
+    pub fn has_end(&self) -> bool {
+        self.end
+    }
+    /// Show the offset of the end, with the text around it.
+    pub fn finish(&self, out: &mut impl Write, offset: u64) -> io::Result<()> {
+        for field in &self.fields {
+            match field.kind {
+                Kind::Text => out.write_all(&field.literal)?,
+                Kind::Offset => field.print(out, offset, &[])?,
+                _ => {}
+            }
+        }
+        Ok(())
     }
 }
 
 impl Format {
-    pub fn parse(text: impl AsRef<[u8]>) -> io::Result<Self> {
-        let mut text = text.as_ref();
+    /// `color` says whether to color what the format names.
+    pub fn parse(text: impl AsRef<[u8]>, color: bool) -> io::Result<Self> {
+        let whole = text.as_ref();
+        let bad = || error(format!("bad format {{{}}}", String::from_utf8_lossy(whole)));
+        let mut text = whole.trim_ascii();
         let mut units = Vec::new();
-        while !text.trim_ascii().is_empty() {
-            let quote = text.iter().position(|&b| b == b'"').ok_or_else(bad)?;
-            let head = std::str::from_utf8(&text[..quote]).map_err(|_| bad())?;
-            let rest = &text[quote + 1..];
-            let mut escaped = false;
-            let end = rest
-                .iter()
-                .copied()
-                .position(|b| {
-                    let done = b == b'"' && !escaped;
-                    escaped = b == b'\\' && !escaped;
-                    done
-                })
-                .ok_or_else(bad)?;
-            units.push(Unit::parse(head.trim(), &rest[..end])?);
-            text = &rest[end + 1..];
-        }
-        if units.is_empty() {
-            return Err(bad());
+        while !text.is_empty() {
+            let (repeat, rest) = digits(text);
+            if !repeat.is_empty() && !rest.starts_with(b"/") && rest == rest.trim_ascii_start() {
+                return Err(bad());
+            }
+            let mut rest = rest.trim_ascii_start();
+            let mut size: &[u8] = &[];
+            if let Some(after) = rest.strip_prefix(b"/") {
+                (size, rest) = digits(after.trim_ascii_start());
+                if !size.is_empty() && rest == rest.trim_ascii_start() {
+                    return Err(bad());
+                }
+                rest = rest.trim_ascii_start();
+            }
+            let quoted = rest.strip_prefix(b"\"").ok_or_else(bad)?;
+            let end = quoted.iter().position(|&b| b == b'"').ok_or_else(bad)?;
+            let (repeat, size) = (count(repeat).ok_or_else(bad)?, count(size).ok_or_else(bad)?);
+            units.push(Unit::parse(repeat, size, &quoted[..end], color)?);
+            text = quoted[end + 1..].trim_ascii_start();
         }
         Ok(Self(units))
     }
@@ -167,48 +265,43 @@ impl Format {
             .map(|u| u.size.saturating_mul(u.repeat.unwrap_or(1)))
             .fold(0, usize::saturating_add)
     }
+    pub fn units(&self) -> impl Iterator<Item = &Unit> {
+        self.0.iter()
+    }
     pub fn print(
         &self,
         out: &mut impl Write,
         offset: u64,
         data: &[u8],
         block: usize,
-        finish: bool,
     ) -> io::Result<()> {
         let mut pos = 0;
-        let mut trailer = false;
-        for (index, u) in self.0.iter().enumerate() {
-            trailer |= u.final_only;
-            if trailer != finish {
-                continue;
-            }
+        // What follows the offset of the end is not shown.
+        let units = self.0.iter().take_while(|u| !u.end);
+        for (index, u) in units.enumerate() {
             let times = u.repeat.unwrap_or_else(|| {
                 if index + 1 == self.0.len() && u.size > 0 {
-                    (block - pos) / u.size
+                    1 + (block - self.size()) / u.size
                 } else {
                     1
                 }
             });
             for i in 0..times {
                 for (j, f) in u.fields.iter().enumerate() {
-                    let mut lit = f.literal.as_slice();
-                    if times > 1
-                        && i + 1 == times
-                        && j + 1 == u.fields.len()
-                        && f.code.is_empty()
-                        && lit.last().is_some_and(u8::is_ascii_whitespace)
-                    {
-                        lit = &lit[..lit.len() - 1]
-                    }
-                    out.write_all(lit)?;
-                    if f.code.is_empty() {
-                        continue;
-                    }
-                    let available = &data[pos.min(data.len())..(pos + f.bytes).min(data.len())];
-                    if f.bytes > 0 && available.is_empty() {
-                        write!(out, "{:width$}", "", width = f.width)?
+                    if matches!(f.kind, Kind::Text) {
+                        let mut text = f.literal.as_slice();
+                        if times > 1 && i + 1 == times && j + 1 == u.fields.len() {
+                            // The last round has no blank at its end.
+                            if let [rest @ .., b' ' | b'\t'..=b'\r'] = text {
+                                text = rest;
+                            }
+                        }
+                        out.write_all(text)?;
+                    } else if pos >= data.len() && data.len() < block {
+                        f.blank(out, offset + pos as u64)?;
                     } else {
-                        f.render(out, offset + pos as u64, available)?
+                        let there = &data[pos..(pos + f.bytes).min(data.len())];
+                        f.print(out, offset + pos as u64, there)?;
                     }
                     pos += f.bytes;
                 }
@@ -218,78 +311,139 @@ impl Format {
     }
 }
 
+/// The most digits of a number, in octal.
+const DIGITS: usize = 22;
+const CONTROLS: [&str; 32] = [
+    "nul", "soh", "stx", "etx", "eot", "enq", "ack", "bel", "bs", "ht", "lf", "vt", "ff", "cr",
+    "so", "si", "dle", "dc1", "dc2", "dc3", "dc4", "nak", "syn", "etb", "can", "em", "sub", "esc",
+    "fs", "gs", "rs", "us",
+];
+
 impl Field {
-    fn render(&self, out: &mut impl Write, addr: u64, data: &[u8]) -> io::Result<()> {
-        let code = self.code.as_str();
-        if code == "s" || code == "c" {
-            let end = if code == "s" {
-                data.iter().position(|&b| b == 0).unwrap_or(data.len())
-            } else {
-                1
-            };
-            let spaces = vec![b' '; self.width.saturating_sub(end)];
-            if !self.spec.contains('-') {
-                out.write_all(&spaces)?
-            }
-            out.write_all(&data[..end])?;
-            if self.spec.contains('-') {
-                out.write_all(&spaces)?
-            }
-            return Ok(());
+    /// Write what `show` writes, after the text before the field, in the field's color.
+    fn colored<W: Write>(
+        &self,
+        out: &mut W,
+        offset: u64,
+        value: u64,
+        data: &[u8],
+        show: impl FnOnce(&mut W) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let color = self
+            .colors
+            .as_ref()
+            .and_then(|rules| rules.color(offset, value, data));
+        if let Some(color) = color {
+            write!(out, "\x1b[{color}m")?;
         }
-        let mut buf = [0; 8];
-        buf[..data.len()].copy_from_slice(data);
-        let n = u64::from_le_bytes(buf);
-        let b = buf[0];
-        let text = match code {
-            "_p" | "_c" | "_u" => {
-                let value = if code == "_p" {
-                    if (32..127).contains(&b) {
-                        (b as char).to_string()
-                    } else {
-                        ".".into()
-                    }
-                } else if code == "_u" && b < 32 {
-                    "nul soh stx etx eot enq ack bel bs ht lf vt ff cr so si dle dc1 dc2 dc3 dc4 nak syn etb can em sub esc fs gs rs us".split_whitespace().nth(b as usize).unwrap().into()
-                } else if code == "_u" && b == 127 {
-                    "del".into()
-                } else {
-                    match b {
-                        0 => "\\0".into(),
-                        7 => "\\a".into(),
-                        8 => "\\b".into(),
-                        9 => "\\t".into(),
-                        10 => "\\n".into(),
-                        11 => "\\v".into(),
-                        12 => "\\f".into(),
-                        13 => "\\r".into(),
-                        32..=126 => (b as char).to_string(),
-                        _ => format!("{b:03o}"),
-                    }
-                };
-                format!("{value:>width$}", width = self.width)
-            }
-            _ => {
-                let value = match code {
-                    "d" | "i" => {
-                        let shift = 64 - self.bytes * 8;
-                        (((n << shift) as i64) >> shift).to_string()
-                    }
-                    "g" | "G" | "e" | "E" | "f" => match self.bytes {
-                        4 => f64::from(f32::from_bits(n as u32)).to_string(),
-                        8 => f64::from_bits(n).to_string(),
-                        _ => return Err(bad()),
-                    },
-                    _ if self.bytes == 0 => addr.to_string(),
-                    _ => n.to_string(),
-                };
-                bu_fmt::number(
-                    &format!("{}{}", self.spec, code.chars().last().unwrap()),
-                    &value,
-                )
-                .ok_or_else(bad)?
-            }
+        out.write_all(&self.literal)?;
+        show(out)?;
+        if color.is_some() {
+            out.write_all(b"\x1b[0m")?;
+        }
+        Ok(())
+    }
+    /// The place of a field past the end of the data.
+    fn blank(&self, out: &mut impl Write, offset: u64) -> io::Result<()> {
+        let data = vec![0; if self.colors.is_some() { self.bytes } else { 0 }];
+        self.colored(out, offset, 0, &data, |out| {
+            write!(out, "{:1$}", "", self.width)
+        })
+    }
+    fn pad(&self, out: &mut impl Write, text: &[u8]) -> io::Result<()> {
+        let text = &text[..text.len().min(self.precision.unwrap_or(text.len()))];
+        let blanks = self.width.saturating_sub(text.len());
+        if !self.left {
+            write!(out, "{:blanks$}", "")?;
+        }
+        out.write_all(text)?;
+        if self.left {
+            write!(out, "{:blanks$}", "")?;
+        }
+        Ok(())
+    }
+    fn print(&self, out: &mut impl Write, offset: u64, data: &[u8]) -> io::Result<()> {
+        // An integer that the end of the data cuts has zeros there.
+        let mut whole = [0; 8];
+        let n = data.len().min(8);
+        whole[..n].copy_from_slice(&data[..n]);
+        let value = match self.kind {
+            Kind::Offset => offset,
+            _ => u64::from_le_bytes(whole),
         };
-        out.write_all(text.as_bytes())
+        self.colored(out, offset, value, data, |out| {
+            let text = match self.kind {
+                Kind::Text => return Ok(()),
+                Kind::Character => {
+                    // A character has no precision.
+                    let blanks = self.width.saturating_sub(1);
+                    let (before, after) = if self.left { (0, blanks) } else { (blanks, 0) };
+                    write!(out, "{:before$}", "")?;
+                    out.write_all(&data[..1])?;
+                    return write!(out, "{:after$}", "");
+                }
+                Kind::Text8 => {
+                    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+                    return self.pad(out, &data[..end]);
+                }
+                Kind::Named(which) => return self.named(out, which, data[0]),
+                Kind::Signed => {
+                    let shift = 64 - self.bytes * 8;
+                    (((value << shift) as i64) >> shift).to_string()
+                }
+                Kind::Float if self.bytes == 4 => {
+                    f64::from(f32::from_bits(value as u32)).to_string()
+                }
+                Kind::Float => f64::from_bits(value).to_string(),
+                Kind::Offset | Kind::Unsigned => match self.plain {
+                    Some((base, padding)) if self.width <= DIGITS => {
+                        return self.digits(out, value, base, padding);
+                    }
+                    _ => value.to_string(),
+                },
+            };
+            let text = bu_fmt::number(&self.spec, &text).ok_or_else(|| error("bad format"))?;
+            out.write_all(text.as_bytes())
+        })
+    }
+    /// A number as most formats ask for it, without a string for each one.
+    fn digits(&self, out: &mut impl Write, value: u64, base: u64, padding: u8) -> io::Result<()> {
+        let mut text = [padding; DIGITS];
+        let mut at = DIGITS;
+        let mut rest = value;
+        loop {
+            at -= 1;
+            text[at] = b"0123456789abcdef"[(rest % base) as usize];
+            rest /= base;
+            if rest == 0 {
+                break;
+            }
+        }
+        out.write_all(&text[at.min(DIGITS - self.width)..])
+    }
+    fn named(&self, out: &mut impl Write, which: u8, b: u8) -> io::Result<()> {
+        let escape = match b {
+            _ if which == b'p' => None,
+            0 => Some("\\0"),
+            7 => Some("\\a"),
+            8 => Some("\\b"),
+            9 => Some("\\t"),
+            10 => Some("\\n"),
+            11 => Some("\\v"),
+            12 => Some("\\f"),
+            13 => Some("\\r"),
+            _ => None,
+        };
+        match (which, b) {
+            (_, b' '..=b'~') => self.pad(out, &[b]),
+            (b'p', _) => self.pad(out, b"."),
+            (b'u', 0..32) => self.pad(out, CONTROLS[usize::from(b)].as_bytes()),
+            (b'u', 127) => self.pad(out, b"del"),
+            (b'u', _) => self.pad(out, format!("{b:02x}").as_bytes()),
+            _ => match escape {
+                Some(text) => self.pad(out, text.as_bytes()),
+                None => self.pad(out, format!("{b:03o}").as_bytes()),
+            },
+        }
     }
 }

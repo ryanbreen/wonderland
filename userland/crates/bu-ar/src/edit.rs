@@ -1,7 +1,7 @@
 //! Member ordering and metadata per ar(1). An ordinary member keeps its
 //! original file range until the new archive has been published.
 use super::format::{self, Attributes, Member, Source, FIXED};
-use super::{Error, Options, Result};
+use super::{line, Error, Options, Result};
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
@@ -38,7 +38,8 @@ impl Options {
         members.len()
     }
 
-    fn add(&self, members: &mut Vec<Member>, m: Member, operand: &[u8]) -> Result<()> {
+    /// `date` is the file's own, whatever date the member is to carry.
+    fn add(&self, members: &mut Vec<Member>, m: Member, date: i64, operand: &[u8]) -> Result<()> {
         if self.op == b'r' {
             // Only original members have an offset in this archive. With an
             // encoder, an operand also replaces an earlier one: the last wins.
@@ -46,7 +47,7 @@ impl Options {
                 (old.offset != 0 || self.encoder.is_some())
                     && self.key(&old.name) == self.key(&m.name)
             }) {
-                if self.update && m.attrs.date <= members[i].attrs.date {
+                if self.update && date <= members[i].attrs.date {
                     members[i].offset = 0;
                     return Ok(());
                 }
@@ -90,7 +91,8 @@ impl Options {
                         };
                         item.name = relative(source, &self.archive)?;
                         item.offset = 0;
-                        self.add(members, item, raw)?;
+                        let date = item.attrs.date;
+                        self.add(members, item, date, raw)?;
                     }
                     return Ok(());
                 }
@@ -118,6 +120,7 @@ impl Options {
                 source: Source::File(path.into()),
                 offset: 0,
             },
+            meta.mtime(),
             raw,
         )
     }
@@ -143,7 +146,11 @@ impl Options {
                             members.insert(self.insert_at(members), m);
                         }
                     } else if self.op == b'm' {
-                        return Err(Error::at(raw, "no such member"));
+                        let archive = self.archive.as_os_str().as_bytes();
+                        let text = [b"no entry ", raw, b" in archive ", archive, b"!"].concat();
+                        return Err(Error(text, super::FAILURE));
+                    } else if self.verbose {
+                        line(&[b"No member named `", raw, b"'"].concat())?;
                     }
                 }
                 _ => {}

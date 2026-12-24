@@ -154,13 +154,16 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
             "quiet" | "silent" => quiet = true,
             "print-bytes" | "print-chars" => bytes = true,
             "ignore-initial" => {
-                let mut parts = v.splitn(2, |&c| c == b':');
-                let a = parts.next().unwrap();
-                let b = parts.next().unwrap_or(a);
-                skip = [
-                    skip[0].max(count(a, "--ignore-initial")?),
-                    skip[1].max(count(b, "--ignore-initial")?),
-                ];
+                const NAME: &str = "--ignore-initial";
+                let colon = v.iter().position(|&c| c == b':');
+                let first = count(&v[..colon.unwrap_or(v.len())], NAME)
+                    .map_err(|_| usage(&format!("invalid {NAME} value"), v))?;
+                skip[0] = skip[0].max(first);
+                // One number skips as much of the second file as of the first by now.
+                skip[1] = skip[1].max(match colon {
+                    Some(at) => count(&v[at + 1..], NAME)?,
+                    None => skip[0],
+                });
             }
             "bytes" => limit = limit.min(count(v, "--bytes")?),
             _ => {}

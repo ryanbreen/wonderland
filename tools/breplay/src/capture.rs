@@ -216,10 +216,7 @@ pub fn run(
     let mut status = None;
     loop {
         if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "case or suite timed out",
-            ));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out"));
         }
         if status.is_none() {
             budget.check().map_err(io::Error::other)?;

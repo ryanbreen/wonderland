@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
+mod color;
 mod format;
+use bu_color::When;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use format::Format;
+use format::{Format, Unit};
 use std::{
+    ffi::OsStr,
     fs,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
     process::ExitCode,
 };
 
@@ -17,6 +20,7 @@ const OPT: &[Spec] = &[
     Spec::new("two-bytes-decimal", Some('d'), Arg::Flag),
     Spec::new("two-bytes-octal", Some('o'), Arg::Flag),
     Spec::new("two-bytes-hex", Some('x'), Arg::Flag),
+    Spec::new("color", Some('L'), Arg::Optional),
     Spec::new("format", Some('e'), Arg::Required),
     Spec::new("format-file", Some('f'), Arg::Required),
     Spec::new("length", Some('n'), Arg::Required),
@@ -26,35 +30,26 @@ const OPT: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
-fn number(s: &str) -> io::Result<u64> {
-    let mut text = s;
-    let mut scale = 1;
-    for (suffix, factor) in [
-        ("KiB", 1024),
-        ("MiB", 1 << 20),
-        ("GiB", 1 << 30),
-        ("K", 1024),
-        ("M", 1 << 20),
-        ("G", 1 << 30),
-        ("b", 512),
-    ] {
-        if let Some(v) = s.strip_suffix(suffix) {
-            text = v;
-            scale = factor;
-            break;
-        }
-    }
-    let value = if let Some(hex) = text.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16)
-    } else if text.starts_with('0') {
-        u64::from_str_radix(text, 8)
-    } else {
-        text.parse()
+/// A number of bytes, with the unit that can follow it. `what` is its name in an error.
+fn number(value: &OsStr, what: &str) -> io::Result<u64> {
+    bu_intarg::size(value).map_err(|bad| {
+        let text = bu_intarg::message(&format!("failed to parse {what}"), value, bad);
+        let reason = if bad == bu_intarg::Bad::Invalid {
+            ": Invalid argument"
+        } else {
+            ""
+        };
+        io::Error::other(text + reason)
+    })
+}
+/// Whether to color without a word about it: on a terminal that has colors.
+fn colorful() -> bool {
+    let plain = |term: std::ffi::OsString| {
+        term.is_empty() || term == "dumb" || term.as_encoded_bytes().starts_with(b"vt")
     };
-    value
-        .ok()
-        .and_then(|n| n.checked_mul(scale))
-        .ok_or_else(|| io::Error::other(format!("invalid number: {s}")))
+    io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && !std::env::var_os("TERM").is_none_or(plain)
 }
 
 fn canonical(out: &mut impl Write, offset: u64, data: &[u8]) -> io::Result<()> {
@@ -80,6 +75,17 @@ enum View {
     Canonical,
     Custom(Format),
 }
+/// How the offset of the end is shown.
+enum End<'a> {
+    Digits(usize),
+    Unit(&'a Unit),
+}
+
+/// A format of an option of its own: rows with an offset, and the offset of the end.
+fn standard(units: &str) -> io::Result<View> {
+    let text = format!(r#""%07_ax " {units} "\n" "%07_Ax\n""#);
+    Ok(View::Custom(Format::parse(text, false)?))
+}
 
 fn dump(
     status: &std::cell::Cell<u8>,
@@ -91,54 +97,55 @@ fn dump(
     let mut length = u64::MAX;
     let mut skip = 0;
     let mut verbose = false;
-    let mut end = 0;
+    let mut when = When::Auto;
+    for o in p.options.iter().filter(|o| o.name == "color") {
+        let word = o.value.unwrap_or(OsStr::new("auto"));
+        when = word.to_str().and_then(When::parse).ok_or_else(|| {
+            let word = word.to_string_lossy();
+            io::Error::other(format!("unsupported color mode: '{word}'"))
+        })?;
+    }
+    let color = when.enabled(when == When::Auto && colorful());
     for o in p.options {
-        let v = o.value.unwrap_or_default().to_str().unwrap_or_default();
+        let v = o.value.unwrap_or_default();
         match o.name {
-            "length" => length = number(v)?,
-            "skip" => skip = number(v)?,
+            "color" => {}
+            "length" => length = number(v, "length")?,
+            "skip" => skip = number(v, "offset")?,
             "no-squeezing" => verbose = true,
-            "format" => views.push(View::Custom(Format::parse(
-                o.value.unwrap().as_encoded_bytes(),
-            )?)),
+            "format" => views.push(View::Custom(Format::parse(v.as_encoded_bytes(), color)?)),
             "format-file" => {
-                for line in fs::read(o.value.unwrap())?
+                let text = fs::read(v).map_err(|e| {
+                    let reason = bu_diag::file_error(&e);
+                    io::Error::other(format!("can't read {}: {reason}", v.to_string_lossy()))
+                })?;
+                for line in text
                     .split(|&b| b == b'\n')
                     .map(<[u8]>::trim_ascii)
                     .filter(|s| !s.is_empty() && !s.starts_with(b"#"))
                 {
-                    views.push(View::Custom(Format::parse(line)?))
+                    views.push(View::Custom(Format::parse(line, color)?))
                 }
             }
-            "canonical" => {
-                views.push(View::Canonical);
-                end = 8
-            }
+            "canonical" => views.push(View::Canonical),
             kind => {
-                end = 7;
                 let units = match kind {
                     "one-byte-octal" => r#"16/1 "%03o ""#,
-                    "one-byte-hex" => r#"16/1 "%02x ""#,
+                    "one-byte-hex" => r#"16/1 " %02x ""#,
                     "one-byte-char" => r#"16/1 "%3_c ""#,
                     "two-bytes-decimal" => r#"8/2 "  %05u ""#,
                     "two-bytes-octal" => r#"8/2 " %06o ""#,
                     _ => r#"8/2 "   %04x ""#,
                 };
-                views.push(View::Custom(Format::parse(format!(
-                    r#""%07_ax " {units} "\n""#
-                ))?))
+                views.push(standard(units)?)
             }
         }
     }
     if views.is_empty() {
         if name == "hd" {
             views.push(View::Canonical);
-            end = 8
         } else {
-            views.push(View::Custom(Format::parse(
-                r#""%07_ax " 8/2 "%04x " "\n""#,
-            )?));
-            end = 7
+            views.push(standard(r#"8/2 "%04x ""#)?);
         }
     }
     let size = views
@@ -149,7 +156,11 @@ fn dump(
         })
         .max()
         .unwrap();
-    if size == 0 || size > 16 * 1024 * 1024 {
+    if size == 0 {
+        // No format takes a byte.
+        return Ok(());
+    }
+    if size > 16 * 1024 * 1024 {
         return Err(io::Error::other("invalid block size"));
     }
     let mut offset = 0;
@@ -159,7 +170,7 @@ fn dump(
     let mut repeated = false;
     let mut paths = p.operands;
     if paths.is_empty() {
-        paths.push(std::ffi::OsStr::new("-"))
+        paths.push(OsStr::new("-"))
     }
     let mut opened = false;
     let mut emit = |data: &[u8], offset: &mut u64| -> io::Result<()> {
@@ -172,7 +183,7 @@ fn dump(
             for view in &views {
                 match view {
                     View::Canonical => canonical(out, *offset, data)?,
-                    View::Custom(f) => f.print(out, *offset, data, size, false)?,
+                    View::Custom(f) => f.print(out, *offset, data, size)?,
                 }
             }
             prev.clear();
@@ -190,11 +201,18 @@ fn dump(
             err.write_all(path.as_encoded_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))
         };
+        let mut skipped = 0;
         let mut input: Box<dyn Read + '_> = if path == "-" {
             Box::new(io::stdin().lock())
         } else {
             match fs::File::open(path) {
-                Ok(f) => Box::new(f),
+                Ok(mut f) => {
+                    // A file need not be read up to where the dump begins.
+                    if let Some(m) = f.metadata().ok().filter(|m| skip > 0 && m.is_file()) {
+                        skipped = f.seek(SeekFrom::Start(skip.min(m.len()))).unwrap_or(0);
+                    }
+                    Box::new(f)
+                }
                 Err(e) => {
                     report(e)?;
                     continue;
@@ -202,8 +220,8 @@ fn dump(
             }
         };
         opened = true;
-        let skipped = match io::copy(&mut input.by_ref().take(skip), &mut io::sink()) {
-            Ok(n) => n,
+        match io::copy(&mut input.by_ref().take(skip - skipped), &mut io::sink()) {
+            Ok(n) => skipped += n,
             Err(e) => {
                 report(e)?;
                 continue;
@@ -245,13 +263,21 @@ fn dump(
         emit(&block[..filled], &mut offset)?;
     }
     if offset > 0 {
-        if end != 0 {
-            writeln!(out, "{offset:0end$x}")?
-        }
-        for view in &views {
-            if let View::Custom(f) = view {
-                f.print(out, offset, &[], size, true)?
-            }
+        // The last one asked for is the one that is shown.
+        let ends = views.iter().flat_map(|view| {
+            let (digits, format) = match view {
+                View::Canonical => (Some(End::Digits(8)), None),
+                View::Custom(format) => (None, Some(format)),
+            };
+            let units = format.into_iter().flat_map(Format::units);
+            digits
+                .into_iter()
+                .chain(units.filter(|u| u.has_end()).map(End::Unit))
+        });
+        match ends.last() {
+            Some(End::Digits(width)) => writeln!(out, "{offset:0width$x}")?,
+            Some(End::Unit(unit)) => unit.finish(out, offset)?,
+            None => {}
         }
     }
     Ok(())
@@ -273,9 +299,10 @@ pub fn run_with_args(
         Err(e) => return d.usage(e, 1),
     };
     let help = format!(
-        "Usage: {name} [-bXcCdoxv] [-s SKIP] [-n LENGTH] [-e FORMAT] [-f FILE] [INPUT]...
+        "Usage: {name} [-bXcCdoxv] [-s SKIP] [-n LENGTH] [-e FORMAT] [-f FILE] [-L[WHEN]] [INPUT]...
 Show byte or word values. -C pairs hex with text. -v keeps repeated rows.
-Formats consist of repeated [count/size] quoted printf fields.
+Formats consist of repeated [count/size] quoted printf fields. -L colors the
+fields that name a color, as in %x_L[red]: auto, always, or never.
 "
     );
     for o in &p.options {
