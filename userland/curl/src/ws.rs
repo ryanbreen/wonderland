@@ -40,8 +40,8 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         false => login::login(opts, &url)?,
     };
     let signs = opts.has("aws-sigv4");
-    let plain = signs || opts.has("oauth2-bearer");
-    let mut door = Door::server(opts, &url, known.clone().filter(|_| !plain));
+    let login = known.clone().filter(|_| !signs);
+    let mut door = Door::server(opts, &url, login, !this.away);
     let verb = opts.get("request").unwrap_or(match this.body {
         _ if head => b"HEAD",
         Some(_) if this.put => b"PUT",
@@ -157,13 +157,13 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     }
     let id = line.id;
     if reply.status != 101 {
-        this.tell(&headers[..headers.len() - 2], true, false);
+        this.tell(&headers[..headers.len() - 2], (true, false), false);
         let text = format!("Refused WebSockets upgrade: {}", reply.status);
         let error = talk::failed(22, text);
         trace::answered(b"\r\n");
         return Err(over(this, id, error));
     }
-    this.tell(&headers, false, false);
+    this.tell(&headers, (false, false), false);
     // Neither a length nor a coding means anything here.
     this.info.expected = None;
     meter::expect(None);

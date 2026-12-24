@@ -232,8 +232,10 @@ impl Control<'_> {
         let peer = self.line.peer().map_err(transport)?;
         let bad = |code| message(13, format!("Bad PASV/EPSV response: {code}"));
         // PASV is for IPv4 alone. The proxy next to this side says nothing about the server.
-        let four = self.four()? != Some(false);
-        if !(opts.lacks("epsv") && four) {
+        let known = self.four()?;
+        let four = known != Some(false);
+        // As the original does it, --disable-epsv is not for a proxy with an IPv6 address.
+        if !(opts.lacks("epsv") && known.unwrap_or(peer.is_ipv4())) {
             let line = self.send(b"EPSV", None)?;
             if line[0] == b'2' {
                 const WEIRD: Error = (13, "Weirdly formatted EPSV reply");
@@ -845,18 +847,63 @@ fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
 fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control) -> Result<()> {
     let failed = |c: &Control| message(25, format!("Failed FTP upload: {}", c.code));
     let opts = this.opts;
-    let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
-    let mut bytes = bytes.get(offset as usize..).unwrap_or_default();
-    let mut lines = Vec::new();
-    if ascii {
-        bu_ftp::ascii(bytes, &mut lines, true).map_err(transport)?;
-        bytes = &lines;
+    let all = this.body.map_or(&b""[..], |body| &body.bytes);
+    if opts.has("remote-time") {
+        // As the original does it, though nothing here depends on the answer.
+        c.send(b"MDTM", Some(file))?;
     }
     pret(opts, c, b"STOR", Some(file))?;
     let data = c.data(opts)?;
     this.info.connects += 1;
     c.binary(!ascii)?;
     c.quote(opts, Some(b'+'))?;
+    let mut lines = Vec::new();
+    if ascii {
+        bu_ftp::ascii(all, &mut lines, true).map_err(transport)?;
+    }
+    let (mut data, mut offset) = (data, offset);
+    let mut rest = None;
+    if opts.get("continue-at") == Some(b"-") {
+        // The rest goes behind what the server has.
+        let reply = c.send(b"SIZE", Some(file))?;
+        offset = length(&reply).unwrap_or(0);
+        let there = ..offset as usize;
+        let looks = ascii && offset < lines.len() as u64 && all.get(there) != lines.get(there);
+        if looks {
+            // Servers keep the end of a line in a text as one byte or as two, so
+            // the size alone can stand for two places in this file.
+            rest = behind(this, file, all, &lines, c)?;
+            if rest.is_none() {
+                trace::info("The file at the server does not tell where to resume in this one");
+            }
+        }
+        let whole = match &rest {
+            Some(rest) => rest.is_empty(),
+            None => offset >= all.len() as u64 && offset > 0,
+        };
+        if whole {
+            trace::info("File already completely uploaded");
+            c.data = None;
+            c.remember();
+            return this.sink.finish();
+        }
+        if looks {
+            pret(opts, c, b"STOR", Some(file))?;
+            data = c.data(opts)?;
+            this.info.connects += 1;
+            c.binary(false)?;
+        }
+    }
+    let mut bytes = all.get(offset as usize..).unwrap_or_default();
+    if let Some(rest) = &rest {
+        bytes = rest;
+    } else if ascii {
+        if offset > 0 {
+            lines.clear();
+            bu_ftp::ascii(bytes, &mut lines, true).map_err(transport)?;
+        }
+        bytes = &lines;
+    }
     let verb: &[u8] = if opts.has("append") || offset > 0 {
         b"APPE"
     } else {
@@ -882,6 +929,54 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         return Err(failed(c));
     }
     this.sink.finish()
+}
+/// What is still to come of a text whose first part the server has. The last
+/// bytes there tell whether it keeps the lines as in `text` or as in `sent`,
+/// which is what goes out. None if they are neither or no one may read them.
+fn behind(
+    this: &mut Try,
+    file: &[u8],
+    text: &[u8],
+    sent: &[u8],
+    c: &mut Control,
+) -> Result<Option<Vec<u8>>> {
+    const LAST: usize = 1 << 16;
+    let opts = this.opts;
+    pret(opts, c, b"RETR", Some(file))?;
+    let data = c.data(opts)?;
+    this.info.connects += 1;
+    c.binary(true)?;
+    let Some(size) = length(&c.send(b"SIZE", Some(file))?) else {
+        return Ok(None);
+    };
+    let size = size as usize;
+    let from = size.saturating_sub(LAST);
+    if from > 0 && c.send(b"REST", Some(from.to_string().as_bytes()))?[0] != b'3' {
+        return Ok(None);
+    }
+    if c.send(b"RETR", Some(file))?[0] != b'1' {
+        return Ok(None);
+    }
+    let mut data = c.start(c.open(data)?, this.info)?;
+    let mut last = Vec::new();
+    let read = (&mut data).take(LAST as u64 + 1).read_to_end(&mut last);
+    read.map_err(transport)?;
+    c.finish(data);
+    if c.reply()?[0] != b'2' {
+        return Ok(None);
+    }
+    if text.get(from..size) == Some(&last) {
+        let mut rest = Vec::new();
+        bu_ftp::ascii(&text[size..], &mut rest, true).map_err(transport)?;
+        return Ok(Some(rest));
+    }
+    let same = sent.get(from..size) == Some(&last);
+    Ok(same.then(|| sent[size..].to_vec()))
+}
+/// The number in the reply to SIZE.
+fn length(reply: &[u8]) -> Option<u64> {
+    let size = reply.strip_prefix(b"213 ")?;
+    std::str::from_utf8(size).ok()?.parse().ok()
 }
 /// Tell a distributed server what comes next, for --ftp-pret.
 fn pret(opts: &Options, c: &mut Control, verb: &[u8], file: Option<&[u8]>) -> Result<()> {
@@ -1040,8 +1135,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         if reply.starts_with(b"550") {
             return Err(MISSING);
         }
-        let size = reply.strip_prefix(b"213 ");
-        size.and_then(|s| std::str::from_utf8(s).ok()?.parse::<u64>().ok())
+        length(&reply)
     };
     if let Some((most, size)) = opts.size("max-filesize").zip(size) {
         if size > most {

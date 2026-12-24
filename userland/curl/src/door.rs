@@ -13,6 +13,7 @@ use std::time::SystemTime;
 /// that the server offers, the best one counts.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Way {
+    Bearer,
     Digest,
     Ntlm,
     Basic,
@@ -37,7 +38,11 @@ impl Ways {
                 opts.has(name)
             }
         });
-        Self::or_basic(own.map(|(way, ..)| *way).collect())
+        let mut own: Vec<_> = own.map(|(way, ..)| *way).collect();
+        if opts.has("oauth2-bearer") {
+            own.insert(0, Way::Bearer);
+        }
+        Self::or_basic(own)
     }
     /// For a proxy, one option counts, whatever their order.
     pub(crate) fn proxy(opts: &Options) -> Self {
@@ -179,6 +184,10 @@ enum Plain {
 pub(crate) struct Door {
     ways: Ways,
     login: Option<Login>,
+    /// The field with the token of --oauth2-bearer.
+    token: Option<Vec<u8>>,
+    /// Whether the token goes out, and then nothing else does.
+    bears: bool,
     plain: Plain,
     /// Whether NTLM is the way.
     ntlm: bool,
@@ -203,13 +212,18 @@ pub(crate) struct Pass {
     pub(crate) more: Vec<(Vec<u8>, Vec<u8>)>,
 }
 impl Door {
-    pub(crate) fn server(opts: &Options, url: &Url, login: Option<Login>) -> Self {
+    /// `trusted` tells whether the server may know the token.
+    pub(crate) fn server(opts: &Options, url: &Url, login: Option<Login>, trusted: bool) -> Self {
         let ways = Ways::server(opts);
         let mut auth = Auth::new(url.clone(), login.clone());
         if ways.only() == Some(Way::Basic) {
             auth.send_basic();
         }
-        Self::new(ways, login, Plain::Server(Box::new(auth)))
+        let token = opts.get("oauth2-bearer").filter(|_| trusted);
+        Self {
+            token: token.map(|token| [b"Bearer ", token].concat()),
+            ..Self::new(ways, login, Plain::Server(Box::new(auth)))
+        }
     }
     pub(crate) fn proxy(opts: &Options, login: Login) -> Self {
         let gate = Gate::new(login.clone());
@@ -218,6 +232,8 @@ impl Door {
     fn new(ways: Ways, login: Option<Login>, plain: Plain) -> Self {
         Self {
             ntlm: ways.only() == Some(Way::Ntlm) && login.is_some(),
+            token: None,
+            bears: ways.only() == Some(Way::Bearer),
             ways,
             login,
             plain,
@@ -236,6 +252,7 @@ impl Door {
     /// Another request of the transfer, after a redirect.
     pub(crate) fn turn(&mut self) {
         (self.answers, self.asked, self.open) = (0, false, false);
+        self.bears = self.ways.only() == Some(Way::Bearer);
     }
     /// Go on without a login, as the server took a request that only opens a
     /// handshake.
@@ -266,6 +283,12 @@ impl Door {
         url: &Url,
         (verb, target, body): (&[u8], &[u8], &[u8]),
     ) -> Result<Pass> {
+        if self.bears {
+            return Ok(Pass {
+                field: self.token.clone(),
+                ..Pass::default()
+            });
+        }
         if !self.binds(url) {
             let field = match &mut self.plain {
                 Plain::Server(auth) => auth.request_field(url, verb, body),
@@ -294,7 +317,7 @@ impl Door {
     }
     /// Take a refusal, and tell whether another request can do better.
     pub(crate) fn refused(&mut self, shake: &mut Handshake, url: &Url, reply: &Response) -> bool {
-        if self.login.is_none() || self.open || !self.covers(url) {
+        if self.open || !self.covers(url) {
             return false;
         }
         let field: &[u8] = match self.plain {
@@ -302,6 +325,15 @@ impl Door {
             Plain::Proxy(_) => b"Proxy-Authenticate",
         };
         let offered = |way: &[u8]| auth::offered(reply, field, way);
+        if self.token.is_some() && offered(b"Bearer").is_some() {
+            if self.bears {
+                trace::info("Bearer authentication problem, ignoring.");
+            }
+            return !std::mem::replace(&mut self.bears, true);
+        }
+        if self.bears || self.login.is_none() {
+            return false;
+        }
         let token = offered(b"NTLM");
         if self.ntlm {
             let step = token.as_ref().is_some_and(|token| shake.refused(token));
@@ -378,6 +410,8 @@ fn ways() {
         ("--ntlm --digest", &[Digest, Ntlm], &[Basic]),
         ("--ntlm --no-ntlm", &[Basic], &[Basic]),
         ("--anyauth", &[Digest, Ntlm, Basic], &[Basic]),
+        ("--oauth2-bearer x", &[Bearer], &[Basic]),
+        ("--oauth2-bearer x --basic", &[Bearer, Basic], &[Basic]),
         ("--anyauth --no-ntlm", &[Digest, Basic], &[Basic]),
         ("--proxy-ntlm --proxy-digest", &[Basic], &[Ntlm]),
         ("--proxy-digest --proxy-basic", &[Basic], &[Digest]),

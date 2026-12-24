@@ -122,7 +122,7 @@ pub(crate) struct Receiver {
     /// The offset after those.
     next: u64,
     /// The bytes after a gap, by their offset. No two parts touch.
-    later: BTreeMap<u64, Vec<u8>>,
+    later: BTreeMap<u64, VecDeque<u8>>,
     /// The offset after the last byte that arrived.
     pub(crate) top: u64,
     pub(crate) end: Option<u64>,
@@ -162,9 +162,12 @@ impl Receiver {
                 if *entry.key() > self.next {
                     break;
                 }
-                let (from, part) = entry.remove_entry();
+                let (from, mut part) = entry.remove_entry();
                 let old = (self.next - from) as usize;
-                self.append(part.get(old..).unwrap_or_default());
+                part.drain(..old.min(part.len()));
+                let (first, second) = part.as_slices();
+                self.append(first);
+                self.append(second);
             }
             return Ok(());
         }
@@ -189,7 +192,9 @@ impl Receiver {
         Ok(())
     }
 
-    /// Add a part that fills a gap or a piece of one.
+    /// Add a part that fills a gap or a piece of one. Of two parts that touch
+    /// then, the bytes of the smaller one move, so the order in which many
+    /// arrive does not matter.
     fn join(&mut self, offset: u64, data: &[u8]) {
         let before = self.later.range_mut(..offset).next_back();
         let touching = before.filter(|(from, part)| **from + part.len() as u64 == offset);
@@ -199,14 +204,19 @@ impl Receiver {
                 *from
             }
             None => {
-                self.later.insert(offset, data.to_vec());
+                self.later.insert(offset, data.to_vec().into());
                 offset
             }
         };
         let to = offset + data.len() as u64;
-        if let Some(after) = self.later.remove(&to) {
+        if let Some(mut after) = self.later.remove(&to) {
             if let Some(part) = self.later.get_mut(&from) {
-                part.extend(after);
+                if part.len() < after.len() {
+                    std::mem::swap(part, &mut after);
+                    after.into_iter().rev().for_each(|b| part.push_front(b));
+                } else {
+                    part.extend(after);
+                }
             }
         }
     }
@@ -272,6 +282,23 @@ mod tests {
             }
             assert_eq!((&out, more), (&text, 5000));
         }
+    }
+
+    /// Parts that come from the last to the first cost no more than others.
+    #[test]
+    fn parts_from_the_end() {
+        const PART: u64 = 1000;
+        let mut receiver = Receiver::default();
+        for at in (0..9000).rev() {
+            receiver.add(at * PART, &[at as u8; 1000], false).unwrap();
+            assert!(receiver.later.len() < 2);
+        }
+        let mut out = Vec::new();
+        assert_eq!(receiver.read(&mut out), 9_000_000);
+        assert!(out
+            .chunks(1000)
+            .zip(0..9000)
+            .all(|(part, at)| part == [at as u8; 1000]));
     }
 
     #[test]

@@ -217,7 +217,12 @@ there is no full list of those. Like the files of
 .B \-\-hsts
 and
 .BR \-\-alt\-svc ,
-FILE stays as it is when nothing asked a web server.
+FILE stays as it is when nothing asked a web server. Each of the three is a new file that takes the place
+of the old one in one step, with its owner, group, and permissions. Where the user may not do that, or the
+directory takes no new file, the old one gets the text. The original makes the file one of the user, and
+leaves it empty in such a directory. A symbolic link gives way to a new file of the user, as in the original,
+which also empties the file that the link leads to. That one stays as it is here, and so does
+the link where the directory takes no new file, with a warning.
 .TP
 .B \-j, \-\-junk\-session\-cookies
 Leave out the cookies in the file of
@@ -462,9 +467,13 @@ Start at most N transfers for each s, m, h, or d. A number can stand before the
 unit, as in 3/15s.
 .TP
 .B \-Z, \-\-parallel, \-\-parallel\-max N, \-\-parallel\-immediate
-Do the transfers at the same time, up to N of them (default 50). Each has a
-connection of its own, so the last option changes nothing. The meter shows one
-line for all.
+Do the transfers at the same time, up to N of them (default 50, and 300 at the most). Those to the
+same place share one connection of HTTP/2 or HTTP/3, for up to 100 of them or as many as the server
+allows. The others wait until the first one knows whether its connection is such a one, and over
+HTTP/1.1 each has its own. What is more than the server allows at that time goes over another connection.
+With the last option, none of them waits, so each can open a connection.
+A transfer that fails leaves the others and the connection as they are. When a server leaves, those that it did not
+look at move to another connection. The meter shows one line for all.
 .TP
 .B \-\-fail\-early
 Stop at the first transfer that fails, and return its status.
@@ -557,7 +566,14 @@ Credentials apply only to the original scheme, host, and port. A redirect to
 another host gets a login only from .netrc, for that host.
 .TP
 .B \-\-oauth2-bearer TOKEN
-Send this token with Bearer instead of a login, to the original origin only.
+Send this token with Bearer instead of a login, to the original origin only. With an option for a
+way to log in, such as
+.B \-\-anyauth
+or
+.BR \-\-basic ,
+the first request has no token. It goes out when the server asks for Bearer, and otherwise the login of
+.B \-u
+serves for the other ways.
 .TP
 .B \-\-location-trusted
 Follow redirects, and send the login of
@@ -1054,7 +1070,8 @@ and
 in DIR, even one whose name starts with a slash.
 .TP
 .B \-R, \-\-remote-time
-Give the file the modification time that the server reports.
+Give the file the modification time that the server reports. For an upload over FTP, the command only
+asks for the time of the file there, as the original does, and changes none.
 .TP
 .B \-\-no\-clobber, \-\-skip\-existing
 Leave an existing file alone, and write to its name with .1 or the next free
@@ -1094,7 +1111,15 @@ umask, when opening the output file.
 .TP
 .B \-C, \-\-continue-at OFFSET
 Skip OFFSET bytes of the source, and append the rest to the output. With a
-dash, resume a download from the length of the local file.
+dash, resume a download from the length of the local file, and an upload over FTP from the length of
+the file on the server. An upload that is there in whole sends nothing, and one to a server that names
+no length starts over. With
+.BR \-B ,
+that length does not tell how many lines the server has, as some servers keep the end of a line as two
+bytes and others as one. So once the server has more than the first line, the command reads the last 64 KiB of
+the file there, and goes on behind them. When they are not in the local file or no one may read them, it
+does what the original always does, which takes the length for a place in the local file and can leave
+out a part of it. Either way, the file at the server keeps what it has.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
 length as the local file succeeds without appending, and so does a complete response of exactly
@@ -1244,7 +1269,8 @@ sense, 22 for HTTP failure with
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2,
-95 for HTTP/3, 96 for QUIC over a Unix socket, and 97 for a SOCKS proxy.
+95 for HTTP/3, 96 for QUIC over a Unix socket, 97 for a SOCKS proxy, and 100 for a request header of 1 MiB
+or more.
 .SH LIMITS
 Compressed data that end too early give status 18, though the body has the length
 that the server named. The original curl reports success, and what is missing
@@ -1252,13 +1278,15 @@ goes unseen. A gzip body can have several members, as gzip(1) writes them, where
 original stops after the first one with status 23. Decompressed gzip and deflate data go out in
 parts of 128 KiB, so a stream of events shows late, even with \-N.
 .PP
-Up to five connections stay open for later requests. One that holds bytes past
-the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
-carries one request at a time, a reply header of up to 64 KiB, interim replies of
-up to 64 KiB together, and no server
-push. Over HTTP/1.1, a reply with status 300 or higher ends a body that is still on
-its way, and the connection with it. After any other reply, the rest of the body goes
-out first.
+Up to five connections of HTTP/1.1, and as many of the later versions, stay open for later requests. One that
+holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have
+a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
+push. A reply with status 300 or higher ends a body that is still on
+its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes
+out first. Over HTTP/2 and HTTP/3, a server that has sent all of its reply and then takes nothing for five
+seconds does not get that rest, where the original waits for as long as the server does. There
+.B %{size_upload}
+is what went out, where the original adds what it still held.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
@@ -1283,7 +1311,8 @@ A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over
 a new one, whatever its method is. The server can then see a POST twice if it
 did act on the first. An HTTP/2 request goes out again, up to five times, only when the
-server says that it did not take it. No option turns this off. A run of curl with one
+server says that it did not take it. One that the server took goes on when the server leaves, whatever
+its reason is. No option turns this off. A run of curl with one
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
@@ -1354,7 +1383,8 @@ The program of
 holds every text in whole, where the original cuts one after 2,000 bytes and still names the full
 length of the data, so that its program sends whatever lies behind them in memory. Ours also calls
 curl_easy_reset() before a transfer that lacks a setting of an earlier one, which would otherwise count
-again, such as the data of a POST. With
+again, such as the data of a POST. A transfer without cookies after one with them gets a handle of its
+own, where the program of the original sends it the cookies. With
 .BR \-\-parallel ,
 the original writes a program that transfers nothing.
 .PP
