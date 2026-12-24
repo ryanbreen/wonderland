@@ -10,7 +10,7 @@ use super::{
 use bu_accounts::parse::{Group, Passwd};
 use bu_sys::{
     shell::{self, Fork},
-    signal::SignalSet,
+    signal::{sigaction, Sigaction, Signal, SignalSet, SIGCHLD},
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -290,6 +290,8 @@ fn run(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsString)>) -> 
 /// Run the command of SYSTEM and pass its status on, as system(3) does for
 /// the original, which also reports a failure.
 fn shell_command(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsString)>) -> Failure {
+    let mut child = SignalSet::default();
+    child.insert(Signal::CHLD);
     let forked = ctx.guard().and_then(|()| {
         let mask = hold_signals()?;
         match shell::fork() {
@@ -300,8 +302,9 @@ fn shell_command(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsStr
                 Err(failure)
             }
             Ok(Fork::Parent(id)) => {
-                mask.restore()?;
-                Ok(id)
+                child.block()?;
+                sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
+                Ok((id, mask))
             }
             Err(e) => {
                 mask.restore()?;
@@ -309,15 +312,18 @@ fn shell_command(ctx: &mut Context, a: &Address, variables: Vec<(OsString, OsStr
             }
         }
     });
-    let id = match forked {
-        Ok(id) => id,
+    let (id, mask) = match forked {
+        Ok(forked) => forked,
         Err(failure) => return failure,
     };
+    // The signals stay held back except in the wait, so that none is missed
+    // between a look and the wait.
     loop {
         if let Err(stopped) = ctx.check() {
             return stopped;
         }
-        match shell::wait(id, true, false) {
+        match shell::wait(id, false, false) {
+            Ok(None) => drop(mask.suspend_without(child)),
             Ok(Some((_, status))) => {
                 if !status.success() {
                     ctx.log.say(

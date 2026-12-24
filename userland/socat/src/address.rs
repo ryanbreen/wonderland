@@ -4,7 +4,7 @@ use super::{
     lex::word,
     log::*,
     options::*,
-    program, socket, terminal, Context, Family,
+    program, socket, terminal, waited, Context, Family,
 };
 use std::{
     ffi::OsStr,
@@ -565,28 +565,12 @@ fn open_error(name: &[u8], flags: u32, e: io::Error) -> Failure {
     ))
 }
 
-/// Open a FIFO or a device, which can wait for its other end. A signal that
-/// stops socat ends the wait, where std would go on with it.
-fn open_special(
-    ctx: &mut Context,
-    file: &Path,
-    read: bool,
-    write: bool,
-) -> Result<io::Result<File>> {
-    let name = std::ffi::CString::new(file.as_os_str().as_bytes())
-        .map_err(|_| fail("the name has a zero byte"))?;
-    // O_RDONLY, O_WRONLY, and O_RDWR of open(2).
-    let access = match (read, write) {
-        (true, true) => 2,
-        (_, true) => 1,
-        _ => 0,
-    };
-    loop {
-        match bu_sys::shell::open(&name, access | bu_sys::terminal::O_NOCTTY as u32) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => ctx.check()?,
-            opened => return Ok(opened.map(File::from)),
-        }
-    }
+/// Open a FIFO or a device, which can wait for its other end.
+fn open_special(ctx: &mut Context, file: &Path, how: &OpenOptions) -> Result<io::Result<File>> {
+    let (file, how) = (file.to_owned(), how.clone());
+    let opened = waited(move || how.open(file));
+    ctx.check()?;
+    Ok(opened)
 }
 
 fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
@@ -652,8 +636,8 @@ fn named_file(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     }
     how.custom_flags(bu_sys::terminal::O_NOCTTY as i32);
     let special = kind.is_some_and(|k| k.is_fifo() || k.is_char_device());
-    let opened = if special && !(creat && o.on("excl")) {
-        open_special(ctx, file, read, write)?
+    let opened = if special {
+        open_special(ctx, file, &how)?
     } else {
         how.open(file)
     }
@@ -762,7 +746,11 @@ fn pipe(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         format!("opening FIFO \"{}\" for reading and writing", show(name)),
     );
     let mut get = |read: bool, write: bool| {
-        let opened = open_special(ctx, file, read, write)?
+        let mut how = OpenOptions::new();
+        how.read(read)
+            .write(write)
+            .custom_flags(bu_sys::terminal::O_NOCTTY as i32);
+        let opened = open_special(ctx, file, &how)?
             .map_err(|e| open_error(name, if read && write { 2 } else { u32::from(write) }, e))?;
         let kind = opened.metadata()?.file_type();
         if write && (kind.is_file() || kind.is_block_device()) {

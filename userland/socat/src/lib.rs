@@ -29,6 +29,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -83,6 +84,29 @@ fn stopping() -> Option<i32> {
     [SIGTERM, SIGQUIT, SIGHUP, SIGINT]
         .into_iter()
         .find(|&signal| caught(signal) != 0)
+}
+
+/// Do something that can wait without end, such as opening a FIFO. It holds up
+/// only a thread, so that a signal stops socat also when it came just before
+/// the wait, which it then cannot interrupt.
+fn waited<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    let (send, receive) = mpsc::channel();
+    let thread = std::thread::Builder::new().spawn(move || {
+        let _ = send.send(work());
+    })?;
+    loop {
+        match receive.recv_timeout(Duration::from_millis(100)) {
+            Err(mpsc::RecvTimeoutError::Timeout) if stopping().is_none() => {}
+            Err(e) => return Err(io::Error::other(e)),
+            Ok(result) => {
+                // A later fork needs a process with one thread.
+                let _ = thread.join();
+                return result;
+            }
+        }
+    }
 }
 
 struct Context {

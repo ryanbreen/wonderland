@@ -5,7 +5,7 @@ use super::{
     channel::{within, Datagram, End, Filter, Peer, Shut},
     log::*,
     options::{integer, Options},
-    stopping, Context, Family,
+    waited, Context, Family,
 };
 use bu_inet::{
     socks::{self, Place},
@@ -19,7 +19,6 @@ use std::{
         fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::net::{UnixDatagram, UnixListener, UnixStream},
     },
-    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -83,28 +82,13 @@ fn port(text: &[u8], protocol: &[u8]) -> Result<u16> {
     })
 }
 
-/// The addresses of a name. A name server that does not answer holds up only
-/// a thread, so a signal can still stop socat.
+/// The addresses of a name.
 fn look_up(name: &[u8], port: u16) -> io::Result<Vec<SocketAddr>> {
     if bu_inet::parse_ip(name).is_some() {
         return bu_inet::endpoints(name, port);
     }
-    let (send, receive) = mpsc::channel();
     let owned = name.to_vec();
-    let thread = std::thread::Builder::new().spawn(move || {
-        let _ = send.send(bu_inet::endpoints(&owned, port));
-    })?;
-    loop {
-        match receive.recv_timeout(Duration::from_millis(100)) {
-            Err(mpsc::RecvTimeoutError::Timeout) if stopping().is_none() => {}
-            Err(e) => return Err(io::Error::other(e)),
-            Ok(result) => {
-                // A later fork needs a process with one thread.
-                let _ = thread.join();
-                return result;
-            }
-        }
-    }
+    waited(move || bu_inet::endpoints(&owned, port))
 }
 
 fn resolve(versions: &Versions, host: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
@@ -352,7 +336,8 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
             last = Some(show(&e.text).into_owned());
             continue;
         }
-        match sys::set_remote(fd.as_fd(), address, o.time("connect-timeout")) {
+        let (own, limit) = (fd.try_clone()?, o.time("connect-timeout"));
+        match waited(move || sys::set_remote(own.as_fd(), address, limit)) {
             Ok(()) => {
                 let stream = TcpStream::from(fd);
                 let own = stream.local_addr().ok();
@@ -1054,7 +1039,10 @@ pub(super) fn local_client(ctx: &mut Context, a: &Address, way: Use) -> Result<E
         return unix_datagram(ctx, a, &name, way);
     }
     let address = name.address().map_err(|e| unix_failure(a, &name, &e))?;
-    match UnixStream::connect_addr(&address) {
+    // A listener that is behind with its connections holds this one up.
+    let connected = waited(move || UnixStream::connect_addr(&address));
+    ctx.check()?;
+    match connected {
         Ok(stream) => {
             ctx.log.say(
                 Notice,

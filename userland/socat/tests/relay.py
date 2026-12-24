@@ -296,13 +296,17 @@ class Relay(unittest.TestCase):
             fifo = f"{work}/fifo"
             os.mkfifo(fifo)
             proxy = f"PROXY:{HOST}:target.test:9,proxyport={silent.getsockname()[1]}"
-            for args, stopped in (
-                (["EXEC:sleep 60", proxy], True),
-                (["EXEC:sleep 60", f"OPEN:{fifo}"], True),
-                (["-u", "EXEC:sleep 60", f"EXEC:{work}/missing,nofork"], False),
-                (["-u", "EXEC:sleep 60", f"SHELL:x,nofork,shell={work}/missing"], False),
+            # Without a pause, the signal comes at about the time when the
+            # wait starts, and it must not be lost on either side of that.
+            for args, pause in (
+                (["EXEC:sleep 60", proxy], 0.2),
+                (["EXEC:sleep 60", f"OPEN:{fifo}"], 0.2),
+                *[(["EXEC:sleep 60", f"OPEN:{fifo}"], 0)] * 20,
+                (["-u", "EXEC:sleep 60", f"EXEC:{work}/missing,nofork"], None),
+                (["-u", "EXEC:sleep 60", f"SHELL:x,nofork,shell={work}/missing"], None),
             ):
-                with self.subTest(args=args):
+                stopped = pause is not None
+                with self.subTest(args=args, pause=pause):
                     # Every process that is left holds the pipe open.
                     alive, inherited = os.pipe()
                     proc = subprocess.Popen(
@@ -315,7 +319,7 @@ class Relay(unittest.TestCase):
                             # The program has started, and the wait comes next.
                             while b"forked off child" not in proc.stderr.readline():
                                 self.assertIsNone(proc.poll())
-                            time.sleep(0.2)
+                            time.sleep(pause)
                             proc.terminate()
                         proc.communicate(timeout=5)
                         self.assertEqual(
