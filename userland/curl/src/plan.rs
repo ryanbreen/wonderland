@@ -309,6 +309,7 @@ fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
     let has = |name| opts.is_some_and(|opts| opts.has(name));
     let early = has("fail-early");
     let all = has("parallel");
+    let hurries = has("parallel-immediate");
     let most = opts.and_then(|opts| opts.number("parallel-max"));
     let most = most.filter(|n| *n > 0).map_or(50, |n| n.min(300) as usize);
     let wait = opts.and_then(|opts| super::rate(opts.get("rate")?).ok());
@@ -321,6 +322,7 @@ fn all(operations: Vec<Operation>, shared: &Shared) -> u8 {
         id: 0,
     };
     let code = if all {
+        shared.trunks.prepare(hurries);
         together(&mut jobs, most, early)
     } else {
         in_turn(&mut jobs, wait, early)

@@ -6,6 +6,10 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream},
     os::unix::net::UnixListener,
     process::{Command, Output, Stdio},
+    sync::{
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        Arc, Barrier,
+    },
     thread::{self, JoinHandle},
 };
 
@@ -232,5 +236,155 @@ fn a_reset_does_not_end_a_reply() {
     assert_eq!(done.stdout, b"part");
     let error = String::from_utf8(done.stderr).unwrap();
     assert!(error.contains("NO_ERROR"), "{error}");
+    peer.join().unwrap();
+}
+
+/// What a server of HTTP/2 does with the requests of its connections.
+#[derive(Clone, Copy)]
+struct Manners {
+    /// The most streams at a time.
+    streams: u8,
+    /// It answers once this many requests are there, on all connections.
+    crowd: usize,
+    /// It resets this stream with INTERNAL_ERROR.
+    fails: u32,
+    /// It leaves after this stream of the first connection, and has not looked
+    /// at the later ones.
+    last: u32,
+}
+/// Serve one connection after another, all at the same time. The number of them
+/// is there once curl is done.
+fn crowd(manners: Manners) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    let all = Arc::new(Barrier::new(manners.crowd));
+    thread::spawn(move || loop {
+        let mut stream = listener.accept().unwrap().0;
+        let first = seen.fetch_add(1, Relaxed) == 0;
+        let all = all.clone();
+        thread::spawn(move || {
+            stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+            let mut out = Vec::new();
+            h2::frame(
+                &mut out,
+                h2::SETTINGS,
+                0,
+                0,
+                &[0, 3, 0, 0, 0, manners.streams],
+            );
+            stream.write_all(&out).unwrap();
+            while let Ok(next) = Frame::read(&mut stream) {
+                if next.kind != h2::HEADERS {
+                    continue;
+                }
+                let id = next.stream;
+                if first && id > manners.last {
+                    let mut out = Vec::new();
+                    const GOAWAY: u8 = 7;
+                    let last = [0, 0, 0, manners.last as u8, 0, 0, 0, 0];
+                    h2::frame(&mut out, GOAWAY, 0, 0, &last);
+                    stream.write_all(&out).unwrap();
+                    continue;
+                }
+                let (all, mut stream) = (all.clone(), stream.try_clone().unwrap());
+                thread::spawn(move || {
+                    all.wait();
+                    let (mut block, mut out) = (Vec::new(), Vec::new());
+                    hpack::encode(&mut block, b":status", b"200");
+                    if id == manners.fails {
+                        h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, 2]);
+                    } else {
+                        h2::headers(&mut out, id, &block, false);
+                        h2::frame(&mut out, h2::DATA, h2::END, id, b"ok\n");
+                    }
+                    stream.write_all(&out).unwrap();
+                });
+            }
+        });
+    });
+    (url, count)
+}
+/// Make these transfers at the same time. The result is the number of the
+/// connections, and the sorted statuses of the transfers.
+fn together(manners: Manners, transfers: usize, more: &[&str]) -> (usize, String) {
+    let (url, count) = crowd(manners);
+    let urls = format!("{url}[1-{transfers}]");
+    let own = ["-Z", "--http2-prior-knowledge", "-o", "/dev/null"];
+    let show = ["-w", "%{exitcode}\\n", &urls];
+    let done = curl(&[&own[..], more, &show].concat());
+    let text = String::from_utf8(done.stdout).unwrap();
+    let mut codes: Vec<_> = text.lines().collect();
+    codes.sort();
+    (count.load(Relaxed), codes.join(" "))
+}
+const EASY: Manners = Manners {
+    streams: 100,
+    crowd: 5,
+    fails: 0,
+    last: 1000,
+};
+
+/// None of the replies comes before all the requests are there, so the streams
+/// are open at the same time.
+#[test]
+fn transfers_at_the_same_time_share_a_connection() {
+    let good = "0 0 0 0 0".to_string();
+    assert_eq!(together(EASY, 5, &[]), (1, good.clone()));
+    // The first five have to end before the others can start.
+    let most = together(EASY, 10, &["--parallel-max", "5"]);
+    assert_eq!(most, (1, format!("{good} {good}")));
+    let hurries = together(EASY, 5, &["--parallel-immediate"]);
+    assert_eq!(hurries, (5, good));
+}
+
+/// Another connection takes what is more than the server allows on one.
+#[test]
+fn a_server_limits_the_transfers_on_a_connection() {
+    let few = Manners { streams: 2, ..EASY };
+    assert_eq!(together(few, 5, &[]), (3, "0 0 0 0 0".into()));
+}
+
+#[test]
+fn a_transfer_fails_alone() {
+    let fails = Manners { fails: 3, ..EASY };
+    assert_eq!(together(fails, 5, &[]), (1, "0 0 0 0 92".into()));
+}
+
+/// What a server that leaves did not look at goes to another connection.
+#[test]
+fn a_goodbye_moves_the_later_transfers() {
+    let leaves = Manners { last: 3, ..EASY };
+    assert_eq!(together(leaves, 5, &[]), (2, "0 0 0 0 0".into()));
+}
+
+/// Over HTTP/2, that leaves the connection as it is.
+#[test]
+fn a_refusal_leaves_its_connection() {
+    let (url, peer) = serve(|mut stream| {
+        for id in [1, 3] {
+            if id > 1 {
+                while Frame::read(&mut stream).unwrap().kind != h2::HEADERS {}
+            }
+            let (mut block, mut out) = (Vec::new(), Vec::new());
+            hpack::encode(&mut block, b":status", b"413");
+            h2::headers(&mut out, id, &block, true);
+            stream.write_all(&out).unwrap();
+        }
+        let _ = stream.read_to_end(&mut Vec::new());
+    });
+    let show = ["-w", "%{http_code} %{num_connects} %{size_upload}\\n"];
+    let path = std::env::temp_dir().join(format!("curl-large-{}", std::process::id()));
+    std::fs::write(&path, vec![7; LARGE]).unwrap();
+    let own = ["--http2-prior-knowledge", "-T", path.to_str().unwrap()];
+    let next = ["--next", "-sS", "-m", "10", "--http2-prior-knowledge"];
+    let done = curl(&[&own[..], &show, &[&url], &next, &show, &[&url]].concat());
+    std::fs::remove_file(&path).unwrap();
+    let text = String::from_utf8(done.stdout).unwrap();
+    let rows: Vec<Vec<&str>> = text.lines().map(|row| row.split(' ').collect()).collect();
+    assert_eq!(rows[0][..2], ["413", "1"], "{text}");
+    assert!(rows[0][2].parse::<usize>().unwrap() < LARGE, "{text}");
+    assert_eq!(rows[1], ["413", "0", "0"], "{text}");
     peer.join().unwrap();
 }

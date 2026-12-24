@@ -1,10 +1,12 @@
-use super::server::Server;
+use super::server::{self, Server};
 use super::*;
 use bu_quic::server::Greeting;
 use bu_quic::Connection;
+use bu_quic::Read as Part;
 use bu_tls::fixture::{self, Site};
 use bu_tls::quic::Client;
 use bu_tls::{Authorities, Settings, Trust};
+use std::io::Read;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Instant;
@@ -29,14 +31,83 @@ impl Wire for Pipe {
         }
     }
 }
+/// One request after another over a connection, as a client without threads
+/// makes them.
+struct Exchange {
+    mux: Mux<Pipe>,
+    id: u64,
+    rest: Vec<u8>,
+    out: Vec<u8>,
+    at: usize,
+}
+const LONG: Duration = Duration::from_secs(3600);
+impl Exchange {
+    fn trailer(&mut self) -> Vec<u8> {
+        self.mux.trailer(self.id)
+    }
+    fn alive(&mut self) -> bool {
+        self.mux.fresh() && self.mux.turn(Duration::ZERO).is_ok() && self.mux.open()
+    }
+    fn ask(&mut self, request: &[u8], body: bool) -> io::Result<()> {
+        self.mux.leave(self.id);
+        while !self.mux.open() {
+            self.mux.turn(LONG)?;
+        }
+        self.id = self.mux.ask(request, body, |_| ())?;
+        self.mux.flush()
+    }
+    /// Send a part of the body, and tell whether that was possible.
+    fn feed(&mut self) -> io::Result<bool> {
+        let room = self.mux.room(self.id).unwrap_or(0);
+        let size = room.min(65536).min(self.rest.len());
+        if size == 0 {
+            return Ok(false);
+        }
+        self.mux.part(self.id, &self.rest[..size]);
+        self.rest.drain(..size);
+        if self.rest.is_empty() {
+            self.mux.finish(self.id);
+        }
+        self.mux.flush().map(|()| true)
+    }
+    fn send(&mut self, body: &[u8]) {
+        self.rest = body.to_vec();
+    }
+}
+impl io::Read for Exchange {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.at == self.out.len() && !buf.is_empty() {
+            self.at = 0;
+            self.out.clear();
+            let fed = self.feed()?;
+            match self.mux.read(self.id, &mut self.out)? {
+                Got::Bytes => break,
+                Got::End => return Ok(0),
+                Got::Nothing => {}
+            }
+            // What came with the handshake is here already.
+            let mut result = self.mux.turn(Duration::ZERO);
+            if !(fed || self.mux.ready(self.id) || result.is_err()) {
+                result = self.mux.turn(LONG);
+            }
+            if !self.mux.ready(self.id) {
+                result?;
+            }
+        }
+        let n = (&self.out[self.at..]).read(buf)?;
+        self.at += n;
+        Ok(n)
+    }
+}
+
 /// Connect to a server that does this after its handshake.
-fn meet(serve: impl FnOnce(Server<Pipe>) + Send + 'static) -> io::Result<Exchange<Pipe>> {
+fn meet(serve: impl FnOnce(Server<Pipe>) + Send + 'static) -> io::Result<Exchange> {
     greet(Greeting::Accept, serve)
 }
 fn greet(
     greeting: Greeting,
     serve: impl FnOnce(Server<Pipe>) + Send + 'static,
-) -> io::Result<Exchange<Pipe>> {
+) -> io::Result<Exchange> {
     let ((to_server, server_in), (to_client, client_in)) = (channel(), channel());
     thread::spawn(move || {
         let mut site = Site::default();
@@ -57,13 +128,16 @@ fn greet(
     let wire = Pipe(to_server, client_in);
     let mut end = Endpoint::new(wire, tls, connection, events);
     end.meet()?;
-    Exchange::new(end.with(|wire| wire, Client::settled))
+    Ok(Exchange {
+        mux: Mux::new(end.with(|wire| wire, Client::settled))?,
+        id: 0,
+        rest: Vec::new(),
+        out: Vec::new(),
+        at: 0,
+    })
 }
 fn text(count: usize) -> Vec<u8> {
     (0..count).map(|i| (i * 31 % 251) as u8).collect()
-}
-fn pace() -> Pace {
-    Pace::new(None, None)
 }
 const GET: &[u8] = b"GET /a HTTP/1.1\r\nHost: b\r\nTE: x\r\nCookie: c\r\n\r\n";
 const POST: &[u8] = b"POST /a HTTP/1.1\r\nHost: b\r\n\r\n";
@@ -114,11 +188,11 @@ fn requests_share_a_connection() {
     own.read_to_end(&mut reply).unwrap();
     let want = "HTTP/3 103 \r\nlink: x\r\n\r\nHTTP/3 200 \r\ncontent-length: 5\r\n\r\nhello";
     assert_eq!(String::from_utf8(reply).unwrap(), want);
-    assert_eq!(own.trailer, b"after: all\r\n");
+    assert_eq!(own.trailer(), b"after: all\r\n");
     assert!(own.alive());
     own.ask(POST, true).unwrap();
-    assert_eq!(own.stream(), 4);
-    own.send(&text(3_000_000), pace()).unwrap();
+    assert_eq!(own.id, 4);
+    own.send(&text(3_000_000));
     let mut reply = Vec::new();
     own.read_to_end(&mut reply).unwrap();
     assert!(reply == [b"HTTP/3 200 \r\n\r\n", &text(1_000_000)[..]].concat());
@@ -128,7 +202,7 @@ fn requests_share_a_connection() {
     let mut reply = Vec::new();
     own.read_to_end(&mut reply).unwrap();
     assert!(reply.ends_with(b"content-length: 9\r\n\r\n"));
-    assert!(own.trailer.is_empty());
+    assert!(own.trailer().is_empty());
     own.ask(GET, false).unwrap();
     let error = own.read_to_end(&mut reply).unwrap_err();
     assert_eq!(Fault::of(&error), Some(Fault::Cut));
@@ -152,8 +226,8 @@ fn replies_during_a_body() {
                 while server.end.connection.read(stream, &mut body) != Part::End {
                     server.end.pump(Duration::from_secs(1)).unwrap();
                 }
-                let head = body.len() - 3_000_000;
-                assert!(body[head..] == text(3_000_000));
+                let request = Buffer { bytes: body, at: 0 };
+                assert!(server::parse(stream, &request).body == text(3_000_000));
             }
             server.body(stream, b"rest").unwrap();
             server.finish(stream);
@@ -164,7 +238,7 @@ fn replies_during_a_body() {
         })
         .unwrap();
         own.ask(POST, true).unwrap();
-        own.send(&text(3_000_000), pace()).unwrap();
+        own.send(&text(3_000_000));
         let mut reply = Vec::new();
         own.read_to_end(&mut reply).unwrap();
         assert!(reply.ends_with(b"\r\n\r\npartrest"));
@@ -256,6 +330,11 @@ fn broken_servers() {
             server.end.connection.write(stream, &bytes);
             server.finish(stream);
             server.linger();
+            // A reply that makes no sense ends its stream alone (section 4.1.2).
+            let code = match code {
+                code::MESSAGE => code::NO_ERROR,
+                code => code,
+            };
             let want = bu_quic::Fault::Closed {
                 code,
                 application: true,
@@ -396,4 +475,79 @@ fn a_header_waits_for_the_table() {
     assert!(reply == [head, &text(BODY)[..]].concat());
     // The limit of a stream, and what little the others have.
     assert!(sent.recv().unwrap() < (10 << 20) + 100);
+}
+
+/// Replies at the same time, of which one makes no sense, and one never
+/// comes.
+#[test]
+fn replies_at_the_same_time() {
+    let mut own = meet(|mut server| {
+        server.settle(&[]);
+        let ids: Vec<u64> = (0..4).map(|_| server.start().unwrap()).collect();
+        for &id in ids.iter().rev().take(3) {
+            let status = if id == 4 { "20" } else { "200" };
+            server.header(id, &[(":status", status)]);
+        }
+        for part in text(300_000).chunks(7000) {
+            server.body(ids[2], part).unwrap();
+            server.body(ids[3], &part[1..]).unwrap();
+        }
+        server.finish(ids[2]);
+        server.finish(ids[3]);
+        server.linger();
+        let connection = &server.end.connection;
+        assert_eq!(connection.refused(ids[1]), Some(code::MESSAGE));
+        assert_eq!(connection.refused(ids[0]), Some(code::CANCELED));
+    })
+    .unwrap();
+    let mux = &mut own.mux;
+    let ids: Vec<u64> = (0..4)
+        .map(|_| mux.ask(GET, false, |_| ()).unwrap())
+        .collect();
+    assert_eq!(ids, [0, 4, 8, 12]);
+    let mut texts = [Vec::new(), Vec::new()];
+    while !(mux.done(8) && mux.done(12)) {
+        mux.turn(Duration::from_millis(1)).unwrap();
+        for (id, text) in [8, 12].into_iter().zip(&mut texts) {
+            let mut part = Vec::new();
+            mux.read(id, &mut part).unwrap();
+            text.extend(part);
+        }
+    }
+    assert!(texts[0].ends_with(&text(300_000)));
+    assert_eq!(texts[0].len() - texts[1].len(), 43);
+    let error = mux.read(4, &mut Vec::new()).unwrap_err();
+    let bad = Fault::Protocol(code::MESSAGE, "invalid header");
+    assert_eq!(Fault::of(&error), Some(bad));
+    assert_eq!(mux.read(0, &mut Vec::new()).unwrap(), Got::Nothing);
+    assert_eq!((mux.heard(0), mux.heard(8)), ((false, false), (true, true)));
+    mux.leave(0);
+    mux.turn(Duration::from_millis(50)).unwrap();
+}
+
+/// The end of a connection can come right after the last fields of a reply.
+#[test]
+fn a_goodbye_after_the_trailer() {
+    let (say, over) = channel();
+    let mut own = meet(move |mut server| {
+        server.settle(&[]);
+        let stream = server.start().unwrap();
+        server.header(stream, &[(":status", "200")]);
+        server.body(stream, b"all").unwrap();
+        server.end.pump(Duration::ZERO).unwrap();
+        // The end of the stream comes by itself.
+        server.header(stream, &[("after", "all")]);
+        server.end.pump(Duration::ZERO).unwrap();
+        server.finish(stream);
+        server.end.pump(Duration::ZERO).unwrap();
+        server.end.close(code::NO_ERROR, true);
+        say.send(()).unwrap();
+    })
+    .unwrap();
+    own.ask(GET, false).unwrap();
+    over.recv().unwrap();
+    let mut reply = Vec::new();
+    own.read_to_end(&mut reply).unwrap();
+    assert_eq!(reply, b"HTTP/3 200 \r\n\r\nall");
+    assert_eq!(own.trailer(), b"after: all\r\n");
 }

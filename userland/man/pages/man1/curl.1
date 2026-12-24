@@ -462,9 +462,12 @@ Start at most N transfers for each s, m, h, or d. A number can stand before the
 unit, as in 3/15s.
 .TP
 .B \-Z, \-\-parallel, \-\-parallel\-max N, \-\-parallel\-immediate
-Do the transfers at the same time, up to N of them (default 50). Each has a
-connection of its own, so the last option changes nothing. The meter shows one
-line for all.
+Do the transfers at the same time, up to N of them (default 50, and 300 at the most). Those to the
+same place share one connection of HTTP/2 or HTTP/3, for up to 100 of them or as many as the server
+allows. The others wait until the first one knows whether its connection is such a one, and over
+HTTP/1.1 each has its own. With the last option, none of them waits, so each can open a connection.
+A transfer that fails leaves the others and the connection as they are. When a server leaves, those that it did not
+look at move to another connection. The meter shows one line for all.
 .TP
 .B \-\-fail\-early
 Stop at the first transfer that fails, and return its status.
@@ -1252,13 +1255,15 @@ goes unseen. A gzip body can have several members, as gzip(1) writes them, where
 original stops after the first one with status 23. Decompressed gzip and deflate data go out in
 parts of 128 KiB, so a stream of events shows late, even with \-N.
 .PP
-Up to five connections stay open for later requests. One that holds bytes past
-the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
-carries one request at a time, a reply header of up to 64 KiB, interim replies of
-up to 64 KiB together, and no server
-push. Over HTTP/1.1, a reply with status 300 or higher ends a body that is still on
-its way, and the connection with it. After any other reply, the rest of the body goes
-out first.
+Up to five connections of HTTP/1.1, and as many of the later versions, stay open for later requests. One that
+holds bytes past the end of its last HTTP/1.1 reply is closed. Each request over HTTP/2 can have
+a reply header of up to 64 KiB and interim replies of up to 64 KiB together, and no server
+push. A reply with status 300 or higher ends a body that is still on
+its way, and over HTTP/1.1 the connection with it. After any other reply, the rest of the body goes
+out first. Over HTTP/2 and HTTP/3, a server that has sent all of its reply and then takes nothing for five
+seconds does not get that rest, where the original waits for as long as the server does. There
+.B %{size_upload}
+is what went out, where the original adds what it still held.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
