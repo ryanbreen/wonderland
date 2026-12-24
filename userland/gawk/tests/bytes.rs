@@ -80,3 +80,31 @@ fn generated_sum() {
         .unwrap();
     assert_eq!(r.stdout, b"180300\n");
 }
+
+#[test]
+fn in_place_editing_leaves_an_unreadable_file_that_a_rule_skips() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = std::env::temp_dir().join(format!("gawk-inplace-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let locked = dir.join("locked");
+    fs::write(&locked, "keep\n").unwrap();
+    fs::write(dir.join("open"), "2\n").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0)).unwrap();
+    // Root can read it all the same, and then edits it.
+    let readable = fs::read(&locked).is_ok();
+    let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .current_dir(&dir)
+        .args(["-e", "BEGINFILE{if (ERRNO) nextfile}", "-i", "inplace"])
+        .args(["-e", "{print $1*2}", "locked", "open"])
+        .output()
+        .unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o600)).unwrap();
+    let left = fs::read(&locked).unwrap();
+    let edited = fs::read(dir.join("open")).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(edited, b"4\n");
+    if !readable {
+        assert_eq!(left, b"keep\n");
+    }
+}

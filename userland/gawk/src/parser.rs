@@ -16,8 +16,12 @@ pub struct Program {
     /// Where each rule and each function starts in the source.
     pub rule_at: Vec<usize>,
     pub function_at: HashMap<String, usize>,
+    /// Do the rules hold those of the inplace library?
+    pub inplace: bool,
     /// Where the comments start and end, in a program to print.
     pub comments: Vec<(usize, usize)>,
+    /// Where each @namespace starts, and its name, which is empty for awk.
+    pub spaces: Vec<(usize, String)>,
 }
 
 /// Where a statement starts.
@@ -76,6 +80,8 @@ pub enum Stmt {
     NextFile,
     Exit(Option<Expr>),
     Delete(Expr),
+    /// What the inplace library does in its rule of this kind.
+    Inplace(Pattern),
 }
 
 type Parsed<T> = Result<T, String>;
@@ -214,6 +220,20 @@ fn id_start(b: u8) -> bool {
 fn name(s: &str) -> bool {
     s.as_bytes().first().copied().is_some_and(id_start)
 }
+/// The part of a text that is one name, without a namespace.
+pub fn word(s: &str) -> &str {
+    let part = |b: &u8| id_start(*b) || b.is_ascii_digit();
+    let len = if name(s) {
+        s.bytes().take_while(|b| part(b)).count()
+    } else {
+        0
+    };
+    &s[..len]
+}
+/// Names in capitals belong to awk in every namespace.
+pub fn shared(id: &str) -> bool {
+    id.bytes().all(|b| b.is_ascii_uppercase())
+}
 
 fn number_len(s: &str) -> usize {
     if s.starts_with("0x") || s.starts_with("0X") {
@@ -236,7 +256,7 @@ fn number_len(s: &str) -> usize {
 
 // Keep the unconsumed slice at the current token. Depending on context,
 // "/=" may be a single operator or the start of a regexp matching "=".
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Parser<'a> {
     lines_at: &'a [usize],
     program_name: &'a [u8],
@@ -252,6 +272,8 @@ struct Parser<'a> {
     warned: u64,
     /// The namespace, or nothing for awk.
     space_name: &'a str,
+    /// The parameters of the function being read.
+    params: Vec<String>,
     /// The loops and switches around a statement, and the loops alone.
     breaks: usize,
     loops: usize,
@@ -296,6 +318,7 @@ impl<'a> Parser<'a> {
                     id_start(x)
                         || x.is_ascii_digit()
                         || x == b':'
+                            && !self.traditional
                             && (b.get(i + 1) == Some(&b':') && after(i + 2)
                                 || i > 1 && b[i - 1] == b':' && b[i - 2] != b':' && after(i + 1))
                 })
@@ -402,15 +425,20 @@ impl<'a> Parser<'a> {
             Err("expected identifier".into())
         }
     }
-    /// The full name of a variable or function. Names in capitals are awk's.
+    /// The name of a variable. A parameter has no namespace.
+    fn variable(&self, id: &str) -> String {
+        if self.params.iter().any(|p| p == id) {
+            id.into()
+        } else {
+            self.qualified(id)
+        }
+    }
+    /// The full name of a function, or of a variable that is not local.
     fn qualified(&self, id: &str) -> String {
         if let Some(id) = id.strip_prefix("awk::") {
             return id.into();
         }
-        let shared = self.space_name.is_empty()
-            || id.contains("::")
-            || !id.bytes().any(|b| b.is_ascii_lowercase());
-        if shared {
+        if self.space_name.is_empty() || id.contains("::") || shared(id) {
             id.into()
         } else {
             format!("{}::{id}", self.space_name)
@@ -522,15 +550,21 @@ impl<'a> Parser<'a> {
                 self.getline(None)
             }
             // An indirect call: the variable holds the function's name.
-            "@" if !self.traditional && !self.rest[1..].starts_with('/') => {
+            "@" if !self.rest[1..].starts_with('/') => {
                 self.pop();
-                let id = self.ident()?;
-                if self.space || !self.eat("(") {
+                if !name(self.tok) || !self.rest[self.tok.len()..].starts_with('(') {
                     return Err("syntax error".into());
                 }
-                Ok(Expr::Call(format!("@{id}"), self.expr_list(")")?))
+                let id = self.pop();
+                let id = self.variable(id);
+                self.pop();
+                let args = self.expr_list(")")?;
+                if self.traditional {
+                    return Err("indirect function calls are a gawk extension".into());
+                }
+                Ok(Expr::Call(format!("@{id}"), args))
             }
-            "@" if !self.traditional => {
+            "@" => {
                 self.pop();
                 let pattern = Expr::Regex(self.literal(true)?);
                 Ok(Expr::Unary("@".into(), Box::new(pattern)))
@@ -545,7 +579,15 @@ impl<'a> Parser<'a> {
                 Err("syntax error".into())
             }
             s if name(s) => {
+                // Only a quote right after it makes this a mark.
+                let mark = !self.traditional && s == "_" && self.rest[1..].starts_with('"');
                 self.pop();
+                if mark {
+                    return Ok(Expr::Call(
+                        MARK.into(),
+                        vec![Expr::Str(self.literal(false)?)],
+                    ));
+                }
                 let full = s;
                 let s = s.strip_prefix("awk::").unwrap_or(s);
                 let builtin = matches!(
@@ -610,13 +652,10 @@ impl<'a> Parser<'a> {
                         self.qualified(full)
                     };
                     Ok(Expr::Call(id, args))
-                } else if s == "_" && self.tok == "\"" {
-                    // A string to translate.
-                    Ok(Expr::Call(s.into(), vec![Expr::Str(self.literal(false)?)]))
                 } else if s == "length" {
                     Ok(Expr::Call(s.into(), Vec::new()))
                 } else {
-                    Ok(Expr::Var(self.qualified(full)))
+                    Ok(Expr::Var(self.variable(full)))
                 }
             }
             s if s.starts_with(|c: char| c.is_ascii_digit())
@@ -881,9 +920,10 @@ impl<'a> Parser<'a> {
             "for" => {
                 self.pop();
                 self.need("(")?;
-                let mut ahead = *self;
+                let mut ahead = self.clone();
                 let init = if name(ahead.pop()) && ahead.tok == "in" {
-                    let key = Expr::Var(self.ident()?);
+                    let key = self.pop();
+                    let key = Expr::Var(self.variable(key));
                     self.pop();
                     Some(Expr::Binary(
                         "in".into(),
@@ -1038,20 +1078,54 @@ impl<'a> Parser<'a> {
             self.expr().map(Some)
         }
     }
+    /// Does an @ start a directive here? If not, it is an indirect call.
+    fn directive(&self) -> bool {
+        let next = self.rest[1..].trim_ascii_start();
+        !name(next) || self.traditional || matches!(word(next), "namespace" | "include" | "load")
+    }
+    fn namespace(&mut self) -> Parsed<()> {
+        if self.rest[1..].starts_with('/') {
+            return Err("syntax error".into());
+        }
+        self.pop();
+        let known = matches!(self.tok, "namespace" | "include" | "load");
+        if self.traditional || !known || self.pop() != "namespace" || self.tok != "\"" {
+            return Err("syntax error".into());
+        }
+        let quoted = &self.rest[1..];
+        let id = quoted.split('"').next().unwrap_or_default();
+        if id.is_empty() || word(id) != id {
+            return Err(format!(
+                "error: namespace name `{id}' must meet identifier naming rules"
+            ));
+        }
+        self.literal(false)?;
+        self.space_name = if id == "awk" { "" } else { id };
+        Ok(())
+    }
+    /// Add the rules of the inplace library when the program comes to its place.
+    fn inplace(&self, result: &mut Program, at: usize) {
+        if self.keep || result.inplace || self.cfg.inplace.is_none_or(|place| at < place) {
+            return;
+        }
+        result.inplace = true;
+        for kind in [Pattern::Begin, Pattern::BeginFile, Pattern::End] {
+            let action = vec![Stmt::Inplace(kind.clone())];
+            result.rules.push((kind, action));
+            result.rule_at.push(usize::MAX);
+        }
+    }
     fn program(&mut self) -> Parsed<Program> {
         let mut result = Program::default();
         self.separators();
         while !self.tok.is_empty() {
             let start = self.at();
-            if self.tok == "@" {
-                self.pop();
-                if !self.eat("namespace") || self.tok != "\"" {
-                    return Err("syntax error".into());
+            self.inplace(&mut result, start);
+            if self.tok == "@" && self.directive() {
+                self.namespace()?;
+                if !self.cfg.implied.contains(&start) {
+                    result.spaces.push((start, self.space_name.to_owned()));
                 }
-                let quoted = &self.rest[1..];
-                self.literal(false)?;
-                let id = quoted.split('"').next().unwrap_or_default();
-                self.space_name = if id == "awk" { "" } else { id };
             } else if matches!(self.tok, "function" | "func") && !(self.posix && self.tok == "func")
             {
                 self.note(self.tok)?;
@@ -1077,7 +1151,13 @@ impl<'a> Parser<'a> {
                 let mut params = Vec::new();
                 if !self.eat(")") {
                     loop {
-                        let arg = self.ident()?;
+                        if !name(self.tok) {
+                            return Err("expected identifier".into());
+                        }
+                        let arg = self.pop().to_owned();
+                        if arg.contains("::") {
+                            return Err(format!("error: function `{id}': parameter `{arg}' cannot contain a namespace"));
+                        }
                         if arg == id {
                             return Err(format!(
                                 "error: function `{id}': cannot use function name as parameter name"
@@ -1097,7 +1177,9 @@ impl<'a> Parser<'a> {
                 }
                 self.lines();
                 result.function_at.insert(id.clone(), start);
+                self.params = params;
                 let body = self.block()?;
+                let params = std::mem::take(&mut self.params);
                 result.functions.insert(id, (params, body));
             } else {
                 self.action = match self.tok {
@@ -1148,6 +1230,7 @@ impl<'a> Parser<'a> {
             }
             self.separators();
         }
+        self.inplace(&mut result, usize::MAX);
         Ok(result)
     }
 }
@@ -1161,6 +1244,9 @@ fn redirect(s: &str) -> bool {
 
 /// The text ran out, or a line did, where more was needed.
 const END: &str = "unexpected newline or end of string";
+
+/// What a call to translate a string is known by. No function has this name.
+pub const MARK: &str = "_\"";
 
 /// What the first awk lacked.
 const OLD: [&str; 22] = [
@@ -1229,6 +1315,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         cfg,
         warned: 0,
         space_name: "",
+        params: Vec::new(),
         breaks: 0,
         loops: 0,
         closed: 0,
@@ -1297,7 +1384,7 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
     let err = match err {
         "unterminated string" => err,
         _ if err.ends_with("nested includes") => err,
-        _ if err.contains("number of arguments") => {
+        _ if err.contains("number of arguments") || err.starts_with("indirect") => {
             at = p.closed;
             err
         }

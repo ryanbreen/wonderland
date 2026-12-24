@@ -33,7 +33,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | grep 3.11-4+b1 | 1 | `grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 114 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | unknown (Homebrew) | 72 | `awk gawk` |
-| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | gawk 1:5.2.1-2+b2 | 21 | `awk gawk` |
+| [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | gawk 1:5.2.1-2+b2 | 31 | `awk gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | findutils 4.10.0-3, locate 4.10.0-3 | 35 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
@@ -146,7 +146,7 @@ system: see [the next section](#cases-that-differ-by-system).
 | `dc` | GNU bc 1.08.2 (23), GNU bc 1.07.1 (2) |  |
 | `diff` | GNU Diffutils 3.8 (31), GNU Diffutils 3.10 (19) |  |
 | `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (16) |  |
-| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (19) |  |
+| `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (29) |  |
 | `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (1) |  |
 | `tput` | GNU ncurses 6.6 (15), GNU ncurses 6.4 (3), GNU ncurses 6.5+20250216 (1) |  |
 | `tset` | GNU ncurses 6.4 (2), GNU ncurses 6.5+20250216 (1) |  |

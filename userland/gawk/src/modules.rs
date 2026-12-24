@@ -117,7 +117,17 @@ impl Evaluator<'_> {
         let mut values = Vec::new();
         for (i, arg) in args.iter().enumerate() {
             values.push(if i == array {
-                Arr(self.array(arg).await?)
+                match self.array(arg).await {
+                    Ok(array) => Arr(array),
+                    Err(Flow::Error(_)) => {
+                        self.warn(match name {
+                            "stat" => "stat: second argument is not an array",
+                            _ => "intdiv: third argument must be an array",
+                        });
+                        return Ok(Num(-1.));
+                    }
+                    Err(flow) => return Err(flow),
+                }
             } else {
                 self.eval(arg).await?
             });
@@ -160,6 +170,7 @@ impl Evaluator<'_> {
                 let Arr(array) = &values[1] else {
                     unreachable!()
                 };
+                array.borrow_mut().clear();
                 let found = status(&path, follow).map(|items| {
                     *array.borrow_mut() = items;
                     Num(0.)
@@ -298,6 +309,7 @@ impl Vm {
                 .map_err(|_| Flow::from("intdiv: argument is not a number"))
         };
         let (a, b) = (whole(a)?, whole(b)?);
+        array.borrow_mut().clear();
         if b.is_zero() {
             self.warn("intdiv: division by zero attempted");
             return Ok(Num(-1.));
@@ -414,23 +426,24 @@ impl Vm {
         result
     }
     /// What -i inplace does before each file.
-    pub(super) fn begin_file(&mut self, path: &[u8]) -> Res<()> {
-        self.end_edit()?;
-        if !self.cfg.inplace || !self.global("inplace::enable").truth() {
+    pub(super) fn begin_file(&mut self) -> Res<()> {
+        self.end_edit("inplace:57: ")?;
+        if !self.global("inplace::enable").truth() {
             return Ok(());
         }
         self.line = 0;
         self.library = "inplace:59: ";
-        self.edited = Some(path.to_vec());
-        self.begin(path)
+        let path = self.global("FILENAME").text();
+        self.edited = Some(path.clone());
+        self.begin(&path)
     }
-    /// What -i inplace does before the next file, and before the END rules.
-    pub(super) fn end_edit(&mut self) -> Res<()> {
+    /// What -i inplace does before the next file, and among the END rules.
+    pub(super) fn end_edit(&mut self, library: &'static str) -> Res<()> {
         let Some(path) = self.edited.take() else {
             return Ok(());
         };
         self.line = 0;
-        self.library = "inplace:66: ";
+        self.library = library;
         let mut suffix = self.global("inplace::suffix");
         if matches!(suffix, Unset) {
             suffix = self.global("INPLACE_SUFFIX");

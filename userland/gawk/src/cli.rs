@@ -37,7 +37,10 @@ pub struct Config {
     /// Modules loaded with -l or @load, and libraries read with -i or @include.
     pub modules: Vec<String>,
     pub libraries: Vec<String>,
-    pub inplace: bool,
+    /// Where the source has the inplace library, and each @namespace that
+    /// only puts the namespace back after a file.
+    pub inplace: Option<usize>,
+    pub implied: Vec<usize>,
     /// Program files, and the file and line of each line of the source. The
     /// first file is the command line.
     pub files: Vec<String>,
@@ -218,25 +221,40 @@ pub fn assignment(word: &[u8], bytes: bool) -> Option<(String, Vec<u8>)> {
     ))
 }
 
+/// Refuse a namespace in an assignment where there are none.
+pub fn unqualified(word: &[u8], traditional: bool) -> Option<String> {
+    let name = word.split(|&b| b == b'=').next()?;
+    let refused = traditional && word.contains(&b'=') && name.windows(2).any(|w| w == b"::");
+    refused.then(|| {
+        let name = name.diagnostic();
+        format!("error: identifier {name}: qualified names not allowed in traditional / POSIX mode")
+    })
+}
+
 #[derive(Default)]
 struct Sources {
     loaded: HashSet<PathBuf>,
     text: String,
     modules: Vec<String>,
     libraries: Vec<String>,
-    inplace: bool,
+    inplace: Option<usize>,
+    implied: Vec<usize>,
+    traditional: bool,
+    /// The place and the line of the first @include or @load.
+    directive: Option<(String, String)>,
     files: Vec<String>,
     lines: Vec<(usize, usize)>,
 }
 
-fn locate(name: &OsStr) -> PathBuf {
+fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     if name.as_bytes().contains(&b'/') {
         return PathBuf::from(name);
     }
     let search = env::var_os("AWKPATH")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| ".:/usr/share/awk".into());
-    for suffix in ["", ".awk"] {
+    let suffixes: &[&str] = if traditional { &[""] } else { &["", ".awk"] };
+    for suffix in suffixes {
         for dir in env::split_paths(&search) {
             let mut file = name.to_owned();
             file.push(suffix);
@@ -276,8 +294,10 @@ impl Sources {
         Ok(())
     }
     fn library(&mut self, name: &OsStr, depth: usize) -> Result<(), Vec<u8>> {
-        if name == "inplace" || name == "inplace.awk" {
-            self.inplace = true;
+        if name == "inplace" && !self.traditional || name == "inplace.awk" {
+            self.inplace.get_or_insert(self.text.len());
+            let line = "@load \"inplace\"".to_owned();
+            self.directive.get_or_insert(("inplace:30".into(), line));
             return self.load(b"inplace");
         }
         self.libraries
@@ -289,7 +309,7 @@ impl Sources {
         let path = if stdin {
             PathBuf::from("-")
         } else {
-            locate(name)
+            locate(name, self.traditional)
         };
         let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         if !self.loaded.insert(identity) && once {
@@ -339,7 +359,7 @@ impl Sources {
                     .strip_prefix('"')
                     .and_then(|s| s.split_once('"'))
                 else {
-                    return Err(format!("syntax error in @{prefix}").into_bytes());
+                    break;
                 };
                 let tail = tail.trim_ascii_start();
                 if !matches!(tail.chars().next(), None | Some('#' | ';')) {
@@ -347,6 +367,11 @@ impl Sources {
                 }
                 let tail = tail.trim_start_matches(';');
                 let name = raw(name);
+                if self.directive.is_none() {
+                    let at = self.files[file].as_str();
+                    let at = if file == 0 { "cmd. line" } else { at };
+                    self.directive = Some((format!("{at}:{}", place.1), line.to_owned()));
+                }
                 if prefix == "load" {
                     self.load(&name)?;
                 } else {
@@ -361,6 +386,7 @@ impl Sources {
                 }
                 // The library had a namespace of its own.
                 if space != "awk" {
+                    self.implied.push(self.text.len());
                     self.text.push_str(&format!("@namespace \"{space}\";"));
                 }
                 rest = tail;
@@ -370,6 +396,7 @@ impl Sources {
             self.lines.push(place);
         }
         if space != "awk" {
+            self.implied.push(self.text.len());
             self.text.push_str("@namespace \"awk\"\n");
             self.lines.push((file, src.lines().count()));
         }
@@ -436,6 +463,8 @@ fn parse_options(
         ..Sources::default()
     };
     let mut main = false;
+    let mut loads = false;
+    let mut listings = Vec::new();
     while let Some(arg) = args.first() {
         if config.exec {
             break;
@@ -508,13 +537,19 @@ fn parse_options(
                     main = true;
                 }
                 "posix" => config.posix = true,
-                "traditional" => config.traditional = true,
+                "traditional" => {
+                    config.traditional = true;
+                    sources.traditional = true;
+                }
                 "sandbox" => config.sandbox = true,
                 "bignum" => config.big = true,
                 "non-decimal-data" => config.non_decimal = true,
                 "csv" => config.csv = true,
                 "characters-as-bytes" => config.bytes = true,
-                "load" => sources.load(bytes)?,
+                "load" => {
+                    sources.load(bytes)?;
+                    loads = true;
+                }
                 "debug" | "trace" => {
                     return Err(
                         format!("fatal: --{} is not supported in this build", opt.name)
@@ -543,6 +578,7 @@ fn parse_options(
                     } else {
                         value.to_owned()
                     });
+                    listings.extend(file.clone());
                     if opt.name == "profile" {
                         config.profile = file;
                     } else {
@@ -579,20 +615,25 @@ fn parse_options(
         let bytes = value.as_slice();
         let s = syntax(bytes);
         match kind {
-            "assign" => config
-                .vars
-                .push(assignment(bytes, config.bytes).ok_or_else(|| {
-                    if !bytes.contains(&b'=') {
-                        return b"option requires an assignment -- 'v'".to_vec();
-                    }
-                    let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
-                    [
-                        b"fatal: \x60".as_slice(),
-                        var,
-                        b"' is not a legal variable name",
-                    ]
-                    .concat()
-                })?),
+            "assign" => {
+                if let Some(e) = unqualified(bytes, config.traditional) {
+                    return Err(e.into_bytes());
+                }
+                config
+                    .vars
+                    .push(assignment(bytes, config.bytes).ok_or_else(|| {
+                        if !bytes.contains(&b'=') {
+                            return b"option requires an assignment -- 'v'".to_vec();
+                        }
+                        let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
+                        [
+                            b"fatal: \x60".as_slice(),
+                            var,
+                            b"' is not a legal variable name",
+                        ]
+                        .concat()
+                    })?)
+            }
             "field-separator" => config.vars.push((
                 "FS".into(),
                 if config.traditional && !config.posix && s == "t" {
@@ -610,10 +651,38 @@ fn parse_options(
     if config.sandbox && !sources.modules.is_empty() {
         return Err("fatal: extensions are not allowed in sandbox mode".into());
     }
+    if config.traditional {
+        if loads {
+            return Err("fatal: -l / @load are gawk extensions".into());
+        }
+        if let Some((place, line)) = sources.directive {
+            let gap = line.len() - line.trim_ascii_start().len() + 1;
+            let gap: String = line[..gap]
+                .chars()
+                .map(|c| if c == '\t' { c } else { ' ' })
+                .collect();
+            let line = raw(&line).diagnostic().to_string();
+            return Err(
+                format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error").into_bytes(),
+            );
+        }
+    }
+    if config.profile.is_some() && config.pretty.take().is_some() {
+        // The profile goes to the file named last, and the others are empty.
+        eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
+        config.profile = listings.pop();
+        for file in listings {
+            let screen = file == "-" || file == "/dev/stdout";
+            if !screen && Some(&file) != config.profile.as_ref() {
+                let _ = fs::write(file, "");
+            }
+        }
+    }
     config.source = sources.text;
     config.modules = sources.modules;
     config.libraries = sources.libraries;
     config.inplace = sources.inplace;
+    config.implied = sources.implied;
     config.files = sources.files;
     config.lines = sources.lines;
     match config.lint {

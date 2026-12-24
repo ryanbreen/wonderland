@@ -18,6 +18,7 @@ struct Printer<'a> {
     /// The comments still to come, by where they start and end.
     comments: std::iter::Peekable<std::vec::IntoIter<(usize, usize)>>,
     last: Last,
+    names: Names,
     out: String,
 }
 
@@ -25,6 +26,8 @@ struct Printer<'a> {
 struct Part<'a> {
     item: Item<'a>,
     at: usize,
+    /// The namespace that starts here, and the text that says so.
+    space: Option<(String, String)>,
     leads: String,
     comments: Vec<(usize, usize)>,
 }
@@ -35,6 +38,7 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         counts,
         comments: Vec::new().into_iter().peekable(),
         last: Last::Other,
+        names: Names::default(),
         out: String::new(),
     };
     let (top, mut parts, end) = p.divide(program);
@@ -46,7 +50,7 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         }
     }
     for module in &cfg.modules {
-        let word = if cfg.inplace && module == "inplace" {
+        let word = if cfg.inplace.is_some() && module == "inplace" {
             "include"
         } else {
             "load"
@@ -76,6 +80,7 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
             if counts.is_some() && std::mem::take(&mut first) {
                 p.out += &format!("\t# {title}\n\n");
             }
+            p.enter(part.space.take());
             p.out += &part.leads;
             p.comments = std::mem::take(&mut part.comments).into_iter().peekable();
             p.rule(pattern, body, part.at);
@@ -102,24 +107,22 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
     }
     for (name, part) in functions {
         let (params, body) = &program.functions[name];
+        p.enter(part.space);
+        let shown = p.names.name(name);
+        p.names.params = params.clone();
         p.out.push('\n');
         p.out += &part.leads;
         p.comments = part.comments.into_iter().peekable();
         p.line(
             0,
             p.count(part.at, 0),
-            &format!("function {name}({})", params.join(", ")),
+            &format!("function {shown}({})", params.join(", ")),
         );
         p.line(0, None, "{");
         p.block(1, body);
         p.line(0, None, "}");
     }
     raw(&p.out)
-}
-
-/// Print arguments, separated by commas.
-fn list(args: &[Expr]) -> String {
-    args.iter().map(text).collect::<Vec<_>>().join(", ")
 }
 
 fn enclosed(yes: bool, s: String) -> String {
@@ -138,103 +141,155 @@ fn joined(e: &Expr) -> bool {
     matches!(e, Expr::Binary(op, ..) if op == " ")
 }
 
-fn text(e: &Expr) -> String {
-    match e {
-        Expr::Num(s) => s.clone(),
-        Expr::Str(s) => quoted(s),
-        Expr::Regex(s) => format!("/{}/", syntax(s)),
-        Expr::Var(s) => s.clone(),
-        Expr::Field(e) => format!("${}", text(e)),
-        Expr::Index(e, args) => format!("{}[{}]", text(e), list(args)),
-        Expr::Paren(e) => format!("({})", text(e)),
-        Expr::Tuple(args) => format!("({})", list(args)),
-        Expr::Call(name, args) => {
-            let more = match (name.as_str(), args.len()) {
-                ("_", _) => return format!("_{}", list(args)),
-                ("length", 0) => "$0",
-                ("sub" | "gsub", 2) | ("gensub", 3) => ", $0",
-                ("split", 2) => ", FS",
-                ("patsplit", 2) => ", FPAT",
-                _ => "",
-            };
-            format!("{name}({}{more})", list(args))
-        }
-        Expr::Unary(op, e) => match op.as_str() {
-            "!" => format!("! {}", text(e)),
-            "-" | "+" => {
-                let inner = matches!(&**e, Expr::Unary(op, _) if matches!(op.as_str(), "-" | "+"));
-                let inner = inner || matches!(**e, Expr::Binary(..));
-                format!("{op}{}", enclosed(inner, text(e)))
-            }
-            _ => match op.strip_prefix("post") {
-                Some(op) => format!("{}{op}", text(e)),
-                None => format!("{op}{}", text(e)),
-            },
-        },
-        Expr::Binary(op, a, b) => {
-            let wrap = |e: &Expr| match op.as_str() {
-                " " => arithmetic(e) || matches!(e, Expr::Getline(..)),
-                "~" | "!~" => arithmetic(e) || joined(e),
-                _ => false,
-            };
-            let negative = op == "^"
-                && matches!(&**b, Expr::Unary(op, e) if op == "-" && !matches!(**e, Expr::Num(_)));
-            let left = enclosed(wrap(a), text(a));
-            let right = enclosed(wrap(b) || negative, text(b));
-            if op == " " {
-                format!("{left} {right}")
-            } else {
-                format!("{left} {op} {right}")
-            }
-        }
-        Expr::Ternary(a, b, c) => format!("{} ? {} : {}", text(a), text(b), text(c)),
-        Expr::Getline(target, from) => {
-            let mut s = String::from("getline");
-            if let Some(e) = target {
-                s = format!("{s} {}", text(e));
-            }
-            match from {
-                Some((op, e)) if op == "<" => format!("{s} < {}", enclosed(joined(e), text(e))),
-                Some((op, e)) => format!("{} {op} {s}", enclosed(joined(e), text(e))),
-                None => s,
-            }
-        }
-    }
+/// The line that starts a namespace, with the comments that follow it.
+fn directive(name: &str, tab: &str, notes: &str) -> String {
+    let name = if name.is_empty() { "awk" } else { name };
+    let gap = if notes.is_empty() { "\n" } else { "\t" };
+    format!("\n{tab}@namespace \"{name}\"{gap}{notes}\n")
 }
 
-/// A statement without a body.
-fn simple(stmt: &Stmt) -> String {
-    let value = |word: &str, e: &Option<Expr>| match e {
-        None => word.to_owned(),
-        Some(e) => {
-            let s = text(e);
-            let wrap = matches!(e, Expr::Binary(..) | Expr::Ternary(..));
-            format!("{word} {}", enclosed(wrap && !s.starts_with('('), s))
+/// Where the printer is, which decides how much of each name it writes.
+#[derive(Default)]
+struct Names {
+    /// The namespace, or nothing for awk.
+    space: String,
+    params: Vec<String>,
+}
+
+impl Names {
+    /// The name of a variable or function as the source would have it here.
+    fn name(&self, id: &str) -> String {
+        let local = |id: &str| self.params.iter().any(|p| p == id);
+        if self.space.is_empty() || local(id) || parser::shared(id) {
+            return id.to_owned();
         }
-    };
-    match stmt {
-        Stmt::Expr(e) => text(e),
-        Stmt::Print(formatted, args, to) => {
-            let word = if *formatted { "printf" } else { "print" };
-            let args = list(args);
-            match to {
-                None if args.is_empty() => word.into(),
-                None => format!("{word} {args}"),
-                Some((op, e)) => {
-                    let args = enclosed(!args.is_empty() && !args.starts_with('('), args);
-                    let gap = if args.is_empty() { "" } else { &args };
-                    format!("{word}{gap} {op} {}", enclosed(joined(e), text(e)))
+        let Some((space, name)) = id.split_once("::") else {
+            return format!("awk::{id}");
+        };
+        // The short name would be the parameter, or awk's own variable.
+        if space == self.space && !local(name) && !parser::shared(name) {
+            name.to_owned()
+        } else {
+            id.to_owned()
+        }
+    }
+
+    /// Print arguments, separated by commas.
+    fn list(&self, args: &[Expr]) -> String {
+        args.iter()
+            .map(|e| self.text(e))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    fn text(&self, e: &Expr) -> String {
+        match e {
+            Expr::Num(s) => s.clone(),
+            Expr::Str(s) => quoted(s),
+            Expr::Regex(s) => format!("/{}/", syntax(s)),
+            Expr::Var(s) => self.name(s),
+            Expr::Field(e) => format!("${}", self.text(e)),
+            Expr::Index(e, args) => format!("{}[{}]", self.text(e), self.list(args)),
+            Expr::Paren(e) => format!("({})", self.text(e)),
+            Expr::Tuple(args) => format!("({})", self.list(args)),
+            Expr::Call(name, args) => {
+                let more = match (name.as_str(), args.len()) {
+                    (parser::MARK, _) => return format!("_{}", self.list(args)),
+                    ("length", 0) => "$0",
+                    ("sub" | "gsub", 2) | ("gensub", 3) => ", $0",
+                    ("split", 2) => ", FS",
+                    ("patsplit", 2) => ", FPAT",
+                    _ => "",
+                };
+                let name = match name.strip_prefix('@') {
+                    Some(id) => format!("@{}", self.name(id)),
+                    None if modules::BUILTINS.contains(&name.as_str()) => name.clone(),
+                    None => self.name(name),
+                };
+                format!("{name}({}{more})", self.list(args))
+            }
+            Expr::Unary(op, e) => match op.as_str() {
+                "!" => format!("! {}", self.text(e)),
+                "-" | "+" => {
+                    let inner =
+                        matches!(&**e, Expr::Unary(op, _) if matches!(op.as_str(), "-" | "+"));
+                    let inner = inner || matches!(**e, Expr::Binary(..));
+                    format!("{op}{}", enclosed(inner, self.text(e)))
+                }
+                _ => match op.strip_prefix("post") {
+                    Some(op) => format!("{}{op}", self.text(e)),
+                    None => format!("{op}{}", self.text(e)),
+                },
+            },
+            Expr::Binary(op, a, b) => {
+                let wrap = |e: &Expr| match op.as_str() {
+                    " " => arithmetic(e) || matches!(e, Expr::Getline(..)),
+                    "~" | "!~" => arithmetic(e) || joined(e),
+                    _ => false,
+                };
+                let negative = op == "^"
+                    && matches!(&**b, Expr::Unary(op, e) if op == "-" && !matches!(**e, Expr::Num(_)));
+                let left = enclosed(wrap(a), self.text(a));
+                let right = enclosed(wrap(b) || negative, self.text(b));
+                if op == " " {
+                    format!("{left} {right}")
+                } else {
+                    format!("{left} {op} {right}")
+                }
+            }
+            Expr::Ternary(a, b, c) => {
+                format!("{} ? {} : {}", self.text(a), self.text(b), self.text(c))
+            }
+            Expr::Getline(target, from) => {
+                let mut s = String::from("getline");
+                if let Some(e) = target {
+                    s = format!("{s} {}", self.text(e));
+                }
+                match from {
+                    Some((op, e)) if op == "<" => {
+                        format!("{s} < {}", enclosed(joined(e), self.text(e)))
+                    }
+                    Some((op, e)) => format!("{} {op} {s}", enclosed(joined(e), self.text(e))),
+                    None => s,
                 }
             }
         }
-        Stmt::Return(e) => value("return", e),
-        Stmt::Exit(e) => value("exit", e),
-        Stmt::Delete(e) => format!("delete {}", text(e)),
-        Stmt::Break => "break".into(),
-        Stmt::Continue => "continue".into(),
-        Stmt::Next => "next".into(),
-        Stmt::NextFile => "nextfile".into(),
-        _ => String::new(),
+    }
+
+    /// A statement without a body.
+    fn simple(&self, stmt: &Stmt) -> String {
+        let value = |word: &str, e: &Option<Expr>| match e {
+            None => word.to_owned(),
+            Some(e) => {
+                let s = self.text(e);
+                let wrap = matches!(e, Expr::Binary(..) | Expr::Ternary(..));
+                format!("{word} {}", enclosed(wrap && !s.starts_with('('), s))
+            }
+        };
+        match stmt {
+            Stmt::Expr(e) => self.text(e),
+            Stmt::Print(formatted, args, to) => {
+                let word = if *formatted { "printf" } else { "print" };
+                let args = self.list(args);
+                match to {
+                    None if args.is_empty() => word.into(),
+                    None => format!("{word} {args}"),
+                    Some((op, e)) => {
+                        let args = enclosed(!args.is_empty() && !args.starts_with('('), args);
+                        let gap = if args.is_empty() { "" } else { &args };
+                        format!("{word}{gap} {op} {}", enclosed(joined(e), self.text(e)))
+                    }
+                }
+            }
+            Stmt::Return(e) => value("return", e),
+            Stmt::Exit(e) => value("exit", e),
+            Stmt::Delete(e) => format!("delete {}", self.text(e)),
+            Stmt::Break => "break".into(),
+            Stmt::Continue => "continue".into(),
+            Stmt::Next => "next".into(),
+            Stmt::NextFile => "nextfile".into(),
+            _ => String::new(),
+        }
     }
 }
 
@@ -242,11 +297,21 @@ impl<'a> Printer<'a> {
     /// Give each item its comments. The first ones belong to the program.
     fn divide<'p>(&self, program: &'p Program) -> (String, Vec<Part<'p>>, String) {
         if self.counts.is_some() {
-            let parts = program.items().into_iter().map(|item| Part {
-                at: program.start(&item),
-                item,
-                leads: String::new(),
-                comments: Vec::new(),
+            let mut spaces = program.spaces.iter().peekable();
+            let parts = program.items().into_iter().map(|item| {
+                let at = program.start(&item);
+                let mut space = None;
+                while let Some((_, name)) = spaces.next_if(|s| s.0 < at) {
+                    let (_, text) = space.unwrap_or_default();
+                    space = Some((name.clone(), text + directive(name, "\t", "").as_str()));
+                }
+                Part {
+                    at,
+                    item,
+                    space,
+                    leads: String::new(),
+                    comments: Vec::new(),
+                }
             });
             return (String::new(), parts.collect(), String::new());
         }
@@ -255,8 +320,16 @@ impl<'a> Printer<'a> {
         let mut top = String::new();
         let mut block = Vec::new();
         let first = program.items().first().map(|item| program.start(item));
+        let mut spaces = program.spaces.iter().peekable();
+        let space = spaces.peek().map(|s| s.0).filter(|&at| first > Some(at));
         while let Some(&(at, end)) = comments.peek() {
-            let after = block.last().is_none_or(|&(_, end)| !self.apart(end, at));
+            if space.is_some_and(|space| at < space) {
+                block.push((at, end));
+                comments.next();
+                continue;
+            }
+            let after =
+                space.is_none() && block.last().is_none_or(|&(_, end)| !self.apart(end, at));
             if first.is_some_and(|first| at > first) || !after {
                 break;
             }
@@ -287,10 +360,34 @@ impl<'a> Printer<'a> {
                 }
             }
             let mut leads = String::new();
-            self.write(&mut leads, &before);
+            let mut space = None;
+            let mut early = Vec::new();
+            while let Some((start, name)) = spaces.next_if(|s| s.0 < at) {
+                let first = space.is_none();
+                let (_, mut text) = space.unwrap_or_default();
+                let next = spaces.peek().map_or(at, |s| s.0.min(at));
+                let split = before.iter().position(|c| c.0 > *start);
+                let rest = before.split_off(split.unwrap_or(before.len()));
+                // Those in front of a function stay with it.
+                if first && matches!(item, Item::Function(_)) {
+                    early = before;
+                } else {
+                    self.write(&mut text, &before);
+                }
+                before = rest;
+                let split = before.iter().position(|c| c.0 > next);
+                let rest = before.split_off(split.unwrap_or(before.len()));
+                let mut notes = String::new();
+                self.write(&mut notes, &before);
+                before = rest;
+                space = Some((name.clone(), text + directive(name, "", &notes).as_str()));
+            }
+            early.append(&mut before);
+            self.write(&mut leads, &early);
             parts.push(Part {
                 item,
                 at,
+                space,
                 leads,
                 comments: inside,
             });
@@ -298,6 +395,14 @@ impl<'a> Printer<'a> {
         let mut end = String::new();
         self.write(&mut end, &comments.collect::<Vec<_>>());
         (top, parts, end)
+    }
+    /// Write what stands before an item that starts a namespace.
+    fn enter(&mut self, space: Option<(String, String)>) {
+        self.names.params.clear();
+        if let Some((name, text)) = space {
+            self.names.space = name;
+            self.out += &text;
+        }
     }
     /// Is there an empty line between two places?
     fn apart(&self, from: usize, to: usize) -> bool {
@@ -362,15 +467,18 @@ impl<'a> Printer<'a> {
             Pattern::BeginFile => ("BEGINFILE ".to_owned(), None),
             Pattern::EndFile => ("ENDFILE ".to_owned(), None),
             Pattern::Always => (String::new(), self.count(at, 0)),
-            Pattern::Test(e) => (format!("{} ", text(e)), self.count(at, 0)),
-            Pattern::Range(a, b) => (format!("{}, {} ", text(a), text(b)), self.count(at, 0)),
+            Pattern::Test(e) => (format!("{} ", self.names.text(e)), self.count(at, 0)),
+            Pattern::Range(a, b) => (
+                format!("{}, {} ", self.names.text(a), self.names.text(b)),
+                self.count(at, 0),
+            ),
         };
         let matched = self.count(at, 1);
         let shown = matched.filter(|_| !words.is_empty() && counted.is_some());
         let note = shown.map_or_else(String::new, |n| format!(" # {n}"));
         self.open(0, counted, &format!("{words}{{{note}"));
         if let [stmt @ Stmt::Print(..)] = body {
-            self.line(1, matched, &simple(stmt));
+            self.line(1, matched, &self.names.simple(stmt));
         } else {
             self.block(1, body);
         }
@@ -403,7 +511,7 @@ impl<'a> Printer<'a> {
                 self.body(
                     depth,
                     runs,
-                    &format!("while ({}) {{", text(test)),
+                    &format!("while ({}) {{", self.names.text(test)),
                     body,
                     "}",
                 );
@@ -414,13 +522,13 @@ impl<'a> Printer<'a> {
                     runs,
                     "do {",
                     body,
-                    &format!("}} while ({})", text(test)),
+                    &format!("}} while ({})", self.names.text(test)),
                 );
             }
             Stmt::For(init, test, step, body) => {
                 let part = |e: &Option<Expr>, gap: &str| {
                     e.as_ref()
-                        .map_or_else(String::new, |e| gap.to_owned() + &text(e))
+                        .map_or_else(String::new, |e| gap.to_owned() + &self.names.text(e))
                 };
                 let head = if init.is_none() && test.is_none() && step.is_none() {
                     "for (;;) {".to_owned()
@@ -431,18 +539,22 @@ impl<'a> Printer<'a> {
                 self.body(depth, runs, &head, body, "}");
             }
             Stmt::ForIn(key, array, body) => {
-                let head = format!("for ({} in {}) {{", text(key), text(array));
+                let head = format!(
+                    "for ({} in {}) {{",
+                    self.names.text(key),
+                    self.names.text(array)
+                );
                 self.body(depth, runs, &head, body, "}");
             }
             Stmt::Switch(value, arms) => {
                 self.open(
                     depth,
                     self.count(at, 0),
-                    &format!("switch ({}) {{", text(value)),
+                    &format!("switch ({}) {{", self.names.text(value)),
                 );
                 for (i, (label, body)) in arms.iter().enumerate() {
                     let label = match label {
-                        Some(e) => format!("case {}:", text(e)),
+                        Some(e) => format!("case {}:", self.names.text(e)),
                         None => "default:".into(),
                     };
                     self.line(depth, self.count(at, 1 + i), &label);
@@ -452,7 +564,7 @@ impl<'a> Printer<'a> {
                 self.last = Last::Statement;
             }
             stmt => {
-                self.line(depth, self.count(at, 0), &simple(stmt));
+                self.line(depth, self.count(at, 0), &self.names.simple(stmt));
                 self.last = Last::Statement;
             }
         }
@@ -468,7 +580,11 @@ impl<'a> Printer<'a> {
     ) {
         let (all, taken) = (self.count(at, 0), self.count(at, 1));
         let note = taken.map_or_else(String::new, |n| format!(" # {n}"));
-        self.open(depth, all, &format!("{start}if ({}) {{{note}", text(test)));
+        self.open(
+            depth,
+            all,
+            &format!("{start}if ({}) {{{note}", self.names.text(test)),
+        );
         self.block(depth + 1, yes);
         match no {
             [] => {}
