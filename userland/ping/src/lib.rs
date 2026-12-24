@@ -530,7 +530,13 @@ impl<'a> Run<'a> {
         }
         writeln!(out)?;
         self.route.clone_from(&m.options);
-        show::options(out, &mut self.names, &m.options, o.verbose)
+        // A host cannot make ping ask name servers with options of its own.
+        let mut unasked = show::Names::new(true);
+        let names = match o.record {
+            Record::Nothing => &mut unasked,
+            _ => &mut self.names,
+        };
+        show::options(out, names, &m.options, o.verbose)
     }
 
     fn totals(&self, out: &mut impl Write, host: &OsStr, sent: u64) -> io::Result<()> {
@@ -560,8 +566,8 @@ impl<'a> Run<'a> {
 }
 
 /// Open the socket of a run.
-fn open(o: &Options) -> io::Result<Session> {
-    let session = Session::new(o.kind, &o.record.option()).map_err(|e| {
+fn open(o: &Options, number: usize) -> io::Result<Session> {
+    let session = Session::new(o.kind, &o.record.option(), number).map_err(|e| {
         if o.kind == Kind::Echo || e.kind() != io::ErrorKind::PermissionDenied {
             return e;
         }
@@ -571,8 +577,9 @@ fn open(o: &Options) -> io::Result<Session> {
     Ok(session)
 }
 
-fn run(o: &Options, host: &OsStr, ip: Ipv4Addr) -> io::Result<bool> {
-    let mut session = open(o)?;
+/// Ping one host. NUMBER is its place among those on the command line.
+fn run(o: &Options, host: &OsStr, ip: Ipv4Addr, number: usize) -> io::Result<bool> {
+    let mut session = open(o, number)?;
     let mut run = Run::new(o);
     let mut out = io::stdout().lock();
     let start = caught(SIGINT);
@@ -650,7 +657,7 @@ fn all(o: &Options, first: Ipv4Addr) -> Result<ExitCode, OsString> {
             0 => first,
             _ => destination(host).map_err(|_| UNKNOWN)?,
         };
-        good &= run(o, host, ip).map_err(|e| bu_inet::reason(&e))?;
+        good &= run(o, host, ip, index).map_err(|e| bu_inet::reason(&e))?;
         if caught(SIGINT) != start {
             break;
         }

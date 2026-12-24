@@ -129,7 +129,9 @@ A reply whose number is not that of a recent request is ignored. The reference
 shows and counts it.
 .PP
 After an unknown header option in a reply, the reference takes the option's
-second byte for another option. This ping goes on after the option's end.
+second byte for another option. This ping goes on after the option's end. It
+looks up the names of the hosts in an option only with \-R or
+\-\-ip\-timestamp.
 .PP
 The reference waits one second longer than \-W asks for.
 At the end of \-w, the reference sends one more request, which it then counts

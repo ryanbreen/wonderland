@@ -72,10 +72,18 @@ pub struct Session {
     buffer: Vec<u8>,
 }
 
+/// The identifier of a process's conversation of this number. The requests of
+/// each one start with the same sequence number, so a late reply to an earlier
+/// one must differ here. The odd step, 2^16 by the golden ratio, keeps them
+/// apart from those of processes that started at the same time.
+fn identifier(process: u32, number: usize) -> u16 {
+    (process as u16).wrapping_add((number as u16).wrapping_mul(0x9e37))
+}
+
 impl Session {
     /// Open a socket that sends with these IP options. Only an echo can do
-    /// without privilege.
-    pub fn new(kind: Kind, options: &[u8]) -> io::Result<Self> {
+    /// without privilege. NUMBER counts the conversations of this process.
+    pub fn new(kind: Kind, options: &[u8], number: usize) -> io::Result<Self> {
         // Elsewhere than on Linux, an echo socket shows the same packets.
         let raw = match kind {
             Kind::Echo if cfg!(target_os = "linux") => bu_sys::icmp::timestamp_socket(options).ok(),
@@ -93,7 +101,7 @@ impl Session {
                 (socket, raw)
             }
         };
-        let mut id = std::process::id() as u16;
+        let mut id = identifier(std::process::id(), number);
         if LINUX {
             // SO_TIMESTAMP, and for a socket that sees no header or error of
             // its own IP_RECVERR, IP_RECVTTL, and IP_RECVOPTS of ip(7).
@@ -305,6 +313,19 @@ mod tests {
         let check = checksum(&p[at..]);
         p[at + 2..at + 4].copy_from_slice(&check.to_be_bytes());
         p
+    }
+
+    #[test]
+    fn a_reply_to_an_earlier_conversation_is_not_for_this_one() {
+        let mut s = session();
+        let from = Ipv4Addr::new(192, 0, 2, 9);
+        s.id = identifier(0x0001_0102, 0);
+        let late = packet(&[], &[0, 0, 0, 0, 1, 2, 0, 0]);
+        assert!(s.decode(from, &late).is_some());
+        for number in 1..=u16::MAX.into() {
+            s.id = identifier(0x0001_0102, number);
+            assert!(s.decode(from, &late).is_none(), "{number}");
+        }
     }
 
     #[test]
