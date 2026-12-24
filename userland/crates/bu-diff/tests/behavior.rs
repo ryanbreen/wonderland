@@ -62,32 +62,41 @@ fn inserted_block_preserves_unchanged_lines() {
 }
 
 #[test]
-fn minimal_overrides_the_large_file_cutoff() {
+fn swapped_blocks_keep_the_longer_one() {
     // Swapping the outer blocks makes the center row a tempting split.
-    // A shortest script keeps the longer block instead.
-    let left = "left\n".repeat(150);
-    let right = "right\n".repeat(200);
-    let a = format!("{left}center\n{right}");
-    let b = format!("{right}center\n{left}");
-    for (minimal, speed_large_files) in [(false, false), (true, true), (false, true)] {
+    // A shortest script keeps the longer block instead, and Debian 13's diff 3.10
+    // gives it here with and without --minimal and --speed-large-files.
+    for (left, right, minimal, speed_large_files) in [
+        (150, 200, false, false),
+        (150, 200, false, true),
+        (150, 200, true, true),
+        // Past the search budget, which --minimal overrides.
+        (200, 260, true, false),
+        (200, 260, true, true),
+    ] {
+        let shortest = 2 * (left + 1);
+        let left = "left\n".repeat(left);
+        let right = "right\n".repeat(right);
+        let a = format!("{left}center\n{right}");
+        let b = format!("{right}center\n{left}");
         let options = Options {
             minimal,
             speed_large_files,
             ..Default::default()
         };
         let d = compare(a.as_bytes(), b.as_bytes(), &options);
-        if minimal || !speed_large_files {
-            assert_eq!(d.distance(), 302);
-        } else {
-            let patch = d.render(Format::Unified(3), [b"a", b"b"], false).unwrap();
-            assert!(patch.split(|&c| c == b'\n').any(|line| line == b" center"));
-            assert_eq!(
-                apply(a.as_bytes(), &patch, PatchOptions::default())
-                    .unwrap()
-                    .bytes,
-                b.as_bytes()
-            );
-        }
+        assert_eq!(
+            d.distance(),
+            shortest,
+            "minimal={minimal}, fast={speed_large_files}"
+        );
+        let patch = d.render(Format::Unified(3), [b"a", b"b"], false).unwrap();
+        assert_eq!(
+            apply(a.as_bytes(), &patch, PatchOptions::default())
+                .unwrap()
+                .bytes,
+            b.as_bytes()
+        );
     }
 }
 

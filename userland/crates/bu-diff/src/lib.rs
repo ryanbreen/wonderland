@@ -37,7 +37,8 @@ pub struct Options<'a> {
     pub strip_trailing_cr: bool,
     /// Require a shortest script, even in large-file mode.
     pub minimal: bool,
-    /// Use a smaller search budget on difficult comparisons.
+    /// Assume large files with many small changes. See `FAST_DEPTH`: the measured budget
+    /// is the default one, so for now this chooses the same lines as the default.
     pub speed_large_files: bool,
 }
 
@@ -462,9 +463,21 @@ fn bisect(a: &[usize], b: &[usize], options: &Options) -> (usize, usize) {
     // percentile before filtering, leaving room for harder comparisons
     // without letting the largest rewrites determine the quadratic cost.
     const DEFAULT_DEPTH: isize = 155;
-    // For --speed-large-files cover the largest measured search after
-    // removing absent rows, without the default's extra headroom.
-    const FAST_DEPTH: isize = 51;
+    // With --speed-large-files, Debian 13's diff 3.10 does not search noticeably less. As a
+    // black box, it chose the same lines with the option as without it in all of 3,000
+    // random pairs, 750 pairs of real files, and 117 pairs of 600 to 6,000 lines that were
+    // reordered or drawn at random (about 11,700 changed lines at most). In pairs with small
+    // edits and moved blocks it chose others in 4 of 192 with 3,000 and 20,000 lines, and in
+    // 5 of 24 with 100,000, where the script grew by at most 2.4 percent. It took as long.
+    // Pairs in which we differ from it, both with the option, by our depth:
+    //   depth      51   75  100  155  310  620  1,240
+    //   random     46   14    5    0    0    0      0
+    //   real       35   18    7    3    1    1      0
+    //   reordered  74   71   69   64   53   37     26
+    //   moved     110  107  106  100   81   61     45
+    // More depth comes closer still, but then the option would be slower than the default:
+    // at 1,240 the moved pairs take 3 to 4 times as long. So it has the default's depth.
+    const FAST_DEPTH: isize = DEFAULT_DEPTH;
     let depth = if options.minimal {
         limit
     } else if options.speed_large_files {

@@ -35,13 +35,18 @@ covers at least a quarter of the shorter input. Otherwise use the
 nearest unique shared line if its distance from the midpoint is at most
 a quarter of the combined length. Fall back to the midpoint if neither
 split qualifies. This can produce a longer script. `--speed-large-files`
-lowers the depth limit. `--minimal` searches to overlap.
+has the same depth limit, because the original's choice of lines seldom
+changes with it: the comment at `FAST_DEPTH` in `src/lib.rs` has the
+measurements. `--minimal` searches to overlap.
 
 Compared with the original on 3,000 random pairs of up to 600 lines and on 750 pairs of
 real files, the choice of lines is the same but for splits past the search budget: none
-of the random pairs and 3 of the real ones by default and with `--horizon-lines`, 46 and
-35 with `--speed-large-files`, and none with `--minimal`. With the budget raised to
-5,000, no pair differs.
+of the random pairs and 3 of the real ones by default, with `--horizon-lines`, and with
+`--speed-large-files`, and none with `--minimal`. With the budget raised to 5,000, no
+pair differs. The original searches much deeper than our budget, so on files that are
+mostly reordered or hold large moved blocks our script is often longer: on 192 pairs of
+3,000 and 20,000 lines with small edits and moved blocks, it has 11 percent more changed
+lines in all.
 
 Run `cargo test --manifest-path userland/Cargo.toml -p bu-diff --test history`
 with `bcapture` on PATH or set `BCAPTURE` to its executable. The test
