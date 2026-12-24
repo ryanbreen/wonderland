@@ -462,6 +462,11 @@ pub(crate) fn check(opts: &Options, side: Side, host: &[u8], met: &Met) -> (u8, 
         }
     }
     let pin = side.get(opts, "pinnedpubkey");
+    if pin.is_some_and(|pin| pin.starts_with(b"sha256//")) && trace::on() {
+        let hash = bu_http::auth::base64(&bu_tls::pin::hash(&met.public_key()));
+        let hash = String::from_utf8_lossy(&hash);
+        trace::info(&format!(" public key hash: sha256//{hash}"));
+    }
     if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &met.public_key())) {
         let error = (90, "SSL: public key does not match pinned public key");
         return (verdict, Err(error));

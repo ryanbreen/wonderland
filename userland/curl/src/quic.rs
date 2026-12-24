@@ -103,6 +103,8 @@ impl bu_quic::Wire for Wire {
 }
 pub(crate) type Three = Exchange<Wire>;
 
+/// There is no QUIC over a Unix socket.
+pub(crate) const SOCKET: Error = (96, "QUIC connection error");
 /// Whether a request goes to HTTP/3. If not, there can be a reason, which the
 /// user hears when nothing else works either.
 pub(crate) enum Fit {
@@ -126,18 +128,18 @@ pub(crate) fn fits(opts: &Options, url: &Url, place: &Place, speech: Speech) -> 
             Way::Http => "HTTP/3 is not supported over an HTTP proxy",
             _ => "HTTP/3 is not supported over a SOCKS proxy",
         };
+        if only {
+            return Err((3, text));
+        }
         trace::info(text);
-        return match only {
-            true => Err((3, text)),
-            false => Ok(Fit::No(Some(text))),
-        };
+        return Ok(Fit::No(Some(text)));
     }
     if opts
         .last(&["unix-socket", "abstract-unix-socket"])
         .is_some()
     {
         return match only {
-            true => Err((96, "QUIC connection error")),
+            true => Err(SOCKET),
             false => Ok(Fit::No(None)),
         };
     }
@@ -401,11 +403,11 @@ fn reason(error: io::Error) -> (u8, Error) {
         // The number is the one that OpenSSL gives to this error on Linux.
         return (1, (7, "error:8000006F:system library::Connection refused"));
     }
-    if let Some(error) = shown::failed(&error) {
-        return (1, error);
-    }
     if bu_quic::Fault::of(&error).is_some() {
         return (1, message(7, format!("QUIC: {error}")));
+    }
+    if let Some(error) = shown::failed(&error) {
+        return (1, error);
     }
     let text = super::reason(&error);
     (1, message(7, text.to_string()))
@@ -494,15 +496,13 @@ pub(crate) fn race<T>(
         };
         trace::info(error.1);
         info.heard = true;
+        // The status is that of QUIC, and the text that of the first failure.
         if let Some(first) = earlier {
-            return Err((error.0, first.error.1));
+            return Err(first.error);
         }
         match results.recv() {
             Ok(Ok(met)) => won(met, info),
-            Ok(Err(last)) => {
-                let code = if last.late { 28 } else { last.error.0 };
-                Err((code, error.1))
-            }
+            Ok(Err(last)) => Err((last.error.0, error.1)),
             Err(_) => Err(error),
         }
     })

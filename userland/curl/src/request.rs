@@ -1,7 +1,7 @@
 //! The header of an HTTP request.
 use super::connect::VERSIONS;
 use super::door::Pass;
-use super::{route, split, store, Error, Options, Payload, Result, BAD};
+use super::{route, split, store, trace, Error, Options, Payload, Result, BAD};
 use bu_http::{
     date, h2,
     url::{Scheme, Url},
@@ -97,6 +97,9 @@ pub(crate) struct Ask<'a> {
     pub(crate) tunneled: bool,
     /// Offer to change to HTTP/2 (RFC 7540 section 3.2).
     pub(crate) upgrade: bool,
+    /// The connection speaks HTTP/2 or later, whose frames know where a body
+    /// ends, and whose servers can stop one that they do not want.
+    pub(crate) framed: bool,
     /// Ask for a WebSocket, with this key (RFC 6455 section 4.1).
     pub(crate) socket: Option<&'a [u8]>,
     pub(crate) verb: &'a [u8],
@@ -221,10 +224,14 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
                 custom.push(name);
                 continue;
             }
-            wants |= name == b"transfer-encoding"
-                && value
-                    .split(|b| *b == b',')
-                    .any(|coding| coding.trim_ascii().eq_ignore_ascii_case(b"chunked"));
+            let chunked = |coding: &[u8]| coding.trim_ascii().eq_ignore_ascii_case(b"chunked");
+            if name == b"transfer-encoding" {
+                wants |= value.split(|b| *b == b',').any(chunked);
+                // RFC 9113 section 8.2.2 and RFC 9114 section 4.2.
+                if ask.framed {
+                    continue;
+                }
+            }
             let host = name == b"host";
             let to = if host { &mut buf } else { &mut given };
             to.extend([if host { b"Host" } else { key }, b":", &value, b"\r\n"].concat());
@@ -322,8 +329,15 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     }
     // Whoever gives the field decides on the chunks, with HTTP/1.0 too.
     let decided = custom.iter().any(|name| name == b"transfer-encoding");
-    let chunked = body.is_some_and(|body| wants || !(body.sized || decided || old));
-    if chunked && !wants {
+    let chunked = body.is_some_and(|body| match ask.framed {
+        true => !body.sized,
+        false => wants || !(body.sized || decided || old),
+    });
+    if ask.framed && wants {
+        trace::info(
+            "suppressing chunked transfer encoding on connection using HTTP version 2 or higher",
+        );
+    } else if chunked && !wants && !ask.framed {
         own(&mut buf, b"Transfer-Encoding", b"chunked")?;
     }
     if ask.upgrade {
@@ -380,7 +394,8 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
             own(&mut buf, b"Content-Type", kind)?;
         }
         let changes = ask.upgrade || ask.socket.is_some();
-        if ask.asks && (body.asks || body.bytes.len() > LARGE) && !old && !changes {
+        let large = body.asks || body.bytes.len() > LARGE;
+        if ask.asks && large && !old && !changes && !ask.framed {
             own(&mut buf, b"Expect", b"100-continue")?;
         }
     }
@@ -422,6 +437,7 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             tunneled,
             used: None,
             upgrade: false,
+            framed: false,
             socket: None,
             verb: b"GET",
             body: None,

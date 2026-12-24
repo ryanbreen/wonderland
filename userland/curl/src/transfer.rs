@@ -360,6 +360,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
                 ftp::LEVEL.1,
                 tls::UNKNOWN.1,
                 file::UNSENT.1,
+                super::quic::SOCKET.1,
             ];
             let told = !mute.contains(&error.1) && *error != super::shown::RESET;
             let heard = std::mem::take(&mut info.heard);
@@ -1134,6 +1135,7 @@ impl Try<'_, '_> {
                 tunneled,
                 socket: None,
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
+                framed: !line.old(),
                 verb,
                 body: sends,
                 withheld: nothing.is_some(),

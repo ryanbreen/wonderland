@@ -1416,6 +1416,7 @@ fn carry<T: Streams>(
                 ahead.go();
             }
             None if ahead.is_some_and(Ahead::failed) => {}
+            None if body.is_empty() => trace::info("Request completely sent off"),
             None => ahead::loaded(body, sends.is_ok()),
         }
         meter::sent(body.len());
