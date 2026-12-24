@@ -27,6 +27,8 @@ struct Entry {
     mode: u32,
     grouped_dir: bool,
     link: Option<Box<Link>>,
+    /// Whether an access control list adds to what the mode says.
+    acl: bool,
 }
 
 struct Link {
@@ -166,6 +168,11 @@ impl Listing<'_> {
                 Some(link) if need_type => link.meta.as_ref().is_some_and(Metadata::is_dir),
                 _ => groups_as_directory(&path, mode),
             };
+        // A link that is shown itself has no list.
+        let holds = |default| matches!(bu_sys::acl::get(&path, default, true), Ok(Some(_)));
+        let acl = long
+            && meta.as_ref().is_some_and(|m| !m.is_symlink())
+            && (holds(false) || mode & KIND == DIRECTORY && holds(true));
         Ok(Entry {
             path,
             name,
@@ -173,6 +180,7 @@ impl Listing<'_> {
             mode,
             grouped_dir,
             link,
+            acl,
         })
     }
 }

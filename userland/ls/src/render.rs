@@ -203,7 +203,11 @@ impl Listing<'_> {
             fields.push((o.blocks.format(u128::from(m.blocks()) * 512).into(), false))
         }
         if o.format == Format::Long {
-            fields.push((bu_sys::mode_string(m.mode()).into(), true));
+            let mark = if e.acl { "+" } else { "" };
+            fields.push((
+                format!("{}{mark}", bu_sys::mode_string(m.mode())).into(),
+                true,
+            ));
             fields.push((m.nlink().to_string().into(), false));
             let owner = || {
                 if o.numeric {
