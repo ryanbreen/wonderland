@@ -539,6 +539,13 @@
     {"id": "bad-flush", "argv": ["--flush-timeout=5", "-Flzma", "-c"], "source": "gnu"},
     {"id": "memlimit-fit", "argv": ["-T4", "--memlimit-compress=200MiB", "--no-adjust", "-c"], "source": "gnu", "cross_decode": true},
     {"id": "memlimit-ample", "argv": ["-M", "100MiB", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"},
-    {"id": "memlimit-decode", "argv": ["--memlimit-decompress=100MiB", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"}
+    {"id": "memlimit-decode", "argv": ["--memlimit-decompress=100MiB", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"},
+    {"id": "reader-leaves", "argv": ["-dc", "big.xz"], "source": "gnu", "env": {"LC_ALL": "C"}, "stdout_prefix_bytes": 2, "fixture": "reader-leaves"},
+    {"id": "cut", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "short-tail", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "folder-readonly", "argv": ["ro/b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly", "tree": ["ro"]},
+    {"id": "long-tail", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "bad-next-header", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "cut-padding", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

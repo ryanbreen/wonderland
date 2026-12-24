@@ -21,6 +21,8 @@ pub struct Display {
     tty: RefCell<Option<io::BufReader<File>>>,
     zone: OnceCell<bu_time::Zone>,
     time_width: Cell<usize>,
+    /// The columns from the owner to the size, which a long owner or size widens for good.
+    owner_width: Cell<usize>,
     terminal: OnceCell<bool>,
     /// The prefixes already reported as removed, from names and from link targets.
     removed: RefCell<std::collections::BTreeSet<(bool, Vec<u8>)>>,
@@ -80,6 +82,17 @@ impl Options {
         self.op == b'c' && self.archive == b"-"
             || !self.tar && self.op != b't'
             || self.op == b'x' && self.extraction.stdout
+    }
+
+    /// The time zone of listings.
+    pub(super) fn zone(&self) -> &bu_time::Zone {
+        self.display.zone.get_or_init(|| {
+            if self.display.utc {
+                return bu_time::Zone::utc();
+            }
+            bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
+                .unwrap_or_else(|_| bu_time::Zone::utc())
+        })
     }
 
     /// An unquoted name in the message stream.
@@ -248,13 +261,19 @@ fn mode(e: &Entry) -> Vec<u8> {
         _ if e.hard => b'h',
         _ => b'-',
     };
-    for i in 0..9 {
-        if e.mode & (256 >> i) != 0 {
-            s[1 + i] = b"rwx"[i % 3]
+    s[1..].copy_from_slice(&permissions(e.mode));
+    s
+}
+/// The nine letters of a mode, as ls(1) shows them.
+pub(crate) fn permissions(mode: u32) -> [u8; 9] {
+    let mut s = [b'-'; 9];
+    for (i, letter) in s.iter_mut().enumerate() {
+        if mode & (256 >> i) != 0 {
+            *letter = b"rwx"[i % 3]
         }
     }
-    for (bit, i, c) in [(0o4000, 3, b's'), (0o2000, 6, b's'), (0o1000, 9, b't')] {
-        if e.mode & bit != 0 {
+    for (bit, i, c) in [(0o4000, 2, b's'), (0o2000, 5, b's'), (0o1000, 8, b't')] {
+        if mode & bit != 0 {
             s[i] = if s[i] == b'-' {
                 c.to_ascii_uppercase()
             } else {
@@ -305,31 +324,26 @@ pub(super) fn describe(
         if o.numeric || group.is_empty() {
             group = e.gid.to_string().into_bytes()
         }
-        let zone = o.display.zone.get_or_init(|| {
-            if o.display.utc {
-                return bu_time::Zone::utc();
-            }
-            bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
-                .unwrap_or_else(|_| bu_time::Zone::utc())
-        });
-        let t = bu_time::Timestamp::new(e.mtime.0, 0).map_err(|_| bad("invalid file time"))?;
-        let mut time = zone
+        let mtime = e.own_time.unwrap_or(e.mtime);
+        let t = bu_time::Timestamp::new(mtime.0, 0).map_err(|_| bad("invalid file time"))?;
+        let mut time = o
+            .zone()
             .format(
                 t,
                 if o.display.full_time {
                     "%Y-%m-%d %H:%M:%S"
                 } else if o.tar {
                     "%Y-%m-%d %H:%M"
-                } else if recent(e.mtime.0) {
+                } else if recent(mtime.0) {
                     "%b %e %H:%M"
                 } else {
                     "%b %e  %Y"
                 },
             )
             .map_err(|_| bad("invalid listing date"))?;
-        if o.display.full_time && e.mtime.1 != 0 {
+        if o.display.full_time && mtime.1 != 0 {
             // GNU tar 1.35, fraction capture: omit insignificant zeros.
-            time.push_str(format!(".{:09}", e.mtime.1).trim_end_matches('0'));
+            time.push_str(format!(".{:09}", mtime.1).trim_end_matches('0'));
         }
         if volume {
             out.write_all(b"V---------")?;
@@ -343,12 +357,23 @@ pub(super) fn describe(
         let (user, group) = (o.plain(&user), o.plain(&group));
         if o.tar {
             out.write_all(&[b" ", &user[..], b"/", &group[..]].concat())?;
+            let size = if matches!(e.kind(), CHAR | BLOCK) {
+                let (major, minor) = cpio::parts(e.rdev);
+                format!("{major},{minor}")
+            } else {
+                e.size.to_string()
+            };
             // The list golden places the units digit in column 30.
-            let width = 17usize.saturating_sub(user.len() + group.len()).max(1);
+            let owner = user.len() + group.len() + 2;
+            let whole = (owner + size.len())
+                .max(o.display.owner_width.get())
+                .max(19);
+            o.display.owner_width.set(whole);
+            let width = whole - owner;
             // GNU 1.35 interleave keeps the width of earlier fractional times.
             let time_width = o.display.time_width.get().max(time.len());
             o.display.time_width.set(time_width);
-            write!(out, " {:width$} {time:time_width$} ", e.size)?
+            write!(out, " {size:>width$} {time:time_width$} ")?
         } else {
             write!(out, " {:3} ", e.nlink)?;
             out.write_all(&user)?;
@@ -361,14 +386,17 @@ pub(super) fn describe(
             out.write_all(&group)?;
             // A cpio record's size field holds a symbolic link's target,
             // which the reader moves into the entry's link.
-            let size = if e.kind() == SYM {
-                e.link.len() as u64
-            } else {
-                e.size
+            let size = match e.kind() {
+                SYM => e.link.len().to_string(),
+                CHAR | BLOCK => {
+                    let (major, minor) = cpio::parts(e.rdev);
+                    format!("{major},{minor:4}")
+                }
+                _ => e.size.to_string(),
             };
             write!(
                 out,
-                " {:width$} {time} ",
+                " {:>width$} {time} ",
                 size,
                 width = 16usize.saturating_sub(group.len())
             )?

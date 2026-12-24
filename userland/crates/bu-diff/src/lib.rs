@@ -26,7 +26,9 @@ pub struct Options<'a> {
     pub ignore_case: bool,
     pub tab_width: Option<usize>,
     pub trim_end: bool,
-    pub horizon: Option<usize>,
+    /// How many of the lines that the files share at their start and at their end
+    /// an edit can move over. Give at least the lines of context of the output.
+    pub horizon: usize,
     pub space: Space,
     pub ignore_blank: bool,
     /// Match any compiled -I expression on the original line without LF.
@@ -145,8 +147,8 @@ pub fn compare<'a>(left: &'a [u8], right: &'a [u8], options: &Options) -> Diff<'
                     let s = content(line);
                     (options.ignore_blank
                         && (s.is_empty()
-                            || (options.space != Space::Exact
-                                && s.iter().all(|&x| x.is_ascii_whitespace() || x == 11))))
+                            || (options.space != Space::Exact || options.trim_end)
+                                && s.iter().all(|&x| x.is_ascii_whitespace() || x == 11)))
                         || options.ignore.is_some_and(|matches| matches(s))
                 });
         }
@@ -166,24 +168,12 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
         .collect();
     let mut counts = vec![[0usize; 2]; table.len()];
     drop(table);
+    // Lines that only count as the same do not end the comparison early.
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let rest = a[start..].iter().rev().zip(b[start..].iter().rev());
+    let tail = rest.take_while(|(x, y)| x == y).count();
+    let [start, tail] = [start, tail].map(|n| n.saturating_sub(options.horizon));
     let (a, b) = ids.split_at(a.len());
-    // Keep one context window for sliding edits. tests/history.py checks
-    // the maximum leading context in the captured GNU -u hunks.
-    const UNIFIED_CONTEXT: usize = 3;
-    let horizon = options.horizon.unwrap_or(UNIFIED_CONTEXT);
-    let start = a
-        .iter()
-        .zip(b)
-        .take_while(|(x, y)| x == y)
-        .count()
-        .saturating_sub(horizon);
-    let tail = a[start..]
-        .iter()
-        .rev()
-        .zip(b[start..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count()
-        .saturating_sub(horizon);
     let (a, b) = (&a[start..a.len() - tail], &b[start..b.len() - tail]);
 
     for &id in a {
@@ -195,8 +185,23 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
     // A single shared symbol is the only possible alignment. Even if
     // frequent, every occurrence up to the shorter count can be retained.
     let exact = options.minimal || counts.iter().filter(|c| !c.contains(&0)).take(2).count() < 2;
-    let (x, ix) = candidates(a, &counts, 1, exact);
-    let (y, iy) = candidates(b, &counts, 0, exact);
+    let every = |rows: &[usize]| (rows.to_vec(), (0..rows.len()).collect());
+    // Which of several shortest scripts comes out depends on all of the lines, also on
+    // those that only one file has. The time grows with the square of their number, so
+    // without a match they stay in up to here only: 10,000 take about half a second.
+    const ALONE: usize = 10_000;
+    let alone = |rows: &[usize], other: usize| {
+        let alone = rows.iter().filter(|&&id| counts[id][other] == 0);
+        alone.count()
+    };
+    let ((x, ix), (y, iy)) = if options.minimal && alone(a, 1) + alone(b, 0) <= ALONE {
+        (every(a), every(b))
+    } else {
+        (
+            candidates(a, &counts, 1, exact),
+            candidates(b, &counts, 0, exact),
+        )
+    };
     drop(counts);
     let mut deleted = vec![true; a.len()];
     let mut inserted = vec![true; b.len()];
@@ -239,14 +244,14 @@ fn candidates(
     rows: &[usize],
     counts: &[[usize; 2]],
     side: usize,
-    minimal: bool,
+    exact: bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let freq = |i: usize| counts[rows[i]][side];
     // With this filter, 598 of the 600 revisions that tests/history.py
     // compares match the original, and 590 without it.
     let threshold = 5 << ((rows.len() / 64).max(1).ilog2() / 2);
     let mut keep: Vec<_> = (0..rows.len()).map(|i| freq(i) > 0).collect();
-    if !minimal {
+    if !exact {
         let mut i = 0;
         while i < rows.len() {
             if keep[i] {

@@ -18,6 +18,15 @@ pub(super) fn num(dest: &mut [u8], v: i64, gnu: bool) -> Result<()> {
     }
     Ok(())
 }
+/// Write a number that ustar and v7 may have no room for.
+fn field(dest: &mut [u8], v: i64, gnu: bool, kind: &str) -> Result<()> {
+    let max = (1i64 << (3 * (dest.len() - 1))) - 1;
+    if !gnu && !(0..=max).contains(&v) {
+        eprintln!("tar: value {v} out of {kind} range 0..{max}");
+        return Err(bad(FAILED));
+    }
+    num(dest, v, gnu)
+}
 pub(super) fn emit(w: &mut impl Write, h: &mut Block) -> Result<()> {
     let sum = checksum(h);
     put(&mut h[148..156], format!("{sum:06o}\0 ").as_bytes());
@@ -96,6 +105,10 @@ pub fn header(
     let mut map = vec![];
     let sparse_name;
     let mut name = &e.name[..];
+    let long = |why: &str| {
+        let reason = format!("file name is too long ({why}); not dumped");
+        extract::refused(true, &e.name, &reason)
+    };
     let rules = &settings.pax;
     let mut size = e.stored;
     let mut flag = match e.kind() {
@@ -159,22 +172,30 @@ pub fn header(
             let pos = (0..name.len().min(156))
                 .rev()
                 .find(|&i| name[i] == b'/' && i + 1 < name.len() && name.len() - i <= 101)
-                .ok_or_else(|| bad("name too long for ustar"))?;
+                .ok_or_else(|| {
+                    long(if name.len() > 256 {
+                        "max 256"
+                    } else {
+                        "cannot be split"
+                    })
+                })?;
             put(&mut h[345..500], &name[..pos]);
             name = &name[pos + 1..]
+        } else if kind == b'L' {
+            return Err(long("max 99"));
         } else {
-            return Err(bad("name too long for tar format"));
+            return Err(edit::operand_error(v, "link name is too long; not dumped")?);
         }
     }
     put(&mut h[..100], name);
     put(&mut h[157..257], &e.link);
     h[156] = flag;
     num(&mut h[100..108], i64::from(e.mode & 0o7777), gnu)?;
-    for (pos, width, key, v) in [
-        (108, 8, "uid", i64::from(e.uid)),
-        (116, 8, "gid", i64::from(e.gid)),
-        (124, 12, "size", number(size)?),
-        (136, 12, "mtime", e.mtime.0),
+    for (pos, width, key, v, kind) in [
+        (108, 8, "uid", i64::from(e.uid), "uid_t"),
+        (116, 8, "gid", i64::from(e.gid), "gid_t"),
+        (124, 12, "size", number(size)?, "off_t"),
+        (136, 12, "mtime", e.mtime.0, "time_t"),
     ] {
         let dest = &mut h[pos..pos + width];
         if pax && (v < 0 || v >= 1i64 << (3 * (width - 1)) || (key == "mtime" && e.mtime.1 != 0)) {
@@ -193,7 +214,7 @@ pub fn header(
             };
             num(dest, base, false)?
         } else {
-            num(dest, v, gnu)?
+            field(dest, v, gnu, kind)?
         }
     }
     if f != Format::V7 {

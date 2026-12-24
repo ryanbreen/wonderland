@@ -6,7 +6,7 @@ use std::{
     io::{self, Write},
     ops::Range,
     os::unix::ffi::OsStrExt,
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
 };
 
 pub type Edit = (Range<usize>, Range<usize>);
@@ -73,6 +73,25 @@ pub fn compare_with(
     )
 }
 
+fn said(program: &OsStr, what: &str) -> String {
+    format!("subsidiary program '{}' {what}", program.to_string_lossy())
+}
+
+/// What is wrong with a run of `program`, which may end with a status up to `most`.
+pub fn failure(program: &OsStr, run: io::Result<ExitStatus>, most: i32) -> Option<String> {
+    let what = match run.map(|status| status.code()) {
+        Ok(Some(code)) if code <= most => return None,
+        // A shell ends with these where it cannot run a program.
+        Ok(Some(127)) => "not found",
+        Ok(Some(126)) => "could not be invoked",
+        Ok(Some(code)) => &format!("failed (exit status {code})"),
+        Ok(None) => "failed",
+        Err(e) if e.kind() == io::ErrorKind::NotFound => "not found",
+        Err(_) => "could not be invoked",
+    };
+    Some(said(program, what))
+}
+
 /// Put `to` in the first place that has `from`.
 fn replace(text: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
     match text.windows(from.len()).position(|part| part == from) {
@@ -89,31 +108,27 @@ fn consult<'a>(
     input: Stdio,
     lines: [usize; 2],
 ) -> Result<Vec<Edit>, Refusal> {
-    let failed = |what: &str| {
-        let name = program.to_string_lossy();
-        Refusal::Failed(format!("subsidiary program '{name}' {what}"))
-    };
+    let mut text = Vec::new();
     let run = Command::new(program)
         .args(args)
         .stdin(input)
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| {
-            failed(match e.kind() {
-                io::ErrorKind::NotFound => "not found",
-                _ => "could not be invoked",
-            })
-        })?;
-    match run.status.code() {
-        Some(0 | 1) => {}
-        Some(code) => return Err(failed(&format!("failed (exit status {code})"))),
-        None => return Err(failed("failed")),
+        .map(|run| {
+            text = run.stdout;
+            run.status
+        });
+    if let Some(reason) = failure(program, run, 1) {
+        return Err(Refusal::Failed(reason));
     }
-    let edits = listing(&run.stdout).map_err(|line| Refusal::Said(line.to_vec()))?;
+    let edits = listing(&text).map_err(|line| Refusal::Said(line.to_vec()))?;
     let mut last = [0; 2];
     for (old, new) in &edits {
         if old.start < last[0] || new.start < last[1] || old.end > lines[0] || new.end > lines[1] {
-            return Err(failed("listed changes that do not fit the files"));
+            return Err(Refusal::Failed(said(
+                program,
+                "listed changes that do not fit the files",
+            )));
         }
         last = [old.end, new.end];
     }

@@ -22,6 +22,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     run("zstd", env!("CARGO_PKG_VERSION"), argv)
 }
 pub fn run(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let ready = Options::parse(name, version, argv);
     match ready.and_then(|o| o.map_or(Ok(0), |o| start(name, version, o))) {
         Ok(status) => status.into(),

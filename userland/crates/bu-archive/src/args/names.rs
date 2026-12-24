@@ -202,7 +202,7 @@ const CPIO: &[&str] = &[
     "pattern-file=",
     "only-verify-crc",
     "rename",
-    "rename-batch-file",
+    "rename-batch-file=",
     "swap",
     "swap-bytes",
     "swap-halfwords",

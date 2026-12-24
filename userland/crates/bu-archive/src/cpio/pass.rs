@@ -65,7 +65,8 @@ fn copy(
         id: (m.dev(), m.ino()),
         ..Entry::default()
     };
-    let shown = [&root.prefix[..], &e.name].concat();
+    let start = name.iter().take_while(|&&c| c == b'/').count();
+    let shown = [&root.prefix[..], selection::trim_dir(&name[start..])].concat();
     if e.name.is_empty() {
         // The top directory is there already, and keeps its attributes.
         return Ok(0);
@@ -119,7 +120,11 @@ fn copy(
         }
         _ => {}
     }
-    root.add(o, &e, &mut data)?;
+    let added = root.add(o, &e, &mut data);
+    if e.kind() == DIR && added.as_ref().is_err_and(told) {
+        done(o, &e, &shown)?;
+    }
+    added?;
     if let Some(file) = &file {
         o.metadata.restore(file, &m)?;
     }

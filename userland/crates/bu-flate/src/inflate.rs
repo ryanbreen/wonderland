@@ -378,11 +378,11 @@ impl Inflater {
             full: false,
         };
         let result = blocks(&mut bits, &mut history, &mut self.dynamic, window, work);
-        // On a malformed stream, preserve the original 32 KiB output boundary.
-        let end = if result.is_ok() {
-            history.pos
-        } else {
-            history.pos / WINDOW * WINDOW
+        // gzip(1) gives out all of a stream that is cut, and whole windows of one
+        // that is damaged.
+        let end = match &result {
+            Err(e) if e.kind() != io::ErrorKind::UnexpectedEof => history.pos / WINDOW * WINDOW,
+            _ => history.pos,
         };
         history.out.write_all(&history.buf[WINDOW..end])?;
         result

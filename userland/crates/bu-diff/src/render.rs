@@ -156,9 +156,13 @@ impl Diff<'_> {
         Ok(out.buf)
     }
 
-    fn hunks(&self, out: &mut Output, n: usize, unified: bool) {
+    /// The changes of each hunk with `n` lines of context.
+    fn groups(&self, n: usize) -> impl Iterator<Item = &[Change]> {
         let mut rest = &self.changes[..];
-        while let Some(first) = rest.first() {
+        std::iter::from_fn(move || loop {
+            if rest.is_empty() {
+                return None;
+            }
             let mut end = 1;
             while end < rest.len() {
                 let gap = rest[end].old.start - rest[end - 1].old.end;
@@ -172,10 +176,23 @@ impl Diff<'_> {
             }
             let (group, next) = rest.split_at(end);
             rest = next;
-            if group.iter().all(|c| c.ignored) {
-                continue;
+            if group.iter().any(|c| !c.ignored) {
+                return Some(group);
             }
-            let last = &group[end - 1];
+        })
+    }
+
+    /// How many lines of the first file are before each hunk with `n` lines of context.
+    pub fn hunk_starts(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
+        self.groups(n).map(move |group| {
+            let first = &group[0];
+            first.old.start - n.min(first.old.start).min(first.new.start)
+        })
+    }
+
+    fn hunks(&self, out: &mut Output, n: usize, unified: bool) {
+        for group in self.groups(n) {
+            let (first, last) = (&group[0], &group[group.len() - 1]);
             let before = n.min(first.old.start).min(first.new.start);
             let after = n
                 .min(self.a.len() - last.old.end)
