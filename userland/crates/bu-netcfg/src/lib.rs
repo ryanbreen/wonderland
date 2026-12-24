@@ -143,6 +143,9 @@ pub fn entry(
     args: impl Iterator<Item = std::ffi::OsString>,
     run: impl FnOnce(&mut Net, Args, &mut dyn Write) -> Result<()>,
 ) -> std::process::ExitCode {
+    // A reader that has gone, as in `ip link | head -1`, ends the command
+    // without a message.
+    bu_sys::restore_sigpipe();
     let args: Vec<_> = args.skip(1).collect();
     let argv: Vec<_> = args.iter().map(|a| a.as_encoded_bytes()).collect();
     let mut out = io::stdout().lock();
