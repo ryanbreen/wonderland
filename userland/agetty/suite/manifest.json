@@ -48,6 +48,30 @@
       "steps": [{"exit": true, "output": true}]
     },
     {
+      "id": "issue-escapes",
+      "argv": ["--show-issue", "--issue-file", "escapes"],
+      "source": "gnu",
+      "fixture": "issue",
+      "env": {"BTEST_ROOT": "1", "TERM": "xterm"},
+      "steps": [{"exit": true, "output": true}]
+    },
+    {
+      "id": "issue-no-interface",
+      "argv": ["--show-issue", "--issue-file", "absent"],
+      "source": "gnu",
+      "fixture": "issue",
+      "env": {"BTEST_ROOT": "1", "TERM": "xterm"},
+      "steps": [{"exit": true, "output": true}]
+    },
+    {
+      "id": "issue-loopback",
+      "argv": ["--show-issue", "--issue-file", "loopback"],
+      "source": "gnu",
+      "fixture": "issue",
+      "env": {"BTEST_ROOT": "1", "TERM": "xterm"},
+      "steps": [{"exit": true, "output": true}]
+    },
+    {
       "id": "autologin",
       "argv": [
         "-8",

@@ -15,7 +15,7 @@ Take stored password fields, and write them as they are. Any hash can be written
 Use SHA512, the default and the only one. Another method is an error, and the exit status is 2.
 .TP
 .B \-s, \-\-sha\-rounds N
-Set the SHA iteration count (default 500000).
+Set the SHA iteration count (default 500000). This needs \-c.
 .TP
 .B \-P, \-\-prefix DIR
 Read and update account files below DIR.
@@ -25,3 +25,5 @@ Show usage.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
+.SH LIMITS
+\-m (\-\-md5) of the original is missing, and is refused as an unknown option.

@@ -154,7 +154,7 @@ impl Inventory {
                 }
             }
         }
-        if matches!(program, "dig" | "host") {
+        if program == "dig" {
             for word in &case.argv {
                 match word.as_bytes() {
                     b"+short" => {
@@ -167,13 +167,16 @@ impl Inventory {
                 }
             }
         }
-        if program == "nslookup"
-            && case
-                .argv
-                .iter()
-                .any(|s| s.as_bytes().starts_with(b"-type="))
-        {
-            found.insert("-type");
+        // nslookup's words have one dash, and an equals sign before a value.
+        if program == "nslookup" {
+            for word in &case.argv {
+                let name = word.as_bytes().split(|b| *b == b'=').next().unwrap_or(b"");
+                found.extend(self.spellings.get(name).map(|option| option.name));
+            }
+            if case.argv.iter().any(|word| word == "-") {
+                found.insert("@commands");
+            }
+            return found;
         }
         if program == "telnet" && case.argv.len() == 2 {
             found.insert("@host-port");

@@ -1,0 +1,9 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+ns1.test has address 192.0.2.53
+www.test has address 192.0.2.1
+www.test has address 192.0.2.2
+mail.test has address 192.0.2.25

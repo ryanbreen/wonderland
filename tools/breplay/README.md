@@ -11,7 +11,9 @@ cases. Keep the checkout and Python 3 available. Use the original debug or
 release path so the guard can select the matching profile and target.
 On macOS, Linux, and FreeBSD the runner builds from Wonderland's
 packages alone; the case runner it shares with btest is
-`userland/crates/bu-harness`. Only edges gated to Breenix targets reach a
+`userland/crates/bu-harness`. btest runs the same suites on Breenix. It needs
+that system's own accounts and processes, so it is in the Breenix repository,
+under `userspace/commands/btest`. Only edges gated to Breenix targets reach a
 Breenix package. `tests/userland_workspace_test.py` checks the package
 graph and the files that the runner's own sources include.
 

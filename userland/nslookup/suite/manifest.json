@@ -25,6 +25,668 @@
         "."
       ],
       "source": "gnu"
+    },
+    {
+      "id": "addresses",
+      "argv": [
+        "-port=29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "alias",
+      "argv": [
+        "-port=29461",
+        "alias.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "-port=29461",
+        "none.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused",
+      "argv": [
+        "-port=29461",
+        "refused.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "failed",
+      "argv": [
+        "-port=29461",
+        "failed.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "failed-counts",
+      "argv": [
+        "-port=29461",
+        "-fail",
+        "failed.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-answer",
+      "argv": [
+        "-port=29461",
+        "zone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-records",
+      "argv": [
+        "-port=29461",
+        "-type=MX",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "soa",
+      "argv": [
+        "-port=29461",
+        "-type=SOA",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "any",
+      "argv": [
+        "-port=29461",
+        "-type=ANY",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "one-type",
+      "argv": [
+        "-port=29461",
+        "-type=A",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "text",
+      "argv": [
+        "-port=29461",
+        "-querytype=TXT",
+        "text.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "service",
+      "argv": [
+        "-port=29461",
+        "-q=SRV",
+        "_dns._udp.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "naptr",
+      "argv": [
+        "-port=29461",
+        "-type=NAPTR",
+        "phone.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "machine",
+      "argv": [
+        "-port=29461",
+        "-type=HINFO",
+        "machine.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "numbered-type",
+      "argv": [
+        "-port=29461",
+        "-type=TYPE65400",
+        "odd.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "class",
+      "argv": [
+        "-port=29461",
+        "-class=CH",
+        "-type=TXT",
+        "text.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "truncated",
+      "argv": [
+        "-port=29461",
+        "-type=TXT",
+        "long.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tcp",
+      "argv": [
+        "-port=29461",
+        "-vc",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "transfer",
+      "argv": [
+        "-port=29461",
+        "-type=AXFR",
+        "test.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "second-hand",
+      "argv": [
+        "-port=29461",
+        "cached.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "second-hand-type",
+      "argv": [
+        "-port=29461",
+        "-type=MX",
+        "cached.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse",
+      "argv": [
+        "-port=29461",
+        "192.0.2.1",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse-type",
+      "argv": [
+        "-port=29461",
+        "-type=PTR",
+        "192.0.2.1",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "reverse-missing",
+      "argv": [
+        "-port=29461",
+        "192.0.2.9",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "debug",
+      "argv": [
+        "-port=29461",
+        "-debug",
+        "alias.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "debug-missing",
+      "argv": [
+        "-port=29461",
+        "-debug",
+        "none.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "domain",
+      "argv": [
+        "-port=29461",
+        "-domain=test",
+        "www",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "no-search",
+      "argv": [
+        "-port=29461",
+        "-domain=test",
+        "-nosearch",
+        "www",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "not-recursive",
+      "argv": [
+        "-port=29461",
+        "-norecurse",
+        "-type=TXT",
+        "echo.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-type",
+      "argv": [
+        "-port=29461",
+        "-type=BOGUS",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-class",
+      "argv": [
+        "-port=29461",
+        "-class=BOGUS",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "-port=29461",
+        "-bogus",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-numbers",
+      "argv": [
+        "-port=29461",
+        "-timeout=x",
+        "-retry=-1",
+        "-port=65536",
+        "-port=29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "closed",
+      "argv": [
+        "-port=29380",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "closed-tcp",
+      "argv": [
+        "-port=29380",
+        "-vc",
+        "-retry=2",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "silent",
+      "argv": [
+        "-port=29461",
+        "-timeout=1",
+        "-retry=2",
+        "silent.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "bad-name",
+      "argv": [
+        "a..b",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "conversation",
+      "argv": [
+        "-port=29461",
+        "-domain=test",
+        "-",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "options",
+      "argv": [
+        "-port=29461",
+        "-domain=test",
+        "-",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "servers",
+      "argv": [
+        "-port=29461",
+        "-",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "not-commands",
+      "argv": [
+        "-port=29461",
+        "-",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "empty",
+      "argv": [
+        "-port=29461",
+        "-",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "absolute",
+      "argv": [
+        "-port=29461",
+        "-domain=test",
+        "-ndots=5",
+        "-debug",
+        "-type=A",
+        "missing.example.",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "lost-output",
+      "argv": [
+        "-port=29461",
+        "www.test",
+        {
+          "hex": "3132372e302e302e31"
+        }
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "stdout_closed": true
     }
   ]
 }

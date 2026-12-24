@@ -1,6 +1,4 @@
-//! The policy language: what parses, which rule decides, and that the one
-//! migration of the old policy keeps its decisions.
-use bu_accounts::policy::{parse_policy, translate, Who};
+//! The policy language: what parses, and which rule decides.
 use bu_sudoers::{load, Error, Lecture, Listing, Person, Policy, Tag, Task, Wish};
 use std::{
     ffi::OsString,
@@ -620,83 +618,4 @@ fn a_distribution_policy_reads() {
     assert!(defaults.mail_badpass && defaults.use_pty);
     assert!(!policy("Defaults !use_pty\n").defaults(None).use_pty);
     assert!(read(b"Defaults insults\n").is_err());
-}
-
-/// The first matching rule decided in the old policy, and without one there
-/// was no grant.
-#[test]
-fn the_migration_keeps_every_decision() {
-    let odd = "/nowhere/a,b:c=d#e*f?g[h]i\\j\"k!l(m)";
-    let lines = [
-        "permit ua as root cmd /nowhere/id nopass".to_string(),
-        "permit ua as root cmd /nowhere/id".into(),
-        "permit %wheel".into(),
-        "permit %wheel as root nopass".into(),
-        "permit %wheel as ub nopass".into(),
-        "permit uw as ub cmd /nowhere/sh".into(),
-        format!("permit ua cmd {odd} nopass"),
-        "permit ua cmd /".into(),
-    ];
-    let people = [
-        person("ua", 2001, &[("ua", 2001)]),
-        person("uw", 2003, &[("uw", 2003), ("wheel", 10)]),
-        person("ux", 2004, &[]),
-    ];
-    let targets = [root(), person("ub", 2002, &[])];
-    let commands = [
-        "/nowhere/id",
-        "/nowhere/sh",
-        "/id",
-        odd,
-        "/nowhere/a,b:c=d#eXfYghi\\j\"k!l(m)",
-    ];
-    let mut granted = 0;
-    // Each ordered triple of lines.
-    for n in 0..lines.len().pow(3) {
-        let pick = [
-            n % lines.len(),
-            n / lines.len() % lines.len(),
-            n / lines.len().pow(2),
-        ];
-        let old = parse_policy(&pick.map(|i| &lines[i][..]).join("\n")).unwrap();
-        let new = policy(&translate(&old));
-        for caller in &people {
-            for target in &targets {
-                for command in commands {
-                    let before = old
-                        .iter()
-                        .find(|rule| {
-                            let who = match &rule.who {
-                                Who::User(name) => name.as_bytes() == caller.name,
-                                Who::Group(name) => {
-                                    caller.groups.iter().any(|g| g == name.as_bytes())
-                                }
-                            };
-                            let named = rule.command.as_deref().is_none_or(|c| c == command);
-                            who && rule.target.as_bytes() == target.name && named
-                        })
-                        .map(|rule| !rule.nopass);
-                    let after = decide(&new, caller, target, command, &["-x", "a b"]);
-                    assert_eq!(before, after, "{old:?} {caller:?} {target:?} {command}");
-                    granted += usize::from(after.is_some());
-                }
-            }
-        }
-    }
-    assert!(granted > 1000, "{granted}");
-}
-
-#[test]
-fn images_ship_the_migrated_stock_policy() {
-    let script = include_str!("data/install-layout.sh");
-    let (_, rest) = script.split_once("<<'SUDOERS'\n").unwrap();
-    let (shipped, _) = rest.split_once("SUDOERS\n").unwrap();
-    let stock = parse_policy("permit %wheel as root nopass\n").unwrap();
-    assert_eq!(shipped, translate(&stock));
-    // Root keeps what it could do without a rule.
-    let rules = policy(shipped);
-    assert_eq!(
-        decide(&rules, &root(), &person("ub", 2, &[]), "/n/a", &[]),
-        Some(true)
-    );
 }

@@ -114,7 +114,7 @@ Directories separated by colons. sudo looks for commands there, and gives comman
 Let every caller choose the environment, as the SETENV tag does. Off by default.
 .TP
 .B use_pty
-Run the command on a pseudo\-terminal of its own, when the caller has a terminal. The command then cannot push input into the caller's terminal, and nothing that it leaves in the background keeps that terminal. sudo(8) describes this under TERMINALS. On by default, except on Breenix, where it has not been tried.
+Run the command on a pseudo\-terminal of its own, when the caller has a terminal. The command then cannot push input into the caller's terminal, and nothing that it leaves in the background keeps that terminal. sudo(8) describes this under TERMINALS. On by default, except on Breenix, where no command can push input into a terminal. There, set it to keep background commands away from the caller's terminal.
 .TP
 .B authenticate
 Ask for a password where a rule has neither the PASSWD nor the NOPASSWD tag. On by default. Off, \-l and \-v ask for none either.
@@ -260,9 +260,6 @@ The policy.
 .TP
 .I /etc/sudoers.d
 The directory that the installed policy includes.
-.TP
-.I /etc/sudo.policy
-The policy of earlier systems. An update translates it once into /etc/sudoers. Later changes to it have no effect.
 .SH EXAMPLES
 .nf
 # Members of wheel may do everything.

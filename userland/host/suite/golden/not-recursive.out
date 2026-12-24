@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+echo.test descriptive text "00000001000000000000046563686f04746573740000100001"

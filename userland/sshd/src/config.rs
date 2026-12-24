@@ -2,6 +2,8 @@
 //! supports. Diagnostics follow the reference's wording where a case pins
 //! it; keywords and values are bytes and stay bytes.
 use crate::{log, report, Exit};
+#[cfg(any(target_os = "breenix", test))]
+use std::net::SocketAddrV4;
 use std::{
     ffi::OsString,
     fs, io,
@@ -12,7 +14,10 @@ use std::{
 
 pub const DEFAULT_CONFIG: &str = "/etc/ssh/sshd_config";
 #[cfg(any(target_os = "breenix", test))]
-pub const DEFAULT_PORT: u16 = 22;
+const DEFAULT_PORT: u16 = 22;
+/// The seconds that a login may take, and 0 for no limit.
+#[cfg(target_os = "breenix")]
+pub const GRACE: u32 = 120;
 
 const USAGE: &[u8] = b"usage: sshd [-DetV] [-f config_file] [-h host_key_file] [-p port]";
 
@@ -70,14 +75,12 @@ const UNSUPPORTED_KEYWORDS: &[&str] = &[
     "kerberosorlocalpasswd",
     "kerberosticketcleanup",
     "kexalgorithms",
-    "logingracetime",
     "loglevel",
     "logverbose",
     "macs",
     "match",
     "maxauthtries",
     "maxsessions",
-    "maxstartups",
     "modulifile",
     "permitemptypasswords",
     "permitlisten",
@@ -119,7 +122,85 @@ const UNSUPPORTED_KEYWORDS: &[&str] = &[
     "xauthlocation",
 ];
 
-/// `--allow-peer ADDR [--lease-done PATH]`, Breenix's test listener: one
+/// MaxStartups: how many connections may wait without a login.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Startups {
+    pub start: u32,
+    pub rate: u32,
+    pub full: u32,
+}
+impl Startups {
+    pub const DEFAULT: Self = Self {
+        start: 10,
+        rate: 30,
+        full: 100,
+    };
+    /// START, or START:RATE:FULL. As in the reference, what follows the last
+    /// number does not matter.
+    fn parse(value: &[u8]) -> Option<Self> {
+        let text = String::from_utf8_lossy(value);
+        let parts: Vec<&str> = text.split(':').collect();
+        let number = |part: &str| {
+            let end = part.find(|c: char| !c.is_ascii_digit());
+            part[..end.unwrap_or(part.len())].parse::<u32>().ok()
+        };
+        let whole = |part: &str| part.parse::<u32>().ok();
+        let new = match parts[..] {
+            [start] => Self {
+                full: number(start)?,
+                start: number(start)?,
+                ..Self::DEFAULT
+            },
+            [start, rate, full, ..] => Self {
+                start: whole(start)?,
+                rate: whole(rate)?,
+                full: number(full)?,
+            },
+            _ => return None,
+        };
+        let fits = (1..=100).contains(&new.rate) && (1..=new.full).contains(&new.start);
+        fits.then_some(new)
+    }
+    /// Whether to turn a connection away when `waiting` others have not logged
+    /// in. Between the start and the full number, more and more of them are,
+    /// by `chance`, a random number below 100.
+    #[cfg(any(target_os = "breenix", test))]
+    pub fn refuse(self, waiting: usize, chance: u32) -> bool {
+        let waiting = u32::try_from(waiting).unwrap_or(u32::MAX);
+        if waiting < self.start {
+            return false;
+        }
+        if waiting >= self.full {
+            return true;
+        }
+        let part = u64::from(waiting - self.start) * u64::from(100 - self.rate);
+        let more = part / u64::from(self.full - self.start);
+        u64::from(chance) < u64::from(self.rate) + more
+    }
+}
+/// A time as sshd_config(5) writes it: numbers, each with s, m, h, d, or w,
+/// or none for seconds.
+fn seconds(value: &[u8]) -> Option<u32> {
+    let mut total = 0u32;
+    let mut rest = value;
+    while !rest.is_empty() {
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let number: u32 = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
+        let unit = match rest.get(digits).map(u8::to_ascii_lowercase) {
+            None | Some(b's') => 1,
+            Some(b'm') => 60,
+            Some(b'h') => 3600,
+            Some(b'd') => 86400,
+            Some(b'w') => 604_800,
+            Some(_) => return None,
+        };
+        total = total.checked_add(number.checked_mul(unit)?)?;
+        rest = rest.get(digits + 1..).unwrap_or_default();
+    }
+    (!value.is_empty() && total <= i32::MAX as u32).then_some(total)
+}
+
+/// `--allow-peer ADDR [--lease-done PATH]`, for tests on Breenix: serve one
 /// peer, for 45 seconds or until PATH exists.
 #[cfg(target_os = "breenix")]
 pub struct Lease {
@@ -134,26 +215,37 @@ pub struct Settings {
     pub file: Option<PathBuf>,
     /// -h files, which replace the HostKey lines.
     pub command_keys: Vec<PathBuf>,
-    pub command_port: Option<u16>,
-    pub port: Option<u16>,
-    pub address: Option<(Ipv4Addr, Option<u16>)>,
+    /// -p ports, which replace the Port lines.
+    pub command_ports: Vec<u16>,
+    pub ports: Vec<u16>,
+    pub addresses: Vec<(Ipv4Addr, Option<u16>)>,
     pub host_keys: Vec<PathBuf>,
-    pub pubkey: bool,
+    /// Of these the first line counts, and of MaxStartups the last.
+    pub pubkey: Option<bool>,
+    pub grace: Option<u32>,
+    pub startups: Startups,
     #[cfg(target_os = "breenix")]
     pub lease: Option<Lease>,
 }
 
 impl Settings {
-    /// The address and port to listen on.
+    /// Where to listen: at each address, on its own port or on every port.
     #[cfg(any(target_os = "breenix", test))]
-    pub fn listen(&self) -> (Ipv4Addr, u16) {
-        let port = self.port.unwrap_or(DEFAULT_PORT);
-        match (self.command_port, self.address) {
-            (Some(port), Some((address, _))) => (address, port),
-            (Some(port), None) => (Ipv4Addr::UNSPECIFIED, port),
-            (None, Some((address, own))) => (address, own.unwrap_or(port)),
-            (None, None) => (Ipv4Addr::UNSPECIFIED, port),
+    pub fn listen(&self) -> Vec<SocketAddrV4> {
+        let ports = match (&self.command_ports[..], &self.ports[..]) {
+            ([], []) => &[DEFAULT_PORT],
+            ([], ports) | (ports, _) => ports,
+        };
+        let addresses = match &self.addresses[..] {
+            [] => &[(Ipv4Addr::UNSPECIFIED, None)],
+            addresses => addresses,
+        };
+        let mut found = Vec::new();
+        for (address, own) in addresses {
+            let ports = own.as_ref().map_or(ports, std::slice::from_ref);
+            found.extend(ports.iter().map(|port| SocketAddrV4::new(*address, *port)));
         }
+        found
     }
 
     /// The host key files: -h, else HostKey, else an empty list (the
@@ -207,11 +299,13 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         test: false,
         file: None,
         command_keys: Vec::new(),
-        command_port: None,
-        port: None,
-        address: None,
+        command_ports: Vec::new(),
+        ports: Vec::new(),
+        addresses: Vec::new(),
         host_keys: Vec::new(),
-        pubkey: true,
+        pubkey: None,
+        grace: None,
+        startups: Startups::DEFAULT,
         #[cfg(target_os = "breenix")]
         lease: None,
     };
@@ -291,10 +385,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                             .command_keys
                             .push(PathBuf::from(OsString::from_vec(value))),
                         _ => match port_number(&value) {
-                            Some(_) if settings.command_port.is_some() => {
-                                return Err(report(&[b"sshd: this server listens on one port"], 1))
-                            }
-                            Some(port) => settings.command_port = Some(port),
+                            Some(port) => settings.command_ports.push(port),
                             None => return Err(report(&[b"Bad port number."], 1)),
                         },
                     }
@@ -326,21 +417,61 @@ pub fn visible(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn yes_no(value: &[u8]) -> Option<bool> {
-    match value {
+    match &value.to_ascii_lowercase()[..] {
         b"yes" => Some(true),
         b"no" => Some(false),
         _ => None,
     }
 }
 
-fn address(value: &[u8]) -> Option<(Ipv4Addr, Option<u16>)> {
-    let text = std::str::from_utf8(value).ok()?;
-    if text == "*" {
-        return Some((Ipv4Addr::UNSPECIFIED, None));
+fn address(value: &[u8]) -> Result<(Ipv4Addr, Option<u16>), Vec<u8>> {
+    let (host, port) = match value.iter().position(|b| *b == b':') {
+        Some(at) => (&value[..at], Some(&value[at + 1..])),
+        None => (value, None),
+    };
+    let text = std::str::from_utf8(host).unwrap_or_default();
+    // An IPv6 address has more colons.
+    let Ok(ip) = text.parse() else {
+        return Err([b"invalid IPv4 address \"", &visible(value)[..], b"\"."].concat());
+    };
+    match port.map(port_number) {
+        Some(None) => Err(b"bad port number".to_vec()),
+        port => Ok((ip, port.flatten())),
     }
-    match text.split_once(':') {
-        Some((host, port)) => Some((host.parse().ok()?, Some(port_number(port.as_bytes())?))),
-        None => Some((text.parse().ok()?, None)),
+}
+
+/// The words after a keyword, up to a comment. Quotes keep spaces, and a
+/// backslash keeps a quote, a space, or another backslash. None when a quote
+/// does not end.
+fn words(line: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let mut words = Vec::new();
+    let mut bytes = line.iter().copied().peekable();
+    loop {
+        while bytes.next_if(u8::is_ascii_whitespace).is_some() {}
+        if matches!(bytes.peek(), None | Some(b'#')) {
+            return Some(words);
+        }
+        let mut word = Vec::new();
+        let mut quote = None;
+        while let Some(byte) = bytes.next() {
+            let next = bytes.peek().copied();
+            match (byte, quote) {
+                (b'\\', _)
+                    if matches!(next, Some(b'"' | b'\'' | b'\\'))
+                        || (next == Some(b' ') && quote.is_none()) =>
+                {
+                    word.extend(bytes.next());
+                }
+                (byte, Some(open)) if byte == open => quote = None,
+                (b'"' | b'\'', None) => quote = Some(byte),
+                (byte, None) if byte.is_ascii_whitespace() => break,
+                _ => word.push(byte),
+            }
+        }
+        if quote.is_some() {
+            return None;
+        }
+        words.push(word);
     }
 }
 
@@ -383,10 +514,6 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
         if let Some(after) = rest.strip_prefix(b"=") {
             rest = after.trim_ascii_start();
         }
-        let values: Vec<&[u8]> = rest
-            .split(|b| b.is_ascii_whitespace())
-            .filter(|w| !w.is_empty())
-            .collect();
         let lower = keyword.to_ascii_lowercase();
         let known = matches!(
             lower.as_slice(),
@@ -399,6 +526,8 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
                 | b"challengeresponseauthentication"
                 | b"pubkeyauthentication"
                 | b"subsystem"
+                | b"logingracetime"
+                | b"maxstartups"
         );
         if !known {
             let unsupported =
@@ -420,7 +549,7 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
             bad += 1;
             continue;
         }
-        let Some(&value) = values.first() else {
+        if rest.is_empty() {
             problems.push(
                 [
                     &at(number)[..],
@@ -432,38 +561,47 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
             );
             bad += 1;
             continue;
-        };
-        let single = !matches!(lower.as_slice(), b"subsystem");
-        if single && values.len() > 1 {
-            flush(&problems);
-            let garbage = [
-                &at(number)[..],
-                b"garbage at end of line; \"",
-                &visible(values[1]),
-                b"\".",
-            ]
-            .concat();
-            return Err(log(&[&garbage], 255));
         }
+        let Some(values) = words(rest) else {
+            problems.push([&at(number)[..], b"invalid quotes"].concat());
+            bad += 1;
+            continue;
+        };
+        let value = values.first().map_or(&b""[..], |word| word);
         let fatal = |message: &[u8]| {
             flush(&problems);
             Err(log(&[&[&at(number)[..], message].concat()], 255))
         };
+        if value.is_empty() {
+            return fatal(match lower.as_slice() {
+                b"port" => b"missing port number.",
+                b"listenaddress" => b"missing address",
+                b"hostkey" => b"missing file name.",
+                b"logingracetime" => b"missing time value.",
+                b"maxstartups" => b"MaxStartups missing argument.",
+                b"subsystem" => b"Subsystem missing argument.",
+                _ => b"missing argument.",
+            });
+        }
         match lower.as_slice() {
             b"port" => match port_number(value) {
-                Some(port) => settings.port = Some(port),
+                Some(port) => settings.ports.push(port),
                 None => return fatal(b"Badly formatted port number."),
             },
             b"listenaddress" => match address(value) {
-                Some(_) if settings.address.is_some() => {
-                    return fatal(b"this server listens on one address")
+                _ if values.len() > 1 => return fatal(b"bad ListenAddress syntax"),
+                Ok(found) => settings.addresses.push(found),
+                Err(why) => return fatal(&why),
+            },
+            b"logingracetime" => match seconds(value) {
+                Some(grace) => {
+                    settings.grace.get_or_insert(grace);
                 }
-                Some(found) => settings.address = Some(found),
-                None => {
-                    return fatal(
-                        &[b"invalid IPv4 address \"", &visible(value)[..], b"\"."].concat(),
-                    )
-                }
+                None => return fatal(b"invalid time value."),
+            },
+            b"maxstartups" => match Startups::parse(value) {
+                Some(startups) => settings.startups = startups,
+                None => return fatal(b"Invalid MaxStartups spec."),
             },
             b"hostkey" => settings
                 .host_keys
@@ -472,7 +610,7 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
             // method, which the server lacks; each value is still checked.
             b"permitrootlogin" => {
                 if !matches!(
-                    value,
+                    &value.to_ascii_lowercase()[..],
                     b"yes"
                         | b"no"
                         | b"prohibit-password"
@@ -494,7 +632,9 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
                 }
             }
             b"pubkeyauthentication" => match yes_no(value) {
-                Some(allowed) => settings.pubkey = allowed,
+                Some(allowed) => {
+                    settings.pubkey.get_or_insert(allowed);
+                }
                 None => {
                     return fatal(&[b"unsupported option \"", &visible(value)[..], b"\"."].concat())
                 }
@@ -503,7 +643,7 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
             // It takes no arguments, so one such as -R (read-only) is refused
             // rather than ignored.
             _ => {
-                if value != b"sftp" {
+                if !value.eq_ignore_ascii_case(b"sftp") {
                     return fatal(
                         &[b"unsupported subsystem \"", &visible(value)[..], b"\"."].concat(),
                     );
@@ -514,10 +654,22 @@ pub fn parse(settings: &mut Settings, path: &Path, text: &[u8]) -> Result<(), Ex
                     );
                 }
                 if values.len() < 2 {
-                    problems.push([&at(number)[..], b"Missing subsystem command."].concat());
-                    bad += 1;
+                    return fatal(b"Missing subsystem command.");
                 }
+                continue;
             }
+        }
+        if values.len() > 1 {
+            problems.push(
+                [
+                    &at(number)[..],
+                    b"keyword ",
+                    keyword,
+                    b" extra arguments at end of line",
+                ]
+                .concat(),
+            );
+            bad += 1;
         }
     }
     flush(&problems);
@@ -553,9 +705,63 @@ mod tests {
         let mut s = settings();
         let text = b"# comment\n\nPORT 2222\nlistenaddress=127.0.0.1\nHostKey /k\nPubkeyAuthentication no\nSubsystem sftp internal-sftp\n";
         assert!(parse(&mut s, Path::new("c"), text).is_ok());
-        assert_eq!(s.listen(), (Ipv4Addr::LOCALHOST, 2222));
+        assert_eq!(s.listen(), at(&["127.0.0.1:2222"]));
         assert_eq!(s.key_files(), [PathBuf::from("/k")]);
-        assert!(!s.pubkey);
+        assert_eq!(s.pubkey, Some(false));
+    }
+
+    fn at(addresses: &[&str]) -> Vec<SocketAddrV4> {
+        addresses.iter().map(|a| a.parse().unwrap()).collect()
+    }
+
+    // The lists are what the reference shows for the same lines with -T.
+    #[test]
+    fn every_port_and_address_counts() {
+        let text = b"Port 2201\nListenAddress 127.0.0.1\nListenAddress 127.0.0.2:99\nPort 2202\n";
+        let Ok(Request::Serve(mut s)) =
+            command_line(["-p", "77", "-p78"].map(OsString::from).into_iter())
+        else {
+            panic!("refused")
+        };
+        assert!(parse(&mut s, Path::new("c"), text).is_ok());
+        assert_eq!(
+            s.listen(),
+            at(&["127.0.0.1:77", "127.0.0.1:78", "127.0.0.2:99"])
+        );
+        s.command_ports.clear();
+        assert_eq!(
+            s.listen(),
+            at(&["127.0.0.1:2201", "127.0.0.1:2202", "127.0.0.2:99"])
+        );
+        s.addresses.clear();
+        assert_eq!(s.listen(), at(&["0.0.0.0:2201", "0.0.0.0:2202"]));
+        assert_eq!(settings().listen(), at(&["0.0.0.0:22"]));
+    }
+
+    #[test]
+    fn the_first_line_counts_except_for_max_startups() {
+        let text = b"LoginGraceTime 1h30m\nLoginGraceTime 6\nMaxStartups 5\nMaxStartups 6x\n\
+            PubkeyAuthentication NO\nPubkeyAuthentication yes\nHostKey \"/a b\" # c\nHostKey /c\\ d\n";
+        let mut s = settings();
+        assert!(parse(&mut s, Path::new("c"), text).is_ok());
+        assert_eq!((s.grace, s.pubkey), (Some(5400), Some(false)));
+        let six = Startups {
+            start: 6,
+            rate: 30,
+            full: 6,
+        };
+        assert_eq!(s.startups, six);
+        assert_eq!(s.key_files(), ["/a b", "/c d"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn more_waiting_connections_are_more_often_refused() {
+        let limit = Startups::parse(b"10:30:60").unwrap();
+        // 30 of 100 at the start, 65 halfway, and all when full.
+        for (waiting, odds) in [(9, 0), (10, 30), (35, 65), (59, 98), (60, 100), (900, 100)] {
+            let refused = (0..100).filter(|chance| limit.refuse(waiting, *chance));
+            assert_eq!(refused.count(), odds, "{waiting}");
+        }
     }
 
     #[test]
@@ -569,7 +775,7 @@ mod tests {
         };
         assert!(parse(&mut s, Path::new("c"), b"Port 22\nHostKey /b\n").is_ok());
         assert!(s.foreground && s.test);
-        assert_eq!(s.listen(), (Ipv4Addr::UNSPECIFIED, 2200));
+        assert_eq!(s.listen(), at(&["0.0.0.0:2200"]));
         assert_eq!(s.key_files(), [PathBuf::from("/a")]);
     }
 
@@ -581,6 +787,16 @@ mod tests {
             b"Port\n",
             b"Port 0\n",
             b"Port 22 23\n",
+            b"ListenAddress 127.0.0.1 127.0.0.2\n",
+            b"ListenAddress ::1\n",
+            b"HostKey \"/a\n",
+            b"LoginGraceTime -1\n",
+            b"LoginGraceTime 5000000000\n",
+            b"LoginGraceTime 30x\n",
+            b"MaxStartups 0\n",
+            b"MaxStartups 10:30\n",
+            b"MaxStartups 10:30:9\n",
+            b"MaxStartups 10:101:200\n",
             b"Subsystem sftp internal-sftp -R\n",
             b"Subsystem sftp /usr/lib/sftp-server -u 077\n",
         ] {

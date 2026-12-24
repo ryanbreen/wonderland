@@ -106,7 +106,8 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
             return Err(format!(
                 "invalid or duplicate {name} entry on line {}",
                 i + 1
-            ));
+            )
+            .into());
         }
         rows.push(row);
     }
@@ -116,7 +117,7 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
 pub(super) fn decode(bytes: &[u8], name: &str) -> Result<Table> {
     match split(bytes, name)? {
         (rows, kept) if kept.is_empty() => Ok(rows),
-        (_, kept) => Err(format!("invalid {name} entry {}", kept[0].shown(name))),
+        (_, kept) => Err(format!("invalid {name} entry {}", kept[0].shown(name)).into()),
     }
 }
 pub(super) fn encode(rows: &Table, name: &str) -> Result<Vec<u8>> {
@@ -141,7 +142,7 @@ pub fn index(rows: &Table, name: &[u8]) -> Option<usize> {
     rows.iter().position(|r| r[0] == name)
 }
 pub fn lookup(rows: &Table, name: &[u8]) -> Result<usize> {
-    index(rows, name).ok_or_else(|| "unknown account or group".into())
+    index(rows, name).ok_or_else(|| Kind::Missing.with("unknown account or group"))
 }
 /// The row of user `name`, or the reference's diagnostic when it is absent.
 pub fn user_row(rows: &Table, name: &[u8]) -> Result<usize> {
@@ -152,12 +153,12 @@ pub fn group_row(rows: &Table, name: &[u8]) -> Result<usize> {
     index(rows, name).ok_or_else(|| absent("group", name))
 }
 /// `user 'NAME' does not exist`, with malformed bytes escaped, not replaced.
-pub fn absent(kind: &str, name: &[u8]) -> String {
-    format!("{kind} '{}' does not exist", shown(name))
+pub fn absent(kind: &str, name: &[u8]) -> Failure {
+    Kind::Missing.with(format!("{kind} '{}' does not exist", shown(name)))
 }
 /// `KIND 'NAME' already exists`.
-pub fn present(kind: &str, name: &[u8]) -> String {
-    format!("{kind} '{}' already exists", shown(name))
+pub fn present(kind: &str, name: &[u8]) -> Failure {
+    Kind::Exists.with(format!("{kind} '{}' already exists", shown(name)))
 }
 pub fn shown(name: &[u8]) -> impl std::fmt::Display + '_ {
     bu_diag::option_value(OsStr::from_bytes(name))
@@ -238,6 +239,10 @@ impl Db {
     }
     pub fn validate(&self) -> Result<()> {
         self.validate_edit()?;
+        let gids: BTreeSet<_> = self.groups.iter().map(|g| g[2].as_slice()).collect();
+        if self.users.iter().any(|u| !gids.contains(u[3].as_slice())) {
+            return Err("missing primary group".into());
+        }
         let users: BTreeSet<_> = self.users.iter().map(|u| u[0].as_slice()).collect();
         if self
             .groups
@@ -268,18 +273,15 @@ impl Db {
                 .flatten()
                 .any(|g| members(&g[2]).any(|m| m == name))
         {
-            return Err("login already in use".into());
+            return Err(Kind::Exists.with("login already in use"));
         }
         Ok(())
     }
     pub fn validate_edit(&self) -> Result<()> {
         let names = |rows: &Table| rows.iter().map(|r| r[0].clone()).collect::<BTreeSet<_>>();
         let users = names(&self.users);
-        let gids: BTreeSet<_> = self.groups.iter().map(|r| r[2].as_slice()).collect();
-        if !users.is_subset(&names(&self.passwords))
-            || self.users.iter().any(|r| !gids.contains(r[3].as_slice()))
-        {
-            return Err("inconsistent password or primary group records".into());
+        if !users.is_subset(&names(&self.passwords)) {
+            return Err("inconsistent password records".into());
         }
         if let Some(s) = &self.secrets {
             if names(s) != names(&self.groups) {

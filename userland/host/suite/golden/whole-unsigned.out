@@ -1,0 +1,15 @@
+Trying "next.test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;next.test.			IN	ANY
+
+;; ANSWER SECTION:
+
+Received 67 bytes from {loopback}#29461 in {time} ms

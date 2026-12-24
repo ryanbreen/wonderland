@@ -25,7 +25,7 @@
 //! are Linux's and Breenix's alone, so there they report Unsupported.
 #[cfg(target_os = "breenix")]
 use libbreenix::syscall::{nr, raw};
-use std::{fs::File, io, os::fd::AsRawFd, path::Path};
+use std::{fs::File, io, marker::PhantomData, os::fd::AsRawFd, path::Path};
 
 /// ioctl_iflags(2)'s flags, as the ext4 inode layout (kernel documentation,
 /// "ext4 Data Structures and Algorithms", the inode's i_flags table) gives
@@ -56,38 +56,47 @@ pub mod flag {
     pub const CASEFOLD: u32 = 0x40000000;
 }
 
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
-const FS_IOC_GETFLAGS: u64 = 0x8008_6601;
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
-const FS_IOC_SETFLAGS: u64 = 0x4008_6602;
-const FS_IOC_GETVERSION: u64 = 0x8008_7601;
-const FS_IOC_SETVERSION: u64 = 0x4008_7602;
-const FS_IOC_FSGETXATTR: u64 = 0x801c_581f;
-const FS_IOC_FSSETXATTR: u64 = 0x401c_5820;
-const FS_IOC_FIEMAP: u64 = 0xc020_660b;
-const EXT4_IOC_GET_ES_CACHE: u64 = 0xc020_662a;
-const FIBMAP: u64 = 1;
-const FIGETBSZ: u64 = 2;
-const FITRIM: u64 = 0xc018_5879;
-const BLKDISCARD: u64 = 0x1277;
-const BLKSECDISCARD: u64 = 0x127d;
-const BLKZEROOUT: u64 = 0x127f;
-const BLKPG: u64 = 0x1269;
+/// The number of an ioctl(2) request, and the type of the object that the kernel
+/// reads or writes for it. Only the constants below make one.
+struct Request<T>(u64, PhantomData<fn(&mut T)>);
+impl<T> Request<T> {
+    const fn new(number: u64) -> Self {
+        Self(number, PhantomData)
+    }
+}
 
-/// One ioctl(2) whose argument is the pointer `arg`.
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
-fn control(file: &File, request: u64, arg: *mut u8) -> io::Result<i64> {
+const FS_IOC_GETFLAGS: Request<u32> = Request::new(0x8008_6601);
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
+const FS_IOC_SETFLAGS: Request<u32> = Request::new(0x4008_6602);
+const FS_IOC_GETVERSION: Request<u32> = Request::new(0x8008_7601);
+const FS_IOC_SETVERSION: Request<u32> = Request::new(0x4008_7602);
+const FS_IOC_FSGETXATTR: Request<Fsxattr> = Request::new(0x801c_581f);
+const FS_IOC_FSSETXATTR: Request<Fsxattr> = Request::new(0x401c_5820);
+const FS_IOC_FIEMAP: Request<Fiemap> = Request::new(0xc020_660b);
+const EXT4_IOC_GET_ES_CACHE: Request<Fiemap> = Request::new(0xc020_662a);
+const FIBMAP: Request<u32> = Request::new(1);
+const FIGETBSZ: Request<u32> = Request::new(2);
+const FITRIM: Request<FstrimRange> = Request::new(0xc018_5879);
+const BLKDISCARD: Request<[u64; 2]> = Request::new(0x1277);
+const BLKSECDISCARD: Request<[u64; 2]> = Request::new(0x127d);
+const BLKZEROOUT: Request<[u64; 2]> = Request::new(0x127f);
+const BLKPG: Request<BlkpgArg> = Request::new(0x1269);
+
+/// One ioctl(2) whose argument is a pointer to `object`.
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
+fn control<T>(file: &File, request: Request<T>, object: &mut T) -> io::Result<()> {
+    let arg: *mut T = object;
     #[cfg(target_os = "breenix")]
     {
-        // SAFETY: each caller passes a request from the list above with a
-        // pointer to a live, exclusive object of the layout that request uses.
+        // SAFETY: the pointer is to a live, exclusive object of the type that
+        // the request has in the list above, so the kernel stays inside it.
         let ret = unsafe {
-            raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request, arg as u64)
+            raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request.0, arg as u64)
         } as i64;
         if ret < 0 {
             return Err(io::Error::from_raw_os_error(-ret as i32));
         }
-        Ok(ret)
     }
     #[cfg(target_os = "linux")]
     {
@@ -95,26 +104,26 @@ fn control(file: &File, request: u64, arg: *mut u8) -> io::Result<i64> {
             fn ioctl(fd: i32, request: usize, ...) -> i32;
         }
         // SAFETY: as above; the object outlives the synchronous call.
-        let ret = unsafe { ioctl(file.as_raw_fd(), request as usize, arg) };
-        if ret < 0 {
+        if unsafe { ioctl(file.as_raw_fd(), request.0 as usize, arg) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(ret.into())
     }
+    Ok(())
 }
 
 /// Hosts without these requests answer as Linux does for a file whose driver
 /// lacks one: ENOTTY, which is 25 on macOS and FreeBSD as well.
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
-fn control(_: &File, _: u64, _: *mut u8) -> io::Result<i64> {
+fn control<T>(_: &File, request: Request<T>, _: &mut T) -> io::Result<()> {
+    let _ = request.0;
     Err(io::Error::from_raw_os_error(25))
 }
 
-fn word(file: &File, request: u64, value: u32) -> io::Result<u32> {
+fn word(file: &File, request: Request<u32>, value: u32) -> io::Result<u32> {
     // ioctl_iflags(2): the flags travel in an int, whatever the request's size
     // field says. The version requests take the same int.
     let mut word = value;
-    control(file, request, &mut word as *mut u32 as *mut u8)?;
+    control(file, request, &mut word)?;
     Ok(word)
 }
 
@@ -231,7 +240,7 @@ struct Fsxattr {
 /// The file's project number, from FS_IOC_FSGETXATTR.
 pub fn project(file: &File) -> io::Result<u32> {
     let mut attr = Fsxattr::default();
-    control(file, FS_IOC_FSGETXATTR, &mut attr as *mut Fsxattr as *mut u8)?;
+    control(file, FS_IOC_FSGETXATTR, &mut attr)?;
     Ok(attr.projid)
 }
 
@@ -239,10 +248,10 @@ pub fn project(file: &File) -> io::Result<u32> {
 /// as ioctl_xfs_fsgetxattr(2) describes the pair.
 pub fn set_project(file: &File, project: u32) -> io::Result<()> {
     let mut attr = Fsxattr::default();
-    control(file, FS_IOC_FSGETXATTR, &mut attr as *mut Fsxattr as *mut u8)?;
+    control(file, FS_IOC_FSGETXATTR, &mut attr)?;
     attr.projid = project;
     attr.pad = [0; 8];
-    control(file, FS_IOC_FSSETXATTR, &mut attr as *mut Fsxattr as *mut u8).map(drop)
+    control(file, FS_IOC_FSSETXATTR, &mut attr)
 }
 
 /// One `struct fiemap_extent`: byte offsets and length, and its flags.
@@ -293,6 +302,12 @@ struct FiemapExtent {
     reserved: [u32; 3],
 }
 
+#[repr(C)]
+struct Fiemap {
+    header: FiemapHeader,
+    extents: [FiemapExtent; 64],
+}
+
 /// Map up to `count` extents from byte `start` to the end of the file. The
 /// result is the request's flags as the kernel left them and the extents;
 /// with `count` 0, only the number of extents (in `mapped`).
@@ -313,18 +328,13 @@ pub fn map_status_cache(file: &File, start: u64, count: u32) -> io::Result<(u32,
 
 fn fiemap(
     file: &File,
-    request_number: u64,
+    kind: Request<Fiemap>,
     start: u64,
     flags: u32,
     count: u32,
 ) -> io::Result<(u32, u32, Vec<Extent>)> {
-    #[repr(C)]
-    struct Request {
-        header: FiemapHeader,
-        extents: [FiemapExtent; 64],
-    }
     let count = count.min(64);
-    let mut request = Request {
+    let mut request = Fiemap {
         header: FiemapHeader {
             start,
             length: u64::MAX,
@@ -335,7 +345,7 @@ fn fiemap(
         },
         extents: [FiemapExtent::default(); 64],
     };
-    control(file, request_number, &mut request as *mut Request as *mut u8)?;
+    control(file, kind, &mut request)?;
     let mapped = request.header.mapped;
     let extents = request.extents[..mapped.min(count) as usize]
         .iter()
@@ -375,7 +385,7 @@ pub fn trim(dir: &File, start: u64, len: u64, minimum: u64) -> io::Result<u64> {
         len,
         minlen: minimum,
     };
-    control(dir, FITRIM, &mut range as *mut FstrimRange as *mut u8)?;
+    control(dir, FITRIM, &mut range)?;
     Ok(range.len)
 }
 
@@ -397,7 +407,7 @@ pub fn clear(device: &File, how: Clear, offset: u64, len: u64) -> io::Result<()>
         Clear::Zero => BLKZEROOUT,
     };
     let mut range = [offset, len];
-    control(device, request, range.as_mut_ptr() as *mut u8).map(drop)
+    control(device, request, &mut range)
 }
 
 /// BLKPG's operations on a whole disk's partition table in the kernel.
@@ -408,7 +418,8 @@ pub enum Partition {
     Resize,
 }
 
-/// `struct blkpg_ioctl_arg`: op, flags, the size of the data, and a pointer.
+/// `struct blkpg_ioctl_arg`: op, flags, the size of the data, and a pointer to it,
+/// which is only read.
 #[repr(C)]
 struct BlkpgArg {
     op: i32,
@@ -448,7 +459,7 @@ pub fn partition(disk: &File, op: Partition, number: i32, start: i64, length: i6
         datalen: std::mem::size_of::<BlkpgPartition>() as i32,
         data: &mut part,
     };
-    control(disk, BLKPG, &mut arg as *mut BlkpgArg as *mut u8).map(drop)
+    control(disk, BLKPG, &mut arg)
 }
 
 /// Exchange two names atomically: renameat2(2) with RENAME_EXCHANGE on
@@ -576,8 +587,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<FiemapExtent>(), 56);
         assert_eq!(std::mem::size_of::<FstrimRange>(), 0x18);
         assert_eq!(std::mem::size_of::<BlkpgPartition>(), 152);
-        assert_eq!((FS_IOC_FSGETXATTR >> 16) & 0x3fff, 0x1c);
-        assert_eq!((FITRIM >> 16) & 0x3fff, 0x18);
+        assert_eq!((FS_IOC_FSGETXATTR.0 >> 16) & 0x3fff, 0x1c);
+        assert_eq!((FITRIM.0 >> 16) & 0x3fff, 0x18);
     }
 
     #[test]

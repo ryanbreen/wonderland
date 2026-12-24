@@ -1,0 +1,17 @@
+;; Truncated, retrying in TCP mode.
+Server:		{loopback}
+Address:	{loopback}#29461
+
+long.test	text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+long.test	text = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+long.test	text = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+long.test	text = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+long.test	text = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+long.test	text = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+long.test	text = "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+long.test	text = "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+long.test	text = "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+long.test	text = "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj"
+long.test	text = "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+long.test	text = "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"
+

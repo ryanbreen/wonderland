@@ -18,3 +18,8 @@ Resolve account paths under DIR.
 .TP
 .B \-q, \-\-quiet
 Suppress warnings.
+.SH EXIT STATUS
+0 when the records are right, 1 when the options or operands are wrong, 2 when a record is wrong or cannot be written, and 3 when a file cannot be opened or DIR cannot be reached.
+.SH LIMITS
+\-b (\-\-badname) of the original is missing, and is refused as an unknown
+option.

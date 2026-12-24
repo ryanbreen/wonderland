@@ -254,7 +254,7 @@ impl Default for Defaults {
             passprompt: None,
             badpass_message: b"Sorry, try again.".to_vec(),
             setenv: false,
-            // Not tried on Breenix yet.
+            // A terminal of Breenix has no request that pushes input (TIOCSTI).
             use_pty: !cfg!(target_os = "breenix"),
             noexec: false,
             sudoedit_checkdir: true,

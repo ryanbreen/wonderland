@@ -131,7 +131,7 @@ fn other_lines_keep_their_bytes() {
 fn pwck_reports_all() {
     let f = Fixture::new("check");
     f.put("shadow", "a:!:1:0:99999:7:::\nextra:!:1:0:99999:7:::\n");
-    let message = f.cmd("pwck", &[b"-r"]).unwrap_err();
+    let message = String::from(f.cmd("pwck", &[b"-r"]).unwrap_err());
     assert!(
         message.contains("/home/a") && message.contains("shadow") && message.contains("extra"),
         "{message}"
@@ -233,7 +233,7 @@ fn a_home_in_use_stays() {
         "/root/a",
         "/bin/up/a/none",
     ] {
-        assert_eq!(other(dir).unwrap_err(), "shared home", "{dir}");
+        assert_eq!(other(dir).unwrap_err(), "shared home".into(), "{dir}");
         assert!(home.exists(), "{dir}");
     }
     other("/home/ab").unwrap();
@@ -255,8 +255,9 @@ fn the_root_directory_stays() {
             done.unwrap();
         } else {
             let why = done.unwrap_err();
-            let said = why.ends_with(" is the root directory, not removing");
-            assert_eq!((said, exit_status("userdel", &why)), (owned, 12), "{why}");
+            let status = why.kind.status("userdel");
+            let said = String::from(why).ends_with(" is the root directory, not removing");
+            assert_eq!((said, status), (owned, 12), "{home}");
         }
         assert!(
             index(&Db::load(&f.0).unwrap().users, b"a").is_none(),
@@ -277,7 +278,7 @@ fn changed_ranges_are_refused() {
     f.cmd("usermod", &[b"-v", b"300000-300009", b"a"]).unwrap();
     assert_eq!(
         db.writes(&f.0, &old).unwrap_err(),
-        "account database changed"
+        "account database changed".into()
     );
 }
 
@@ -362,16 +363,27 @@ fn command_status() {
     ];
     for &(tool, args, status) in cases {
         let error = f.cmd(tool, args).unwrap_err();
-        assert_eq!(exit_status(tool, &error), status, "{tool}: {error}");
+        assert_eq!(error.kind.status(tool), status, "{tool}: {error}");
     }
-    assert_eq!(
-        main(
-            "useradd",
-            "0.0.0",
-            ["useradd", "--bogus"].into_iter().map(OsString::from)
-        ),
-        ExitCode::from(2)
-    );
+    // An account whose primary group was removed can still be edited.
+    f.cmd("groupdel", &[b"-f", b"a"]).unwrap();
+    f.cmd("usermod", &[b"-c", b"new", b"a"]).unwrap();
+    // The original's statuses for an option that it does not have.
+    for (tool, status) in [
+        ("adduser", 51),
+        ("grpck", 1),
+        ("newgrp", 1),
+        ("newusers", 1),
+        ("passwd", 6),
+        ("pwck", 1),
+        ("pwconv", 2),
+        ("sg", 1),
+        ("useradd", 2),
+        ("vipw", 2),
+    ] {
+        let argv = [tool, "--bogus"].into_iter().map(OsString::from);
+        assert_eq!(main(tool, "0.0.0", argv), ExitCode::from(status), "{tool}");
+    }
 }
 
 #[test]

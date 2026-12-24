@@ -1,0 +1,58 @@
+Trying "www.test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 2, ADDITIONAL: 2
+
+;; QUESTION SECTION:
+;www.test.			IN	A
+
+;; ANSWER SECTION:
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+
+;; AUTHORITY SECTION:
+test.			86400	IN	NS	ns1.test.
+test.			86400	IN	NS	ns2.test.
+
+;; ADDITIONAL SECTION:
+ns1.test.		86400	IN	A	192.0.2.53
+ns2.test.		86400	IN	AAAA	2001:db8::53
+
+Received 186 bytes from {loopback}#29461 in {time} ms
+Trying "www.test"
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;www.test.			IN	AAAA
+
+;; ANSWER SECTION:
+www.test.		3600	IN	AAAA	2001:db8::1
+
+Received 62 bytes from {loopback}#29461 in {time} ms
+Trying "www.test"
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;www.test.			IN	MX
+
+;; AUTHORITY SECTION:
+test.			300	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+
+Received 84 bytes from {loopback}#29461 in {time} ms
+Trying "www.test"
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;www.test.			IN	HTTPS
+
+;; AUTHORITY SECTION:
+test.			300	IN	SOA	ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+
+Received 84 bytes from {loopback}#29461 in {time} ms

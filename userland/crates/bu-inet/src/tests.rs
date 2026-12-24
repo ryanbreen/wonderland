@@ -97,6 +97,19 @@ fn numeric_socket_addresses_round_trip() {
 }
 
 #[test]
+fn a_numeric_address_can_name_its_interface() {
+    let found = |text: &str| numeric(text.as_bytes(), 53).map(|a| a.to_string());
+    assert_eq!(found(&V4.to_string()), Some(format!("{V4}:53")));
+    assert_eq!(found("::1"), Some("[::1]:53".into()));
+    assert_eq!(found("fe80::1%3"), Some("[fe80::1%3]:53".into()));
+    for bad in ["fe80::1%", "fe80::1%no such one", "%3", "name%3", "127.0.0.1%3"] {
+        assert_eq!(found(bad), None, "{bad}");
+    }
+    let loopback = ["lo", "lo0"].map(|name| found(&format!("fe80::1%{name}")));
+    assert!(loopback.iter().flatten().any(|a| a.starts_with("[fe80::1%")));
+}
+
+#[test]
 fn rejects_malformed_addresses_and_prefixes_without_lossy_decoding() {
     for input in [
         b"1.2.3".as_slice(),

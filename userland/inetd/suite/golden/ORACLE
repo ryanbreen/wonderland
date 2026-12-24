@@ -1,1 +1,2 @@
 unknown-option	sha256:e8b13981f4c7356ff85b40e71e73befc801263d3e9d32d41fc0ff4a672137a69 inetd	inetutils-inetd 2:2.6-3+deb13u3
+dispatch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 inetutils-inetd -d services	inetutils-inetd 2:2.6-3+deb13u3; manual: bcapture has no client for a server that listens. As root in a container of this image, with a stream service that runs cat, the reference sent the client's bytes back, as ours did there. It has no --once, and reported its steps on standard error.

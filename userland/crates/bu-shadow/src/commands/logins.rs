@@ -85,7 +85,7 @@ fn table(root: &Path, file: &str, fields: usize) -> Result<Table> {
         {
             return Ok(vec![])
         }
-        Err(e) => return Err(ioerr(e)),
+        Err(e) => return Err(ioerr(e).into()),
     };
     Ok(bytes
         .split(|b| *b == b'\n')
@@ -123,7 +123,7 @@ fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<f
         {
             Ok(None)
         }
-        Err(e) => Err(ioerr(e)),
+        Err(e) => Err(ioerr(e).into()),
     }
 }
 
@@ -270,7 +270,10 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let detail = match a.0.operands.as_slice() {
         [] => None,
         [s] => Some(s.as_bytes()),
-        _ => return Err("expected one name".into()),
+        _ => {
+            let text = "Only one user may be specified. Use -l for multiple users.";
+            return Err(Kind::Combination.with(text));
+        }
     };
     if ["colon-separate", "newline", "raw", "print0"]
         .iter()
@@ -290,7 +293,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         b"iso" => "%Y-%m-%dT%H:%M:%S%z",
         b"full" => "%a %b %e %H:%M:%S %Y",
         b"short" => "%Y-%b%d",
-        _ => return Err("invalid time format".into()),
+        other => return Err(format!("unknown time format: {}", shown(other)).into()),
     };
     let zone = zone(root);
     let date = |s| ut::date(&zone, s, fmt).into_bytes();
@@ -334,7 +337,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         match fs::read(root.join("etc/login.defs")) {
             Ok(data) => config.parse(&data),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(ioerr(e)),
+            Err(e) => return Err(ioerr(e).into()),
         }
         config
     } else {
@@ -452,8 +455,9 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         }
         rows.push(row)
     }
-    if detail.is_some() && rows.is_empty() {
-        return Err("user not found".into());
+    if let Some(user) = detail.filter(|_| rows.is_empty()) {
+        // The original's words.
+        return Err(format!("cannot found '{}'", shown(user)).into());
     }
     print_rows(&cols, &rows, a, detail.is_some())
 }

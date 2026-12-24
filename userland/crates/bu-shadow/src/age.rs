@@ -7,7 +7,7 @@ fn instant(day: u32) -> Result<Timestamp> {
 fn format_day(day: u32, iso: bool) -> Result<String> {
     Zone::utc()
         .format(instant(day)?, if iso { "%F" } else { "%b %d, %Y" })
-        .map_err(|_| "invalid date".into())
+        .map_err(|_| Kind::Value.with("invalid date"))
 }
 pub fn date(value: &[u8]) -> Result<Vec<u8>> {
     if value == b"-1" || value.is_empty() {
@@ -16,7 +16,7 @@ pub fn date(value: &[u8]) -> Result<Vec<u8>> {
     if value.iter().all(u8::is_ascii_digit) {
         return Ok(number(value)?.to_string().into_bytes());
     }
-    let text = std::str::from_utf8(value).map_err(|_| "invalid date")?;
+    let text = std::str::from_utf8(value).map_err(|_| Kind::Value.with("invalid date"))?;
     if text.len() != 10 {
         return Err("expected YYYY-MM-DD".into());
     }
@@ -74,7 +74,7 @@ pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
             Some(prefix) => format!("{}//etc/passwd", shown(prefix)),
             None => "/etc/passwd".to_owned(),
         };
-        return Err(format!("user '{}' does not exist in {file}", shown(user)));
+        return Err(Kind::Missing.with(format!("user '{}' does not exist in {file}", shown(user))));
     }
     let i = lookup(&db.passwords, user)?;
     let row = &mut db.passwords[i];
@@ -89,14 +89,15 @@ pub fn change(db: &mut Db, args: &Args, user: &[u8]) -> Result<()> {
     ] {
         if let Some(v) = args.get(key) {
             if args.has("list") {
-                return Err("cannot combine list and update".into());
+                let text = "do not include \"l\" with other flags";
+                return Err(Kind::Combination.with(text));
             }
             row[n] = if n == 2 || n == 7 {
-                date(v)?
+                edit::expiry(v)?
             } else if v == b"-1" {
                 Vec::new()
             } else {
-                number(v)?.to_string().into_bytes()
+                edit::typed("numeric argument", v)?.to_string().into_bytes()
             };
             changed = true;
         }
