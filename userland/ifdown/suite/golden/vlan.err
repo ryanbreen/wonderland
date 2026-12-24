@@ -1,0 +1,19 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+{prog}: configuring interface e0.5=e0.5 (inet)
+run-parts --verbose /etc/network/if-down.d
+run-parts --verbose /etc/network/if-post-down.d
+if test -d /sys/class/net/e0/device/infiniband; then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x5 > /sys/class/net/e0/delete_child;         fi     else         ip link del e0.5;     fi
+
+{prog}: configuring interface e0:1=e0:1 (inet)
+run-parts --verbose /etc/network/if-down.d
+
+ip addr del 10.0.0.1/255.0.0.0 broadcast 10.255.255.255 	  dev e0:1 label e0:1
+run-parts --verbose /etc/network/if-post-down.d
+

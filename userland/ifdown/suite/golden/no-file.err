@@ -1,0 +1,2 @@
+{prog}: couldn't open interfaces file "nosuch": No such file or directory
+{prog}: ignoring unknown interface e0=e0
