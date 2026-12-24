@@ -635,6 +635,7 @@
     {"id": "merge-line-numbers", "argv": ["--merge", "f"], "source": "manual", "env": {"LC_ALL": "C"}, "fixture": "merge-line-numbers", "tree": ["f"]},
     {"id": "cut-before-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-before-changes", "tree": ["f"]},
     {"id": "context-cut-in-changes", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-in-changes", "tree": ["f"]},
-    {"id": "context-cut-later", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-later", "tree": ["f"]}
+    {"id": "context-cut-later", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "context-cut-later", "tree": ["f"]},
+    {"id": "cut-in-removal", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "cut-in-removal", "tree": ["f"]}
   ]
 }

@@ -232,7 +232,7 @@ fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
         // Mail can lose the blank lines at the end of a patch, or its last context.
         let row = match input.next() {
             Some(row) => row,
-            None if !lost && left(&old).max(left(&new)) > 3 => return Err(input.odd(End)),
+            None if !lost && left(&new) > 3 => return Err(input.odd(End)),
             None => {
                 lost = true;
                 b" \n"

@@ -168,6 +168,10 @@ A hunk that follows text after a hunk of the same file still applies. A line the
 starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
 GNU patch passes over both.
 .TP
+A patch that ends in the line that starts a hunk
+The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with
+status 0 if an earlier hunk applied.
+.TP
 \-\-merge
 The line numbers in messages are those of the result, also after hunks that removed
 lines.
