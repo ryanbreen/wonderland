@@ -1,7 +1,7 @@
 //! The archive of many locales in one file. A header gives the place of a
 //! hash table of names, the names, a table of locales, and a hash table of
 //! checksums; the compiled categories follow.
-use crate::format::{string, CATEGORIES};
+use crate::format::{order, string, CATEGORIES};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -75,28 +75,22 @@ fn invalid(reason: &str) -> io::Error {
 }
 
 impl Archive {
+    /// The archive of this machine's C library.
     pub fn open(path: &Path) -> io::Result<Self> {
-        Self::read(File::open(path)?)
+        Self::read(File::open(path)?, cfg!(target_endian = "big"))
     }
 
-    pub fn read(mut file: File) -> io::Result<Self> {
+    /// Read an archive whose tables have this order of bytes.
+    pub fn read(mut file: File, big: bool) -> io::Result<Self> {
         let short = |_| invalid("cannot read archive header");
         let mut header = [0; 4 * HEADER];
         file.read_exact(&mut header).map_err(short)?;
-        let magic = [header[0], header[1], header[2], header[3]];
-        let big = if u32::from_le_bytes(magic) == MAGIC {
-            false
-        } else if u32::from_be_bytes(magic) == MAGIC {
-            true
-        } else {
-            return Err(invalid("bad magic value in archive header"));
-        };
-        if big != cfg!(target_endian = "big") {
-            return Err(invalid("bad magic value in archive header"));
-        }
         let mut head = [0; HEADER];
-        for (word, bytes) in head.iter_mut().zip(header.as_chunks::<4>().0) {
-            *word = u32::from_ne_bytes(*bytes);
+        for (word, &bytes) in head.iter_mut().zip(header.as_chunks::<4>().0) {
+            *word = order(bytes, big);
+        }
+        if head[0] != MAGIC {
+            return Err(invalid("bad magic value in archive header"));
         }
         let [_, _, names, _, name_slots, _, _, _, records, _, record_slots, sums, _, _] = head;
         if sums > MAX_TABLES {
@@ -113,7 +107,7 @@ impl Archive {
                     .as_chunks::<4>()
                     .0
                     .iter()
-                    .map(|&b| u32::from_ne_bytes(b))
+                    .map(|&b| order(b, big))
                     .collect(),
             )
         };
@@ -417,7 +411,7 @@ mod tests {
         file.rewind().unwrap();
         file.write_all(bytes).unwrap();
         file.rewind().unwrap();
-        let archive = Archive::read(file.try_clone().unwrap()).ok()?;
+        let archive = Archive::read(file.try_clone().unwrap(), cfg!(target_endian = "big")).ok()?;
         let mut count = 0;
         for (name, entry) in &archive.locales {
             for (n, category) in CATEGORIES.into_iter().enumerate() {

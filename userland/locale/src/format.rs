@@ -137,7 +137,7 @@ impl File {
     }
 }
 
-fn order(bytes: [u8; 4], big: bool) -> u32 {
+pub(crate) fn order(bytes: [u8; 4], big: bool) -> u32 {
     if big {
         u32::from_be_bytes(bytes)
     } else {

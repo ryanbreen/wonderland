@@ -72,7 +72,8 @@ symbol that is not in ISO 4217. Other names are ignored.
 .TP
 .B \-\-big\-endian, \-\-little\-endian
 Choose the order of the bytes in the files. The default is that of this
-machine. The archive holds only that order.
+machine, and its C library reads no other. An archive has one order, and each
+command that lists or changes it needs the option for that order.
 .TP
 .B \-\-no\-archive
 Write NAME as a directory under /usr/lib/locale.
@@ -124,6 +125,18 @@ A directory was not added to the archive.
 .SH NOTES
 The archive is written to a new file that takes the place of the old one. Programs
 that have the old one open can go on using it, and a crash leaves one of the two.
+The new file has the owner and the mode of the old one. An archive that was not
+there before can be read by everyone, whatever the umask is.
+.PP
+A NAME that is a symbolic link, or a directory whose LC_MESSAGES is one, is refused,
+because the files behind the link can be those of another locale. The GNU localedef
+writes over them.
+.PP
+A locale without LC_COLLATE has no character set in that category, as with the GNU
+localedef. So neither the C library nor
+.BR locale (1)
+accepts it for LC_ALL under a name with a character set, such as xx_YY.UTF\-8. A
+section with only the line codepoint_collation is enough.
 .PP
 As in the GNU localedef, the weights of UNDEFINED and the value of coll_weight_max
 are read and change nothing.

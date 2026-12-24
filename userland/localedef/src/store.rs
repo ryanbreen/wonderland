@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// The status when a directory was not added to the archive.
@@ -40,11 +41,34 @@ fn create(path: &Path, data: &[u8]) -> io::Result<()> {
     replace(path, |draft| File::create_new(draft)?.write_all(data))
 }
 
+/// Write the archive. Everyone can read a new one, whatever the umask, and one
+/// that was there keeps its owner and mode.
+fn create_archive(path: &Path, old: Option<&fs::Metadata>, data: &[u8]) -> io::Result<()> {
+    replace(path, |draft| {
+        let mut file = File::create_new(draft)?;
+        file.write_all(data)?;
+        let new = file.metadata()?;
+        if let Some(old) = old.filter(|old| (old.uid(), old.gid()) != (new.uid(), new.gid())) {
+            fchown(&file, Some(old.uid()), Some(old.gid()))?;
+        }
+        let mode = old.map_or(0o644, |old| old.mode() & 0o777);
+        file.set_permissions(fs::Permissions::from_mode(mode))
+    })
+}
+
 /// Write the files of a locale to its directory.
 pub fn write(dir: &Path, compiled: &Compiled, link: bool) -> io::Result<()> {
+    // Without a slash at its end, a link is not followed.
+    let dir = dir.components().as_path();
     for dir in [dir, &dir.join("LC_MESSAGES")] {
         match fs::create_dir(dir) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                // The files behind a link are those of another locale.
+                if dir.is_symlink() {
+                    let link = dir.display();
+                    return Err(io::Error::other(format!("{link} is a symbolic link")));
+                }
+            }
             result => result?,
         }
     }
@@ -107,15 +131,15 @@ fn problem(before: &str, path: &Path, after: &str, e: &io::Error) {
     .concat());
 }
 
-fn open(path: &Path) -> Result<Archive, ()> {
+fn open(path: &Path, big: bool) -> Result<Archive, ()> {
     let file =
         File::open(path).map_err(|e| problem("cannot open locale archive \"", path, "\": ", &e))?;
-    Archive::read(file).map_err(|e| say(bu_diag::file_error(&e)))
+    Archive::read(file, big).map_err(|e| say(bu_diag::file_error(&e)))
 }
 
 /// `--list-archive`.
-pub fn list(path: &Path, verbose: bool) -> u8 {
-    let Ok(archive) = open(path) else {
+pub fn list(path: &Path, verbose: bool, big: bool) -> u8 {
+    let Ok(archive) = open(path, big) else {
         return 1;
     };
     let result = bu_diag::stdout(|out| {
@@ -166,6 +190,9 @@ fn change(
     big: bool,
     edit: impl FnOnce(&mut Change) -> io::Result<bool>,
 ) -> u8 {
+    // A link to the archive stays, and the file behind it is replaced.
+    let real = fs::canonicalize(path);
+    let path = real.as_deref().unwrap_or(path);
     let dir = match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),
@@ -185,13 +212,9 @@ fn change(
         names: BTreeMap::new(),
         builder: Builder::new(md5, big),
     };
-    let known = path.symlink_metadata().is_ok();
-    if known && big != cfg!(target_endian = "big") {
-        say("bad magic value in archive header");
-        return 1;
-    }
-    if known || must_exist {
-        let Ok(archive) = open(path) else {
+    let old = path.symlink_metadata().ok();
+    if old.is_some() || must_exist {
+        let Ok(archive) = open(path, big) else {
             return 1;
         };
         let mut numbers = BTreeMap::new();
@@ -215,7 +238,7 @@ fn change(
             for (name, number) in &change.names {
                 change.builder.name(name, *number);
             }
-            create(path, &change.builder.finish()?)?;
+            create_archive(path, old.as_ref(), &change.builder.finish()?)?;
         }
         Ok(())
     });
@@ -299,8 +322,8 @@ fn insert(
 }
 
 /// `--delete-from-archive`.
-pub fn delete(path: &Path, names: &[&OsStr]) -> u8 {
-    change(path, true, cfg!(target_endian = "big"), |change| {
+pub fn delete(path: &Path, names: &[&OsStr], big: bool) -> u8 {
+    change(path, true, big, |change| {
         let mut changed = false;
         for name in names {
             if change.names.remove(name.as_bytes()).is_some() {
@@ -395,6 +418,7 @@ fn directory(dir: &Path) -> Option<Categories> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     /// An archive is changed by one command after another, and the locales
     /// that a command does not name stay as they were.
@@ -405,6 +429,7 @@ mod tests {
         let path = dir.join(locale::archive::NAME);
         let aliases = dir.join("aliases");
         fs::write(&aliases, "# names\nsecond  bb_BB.utf8\nother cc_CC\n").unwrap();
+        let big = cfg!(target_endian = "big");
         let put = |name: &str, text: &str, replace| {
             let compiled = CATEGORIES
                 .map(|category| {
@@ -413,7 +438,6 @@ mod tests {
                     (category, file.finish())
                 })
                 .into();
-            let big = cfg!(target_endian = "big");
             let aliases = Some(aliases.as_os_str());
             add(
                 &path,
@@ -446,10 +470,69 @@ mod tests {
             assert_eq!(text(name).as_deref(), value, "{name}");
         }
         assert_eq!(put("aa_AA", "three", true), 0);
-        assert_eq!(delete(&path, &["bb_BB.utf8".as_ref(), "none".as_ref()]), 0);
+        assert_eq!(
+            delete(&path, &["bb_BB.utf8".as_ref(), "none".as_ref()], big),
+            0
+        );
         assert_eq!(text("aa_AA.utf8").as_deref(), Some("three"));
         assert_eq!(text("bb_BB.utf8"), None);
         assert_eq!(text("second").as_deref(), Some("two"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An archive in the other order of bytes can be read and changed with the
+    /// option for it, and one that was there keeps its mode and the link to it.
+    #[test]
+    fn archive_keeps_its_order_and_mode() {
+        let dir = std::env::temp_dir().join(format!("localedef-order-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (path, link) = (dir.join("archive"), dir.join("link"));
+        symlink(&path, &link).unwrap();
+        let big = cfg!(target_endian = "little");
+        let put = |path: &Path, name: &str, big| {
+            let compiled = CATEGORIES
+                .map(|category| (category, format::Builder::new(category, big).finish()))
+                .into();
+            add(path, name.as_bytes(), b"UTF-8", compiled, false, big, None)
+        };
+        let mode = || path.metadata().unwrap().mode() & 0o777;
+        assert_eq!(put(&path, "aa_AA.UTF-8", big), 0);
+        assert_eq!(mode(), 0o644);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o604)).unwrap();
+        assert_eq!(put(&link, "bb_BB.UTF-8", big), 0);
+        assert_eq!(put(&path, "cc_CC.UTF-8", !big), 1);
+        assert_eq!(mode(), 0o604);
+        assert!(link.is_symlink());
+        assert_eq!(delete(&path, &["aa_AA.utf8".as_ref()], big), 0);
+        let archive = open(&path, big).unwrap();
+        assert!(archive.locales.keys().eq([b"bb_BB.utf8"]));
+        assert!(open(&path, !big).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The files behind a link belong to another locale.
+    #[test]
+    fn links_to_directories_are_refused() {
+        let dir = std::env::temp_dir().join(format!("localedef-links-{}", std::process::id()));
+        let messages = CATEGORIES[5];
+        let put =
+            |name: &str, text: &[u8]| write(&dir.join(name), &vec![(messages, text.into())], true);
+        fs::create_dir_all(dir.join("two")).unwrap();
+        put("one", b"one").unwrap();
+        symlink("one", dir.join("three")).unwrap();
+        symlink("../one/LC_MESSAGES", dir.join("two/LC_MESSAGES")).unwrap();
+        for name in ["two", "three", "three/", "three/."] {
+            assert!(put(name, b"other").is_err(), "{name}");
+        }
+        assert_eq!(
+            fs::read(dir.join("one").join(messages.file())).unwrap(),
+            b"one"
+        );
+        put("one", b"new").unwrap();
+        assert_eq!(
+            fs::read(dir.join("one").join(messages.file())).unwrap(),
+            b"new"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

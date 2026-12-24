@@ -53,6 +53,8 @@ reference. Only an option error starts with `localedef: `.
   drop the next line.
 - With `--force` and without LC_TIME, the names of days and months are those of the C
   locale in every form. The reference leaves the wide ones empty.
+- An output directory that is a symbolic link, or whose LC_MESSAGES is one, is refused.
+  The reference writes over the files of the locale behind the link.
 - Deleting one name twice in one command says that it is not in the archive.
 - The reference crashes when a copied source has a line of only `..` in LC_COLLATE, on
   `section-symbol` without a name, and on an unknown word among transliterations. Ours

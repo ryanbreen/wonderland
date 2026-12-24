@@ -210,8 +210,8 @@ fn compile(options: &Options<'_>, report: &Report) -> Result<(Vec<u8>, Compiled)
         translits: RefCell::default(),
     };
     let (file, data) = match options.value("inputfile") {
-        Some(file) => context.open(file.as_bytes())?,
-        None => {
+        Some(file) if file != "-" => context.open(file.as_bytes())?,
+        _ => {
             let input = bu_io::stdin().and_then(source::read);
             let data = input.map_err(|e| {
                 report.fatal(format!(
@@ -266,10 +266,10 @@ fn execute(parsed: &Parsed<'_>) -> u8 {
             None if !archive.exists() => return 0,
             None => &archive,
         };
-        return store::list(file, options.has("verbose"));
+        return store::list(file, options.has("verbose"), options.big);
     }
     if options.has("delete-from-archive") {
-        return store::delete(&archive, &parsed.operands);
+        return store::delete(&archive, &parsed.operands, options.big);
     }
     if options.has("add-to-archive") {
         return store::add_directories(
