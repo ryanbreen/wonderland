@@ -39,6 +39,12 @@ move across filesystems copies with plain reads and writes, so that line always 
 A directory that moves is one operation, without that line.
 .SH LIMITS
 There is no --exchange.
+A move to another file system copies the source and then removes it. An
+extended attribute or an access control list (ACL) that the destination cannot
+keep is reported, and the move goes on with status 0. Other versions say
+nothing about extended attributes when the destination has none at all. On
+FreeBSD, ACLs are not copied, and only the extended attributes of the user
+namespace are. File flags (chflags) are not copied on any system.
 Combining --backup with --no-clobber fails. Wonderland sets no
 security labels. -Z has no effect and --context=LABEL gives a warning.
 .SH EXAMPLE

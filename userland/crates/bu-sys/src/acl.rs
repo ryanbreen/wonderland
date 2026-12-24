@@ -32,62 +32,8 @@ fn name(default: bool) -> &'static [u8] {
     }
 }
 
-#[cfg(target_os = "linux")]
-use crate::xattr::path as attr;
-
-#[cfg(target_os = "breenix")]
-mod attr {
-    use libbreenix::{error::Error, fs};
-    use std::{fs::File, io, os::fd::AsRawFd, os::unix::ffi::OsStrExt, path::Path};
-
-    fn error(Error::Os(errno): Error) -> io::Error {
-        io::Error::from_raw_os_error(errno as i32)
-    }
-    pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lgetxattr(path, name, buf)
-        } else {
-            fs::getxattr(path, name, buf)
-        }
-        .map_err(error)
-    }
-    pub fn set(path: &Path, no_follow: bool, name: &[u8], value: &[u8]) -> io::Result<()> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lsetxattr(path, name, value, 0)
-        } else {
-            fs::setxattr(path, name, value, 0)
-        }
-        .map_err(error)
-    }
-    pub fn remove(path: &Path, no_follow: bool, name: &[u8]) -> io::Result<()> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lremovexattr(path, name)
-        } else {
-            fs::removexattr(path, name)
-        }
-        .map_err(error)
-    }
-    fn fd(file: &File) -> libbreenix::types::Fd {
-        libbreenix::types::Fd::from_raw(file.as_raw_fd() as u64)
-    }
-    pub fn file_get(file: &File, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
-        fs::fgetxattr(fd(file), name, buf).map_err(error)
-    }
-    pub fn file_set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
-        fs::fsetxattr(fd(file), name, value, 0).map_err(error)
-    }
-    pub fn file_remove(file: &File, name: &[u8]) -> io::Result<()> {
-        fs::fremovexattr(fd(file), name).map_err(error)
-    }
-}
-
-#[cfg(target_os = "linux")]
-use crate::xattr::{get as file_get, remove as file_remove, set as file_set};
-#[cfg(target_os = "breenix")]
-use attr::{file_get, file_remove, file_set};
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+use crate::xattr::{get as file_get, path as attr, remove as file_remove, set as file_set};
 
 /// The stored value of the access or default ACL, or `None` when the file
 /// has none.
@@ -188,6 +134,81 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
         std::fs::symlink_metadata(path)?;
     }
     Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+/// Give `to` the access ACL of `from`, and the default ACL of a directory. A
+/// file that has none, or that is where none can be, changes nothing.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn copy(from: &Path, to: &Path, directory: bool) -> io::Result<()> {
+    for default in [false, true] {
+        if default && !directory {
+            break;
+        }
+        let value = match get(from, default, true) {
+            // EOPNOTSUPP and ENOSYS.
+            Err(e) if matches!(e.raw_os_error(), Some(95 | 38)) => None,
+            other => other?,
+        };
+        if let Some(value) = value {
+            set(to, default, true, &value)?;
+        }
+    }
+    Ok(())
+}
+
+/// macOS keeps one list for each file, of its own kind (acl(3)).
+#[cfg(target_os = "macos")]
+pub fn copy(from: &Path, to: &Path, _: bool) -> io::Result<()> {
+    use std::{
+        ffi::{c_char, c_void, CString},
+        os::unix::ffi::OsStrExt,
+    };
+    extern "C" {
+        fn acl_get_file(path: *const c_char, kind: i32) -> *mut c_void;
+        fn acl_set_file(path: *const c_char, kind: i32, acl: *mut c_void) -> i32;
+        fn acl_free(acl: *mut c_void) -> i32;
+    }
+    /// ACL_TYPE_EXTENDED in <sys/acl.h>.
+    const EXTENDED: i32 = 0x100;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: the call reads one terminated name, and returns null or a list
+    // that acl_free releases below. Std has no access lists.
+    let acl = unsafe { acl_get_file(from.as_ptr(), EXTENDED) };
+    if acl.is_null() {
+        let e = io::Error::last_os_error();
+        // A file without a list answers ENOENT.
+        let none = e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(EOPNOTSUPP);
+        return if none { Ok(()) } else { Err(e) };
+    }
+    // SAFETY: the name is terminated, and acl came from acl_get_file.
+    let set = unsafe { acl_set_file(to.as_ptr(), EXTENDED, acl) };
+    let result = match set {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    };
+    // SAFETY: acl came from acl_get_file, and nothing uses it after this.
+    unsafe { acl_free(acl) };
+    result
+}
+
+/// FreeBSD's lists are not copied.
+#[cfg(target_os = "freebsd")]
+pub fn copy(_: &Path, _: &Path, _: bool) -> io::Result<()> {
+    Ok(())
+}
+
+/// The mode for a copy of `path` that cannot take its access ACL. The group
+/// bits of a file with an ACL are the most that any named user or group has
+/// (acl(5)), so the owning group gets only what its own entry gives.
+pub fn mode_without(path: &Path, mode: u32) -> u32 {
+    let Ok(Some(value)) = get(path, false, true) else {
+        return mode;
+    };
+    // ACL_GROUP_OBJ is tag 4, after a header of 4 bytes.
+    let group = value.get(4..).unwrap_or_default().chunks_exact(8);
+    let own = group.into_iter().find(|e| e[..2] == [4, 0]).map(|e| u32::from(e[2]) & 7);
+    own.map_or(mode, |bits| mode & !0o070 | mode & bits << 3)
 }
 
 /// One file, looked up once: every call reaches the file found then,

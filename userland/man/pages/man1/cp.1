@@ -17,7 +17,12 @@ Copy links as links, follow operand links only or follow all links. Use -d
 to retain link relationships without following links.
 .TP
 .B \-p, \-\-preserve[=LIST]
-Keep mode, ownership and timestamps. LIST can also name links or all. Use
+Keep mode, ownership, and timestamps. LIST can also name links, xattr for
+extended attributes, or all. The mode includes the access control lists (ACLs).
+A list that the destination cannot keep is reported and gives status 1, and an
+extended attribute that it cannot keep does the same with xattr. With all,
+that is reported, unless the file system has no extended attributes, and does
+not change the status. With -a, nothing is said about extended attributes. Use
 --no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
 directories get the default permissions instead of those of the source.
 .TP
@@ -69,8 +74,12 @@ copied, and then cp reports the problem and ends with status 1. If the
 destination was there before, it is part of the source, so its earlier contents
 are copied into it too.
 Two sources that are the same directory are copied once, unless -L or -H is given.
-Bare --reflink and --reflink=always fail and change nothing. Explicit --preserve=context and
---preserve=xattr are rejected. Combining --backup with --no-clobber fails.
+Bare --reflink and --reflink=always fail and change nothing.
+A copy whose ACL cannot be kept gives its group only what the ACL gave the
+owning group, where other versions give the group all that any name in the list
+had. On FreeBSD, ACLs are not copied, and only the extended attributes of the
+user namespace are. File flags (chflags) are not copied on any system.
+Wonderland does not use SELinux, so --preserve=context is an error. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .SH EXAMPLE

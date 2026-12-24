@@ -321,6 +321,8 @@ fold	-w	report-generator,text-pipeline
 ftp	-	net-edit
 ftp	-n	net-edit
 ftp	-p	net-edit
+getfattr	-	file-trees
+getfattr	-n	file-trees
 grep	-	net-edit,report-generator,text-pipeline
 grep	--include	report-generator
 grep	-A	report-generator
@@ -358,9 +360,9 @@ gzip	-d	archive-roundtrip
 gzip	-k	archive-roundtrip
 gzip	-n	archive-roundtrip
 gzip	-t	archive-roundtrip
-head	-	archive-roundtrip,bytes-tar,compare-merge,net-edit,numbers-dates,report-generator,text-pipeline
+head	-	archive-roundtrip,bytes-tar,compare-merge,file-trees,net-edit,numbers-dates,report-generator,text-pipeline
 head	-c	bytes-tar,numbers-dates
-head	-n	archive-roundtrip,bytes-tar,compare-merge,net-edit,numbers-dates,report-generator,text-pipeline
+head	-n	archive-roundtrip,bytes-tar,compare-merge,file-trees,net-edit,numbers-dates,report-generator,text-pipeline
 head	-q	bytes-tar
 head	-v	bytes-tar
 head	-z	bytes-tar
@@ -440,6 +442,7 @@ md5sum	-	text-pipeline
 md5sum	-c	text-pipeline
 mkdir	-	archive-roundtrip,bytes-tar,file-trees
 mkdir	-p	archive-roundtrip,file-trees
+mkfifo	-	file-trees
 mktemp	-	file-trees
 mktemp	--suffix	file-trees
 mktemp	-d	file-trees
@@ -551,7 +554,8 @@ realpath	-m	file-trees
 realpath	-q	file-trees
 realpath	-s	file-trees
 rev	-	text-pipeline
-rm	-	archive-roundtrip
+rm	-	archive-roundtrip,file-trees
+rm	-i	file-trees
 rm	-r	archive-roundtrip
 rmdir	-	archive-roundtrip,file-trees
 sdiff	-	compare-merge
@@ -584,6 +588,9 @@ seq	-	archive-roundtrip,numbers-dates,text-pipeline
 seq	-f	numbers-dates
 seq	-s	numbers-dates,text-pipeline
 seq	-w	numbers-dates,text-pipeline
+setfattr	-	file-trees
+setfattr	-n	file-trees
+setfattr	-v	file-trees
 sha1sum	-	numbers-dates
 sha1sum	--strict	numbers-dates
 sha1sum	-c	numbers-dates
@@ -821,6 +828,7 @@ xz	-c	archive-roundtrip
 xz	-d	archive-roundtrip
 xz	-t	archive-roundtrip
 xzcat	-	archive-roundtrip
+yes	-	file-trees
 zcat	-	archive-roundtrip
 zip	-	archive-roundtrip
 zip	-@	archive-roundtrip
@@ -879,6 +887,7 @@ zstdcat	-	archive-roundtrip
 #total	fmt	full 8/8	daily 4/4
 #total	fold	full 3/5	daily 3/4
 #total	ftp	full 2/20	daily 2/3
+#total	getfattr	full 1/12	daily 1/6
 #total	grep	full 25/46	daily 19/24
 #total	gunzip	full 2/25	daily 1/16
 #total	gzip	full 7/25	daily 7/16
@@ -893,9 +902,10 @@ zstdcat	-	archive-roundtrip
 #total	lzop	full 3/35	daily 3/14
 #total	md5sum	full 1/10	daily 1/2
 #total	mkdir	full 1/4	daily 1/3
+#total	mkfifo	full 0/2	daily 0/1
 #total	mktemp	full 5/6	daily 3/4
 #total	mv	full 7/12	daily 6/8
-#total	nc	full 2/25	daily 1/7
+#total	nc	full 2/35	daily 2/14
 #total	nl	full 11/11	daily 4/4
 #total	nslookup	full 1/1	daily 1/1
 #total	numfmt	full 15/15	daily 5/5
@@ -906,11 +916,12 @@ zstdcat	-	archive-roundtrip
 #total	readlink	full 6/7	daily 3/4
 #total	realpath	full 6/10	daily 5/5
 #total	rev	full 0/1	daily 0/1
-#total	rm	full 1/10	daily 1/7
+#total	rm	full 2/10	daily 2/7
 #total	rmdir	full 0/3	daily 0/2
 #total	sdiff	full 16/18	daily 3/4
 #total	sed	full 8/17	daily 7/10
 #total	seq	full 3/3	daily 3/3
+#total	setfattr	full 2/9	daily 2/4
 #total	sha1sum	full 3/10	daily 1/2
 #total	sha224sum	full 0/10	daily 0/2
 #total	sha256sum	full 5/10	daily 1/2
@@ -946,9 +957,10 @@ zstdcat	-	archive-roundtrip
 #total	xargs	full 10/16	daily 7/8
 #total	xz	full 5/51	daily 4/17
 #total	xzcat	full 0/51	daily 0/17
+#total	yes	full 0/1	daily 0/1
 #total	zcat	full 0/25	daily 0/16
 #total	zip	full 5/82	daily 3/8
 #total	zipinfo	full 1/15	daily 1/5
 #total	zstd	full 7/83	daily 6/9
 #total	zstdcat	full 0/83	daily 0/1
-#total	all 112 commands	full 721/2553	daily 393/705
+#total	all 116 commands	full 725/2587	daily 398/724

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_choice::{choose, Choices};
 use bu_copy::{
-    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse,
+    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse, Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
@@ -119,7 +119,9 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
         ));
     })
 }
-fn preserve(opts: &mut Options, list: &str, enable: bool) -> Result<(), String> {
+/// Returns whether the security context is among them.
+fn preserve(opts: &mut Options, list: &str, enable: bool) -> Result<bool, String> {
+    let mut context = false;
     let p = &mut opts.preserve;
     let option = if enable { "--preserve" } else { "--no-preserve" };
     for part in list.split(',') {
@@ -128,19 +130,28 @@ fn preserve(opts: &mut Options, list: &str, enable: bool) -> Result<(), String> 
             "ownership" => p.ownership = enable,
             "timestamps" => p.timestamps = enable,
             "links" => p.links = enable,
+            "xattr" if enable => p.xattr = Xattr::Required,
+            "xattr" => p.xattr = Xattr::No,
             "all" => {
-                *p = if enable {
-                    Preserve::ALL
-                } else {
-                    Preserve::default()
+                let required = p.xattr == Xattr::Required;
+                *p = match (enable, required) {
+                    (false, _) => Preserve::default(),
+                    (true, true) => Preserve {
+                        xattr: Xattr::Required,
+                        ..Preserve::ALL
+                    },
+                    (true, false) => Preserve {
+                        xattr: Xattr::Tolerant,
+                        ..Preserve::ALL
+                    },
                 };
                 opts.default_mode = !enable;
             }
             _ if !enable => (),
-            name => return Err(format!("cannot preserve {name}")),
+            _ => context = true,
         }
     }
-    Ok(())
+    Ok(context)
 }
 
 #[derive(Default)]
@@ -220,7 +231,7 @@ fn help(name: &str) -> String {
   --copy-contents  Read special files when copying trees
   -H -L -P  Follow argument links, all links or no links
   -d  Keep symbolic and hard links
-  -p, --preserve[=LIST]  Keep mode, ownership and timestamps by default
+  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;\n                      LIST can also name links, xattr, or all
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
@@ -306,6 +317,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         Err(e) => return d.usage_os(&e, 1),
     };
     let mut install = Install::default();
+    let mut context = false;
     let (mut verbose, mut parents, mut literal, mut backup, mut strip, mut fail_skip) =
         (false, false, false, false, false, false);
     let (mut control, mut suffix, mut target, mut follow) = (None, None, None, None);
@@ -336,7 +348,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "archive" => {
                 opts.recursive = true;
                 follow = Some(Follow::Physical);
+                let required = opts.preserve.xattr == Xattr::Required;
                 opts.preserve = Preserve::ALL;
+                if required {
+                    opts.preserve.xattr = Xattr::Required
+                }
                 opts.default_mode = false;
             }
             "recursive" | "r" => opts.recursive = true,
@@ -348,12 +364,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 opts.preserve.links = true
             }
             "p" | "preserve" | "no-preserve" => {
-                if let Err(e) = preserve(
-                    &mut opts,
-                    val.unwrap_or("mode,ownership,timestamps"),
-                    o.name != "no-preserve",
-                ) {
-                    return d.usage(e, 1);
+                let list = val.unwrap_or("mode,ownership,timestamps");
+                match preserve(&mut opts, list, o.name != "no-preserve") {
+                    Ok(asked) => context |= asked,
+                    Err(e) => return d.usage(e, 1),
                 }
             }
             "parents" => parents = true,
@@ -533,6 +547,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             1,
         );
     }
+    if context {
+        let text = "cannot preserve security context without an SELinux-enabled kernel";
+        return d.error(text, 1);
+    }
     let dest = target.unwrap_or_else(|| Path::new(files.pop().unwrap()));
     if files.is_empty() {
         return d.usage(
@@ -568,6 +586,15 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         return d.usage("with --parents, the destination must be a directory", 1);
     }
     opts.parents = parents;
+    opts.warn = if moving {
+        |text| {
+            Diagnostics("mv").error(text, 0);
+        }
+    } else {
+        |text| {
+            Diagnostics("cp").error(text, 0);
+        }
+    };
     let default_move = moving && opts.overwrite == Overwrite::Replace;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;
@@ -667,6 +694,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 }
             }
         }
+    }
+    if engine.incomplete() {
+        status = ExitCode::FAILURE
     }
     status
 }

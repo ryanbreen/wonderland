@@ -119,7 +119,8 @@ type Tree = BTreeMap<Vec<u8>, Entry>;
 /// an earlier walk: a step can rewrite a file and restore its size and
 /// times (`cp -p`, `touch -r`, an extractor), so metadata cannot show that
 /// the contents are unchanged. A file whose name ends in one of `encoded`
-/// gets the digest `encoded`.
+/// gets the digest `encoded`,
+/// and a named pipe, a socket, or a device the digest `special`.
 fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
     let mut tree = Tree::new();
     let mut pending = vec![(root.to_path_buf(), Vec::new())];
@@ -141,7 +142,10 @@ fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
                 pending.push((path, key.clone()));
                 Entry::Dir { mode }
             } else {
-                let sha = if encoded.iter().any(|s| key.ends_with(s.as_bytes())) {
+                // Reading a pipe or a device would wait, or never end.
+                let sha = if !meta.is_file() {
+                    "special".into()
+                } else if encoded.iter().any(|s| key.ends_with(s.as_bytes())) {
                     "encoded".into()
                 } else {
                     sha256(&path).map_err(context(path.display()))?

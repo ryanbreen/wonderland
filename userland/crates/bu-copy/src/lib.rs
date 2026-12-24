@@ -2,29 +2,37 @@
 //! basename when targeting a directory). As with bu-walk, callers must keep
 //! the trees stable against concurrent renames during path-based operations.
 #![forbid(unsafe_code)]
+mod attributes;
 mod backup;
 mod failure;
 mod tree;
+pub use attributes::Xattr;
 pub use backup::Backup;
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, said};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::{
-        self as unix, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{
+            self as unix, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+        },
     },
     path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Preserve {
+    /// With the access lists, which refine the mode.
     pub mode: bool,
     pub ownership: bool,
     pub timestamps: bool,
     pub links: bool,
+    pub xattr: Xattr,
 }
 impl Preserve {
     pub const BASIC: Self = Self {
@@ -32,9 +40,11 @@ impl Preserve {
         ownership: true,
         timestamps: true,
         links: false,
+        xattr: Xattr::No,
     };
     pub const ALL: Self = Self {
         links: true,
+        xattr: Xattr::Silent,
         ..Self::BASIC
     };
 }
@@ -88,9 +98,11 @@ pub struct Options {
     pub one_file_system: bool,
     pub copy_contents: bool,
     pub report: Option<Report>,
+    /// Told of what a copy could not keep, while the copy goes on.
+    pub warn: fn(&str),
     /// Also report how data were copied.
     pub debug: bool,
-    /// Only clone, which no system here offers.
+    /// Only clone, which this engine does not do.
     pub clone: bool,
     pub parents: bool,
     pub operation: Operation,
@@ -117,6 +129,7 @@ impl Default for Options {
             one_file_system: false,
             copy_contents: false,
             report: None,
+            warn: |_| {},
             debug: false,
             clone: false,
             parents: false,
@@ -165,7 +178,10 @@ impl Options {
     pub fn moving() -> Self {
         Self {
             operation: Operation::Move,
-            preserve: Preserve::ALL,
+            preserve: Preserve {
+                xattr: Xattr::Moving,
+                ..Preserve::ALL
+            },
             ..Self::recursive()
         }
     }
@@ -277,6 +293,9 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    incomplete: Cell<bool>,
+    /// A directory whose parent has a default ACL is created without it.
+    umask: u32,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
 type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
@@ -299,6 +318,8 @@ fn identical(src: &Path, dst: &Path, len: u64) -> io::Result<bool> {
 
 impl Engine {
     pub fn new(options: Options) -> Self {
+        let umask = bu_sys::replace_umask(0o077);
+        bu_sys::replace_umask(umask);
         Self {
             options,
             destinations: HashSet::new(),
@@ -306,10 +327,18 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            incomplete: Cell::new(false),
+            umask,
         }
     }
 
-    fn shown(&self, path: &Path) -> String {
+    /// Whether a copy so far lacks something that had to be preserved.
+    pub fn incomplete(&self) -> bool {
+        self.incomplete.get()
+    }
+
+    /// The name that messages show for a path that can be in the stage.
+    fn name(&self, path: &Path) -> PathBuf {
         let name = self.stage.as_ref().and_then(|(stage, name)| {
             let rest = path.strip_prefix(stage).ok()?;
             Some(if rest.as_os_str().is_empty() {
@@ -318,7 +347,10 @@ impl Engine {
                 name.join(rest)
             })
         });
-        bu_quote::diagnostic(name.as_deref().unwrap_or(path))
+        name.unwrap_or_else(|| path.to_owned())
+    }
+    fn shown(&self, path: &Path) -> String {
+        bu_quote::diagnostic(self.name(path))
     }
 
     /// The destination did not come to be.
@@ -398,17 +430,17 @@ impl Engine {
                     if let Some(report) = self.options.report {
                         report(from, to, None, Action::Parent)
                     }
-                    Some((fs::metadata(to)?.mode() | 0o1000) & bits)
+                    Some(bits & !self.umask)
                 };
-                restore.push((to, meta, mode));
+                restore.push((from, to, meta, mode));
             }
             self.operand(src, dst, &mut confirm, false)
         })();
-        for (to, meta, mode) in restore.into_iter().rev() {
+        for (from, to, meta, mode) in restore.into_iter().rev() {
             if let Some(bits) = mode.filter(|_| !self.options.preserve.mode) {
                 fs::set_permissions(to, fs::Permissions::from_mode(bits))?;
             }
-            self.attributes(to, meta)?;
+            self.attributes(from, to, meta)?;
         }
         result
     }
@@ -883,7 +915,7 @@ impl Engine {
                     .open(dst)
                     .map_err(refused)?;
             }
-            return self.attributes(dst, m);
+            return self.attributes(src, dst, m);
         }
         if operation == Operation::AttributesOnly
             && exists
@@ -985,10 +1017,23 @@ impl Engine {
             };
             transfer(&mut input, &mut output, self.holes(m))?;
         }
-        self.attributes(dst, m)
+        self.attributes(src, dst, m)
     }
 
-    fn attributes(&self, dst: &Path, m: &Metadata) -> io::Result<()> {
+    /// The copy has its mode, but not the list. A move goes on, as the
+    /// reference's does.
+    fn without_acl(&self, src: &Path, dst: &Path, bits: u32, e: io::Error) {
+        let to = bu_quote::locale(self.name(dst));
+        let reason = bu_diag::file_error(&e);
+        (self.options.warn)(&format!("preserving permissions for {to}: {reason}"));
+        self.incomplete.set(true);
+        let safe = bu_sys::acl::mode_without(src, bits);
+        if safe != bits {
+            let _ = fs::set_permissions(dst, fs::Permissions::from_mode(safe));
+        }
+    }
+
+    fn attributes(&self, src: &Path, dst: &Path, m: &Metadata) -> io::Result<()> {
         let p = self.options.preserve;
         let (owner, group, mut mode) = match self.options.operation {
             Operation::Install { mode, owner, group } => (owner, group, Some(mode)),
@@ -1018,12 +1063,26 @@ impl Engine {
                 mode = mode.map(|bits| bits & !0o6000);
             }
         }
+        // A new owner takes away file capabilities, which are an attribute,
+        // and a mode without write permission refuses attributes.
+        self.copy_xattrs(src, dst, m);
+        let installing = matches!(self.options.operation, Operation::Install { .. });
+        if installing {
+            // Only what the requested mode gives, whatever the directory's
+            // default list or an older file says.
+            let _ = bu_sys::acl::remove(dst, false, true);
+        }
         // Changing ownership can clear set-ID bits.
         if let Some(bits) = mode.filter(|_| !m.is_symlink()) {
             fs::set_permissions(dst, fs::Permissions::from_mode(bits)).map_err(|e| {
                 let name = self.shown(dst);
                 failed(e, || format!("setting permissions for {name}"))
             })?;
+            if !installing {
+                if let Err(e) = bu_sys::acl::copy(src, dst, m.is_dir()) {
+                    self.without_acl(src, dst, bits, e);
+                }
+            }
         }
         if p.timestamps {
             bu_sys::set_file_times(
@@ -1038,7 +1097,8 @@ impl Engine {
     }
 }
 
-// Until SEEK_HOLE is available, only seek over verified zero blocks. A seek
+// Only seek over blocks that were read and are zero, so that holes are kept
+// on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
 fn transfer(input: &mut File, output: &mut File, holes: bool) -> Result<(), (bool, io::Error)> {

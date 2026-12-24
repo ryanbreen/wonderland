@@ -87,8 +87,8 @@ mod stdio;
 mod trust;
 #[cfg(target_os = "macos")]
 pub use trust::system_trusts;
-#[cfg(not(target_os = "breenix"))]
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
+#[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};

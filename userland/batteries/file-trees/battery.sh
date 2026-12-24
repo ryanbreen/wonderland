@@ -14,16 +14,21 @@
 #   du
 #   echo
 #   find
+#   getfattr
+#   head
 #   install
 #   ln
 #   ls
 #   mkdir
+#   mkfifo
 #   mktemp
 #   mv
 #   readlink
 #   realpath
+#   rm
 #   rmdir
 #   sed
+#   setfattr
 #   sort
 #   stat
 #   tail
@@ -31,6 +36,7 @@
 #   tr
 #   wc
 #   xargs
+#   yes
 # end
 # Survey the tree.
 find site | sort
@@ -202,6 +208,22 @@ mktemp -u -p . XXXXXX | wc -c
 mktemp -u --suffix=.txt -p . notes.XXXXXX | cut -c 1-8
 mktemp -q -u bad
 mktemp -d -p . | xargs rmdir
+# Extended attributes, which a move and an archive copy keep.
+cp lists/names.txt out/note.txt
+setfattr -n user.note -v kept out/note.txt
+cp -a out/note.txt out/archive.txt
+getfattr -n user.note out/archive.txt
+cp out/note.txt out/plain.txt
+getfattr -n user.note out/plain.txt
+cp --preserve=xattr out/note.txt out/plain.txt
+getfattr -n user.note out/plain.txt
+mv out/archive.txt out/moved.txt
+getfattr -n user.note out/moved.txt
+rm out/note.txt out/plain.txt out/moved.txt
+# What rm calls the file that it asks about.
+mkfifo out/queue
+yes n | head -n 1 | rm -i out/queue
+rm out/queue
 touch -d '2026-03-01 09:00:00' . site public
 touch -d '2025-12-01 09:00:00' backup pictures out
 find . -maxdepth 1 -type d -newer site/README | sort
