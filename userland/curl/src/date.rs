@@ -88,7 +88,7 @@ pub(crate) fn read(text: &[u8]) -> Option<i64> {
         let sign = std::mem::replace(&mut before, ' ');
         if letters {
             let is = |name: &&str| name.eq_ignore_ascii_case(word);
-            if let Some(at) = MONTHS.iter().position(|name| is(name)) {
+            if let Some(at) = MONTHS.iter().position(&is) {
                 once(&mut month, at as i64 + 1)?;
             } else if DAYS.iter().any(|day| is(day) || is(&&day[..3])) {
                 once(&mut weekday, ())?;

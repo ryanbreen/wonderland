@@ -985,7 +985,7 @@ fn session(this: &mut Try, url: &Url, c: &mut Control, again: bool) -> Result<()
     if !same {
         // Until all of the way worked, no one knows where the session is.
         c.kept.dir = None;
-        if again && !dirs.first().is_some_and(|name| name == b"/") {
+        if again && dirs.first().is_none_or(|name| name != b"/") {
             let entry = c.kept.entry.clone();
             if c.send(b"CWD", entry.as_deref())?[0] != b'2' {
                 return Err(CWD);
