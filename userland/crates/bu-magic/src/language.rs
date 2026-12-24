@@ -4,26 +4,24 @@
 use crate::{picture, say, string, text::Text, Match};
 
 /// An answer, and how the words about the character set end it.
-struct Kind {
-    text: Vec<u8>,
-    mime: &'static str,
-    extensions: &'static str,
-    end: End,
+pub struct Kind {
+    pub text: Vec<u8>,
+    pub mime: &'static str,
+    pub extensions: &'static str,
+    pub end: End,
 }
 #[derive(Clone, Copy, PartialEq)]
-enum End {
+pub enum End {
     /// , ASCII text
     Text,
     /// , ASCII text executable
     Executable,
-    /// CSV ASCII text
-    Joined,
     /// The answer says what the text is.
     Bare,
 }
-use End::{Bare, Executable};
+pub use End::{Bare, Executable};
 
-fn kind(text: impl Into<Vec<u8>>, mime: &'static str) -> Kind {
+pub fn kind(text: impl Into<Vec<u8>>, mime: &'static str) -> Kind {
     Kind {
         text: text.into(),
         mime,
@@ -36,9 +34,12 @@ impl Kind {
         self.extensions = extensions;
         self
     }
-    fn end(mut self, end: End) -> Self {
+    pub fn end(mut self, end: End) -> Self {
         self.end = end;
         self
+    }
+    fn answer(self) -> Match {
+        Match::new(self.text, self.mime).extensions(self.extensions)
     }
 }
 
@@ -46,25 +47,33 @@ const PLAIN: &str = "text/plain";
 /// How far a language is looked for, and how far from there its other line is.
 const REACH: usize = 8192;
 
-pub fn identify(head: &[u8], text: &Text) -> Option<Match> {
+type Find = fn(&[u8]) -> Option<Kind>;
+const FORMATS: [Find; 7] = [data, markup, message, difference, page, key, image];
+
+/// Text that its first bytes name, so that no words about its characters follow.
+pub fn marked(head: &[u8], text: &Text) -> Option<Match> {
     let start = text.decode(&head[..head.len().min(4 * REACH)]);
-    let found = json(&text.decode(head))
-        .or_else(|| commas(&start))
-        .or_else(|| data(&start))
-        .or_else(|| markup(&start))
-        .or_else(|| message(&start))
-        .or_else(|| difference(&start))
-        .or_else(|| page(&start))
-        .or_else(|| key(&start))
-        .or_else(|| image(&start))
-        .or_else(|| program(&start[..start.len().min(2 * REACH)]))?;
-    let mut words = found.text;
-    match found.end {
-        Bare => {}
-        End::Joined => say!(words, " {}", text.describe(false)),
-        end => say!(words, ", {}", text.describe(end == Executable)),
-    }
-    Some(Match::new(words, found.mime).extensions(found.extensions))
+    let found = FORMATS.iter().find_map(|find| find(&start))?;
+    (found.end == Bare).then(|| found.answer())
+}
+
+/// All that text can be, the clearest first.
+pub fn written(head: &[u8], text: &Text) -> Vec<Kind> {
+    let start = text.decode(&head[..head.len().min(4 * REACH)]);
+    let found = FORMATS.iter().find_map(|find| find(&start));
+    let mut found: Vec<Kind> = found.filter(|kind| kind.end != Bare).into_iter().collect();
+    found.extend(program(&start[..start.len().min(2 * REACH)]));
+    found
+}
+
+pub fn objects(head: &[u8], text: &Text) -> Option<Match> {
+    json(&text.decode(head)).map(Kind::answer)
+}
+pub fn fields(head: &[u8], text: &Text) -> Option<Match> {
+    let start = text.decode(&head[..head.len().min(4 * REACH)]);
+    let mut found = commas(&start)?;
+    say!(found.text, " {}", text.describe(false));
+    Some(found.answer())
 }
 
 /// Compares the start without regard to case.
@@ -135,7 +144,7 @@ fn commas(text: &[u8]) -> Option<Kind> {
             _ => {}
         }
     }
-    (lines >= 2 && !quoted).then(|| kind("CSV", "text/csv").end(End::Joined))
+    (lines >= 2 && !quoted).then(|| kind("CSV", "text/csv"))
 }
 /// Gives what follows the value. A comma may come before the closing bracket,
 /// which many programs write.
@@ -715,27 +724,27 @@ const UUENCODED: usize = 24;
 const DECLARATIONS: usize = 26;
 const BIBTEX: usize = 32;
 
-fn program(text: &[u8]) -> Option<Kind> {
-    let first = lines(text).next()?;
+fn program(text: &[u8]) -> Vec<Kind> {
+    let first = lines(text).next().unwrap_or_default();
     // Python takes a text at its start as documentation of the file.
     if text.starts_with(b"\"\"\"") {
-        return Some(kind("Python script", PLAIN).end(Executable));
+        return vec![kind("Python script", PLAIN).end(Executable)];
     }
     // ANSI X3.9-1978 (FORTRAN 77), section 3.2.1, "Comment Line".
     if matches!(first, [b'C' | b'c', b' ' | b'\t', ..]) {
-        return Some(kind("FORTRAN program", "text/x-fortran"));
+        return vec![kind("FORTRAN program", "text/x-fortran")];
     }
     if first.starts_with(b"@") && bibtex(first) {
-        return Some(kind(LANGUAGES[BIBTEX].0, PLAIN));
+        return vec![kind(LANGUAGES[BIBTEX].0, PLAIN)];
     }
     // "Sendmail Installation and Operation Guide": what comes before the macros
     // is thrown away.
     if first == b"divert(-1)" {
         let macros = lines(text).any(|line| after(line, "dnl").is_some());
         let mime = if macros { "text/x-m4" } else { PLAIN };
-        return Some(kind("sendmail m4 text file", mime).end(Bare));
+        return vec![kind("sendmail m4 text file", mime).end(Bare)];
     }
-    let mut best = LANGUAGES.len();
+    let mut known = [false; LANGUAGES.len()];
     // What only several lines together show.
     let (mut entry, mut block) = (false, false);
     let [mut opened, mut tried, mut guarded] = [None; 3];
@@ -745,8 +754,11 @@ fn program(text: &[u8]) -> Option<Kind> {
         let bare = line.trim_ascii_start();
         let early = at < REACH;
         let near = |from: Option<usize>| from.is_some_and(|from| at - from < REACH);
-        let mut found = early.then(|| language(line, at, number)).flatten();
-        if found == Some(UUENCODED) && encoded.is_empty() {
+        let before = known[UUENCODED];
+        if early {
+            language(line, at, number, &mut known);
+        }
+        if known[UUENCODED] && !before {
             encoded = string(&line[10..], 256);
         }
         // Ruby ends with a word what Python ends with a smaller margin.
@@ -755,14 +767,14 @@ fn program(text: &[u8]) -> Option<Kind> {
             opened = Some(at);
         }
         if word == b"end" && near(opened) {
-            found = Some(RUBY);
+            known[RUBY] = true;
         }
         if word == b"try:" {
             tried = tried.or(Some(at).filter(|&at| at < 4096));
         } else if near(tried)
             && (word == b"finally:" || bare.starts_with(b"except") && word.ends_with(b":"))
         {
-            found = Some(found.map_or(PYTHON, |other| other.min(PYTHON)));
+            known[PYTHON] = true;
         }
         // The preprocessor of C asks for a name, and does something about it.
         let directive = line.strip_prefix(b"#").map(<[u8]>::trim_ascii_start);
@@ -771,7 +783,7 @@ fn program(text: &[u8]) -> Option<Kind> {
             word.is_some_and(|word| words.contains(&word))
         };
         if near(guarded) && directive(&[b"define", b"endif", b"include"]) {
-            found = Some(found.map_or(C, |other| other.min(C)));
+            known[C] = true;
         }
         if guarded.is_none() && early && directive(&[b"ifdef", b"ifndef"]) {
             guarded = Some(at);
@@ -779,39 +791,41 @@ fn program(text: &[u8]) -> Option<Kind> {
         // A catalog of messages has pairs of them.
         entry &= line.starts_with(b"msgstr ") || line.starts_with(b"\"");
         if entry && line.starts_with(b"msgstr ") && at > 0 && !first.starts_with(b"msgid") {
-            found = Some(GETTEXT);
+            known[GETTEXT] = true;
         }
         entry |= line.starts_with(b"msgid ");
         // The body of main can start on the next line.
         block &= bare.is_empty() || bare.starts_with(b"{");
         if block && bare.starts_with(b"{") {
-            found = Some(found.map_or(C, |other| other.min(C)));
+            known[C] = true;
         }
         block |= main_function(line) == Some(false);
-        if let Some(found) = found {
-            best = best.min(found);
-        }
         at += line.len() + 1;
     }
     // What is clear in one way and less so in another has two places.
-    let shown = match best {
-        AUTOCONF => M4,
-        DECLARATIONS => C,
-        _ => best,
-    };
-    let &(words, mime, extensions) = LANGUAGES.get(shown)?;
-    let mut words = words.as_bytes().to_vec();
-    if best == UUENCODED {
-        words.extend(b", file name \"");
-        words.extend(encoded);
-        words.push(b'"');
-    }
-    let end = if best == PYTHON {
-        Executable
-    } else {
-        End::Text
-    };
-    Some(kind(words, mime).extensions(extensions).end(end))
+    known[M4] &= !known[AUTOCONF];
+    known[DECLARATIONS] &= !known[C];
+    let found = (0..LANGUAGES.len()).filter(|&i| known[i]);
+    let kinds = found.map(|index| {
+        let (words, mime, extensions) = LANGUAGES[match index {
+            AUTOCONF => M4,
+            DECLARATIONS => C,
+            _ => index,
+        }];
+        let mut words = words.as_bytes().to_vec();
+        if index == UUENCODED {
+            words.extend(b", file name \"");
+            words.extend(encoded);
+            words.push(b'"');
+        }
+        let end = if index == PYTHON {
+            Executable
+        } else {
+            End::Text
+        };
+        kind(words, mime).extensions(extensions).end(end)
+    });
+    kinds.collect()
 }
 
 /// Oren Patashnik, "BibTeXing", section 3.1, "Entry Types".
@@ -852,17 +866,12 @@ fn main_function(line: &[u8]) -> Option<bool> {
 }
 
 /// What one line says. Each group names the manual that has the words.
-fn language(line: &[u8], at: usize, number: usize) -> Option<usize> {
+fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
     let bare = line.trim_ascii_start();
-    let index = |name: &str| LANGUAGES.iter().position(|(words, ..)| *words == name);
     let begins = |words: &[&str]| words.iter().any(|w| line.starts_with(w.as_bytes()));
-    let mut found = None;
-    // The first in the list wins.
     let mut say = |name: &str| {
-        found = match (found, index(name)) {
-            (Some(a), Some(b)) => Some(std::cmp::min::<usize>(a, b)),
-            (a, b) => a.or(b),
-        }
+        let index = LANGUAGES.iter().position(|(words, ..)| *words == name);
+        known[index.expect("each name is in the list")] = true;
     };
 
     // The Ruby and Perl documentation.
@@ -1113,7 +1122,6 @@ fn language(line: &[u8], at: usize, number: usize) -> Option<usize> {
             say("BinHex binary text, version 4.0");
         }
     }
-    found
 }
 
 /// A name, its parameters in brackets when it has any, and a colon that ends

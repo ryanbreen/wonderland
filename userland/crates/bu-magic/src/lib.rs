@@ -68,6 +68,13 @@ pub struct Tests {
     pub elf_details: bool,
     pub tar: bool,
     pub text: bool,
+    pub json: bool,
+    pub csv: bool,
+    /// The properties of an OLE 2 compound document. Without this, only the
+    /// container is described.
+    pub compound: bool,
+    /// Every answer is wanted, and not only the best one.
+    pub all: bool,
     /// Without this, a script is named but its text is not described, and no
     /// character set is.
     pub encoding: bool,
@@ -79,29 +86,48 @@ impl Default for Tests {
             elf_details: true,
             tar: true,
             text: true,
+            json: true,
+            csv: true,
+            compound: true,
+            all: false,
             encoding: true,
         }
     }
 }
 
-/// The formats here and their MIME types, in the order they are tried.
+/// The formats here and their MIME types, in the order they are tried. Groups are
+/// spelled out in docs/file-formats.md.
 pub const FORMATS: &[(&str, &str)] = &[
     ("tar", "application/x-tar"),
+    ("JSON", "application/json"),
+    ("CSV", "text/csv"),
+    ("compound documents", "application/x-ole-storage"),
     ("ELF", "application/x-executable"),
     ("Mach-O", "application/x-mach-binary"),
     ("PNG", "image/png"),
     ("JPEG", "image/jpeg"),
     ("GIF", "image/gif"),
     ("PDF", "application/pdf"),
-    ("ZIP", "application/zip"),
+    ("ZIP, and documents and packages in it", "application/zip"),
     ("gzip", "application/gzip"),
     ("bzip2", "application/x-bzip2"),
     ("xz", "application/x-xz"),
     ("Zstandard", "application/zstd"),
     ("cpio", "application/x-cpio"),
     ("PE", "application/vnd.microsoft.portable-executable"),
+    ("other office files", "application/*"),
+    ("other pictures", "image/*"),
+    ("video", "video/*"),
+    ("sound", "audio/*"),
+    ("other archives and packages", "application/*"),
+    ("databases and tables", "application/*"),
+    ("compiled programs without a processor", "application/*"),
+    ("fonts", "font/*"),
+    ("disk images and file systems", "application/octet-stream"),
+    ("keys and certificates", "application/*"),
     ("COFF", "application/x-coff"),
     ("#! scripts", "text/x-shellscript"),
+    ("languages", "text/*"),
     ("text", "text/plain"),
 ];
 
@@ -114,6 +140,9 @@ pub struct Input<'a> {
     pub size: Option<u64>,
     /// Fill the buffer from an offset. Streams have no such access.
     pub read_at: Option<&'a ReadAt<'a>>,
+    /// The file may be run. This tells a program from a library if the tables
+    /// of an ELF file are not read.
+    pub executable: bool,
 }
 impl Input<'_> {
     /// Gives bytes only if the whole range is there and can be read.
@@ -212,93 +241,217 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
         report.matches = vec![Match::new("empty", "application/x-empty")];
         return report;
     }
-    let data = Match::new("data", "application/octet-stream");
     if head.len() == 1 {
         report.charset = "binary";
-        report.matches = vec![Match {
-            description: b"very short file (no magic)".to_vec(),
-            ..data
-        }];
+        report.matches = vec![Match::new("very short file (no magic)", DATA)];
         return report;
     }
+    let readable = text.as_ref();
+    let found = &mut report.matches;
     if tests.tar {
-        report.matches.extend(pack::tar(head));
+        found.extend(pack::tar(head));
     }
-    if tests.formats {
-        if report.matches.is_empty() {
-            report.matches.extend(pack::tar_magic(head));
-        }
-        // Only the parts of an ELF file, which have their own limits, and the
-        // size at the end of a gzip file are read from beyond the head.
-        let start = &Input {
-            read_at: None,
-            ..*input
-        };
-        // Signatures come first. A COFF object lacks one, so it is tried last.
-        report.matches.extend(
-            elf::identify(input, tests.elf_details, limits)
-                .or_else(|| macho::identify(start))
-                .or_else(|| image::png(head))
-                .or_else(|| image::jpeg(head))
-                .or_else(|| image::gif(head))
-                .or_else(|| pdf::identify(head))
-                .or_else(|| pack::zip(start))
-                .or_else(|| pack::gzip(input))
-                .or_else(|| pack::bzip2(head))
-                .or_else(|| pack::xz(head))
-                .or_else(|| pack::zstd(head))
-                .or_else(|| pack::cpio(head))
-                .or_else(|| pe::image(start))
-                .or_else(|| compound::identify(input))
-                .or_else(|| office::identify(head))
-                .or_else(|| picture::identify(head))
-                .or_else(|| video::identify(head))
-                .or_else(|| sound::identify(head))
-                .or_else(|| archive::identify(head))
-                .or_else(|| database::identify(head))
-                .or_else(|| program::identify(head))
-                .or_else(|| font::identify(head))
-                .or_else(|| disk::identify(head))
-                .or_else(|| key::identify(head))
-                .or_else(|| pe::object(start))
-                .or_else(|| picture::guess(head))
-                .or_else(|| language::print_job(head, text.is_some()))
-                .or_else(|| pack::zip_behind(input))
-                .or_else(|| archive::zlib(head).filter(|_| text.is_none())),
-        );
+    if tests.json && found.is_empty() {
+        found.extend(readable.and_then(|text| language::objects(head, text)));
     }
-    if tests.text {
-        // What has no type of its own is text when it can be read.
-        if let Some(only) = report.matches.first_mut() {
-            if only.mime == DATA.as_bytes()
-                && (text.is_some() || text::padded(sample, cut).is_some())
-            {
-                only.mime = b"text/plain"[..].into();
-            }
+    if tests.csv && tests.encoding && found.is_empty() {
+        found.extend(readable.and_then(|text| language::fields(head, text)));
+    }
+    if tests.compound && found.is_empty() {
+        found.extend(compound::identify(input));
+    }
+    if tests.formats && found.is_empty() {
+        found.extend(format(input, tests, limits, readable));
+    }
+    // What has no type of its own is text when it can be read.
+    if let Some(only) = found.first_mut() {
+        let plain = || text.is_some() || text::padded(sample, cut).is_some();
+        if tests.text && only.mime == DATA.as_bytes() && plain() {
+            only.mime = b"text/plain"[..].into();
         }
-        if tests.formats && report.matches.is_empty() {
-            let words = text.as_ref().filter(|_| tests.encoding);
-            report.matches.extend(script::identify(head, words));
-            // An interpreter without a name of its own says less than the text.
-            if report.matches.len() < 2 {
-                let found = text
-                    .as_ref()
-                    .and_then(|text| language::identify(head, text));
-                report.matches.splice(..0, found);
-            }
-        }
-        let text = text.or_else(|| text::padded(sample, cut));
-        if let Some(text) = text.filter(|_| report.matches.is_empty()) {
-            report.plain_text = true;
-            report.matches = vec![Match::new(text.describe(false), "text/plain")];
+        if !tests.all {
+            code(only);
             return report;
         }
+        // A document is in a container, which has an answer too.
+        if tests.compound && tests.formats {
+            found.extend(compound::container(input));
+        }
     }
-    // A format with a signature is also data, or it is the text it is made of.
-    if report.matches.len() < 2 {
-        report.matches.push(data);
+    // The other answers are about readable text, and end with its characters.
+    let words = text.as_ref().filter(|_| tests.encoding);
+    let mut kinds = Vec::new();
+    if tests.formats && (found.is_empty() || tests.text && text.is_some()) {
+        kinds = script::identify(head, words.is_some());
+        // An interpreter without a name of its own says less than the text.
+        let general = kinds.pop();
+        if let Some(text) = &text {
+            kinds.extend(language::written(head, text));
+        }
+        kinds.extend(general);
+        kinds.retain(|kind| match kind.end {
+            language::Bare => true,
+            _ if !tests.encoding && AFTER.iter().any(|word| kind.text.starts_with(word)) => false,
+            _ => tests.text,
+        });
+    }
+    if !tests.all {
+        kinds.truncate(1);
+    }
+    let text = text.or_else(|| text::padded(sample, cut));
+    let text = text.filter(|_| tests.text);
+    let last = kinds.len().wrapping_sub(1);
+    let first = found.is_empty();
+    for (i, kind) in kinds.into_iter().enumerate() {
+        let mut words = kind.text;
+        let executable = kind.end == language::Executable;
+        match &text {
+            _ if kind.end == language::Bare => {}
+            Some(text) if i == last => say!(words, ", {}", text.describe(executable)),
+            _ if executable => words.extend(b" text executable"),
+            _ => words.extend(b" text"),
+        }
+        let mut answer = Match::new(words, kind.mime).extensions(kind.extensions);
+        // Of the types, only the best one is shown.
+        if i > 0 || !first {
+            answer.mime = Cow::default();
+        }
+        found.push(answer);
+    }
+    match text {
+        Some(text) if first && last == usize::MAX => {
+            report.plain_text = true;
+            found.push(Match::new(text.describe(false), "text/plain"));
+        }
+        // The text by itself comes last, and here has a type but no more words.
+        Some(text) if tests.all => {
+            let words = match last {
+                usize::MAX => format!(", {}", text.describe(false)),
+                _ => String::new(),
+            };
+            found.push(Match::new(words, "text/plain"));
+        }
+        _ if found.is_empty() || tests.all && last == usize::MAX => {
+            found.push(Match::new("data", DATA));
+        }
+        _ => {}
+    }
+    code(&mut found[0]);
+    // The same type is said once.
+    for i in (1..found.len()).rev() {
+        if found[i].mime == found[i - 1].mime {
+            found[i].mime = Cow::default();
+        }
     }
     report
+}
+
+/// Fills in the codes of what has some.
+fn code(found: &mut Match) {
+    if !found.apple.is_empty() {
+        return;
+    }
+    let of = |start: &str| {
+        found.description.starts_with(start.as_bytes())
+            || found.extensions.split(|&b| b == b'/').next() == Some(start.as_bytes())
+    };
+    let code = APPLE.iter().find(|(start, _)| of(start));
+    found.apple = code.map_or("", |(_, code)| code).as_bytes().into();
+}
+
+/// The kinds of text that are told only after its characters are known.
+const AFTER: [&[u8]; 12] = [
+    b"MIME entity",
+    b"text/",
+    b"multipart/",
+    b"news",
+    b"old news",
+    b"RFC 822 mail",
+    b"SMTP mail",
+    b"HTML document",
+    b"exported SGML document",
+    b"XHTML document",
+    b"XML ",
+    b"DOS batch file",
+];
+
+/// The creator and type of classic Mac OS for what has them, by the start of the
+/// description or the first extension. "????" is any creator.
+const APPLE: [(&str, &str); 18] = [
+    ("compress'd data", "LZIVZIVU"),
+    ("TrueType Font data", "????tfil"),
+    ("Rich Text Format data", "????RTF"),
+    ("PostScript document text", "ASPSTEXT"),
+    ("PC bitmap, Windows 3.x", "????BMPp"),
+    ("Adobe Photoshop Image", "????8BPS"),
+    ("SGI image data", "????.SGI"),
+    ("Targa image data", "????TPIC"),
+    ("BinHex binary text", "BNHQTEXT"),
+    ("Emacs", "EMAxTEXT"),
+    ("vCard visiting card", "????vCrd"),
+    ("iCalendar calendar file", "????iCal"),
+    ("Adaptive Multi-Rate Codec (W", "????amrw"),
+    ("Adaptive Multi-Rate Codec", "????amr "),
+    ("doc", "MSWDWDBN"),
+    ("xls", "????XLS9"),
+    ("ppt", "????PPT3"),
+    ("wps", "????AWWP"),
+];
+
+/// The formats with a place of their own in the bytes.
+fn format(
+    input: &Input,
+    tests: Tests,
+    limits: &Limits,
+    text: Option<&text::Text>,
+) -> Option<Match> {
+    let head = input.head;
+    // Only the parts of an ELF file, which have their own limits, and the size
+    // at the end of a gzip file are read from beyond the head.
+    let start = &Input {
+        read_at: None,
+        ..*input
+    };
+    // Signatures come first. A COFF object lacks one, so it is tried last.
+    pack::tar_magic(head)
+        .or_else(|| {
+            let order = match text::utf32_mark(head)? {
+                true => "little",
+                false => "big",
+            };
+            let words = format!("Unicode text, UTF-32, {order}-endian");
+            Some(Match::new(words, DATA))
+        })
+        .or_else(|| elf::identify(input, tests.elf_details, limits))
+        .or_else(|| macho::identify(start))
+        .or_else(|| image::png(head))
+        .or_else(|| image::jpeg(head))
+        .or_else(|| image::gif(head))
+        .or_else(|| pdf::identify(head))
+        .or_else(|| pack::zip(start))
+        .or_else(|| pack::gzip(input))
+        .or_else(|| pack::bzip2(head))
+        .or_else(|| pack::xz(head))
+        .or_else(|| pack::zstd(head))
+        .or_else(|| pack::cpio(head))
+        .or_else(|| pe::image(start))
+        .or_else(|| compound::container(input))
+        .or_else(|| office::identify(head))
+        .or_else(|| picture::identify(head))
+        .or_else(|| video::identify(head))
+        .or_else(|| sound::identify(head))
+        .or_else(|| archive::identify(head))
+        .or_else(|| database::identify(head))
+        .or_else(|| program::identify(head))
+        .or_else(|| font::identify(head))
+        .or_else(|| disk::identify(head))
+        .or_else(|| key::identify(head))
+        .or_else(|| pe::object(start))
+        .or_else(|| picture::guess(head))
+        .or_else(|| language::print_job(head, text.is_some()))
+        .or_else(|| pack::zip_behind(input))
+        .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
+        .or_else(|| language::marked(head, text?))
 }
 
 /// The same with the caller's patterns in place of the formats here. An answer

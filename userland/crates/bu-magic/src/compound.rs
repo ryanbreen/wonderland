@@ -1,6 +1,6 @@
 //! Compound files, which hold the older documents of Microsoft Office. [MS-CFB]
 //! gives the container, and [MS-OLEPS] the properties of a document.
-use crate::{date, le16, le32, le64, say, Input, Match};
+use crate::{date, hex, le16, le32, le64, say, Input, Match};
 
 const SIGNATURE: &[u8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
 /// [MS-CFB] section 2.1: the numbers of no sector start here.
@@ -209,6 +209,192 @@ pub fn identify(input: &Input) -> Option<Match> {
     };
     Some(Match::new(text, mime).extensions(extensions))
 }
+
+/// The container alone: the numbers of [MS-CFB] section 2.2, and what the class
+/// of the root says, or the names of the first entries after it.
+pub fn container(input: &Input) -> Option<Match> {
+    let head = input.head;
+    if !head.starts_with(SIGNATURE) {
+        return None;
+    }
+    let mut out = b"OLE 2 Compound Document".to_vec();
+    if le16(head, 28)? != 0xfffe {
+        out.extend(b", big-endian");
+        return Some(Match::new(out, ""));
+    }
+    let word = |at| le32(head, at);
+    let (minor, major, directory) = (le16(head, 24)?, le16(head, 26)?, word(48)?);
+    say!(out, ", v{major}.{minor}, SecID {}", hex(directory));
+    let tables = word(44)?;
+    if tables > 1 {
+        say!(out, ", {tables} FAT sectors");
+    }
+    let (shift, short) = (le16(head, 30)?, le16(head, 32)?);
+    if short != 6 {
+        say!(out, ", exponent of short stream {short}");
+    }
+    if word(60)? < SPECIAL {
+        say!(out, ", Mini FAT start sector {}", hex(word(60)?));
+    }
+    match word(64)? {
+        0 => out.extend(b", 0 Mini FAT sector"),
+        1 => {}
+        n => say!(out, ", {n} Mini FAT sectors"),
+    }
+    if word(68)? < SPECIAL {
+        say!(out, ", DIFAT start sector {}", hex(word(68)?));
+    }
+    if word(72)? != 0 {
+        say!(out, ", {} DIFAT sectors", word(72)?);
+    }
+    if shift == 12 {
+        out.extend(b", blocksize 4096");
+    }
+    let place = (u64::from(directory) + 1) << shift.min(12);
+    let bytes = input.slice(place, 4 * 128);
+    let entries = bytes.map(|bytes| entries(&bytes)).unwrap_or_default();
+    let Some(root) = entries.first().filter(|root| root.name == "Root Entry") else {
+        return Some(Match::new(out, ""));
+    };
+    out.extend(b" : ");
+    let empty = root.class == [0; 16];
+    if let Some(&(_, words, mime)) = OWNERS
+        .iter()
+        .find(|(id, ..)| *id == identifier(&root.class))
+    {
+        out.extend(words.bytes());
+        return Some(Match::new(out, mime));
+    }
+    let next = entries.get(1).map_or("", |entry| &entry.name);
+    if empty && next == "Workbook" {
+        out.extend(b"Microsoft Excel 97-2003 worksheet 0 clsid");
+        return Some(Match::new(out, "application/vnd.ms-excel"));
+    }
+    if empty && next == "FileHeader" {
+        out.extend(b"Hancom HWP (Hangul Word Processor) file, version 5.0");
+        return Some(Match::new(out, "application/x-hwp"));
+    }
+    if empty && next == "MatOST" {
+        out.extend(b"Microsoft Works 3.0 document");
+        return Some(Match::new(out, "application/vnd.ms-works"));
+    }
+    out.extend(b"UNKNOWN");
+    if !empty {
+        out.extend(b", clsid 0x");
+        for byte in root.class {
+            say!(out, "{byte:02x}");
+        }
+        say!(out, " {{{}}}", identifier(&root.class));
+    }
+    out.extend(b" with names ");
+    for i in 1..=5 {
+        let name = entries.get(i).map_or("", |entry| &entry.name);
+        // Twenty places, and an escape such as \005 takes four of them.
+        let mut left = 20;
+        for c in name.chars() {
+            left -= if c.is_control() { 4 } else { 1 };
+            if left < 0 {
+                break;
+            }
+            say!(out, "{c}");
+        }
+        out.push(b' ');
+    }
+    Some(Match::new(out, STORAGE))
+}
+
+/// [MS-DTYP] section 2.3.4.3, the text form of a class.
+fn identifier(id: &[u8; 16]) -> String {
+    let first = u32::from_le_bytes([id[0], id[1], id[2], id[3]]);
+    let (second, third) = (
+        u16::from_le_bytes([id[4], id[5]]),
+        u16::from_le_bytes([id[6], id[7]]),
+    );
+    let last: String = id[10..].iter().map(|b| format!("{b:02X}")).collect();
+    let fourth = u16::from_be_bytes([id[8], id[9]]);
+    format!("{first:08X}-{second:04X}-{third:04X}-{fourth:04X}-{last}")
+}
+
+/// The classes that [MS-DOC], [MS-XLS], [MS-PPT], and [MS-OXMSG] have for the
+/// root, and those of the documentation of Windows Installer, Visio, Publisher,
+/// Project, and Works.
+const OWNERS: [(&str, &str, &str); 15] = [
+    (
+        "00020906-0000-0000-C000-000000000046",
+        "Microsoft Word 97-2003 document or template",
+        "application/msword",
+    ),
+    (
+        "00020900-0000-0000-C000-000000000046",
+        "Microsoft Word 6-95 document or template",
+        "application/msword",
+    ),
+    (
+        "00020820-0000-0000-C000-000000000046",
+        "Microsoft Excel 97-2003 worksheet or template",
+        "application/vnd.ms-excel",
+    ),
+    (
+        "00020810-0000-0000-C000-000000000046",
+        "Microsoft Excel 5-95 worksheet, addin or template",
+        "application/vnd.ms-excel",
+    ),
+    (
+        "64818D10-4F9B-11CF-86EA-00AA00B929E8",
+        "Microsoft PowerPoint 97-2003 presentation or template",
+        "application/vnd.ms-powerpoint",
+    ),
+    (
+        "00020D0B-0000-0000-C000-000000000046",
+        "Microsoft Outlook 97-2003 item",
+        "application/x-ms-msg",
+    ),
+    (
+        "0006F046-0000-0000-C000-000000000046",
+        "Microsoft Outlook 97-2003 item template",
+        "application/x-ms-oft",
+    ),
+    (
+        "000C1084-0000-0000-C000-000000000046",
+        "Microsoft Windows Installer Package or validation module",
+        "application/x-msi",
+    ),
+    (
+        "000C1086-0000-0000-C000-000000000046",
+        "Microsoft Windows Installer Patch",
+        "application/x-ms-msp",
+    ),
+    (
+        "000C1082-0000-0000-C000-000000000046",
+        "Microsoft Windows Installer transform script",
+        "application/x-ms-mst",
+    ),
+    (
+        "00021A14-0000-0000-C000-000000000046",
+        "Microsoft Visio 2003-2010 Document, stencil or template",
+        "application/vnd.visio",
+    ),
+    (
+        "00021A13-0000-0000-C000-000000000046",
+        "Microsoft Visio 2000-2002 Document, stencil or template",
+        "application/vnd.visio",
+    ),
+    (
+        "00021201-0000-0000-00C0-000000000046",
+        "Microsoft Publisher 97-2013 (3.0-11.0)",
+        "application/vnd.ms-publisher",
+    ),
+    (
+        "74B78F3A-C8C8-11D1-BE11-00C04FB6FAF1",
+        "Microsoft Project",
+        "application/vnd.ms-project",
+    ),
+    (
+        "28CDDBC2-0AE2-11CE-A29A-00AA004A1A72",
+        "Microsoft Works 4 document",
+        "application/vnd.ms-works",
+    ),
+];
 
 /// The class of the root says which program owns the file. The first three fields
 /// of a class are little-endian numbers ([MS-DTYP] section 2.3.4.2).

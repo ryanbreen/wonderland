@@ -154,6 +154,7 @@ fn identify(
             head,
             size,
             read_at,
+            executable: metadata.is_some_and(|m| m.mode() & 0o111 != 0),
         };
         inspect(settings, &input)
     };
@@ -247,7 +248,8 @@ fn render(settings: &Settings, report: &Report) -> Vec<u8> {
         std::slice::from_ref(first)
     };
     if settings.mime_type || settings.charset {
-        let kinds: Vec<_> = shown.iter().map(|found| &found.mime[..]).collect();
+        let kinds = shown.iter().map(|found| &found.mime[..]);
+        let kinds: Vec<_> = kinds.filter(|kind| !kind.is_empty()).collect();
         return mime(settings, &kinds.join(&b"\n- "[..]), report.charset);
     }
     if settings.apple {
@@ -262,7 +264,8 @@ fn render(settings: &Settings, report: &Report) -> Vec<u8> {
             .unwrap_or(b"???")
             .into();
     }
-    let texts: Vec<_> = shown.iter().map(|found| &found.description[..]).collect();
+    let texts = shown.iter().map(|found| &found.description[..]);
+    let texts: Vec<_> = texts.filter(|text| !text.is_empty()).collect();
     texts.join(&b"\n- "[..])
 }
 

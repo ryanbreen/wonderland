@@ -175,11 +175,14 @@ fn describe(input: &Input, details: bool, limits: &Limits) -> Option<(Match, usi
     };
     let segments = Segments::read(&file, &programs);
     // A position-independent executable is a shared object with DF_1_PIE.
+    // Without a look inside, the two are the same.
     let (kind_name, mime) = match kind {
         0 => (" no file type,", "application/octet-stream"),
         1 => (" relocatable,", "application/x-object"),
         2 => (" executable,", "application/x-executable"),
-        3 if segments.pie => (" pie executable,", "application/x-pie-executable"),
+        3 if segments.pie || !details && input.executable => {
+            (" pie executable,", "application/x-pie-executable")
+        }
         3 => (" shared object,", "application/x-sharedlib"),
         4 => (" core file,", "application/x-coredump"),
         0xff00.. => (" processor-specific,", "application/octet-stream"),
@@ -497,6 +500,7 @@ fn repeated_notes_share_one_budget() {
         head: &file[..8192],
         size: Some(size as u64),
         read_at: Some(&read_at),
+        executable: false,
     };
     let check = |elf_notes, elf_shsize| {
         read.set(0);

@@ -1,0 +1,68 @@
+a.bmp:       PC bitmap, Windows 98/2000 and newer format, 64 x 48 x 24, cbSize 9354, bits offset 138
+a.bmp2:      PC bitmap, OS/2 1.x format, 64 x 48 x 24, cbSize 9242, bits offset 26
+a.bmp3:      PC bitmap, Windows 3.x format, 64 x 48 x 24, image size 9216, cbSize 9270, bits offset 54
+a.cin:       Cineon image data, 64 x 48
+a.cur:       MS Windows icon resource - 1 icon, 64x48, 32 bits/pixel
+a.dds:       Microsoft DirectDraw Surface (DDS): 64 x 48, compressed using DXT1
+a.djv:       DjVu image or single page document
+a.dpx:       DPX image data, big-endian, 64x48, left to right/top to bottom
+a.eps:       PostScript document text conforming DSC level 3.0, type EPS, Level 1
+a.farbfeld:  farbfeld image data, 64x48
+a.gif:       GIF image data, version 89a, 64 x 48
+a.hdr:       Radiance HDR image data
+a.html:      XHTML document text (version 1.0), ASCII text
+a.j2k:       JPEG 2000 codestream
+a.jng:       JNG video data, 64 x 48
+a.jp2:       JPEG 2000 Part 1 (JP2)
+a.jpg:       JPEG image data, JFIF standard 1.01, aspect ratio, density 1x1, segment length 16, baseline, precision 8, 64x48, components 3
+a.mat:       Matlab v5 mat-file (little endian) version 0x100, platform LNX86, created Thu Dec 24 18:58:52 2026
+a.miff:      MIFF image data
+a.mng:       MNG video data, 64 x 48
+a.pam:       Netpbm PAM image file, size = 64 x 48
+a.pbm:       Netpbm image data, size = 64 x 48, rawbits, bitmap
+a.pcx:       PCX ver. 3.0 image data bounding box [0, 0] - [63, 47], 3 planes each of 8-bit colour, RLE compressed
+a.pdf:       PDF document, version 1.3, 1 page(s)
+a.pgm:       Netpbm image data, size = 64 x 48, rawbits, greymap
+a.picon:     X pixmap image text, 48 x 36 x 5, 1 chars/pixel
+a.png:       PNG image data, 64 x 48, 16-bit/color RGB, non-interlaced
+a.png8:      PNG image data, 64 x 48, 8-bit colormap, non-interlaced
+a.pnm:       Netpbm image data, size = 64 x 48, rawbits, pixmap
+a.ps:        PostScript document text conforming DSC level 3.0, Level 1
+a.psd:       Adobe Photoshop Image, 64 x 48, RGB, 3x 16-bit channels
+a.qoi:       QOI image data 64x48, sRGB (linear alpha)
+a.ras:       Sun raster image data, 64 x 48, 24-bit, RGB, no colormap
+a.sgi:       SGI image data, high precision, 3-D, 64 x 48, 3 channels, 65535 PINMAX
+a.tga:       Targa image data - RGB 64 x 48 x 24 - top
+a.uil:       ASCII text
+a.vicar:     VICAR image data
+a.webp:      RIFF (little-endian) data, Web/P image, VP8 encoding, 64x48, Scaling: [none]x[none], YUV color, decoders should clamp
+a.xbm:       xbm image (64x48), ASCII text
+a.xwd:       X-Window screen dump image data, version X11, 64x48x24, order 1, 256 colors 0 entries
+b.tif:       TIFF image data, big-endian, direntries=16, width=64, height=48, bps=0, compression=LZW, PhotometricInterpretation=RGB, orientation=upper-left
+b.webp:      RIFF (little-endian) data, Web/P image, lossless, with alpha
+bmp-bpp-1:   PC bitmap, Windows 3.x format, 5 x 6 x 1, cbSize 100, bits offset 54
+bmp-comp-1:  PC bitmap, Windows 3.x format, 5 x 6 x 24, 1 compression, cbSize 100, bits offset 54
+bmp-xr-5:    PC bitmap, Windows 3.x format, 5 x 6 x 24, resolution 5 x 5 px/m, cbSize 100, bits offset 54
+bmpi-comp-1: PC bitmap, Windows 3.x format, 5 x 6 x 24, 1 compression, image size 9, cbSize 100, bits offset 54
+bmpi-xr-5:   PC bitmap, Windows 3.x format, 5 x 6 x 24, image size 9, resolution 5 x 5 px/m, cbSize 100, bits offset 54
+c.psd:       Adobe Photoshop Image, 64 x 48, CMYK, 4x 16-bit channels
+com.jpg:     JPEG image data, JFIF standard 1.01, aspect ratio, density 1x1, segment length 16, comment: "a note", baseline, precision 8, 64x48, components 3
+d.psd:       Adobe Photoshop Image, 64 x 48, grayscale, 16-bit channel
+d.tif:       TIFF image data, little-endian, direntries=13, width=64, height=48, bps=1, compression=bi-level group 4, PhotometricInterpretation=BlackIsZero, orientation=upper-left
+d.webp:      RIFF (little-endian) data, Web/P image, with alpha, 63+1x47+1
+dens.jpg:    JPEG image data, JFIF standard 1.01, resolution (DPI), density 300x300, segment length 16, baseline, precision 8, 64x48, components 3
+e.tif:       TIFF image data, little-endian, direntries=16, width=64, height=48, bps=702, compression=JPEG, PhotometricInterpretation=RGB, orientation=upper-left
+enc.jxl:     JPEG XL codestream
+enc2.jxl:    JPEG XL container
+g.bmp:       PC bitmap, Windows 95/NT4 and newer format, 64 x 48 x 1, cbSize 514, bits offset 130
+m.ico:       MS Windows icon resource - 2 icons, 16x12, 32 bits/pixel, 32x24, 32 bits/pixel
+n.ico:       MS Windows icon resource - 1 icon, 256x256 with PNG image data, 256 x 256, 8-bit/color RGBA, non-interlaced, 32 bits/pixel
+p.pbm:       Netpbm image data, size = 64 x 48, bitmap, ASCII text
+p.pgm:       Netpbm image data, size = 64 x 48, greymap, ASCII text, with very long lines (384)
+prog.jpg:    JPEG image data, JFIF standard 1.01, aspect ratio, density 1x1, segment length 16, progressive, precision 8, 64x48, components 3
+t15:         very short file (no magic)
+t16:         ISO-8859 text, with no line terminators
+t17:         PDF document, version 1.4
+t5:          ISO-8859 text
+t7:          Unicode text, UTF-16, little-endian text
+t9:          POSIX shell script executable (binary data)

@@ -1,0 +1,4 @@
+t.lz:   ASCII text (lzip compressed data, version: 1)
+t.lzma: ASCII text (LZMA compressed data, streamed)
+t.zlib: ASCII text (zlib compressed data)
+t.lzo:  lzop compressed data - version 1.040, LZO1X-1, os: Unix

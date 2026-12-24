@@ -15,6 +15,7 @@ enum Encoding {
     Ascii,
     Utf8 { mark: bool },
     Utf16 { little: bool },
+    Utf32 { little: bool },
     Latin1,
     Extended,
 }
@@ -45,6 +46,9 @@ pub fn classify(bytes: &[u8], cut: bool) -> Option<Text> {
             Encoding::Utf8 { mark },
             text.chars().map(u32::from),
         ));
+    }
+    if let Some((units, little)) = utf32(bytes) {
+        return Some(Text::new(Encoding::Utf32 { little }, units.into_iter()));
     }
     if let Some((units, little)) = utf16(bytes) {
         return Some(Text::new(Encoding::Utf16 { little }, units.into_iter()));
@@ -125,6 +129,30 @@ fn utf16(bytes: &[u8]) -> Option<(Vec<u32>, bool)> {
     Some((text, little))
 }
 
+/// The Unicode Standard, section 3.10 (D99 to D101), with its byte order mark.
+/// In little-endian order the mark starts like that of UTF-16.
+fn utf32(bytes: &[u8]) -> Option<(Vec<u32>, bool)> {
+    let little = utf32_mark(bytes)?;
+    let units = bytes[4..].chunks_exact(4).map(|unit| {
+        let unit = [unit[0], unit[1], unit[2], unit[3]];
+        let c = match little {
+            true => u32::from_le_bytes(unit),
+            false => u32::from_be_bytes(unit),
+        };
+        (c >= 0x80 || plain(c)).then_some(c)
+    });
+    Some((units.collect::<Option<_>>()?, little))
+}
+
+/// Whether the bytes after a mark of UTF-32 are in little-endian order.
+pub fn utf32_mark(bytes: &[u8]) -> Option<bool> {
+    match bytes.first_chunk()? {
+        b"\xff\xfe\0\0" => Some(true),
+        b"\0\0\xfe\xff" => Some(false),
+        _ => None,
+    }
+}
+
 impl Text {
     fn new(encoding: Encoding, chars: impl Iterator<Item = u32>) -> Self {
         let mut text = Self {
@@ -169,6 +197,11 @@ impl Text {
                 let chars = units.into_iter().filter_map(char::from_u32);
                 chars.collect::<String>().into_bytes().into()
             }
+            Encoding::Utf32 { .. } => {
+                let units = utf32(bytes).map(|(units, _)| units).unwrap_or_default();
+                let chars = units.into_iter().filter_map(char::from_u32);
+                chars.collect::<String>().into_bytes().into()
+            }
             Encoding::Latin1 | Encoding::Extended => {
                 let chars = bytes.iter().map(|&b| char::from(b));
                 chars.collect::<String>().into_bytes().into()
@@ -184,6 +217,8 @@ impl Text {
             Encoding::Utf8 { .. } => "utf-8",
             Encoding::Utf16 { little: true } => "utf-16le",
             Encoding::Utf16 { little: false } => "utf-16be",
+            Encoding::Utf32 { little: true } => "utf-32le",
+            Encoding::Utf32 { little: false } => "utf-32be",
             Encoding::Latin1 => "iso-8859-1",
             Encoding::Extended => "unknown-8bit",
         }
@@ -196,6 +231,8 @@ impl Text {
             Encoding::Utf8 { mark: true } => "Unicode text, UTF-8 (with BOM) text",
             Encoding::Utf16 { little: true } => "Unicode text, UTF-16, little-endian text",
             Encoding::Utf16 { little: false } => "Unicode text, UTF-16, big-endian text",
+            Encoding::Utf32 { little: true } => "Unicode text, UTF-32, little-endian text",
+            Encoding::Utf32 { little: false } => "Unicode text, UTF-32, big-endian text",
             Encoding::Latin1 => "ISO-8859 text",
             Encoding::Extended => "Non-ISO extended-ASCII text",
         });

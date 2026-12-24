@@ -72,7 +72,7 @@ pub fn gzip(input: &Input) -> Option<Match> {
             note(&format!("original size modulo 2^32 {size}"));
         }
     }
-    Some(Match::new(text, "application/gzip").extensions("gz/tgz"))
+    Some(Match::new(text, "application/gzip").extensions("gz/tgz/tpz/zabw/svgz/adz/kmy/xcfgz"))
 }
 
 /// Joe Tsai, BZIP2: Format Specification (2016-03-17), section 2.2.1: `BZh` and
@@ -113,7 +113,19 @@ pub fn zstd(head: &[u8]) -> Option<Match> {
         let text = format!("Zstandard dictionary (ID {})", le32(id, 0)?);
         return Some(Match::new(text, "application/x-std-dictionary"));
     }
-    let frame = rest.strip_prefix(b"\x28\xb5\x2f\xfd")?;
+    let (&version, frame) = rest.split_first()?;
+    let frame = frame.strip_prefix(b"\xb5\x2f\xfd")?;
+    // The number of the released format is the last of a row. Each earlier
+    // release had its own, and up to 0.6 the header was laid out differently.
+    let version = match version {
+        0x22..=0x26 => {
+            let text = format!("Zstandard compressed data (v0.{})", version - 0x20);
+            return Some(Match::new(text, MIME).extensions("zst"));
+        }
+        0x27 => "v0.7",
+        0x28 => "v0.8+",
+        _ => return None,
+    };
     // Section 3.1.1.1. The descriptor gives the size of the dictionary ID, and
     // a window descriptor sits between them unless the frame is one segment.
     let &descriptor = frame.first()?;
@@ -124,7 +136,7 @@ pub fn zstd(head: &[u8]) -> Option<Match> {
         2 => le16(frame, start)?.to_string(),
         _ => le32(frame, start)?.to_string(),
     };
-    let text = format!("Zstandard compressed data (v0.8+), Dictionary ID: {id}");
+    let text = format!("Zstandard compressed data ({version}), Dictionary ID: {id}");
     Some(Match::new(text, MIME).extensions("zst"))
 }
 
@@ -337,6 +349,9 @@ pub fn zip(input: &Input) -> Option<Match> {
 
 /// A ZIP file that starts with something else, which no other test knows.
 pub fn zip_behind(input: &Input) -> Option<Match> {
+    if input.head.starts_with(b"PK") {
+        return None;
+    }
     let end = input.slice(input.size?.checked_sub(22)?, 22)?;
     end.starts_with(b"PK\x05\x06").then(|| {
         let text = "Zip archive, with extra data prepended";
