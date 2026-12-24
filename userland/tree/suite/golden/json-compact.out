@@ -1,0 +1,1 @@
+[{"type":"directory","name":"p/sub","contents":[{"type":"directory","name":"deep","contents":[{"type":"file","name":"end.c"}]},{"type":"file","name":"keep.o"},{"type":"file","name":"main.c"},{"type":"link","name":"up","target":".."},{"type":"file","name":"x.o"}]},{"type":"report","directories":3,"files":4}]

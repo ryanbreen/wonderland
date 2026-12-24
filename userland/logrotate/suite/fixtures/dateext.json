@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "dateext\nrotate 2\n\"a.log\" {\n dateformat -day\n extension .log\n create 0640\n}\n\"b.log\" {\n dateformat .%%\n}\n\"c.log\" {\n dateformat -day\n}\n"
+    },
+    {
+      "path": "a.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "b.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    },
+    {
+      "path": "c.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "c\n"
+    },
+    {
+      "path": "c.log-day",
+      "kind": "file",
+      "mode": "0600",
+      "text": "taken\n"
+    }
+  ]
+}

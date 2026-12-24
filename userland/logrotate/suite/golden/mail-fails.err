@@ -1,0 +1,6 @@
+error: cannot execute mail command: No such file or directory
+error: mail command failed for ./a.2
+error: cannot execute mail command: No such file or directory
+error: mail command failed for ./b.1
+error: cannot execute mail command: No such file or directory
+error: mail command failed for ./c.1

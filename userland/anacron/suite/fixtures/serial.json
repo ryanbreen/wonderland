@@ -9,7 +9,19 @@
       "path": "tab",
       "kind": "file",
       "mode": "0600",
-      "text": "1 0 first echo first; echo 20000101 > spool/second\n1000000 0 second echo unexpected\n"
+      "text": "@yearly 0 first echo first >> \"$HOME/result\"\n1 0 second echo second >> \"$HOME/result\"\n1000000 0 third echo wrong >> \"$HOME/result\"\n"
+    },
+    {
+      "path": "spool/first",
+      "kind": "file",
+      "mode": "0600",
+      "text": "20000101\n"
+    },
+    {
+      "path": "spool/third",
+      "kind": "file",
+      "mode": "0600",
+      "text": "20000101\n"
     }
   ]
 }

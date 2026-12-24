@@ -1,0 +1,11 @@
+{
+   "blockdevices": [
+      {
+         "kname": "vda",
+         "pkname": null
+      },{
+         "kname": "vda1",
+         "pkname": "vda"
+      }
+   ]
+}

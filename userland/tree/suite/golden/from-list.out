@@ -1,0 +1,9 @@
+list
+├── a
+│   ├── b
+│   │   └── c
+│   └── d
+├── e -> f
+└── z
+
+4 directories, 3 files

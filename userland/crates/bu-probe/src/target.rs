@@ -1,0 +1,295 @@
+//! Open the image file or block device that a file system or partitioning
+//! command works on, and tell whether it is in use.
+use std::{
+    ffi::OsStr,
+    fs::{self, File, FileType, Metadata, OpenOptions},
+    io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+    },
+    path::Path,
+};
+
+/// Whether block devices are accepted. Elsewhere the kernel gives no way to
+/// refuse one that is mounted, so only image files are.
+const DEVICES: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
+
+/// Linux and Breenix give it the same number, and nothing else has loop
+/// devices.
+const EBUSY: i32 = 16;
+
+fn is_device(kind: FileType) -> bool {
+    DEVICES && kind.is_block_device()
+}
+
+/// Open an image file or a block device. A device opened for writing is
+/// claimed: open(2) with O_EXCL and without O_CREAT fails with EBUSY while the
+/// device, or a partition on it, is mounted, swapped on, or claimed by
+/// another program, and keeps others from claiming it until it is closed. An
+/// image file fails the same way while a loop device over it is in use, which
+/// the kernel itself does not check.
+pub fn image(path: &Path, write: bool) -> io::Result<File> {
+    open(path, write, write, is_device)
+}
+
+/// Open an image file or a block device for writing although it may be in
+/// use, for a user who asked for that by name.
+pub fn image_shared(path: &Path) -> io::Result<File> {
+    open(path, true, false, is_device)
+}
+
+/// Open an image file, and refuse everything else, for an output that is
+/// truncated or given a length. One behind a loop device in use is busy.
+pub fn image_file(path: &Path, write: bool) -> io::Result<File> {
+    open(path, write, write, |_| false)
+}
+
+fn open(
+    path: &Path,
+    write: bool,
+    claim: bool,
+    device: impl Fn(FileType) -> bool,
+) -> io::Result<File> {
+    let accepted = |meta: &Metadata| meta.is_file() || device(meta.file_type());
+    let reject = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a device or an image file",
+        )
+    };
+    let before = fs::metadata(path)?;
+    if !accepted(&before) {
+        return Err(reject());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(write);
+    if claim && !before.is_file() {
+        options.custom_flags(bu_sys::OpenFlags::EXCL as i32);
+    }
+    let file = options.open(path)?;
+    let after = file.metadata()?;
+    // The flags were chosen for the file that was there a moment ago.
+    if !accepted(&after) || after.is_file() != before.is_file() {
+        return Err(reject());
+    }
+    if claim && after.is_file() && behind_loop(&after).is_some() {
+        return Err(io::Error::from_raw_os_error(EBUSY));
+    }
+    Ok(file)
+}
+
+/// The bytes that an image file or a block device holds.
+pub fn size(file: &File) -> io::Result<u64> {
+    let meta = file.metadata()?;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    if meta.file_type().is_block_device() {
+        use std::os::fd::AsFd;
+        return bu_sys::disk::Block::Size.apply(file.as_fd());
+    }
+    Ok(meta.len())
+}
+
+/// The logical sector size of a block device, and 512 for an image file.
+pub fn sector(file: &File) -> io::Result<u64> {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    if file.metadata()?.file_type().is_block_device() {
+        use std::os::fd::AsFd;
+        return Ok(bu_sys::disk::Block::Sector.apply(file.as_fd())? & 0xffff_ffff);
+    }
+    let _ = file;
+    Ok(512)
+}
+
+/// Have the kernel read a device's partition table again. `None` for an image
+/// file, which the kernel keeps no table of.
+pub fn reread(file: &File) -> io::Result<Option<io::Result<()>>> {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    if file.metadata()?.file_type().is_block_device() {
+        use std::os::fd::AsFd;
+        return Ok(Some(
+            bu_sys::disk::Block::Reread.apply(file.as_fd()).map(drop),
+        ));
+    }
+    let _ = file;
+    Ok(None)
+}
+
+/// Whether this is a block device with partitions or mappings on it, which a
+/// file system over the whole of it would destroy.
+pub fn is_divided(file: &File) -> io::Result<bool> {
+    let meta = file.metadata()?;
+    let (major, minor) = bu_mount::device(meta.rdev());
+    Ok(is_device(meta.file_type()) && crate::entry::is_divided(Path::new("/"), major, minor))
+}
+
+/// How a device, or an image file behind a loop device, is in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    /// Mounted, or swapped on.
+    Mounted,
+    /// Claimed by another program, or holding a partition that is in use.
+    Busy,
+}
+
+/// How `path` is in use. This only words a message or keeps a command from
+/// starting: `image` is what keeps a busy device from being written.
+pub fn in_use(path: &Path) -> io::Result<Option<Use>> {
+    let meta = fs::metadata(path)?;
+    if meta.is_file() {
+        return Ok(behind_loop(&meta));
+    }
+    if !is_device(meta.file_type()) {
+        return Ok(None);
+    }
+    let number = bu_mount::device(meta.rdev());
+    if mounted(number) || swapped(number) {
+        return Ok(Some(Use::Mounted));
+    }
+    Ok(claimed(path).then_some(Use::Busy))
+}
+
+/// Whether the kernel refuses a claim on this device.
+fn claimed(path: &Path) -> bool {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(bu_sys::OpenFlags::EXCL as i32)
+        .open(path)
+        .is_err_and(|e| e.kind() == io::ErrorKind::ResourceBusy)
+}
+
+impl Use {
+    /// How the reference words it, after the device's name.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Mounted => "is mounted",
+            Self::Busy => "is apparently in use by the system",
+        }
+    }
+}
+
+/// Print `[PROG: ]PATH is mounted; REFUSAL` on standard error if `path` is in
+/// use, and tell whether it is.
+pub fn refuse_in_use(prog: Option<&str>, path: &Path, refusal: &str) -> io::Result<bool> {
+    // A path that cannot be examined is reported when it is opened.
+    let Ok(Some(how)) = in_use(path) else {
+        return Ok(false);
+    };
+    let mut line = prog.map_or_else(Vec::new, |p| format!("{p}: ").into_bytes());
+    line.extend_from_slice(path.as_os_str().as_bytes());
+    line.extend_from_slice(format!(" {}; {refusal}\n", how.text()).as_bytes());
+    io::stderr().write_all(&line)?;
+    Ok(true)
+}
+
+/// A device's major and minor numbers.
+type Number = (u64, u64);
+
+fn is_same_device(name: &OsStr, dev: Number) -> bool {
+    name.as_bytes().starts_with(b"/")
+        && fs::metadata(name)
+            .is_ok_and(|m| m.file_type().is_block_device() && bu_mount::device(m.rdev()) == dev)
+}
+
+fn mounted(dev: Number) -> bool {
+    bu_mount::mounts().is_ok_and(|rows| {
+        rows.iter()
+            .any(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
+    })
+}
+
+fn swapped(dev: Number) -> bool {
+    fs::read("/proc/swaps").is_ok_and(|table| {
+        table.split(|&b| b == b'\n').skip(1).any(|row| {
+            let name = row
+                .split(u8::is_ascii_whitespace)
+                .next()
+                .unwrap_or_default();
+            is_same_device(&bu_mount::unescape(name), dev)
+        })
+    })
+}
+
+/// How a loop device over this file is in use, or a partition of one. sysfs
+/// lists every loop device, and its partitions below it. Where sysfs is not
+/// mounted, /dev has the devices, and a claim on one covers its partitions.
+fn behind_loop(file: &Metadata) -> Option<Use> {
+    if !DEVICES {
+        return None;
+    }
+    let mut busy = None;
+    let all = fs::read_dir("/sys/block").or_else(|_| fs::read_dir("/dev"));
+    for name in all.ok()?.flatten().map(|entry| entry.file_name()) {
+        if !name.as_bytes().starts_with(b"loop") {
+            continue;
+        }
+        let dir = Path::new("/sys/block").join(&name);
+        let node = Path::new("/dev").join(&name);
+        let known = fs::metadata(&node)
+            .ok()
+            .filter(|m| m.file_type().is_block_device())
+            .map(|m| bu_mount::device(m.rdev()));
+        let Some(whole) = number(&dir).or(known) else {
+            continue;
+        };
+        let known = known == Some(whole);
+        let status = File::open(&node).and_then(|f| bu_sys::loopdev::status(&f));
+        let same = match status.ok().filter(|_| known) {
+            // The device itself knows its file, whatever became of the name.
+            Some(s) => (s.device, s.inode) == (file.dev(), file.ino()),
+            // sysfs tells the name to those who may not open the device.
+            None => fs::read(dir.join("loop/backing_file")).is_ok_and(|name| {
+                let name = name.strip_suffix(b"\n").unwrap_or(&name);
+                fs::metadata(OsStr::from_bytes(name))
+                    .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
+            }),
+        };
+        if !same {
+            continue;
+        }
+        let parts = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("partition").exists())
+            .filter_map(|p| number(&p));
+        if std::iter::once(whole)
+            .chain(parts)
+            .any(|n| mounted(n) || swapped(n))
+        {
+            return Some(Use::Mounted);
+        }
+        if known && claimed(&node) {
+            busy = Some(Use::Busy);
+        }
+    }
+    busy
+}
+
+/// The number that sysfs gives a device.
+fn number(dir: &Path) -> Option<Number> {
+    let text = fs::read_to_string(dir.join("dev")).ok()?;
+    let (major, minor) = text.trim().split_once(':')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+#[test]
+fn images_are_opened_and_other_files_refused() {
+    let path = std::env::temp_dir().join(format!("bu-probe-target-{}", std::process::id()));
+    fs::write(&path, [0; 700]).unwrap();
+    let file = image(&path, true).unwrap();
+    assert_eq!((size(&file).unwrap(), sector(&file).unwrap()), (700, 512));
+    assert_eq!(in_use(&path).unwrap(), None);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(
+        image(&path, true).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    for name in ["/", "/dev/null"] {
+        assert_eq!(
+            image(Path::new(name), false).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+}

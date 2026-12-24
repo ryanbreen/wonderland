@@ -1,0 +1,21 @@
+p
+p/B10
+p/B9
+p/a&b<c>
+p/big
+p/café
+p/empty
+p/gone -> nowhere
+p/link -> run.sh
+p/run.sh
+p/sub
+p/sub/deep
+p/sub/deep/end.c
+p/sub/keep.o
+p/sub/main.c
+p/sub/up -> ..
+p/sub/x.o
+p/there -> sub
+p/two words
+
+6 directories, 13 files

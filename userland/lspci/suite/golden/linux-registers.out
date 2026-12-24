@@ -1,0 +1,5 @@
+00:03.0 Non-Volatile memory controller: Device 3333:0010 (prog-if 02 [NVM Express])
+	Flags: fast devsel, NUMA node 0
+	Memory at fe000000 (32-bit, non-prefetchable) [disabled]
+	Kernel driver in use: nvme
+
