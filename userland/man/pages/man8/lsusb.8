@@ -19,5 +19,8 @@ each entry.
 .EX
 lsusb -tv
 .EE
+.SH HOSTS
+lsusb reads /proc/bus/usb and /dev/bus/usb, which macOS does not have. It is not supported there: it says
+so and exits with status 1.
 .SH SEE ALSO
 lspci(8)
