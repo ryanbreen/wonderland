@@ -79,7 +79,7 @@ pub fn identify(head: &[u8], text: Option<&Text>) -> Vec<Match> {
         }
         None => {
             general.description.extend(b" executable (binary data)");
-            general.mime = "application/octet-stream";
+            general.mime = b"application/octet-stream".into();
         }
     }
     let Some((language, mime, style)) = known(name) else {

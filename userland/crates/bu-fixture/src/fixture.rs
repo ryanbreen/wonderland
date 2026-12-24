@@ -370,7 +370,7 @@ pub fn start(fixture: Fixture, address: IpAddr) -> io::Result<Running> {
                 bound.push(("ftp-data", data.local_addr()?));
                 let state = Arc::new(crate::ftp::Shared::new(tree, data));
                 work.push(Box::new(move || {
-                    accept(control, move |s| crate::ftp::session(s, &state))
+                    accept(control, move |s| crate::ftp::session(s, &state).map(drop))
                 }));
             }
             Service::Http(rows) => {

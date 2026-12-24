@@ -86,7 +86,8 @@ fn mixed_urls_keep_output_order() {
             .arg(format!("{base}/second"))
             .arg("-o")
             .arg(file)
-            .arg(format!("--url={base}/first"))
+            .arg("--url")
+            .arg(format!("{base}/first"))
             .output()
             .unwrap()
     });
@@ -114,6 +115,8 @@ fn failed_redirect(args: &[&str], name: &str) {
 #[test]
 fn failed_explicit_output() {
     failed_redirect(&["-o", "out"], "out");
+    // The headers of the redirect wait until the file is to be written.
+    failed_redirect(&["-i", "-o", "out"], "out");
 }
 #[test]
 fn failed_remote_name() {

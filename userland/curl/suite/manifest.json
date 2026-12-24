@@ -1330,6 +1330,2707 @@
         "http://localhost/"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "site-glob",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-o",
+        "#1-#2.txt",
+        "http://127.0.0.1:49416/files/{a,b}[08-10]"
+      ],
+      "tree": [
+        "a-08.txt",
+        "a-09.txt",
+        "a-10.txt",
+        "b-08.txt",
+        "b-09.txt",
+        "b-10.txt"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-glob-steps",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "http://127.0.0.1:49416/files/[a-g:3]",
+        "http://127.0.0.1:49416/files/[1-10:4]",
+        "http://127.0.0.1:49416/files/\\{x\\}"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-glob-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-s",
+        "-S",
+        "http://127.0.0.1:49416/files/{a,b}[3-1]"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-glob-open",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-S",
+        "http://127.0.0.1:49416/files/{a,b"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-globoff",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-g",
+        "http://127.0.0.1:49416/echo/{a}[1]"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-remote-names",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--remote-name-all",
+        "http://127.0.0.1:49416/files/a",
+        "http://127.0.0.1:49416/files/{b,c}?q",
+        "-o",
+        "d",
+        "http://127.0.0.1:49416/files/e"
+      ],
+      "tree": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-next",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-d",
+        "a",
+        "-H",
+        "X-One: 1",
+        "http://127.0.0.1:49416/echo",
+        "--next",
+        "-I",
+        "http://127.0.0.1:49416/files/x",
+        "-:",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-next-early",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--next",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-names",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "{up.txt,lines}",
+        "http://127.0.0.1:49416/echo/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-parallel",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-Z",
+        "--parallel-max",
+        "2",
+        "--parallel-immediate",
+        "-o",
+        "#1",
+        "http://127.0.0.1:49416/files/{a,b,c}"
+      ],
+      "tree": [
+        "a",
+        "b",
+        "c"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-parallel-meter",
+      "argv": [
+        "-A",
+        "t",
+        "-s",
+        "-Z",
+        "-o",
+        "#1",
+        "http://127.0.0.1:49416/none"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-rate",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--rate",
+        "20/s",
+        "http://127.0.0.1:49416/files/a",
+        "http://127.0.0.1:49416/files/b"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-rate-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--rate",
+        "2/x",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-fail-early",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--fail-early",
+        "-f",
+        "http://127.0.0.1:49416/none",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proto-default",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--proto-default",
+        "http",
+        "127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-url-file",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--url",
+        "@urls"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-meter",
+      "argv": [
+        "-A",
+        "t",
+        "-o",
+        "f",
+        "http://127.0.0.1:49380/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-bar",
+      "argv": [
+        "-A",
+        "t",
+        "-#",
+        "-o",
+        "f",
+        "http://127.0.0.1:49416/files/a",
+        "-o",
+        "g",
+        "http://127.0.0.1:49416/files/b"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-quiet",
+      "argv": [
+        "--no-progress-meter",
+        "-o",
+        "f",
+        "http://127.0.0.1:49380/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-verbose",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-d",
+        "ab",
+        "http://127.0.0.1:49416/echo",
+        "-o",
+        "f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-verbose-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-L",
+        "http://127.0.0.1:49416/to/301",
+        "-o",
+        "f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-verbose-names",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--resolve",
+        "*:49416:127.0.0.1",
+        "--connect-to",
+        "y.test::x.test:",
+        "http://y.test:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-verbose-proxy",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-x",
+        "127.0.0.1:49416",
+        "-U",
+        "u:p",
+        "http://h.test/a",
+        "-o",
+        "f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trace",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--trace",
+        "-",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trace-ascii",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--trace-ascii",
+        "t",
+        "--data-binary",
+        "@lines",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "tree": [
+        "t"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trace-ids",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--trace-ids",
+        "http://127.0.0.1:49416/files/a",
+        "http://127.0.0.1:49416/files/b"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trace-config",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--trace-config",
+        "ids",
+        "-v",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trace-time",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--trace-time",
+        "--trace-ascii",
+        "-",
+        "-o",
+        "f",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-stderr",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--stderr",
+        "e",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "tree": [
+        "e"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-styled",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-i",
+        "--styled-output",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-quiet-tunnel",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-i",
+        "--suppress-connect-headers",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-write-json",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-o",
+        "f",
+        "-w",
+        "%{json}\\n",
+        "http://127.0.0.1:49416/none"
+      ],
+      "fixture": "options",
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-write-headers",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-o",
+        "f",
+        "-w",
+        "%{header_json}%header{x-two}|%header{none}|%{num_headers}\\n",
+        "http://127.0.0.1:49416/fields"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-write-places",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-o",
+        "f",
+        "-w",
+        "%{stderr}one\\n%{stdout}two\\n%output{w}three\\n%output{>>up.txt}four\\n",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "tree": [
+        "w",
+        "up.txt"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-write-url",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-g",
+        "-o",
+        "f",
+        "-w",
+        "%{url} %{url.scheme} %{url.host} %{url.port} %{url.path} %{url.query} %{url.fragment} %{url.user} %{urle.host}\\n",
+        "http://u@127.0.0.1:49416/files/../files/a?q=1#part"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-write-error",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{onerror}%{exitcode} %{urlnum} %{method} %{scheme}\\n",
+        "http://127.0.0.1:49380/",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-write-all",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-o",
+        "f",
+        "-d",
+        "abc",
+        "-w",
+        "%{size_upload} %{size_download} %{size_header} %{num_redirects} %{num_retries} %{redirect_url} %{http_connect} %{proxy_used} %{ssl_verify_result} %{num_certs} %{filename_effective} %{conn_id} %{xfer_id} %{method} %{referer}|%{errormsg}|\\n",
+        "-e",
+        "r",
+        "http://127.0.0.1:49416/to/302"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-old",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-0",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-older",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--http0.9",
+        "http://127.0.0.1:49416/bare"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-older-off",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "http://127.0.0.1:49416/bare"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-raw",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-i",
+        "--raw",
+        "http://127.0.0.1:49416/coded"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-trailer",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-i",
+        "http://127.0.0.1:49416/coded"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-more-coding",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--tr-encoding",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-target",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-X",
+        "OPTIONS",
+        "--request-target",
+        "*",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-as-is",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--path-as-is",
+        "http://127.0.0.1:49416/files/../echo/./x",
+        "http://127.0.0.1:49416/files/../echo/./x"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-url-query",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--url-query",
+        "a=1",
+        "--url-query",
+        "b=c d&",
+        "--url-query",
+        "+d",
+        "--url-query",
+        "@up.txt",
+        "-d",
+        "x",
+        "http://127.0.0.1:49416/echo?z#frag"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-crlf",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--crlf",
+        "-T",
+        "up.txt",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-expect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--expect100-timeout",
+        "2",
+        "-H",
+        "Expect: 100-continue",
+        "-d",
+        "x",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-form-escape",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--form-escape",
+        "-F",
+        "a\"b=c",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-form-nested",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-F",
+        "=(;type=multipart/mixed",
+        "-F",
+        "x=one;encoder=base64",
+        "-F",
+        "=)",
+        "-F",
+        "b=2",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-junk-session",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-j",
+        "-b",
+        "jar",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post301",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--post301",
+        "-d",
+        "a",
+        "http://127.0.0.1:49416/to/301"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post302",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--post302",
+        "-d",
+        "a",
+        "http://127.0.0.1:49416/to/302"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post303",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--post303",
+        "-d",
+        "a",
+        "http://127.0.0.1:49416/to/303"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post-dropped",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-d",
+        "a",
+        "http://127.0.0.1:49416/to/302"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proto-redir",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "--proto-redir",
+        "=https",
+        "http://127.0.0.1:49416/hop"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-no-user",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--disallow-username-in-url",
+        "http://u@127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-login-parts",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--login-options",
+        "AUTH=BASIC",
+        "-u",
+        "u:p",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ipfs",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ipfs-gateway",
+        "http://127.0.0.1:49416",
+        "ipfs://bafy/a?x"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-haproxy",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--haproxy-protocol",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-haproxy-address",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--haproxy-clientip",
+        "192.0.2.7",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy-fields",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:49416",
+        "--proxy-header",
+        "X-Proxy: 1",
+        "--proxy-basic",
+        "-U",
+        "u:p",
+        "http://h.test/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy-old",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--proxy1.0",
+        "127.0.0.1:49416",
+        "http://h.test/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy-login-kinds",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:49416",
+        "--proxy-anyauth",
+        "-U",
+        "u:p",
+        "http://locked.test/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy-digest",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:49416",
+        "--proxy-digest",
+        "-U",
+        "u:p",
+        "http://h.test/a",
+        "http://locked.test/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-tunnel-digest",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:49433",
+        "--proxy-digest",
+        "-U",
+        "u:p",
+        "http://locked.test/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-local-port",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--local-port",
+        "49500-49600",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-local-port-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--local-port",
+        "70000",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-variables",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--variable",
+        "x=a b/c",
+        "--variable",
+        "v@up.txt",
+        "--variable",
+        "%X_ONE",
+        "--expand-url",
+        "http://127.0.0.1:49416/echo/{{x:url}}",
+        "--expand-data",
+        "{{v:trim:json}}|{{v:b64}}|{{x:trim:url}}\\{{x}}|{{nope}}|{{X_ONE}}"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "X_ONE": "own"
+      }
+    },
+    {
+      "id": "site-variable-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--variable",
+        "1x=2",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-variable-function",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--variable",
+        "x=1",
+        "--expand-data",
+        "{{x:nope}}",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-interface-tuning",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--tcp-nodelay",
+        "--tcp-fastopen",
+        "--keepalive-time",
+        "5",
+        "--no-keepalive",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-max-size",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--max-filesize",
+        "5",
+        "http://127.0.0.1:49416/files/abcdef"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ignore-length",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ignore-content-length",
+        "http://127.0.0.1:49416/wrong-length"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-short",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--remove-on-error",
+        "-o",
+        "f",
+        "http://127.0.0.1:49416/short"
+      ],
+      "tree": [
+        "f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-keep-files",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--no-clobber",
+        "-o",
+        "up.txt",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "tree": [
+        "up.txt",
+        "up.txt.1"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-slow",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-Y",
+        "1000000",
+        "-y",
+        "1",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "refused-retry",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--retry",
+        "1",
+        "--retry-delay",
+        "1",
+        "--retry-connrefused",
+        "http://127.0.0.1:49380/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "site-retry-time",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--retry",
+        "3",
+        "--retry-delay",
+        "2",
+        "--retry-max-time",
+        "1",
+        "-f",
+        "http://127.0.0.1:49416/busy"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-etag-save",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--etag-save",
+        "e",
+        "http://127.0.0.1:49416/tag"
+      ],
+      "tree": [
+        "e"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-etag-compare",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--etag-compare",
+        "tag",
+        "--etag-save",
+        "tag",
+        "-w",
+        "%{http_code}\\n",
+        "http://127.0.0.1:49416/tag"
+      ],
+      "tree": [
+        "tag"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-etag-many",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--etag-save",
+        "e",
+        "http://127.0.0.1:49416/tag",
+        "http://127.0.0.1:49416/tag"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-missing",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "none",
+        "http://127.0.0.1:49416/echo"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-create-mode",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--create-file-mode",
+        "600",
+        "--create-dirs",
+        "-o",
+        "d/f",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "tree": [
+        "d/f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-create-mode-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--create-file-mode",
+        "9",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-attributes",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--xattr",
+        "-o",
+        "f",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "tree": [
+        "f"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-config",
+      "argv": [
+        "-sS",
+        "-K",
+        "-"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-config-bad",
+      "argv": [
+        "-K",
+        "-",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-get",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "ftp://127.0.0.1:49435/dir/b.txt"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-list",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-l",
+        "ftp://127.0.0.1:49435/dir/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-append",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-a",
+        "-T",
+        "up.txt",
+        "ftp://127.0.0.1:49435/a",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-create-dirs",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ftp-create-dirs",
+        "-T",
+        "up.txt",
+        "ftp://127.0.0.1:49435/x/y/z",
+        "ftp://127.0.0.1:49435/x/y/z"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-nocwd",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--ftp-method",
+        "nocwd",
+        "ftp://127.0.0.1:49435/dir/sub/c"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-singlecwd",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--ftp-method",
+        "singlecwd",
+        "ftp://127.0.0.1:49435/dir/sub/c"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-quote",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-Q",
+        "NOOP",
+        "-Q",
+        "*BOGUS x",
+        "-Q",
+        "-NOOP",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-quote-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-Q",
+        "BOGUS x",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-active",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--disable-eprt",
+        "-P",
+        "127.0.0.1",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-active-eprt",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-P",
+        "-",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-pasv",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--disable-epsv",
+        "--ftp-skip-pasv-ip",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-pasv-again",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-P",
+        "-",
+        "--ftp-pasv",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-pret",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "--ftp-pret",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-account",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-u",
+        "billed:x",
+        "--ftp-account",
+        "acct",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-alternative",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-u",
+        "wrong:x",
+        "--ftp-alternative-to-user",
+        "USER ann",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-u",
+        "wrong:x",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-ascii",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-B",
+        "ftp://127.0.0.1:49435/lines"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-rest",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-C",
+        "4",
+        "ftp://127.0.0.1:49435/lines"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ssl-reqd",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-tls-try",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ssl",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-tls-control",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ftp-ssl-control",
+        "--ftp-ssl-ccc",
+        "--ftp-ssl-ccc-mode",
+        "active",
+        "ftp://127.0.0.1:49435/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ftp-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ftp-ssl-control",
+        "--ftp-ssl-ccc",
+        "--ftp-ssl-ccc-mode",
+        "active",
+        "--krb",
+        "x",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-pin",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--pinnedpubkey",
+        "sha256//AAAA;sha256//XNJS+wzokyQ2+vjM0QQJgbie5K1rn+niorfnGqyyfNM=",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-pin-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--pinnedpubkey",
+        "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-pin-file",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--pinnedpubkey",
+        "key.pem",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-status",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--cert-status",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-suites",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--ciphers",
+        "ECDHE-ECDSA-AES128-GCM-SHA256",
+        "--tls-max",
+        "1.2",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-suites-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--ciphers",
+        "foo",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-suites-new",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--tls13-ciphers",
+        "TLS_CHACHA20_POLY1305_SHA256:foo",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-suites-new-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--tls13-ciphers",
+        "foo",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-groups",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--curves",
+        "X25519:P-384",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-groups-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--curves",
+        "X25519:foo",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-signatures-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--sigalgs",
+        "foo",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ssl-reqd",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--ssl-reqd",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-hsts",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--hsts",
+        "hsts",
+        "--resolve",
+        "strict.test:49433:127.0.0.1",
+        "http://strict.test:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-tuning",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--ca-native",
+        "--no-sessionid",
+        "--false-start",
+        "--ssl-allow-beast",
+        "--ssl-auto-client-cert",
+        "--ssl-no-revoke",
+        "--ssl-revoke-best-effort",
+        "--doh-insecure",
+        "--doh-cert-status",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-pass",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--pass",
+        "x",
+        "https://127.0.0.1:49433/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-tunnel-quiet",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-i",
+        "--suppress-connect-headers",
+        "-p",
+        "-x",
+        "127.0.0.1:49433",
+        "http://h.test/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "help-bad",
+      "argv": [
+        "-h",
+        "--bogus"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-V"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "engines",
+      "argv": [
+        "--engine",
+        "list"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "--bogus"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-number",
+      "argv": [
+        "-m",
+        "x",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-argument",
+      "argv": [
+        "-m"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-reverse",
+      "argv": [
+        "--no-get-out"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-url",
+      "argv": [
+        "-s"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-scheme",
+      "argv": [
+        "-sS",
+        "foo://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "site-kerberos-names",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--socks5-gssapi",
+        "--socks5-gssapi-nec",
+        "--socks5-gssapi-service",
+        "s",
+        "--proxy-service-name",
+        "p",
+        "--service-name",
+        "s",
+        "--delegation",
+        "none",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-telnet-options",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-t",
+        "TTYPE=vt100",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "tftp-tuning",
+      "argv": [
+        "-sS",
+        "--tftp-blksize",
+        "1024",
+        "--tftp-no-options",
+        "--tftp-blksize",
+        "x",
+        "tftp://h.test/a"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "site-tftp-tuning",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--tftp-blksize",
+        "1024",
+        "--tftp-no-options",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-ssh-options",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--hostpubmd5",
+        "0123456789abcdef0123456789abcdef",
+        "--hostpubsha256",
+        "x",
+        "--pubkey",
+        "k",
+        "--compressed-ssh",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ssh-options-bad",
+      "argv": [
+        "-sS",
+        "--hostpubmd5",
+        "0123",
+        "foo://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "site-mail-options",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--mail-from",
+        "a@h.test",
+        "--mail-rcpt",
+        "b@h.test",
+        "--mail-auth",
+        "c@h.test",
+        "--mail-rcpt-allowfails",
+        "--sasl-authzid",
+        "u",
+        "--sasl-ir",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-proxy-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--proxy-insecure",
+        "--proxy-cacert",
+        "f",
+        "--proxy-capath",
+        "d",
+        "--proxy-cert",
+        "c",
+        "--proxy-cert-type",
+        "PEM",
+        "--proxy-key",
+        "k",
+        "--proxy-key-type",
+        "PEM",
+        "--proxy-pass",
+        "x",
+        "--proxy-ciphers",
+        "c",
+        "--proxy-tls13-ciphers",
+        "c",
+        "--proxy-tlsv1",
+        "--proxy-pinnedpubkey",
+        "p",
+        "--proxy-ca-native",
+        "--proxy-ssl-allow-beast",
+        "--proxy-ssl-auto-client-cert",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-gone-options",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-2",
+        "-3",
+        "--egd-file",
+        "x",
+        "--random-file",
+        "x",
+        "--metalink",
+        "--ntlm-wb",
+        "--no-npn",
+        "http://127.0.0.1:49416/files/a"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "lacks-dns-interface",
+      "argv": [
+        "--dns-interface",
+        "lo",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lacks-dns-ipv4-addr",
+      "argv": [
+        "--dns-ipv4-addr",
+        "127.0.0.1",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lacks-dns-ipv6-addr",
+      "argv": [
+        "--dns-ipv6-addr",
+        "::1",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lacks-dns-servers",
+      "argv": [
+        "--dns-servers",
+        "127.0.0.1",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lacks-http3",
+      "argv": [
+        "--http3",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-http3-only",
+      "argv": [
+        "--http3-only",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-negotiate",
+      "argv": [
+        "--negotiate",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-negotiate",
+      "argv": [
+        "--proxy-negotiate",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-tlsauthtype",
+      "argv": [
+        "--tlsauthtype",
+        "SRP",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-tlsuser",
+      "argv": [
+        "--tlsuser",
+        "u",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-tlspassword",
+      "argv": [
+        "--tlspassword",
+        "p",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-tlsauthtype",
+      "argv": [
+        "--proxy-tlsauthtype",
+        "SRP",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-tlsuser",
+      "argv": [
+        "--proxy-tlsuser",
+        "u",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-tlspassword",
+      "argv": [
+        "--proxy-tlspassword",
+        "p",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-ntlm",
+      "argv": [
+        "--ntlm",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-ntlm",
+      "argv": [
+        "--proxy-ntlm",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-alt-svc",
+      "argv": [
+        "--alt-svc",
+        "f",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-aws-sigv4",
+      "argv": [
+        "--aws-sigv4",
+        "aws:amz",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-crlfile",
+      "argv": [
+        "--crlfile",
+        "f",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-crlfile",
+      "argv": [
+        "--proxy-crlfile",
+        "f",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-doh-url",
+      "argv": [
+        "--doh-url",
+        "https://d.test/",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-interface",
+      "argv": [
+        "--interface",
+        "lo",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-libcurl",
+      "argv": [
+        "--libcurl",
+        "c",
+        "http://h.test/"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "lacks-proxy-http2",
+      "argv": [
+        "--proxy-http2",
+        "http://h.test/"
+      ],
+      "source": "manual"
     }
   ]
 }

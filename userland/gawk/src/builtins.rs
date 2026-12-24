@@ -16,6 +16,33 @@ fn kind(v: &Value) -> &'static str {
     }
 }
 
+/// How many arguments a function of the language takes.
+pub(super) fn arity(name: &str) -> std::ops::RangeInclusive<usize> {
+    match name {
+        "rand" | "systime" => 0..=0,
+        "length" | "srand" | "fflush" => 0..=1,
+        "strftime" => 0..=3,
+        "mktime" | "close" | "bindtextdomain" => 1..=2,
+        "dcgettext" => 1..=3,
+        "dcngettext" => 3..=5,
+        "sprintf" => 1..=usize::MAX,
+        "and" | "or" | "xor" => 2..=usize::MAX,
+        "asort" | "asorti" => 1..=3,
+        "gensub" => 3..=4,
+        "gsub" | "sub" | "substr" | "match" => 2..=3,
+        "patsplit" | "split" => 2..=4,
+        "atan2" | "index" | "lshift" | "rshift" => 2..=2,
+        _ => 1..=1,
+    }
+}
+
+/// The time now, as a profile shows it.
+pub(super) fn date() -> String {
+    let now = Timestamp::new(now(), 0);
+    let text = now.map(|now| zone(false).format(now, "%a %b %e %H:%M:%S %Y"));
+    text.ok().and_then(Result::ok).unwrap_or_default()
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -526,22 +553,7 @@ impl Evaluator<'_> {
 
     pub(super) async fn builtin(&mut self, name: &str, args: &[Expr]) -> Res<Value> {
         stack::boxed(self.stack, async move {
-            let (min, max) = match name {
-                "rand" | "systime" => (0, 0),
-                "length" | "srand" => (0, 1),
-                "strftime" => (0, 3),
-                "mktime" => (1, 2),
-                "dcgettext" => (1, 3),
-                "sprintf" => (1, usize::MAX),
-                "and" | "or" | "xor" => (2, usize::MAX),
-                "asort" | "asorti" => (1, 3),
-                "gensub" => (3, 4),
-                "gsub" | "sub" | "substr" | "match" => (2, 3),
-                "patsplit" | "split" => (2, 4),
-                "atan2" | "index" | "lshift" | "rshift" => (2, 2),
-                _ => (1, 1),
-            };
-            if !(min..=max).contains(&args.len()) {
+            if !arity(name).contains(&args.len()) {
                 return Err(format!("invalid number of arguments to {name}").into());
             }
             match name {
@@ -611,14 +623,16 @@ impl Evaluator<'_> {
                     }
                 }
                 "mkbool" => x.truth().into(),
-                "dcgettext" => Str(self.as_string(&x)?),
+                // There are no translations, so a message stands for itself.
+                parser::MARK | "dcgettext" => Str(self.as_string(&x)?),
+                "dcngettext" => Str(self.as_string(&values[usize::from(values[2].num() != 1.)])?),
+                "bindtextdomain" => Str(match values.first() {
+                    Some(directory) => self.as_string(directory)?,
+                    None => Vec::new(),
+                }),
                 "sqrt" | "log" => {
                     if n < 0. {
-                        eprintln!(
-                            "{}: cmd. line:{}: warning: {name}: received negative argument {n}",
-                            self.cfg.args[0].diagnostic(),
-                            self.line
-                        );
+                        self.warn(&format!("{name}: received negative argument {n}"));
                     }
                     Num(if name == "sqrt" { n.sqrt() } else { n.ln() })
                 }

@@ -1,0 +1,8 @@
+pkg:   package, version 20, sealed, title "Hello"
+pix:   picture, 256 x 128/color
+odd:   picture, 16 x 32
+entry: desktop entry named Hello there, ASCII text
+mail:  mail header, ASCII text
+run:   Run script, ASCII text executable
+words: ASCII text
+bin:   data

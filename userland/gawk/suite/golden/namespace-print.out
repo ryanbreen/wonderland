@@ -1,0 +1,36 @@
+# top
+BEGIN {
+	x = 1
+	print n::x
+}
+
+# own
+
+@namespace "own"	# it
+# rule
+
+BEGIN {
+	x = awk::x
+	f = "own::twice"
+	print @f(4), NR, A_1
+}
+
+
+@namespace "awk"
+
+
+function plain(a)
+{
+	return (own::x a)
+}
+
+@namespace "n"
+
+
+function twice(n, i)
+{
+	for (i in y) {
+		awk::t++
+	}
+	return (own::twice(n) i)
+}

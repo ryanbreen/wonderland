@@ -1,0 +1,3 @@
+magic, 3: > 0 string,=hello,"greeting %s"]: matches
+magic, 5: >> 0 byte&,>64,"\b, over 64"]: matches
+magic, 6: >>> 1 byte&,=1,"\b, one"]: no

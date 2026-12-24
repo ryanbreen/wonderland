@@ -1,0 +1,20 @@
+* Added *:49416:127.0.0.1 to DNS cache
+* RESOLVE *:49416 using wildcard
+* Connecting to hostname: x.test
+* Hostname x.test was found in DNS cache
+*   Trying 127.0.0.1:49416...
+* Connected to x.test (127.0.0.1) port 49416
+* using HTTP/1.x
+> GET /files/a HTTP/1.1
+> Host: y.test:49416
+> User-Agent: t
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/1.1 200 OK
+< Content-Type: text/plain
+< Connection: close
+< Content-Length: 2
+< 
+{ [2 bytes data]
+* shutting down connection #0

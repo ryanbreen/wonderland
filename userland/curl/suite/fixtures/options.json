@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {"path": "up.txt", "kind": "file", "text": "line one\nline two\n"},
+    {"path": "lines", "kind": "file", "text": "a\r\nb\n"},
+    {"path": "urls", "kind": "file", "text": "# two of them\nhttp://127.0.0.1:49416/files/one\n\nhttp://127.0.0.1:49416/files/two\n"},
+    {"path": "tag", "kind": "file", "text": "\"v2\"\n"},
+    {"path": "jar", "kind": "file", "text": "# Netscape HTTP Cookie File\n\n127.0.0.1\tFALSE\t/\tFALSE\t0\tvisit\t7\n127.0.0.1\tFALSE\t/\tFALSE\t4102444800\tuser\tann\n"},
+    {"path": "hsts", "kind": "file", "text": "strict.test \"unlimited\"\n"},
+    {"path": "key.pem", "kind": "file", "text": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt\n6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==\n-----END PUBLIC KEY-----\n"}
+  ]
+}

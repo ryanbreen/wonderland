@@ -1,0 +1,1 @@
+numbers byte -1 ubyte 254 leshort -257 ubeshort 0xfffe belong 01020304 melong 33620995 lequad 433757350076219135 float 3.142 double 100 is -1 over 127 below 0 not 7 masked 14 halved 127 raised 255 rest 2 doubled 252 letter A size 27 ends with z

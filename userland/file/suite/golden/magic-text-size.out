@@ -1,0 +1,4 @@
+plain: greeting size 28 ends d more at 21, ASCII text
+utf8:  greeting size 19 ends  words at 12, Unicode text, UTF-8 text
+latin: greeting size 18 ends  words at 11, ISO-8859 text
+utf16: greeting size 12 ends  at 5, Unicode text, UTF-16, little-endian text

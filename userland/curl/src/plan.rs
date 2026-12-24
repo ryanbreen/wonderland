@@ -1,0 +1,383 @@
+//! Which transfers the command makes, and in which order: one for each value
+//! of each URL, one after the other or, with -Z, at the same time.
+use super::{
+    console, form,
+    glob::{self, Glob},
+    login, message,
+    meter::Board,
+    options::{Address, Operation, Options, Output, Text},
+    output,
+    request::Since,
+    transfer::{self, Shared},
+    Error, Payload,
+};
+use std::{
+    collections::VecDeque,
+    io::Write,
+    sync::{atomic::Ordering::Relaxed, Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+/// What the transfers of one operation have in common.
+pub(crate) struct Plan {
+    pub(crate) opts: Options,
+    pub(crate) body: Option<Payload>,
+    pub(crate) since: Option<Since>,
+    /// The file of -D.
+    pub(crate) dump: Mutex<Option<Box<dyn Write + Send>>>,
+    urls: Vec<Address>,
+    outputs: Vec<Output>,
+    uploads: Vec<Text>,
+}
+
+/// One transfer.
+pub(crate) struct Job {
+    pub(crate) plan: Arc<Plan>,
+    pub(crate) url: Vec<u8>,
+    pub(crate) output: Option<Output>,
+    pub(crate) upload: Option<Vec<u8>>,
+    /// What the patterns of the URL stand for here, for the "#1" of an output.
+    pub(crate) values: Vec<Vec<u8>>,
+    /// The number of the URL on the command line, and of the transfer.
+    pub(crate) number: u64,
+    pub(crate) id: u64,
+}
+impl Job {
+    /// The name of the file that -o gives.
+    pub(crate) fn name(&self, template: &[u8]) -> Vec<u8> {
+        if self.plan.opts.has("globoff") {
+            return template.to_vec();
+        }
+        glob::name(template, &self.values)
+    }
+}
+
+/// Two options that ask for different methods.
+fn conflict(opts: &Options, upload: bool, form: bool) -> bool {
+    const FORM: &str = "multipart formpost (-F, --form)";
+    let data = opts.data.is_some();
+    // With -G, the data go into the URL.
+    let head = opts.has("head") && !opts.has("get");
+    let both = match (upload, head, data && !opts.has("get"), form) {
+        (true, _, true, _) => ("PUT", "-T, --upload-file", "POST (-d, --data)"),
+        (true, true, ..) => ("PUT", "-T, --upload-file", "HEAD (-I, --head)"),
+        (true, _, _, true) => ("PUT", "-T, --upload-file", FORM),
+        (_, _, true, true) => ("POST", "-d, --data", FORM),
+        (_, true, true, _) => ("POST", "-d, --data", "HEAD (-I, --head)"),
+        (_, true, _, true) => ("HEAD", "-I, --head", FORM),
+        _ => return false,
+    };
+    let (verb, option, other) = both;
+    console::warn(&format!(
+        "You can only select one HTTP request method! You asked for both {verb} \
+         ({option}) and {other}."
+    ));
+    true
+}
+
+impl Plan {
+    /// The code of an error that the user knows about already.
+    fn new(operation: Operation, shared: &Shared) -> Result<Self, u8> {
+        let Operation {
+            mut opts,
+            urls,
+            outputs,
+            uploads,
+        } = operation;
+        let tell = |error: Error| {
+            console::complain(error);
+            error.0
+        };
+        let form = form::build(&opts).map_err(tell)?;
+        if conflict(&opts, !uploads.is_empty(), form.is_some()) {
+            return Err(2);
+        }
+        if urls.is_empty() {
+            // This shows even with -s.
+            console::say(b"curl: (2) no URL specified\n");
+            console::hint();
+            return Err(2);
+        }
+        if opts.has("engine") {
+            return Err(tell((53, "OpenSSL engine not found")));
+        }
+        if outputs.len().max(uploads.len()) > urls.len() {
+            console::warn("Got more output options than URLs");
+        }
+        if opts.has("remote-header-name") && opts.has("continue-at") {
+            console::detail("--continue-at and --remote-header-name cannot be combined");
+            return Err(2);
+        }
+        login::complete(&mut opts).map_err(tell)?;
+        let body = form.or_else(|| opts.payload().filter(|_| !opts.has("get")));
+        if let Some(verb) = opts.get("request") {
+            let own: &[u8] = if !uploads.is_empty() {
+                b"PUT"
+            } else if opts.has("head") {
+                b"HEAD"
+            } else if body.is_some() {
+                b"POST"
+            } else {
+                b"GET"
+            };
+            if verb == own {
+                let own = String::from_utf8_lossy(own);
+                console::note(&format!(
+                    "Unnecessary use of -X or --request, {own} is already inferred."
+                ));
+            } else if verb.eq_ignore_ascii_case(b"head") {
+                console::warn(
+                    "Setting custom HTTP method to HEAD with -X/--request may not work the \
+                     way you want. Consider using -I/--head instead.",
+                );
+            }
+        }
+        let dump = match opts.get("dump-header") {
+            None => None,
+            Some(name) => Some(output::side(name).map_err(|_| {
+                let name = String::from_utf8_lossy(name);
+                console::detail(&format!("Failed to open {name}"));
+                tell((23, "Failed writing received data to disk/application"))
+            })?),
+        };
+        shared.load(&opts);
+        Ok(Self {
+            body,
+            since: Since::read(&opts),
+            dump: Mutex::new(dump),
+            opts,
+            urls,
+            outputs,
+            uploads,
+        })
+    }
+}
+
+/// Where the walk through a URL is.
+struct Place {
+    plan: Arc<Plan>,
+    /// The next URL, and its patterns once it has started.
+    url: usize,
+    globs: Option<(Glob, Option<Glob>)>,
+    at: u64,
+}
+struct Jobs<'a> {
+    shared: &'a Shared,
+    operations: std::vec::IntoIter<Operation>,
+    now: Option<Place>,
+    plans: Vec<Arc<Plan>>,
+    urls: u64,
+    id: u64,
+}
+fn pattern(opts: &Options, text: &[u8]) -> Result<Glob, u8> {
+    if opts.has("globoff") {
+        return Ok(Glob::literal(text));
+    }
+    Glob::parse(text).map_err(|glob::Wrong(why, column)| {
+        let shown = String::from_utf8_lossy(text);
+        let mark = " ".repeat(column.saturating_sub(1));
+        console::complain(message(
+            3,
+            format!("{why} in URL position {column}:\n{shown}\n{mark}^"),
+        ));
+        3
+    })
+}
+impl Jobs<'_> {
+    /// The next transfer, or the code of an error that ends the command.
+    fn next(&mut self) -> Option<Result<Job, u8>> {
+        if self.shared.over.load(Relaxed) {
+            return None;
+        }
+        loop {
+            let Some(place) = &mut self.now else {
+                let operation = self.operations.next()?;
+                match Plan::new(operation, self.shared) {
+                    Ok(plan) => {
+                        let plan = Arc::new(plan);
+                        self.plans.push(plan.clone());
+                        self.now = Some(Place {
+                            plan,
+                            url: 0,
+                            globs: None,
+                            at: 0,
+                        });
+                    }
+                    Err(code) => return Some(Err(code)),
+                }
+                continue;
+            };
+            let plan = &place.plan;
+            let Some(address) = plan.urls.get(place.url) else {
+                self.now = None;
+                continue;
+            };
+            let globs = match &place.globs {
+                Some(globs) => globs,
+                None => {
+                    let url = if address.listed {
+                        Ok(Glob::literal(address.text))
+                    } else {
+                        pattern(&plan.opts, address.text)
+                    };
+                    let upload = plan.uploads.get(place.url).filter(|name| !name.is_empty());
+                    let upload = upload.map(|name| pattern(&plan.opts, name)).transpose();
+                    match (url, upload) {
+                        (Ok(url), Ok(upload)) => place.globs.insert((url, upload)),
+                        (Err(code), _) | (_, Err(code)) => return Some(Err(code)),
+                    }
+                }
+            };
+            let (url, upload) = globs;
+            let uploads = upload.as_ref().map_or(1, |glob| glob.count);
+            if place.at / url.count >= uploads {
+                (place.globs, place.at) = (None, 0);
+                place.url += 1;
+                self.urls += 1;
+                continue;
+            }
+            let upload = upload.as_ref();
+            let upload = upload.map(|glob| glob.value(place.at / url.count).0);
+            let (text, values) = url.value(place.at % url.count);
+            place.at += 1;
+            let remote = address.listed || plan.opts.has("remote-name-all");
+            let output = plan.outputs.get(place.url).copied();
+            self.id += 1;
+            return Some(Ok(Job {
+                plan: plan.clone(),
+                url: text,
+                output: output.or(remote.then_some(Output::Remote)),
+                upload,
+                values,
+                number: self.urls,
+                id: self.id - 1,
+            }));
+        }
+    }
+}
+
+/// Make the transfers. The result is the exit status.
+pub(crate) fn run(operations: Vec<Operation>) -> u8 {
+    let shared = Shared::default();
+    let opts = operations.first().map(|operation| &operation.opts);
+    let has = |name| opts.is_some_and(|opts| opts.has(name));
+    let early = has("fail-early");
+    let all = has("parallel");
+    let most = opts.and_then(|opts| opts.number("parallel-max"));
+    let most = most.filter(|n| *n > 0).map_or(50, |n| n.min(300) as usize);
+    let wait = opts.and_then(|opts| super::rate(opts.get("rate")?).ok());
+    let mut jobs = Jobs {
+        shared: &shared,
+        operations: operations.into_iter(),
+        now: None,
+        plans: Vec::new(),
+        urls: 0,
+        id: 0,
+    };
+    let code = if all {
+        together(&mut jobs, most, early)
+    } else {
+        in_turn(&mut jobs, wait, early)
+    };
+    for plan in &jobs.plans {
+        shared.save(&plan.opts);
+    }
+    if shared.skipped.load(Relaxed) && !shared.began.load(Relaxed) && code == 0 {
+        console::detail("no transfer performed");
+        return transfer::UNREAD.0;
+    }
+    code
+}
+
+fn in_turn(jobs: &mut Jobs, wait: Option<Duration>, early: bool) -> u8 {
+    let mut code = 0;
+    let mut pool = Default::default();
+    let mut last: Option<Instant> = None;
+    while let Some(job) = jobs.next() {
+        let job = match job {
+            Ok(job) => job,
+            Err(code) => return code,
+        };
+        if let (Some(wait), Some(last)) = (wait, last) {
+            std::thread::sleep(wait.saturating_sub(last.elapsed()));
+        }
+        last = Some(Instant::now());
+        code = transfer::fetch(&job, jobs.shared, &mut pool, None);
+        if code != 0 && early {
+            break;
+        }
+    }
+    code
+}
+
+fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
+    let mut code = 0;
+    let mut ready = VecDeque::new();
+    let mut failed = false;
+    while ready.len() < most && !failed {
+        match jobs.next() {
+            None => break,
+            Some(Ok(job)) => ready.push_back(job),
+            Some(Err(wrong)) => (code, failed) = (wrong, true),
+        }
+    }
+    if ready.is_empty() {
+        return code;
+    }
+    let shared = jobs.shared;
+    let shown = ready.iter().all(transfer::metered);
+    let board = Board::start(ready.len() as u64, shown);
+    let workers = ready.len();
+    // The rest of the jobs, and the status of the last transfer that ended.
+    let state = Mutex::new((ready, jobs, code, failed));
+    let work = || {
+        let mut pool = Default::default();
+        loop {
+            let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
+            let (ready, jobs, code, failed) = &mut *held;
+            if shared.over.load(Relaxed) {
+                return;
+            }
+            let job = ready.pop_front().or_else(|| {
+                if *failed {
+                    return None;
+                }
+                match jobs.next()? {
+                    Ok(job) => {
+                        board.add();
+                        Some(job)
+                    }
+                    Err(wrong) => {
+                        (*code, *failed) = (wrong, true);
+                        None
+                    }
+                }
+            });
+            drop(held);
+            let Some(job) = job else {
+                return;
+            };
+            let own = transfer::fetch(&job, shared, &mut pool, Some(&board));
+            board.done();
+            let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
+            // A failure that ends the others counts, and not theirs.
+            let over = shared.stop.load(Relaxed);
+            if !over && (!held.3 || own != 0) {
+                held.2 = own;
+            }
+            if own != 0 && early {
+                held.3 = true;
+                shared.stop.store(true, Relaxed);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            // Without a thread, the others do its part.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, work);
+        }
+        work();
+    });
+    board.end();
+    state.into_inner().unwrap_or_else(PoisonError::into_inner).2
+}

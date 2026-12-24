@@ -1,0 +1,3 @@
+{prog}: missing URL before --next
+{prog}: option --next: is badly used here
+{prog}: try 'curl --help' or 'curl --manual' for more information

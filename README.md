@@ -208,17 +208,17 @@ Wonderland is pre-release, and being on the list does not mean that every option
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
   with: most with Debian stable's version, some with another, and a few with no original yet.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,274 options
-  and modes for these commands. 4,278 of them, or 51.7%, are used by at least one test case.
+  and modes for these commands. 4,419 of them, or 53.4%, are used by at least one test case.
   Of the 2,171 marked as being in daily use, 1,986 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, but `curl` has one for
-  only 92 of 258, and `wget` for 70 of 150. An option without a case may work, may be
+  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, and `curl` has one for
+  233 of 258, but `wget` for only 70 of 150. An option without a case may work, may be
   missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, URL
-  globbing, parallel transfers, HTTPS proxies, or NTLM and Kerberos logins, and `wget`
-  cannot use a proxy. `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits
-  disk images, not devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot
-  format mdoc pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections
-  only on Breenix; elsewhere it checks its configuration and keys. The manual pages in
+- **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, HTTPS
+  proxies, FTP over TLS, or NTLM and Kerberos logins, and `wget` cannot use a proxy.
+  `e2fsck` checks classic ext2 images of up to 4 GiB, and `fdisk` edits disk images, not
+  devices. `objdump` disassembles AArch64 only. `man` and `nroff` cannot format mdoc
+  pages, which most pages of macOS and FreeBSD are. `sshd` accepts connections only on
+  Breenix; elsewhere it checks its configuration and keys. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -355,13 +355,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 8,562 cases. bcapture records the 7,667 marked
-`"source":"gnu"`, and the 895 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 8,027 rows, for 561 commands: 7,912 name a pinned reference program
-(304 of them with a `manual:` note, for a case bcapture did not record), 101 record
+The suites' manifests hold 8,792 cases. bcapture records the 7,869 marked
+`"source":"gnu"`, and the 923 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 8,252 rows, for 561 commands: 8,137 name a pinned reference program
+(327 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 570 of 8,562 cases
-have no ORACLE row (570 of the 895 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 575 of 8,792 cases
+have no ORACLE row (575 of the 923 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

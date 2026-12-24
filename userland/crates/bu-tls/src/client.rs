@@ -51,6 +51,15 @@ pub struct Settings<'a> {
     pub identity: Option<&'a Identity>,
     pub oldest: Version,
     pub newest: Version,
+    /// The suites, the groups, and the signature schemes to offer and to
+    /// accept, as in `names`. An empty list is all of them.
+    pub suites: &'a [u16],
+    pub groups: &'a [u16],
+    pub schemes: &'a [u16],
+}
+/// Whether one of the lists in the settings has this code.
+pub(super) fn allows(list: &[u16], code: u16) -> bool {
+    list.is_empty() || list.contains(&code)
 }
 impl Default for Settings<'_> {
     fn default() -> Self {
@@ -60,6 +69,9 @@ impl Default for Settings<'_> {
             identity: None,
             oldest: Version::Tls12,
             newest: Version::Tls13,
+            suites: &[],
+            groups: &[],
+            schemes: &[],
         }
     }
 }
@@ -72,6 +84,7 @@ pub struct Client<S: Read + Write> {
     rx: Traffic,
     version: Version,
     protocol: Option<Vec<u8>>,
+    key: Vec<u8>,
     /// What arrived of the next record.
     raw: Vec<u8>,
     pending: io::Cursor<Vec<u8>>,
@@ -104,6 +117,7 @@ impl<S: Read + Write> Client<S> {
             protocols: settings.protocols,
             modern: settings.newest == Version::Tls13,
             older: settings.oldest == Version::Tls12,
+            settings,
             session: random()?,
         };
         let own_random = random()?;
@@ -114,6 +128,9 @@ impl<S: Read + Write> Client<S> {
         plain(&mut stream, &hs.log)?;
         let mut hello = hs.next(&mut stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;
+        if !allows(settings.suites, reply.suite) {
+            return Err(invalid("the server chose a suite that was not offered"));
+        }
         if !reply.modern() {
             if !offer.older {
                 return Err(invalid("the server has no TLS 1.3"));
@@ -129,8 +146,15 @@ impl<S: Read + Write> Client<S> {
             let both = (&reply, &own_random);
             let agreed =
                 older::handshake(&mut stream, &mut hs, both, &secrets, host, settings, judge)?;
-            let older::Agreed { tx, rx, protocol } = agreed;
-            return Ok(Self::new(stream, tx, rx, Version::Tls12, protocol));
+            let older::Agreed {
+                tx,
+                rx,
+                protocol,
+                key,
+            } = agreed;
+            let mut client = Self::new(stream, tx, rx, Version::Tls12, protocol);
+            client.key = key;
+            return Ok(client);
         }
         ensure(offer.modern && hs.pending.is_empty())?;
         // The compatibility mode's record comes before the second flight.
@@ -138,6 +162,7 @@ impl<S: Read + Write> Client<S> {
         let mut promised = None;
         if reply.retries() {
             let retry = retry_request(&reply, &offer.session)?;
+            ensure(retry.group.is_none_or(|g| allows(settings.groups, g)))?;
             let again = hello_again(&hs.log, &retry, &secrets)?;
             stream.write_all(&change)?;
             plain(&mut stream, &again)?;
@@ -152,8 +177,9 @@ impl<S: Read + Write> Client<S> {
             // Section 4.2.8: the group that has a share now.
             Some((kept, Some(only))) => kept == suite && only == group,
             Some((kept, None)) => kept == suite && group != P384,
-            None => group != P384,
+            None => group != P384 && allows(settings.suites, suite.id),
         })?;
+        ensure(allows(settings.groups, group))?;
         let shared = secrets.shared(group, key)?;
         hs.log.extend(&hello);
         let mut keys = Schedule::new(suite, &shared, &hs.log);
@@ -172,6 +198,7 @@ impl<S: Read + Write> Client<S> {
         let mut body = &verify[4..];
         let scheme = number(&mut body, 2)? as u16;
         ensure(matches!(scheme, 0x403 | 0x503 | 0x804..=0x806))?;
+        ensure(allows(settings.schemes, scheme))?;
         let signature = vector(&mut body, 2)?;
         ensure(body.is_empty())?;
         let proof = cert::Proof {
@@ -181,6 +208,7 @@ impl<S: Read + Write> Client<S> {
             signature,
         };
         cert::verify(&chain, host, judge, &proof)?;
+        let key = cert::public_key_info(&chain);
         hs.log.extend(&verify);
         let finished = hs.next(&mut stream, Some(&mut keys.server), 20)?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
@@ -213,7 +241,9 @@ impl<S: Read + Write> Client<S> {
         }
         stream.write_all(&out)?;
         stream.flush()?;
-        Ok(Self::new(stream, tx, rx, Version::Tls13, protocol))
+        let mut client = Self::new(stream, tx, rx, Version::Tls13, protocol);
+        client.key = key;
+        Ok(client)
     }
     pub(super) fn new(
         stream: S,
@@ -228,6 +258,7 @@ impl<S: Read + Write> Client<S> {
             rx,
             version,
             protocol,
+            key: Vec::new(),
             raw: Vec::new(),
             pending: io::Cursor::default(),
             post: Vec::new(),
@@ -268,6 +299,11 @@ impl<S: Read + Write> Client<S> {
     }
     pub fn version(&self) -> Version {
         self.version
+    }
+    /// The public key of the server's certificate, as the DER of its
+    /// SubjectPublicKeyInfo (RFC 5280 section 4.1).
+    pub fn public_key(&self) -> &[u8] {
+        &self.key
     }
     /// The protocol that the server chose from those offered, if any.
     pub fn protocol(&self) -> Option<&[u8]> {

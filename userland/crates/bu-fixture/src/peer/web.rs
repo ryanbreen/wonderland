@@ -282,7 +282,19 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<bool> {
     let request = Request::new(first, pairs)?;
     let body = bytes(stream, request.length)?;
     if request.verb == "CONNECT" {
-        let fields = request.text.trim_end().replace('\n', ", ");
+        let mut fields = request.text.trim_end().replace('\n', ", ");
+        // The digest has a random part, so only its kind stands in a golden.
+        let login = fields.find("Proxy-Authorization: Digest ");
+        if request.target.starts_with("locked.") && login.is_none() {
+            stream.write_all(
+                b"HTTP/1.1 407 Reply\r\nProxy-Authenticate: Digest realm=\"r\", \
+                  qop=\"auth\", nonce=\"n\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            )?;
+            return Ok(false);
+        }
+        if let Some(at) = login {
+            fields.truncate(at + "Proxy-Authorization: Digest".len());
+        }
         way.text += &format!(", tunnel by {fields}");
         stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")?;
         return Ok(true);
