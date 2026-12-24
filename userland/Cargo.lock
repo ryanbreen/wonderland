@@ -2713,6 +2713,7 @@ name = "curl"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-ftp",
  "bu-http",
  "bu-inet",
@@ -3826,6 +3827,7 @@ name = "ifconfig"
 version = "0.1.1"
 dependencies = [
  "bu-case",
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
  "libbreenix",
@@ -4282,6 +4284,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
  "bu-time",
 ]
 
@@ -4674,6 +4677,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+ "chown",
 ]
 
 [[package]]
@@ -4900,9 +4904,13 @@ dependencies = [
 name = "netstat"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "bu-proc",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -5638,7 +5646,11 @@ dependencies = [
 name = "route"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
+ "bu-dns",
+ "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "libbreenix",
 ]
 
@@ -5790,6 +5802,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-sys",
+ "bu-time",
  "libbreenix",
 ]
 

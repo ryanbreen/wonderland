@@ -49,6 +49,14 @@ class Names(unittest.TestCase):
         want = "nsid 7 current-nsid 6 (iproute2 netns name: two)\n"
         self.assertEqual(self.good("netns", "list-id", "target-nsid", "5"), want)
 
+    def test_names_made_at_once_share_one_mount(self):
+        # In mounts of its own, where no name has been made yet.
+        text = 'mounts() { grep -c " /run/netns " /proc/self/mountinfo; }; mount -t tmpfs none /run; before=$(mounts); ' \
+               'for n in 1 2 3 4; do "$0" netns add n$n & done; wait; echo $(($(mounts) - before)); "$0" netns list | wc -l'
+        for _ in range(40):
+            got = subprocess.run(["unshare", "-m", "sh", "-c", text, IP], capture_output=True, text=True, timeout=10)
+            self.assertEqual((got.stdout.split(), got.stderr), (["1", "4"], ""))
+
     def test_a_command_runs_inside(self):
         self.assertEqual(self.good("netns", "exec", "one", IP, "netns", "identify"), "one\n")
         self.assertEqual(self.good("-n", "one", "netns", "identify"), "one\n")

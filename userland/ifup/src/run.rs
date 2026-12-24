@@ -37,12 +37,14 @@ const STOP: [(i32, &str); 3] = [
 ];
 
 /// While this lives, a signal does not end the process at once, so that the
-/// record can follow what became of the interface.
+/// record can follow what became of the interface. That holds for SIGPIPE too,
+/// which a message gets when nobody reads it any more. The commands start with
+/// the usual actions: exec(2) resets one that has a function.
 struct Guard(Vec<(i32, Sigaction)>);
 impl Guard {
     fn new() -> Self {
         let mut before = Vec::new();
-        for (signal, _) in STOP {
+        for signal in STOP.map(|s| s.0).into_iter().chain([SIGPIPE]) {
             let mut old = Sigaction::default();
             let known = sigaction(signal, None, Some(&mut old)).is_ok();
             // A signal that the caller ignores stays ignored.
@@ -131,7 +133,8 @@ impl Runner<'_> {
             return false;
         };
         if !self.told.replace(true) {
-            eprintln!("Got signal {name}, terminating...");
+            let line = format!("Got signal {name}, terminating...\n");
+            let _ = io::stderr().lock().write_all(line.as_bytes());
         }
         true
     }
@@ -347,14 +350,12 @@ impl Runner<'_> {
                     same.all(|a| a.3 & 0x40 == 0)
                 };
                 let done = self.wait(s, ["dad-attempts", "dad-interval"], ready);
-                println!(
-                    "{}",
-                    match done {
-                        true => "Done",
-                        false if self.stopped() => "Stopped",
-                        false => "Timed out",
-                    }
-                );
+                let text: &[u8] = match done {
+                    true => b"Done\n",
+                    false if self.stopped() => b"Stopped\n",
+                    false => b"Timed out\n",
+                };
+                let _ = io::stdout().write_all(text);
                 done
             }
             Action::LinkLocal => {
@@ -368,7 +369,7 @@ impl Runner<'_> {
                 };
                 let done = self.wait(s, ["ll-attempts", "ll-interval"], ready);
                 if !done {
-                    println!("Could not get a link-local address");
+                    let _ = io::stdout().write_all(b"Could not get a link-local address\n");
                 }
                 done
             }
@@ -435,6 +436,7 @@ impl Runner<'_> {
                 stanza,
                 client,
                 all: self.all,
+                vlan: vlan(dev, &self.net.root),
             })
             .collect();
         for job in &jobs {
@@ -693,7 +695,8 @@ impl Runner<'_> {
         }
         // The parent's lock comes first, as it does when the parent goes down.
         let mut above = None;
-        let parent = vlan(dev).filter(|_| self.up && (self.force || self.state(dev).is_none()));
+        let parent = vlan(dev, &self.net.root)
+            .filter(|_| self.up && (self.force || self.state(dev).is_none()));
         if let Some((parent, _)) = parent.filter(|p| self.busy(p.0).is_none()) {
             let allowed = |names: &Vec<Vec<u8>>| names.iter().any(|n| n == parent);
             let wanted = self.known(parent)
@@ -783,7 +786,7 @@ impl Runner<'_> {
                     continue;
                 }
                 let known = self.state(&child).is_some_and(|l| self.known(&l));
-                if known && vlan(&child).is_some_and(|v| v.0 == dev) {
+                if known && vlan(&child, &self.net.root).is_some_and(|v| v.0 == dev) {
                     self.interface(&child, None, false);
                 }
             }

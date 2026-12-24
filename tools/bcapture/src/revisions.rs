@@ -2,8 +2,11 @@
 use super::*;
 use std::io::{BufRead, Cursor};
 
-pub(super) fn capture(dir: &Path, cases: &[&Case]) -> Result<Vec<Goldens>> {
-    let tmp = tempdir()?;
+pub(super) fn capture(dir: &Path, oracle: &Oracle, cases: &[&Case]) -> Result<Vec<Goldens>> {
+    let Oracle::Debian(_, container) = oracle else {
+        return Err("the history needs --debian".into());
+    };
+    let tmp = container.directory()?;
     let root = scratch_tree(tmp.path())?;
     fs::write(root.join("capture.sh"), include_bytes!("revisions.sh"))?;
     for (i, case) in cases.iter().enumerate() {
@@ -32,10 +35,11 @@ pub(super) fn capture(dir: &Path, cases: &[&Case]) -> Result<Vec<Goldens>> {
             }
         }
     }
-    let output = Oracle::Debian("/bin/sh".into())
-        .command(&root, None, None)?
+    let limit = SETUP + Duration::from_secs(5 * cases.len() as u64);
+    let output = Oracle::Debian("/bin/sh".into(), container.clone())
+        .cell(container, &root, None, None)?
         .arg("/fixture/capture.sh")
-        .output()?;
+        .run(container, tmp.path(), None, 1 << 40, limit)?;
     if !output.status.success() || !output.stderr.is_empty() {
         return Err(format!(
             "history capture failed: {} {:?}",

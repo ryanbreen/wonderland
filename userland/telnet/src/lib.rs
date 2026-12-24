@@ -102,10 +102,12 @@ fn run(args: &[OsString]) -> io::Result<()> {
         if local {
             let n = input.read(&mut buf)?;
             if n == 0 {
-                // End of input closes the connection at once, as the
-                // reference does, after showing what the server has
-                // already sent; it does not wait for more.
-                while bu_inet::ready(&socket, false, Some(Duration::ZERO))?.0 {
+                // End of input closes the connection, as the reference does,
+                // after showing what the server has already sent. A greeting
+                // that is on its way gets this long to arrive, as without that
+                // it is chance whether it shows.
+                let mut grace = Duration::from_millis(20);
+                while bu_inet::ready(&socket, false, Some(std::mem::take(&mut grace)))?.0 {
                     let n = socket.read(&mut buf)?;
                     if n == 0 {
                         break;

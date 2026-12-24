@@ -22,6 +22,38 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "status",
+      "argv": [
+        "log",
+        "/bin/sh",
+        "-c",
+        "echo out; exit 7"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "signal",
+      "argv": [
+        "-a",
+        "log",
+        "/bin/sh",
+        "-c",
+        "kill -9 $$"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [
+        "log",
+        "/absent/command"
+      ],
+      "fixture": "image",
+      "source": "gnu"
     }
   ]
 }

@@ -119,7 +119,7 @@ impl Strict {
 }
 
 /// A time as in "20271231 10:00:00".
-fn moment(text: &[u8]) -> Option<i64> {
+pub(crate) fn moment(text: &[u8]) -> Option<i64> {
     let text = std::str::from_utf8(text).ok()?;
     let (day, time) = text.split_once(' ')?;
     let day = [day.get(..4)?, day.get(4..6)?, day.get(6..)?].join("-");
@@ -127,7 +127,7 @@ fn moment(text: &[u8]) -> Option<i64> {
     let at = Zone::utc().parse(&format!("{day} {time}"), origin).ok()?;
     Zone::utc().format(at, "%s").ok()?.parse().ok()
 }
-fn stamp(at: i64) -> Option<String> {
+pub(crate) fn stamp(at: i64) -> Option<String> {
     let at = Timestamp::new(at, 0).ok()?;
     Zone::utc().format(at, "%Y%m%d %H:%M:%S").ok()
 }
@@ -141,20 +141,24 @@ pub(crate) fn keeps_cookies(opts: &Options) -> bool {
 /// that fits an empty tag.
 pub(crate) fn tag(opts: &Options) -> Option<Vec<u8>> {
     let name = opts.get("etag-compare")?;
-    let text = std::fs::read(OsStr::from_bytes(name)).unwrap_or_else(|error| {
+    let (tag, error) = entry(name);
+    if let Some(error) = error {
         let name = String::from_utf8_lossy(name);
         console::warn(&format!("Failed to open {name}: {}", super::reason(&error)));
-        Vec::new()
-    });
-    let text: Vec<u8> = text
-        .into_iter()
-        .filter(|b| !matches!(b, b'\n' | b'\r' | 0))
-        .collect();
-    Some(if text.is_empty() {
-        b"\"\"".to_vec()
-    } else {
-        text
-    })
+    }
+    Some(tag)
+}
+/// The tag in a file, and why the file cannot be read.
+pub(crate) fn entry(name: &[u8]) -> (Vec<u8>, Option<std::io::Error>) {
+    let (mut text, error) = match std::fs::read(OsStr::from_bytes(name)) {
+        Ok(text) => (text, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    text.retain(|b| !matches!(b, b'\n' | b'\r' | 0));
+    if text.is_empty() {
+        text = b"\"\"".to_vec();
+    }
+    (text, error)
 }
 /// Whether the file of --etag-save can take a tag. What it holds stays until
 /// one arrives.

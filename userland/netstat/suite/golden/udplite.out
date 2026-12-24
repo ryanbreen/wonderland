@@ -1,0 +1,4 @@
+Active Internet connections (servers and established)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State      
+udpl       0      0 127.0.0.1:53            0.0.0.0:*                          
+udpl6      0      0 ::1:53                  :::*                               

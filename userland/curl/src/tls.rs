@@ -98,7 +98,7 @@ fn token(name: &[u8]) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(b"pkcs11:"))
 }
 /// The file and the password of --cert, where "\:" is a colon of the name.
-fn certificate(value: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
+pub(crate) fn certificate(value: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
     if token(value) {
         return (value.to_vec(), None);
     }
@@ -119,7 +119,7 @@ fn certificate(value: &[u8]) -> (Vec<u8>, Option<&[u8]>) {
 }
 /// The password for the key: that of --pass or of --cert, the last of which
 /// counts.
-fn password(opts: &Options, side: Side) -> Option<Vec<u8>> {
+pub(crate) fn password(opts: &Options, side: Side) -> Option<Vec<u8>> {
     let names: Vec<&str> = ["cert", "pass"]
         .map(|name| side.name(name))
         .into_iter()

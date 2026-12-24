@@ -16,6 +16,14 @@ With a size and no start, a DOS partition takes the first free area that holds i
 A size is used as given, or refused when it does not fit: the reference may round
 it to its alignment, or take less.
 Sizes are sectors, or end in K, M, G, or T.
+With \-\-partno, a start or a size after + or \- counts from the one that the
+partition has: a size of +2M makes it 2 MiB larger, and a start of \-1M moves it
+1 MiB down. A partition that would then overlap another one, leave the disk, or
+have no sectors stays as it was. For a new partition the sign says nothing, as in
+the reference.
+A type is a code, a GPT type UUID, or one of these letters: L for Linux, S for
+swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended
+partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
 The output of \-\-dump is a script.
 .PP
 These words, each on a line of its own, are commands:
@@ -157,6 +165,8 @@ reference counts it, and one more sector, as free. \-\-verify also reports a pri
 partition that overlaps an extended one without logical partitions, which the
 reference passes. A new DOS table removes the headers of an old GPT.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
+A size of 0 is refused, where the reference makes a partition without sectors, and
+so are MB and the other units of 1000, a fraction such as 1.5M, and a start of +.
 A script with an unknown type word, a size larger than the disk, or a line that
 is not understood is refused before anything is written, where the reference may
 go on. \-\-activate does not edit the protective DOS table of a GPT disk, and the

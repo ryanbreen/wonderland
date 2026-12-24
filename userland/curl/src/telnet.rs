@@ -572,6 +572,13 @@ fn named(option: u8) -> String {
     }
 }
 
+/// Text of the server for the terminal of the user, where a control byte could
+/// do more than show.
+fn tame(text: &[u8]) -> Vec<u8> {
+    let harmless = |b: &u8| if b.is_ascii_control() { b'.' } else { *b };
+    text.iter().map(harmless).collect()
+}
+
 /// Tell the trace about a parameter, in the many lines of the reference.
 fn show(way: &str, text: &[u8], end: Option<String>) {
     if !trace::on() {
@@ -610,14 +617,14 @@ fn show(way: &str, text: &[u8], end: Option<String>) {
     }
     let rest = rest.get(1..).unwrap_or_default();
     match option {
-        TERMINAL | DISPLAY => trace::note(&[b" \"", rest, b"\""].concat()),
+        TERMINAL | DISPLAY => trace::note(&[b" \"", &tame(rest)[..], b"\""].concat()),
         VARIABLES if what == Some(0) => {
             trace::info(" ");
             for byte in rest.iter().skip(1) {
                 match byte {
                     0 => trace::info(", "),
                     1 => trace::info(" = "),
-                    _ => trace::note(&[*byte]),
+                    _ => trace::note(&tame(&[*byte])),
                 }
             }
         }

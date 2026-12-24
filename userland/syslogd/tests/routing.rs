@@ -116,3 +116,107 @@ fn continued_fifo() {
     assert!(!data.windows(7).any(|w| w == b"exclude"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// What inetutils-syslogd 2:2.6-3+deb13u3 wrote for these rules and messages,
+/// without its own line about the start. The first line is no rule there either.
+#[test]
+fn program_blocks_and_wrong_lines() {
+    let dir = scratch("blocks");
+    let blocks = [
+        ("all", ""),
+        ("foo", "!foo"),
+        ("bare", "!"),
+        ("list", "!bar,foo"),
+        ("dash", "! baz"),
+        ("hash", "#!FOO"),
+        ("slash", "!a"),
+        ("under", "!foo_y"),
+        ("pid", "!foo[3]"),
+        ("star", "!*"),
+    ];
+    let mut rules = "bad.sel /dev/null\n".to_string();
+    for (name, line) in blocks {
+        rules += &format!("{line}\n*.* {}\n", dir.join(name).display());
+    }
+    fs::write(dir.join("rules"), rules).unwrap();
+    let messages = [
+        "foo: one",
+        "bar[12]: two",
+        "foo[3]: three",
+        "foobar: four",
+        "baz-x: five",
+        "a/b: six",
+        "FOO: seven",
+        "foo_y: eight",
+        "foo",
+    ];
+    let mut data = String::new();
+    for message in messages {
+        data += &format!("<11>{message}\n");
+    }
+    input(&dir, data.as_bytes());
+    let chosen: Vec<String> = blocks
+        .iter()
+        .map(|(name, _)| {
+            let log = fs::read_to_string(dir.join(name)).unwrap_or_default();
+            messages
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| log.lines().any(|l| l.ends_with(&format!(" {m}"))))
+                .map(|(i, _)| char::from(b'1' + i as u8))
+                .collect()
+        })
+        .collect();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        chosen,
+        [
+            "123456789",
+            "139",
+            "139",
+            "2",
+            "",
+            "7",
+            "6",
+            "8",
+            "3",
+            "123456789"
+        ]
+    );
+}
+
+/// A host without an address must not hold up the file, whatever the resolver does.
+#[test]
+fn unknown_host() {
+    let dir = scratch("unknown");
+    let log = dir.join("messages");
+    fs::write(
+        dir.join("rules"),
+        format!("*.* @no-such-host.invalid\n*.* {}\n", log.display()),
+    )
+    .unwrap();
+    let mut child = daemon(&dir).stderr(Stdio::null()).spawn().unwrap();
+    let local = UnixDatagram::unbound().unwrap();
+    let start = Instant::now();
+    while local.send_to(b"<13>ready", dir.join("sock")).is_err()
+        && start.elapsed() < Duration::from_secs(3)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent = Instant::now();
+    for i in 0..20 {
+        let message = format!("<13>job: {i}");
+        local.send_to(message.as_bytes(), dir.join("sock")).unwrap();
+    }
+    let last = b" job: 19\n";
+    while !fs::read(&log).unwrap_or_default().ends_with(last)
+        && sent.elapsed() < Duration::from_secs(3)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    let result = fs::read(&log).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(result.ends_with(last), "{:?}", result.escape_ascii());
+}

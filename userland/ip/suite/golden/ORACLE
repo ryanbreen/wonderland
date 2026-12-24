@@ -76,3 +76,35 @@ label-show	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 label-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
 label-address	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
 label-change	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-change	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-bridge	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-bridge-port	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-bond	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-bond-port	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-vxlan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-macvlan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-vlan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-ipvlan	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-macvtap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+kinds-protodown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-bridge-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-bond-choice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-bond-switch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-bond-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-no-id	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-both	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-external	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vxlan-family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-macvlan-mode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-macvlan-limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-ipvlan-mode	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-vlan-map	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-dummy-arguments	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-link-reason	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-link-index	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-link-vlan-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip	iproute2 6.15.0-1
+refuse-kind-gre	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip link add x0 type gre local 127.5.0.1	iproute2 6.15.0-1; manual: ours makes no link of this kind, so the case is not captured; the original asks the kernel for one, which the shared kernel of the captures must not be asked
+refuse-kind-arguments	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ip link add x0 type vrf table 9	iproute2 6.15.0-1; manual: ours refuses the arguments of this kind by name before it asks the kernel; the original takes them

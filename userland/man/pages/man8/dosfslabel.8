@@ -5,7 +5,9 @@ dosfslabel \- read or change a FAT volume label or serial number
 .B dosfslabel [\-i] [\-r] [\-c 850] IMAGE [VALUE]
 .SH DESCRIPTION
 Read the root directory label or supply VALUE to set it. A label
-occupies at most 11 bytes in the default OEM code page (850).
+occupies at most 11 bytes in the default OEM code page (850). It has a character
+other than a blank, and does not start with one: an empty VALUE is refused, and
+the label on the disk stays.
 \-i or \-\-volume\-id selects the eight\-digit hexadecimal serial number.
 \-r or \-\-reset removes the label or generates a new serial with \-i.
 .PP

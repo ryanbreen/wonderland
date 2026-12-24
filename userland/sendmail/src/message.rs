@@ -14,6 +14,16 @@ pub struct Message {
     pub first: Option<Vec<u8>>,
 }
 
+impl Message {
+    pub fn has(&self, name: &[u8]) -> bool {
+        self.headers.iter().any(|h| {
+            h.iter()
+                .position(|&b| b == b':')
+                .is_some_and(|i| h[..i].trim_ascii_end().eq_ignore_ascii_case(name))
+        })
+    }
+}
+
 // Split body data without interpreting a trailing fragment as a dot line.
 // During header recognition retain a whole field line up to the header budget.
 pub fn line(

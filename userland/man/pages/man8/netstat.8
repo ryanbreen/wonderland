@@ -1,25 +1,140 @@
 .TH NETSTAT 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-netstat \- show sockets, routes, interfaces, and protocol counters
+netstat \- show sockets, routes, interfaces, groups, and protocol counters
 .SH SYNOPSIS
-.B netstat [\-tulpna] | \-r [\-n] | \-i [\-a] | \-s [\-tu]
+.B netstat
+[\-vWnNceopal] [\-t] [\-u] [\-U] [\-w] [\-x] [\-4] [\-6] [\-A FAMILY]
+.br
+.B netstat \-r
+[\-nvecFC] [\-4] [\-6] [\-A FAMILY]
+.br
+.B netstat \-i
+[\-aec]
+.br
+.B netstat \-g
+[\-nc] [\-4] [\-6]
+.br
+.B netstat \-s
+[\-tuUwS] [\-6]
 .SH DESCRIPTION
-List Internet sockets. Use \-t for TCP, \-u for UDP, \-l for listening
-sockets, and \-a for all states. Use \-n to skip local name and service
-lookups. Use \-p for the first visible process holding the socket.
-Use \-A FAMILY (or \-\-protocol=FAMILY) to select the address family:
-inet is the only one supported and leaves out IPv6 sockets, another known
-family is refused, and an unknown name fails with status 1.
-.PP
-Use \-r for IPv4 routes, \-i for device counters, and \-s for protocol
-statistics. The statistics view uses the field name when a counter has
-no descriptive label. The owner map holds up to 65536 socket identifiers.
+Without an option, list the sockets that are connected, of the Internet and of
+the host itself (unix(7)). ss(8) shows more of each socket, and ip(8) more of the
+network.
+.SS What to show
+Only one of \-r, \-i, and \-s can be given.
+.TP
+.BR \-r ", " \-\-route
+The routes, as route(8) lists them with \-e. Here \-e shows the metric and the
+uses, and \-ee all columns.
+.TP
+.BR \-i ", " \-\-interfaces
+The interfaces that are up, with a line of counters for each. \-a includes those
+that are down, and \-e shows them as ifconfig(8) does.
+.TP
+.BR \-g ", " \-\-groups
+The multicast groups that each interface listens to.
+.TP
+.BR \-s ", " \-\-statistics
+The counters of each protocol. \-t, \-u, \-w, and \-S leave out the counters of the
+other protocols, where \-w stands for IP and ICMP. A counter without a
+description goes by the kernel's name for it, and is left out at zero. \-6 shows
+the counters of IPv6. TCP has the same for both.
+.SS Which sockets
+.TP
+.BR \-t ", " \-\-tcp ", " \-u ", " \-\-udp ", " \-U ", " \-\-udplite ", " \-w ", " \-\-raw
+Those of a protocol.
+.TP
+.BR \-x ", " \-\-unix
+Those of the host itself.
+.TP
+.BR \-4 ", " \-\-inet ", " \-\-ip ", " \-\-tcpip ", " \-6 ", " \-\-inet6
+Those of IPv4 or IPv6.
+.TP
+.BI \-A " FAMILY\fR[,\fIFAMILY\fR], \fP\-\-protocol=\fIFAMILY\fR[,\fIFAMILY\fR]"
+Those of these families: inet, inet6, or unix.
+.TP
+.BR \-a ", " \-\-all
+Those that are connected, and those that are not.
+.TP
+.BR \-l ", " \-\-listening
+Only those that wait for a connection, or that have no other end.
+.SS How to show them
+.TP
+.BR \-n ", " \-\-numeric
+Show hosts, ports, and users as numbers.
+.BR \-\-numeric\-hosts ,
+.BR \-\-numeric\-ports ,
+and
+.B \-\-numeric\-users
+do so for one of them.
+.TP
+.BR \-p ", " \-\-programs
+Add the number of the process that has the socket, and its program. When more
+than one has it, the lowest number is shown. Only root sees those of all users.
+.TP
+.BR \-e ", " \-\-extend
+Add the user and the inode.
+.TP
+.BR \-o ", " \-\-timers
+Add the timer: its kind, the seconds that it has left, the packets sent again,
+and the probes without an answer.
+.TP
+.BR \-W ", " \-\-wide
+Show an address in full, where it is otherwise cut to fit its column.
+.TP
+.BR \-c ", " \-\-continuous
+Show the same again each second, until it is stopped. \-s is shown once.
+.TP
+.BR \-v ", " \-\-verbose
+Say also which families and protocols the kernel does not have.
+.TP
+.BR \-F ", " \-\-fib ", " \-C ", " \-\-cache
+With \-r, show the routes, or the cache of them, which Linux keeps empty for
+IPv4.
+.TP
+.BR \-N ", " \-\-symbolic
+Accepted. It changes nothing.
+.TP
+.BR \-V ", " \-\-version ", " \-h ", " \-\-help
+Show the version, or a short help.
+.SH NAMES
+The name of an address comes from /etc/hosts, then from a name server, which has
+two seconds for each address. The names of networks, ports, raw protocols, and
+users come from the files below.
+.SH FILES
+.TP
+.I /proc/net
+The tables of the kernel.
+.TP
+.I /proc/PID/fd
+The sockets of a process.
+.TP
+.IR /etc/hosts ", " /etc/networks ", " /etc/services ", " /etc/protocols ", " /etc/passwd
+The names.
+.SH EXIT STATUS
+0 for success, 1 for something that cannot be read or is not supported, and 3 for
+wrong options. As in the net\-tools netstat, a missing table of counters is
+reported and is no failure.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
+These are refused: \-M and \-\-masquerade, whose table Linux no longer has, \-Z and
+\-\-context, the sockets of Bluetooth (\-2, \-\-l2cap, \-f, \-\-rfcomm, and
+\-\-bluetooth), and those of SCTP (\-S and \-\-sctp, except with \-s). So are the
+families ax25, netrom, rose, ipx, and x25. The family ddp, also \-\-ddp and
+\-\-appletalk, is accepted and shows nothing.
+.PP
+The net\-tools netstat takes \-\-tcpip for a family that it does not know. Here
+it is another name for inet, as it is after \-A.
+.PP
+Any user can choose the name of a socket of the host and the first word of a
+program. A control character in them, and a byte that is not UTF\-8, is shown as
+a question mark, where the net\-tools netstat sends it to the terminal. A
+newline in the name of a socket splits its row in the kernel's table. netstat
+warns of the rest of the name, passes over it, and shows the other sockets. A
+rest that looks like a row is shown as one, so a socket in this list may be made
+up.
 .SH HOSTS
-On Linux the live tables come from procfs and changes go through the
-kernel's interface requests and rtnetlink. macOS has neither, so a
-live read or change there fails with "network configuration is not
-supported on this host".
+On Linux the tables come from procfs, and the addresses of interfaces from the
+kernel's interface requests. macOS has neither, so a live read there fails with
+"network configuration is not supported on this host".
 .SH SEE ALSO
-ip(8), proc_pid_net(5)
+ss(8), ip(8), route(8), ifconfig(8), proc_pid_net(5)

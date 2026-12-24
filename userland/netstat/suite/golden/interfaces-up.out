@@ -1,0 +1,5 @@
+Kernel Interface table
+Iface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg
+lo              65536        0      0      0 0             0      0      0      0 LRU
+test0            1500        0      0      0 0             0      0      0      0 BORU
+test0:1          1500      - no statistics available -                        BORU

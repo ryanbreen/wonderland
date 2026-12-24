@@ -558,10 +558,7 @@ fn append(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
     if place.folder.is_empty() {
         return Err(failed(3, "Cannot APPEND without a mailbox.".into()));
     }
-    // A form keeps the ends of its lines until now.
-    let converted = !this.put && this.opts.has("crlf");
-    let converted = converted.then(|| super::transfer::lines(&body.bytes));
-    let bytes = converted.as_deref().unwrap_or(&body.bytes);
+    let bytes = &body.bytes;
     if this.put && body.asks {
         let text = "Cannot APPEND with unknown input file size";
         return Err(failed(25, text.into()));
@@ -575,7 +572,7 @@ fn append(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
         _ => return Err(REFUSED),
     }
     meter::upload(Some(bytes.len() as u64));
-    talk.upload(this, &[bytes])?;
+    talk.upload(this, &[&bytes[..]])?;
     talk.say(b"")?;
     let end = finish(this, talk, &tag, |_, _| Ok(()))?;
     Ok(end.map_err(|_| REFUSED))

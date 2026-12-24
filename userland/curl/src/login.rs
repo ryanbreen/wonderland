@@ -79,6 +79,10 @@ fn unasked(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
 }
 /// What the .netrc file has for a server, if the options ask for the file.
 fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    Ok(asked(opts)?.and_then(|text| credentials(&text, &url.host)))
+}
+/// The .netrc file, if the options ask for it.
+pub(crate) fn asked(opts: &Options) -> Result<Option<Vec<u8>>> {
     let optional = opts.has("netrc-optional");
     let named = opts.get("netrc-file");
     if !optional && !opts.has("netrc") && named.is_none() {
@@ -87,7 +91,7 @@ fn listed(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let path = named.map(|p| PathBuf::from(OsStr::from_bytes(p)));
     let path = path.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".netrc")));
     match path.and_then(|path| std::fs::read(path).ok()) {
-        Some(text) => Ok(credentials(&text, &url.host)),
+        Some(text) => Ok(Some(text)),
         None if optional => Ok(None),
         None => Err((26, ".netrc error: no such file")),
     }
@@ -113,6 +117,30 @@ pub(crate) fn other(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8
         true => find(opts, url),
         false => unasked(opts, url),
     }
+}
+/// The login of `other` for HTTP.
+pub(crate) fn strange(opts: &Options, url: &Url) -> Result<Option<Login>> {
+    made(other(opts, url)?)
+}
+/// A login as a URL has it.
+pub(crate) fn written(login: &Login) -> Vec<u8> {
+    let coded = |text: &[u8]| {
+        let mut out = Vec::new();
+        for &byte in text {
+            match byte {
+                b'-' | b'.' | b'_' | b'~' => out.push(byte),
+                _ if byte.is_ascii_alphanumeric() => out.push(byte),
+                _ => out.extend(format!("%{byte:02x}").bytes()),
+            }
+        }
+        out
+    };
+    let mut out = coded(&login.user);
+    if !login.password.is_empty() {
+        out.push(b':');
+        out.extend(coded(&login.password));
+    }
+    out
 }
 fn made(found: Option<(Vec<u8>, Vec<u8>)>) -> Result<Option<Login>> {
     let Some((user, secret)) = found else {

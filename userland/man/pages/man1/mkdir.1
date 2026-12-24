@@ -14,6 +14,10 @@ the path still fails.
 .TP
 .B \-m, \-\-mode=MODE
 Set permissions on the final directory using octal or symbolic notation.
+Symbolic notation starts from a=rwx, and the umask counts only for an operation
+that names nobody, such as \-w. A set\-group\-ID bit from the parent stays unless
+MODE names it. As in the reference, naming s, or t alone, can leave the group and
+the others without the write permission that MODE does not name: +t gives 1755.
 .TP
 .B \-v, \-\-verbose
 Print each directory created.

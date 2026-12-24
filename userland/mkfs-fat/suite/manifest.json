@@ -55,6 +55,19 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "leading-blank",
+      "argv": [
+        "-n",
+        " EDIT",
+        "disk"
+      ],
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
     }
   ]
 }

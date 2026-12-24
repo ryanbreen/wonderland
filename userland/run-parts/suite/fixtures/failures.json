@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "path": "jobs",
+      "kind": "directory"
+    },
+    {
+      "path": "jobs/a",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho a\nexit 1\n"
+    },
+    {
+      "path": "jobs/b",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nkill -9 $$\n"
+    },
+    {
+      "path": "jobs/c",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/absent\n"
+    },
+    {
+      "path": "jobs/d",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexit 3\n"
+    },
+    {
+      "path": "jobs/e",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexit 0\n"
+    },
+    {
+      "path": "last",
+      "kind": "directory"
+    },
+    {
+      "path": "last/a",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexit 3\n"
+    },
+    {
+      "path": "last/b",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nkill -9 $$\n"
+    }
+  ]
+}

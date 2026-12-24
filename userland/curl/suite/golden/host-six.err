@@ -1,0 +1,3 @@
+{prog}: (3) bad range in URL position 9:
+http://[x]/
+        ^

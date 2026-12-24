@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"kind":"file","path":"kernel","text":""},
+    {"kind":"directory","path":"etc"},
+    {"kind":"file","path":"etc/networks","text":"lab 127.8.0.0\n"}
+  ]
+}

@@ -1,0 +1,1 @@
+{prog}: labels with characters below 0x20 are not allowed

@@ -164,18 +164,25 @@ impl Link<'_> {
                 let text = b"realm=\"mail.test\",nonce=\"n1\",qop=\"auth\",algorithm=md5-sess,charset=utf-8";
                 self.challenge(lead, text)?;
                 let answer = unbase64(&self.unnoted()?.unwrap_or_default()).unwrap_or_default();
-                let known = proven(&String::from_utf8_lossy(&answer));
+                let answer = String::from_utf8_lossy(&answer);
+                let known = proven(&answer);
                 // The answer has a random part.
                 let text = if known {
                     "(the right digest)"
                 } else {
                     "(another digest)"
                 };
-                self.note(text.into());
+                let own = answer.contains("digest-uri=\"own/");
+                self.note(format!("{text}{}", if own { " for own" } else { "" }));
                 if known {
                     self.ask(lead, b"rspauth=0")?;
                 }
                 known
+            }
+            "NTLM" => {
+                early(self, b"")?;
+                let answer = self.ask(lead, &super::web::plain_challenge())?;
+                super::web::answer(&answer, PASSWORD.as_bytes()).is_some_and(|answer| answer.0)
             }
             "EXTERNAL" => early(self, b"")? == USER.as_bytes(),
             "XOAUTH2" | "OAUTHBEARER" => {
