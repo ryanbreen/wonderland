@@ -1,0 +1,7 @@
+{"entries": [
+  {"path": "a.gz", "kind": "file", "hex": "1f8b0800000000000003cbcf4be52a29cfe70200e60bba1208000000"},
+  {"path": "a.xz", "kind": "file", "hex": "fd377a585a000004e6d6b44604c00c08210116000000000000000000ac77aaa40100076f6e650a74776f0a0051ab9eaf5775704900012808b39300731fb6f37d010000000004595a"},
+  {"path": "a.lzma", "kind": "file", "hex": "5d00008000ffffffffffffffff00379b88ccf6c66031d91aeb0bffff68480000"},
+  {"path": "a", "kind": "file", "text": "one\ntwo\n"},
+  {"path": "d", "kind": "directory", "mode": "0755"}
+]}

@@ -1078,6 +1078,7 @@ name = "bu-expand"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-lzo",
  "bu-sys",
  "bu-xz",
@@ -6486,6 +6487,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-sys",
  "bu-tftp",
  "libbreenix",
 ]
@@ -7173,6 +7175,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -7371,7 +7374,6 @@ dependencies = [
  "bu-expand",
  "bu-opt",
  "bu-sys",
- "bu-zstd",
  "grep",
  "gzip",
 ]

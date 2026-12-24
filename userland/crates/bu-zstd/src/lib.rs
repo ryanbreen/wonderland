@@ -41,13 +41,6 @@ pub fn is_plain(head: &[u8]) -> bool {
     !head.starts_with(&MAGIC.to_le_bytes()) && !matches!(head, [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..])
 }
 
-pub fn filter(file: &OsStr, out: impl Write) -> Result<()> {
-    if file == "-" {
-        cat(io::stdin().lock(), out)
-    } else {
-        cat(std::fs::File::open(file)?, out)
-    }
-}
 
 /// zstd's line for an input it cannot stat. `reason` is the errno text.
 /// zstd, unzstd, zstdcat, and zstdgrep report as zstd; names stay raw bytes.

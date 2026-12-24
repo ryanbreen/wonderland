@@ -2,3 +2,4 @@ list	stdout	macos
 table	stdout	macos
 list	stdout	freebsd
 table	stdout	freebsd
+queue-gone	macos-unsupported	host lacks the facility

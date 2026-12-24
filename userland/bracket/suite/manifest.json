@@ -39,6 +39,8 @@
       "source": "gnu"
     },
     {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}, "=", {"hex": "61ff62e9"}, "]"], "source": "gnu"},
-    {"id": "native-name", "argv": ["-e", {"hex": "61ff62e9"}, "]"], "source": "gnu", "env": {}, "fixture": "native-name"}
+    {"id": "native-name", "argv": ["-e", {"hex": "61ff62e9"}, "]"], "source": "gnu", "env": {}, "fixture": "native-name"},
+    {"id": "group-unclosed", "argv": ["(", "x", "]"], "source": "gnu"},
+    {"id": "group-of-two-words", "argv": ["(", "x", "y", ")", "]"], "source": "gnu"}
   ]
 }

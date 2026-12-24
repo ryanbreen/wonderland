@@ -87,6 +87,30 @@ impl Editor {
         self.pos = n.min(self.len);
         self.low = false
     }
+    /// Move down by whole lines, unless the file ends before that, and stay
+    /// on the same digit.
+    pub(super) fn down(&mut self, n: u64) {
+        if self.len - self.pos >= n {
+            self.pos += n
+        }
+    }
+    /// Move up by whole lines, unless the file starts after that.
+    pub(super) fn up(&mut self, n: u64) {
+        self.pos -= if self.pos >= n { n } else { 0 }
+    }
+    /// Move by one digit, or by one byte in the text.
+    pub(super) fn right(&mut self) {
+        self.low ^= !self.ascii;
+        if self.ascii || !self.low {
+            self.pos = (self.pos + 1).min(self.len)
+        }
+    }
+    pub(super) fn left(&mut self) {
+        self.low ^= !self.ascii;
+        if self.ascii || self.low {
+            self.pos = self.pos.saturating_sub(1)
+        }
+    }
     /// The saved bytes of a range, which must be in the file.
     fn original(&mut self, at: u64, count: usize) -> io::Result<&[u8]> {
         let held = at
@@ -156,18 +180,23 @@ impl Editor {
     }
     /// Move back, and take back the change there.
     pub(super) fn undo(&mut self) {
-        self.seek(self.pos.saturating_sub(u64::from(!self.low)));
-        if self.pos >= self.saved {
+        self.seek(self.pos.saturating_sub(u64::from(self.ascii || !self.low)));
+        if self.pos + 1 < self.len && self.pos >= self.saved {
+            // What was typed after it stays.
+            self.changes.insert(self.pos, 0);
+        } else if self.pos >= self.saved {
             self.len = self.pos;
-            self.changes.split_off(&self.pos);
+            self.changes.remove(&self.pos);
         } else {
+
             self.changes.remove(&self.pos);
         }
     }
     pub(super) fn undo_all(&mut self) {
         self.changes.clear();
         self.len = self.saved;
-        self.seek(self.pos);
+        self.pos = self.pos.min(self.len);
+
     }
     /// Keep the original inode, and write only the edited ranges.
     pub(super) fn save(&mut self) -> io::Result<()> {

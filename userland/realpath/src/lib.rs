@@ -93,19 +93,12 @@ pub fn run_with_args(
     for o in parsed.options {
         match o.name {
             "canonicalize-existing" | "canonicalize-missing" | "canonicalize" => {
-                let choice = match o.name {
+                policy = match o.name {
                     "canonicalize-existing" => Policy::Existing,
                     "canonicalize-missing" => Policy::Missing,
                     _ => Policy::Leaf,
                 };
-                if link && !raw && choice != policy {
-                    return diag.usage(
-                        "the options for specifying how to canonicalize are mutually exclusive",
-                        1,
-                    );
-                }
                 raw = false;
-                policy = choice
             }
             "logical" => {
                 logical = true;
@@ -115,7 +108,10 @@ pub fn run_with_args(
                 logical = false;
                 strip = false
             }
-            "strip" | "no-symlinks" => strip = true,
+            "strip" | "no-symlinks" => {
+                logical = false;
+                strip = true
+            }
             "relative-to" => from = o.value,
             "relative-base" => base = o.value,
             "quiet" | "silent" => quiet = true,
@@ -129,15 +125,38 @@ pub fn run_with_args(
         diag.error("ignoring --no-newline with multiple arguments", 0);
         newline = true
     }
-    let resolve = |s: &OsStr| canonical(Path::new(s), policy, logical, strip);
-    let base = match base.map(resolve).transpose() {
-        Ok(p) => p,
-        Err(e) => return diag.error(bu_diag::file_error(&e), 1),
+    let resolve = |s: &OsStr| {
+        let path = canonical(Path::new(s), policy, logical || strip)?;
+        if logical {
+            canonical(&path, policy, false)
+        } else {
+            Ok(path)
+        }
     };
-    let from = match from.map(resolve).transpose() {
-        Ok(p) => p.or_else(|| base.clone()),
-        Err(e) => return diag.error(bu_diag::file_error(&e), 1),
+    let failure = |name: &OsStr, e: &io::Error| {
+        let name = bu_quote::Style::ShellEscape.quote_bytes(name.as_encoded_bytes());
+        let name = String::from_utf8(name).expect("shell escapes invalid bytes");
+        diag.error(format!("{name}: {}", bu_diag::file_error(e)), 1)
     };
+    let directory = |name: &OsStr| {
+        resolve(name)
+            .and_then(|path| {
+                if policy == Policy::Existing && !fs::metadata(&path)?.is_dir() {
+                    return Err(io::ErrorKind::NotADirectory.into());
+                }
+                Ok(path)
+            })
+            .map_err(|e| failure(name, &e))
+    };
+    let from = match from.map(directory).transpose() {
+        Ok(path) => path,
+        Err(status) => return status,
+    };
+    let base = match base.map(directory).transpose() {
+        Ok(path) => path,
+        Err(status) => return status,
+    };
+    let from = from.or_else(|| base.clone());
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
@@ -163,18 +182,7 @@ pub fn run_with_args(
                 Err(e) => {
                     failed = true;
                     if !quiet {
-                        diag.error(
-                            format!(
-                                "{}: {}",
-                                String::from_utf8(
-                                    bu_quote::Style::ShellEscape
-                                        .quote_bytes(file.as_encoded_bytes())
-                                )
-                                .expect("shell escapes invalid bytes"),
-                                bu_diag::file_error(&e)
-                            ),
-                            1,
-                        );
+                        failure(file, &e);
                     }
                 }
             }
@@ -215,7 +223,7 @@ pub fn relative(from: &Path, to: &Path) -> PathBuf {
     p
 }
 pub fn missing(path: &Path) -> io::Result<PathBuf> {
-    canonical(path, Policy::Missing, false, false)
+    canonical(path, Policy::Missing, false)
 }
 
 fn parts(p: &Path) -> VecDeque<OsString> {
@@ -225,24 +233,35 @@ fn parts(p: &Path) -> VecDeque<OsString> {
         .map(|b| OsStr::from_bytes(b).to_owned())
         .collect()
 }
-fn canonical(path: &Path, policy: Policy, logical: bool, strip: bool) -> io::Result<PathBuf> {
+
+/// Whether the name at the end of `path` can stand there when links stay as
+/// they are. A name before another one is only known by what the other one says.
+fn acceptable(path: &Path, policy: Policy, rest: &VecDeque<OsString>) -> io::Result<()> {
+    let next = rest.iter().find(|name| !name.is_empty());
+    let dots = next.is_some_and(|name| name == "." || name == "..");
+    if policy == Policy::Missing || next.is_some() && !dots {
+        return Ok(());
+    }
+    let directory = !rest.is_empty();
+    let found = if directory || policy == Policy::Existing {
+        fs::metadata(path)
+    } else {
+        path.symlink_metadata()
+    };
+    match found {
+        Ok(m) if directory && !m.is_dir() => Err(io::ErrorKind::NotADirectory.into()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound || dots || policy == Policy::Existing => {
+            Err(e)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn canonical(path: &Path, policy: Policy, strip: bool) -> io::Result<PathBuf> {
     if path.as_os_str().is_empty() {
         return Err(io::Error::from_raw_os_error(2));
     }
-    let mut path = std::env::current_dir()?.join(path);
-    if logical {
-        let mut clean = PathBuf::from("/");
-        for c in path.components() {
-            match c {
-                std::path::Component::ParentDir => {
-                    clean.pop();
-                }
-                std::path::Component::Normal(s) => clean.push(s),
-                _ => {}
-            }
-        }
-        path = clean
-    }
+    let path = std::env::current_dir()?.join(path);
     let mut pending = parts(&path);
     let mut result = PathBuf::from("/");
     let mut links = 0;
@@ -255,11 +274,12 @@ fn canonical(path: &Path, policy: Policy, logical: bool, strip: bool) -> io::Res
             continue;
         }
         result.push(s);
-        if strip && policy == Policy::Missing {
+        if strip {
+            acceptable(&result, policy, &pending)?;
             continue;
         }
         match result.symlink_metadata() {
-            Ok(m) if m.is_symlink() && !strip => {
+            Ok(m) if m.is_symlink() => {
                 links += 1;
                 if links > 40 {
                     if policy == Policy::Missing {
@@ -277,13 +297,8 @@ fn canonical(path: &Path, policy: Policy, logical: bool, strip: bool) -> io::Res
                     pending.push_front(c)
                 }
             }
-            Ok(m)
-                if !(policy == Policy::Missing
-                    || pending.is_empty()
-                    || m.is_dir()
-                    || strip && m.is_symlink()) =>
-            {
-                return Err(io::Error::from_raw_os_error(20))
+            Ok(m) if !(policy == Policy::Missing || pending.is_empty() || m.is_dir()) => {
+                return Err(io::ErrorKind::NotADirectory.into())
             }
             Ok(_) => {}
             Err(_) if policy == Policy::Missing => {}

@@ -1,0 +1,13 @@
+{"entries": [
+  {"path": "q", "kind": "directory"},
+  {"path": "q/k", "kind": "file", "text": "k\n"},
+  {"path": "app.bak", "kind": "symlink", "target": "q"},
+  {"path": "app", "kind": "file", "text": "old\n"},
+  {"path": "a", "kind": "directory"},
+  {"path": "a/x", "kind": "file", "text": "a\n"},
+  {"path": "b", "kind": "directory"},
+  {"path": "b/x", "kind": "directory"},
+  {"path": "b/x/f", "kind": "file", "text": "b\n"},
+  {"path": "dst", "kind": "directory"},
+  {"path": "dst/x", "kind": "file", "text": "first\n"}
+]}

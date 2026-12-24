@@ -72,6 +72,16 @@ pub(super) struct Archive {
     pub progress: Option<Progress>,
     /// Encrypt new files with this.
     pub password: Option<Vec<u8>>,
+    pub form: Form,
+}
+
+/// The form of new entries that the command line asks for.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Form {
+    /// Put the sizes and the CRC behind the data, as a stream has them.
+    pub descriptors: bool,
+    /// Whether to use ZIP64 fields; `None` uses them where a size needs them.
+    pub zip64: Option<bool>,
 }
 
 pub(super) enum Output<'a> {
@@ -438,6 +448,7 @@ struct Job<'a> {
     local: &'a [u8],
     progress: Option<&'a mut Progress>,
     password: Option<&'a [u8]>,
+    form: Form,
 }
 impl Job<'_> {
     /// Judge the start of the data, and drop the conversion of a binary file.
@@ -469,7 +480,7 @@ fn file_entry(
     input.rewind()?;
     let size = input.metadata()?.len();
     let growth = if job.ends == Some(Ends::CrLf) { 2 } else { 1 };
-    let wide = reserve_wide(size.saturating_mul(growth));
+    let wide = job.form.zip64 == Some(true) || reserve_wide(size.saturating_mul(growth));
     let start = out.stream_position()?;
     let local = header(e, wide, None, job.local)?;
     out.write_all(&local)?;
@@ -524,13 +535,20 @@ fn stream_entry(
         }
         let plain = prefix.len() as u64;
         payload(e, prefix.as_slice(), &mut packed, level, job.dots())?;
-        if e.compressed >= plain {
+        // A stream learns too late that compression did not pay off. The
+        // target of a link is always stored.
+        let streamed = job.form.descriptors && e.kind != DIR;
+        if e.kind == SYM || e.compressed >= plain && !streamed {
+
             store(e);
             e.compressed = plain;
             packed = prefix;
         }
         settle(e, level, text);
         e.attr = attr;
+        if streamed {
+            e.flags |= DESCRIPTOR;
+        }
         if let Some(password) = job.password {
             e.flags |= ENCRYPTED | DESCRIPTOR;
             e.needed = e.needed.max(20);
@@ -538,18 +556,32 @@ fn stream_entry(
             Sealed::new(&mut sealed, password, e.check())?.write_all(&packed)?;
             (packed, e.compressed) = (sealed, e.compressed + HEADER);
         }
-        let mut record = header(e, false, None, job.local)?;
+        let wide = job.form.zip64 == Some(true);
+        let known = (e.crc, e.compressed);
+        if streamed && job.password.is_none() {
+            e.crc = 0;
+            if e.method != 0 {
+                e.compressed = 0;
+            }
+        }
+        let mut record = header(e, wide, None, job.local)?;
+        (e.crc, e.compressed) = known;
         record.append(&mut packed);
+
         out.write_all(&record)?;
         let mut len = record.len() as u64;
-        if job.password.is_some() {
-            len += descriptor(e, false, out)?;
+        if e.flags & DESCRIPTOR != 0 {
+            len += descriptor(e, wide, out)?;
         }
-        return Ok((len, false));
+        return Ok((len, wide));
     }
     // A conversion changes the size, which is then unknown until the end.
     let size = size.filter(|_| ends.is_none());
-    let wide = size.is_none_or(reserve_wide);
+    let wide = match (size, job.form.zip64) {
+        (_, Some(true)) => true,
+        (None, chosen) => chosen.is_none(),
+        (Some(size), _) => reserve_wide(size),
+    };
     settle(e, level, text);
     e.flags |= DESCRIPTOR;
     e.needed = e.needed.max(20);
@@ -746,6 +778,7 @@ impl Item {
         out: &mut Output<'_>,
         progress: Option<&mut Progress>,
         password: Option<&[u8]>,
+        form: Form,
     ) -> Result<(u64, bool)> {
         let e = &mut self.entry;
         // A directory has no data to hide.
@@ -756,6 +789,7 @@ impl Item {
             local: &self.local,
             progress,
             password,
+            form,
         };
         match &self.input {
             Input::File(_) => {
@@ -768,7 +802,10 @@ impl Item {
                 match out {
                     // A short file is packed in memory and written once.
                     Output::File(f)
-                        if meta.is_file() && meta.len() >= SHORT && password.is_none() =>
+                        if meta.is_file()
+                            && meta.len() >= SHORT
+                            && password.is_none()
+                            && !form.descriptors =>
                     {
                         file_entry(e, input, f, job)
                     }
@@ -856,6 +893,7 @@ impl Archive {
             stub,
             progress: None,
             password: None,
+            form: Form::default(),
         };
         Ok((archive, dir.shift, dir.mismatched))
     }
@@ -906,13 +944,14 @@ impl Archive {
             }
             let source = self.source.as_mut();
             let password = self.password.as_deref();
+            let form = self.form;
             let (place, len, wide) = match &mut out {
                 Output::Volumes(volumes, scratch) => {
                     scratch.set_len(0)?;
                     scratch.rewind()?;
                     let mut whole = Output::File(scratch);
                     let (len, wide) =
-                        item.emit(file, source, &mut whole, progress.as_mut(), password)?;
+                        item.emit(file, source, &mut whole, progress.as_mut(), password, form)?;
                     // The header has to stand in one volume.
                     scratch.seek(SeekFrom::Start(26))?;
                     let sizes = bytes(*scratch, 4, 4)?;
@@ -935,7 +974,8 @@ impl Archive {
                 }
                 _ => {
                     let (len, wide) =
-                        item.emit(file, source, &mut out, progress.as_mut(), password)?;
+                        item.emit(file, source, &mut out, progress.as_mut(), password, form)?;
+
                     ((0, offset), len, wide)
                 }
             };

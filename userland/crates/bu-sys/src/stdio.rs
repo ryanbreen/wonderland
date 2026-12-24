@@ -75,15 +75,21 @@ pub fn restore_sigpipe() {
     }
 }
 
+/// Give a command what this one was started with: the action of SIGPIPE, and
+/// the standard descriptors that were closed. A caller that gives the command
+/// one of those descriptors uses `launch::redirect`, which marks it as open.
+///
 /// Capture the action after env or timeout has applied its options. Rust
 /// resets SIGPIPE before running the child's pre_exec callbacks.
 pub fn preserve_sigpipe(command: &mut Command) -> &mut Command {
     let ignored = pipe_ignored().map_err(|error| error.kind());
-    // SAFETY: the callback reads captured scalars and calls only sigaction(2)
-    // and sigsetops(3), which are async-signal-safe, so it cannot meet a lock
-    // held at the fork. Std has no safe hook between fork and exec.
+    // SAFETY: the callback reads captured scalars and an atomic, and calls only
+    // close(2), sigaction(2), and sigsetops(3), which are async-signal-safe, so
+    // it cannot meet a lock held at the fork. After exec nothing here uses the
+    // numbers it closes. Std has no safe hook between fork and exec.
     unsafe {
         command.pre_exec(move || {
+            close_missing();
             if ignored? {
                 ignore_sigpipe()
             } else {
@@ -98,6 +104,11 @@ fn ready(fd: u8) -> io::Result<()> {
         return Err(io::Error::from_raw_os_error(crate::os::EBADF));
     }
     Ok(())
+}
+
+/// The number now has a file that this command chose.
+pub(crate) fn opened(fd: u32) {
+    CLOSED.fetch_and(!(1 << fd), Ordering::Relaxed);
 }
 
 /// Std opened /dev/null on each standard descriptor the caller had closed.

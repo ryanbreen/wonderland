@@ -5,7 +5,12 @@ hexedit \- edit bytes in a file or a device
 .B hexedit FILE
 .SH DESCRIPTION
 Use the arrows to move and Tab to switch between hexadecimal and text.
-Type hexadecimal digits in pairs to change a byte.
+Left and Right move by one hexadecimal digit, or by one byte in the text. At
+the first digit of the file, Left goes to the second one, as in the original.
+Type a hexadecimal digit to change the one at the cursor.
+Up, Down, Page Up, and Page Down do not move past either end of the file.
+Digits or text typed at the end make the file longer.
+
 Use / to search forward. In the search prompt, Tab changes the input format.
 Any key stops a long search. Enter asks for a hexadecimal position to go to.
 .PP

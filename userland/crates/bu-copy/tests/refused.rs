@@ -1,7 +1,7 @@
 //! A copy that cannot happen leaves the destination and its earlier backup.
 //! The reference empties the one and loses the other.
-use bu_copy::{Backup, Engine, Options};
-use std::{fs, path::Path};
+use bu_copy::{Backup, Engine, Options, Outcome, Overwrite};
+use std::{fs, os::unix::fs::symlink, path::Path};
 
 #[test]
 fn refused_copies_change_nothing() {
@@ -32,4 +32,75 @@ fn refused_copies_change_nothing() {
     assert_eq!(kept[0], dest.as_os_str().as_encoded_bytes());
     assert_eq!(kept[1], earlier.as_os_str().as_encoded_bytes());
     assert_eq!(names, 3);
+}
+
+/// The reference makes such a backup and then finds no source, and the link is
+/// lost.
+#[test]
+fn a_backup_leaves_the_link_to_the_source() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-way-{}", std::process::id()));
+    fs::create_dir_all(dir.join("real/inner")).unwrap();
+    fs::write(dir.join("real/file"), "new").unwrap();
+    fs::write(dir.join("dest"), "old").unwrap();
+    symlink("real", dir.join("dest~")).unwrap();
+    symlink("dest~/inner", dir.join("indirect")).unwrap();
+    for (name, moving) in [
+        ("dest~/", false),
+        ("dest~/inner", false),
+        ("dest~/file", false),
+        ("indirect", false),
+        ("dest~/", true),
+        ("dest~/file", true),
+    ] {
+        let kind = match moving {
+            true => Options::moving(),
+            false => Options::recursive(),
+        };
+        let options = Options {
+            backup: Backup::Simple("~".into()),
+            follow: bu_copy::Follow::Arguments,
+            ..kind
+        };
+        let error = Engine::new(options)
+            .run(&dir.join(name), &dir.join("dest"), |_| Ok(true))
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("destroy source"),
+            "{name}: {error}"
+        );
+        assert_eq!(fs::read(dir.join("dest")).unwrap(), b"old");
+        assert!(dir.join("dest~").is_symlink());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference replaces a file with a directory, and an earlier backup with the
+/// file, without a question.
+#[test]
+fn a_directory_asks_before_it_takes_the_place_of_a_file() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-asks-{}", std::process::id()));
+    fs::create_dir_all(dir.join("source/inner")).unwrap();
+    fs::write(dir.join("dest"), "old").unwrap();
+    fs::write(dir.join("dest~"), "older").unwrap();
+    let copy = |answer| {
+        let options = Options {
+            backup: Backup::Simple("~".into()),
+            overwrite: Overwrite::Interactive,
+            ..Options::recursive()
+        };
+        let mut asked = 0;
+        let outcome = Engine::new(options).run(&dir.join("source"), &dir.join("dest"), |_| {
+            asked += 1;
+            Ok(answer)
+        });
+        assert!(matches!(outcome, Ok(Outcome::Done { .. })));
+        assert_eq!(asked, 1);
+    };
+    copy(false);
+    assert_eq!(fs::read(dir.join("dest")).unwrap(), b"old");
+    assert_eq!(fs::read(dir.join("dest~")).unwrap(), b"older");
+    copy(true);
+    assert!(dir.join("dest/inner").is_dir());
+    assert_eq!(fs::read(dir.join("dest~")).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
 }

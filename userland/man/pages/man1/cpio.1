@@ -38,6 +38,10 @@ Copy the named files below a directory without an archive.
 Print selected names without extracting them.
 On a terminal, control characters in names appear as backslash escapes.
 Other output keeps the exact bytes.
+.PP
+Reading skips bytes before a member that begin no header of the archive's
+format, and a warning counts them. The first member settles the format, unless
+\-H gives it.
 .SH OPTIONS
 .TP
 .B \-0, \-\-null
@@ -50,7 +54,8 @@ Put back the access time of each file after reading it.
 Add members to the end of the archive that \-O or \-F names. They take
 the format the archive already has. An archive with more data after its end,
 such as a Linux initramfs made of several archives, is refused and left as
-it was. GNU cpio writes over that data.
+it was. GNU cpio writes over that data. A damaged member in front of the end
+marker stays in the archive, with a warning.
 .TP
 .B \-b, \-\-swap
 Swap both the halfwords of each word and the bytes of each halfword in

@@ -180,7 +180,11 @@ the current folder, is read instead of this library. Use
 \-i /usr/share/awk/inplace.awk where others can create files: that always means
 this library, and the file need not exist.
 .SH LIMITS
-\-D (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
+The names of network files, which start with /inet/, /inet4/, or /inet6/, are
+refused as files and behind |&. Nothing is connected or run.
+.PP
+\-D
+ (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
 here. filefuncs has no fts(). \-r, \-N, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a

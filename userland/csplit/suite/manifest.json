@@ -77,6 +77,14 @@
       ]
     },
     {"id": "signal", "argv": ["-", "/b/", "/zz/"], "steps": [{"send": "a\rb\r"}, {"wait": "2", "row": 3, "col": 1}, {"signal": 2}, {"exit": true}], "tree": ["xx00", "xx01"], "source": "gnu"},
-    {"id": "signal-keep", "argv": ["-k", "-", "/b/", "/zz/"], "steps": [{"send": "a\rb\r"}, {"wait": "2", "row": 3, "col": 1}, {"signal": 15}, {"exit": true}], "tree": ["xx00"], "source": "gnu"}
+    {"id": "signal-keep", "argv": ["-k", "-", "/b/", "/zz/"], "steps": [{"send": "a\rb\r"}, {"wait": "2", "row": 3, "col": 1}, {"signal": 15}, {"exit": true}], "tree": ["xx00"], "source": "gnu"},
+    {"id": "numbers-back", "argv": ["-k", "ten", "5", "3"], "fixture": "ten", "tree": ["xx00", "xx01"], "source": "gnu"},
+    {"id": "numbers-back-late", "argv": ["-k", "ten", "5", "/7/", "3"], "fixture": "ten", "tree": ["xx00", "xx01"], "source": "gnu"},
+    {"id": "numbers-same", "argv": ["ten", "3", "3"], "fixture": "ten", "tree": ["xx00", "xx01", "xx02"], "source": "gnu"},
+    {"id": "number-passed", "argv": ["ten", "/5/", "3"], "fixture": "ten", "tree": ["xx00", "xx01", "xx02"], "source": "gnu"},
+    {"id": "number-passed-at-end", "argv": ["ten", "/9/+1", "3"], "fixture": "ten", "tree": ["xx00"], "source": "gnu"},
+    {"id": "unclosed", "argv": ["ten", "/5"], "fixture": "ten", "source": "gnu"},
+    {"id": "faulty-count", "argv": ["ten", "/5/", "{x}"], "fixture": "ten", "source": "gnu"},
+    {"id": "faulty-offset", "argv": ["ten", "/5/x"], "fixture": "ten", "source": "gnu"}
   ]
 }

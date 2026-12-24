@@ -28,7 +28,9 @@ name.
 .TP
 .B \-b, \-\-backup[=CONTROL], \-S TEXT
 Save replaced entries. Choose simple or numbered backups. Set the simple
-suffix with -S.
+suffix with -S. The backup also makes room for a directory where a file was,
+and for a file where a directory was. A backup that would replace or move a link
+through which SOURCE was named is refused; the original then loses the link.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.

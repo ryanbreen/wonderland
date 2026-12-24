@@ -91,22 +91,27 @@ const IXON: u32 = if cfg!(any(target_os = "macos", target_os = "freebsd")) {
     0x400
 };
 /// The terminal in nano's profile: the newline mapping is off as well as
-/// OPOST, and flow control stays on with -p.
+/// OPOST, and flow control stays on with -p. The reference leaves OPOST on when
+/// standard input is not the terminal.
 fn open_terminal(o: &Config) -> io::Result<Terminal> {
     use std::os::fd::AsFd;
-    let stdin = io::stdin();
-    let tty = bu_sys::isatty(stdin.as_fd());
+    let screen = io::stdout();
+    let tty = bu_sys::isatty(screen.as_fd());
     let before = tty
-        .then(|| bu_sys::terminal_attributes(stdin.as_fd()))
+        .then(|| bu_sys::terminal_attributes(screen.as_fd()))
         .transpose()?;
     let terminal = Terminal::open()?;
     if let Some(before) = before {
-        let mut raw = bu_sys::terminal_attributes(stdin.as_fd())?;
+        let mut raw = bu_sys::terminal_attributes(screen.as_fd())?;
         raw.c_oflag &= !bu_sys::screen::ONLCR;
+        if !bu_sys::isatty(io::stdin().as_fd()) {
+            raw.c_oflag |= bu_sys::screen::OPOST;
+        }
+
         if o.preserve {
             raw.c_iflag |= before.c_iflag & IXON;
         }
-        bu_sys::set_terminal_attributes(stdin.as_fd(), bu_sys::terminal::TCSANOW, &raw)?;
+        bu_sys::set_terminal_attributes(screen.as_fd(), bu_sys::terminal::TCSANOW, &raw)?;
     }
     Ok(terminal)
 }
@@ -114,11 +119,11 @@ fn open_terminal(o: &Config) -> io::Result<Terminal> {
 /// or a search.
 fn post_process() -> io::Result<()> {
     use std::os::fd::AsFd;
-    let stdin = io::stdin();
-    if bu_sys::isatty(stdin.as_fd()) {
-        let mut raw = bu_sys::terminal_attributes(stdin.as_fd())?;
+    let screen = io::stdout();
+    if bu_sys::isatty(screen.as_fd()) {
+        let mut raw = bu_sys::terminal_attributes(screen.as_fd())?;
         raw.c_oflag |= bu_sys::screen::OPOST;
-        bu_sys::set_terminal_attributes(stdin.as_fd(), bu_sys::terminal::TCSANOW, &raw)?;
+        bu_sys::set_terminal_attributes(screen.as_fd(), bu_sys::terminal::TCSANOW, &raw)?;
     }
     Ok(())
 }

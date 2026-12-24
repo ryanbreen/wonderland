@@ -233,6 +233,9 @@
     {"id": "backup-of-source", "argv": ["-b", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-short", "argv": ["--backup=nu", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-ambiguous", "argv": ["--backup=n", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
-    {"id": "preserve-context", "argv": ["--preserve=context", "out/x", "new"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]}
+    {"id": "preserve-context", "argv": ["--preserve=context", "out/x", "new"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-for-a-directory", "argv": ["-rTb", "dir", "a"], "source": "gnu", "fixture": "conflicts", "tree": ["a", "a~"]},
+    {"id": "backup-over-source-link", "argv": ["-RHT", "--backup=simple", "-S", ".bak", "app.bak", "app"], "source": "gnu", "fixture": "backups", "tree": ["app", "app.bak"]},
+    {"id": "backup-of-just-created", "argv": ["-rb", "a/x", "b/x", "dst"], "source": "gnu", "fixture": "backups", "tree": ["dst"]}
   ]
 }
