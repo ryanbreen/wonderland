@@ -180,7 +180,7 @@ class Zip(unittest.TestCase):
         # No system makes links to names this long, so there are only messages.
         target = b'./' * 2048
         links = [(b'%d' % i, 0o120777, target, len(target)) for i in range(16385)]
-        self.run_zip(index(links), '-q', reason=b'links have over 64 MiB')
+        self.run_zip(index(links), '-q', status=50, reason=b'links have over 64 MiB')
 
     def test_names_send_no_commands(self):
         data = archive((b'entry\xc2\x9b2J', b'text', 0o100644))
