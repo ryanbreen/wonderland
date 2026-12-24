@@ -1,7 +1,8 @@
-//! Run one suite against a verified, prebuilt command.
+//! Run one suite, or every suite, against verified, prebuilt commands.
 #[cfg(test)]
 mod backlog;
 mod capture;
+mod every;
 #[cfg(target_os = "freebsd")]
 #[path = "freebsd.rs"]
 mod host;
@@ -1180,7 +1181,8 @@ fn run() -> Result<bool> {
     let rooted = host::contained_root()?;
     let mut args = env::args_os().skip(1);
     const USAGE: &str =
-        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]";
+        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
+       breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT";
     let mut first = args.next().ok_or(USAGE)?;
     if first == "--nice" {
         let value = args
@@ -1237,6 +1239,14 @@ fn run() -> Result<bool> {
         (None, first)
     };
     let binary = PathBuf::from(binary);
+    if binary == Path::new("--all") {
+        let mut path = || args.next().map(PathBuf::from).ok_or(USAGE);
+        let (binaries, suites, root) = (path()?, path()?, path()?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        return every::replay(package.as_deref(), &binaries, &suites, &root);
+    }
     if rooted && binary == Path::new("__pty-job") {
         return Err("PTY supervision requires an unprivileged account".into());
     }

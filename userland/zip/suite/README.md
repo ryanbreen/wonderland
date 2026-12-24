@@ -37,6 +37,13 @@ standard output.
 - an archive with the name of its own temporary file, which we refuse with status 15;
 - a volume that cannot be placed. We put back what the others replaced.
 
-The reference rejects `-AC`, `-AS`, and `-B` on Unix, and reads `-ic` as `-i c`.
-We leave out `-e` and `-P`, whose old encryption is weak, and `-sp` and `-sb`, which
-wait for someone to change a disk.
+Encrypted data starts with random bytes, so no row lists an encrypted archive in
+`tree`. `sealed`, `sealed-tree`, and `sealed-empty` compare what zip prints with `-P`.
+`sealed-ask` and `sealed-differ` type the password that `-e` asks for, and
+`golden/ORACLE` says why a capture cannot hold them. The test
+`a_password_opens_what_it_sealed` in `crates/bu-archive` reads the data back.
+
+`volumes-wait` compares the question that `-sp` and `-sb` ask before the second volume.
+
+The reference rejects `-AC`, `-AS`, and `-B` on Unix, and reads `-ic` as `-i c`. So does
+our zip.
