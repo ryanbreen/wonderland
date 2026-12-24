@@ -3,6 +3,8 @@ pub mod parse;
 
 use super::{abi, checked};
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     ffi::{c_char, CStr, CString, OsString},
     io,
     os::unix::ffi::OsStringExt,
@@ -168,10 +170,29 @@ unsafe fn account(entry: &Passwd) -> Account {
     }
 }
 
-pub fn owner_name(uid: u32) -> Option<OsString> {
-    Some(user_by_uid(uid)?.name)
+/// The names that were asked for. Each question reads the whole database, and
+/// the files of a directory have few owners.
+#[derive(Default)]
+struct Known(RefCell<HashMap<u32, Option<OsString>>>);
+impl Known {
+    fn name(&self, id: u32, find: impl FnOnce() -> Option<OsString>) -> Option<OsString> {
+        self.0.borrow_mut().entry(id).or_insert_with(find).clone()
+    }
 }
+thread_local! {
+    static OWNERS: Known = Known::default();
+    static GROUPS: Known = Known::default();
+}
+
+/// The name of a user, as it was when this thread first asked.
+pub fn owner_name(uid: u32) -> Option<OsString> {
+    OWNERS.with(|known| known.name(uid, || Some(user_by_uid(uid)?.name)))
+}
+/// The name of a group, as it was when this thread first asked.
 pub fn group_name(gid: u32) -> Option<OsString> {
+    GROUPS.with(|known| known.name(gid, || find_group(gid)))
+}
+fn find_group(gid: u32) -> Option<OsString> {
     lookup(
         // SAFETY: the call writes only to the entry, the result slot, and
         // buf.len() bytes of buf, which are exclusive borrows. Std has no

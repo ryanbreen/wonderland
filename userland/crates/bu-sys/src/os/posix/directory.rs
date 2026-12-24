@@ -358,35 +358,58 @@ pub fn visit_directory(
     copy: File,
     mut visit: impl FnMut(&OsStr) -> io::Result<bool>,
 ) -> io::Result<()> {
-    // SAFETY: fdopendir(3) takes the number of a live descriptor. On failure
-    // copy still owns it, and on success it is released below. Std reads a
-    // directory only by path.
-    let raw = unsafe { fdopendir(copy.as_raw_fd()) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let _ = copy.into_raw_fd();
-    let stream = Stream(raw);
-    loop {
-        // Clear errno so an enumeration error cannot look like end of stream.
-        crate::errno::clear();
-        // SAFETY: stream holds a live directory stream that only this loop
-        // uses. Std reads a directory only by path.
-        let record = unsafe { readdir(stream.0) };
-        if record.is_null() {
-            let error = io::Error::last_os_error();
-            return if error.raw_os_error() == Some(0) {
-                Ok(())
-            } else {
-                Err(error)
-            };
+    Directory::new(copy)?.visit(|name, _| Ok(name == "." || name == ".." || visit(name)?))
+}
+
+/// A directory that stays open after its names are read.
+pub struct Directory(Stream);
+
+impl Directory {
+    pub fn new(dir: File) -> io::Result<Self> {
+        // SAFETY: fdopendir(3) takes the number of a live descriptor. On failure
+        // dir still owns it, and on success it is released below. Std reads a
+        // directory only by path.
+        let raw = unsafe { fdopendir(dir.as_raw_fd()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
         }
-        // SAFETY: a non-null record holds a terminated d_name at NAME_OFFSET,
-        // valid until the next readdir(3), which the borrow ends before. Core
-        // finds a terminator behind a pointer only through this call.
-        let name = unsafe { CStr::from_ptr(record.add(abi::NAME_OFFSET)) }.to_bytes();
-        if name != b"." && name != b".." && !visit(OsStr::from_bytes(name))? {
-            return Ok(());
+        let _ = dir.into_raw_fd();
+        Ok(Self(Stream(raw)))
+    }
+
+    /// Consume the names, stopping when the visitor returns false. It gets .
+    /// and .. where the directory has them, and the kind of each file: the bits
+    /// of its mode that say it, or 0 where the file system does not.
+    pub fn visit(
+        &mut self,
+        mut visit: impl FnMut(&OsStr, u32) -> io::Result<bool>,
+    ) -> io::Result<()> {
+        let Stream(stream) = self.0;
+        loop {
+            // Clear errno so an enumeration error cannot look like end of stream.
+            crate::errno::clear();
+            // SAFETY: self holds a live directory stream that only this loop
+            // uses. Std reads a directory only by path.
+            let record = unsafe { readdir(stream) };
+            if record.is_null() {
+                let error = io::Error::last_os_error();
+                return if error.raw_os_error() == Some(0) {
+                    Ok(())
+                } else {
+                    Err(error)
+                };
+            }
+            // SAFETY: a non-null record holds a terminated d_name at NAME_OFFSET,
+            // valid until the next readdir(3), which the borrow ends before. Core
+            // finds a terminator behind a pointer only through this call.
+            let name = unsafe { CStr::from_ptr(record.add(abi::NAME_OFFSET)) }.to_bytes();
+            // SAFETY: the same record has the byte d_type at KIND_OFFSET, before
+            // the name.
+            let kind = unsafe { *record.add(abi::KIND_OFFSET).cast::<u8>() };
+            let kind = u32::from(kind) << 12;
+            if !visit(OsStr::from_bytes(name), kind)? {
+                return Ok(());
+            }
         }
     }
 }
