@@ -106,14 +106,14 @@ pub fn parse(args: &[OsString]) -> Result<Option<Options<'_>>, OsString> {
         let v = opt.value.unwrap_or_default();
         match opt.name {
             "help" => {
-                bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| e.to_string())?;
+                bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| bu_diag::file_error(&e))?;
                 return Ok(None);
             }
             "version" => {
                 bu_diag::stdout(|out| {
                     writeln!(out, "{}", bu_diag::version_line("script", env!("CARGO_PKG_VERSION")))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| bu_diag::file_error(&e))?;
                 return Ok(None);
             }
             "append" => o.append = true,

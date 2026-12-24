@@ -86,7 +86,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) {
             "help" => return help(),
             "version" => {
                 return bu_diag::print_version("setfont", env!("CARGO_PKG_VERSION"))
-                    .unwrap_or_else(|e| bu_run::fail("setfont", e.to_string(), 1))
+                    .unwrap_or_else(|e| bu_run::fail("setfont", bu_diag::file_error(&e), 1))
             }
             "license" => return output(include_str!("../fonts/LICENSE-DejaVu")),
             "console" => device = opt.value,
@@ -168,7 +168,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) {
 }
 
 fn help() {
-    bu_diag::stdout(|out| out.write_all(HELP.as_bytes())).unwrap_or_else(|e| fail(&e.to_string()))
+    bu_diag::stdout(|out| out.write_all(HELP.as_bytes())).unwrap_or_else(|e| fail(&bu_diag::file_error(&e)))
 }
 
 fn output(text: &str) {

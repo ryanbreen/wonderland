@@ -10,7 +10,7 @@ use bu_elf::{
 };
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, BufRead, Write},
+    io::{self, BufRead, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -118,30 +118,17 @@ fn relocate(bytes: &mut [u8]) -> io::Result<()> {
 
 fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     let path = OsStr::from_bytes(a.get("exe").unwrap_or(b"a.out"));
-    let mut bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            let mut err = io::stderr().lock();
-            err.write_all(b"addr2line: '")?;
-            err.write_all(path.as_bytes())?;
-            writeln!(
-                err,
-                "': {}",
-                e.to_string().split(" (os error").next().unwrap_or_default()
-            )?;
-            return Err(bad(""));
-        }
-    };
-    relocate(&mut bytes)?;
-    let elf = Elf::parse(&bytes).map_err(bad)?;
-    if let Some(target) = a.get("target") {
-        if !matches!(
-            (elf.machine, target),
-            (_, b"elf64-little") | (183, b"elf64-littleaarch64") | (62, b"elf64-x86-64")
-        ) {
-            return Err(bad("invalid bfd target"));
-        }
+    let mut bytes = Vec::new();
+    let read = (|| {
+        cli::open(path)?.read_to_end(&mut bytes)?;
+        cli::target(a)?;
+        relocate(&mut bytes)
+    })();
+    if let Err(e) = read {
+        cli::complain("addr2line", path, &e);
+        return Err(bad(""));
     }
+    let elf = Elf::parse(&bytes).map_err(bad)?;
     if let Some(style) = a.get("demangle") {
         if !matches!(style, b"auto" | b"gnu-v3") {
             return Err(bad("unsupported demangling style"));

@@ -72,7 +72,7 @@ impl Options {
         } else if self.messages_on_stderr() {
             Box::new(io::stderr().lock())
         } else {
-            Box::new(io::stdout().lock())
+            Box::new(Stdout::text(self.tar))
         }
     }
 

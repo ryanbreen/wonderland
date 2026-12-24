@@ -833,7 +833,13 @@ impl Session {
             }
             let entries = match d.entries(f, dir, false) {
                 Ok(entries) => entries,
-                Err(e) => return writeln!(io::stderr(), "ncheck: directory <{dir}>: {e}"),
+                Err(e) => {
+                    return writeln!(
+                        io::stderr(),
+                        "ncheck: directory <{dir}>: {}",
+                        bu_diag::file_error(&e)
+                    )
+                }
             };
             for e in entries {
                 if e.name == b"." || e.name == b".." {
@@ -879,7 +885,11 @@ impl Session {
             }
             match d.map(f, b) {
                 Ok(blocks) => blocks.iter().for_each(|&(_, block)| note(block)),
-                Err(e) => writeln!(io::stderr(), "icheck: inode <{n}>: {e}")?,
+                Err(e) => writeln!(
+                    io::stderr(),
+                    "icheck: inode <{n}>: {}",
+                    bu_diag::file_error(&e)
+                )?,
             }
             Ok(())
         })?;

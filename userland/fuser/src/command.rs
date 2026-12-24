@@ -154,7 +154,7 @@ pub(super) fn run(
             Ok(m) => targets.push((escaped(name), Target::File(Id::of(&m)), vec![])),
             Err(e) => {
                 err.write_all(&escaped(name))?;
-                writeln!(err, ": {e}")?
+                writeln!(err, ": {}", bu_diag::file_error(&e))?
             }
         }
     }
@@ -279,7 +279,7 @@ pub(super) fn run(
                     writeln!(err, "fuser: process {} changed during lookup", s.pid)?;
                     failed = true
                 } else if let Err(e) = signal(s.pid as i32) {
-                    writeln!(err, "fuser: {}: {e}", s.pid)?;
+                    writeln!(err, "fuser: {}: {}", s.pid, bu_diag::file_error(&e))?;
                     failed = true
                 }
             }

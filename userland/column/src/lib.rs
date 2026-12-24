@@ -202,7 +202,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let mut lines = Vec::new();
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let input = match bu_io::input(file) {
                 Ok(f) => f,

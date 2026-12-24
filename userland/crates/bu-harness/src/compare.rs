@@ -52,11 +52,10 @@ pub fn check(
     } else {
         out
     };
-    let diagnostic = match &case.fuzz {
-        Some(spec) => spec.check(&status, err)?,
-        None => err,
-    };
-    let err = normalize_stderr(diagnostic, binary);
+    if let Some(spec) = &case.fuzz {
+        spec.check(&status)?;
+    }
+    let err = normalize_stderr(err, binary);
     if case.env.contains_key("LOOPBACK_PEER") {
         for (key, address) in [
             ("{loopback}", std::net::Ipv4Addr::LOCALHOST),
@@ -85,7 +84,11 @@ pub fn check(
     if binary.ends_with("mandb") || binary.ends_with("catman") {
         for directory in ["/tmp/pages", "/tmp/index"] {
             for text in [&mut goldens.out, &mut goldens.err] {
-                replace(text, directory.as_bytes(), scratch.as_os_str().as_encoded_bytes());
+                replace(
+                    text,
+                    directory.as_bytes(),
+                    scratch.as_os_str().as_encoded_bytes(),
+                );
             }
         }
     }

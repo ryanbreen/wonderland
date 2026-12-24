@@ -64,7 +64,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&args) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "m4: {e}");
+            let _ = writeln!(io::stderr(), "m4: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -106,7 +106,7 @@ fn run(mut args: &[OsString]) -> Result<u8> {
         for opt in parsed.options {
             match opt.name {
                 "help" => {
-                    io::stdout().write_all(HELP.as_bytes())?;
+                    bu_diag::stdout(|out| out.write_all(HELP.as_bytes()))?;
                     return Ok(0);
                 }
                 "version" => {
@@ -133,7 +133,7 @@ fn run(mut args: &[OsString]) -> Result<u8> {
     if !files {
         actions.push(("file", Some(b"-")))
     }
-    let mut m = Processor::new(io::BufWriter::new(io::stdout().lock()), prefix, traditional);
+    let mut m = Processor::new(io::BufWriter::new(bu_diag::FilterOutput), prefix, traditional);
     let (mut frozen, mut reload) = (None, None);
     for &(name, value) in &actions {
         let val = value.unwrap_or_default();
@@ -206,7 +206,7 @@ fn run(mut args: &[OsString]) -> Result<u8> {
             Err(e) => return cannot_open(name, &e),
         };
         if let Err(err) = m.load(name, &data) {
-            writeln!(io::stderr(), "m4:{err}")?;
+            writeln!(io::stderr(), "m4:{}", bu_diag::file_error(&err))?;
             return Ok(if err.kind() == io::ErrorKind::Unsupported {
                 63
             } else {
@@ -239,7 +239,13 @@ fn run(mut args: &[OsString]) -> Result<u8> {
             "synclines" => m.sync = true,
             "file" => {
                 let result = if val == b"-" {
-                    m.stream(b"stdin", io::stdin())
+                    match bu_sys::stdin() {
+                        Ok(input) => m.stream(b"stdin", input),
+                        Err(_) => {
+                            m.unreadable_stdin()?;
+                            continue;
+                        }
+                    }
                 } else {
                     match m.open(val) {
                         Ok((name, reader)) => m.stream(&name, reader),
@@ -253,7 +259,10 @@ fn run(mut args: &[OsString]) -> Result<u8> {
                     if err.kind() == io::ErrorKind::BrokenPipe {
                         return Ok(1);
                     }
-                    m.diagnostic(err.to_string().as_bytes())?;
+                    if bu_diag::is_write_error(&err) {
+                        return Err(err);
+                    }
+                    m.diagnostic(bu_diag::file_error(&err).as_bytes())?;
                     m.exit = true;
                 }
             }

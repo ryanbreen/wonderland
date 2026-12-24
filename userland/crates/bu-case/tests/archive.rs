@@ -1,7 +1,7 @@
 use bu_case::Suite;
 
 #[test]
-fn mutations_are_replayable_and_unmetered_runs_fail() {
+fn mutations_are_replayable_and_need_their_status() {
     let text = r#""fuzz":{"seed":17,"count":3,"mutation":"length","offset":2,"status":1,"steps":10,"memory":4194304}"#;
     let parsed = suite(text).unwrap();
     let generate = |c: &bu_case::Case| c.fuzz.as_ref().unwrap().mutate(b"abcdefgh").unwrap();
@@ -11,13 +11,8 @@ fn mutations_are_replayable_and_unmetered_runs_fail() {
     assert_eq!(&bytes[..2], b"ab");
     assert_eq!(&bytes[6..], b"gh");
     let fuzz = parsed.cases[0].fuzz.as_ref().unwrap();
-    assert_eq!(
-        fuzz.check("1", b"error\nBTEST_STEPS=10\n").unwrap(),
-        b"error\n"
-    );
-    assert!(fuzz.check("1", b"error\nBTEST_STEPS=11\n").is_err());
-    assert!(fuzz.check("1", b"error\n").is_err());
-    assert!(fuzz.check("0", b"BTEST_STEPS=1\n").is_err());
+    assert!(fuzz.check("1").is_ok());
+    assert!(fuzz.check("0").is_err());
 }
 
 #[test]

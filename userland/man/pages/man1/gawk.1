@@ -38,6 +38,7 @@ redirections, and modules.
 .B \-L[KIND], \-t
 Warn about what is not portable, or what the first awk lacked. With fatal
 the first warning ends the program. With invalid or no-ext there are fewer.
+See LIMITS.
 .TP
 .B \-l MODULE, \-\-load=MODULE
 Load a module of functions, as @load "MODULE" does. See MODULES.
@@ -108,6 +109,15 @@ There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
 statement, and a library read with \-i appears as part of it. typeof() calls
 @/re/ a string.
+.PP
+Numbers are read and written with a decimal point in every locale. The
+original uses the locale's own mark under \-N and \-P.
+.PP
+\-L finds less than the original does. It says nothing about a field or an
+element that was never set, a pattern on the right of an assignment or a
+comparison, an argument of length() that is not a string, an indirect call, a
+parameter with the name of a global variable, a pipe that is never closed, or a
+source without a last newline.
 .PP
 A for loop over an array visits text subscripts in byte order, and then
 integers from the lowest. The original's order depends on how the array was

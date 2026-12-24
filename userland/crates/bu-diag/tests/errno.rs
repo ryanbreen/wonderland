@@ -29,9 +29,13 @@ fn kind_and_custom_message() {
 #[cfg(target_os = "macos")]
 #[test]
 fn unrelated_socket_errors() {
-    // intro(2): EINPROGRESS, EDESTADDRREQ, and EMSGSIZE.
-    for n in [36, 39, 40] {
-        let error = io::Error::from_raw_os_error(n);
-        assert_eq!(file_error(&error), error.to_string());
+    // EINPROGRESS, EDESTADDRREQ, and EMSGSIZE have the words of intro(2), not
+    // those that Linux has for the same numbers, and no number.
+    for (n, words) in [
+        (36, "Operation now in progress"),
+        (39, "Destination address required"),
+        (40, "Message too long"),
+    ] {
+        assert_eq!(file_error(&io::Error::from_raw_os_error(n)), words);
     }
 }

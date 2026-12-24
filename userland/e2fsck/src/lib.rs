@@ -256,7 +256,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
         Err(e) if e.get_ref().is_some_and(|e| e.is::<Stop>()) => return Ok(4),
         Err(e) if e.kind() == ErrorKind::Other => {
             out.flush()?;
-            writeln!(io::stderr(), "{e}")?;
+            writeln!(io::stderr(), "{}", bu_diag::file_error(&e))?;
             return Ok(4);
         }
         Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {

@@ -155,7 +155,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     match result {
         Ok(()) => diag.finish(
-            bu_io::stdout(|out| {
+            bu_diag::stdout(|out| {
                 use std::io::Write;
                 out.write_all(path.as_os_str().as_bytes())?;
                 out.write_all(b"\n")

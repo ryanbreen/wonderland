@@ -45,7 +45,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match page(argv.skip(1).collect()) {
         Ok(s) => s.into(),
         Err(e) => {
-            eprintln!("zstdless: {e}");
+            eprintln!("zstdless: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

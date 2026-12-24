@@ -201,6 +201,7 @@ impl Names {
             Expr::Field(e) => format!("${}", self.text(e)),
             Expr::Index(e, args) => format!("{}[{}]", self.text(e), self.list(args)),
             Expr::Paren(e) => format!("({})", self.text(e)),
+            Expr::Tested(e) => self.text(e),
             Expr::Tuple(args) => format!("({})", self.list(args)),
             Expr::Call(name, args) => {
                 let more = match (name.as_str(), args.len()) {

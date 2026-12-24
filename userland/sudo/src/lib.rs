@@ -277,7 +277,7 @@ struct Call<'a> {
 
 fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     let uid = session::real_uid();
-    let failed = |e: io::Error| fail(&[b"remembered authentications: ", e.to_string().as_bytes()]);
+    let failed = |e: io::Error| fail(&[b"remembered authentications: ", bu_diag::file_error(&e).as_bytes()]);
     match request.mode {
         Mode::Remove => return stamp::forget_all(uid).map(|()| 0).map_err(failed),
         Mode::Reset => return stamp::forget(uid).map(|()| 0).map_err(failed),
@@ -319,7 +319,7 @@ fn run(request: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     })?;
     // Without the addresses, a rule that leaves out a network would hold in it.
     if let Err(e) = call.policy.find_networks() {
-        let why = e.to_string();
+        let why = bu_diag::file_error(&e);
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
     if let Some(host) = &request.host {
@@ -568,7 +568,7 @@ impl Call<'_> {
         let keep = shown && !self.request.no_update && !self.request.fresh;
         if let Some(stamp) = self.stamp.as_ref().filter(|_| keep) {
             stamp.update().map_err(|e| {
-                fail(&[b"authentication not remembered: ", e.to_string().as_bytes()])
+                fail(&[b"authentication not remembered: ", bu_diag::file_error(&e).as_bytes()])
             })?;
         }
         Ok(0)
@@ -728,7 +728,7 @@ impl Call<'_> {
         self.regroup(&mut target.account, group);
         self.allowed()?;
         if request.background {
-            match shell::fork().map_err(|e| fail(&[b"fork: ", e.to_string().as_bytes()]))? {
+            match shell::fork().map_err(|e| fail(&[b"fork: ", bu_diag::file_error(&e).as_bytes()]))? {
                 Fork::Parent(_) => return Ok(0),
                 Fork::Child => {}
             }
@@ -761,7 +761,7 @@ impl Call<'_> {
                     1
                 };
                 let (end, _) = wait::stand_by(run)
-                    .map_err(|e| fail(&[b"run the command: ", e.to_string().as_bytes()]))?;
+                    .map_err(|e| fail(&[b"run the command: ", bu_diag::file_error(&e).as_bytes()]))?;
                 tell(end);
                 end.or_else(|sig| input::die(sig))
             }
@@ -786,7 +786,7 @@ impl Call<'_> {
     fn close(&self) -> Result<(), u8> {
         let lowest = self.request.close_from.unwrap_or(self.defaults.closefrom);
         bu_sys::accounts::session::close_from(lowest)
-            .map_err(|e| fail(&[b"close files: ", e.to_string().as_bytes()]))
+            .map_err(|e| fail(&[b"close files: ", bu_diag::file_error(&e).as_bytes()]))
     }
     /// Take down what the records are to say about the command.
     fn record(&mut self, target: &Known, group: Option<&Group>, command: Vec<OsString>) {
@@ -926,7 +926,7 @@ impl Call<'_> {
         self.ask()?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
-                say(&[b"authentication not remembered: ", e.to_string().as_bytes()]);
+                say(&[b"authentication not remembered: ", bu_diag::file_error(&e).as_bytes()]);
             }
         }
         Ok(true)
@@ -982,7 +982,7 @@ impl Call<'_> {
                 })?;
             terminal.as_fd()
         };
-        let error = |e: io::Error| fail(&[e.to_string().as_bytes()]);
+        let error = |e: io::Error| fail(&[bu_diag::file_error(&e).as_bytes()]);
         let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let _ending = Held::set(&ENDING, Sigaction::counted()).map_err(error)?;
         // The caller may send signals to a process with the caller's real ID,
@@ -1073,7 +1073,7 @@ impl Call<'_> {
 }
 
 fn print(text: &[u8]) -> Result<(), u8> {
-    bu_io::stdout(|out| out.write_all(text))
+    bu_diag::stdout(|out| out.write_all(text))
         .map_err(|e| fail(&[b"write error: ", bu_diag::file_error(&e).as_bytes()]))
 }
 

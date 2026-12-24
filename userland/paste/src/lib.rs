@@ -94,7 +94,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         match bu_io::input(file) {
             Ok(f) => {
-                inputs.push(f);
+                inputs.push(Some(f));
                 slots.push(index);
             }
             Err(e) => {
@@ -105,7 +105,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
         }
     }
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         let mut line = Vec::new();
         let mut row = Vec::new();
         let sep =
@@ -117,9 +117,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 for (i, line) in input.split(term).enumerate() {
                     let Some(line) = diag.input_result(file, line, &mut failed) else {
-                        if i > 0 {
-                            out.write_all(&[term])?;
-                        }
+                        out.write_all(&[term])?;
                         continue 'files;
                     };
                     row.clear();
@@ -136,12 +134,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 row.clear();
                 let mut any = false;
                 for (i, &index) in slots.iter().enumerate() {
-                    let input = &mut inputs[index];
+                    let Some(input) = &mut inputs[index] else {
+                        if i > 0 {
+                            sep(&mut row, i - 1)
+                        }
+                        continue;
+                    };
                     if i > 0 {
                         sep(&mut row, i - 1)
                     }
                     line.clear();
-                    if input.read_until(term, &mut line)? != 0 {
+                    let read = input.read_until(term, &mut line);
+                    // A file that cannot be read has ended for the others.
+                    let Some(n) = diag.input_result(files[i], read, &mut failed) else {
+                        inputs[index] = None;
+                        continue;
+                    };
+                    if n != 0 {
                         any = true;
                         row.extend_from_slice(line.strip_suffix(&[term]).unwrap_or(&line))
                     }

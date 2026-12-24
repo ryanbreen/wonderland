@@ -659,9 +659,10 @@ case("gawk", "cve-2023-4156-argument-number", "a format names an argument that d
 DB = b"\0LOCATE02\0\0LOCATE02\0"
 case("locate", "cve-2007-2452-old-format", "a database in the old format holds a long name",
      ["-d", "db", "a"], files={b"db": F(bytes(range(32, 127)) * 3 + b"\x1e" + b"a" * 3000)},
-     err=b"{prog}: invalid LOCATE02 database\n", status=1)
+     err="{prog}: locate database ‘db’ is not in the LOCATE02 format\n".encode(), status=1)
 case("locate", "cve-2001-1036-offset", "an entry shares more bytes than the last name had",
-     ["-d", "db", "a"], files={b"db": F(DB + b"\x80\x7f\xffabc\0")}, err=b"{prog}: invalid LOCATE02 database\n", status=1)
+     ["-d", "db", "a"], files={b"db": F(DB + b"\x80\x7f\xffabc\0")},
+     err="{prog}: locate database ‘db’ is corrupt or invalid\n".encode(), status=1, source="gnu")
 def members(name, text, archive, *, argv=("x", "../a.a"), **more):
     more.setdefault("tree", {**KEPT, b"dest": D()})
     case("ar", name, text, list(argv), files={**PEN, b"a.a": F(archive)}, **more)

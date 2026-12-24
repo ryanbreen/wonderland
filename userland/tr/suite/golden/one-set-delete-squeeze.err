@@ -1,0 +1,3 @@
+{prog}: missing operand after ‘a’
+Two strings must be given when both deleting and squeezing repeats.
+Try '{prog} --help' for more information.

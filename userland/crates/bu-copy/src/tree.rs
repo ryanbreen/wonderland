@@ -121,18 +121,11 @@ impl Engine {
                         Some(existing) if existing.is_dir() => None,
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let mode = self.options.directory_mode(&m);
-                            fs::DirBuilder::new()
-                                .mode(if self.options.preserve.mode {
-                                    0o700
-                                } else {
-                                    mode | 0o700
-                                })
-                                .create(&out)
+                            let mode = self
+                                .create_directory(&out, &m)
                                 .map_err(|e| self.cannot_create(path, &out, &m, e))?;
-                            let new = fs::metadata(&out)?;
-                            created.insert(id(&new));
-                            Some((new.mode() | 0o1000) & mode)
+                            created.insert(id(&fs::metadata(&out)?));
+                            Some(mode)
                         }
                     };
                     stack.push((m, restore));

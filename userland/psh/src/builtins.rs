@@ -143,7 +143,7 @@ pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
             // The signal ends the shell, which is silent then.
             return Ok(1);
         }
-        let reason = format!("write error: {}", file_error(&error));
+        let reason = bu_diag::write_error(&error);
         shell.error_about(name, &reason);
         return Ok(1);
     }

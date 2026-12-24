@@ -40,3 +40,53 @@ fn missing_operand_leaves_stdin_unread() {
     assert_eq!(before, (0, 2));
     assert_eq!(present, (6, 1));
 }
+
+/// A program that lists one change, or two, if its files differ. To open a pipe
+/// that was read already would wait forever.
+const PROGRAM: &str = "#!/bin/sh
+while [ \"$1\" != -- ]; do shift; done
+cmp -s \"$2\" \"$3\" && exit
+echo 1c1
+exit 1
+";
+
+#[test]
+fn another_program_gets_a_copy_of_what_a_pipe_gave() {
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let dir = scratch("pipes");
+    fs::write(dir.join("program"), PROGRAM).unwrap();
+    // This editor puts a new file in place of the one that it is given.
+    let editor = "#!/bin/sh\necho new >\"$1.new\"\nmv \"$1.new\" \"$1\"\n";
+    fs::write(dir.join("editor"), editor).unwrap();
+    for name in ["program", "editor"] {
+        fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let pipes = ["a", "b"].map(|name| {
+        let pipe = dir.join(name);
+        assert!(Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success());
+        std::thread::spawn(move || fs::write(&pipe, pipe.as_os_str().as_encoded_bytes()).unwrap())
+    });
+    fs::create_dir(dir.join("tmp")).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sdiff"))
+        .current_dir(&dir)
+        .env("EDITOR", "./editor")
+        .env("TMPDIR", dir.join("tmp"))
+        .args(["--diff-program=./program", "-o", "out", "a", "b"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"eb\n").unwrap();
+    let status = child.wait().unwrap();
+    for pipe in pipes {
+        pipe.join().unwrap();
+    }
+    let out = fs::read(dir.join("out")).unwrap();
+    let left = fs::read_dir(dir.join("tmp")).unwrap().count();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!((status.code(), &out[..], left), (Some(1), &b"new\n"[..], 0));
+}

@@ -222,7 +222,7 @@ impl Storage {
         ));
         self.serial += 1;
         let (run, f) = ScratchFile::create(path).map_err(|e| {
-            let dir = bu_quote::locale(dir.as_os_str());
+            let dir = bu_quote::diagnostic(dir.as_os_str());
             let reason = bu_diag::file_error(&e);
             io::Error::other(format!("cannot create temporary file in {dir}: {reason}"))
         })?;

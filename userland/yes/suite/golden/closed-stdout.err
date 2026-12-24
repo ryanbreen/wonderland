@@ -1,1 +1,1 @@
-{prog}: The file descriptor is invalid (os error 9)
+{prog}: standard output: Bad file descriptor

@@ -85,10 +85,21 @@ impl Entry<'_> {
 
     pub fn status(&self) -> io::Result<Status> {
         let (dir, name) = self.parts()?;
+        Self::look_up(dir, &name)
+    }
+
+    /// The status of a path, without following a final link. This allocates
+    /// nothing, so a signal handler can call it.
+    pub(crate) fn status_of(path: &CStr) -> io::Result<Status> {
+        Self::look_up(abi::AT_FDCWD, path)
+    }
+
+    fn look_up(dir: i32, name: &CStr) -> io::Result<Status> {
         let mut out = MaybeUninit::<abi::Stat>::zeroed();
         // SAFETY: the call reads the terminated name and writes one record
         // no larger than Stat. Both outlive it. Std has no stat relative to
-        // a directory.
+        // a directory. POSIX lists fstatat among the calls that a signal
+        // handler can make.
         checked(unsafe {
             fstatat(
                 dir,

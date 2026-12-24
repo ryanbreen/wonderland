@@ -447,7 +447,7 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     })();
     match result {
         Ok(()) => 0,
-        Err(e) => fail(err, format!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

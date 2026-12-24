@@ -341,7 +341,7 @@ pub fn run(args: &[OsString], root: &Path, out: &mut dyn Write, err: &mut dyn Wr
     };
     match result.and_then(|status| out.flush().map(|()| status)) {
         Ok(status) => status,
-        Err(e) => fail(err, format_args!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

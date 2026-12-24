@@ -11,7 +11,10 @@ and [pcre2syntax](https://www.pcre.org/current/doc/html/pcre2syntax.html)
 for the grep subset. See [GNU grep programs](https://www.gnu.org/software/grep/manual/html_node/grep-Programs.html)
 for digit handling. `\d`, `\w`, `\s`, `\b`, and the POSIX classes know ASCII
 alone, as in Debian stable's grep. Case folding uses the repository's Unicode
-data. Regenerate its table with `python3 generate.py` from this directory.
+data. The [grep manual page](../../man/pages/man1/grep.1) lists the items that the
+parser refuses: `\p` and `\P`, `\X`, `\C`, conditional groups, recursion and
+subroutine calls, branch reset, verbs, callouts, and the options `(?J)`, `(?U)`,
+`(?n)`, `(?^)`, and `(?xx)`. Regenerate its table with `python3 generate.py` from this directory.
 
 Each outer lookbehind alternative needs a known scalar width. Pattern
 nesting is limited to 64 groups. The matcher counts work across candidate

@@ -152,13 +152,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "radix" if matches!(v.as_str(), "x" | "o" | "d") => s.radix = v,
             "encoding" if matches!(v.as_str(), "s" | "S" | "b" | "B" | "l" | "L") => s.encoding = v,
             "bytes" => {
-                let Some(m) = v.parse().ok().filter(|&m| m > 0) else {
-                    return d.error(format!("invalid minimum string length {v}"), 1);
-                };
-                s.min = m
+                s.min = match v.parse() {
+                    Ok(0) => {
+                        return d.error(format!("minimum string length is too small: {v}"), 1)
+                    }
+                    Ok(n) => n,
+                    Err(_) => return d.error(format!("invalid integer argument {v}"), 1),
+                }
             }
             _ => return d.usage("invalid argument", 1),
         }
+    }
+    if !parsed.operands.is_empty() && parsed.operands.iter().all(|&f| f == "-") {
+        return d.usage("no file is named, and '-' means --all", 1);
     }
     let status = std::cell::Cell::new(0);
     d.finish(
@@ -167,11 +173,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if parsed.operands.is_empty() {
                     return s.scan(io::stdin().lock(), b"{standard input}", out);
                 }
-                for f in parsed.operands {
-                    if f == "-" {
-                        continue;
-                    }
+                for f in parsed.operands.into_iter().filter(|&f| f != "-") {
                     match std::fs::File::open(f) {
+                        Ok(file) if file.metadata()?.is_dir() => {
+                            status.set(1);
+                            let mut err = io::stderr().lock();
+                            err.write_all(b"strings: Warning: '")?;
+                            err.write_all(f.as_encoded_bytes())?;
+                            err.write_all(b"' is a directory\n")?;
+                        }
                         Ok(file) => {
                             if let Err(e) = s.scan(file, f.as_encoded_bytes(), out) {
                                 if bu_diag::is_write_error(&e) {

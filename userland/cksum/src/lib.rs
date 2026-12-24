@@ -207,7 +207,7 @@ pub fn run_with_args(
         paths.push(OsStr::new("-"));
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for path in paths {
             if opts.check {
                 failed |= !opts.verify(&diag, out, path)?;

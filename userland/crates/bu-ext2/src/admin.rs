@@ -50,7 +50,7 @@ pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>
                 let _ = err.write_all(&r.text);
                 return ExitCode::from(r.status);
             }
-            let _ = writeln!(err, "{name}: {e}");
+            let _ = writeln!(err, "{name}: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -91,7 +91,7 @@ impl std::error::Error for BadMagic {}
 fn open_failure(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
     let magic = e.get_ref().is_some_and(|r| r.is::<BadMagic>());
     let (reason, code) = if magic {
-        (e.to_string(), 19)
+        (bu_diag::file_error(&e), 19)
     } else if e.kind() == io::ErrorKind::UnexpectedEof {
         (
             "Attempt to read block from filesystem resulted in short read".to_owned(),

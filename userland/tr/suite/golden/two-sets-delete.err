@@ -1,0 +1,3 @@
+{prog}: extra operand ‘b’
+Only one string may be given when deleting without squeezing repeats.
+Try '{prog} --help' for more information.

@@ -83,7 +83,7 @@ fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
     match run(parsed, &args, name) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "{name}: {e}");
+            let _ = writeln!(io::stderr(), "{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(1)
         }
     }
@@ -310,7 +310,7 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
                 note("END", &label)
             }
             if let Some(Err(e)) = copied {
-                set.log(format!("(CRON) error (cannot keep the output of a job: {e})").as_bytes())
+                set.log(format!("(CRON) error (cannot keep the output of a job: {})", bu_diag::file_error(&e)).as_bytes())
             }
             !status.success()
         }
@@ -337,14 +337,14 @@ fn perform(jobs: Vec<Job>, set: &Setting, wait: bool) -> u8 {
         match std::thread::Builder::new().spawn(move || match execute(job, &own) {
             Ok(success) => success,
             Err(e) => {
-                own.log(format!("(CRON) error ({e})").as_bytes());
+                own.log(format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes());
                 false
             }
         }) {
             Ok(handle) => tasks.push(handle),
             Err(e) => {
                 failed = true;
-                set.log(format!("(CRON) error ({e})").as_bytes())
+                set.log(format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes())
             }
         }
     }
@@ -417,7 +417,7 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         // The table went away since the daemon listed it.
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(e) => {
-            set.log(format!("({}) {e} ({})", name.display(), shown(path)).as_bytes());
+            set.log(format!("({}) {e} ({})", name.display(), shown(path), e = bu_diag::file_error(&e)).as_bytes());
             return Ok(1);
         }
     };
@@ -466,7 +466,7 @@ fn ignored(tag: &str, owner: &str, what: &str, error: &io::Error) {
         let text = "ERROR (Missing newline before EOF, this crontab file will be ignored)";
         return log(tag, format!("({owner}) {text}").as_bytes());
     }
-    let (reason, line) = fault.map_or((error.to_string(), String::new()), |f| {
+    let (reason, line) = fault.map_or((bu_diag::file_error(&error), String::new()), |f| {
         (f.reason.to_owned(), format!(", line {}", f.line))
     });
     log(
@@ -570,7 +570,7 @@ impl Tables<'_> {
         };
         match start() {
             Ok(child) => self.children.push(child),
-            Err(e) => log(self.program, format!("(CRON) error ({e})").as_bytes()),
+            Err(e) => log(self.program, format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes()),
         }
     }
     fn system(&mut self, path: &Path, times: &[i64]) -> io::Result<()> {
@@ -583,7 +583,7 @@ impl Tables<'_> {
             Err(e) => {
                 log(
                     self.program,
-                    format!("({owner}) {e} ({})", path.display()).as_bytes(),
+                    format!("({owner}) {e} ({})", path.display(), e = bu_diag::file_error(&e)).as_bytes(),
                 );
                 return Ok(());
             }
@@ -639,14 +639,14 @@ impl Tables<'_> {
         }
         for path in system {
             if let Err(e) = self.system(&path, times) {
-                log(self.program, format!("({}) {e}", path.display()).as_bytes());
+                log(self.program, format!("({}) {}", path.display(), bu_diag::file_error(&e)).as_bytes());
             }
         }
         if let Err(e) = spool::installed() {
             if e.kind() == io::ErrorKind::NotFound {
                 return Ok(());
             }
-            return Err(io::Error::new(e.kind(), format!("{}: {e}", spool::ROOT)));
+            return Err(io::Error::new(e.kind(), format!("{}: {}", spool::ROOT, bu_diag::file_error(&e))));
         }
         for name in names(Path::new(spool::ROOT))? {
             if !bu_sys::identity::parse::valid_name(name.as_bytes()) {
@@ -847,7 +847,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             }
         } else if !std::mem::take(&mut skip) {
             if let Err(e) = tables.round(&times) {
-                log(program, format!("(CRON) error ({e})").as_bytes());
+                log(program, format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes());
             }
         }
         let start = now()?;

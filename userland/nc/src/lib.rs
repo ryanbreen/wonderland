@@ -175,7 +175,7 @@ fn resolve(
     }
     let mut list = bu_inet::endpoints(host, port).map_err(|e| {
         // No name server answered. Each C library has its own words for that.
-        let text = e.to_string();
+        let text = bu_diag::file_error(&e);
         if text.contains("Try again") || text.contains("Temporary failure") {
             "Temporary failure in name resolution"
         } else {

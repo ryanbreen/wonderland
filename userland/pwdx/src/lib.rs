@@ -58,7 +58,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
                 match e.kind() {
                     io::ErrorKind::NotFound => writeln!(err, "{pid}: No such process")?,
                     io::ErrorKind::PermissionDenied => writeln!(err, "{pid}: Permission denied")?,
-                    _ => writeln!(err, "{pid}: {e}")?,
+                    _ => writeln!(err, "{pid}: {}", bu_diag::file_error(&e))?,
                 }
             }
         }
@@ -70,7 +70,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("pwdx: {e}");
+        eprintln!("pwdx: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
@@ -82,7 +82,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     match run(&Proc::new("/"), &args, &mut io::stdout().lock(), &mut err) {
         Ok(s) => s.into(),
         Err(e) => {
-            let _ = writeln!(err, "pwdx: {e}");
+            let _ = writeln!(err, "pwdx: {}", bu_diag::file_error(&e));
             1.into()
         }
     }

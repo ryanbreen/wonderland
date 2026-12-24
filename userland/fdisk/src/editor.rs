@@ -387,7 +387,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let old = self.table.slots[i].replace(new);
         if let Err(e) = self.table.validate() {
             self.table.slots[i] = old;
-            return self.refuse(&format!("Partition {} cannot be so: {e}.", i + 1));
+            return self.refuse(&format!("Partition {} cannot be so: {}.", i + 1, bu_diag::file_error(&e)));
         }
         Ok(())
     }
@@ -688,7 +688,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 let text = format!("Failed to apply script {name}: it makes no partition table");
                 return self.refuse(&text);
             }
-            Err(e) => return self.refuse(&format!("Failed to apply script {name}: {e}")),
+            Err(e) => return self.refuse(&format!("Failed to apply script {name}: {}", bu_diag::file_error(&e))),
         }
         let mut text = change::created(&self.table);
         for (i, p) in self.table.parts() {
@@ -933,7 +933,7 @@ impl<'a, W: Write> Editor<'a, W> {
             match done {
                 Ok(()) | Err(Stop::Told) => {}
                 Err(Stop::Failed(e)) if e.kind() == io::ErrorKind::Other => {
-                    self.warn(&e.to_string())?
+                    self.warn(&bu_diag::file_error(&e))?
                 }
                 Err(Stop::Failed(e)) => return Err(e),
             }

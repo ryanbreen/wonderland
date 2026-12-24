@@ -400,7 +400,7 @@ fn run(p: &Proc, args: &[&[u8]], out: &mut dyn Write, err: &mut dyn Write) -> io
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("lsof: {e}");
+        eprintln!("lsof: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();

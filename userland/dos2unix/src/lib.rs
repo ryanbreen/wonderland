@@ -286,7 +286,7 @@ Convert line endings in place, in file pairs (-n) or as a filter.
     }
     if files.is_empty() {
         return d.finish(
-            bu_io::stdout(|out| mode.convert(io::stdin().lock(), out, false).map(drop)),
+            bu_diag::stdout(|out| mode.convert(io::stdin().lock(), out, false).map(drop)),
             0,
         );
     }

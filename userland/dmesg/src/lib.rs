@@ -130,7 +130,7 @@ fn page(data: &[u8]) -> io::Result<()> {
 }
 
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
-    bu_sys::default_sigpipe().map_err(|e| format!("SIGPIPE: {e}"))?;
+    bu_sys::default_sigpipe().map_err(|e| format!("SIGPIPE: {}", bu_diag::file_error(&e)))?;
     let args: Vec<_> = argv.skip(1).collect();
     let Some(o) = Options::parse(&args, io::stdout().is_terminal())? else {
         return Ok(());
@@ -152,11 +152,11 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
     if o.pager && io::stdin().is_terminal() {
         let mut data = Vec::new();
         records(&o, log, clock, &mut data).map_err(read_error)?;
-        return page(&data).map_err(|e| format!("pager: {e}").into());
+        return page(&data).map_err(|e| format!("pager: {}", bu_diag::file_error(&e)).into());
     }
     records(&o, log, clock, bu_diag::FilterOutput).map_err(|e| {
         if bu_diag::is_write_error(&e) {
-            e.to_string().into()
+            bu_diag::file_error(&e).into()
         } else if let Some(path) = o.file {
             error_value(
                 "cannot open ",

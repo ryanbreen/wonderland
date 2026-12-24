@@ -326,7 +326,7 @@ impl Caller {
                 self.fail(&[b"no terminal for the password: ", reason.as_bytes()])
             })?;
         let input = Input::new(terminal.as_fd(), None, &ENDING);
-        let error = |e: std::io::Error| self.fail(&[e.to_string().as_bytes()]);
+        let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let stopped = |stop: Stop| match stop {
             Stop::Signal(sig) => input::die(sig),
             Stop::Failed(why) => self.fail(&[why.as_bytes()]),

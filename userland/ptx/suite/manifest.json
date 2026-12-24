@@ -55,6 +55,16 @@
       "source": "gnu"
     },
     {"id": "missing", "argv": ["absent"], "source": "gnu"},
-    {"id": "missing-bytes", "argv": [{"hex": "65ff78"}], "source": "gnu"}
+    {"id": "missing-bytes", "argv": [{"hex": "65ff78"}], "source": "gnu"},
+    {"id": "tex", "argv": ["-T", "-w", "40"], "source": "gnu"},
+    {"id": "tex-reference", "argv": ["-T", "-A", "-w", "50"], "source": "gnu"},
+    {"id": "break-file", "argv": ["-b", "brk", "t"], "fixture": "break-file", "source": "gnu"},
+    {"id": "ignore-only", "argv": ["-f", "-i", "ig", "-o", "on", "t"], "fixture": "ignore-only", "source": "gnu"},
+    {"id": "fold-words", "argv": ["-f", "-W", "[a-c][a-z]*"], "source": "gnu"},
+    {"id": "margin", "argv": ["-A", "-w", "40"], "source": "gnu"},
+    {"id": "format-invalid", "argv": ["--format=x"], "source": "gnu"},
+    {"id": "gap-invalid", "argv": ["-g", "x"], "source": "gnu"},
+    {"id": "width-invalid", "argv": ["-w", "0"], "source": "gnu"},
+    {"id": "extra-operand", "argv": ["-G", "a", "b", "c"], "source": "gnu"}
   ]
 }

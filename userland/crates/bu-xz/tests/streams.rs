@@ -150,3 +150,21 @@ fn stored_packets_seed_later_matches() {
     decode(frame.as_slice(), &mut restored, opt, &mut Meter::default()).unwrap();
     assert!(restored == data);
 }
+
+#[test]
+fn damaged_streams_end_within_their_steps() {
+    for suite in ["xz", "lzcat"] {
+        let suite = format!("{}/../../{suite}/suite", env!("CARGO_MANIFEST_DIR"));
+        for (case, bytes) in bu_case::damaged(suite).unwrap() {
+            let steps = case.fuzz.unwrap().steps;
+            let mut meter = Meter::new(steps);
+            let options = Options {
+                format: Format::Auto,
+                ..Default::default()
+            };
+            let result = decode(&bytes[..], std::io::sink(), options, &mut meter);
+            assert!(result.is_err(), "{}", case.id);
+            assert!(meter.steps <= steps, "{}: {}", case.id, meter.steps);
+        }
+    }
+}

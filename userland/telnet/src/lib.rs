@@ -183,7 +183,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -197,7 +197,7 @@ mod tests {
     fn only_a_refused_connect_is_reworded() {
         let e = refused(io::ErrorKind::ConnectionRefused.into());
         assert_eq!(
-            e.to_string(),
+            bu_diag::file_error(&e),
             "telnet: Unable to connect to remote host: Connection refused"
         );
         let timeout = io::Error::from(io::ErrorKind::TimedOut);

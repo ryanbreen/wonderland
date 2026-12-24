@@ -9,7 +9,9 @@ Compress each input to XZ. With \-d, recognize XZ, legacy LZMA, and lzip.
 With \-l, read the XZ indexes without unpacking the data.
 .PP
 A dash or no operands selects standard input. File output normally
-requires a new destination. Conversion errors leave the source in place.
+requires a new destination. An error, or a signal such as that of Control\-C,
+leaves the source in place and removes what was written so far, but not a file
+that another program has put in its place.
 .SH OPTIONS
 .TP
 .B \-z, \-d, \-t, \-l

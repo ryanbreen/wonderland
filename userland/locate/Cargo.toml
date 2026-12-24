@@ -9,8 +9,10 @@ publish.workspace = true
 bu-bytes = { path = "../crates/bu-bytes" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-opt = { path = "../crates/bu-opt" }
+bu-quote = { path = "../crates/bu-quote" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
 bu-walk = { path = "../crates/bu-walk" }
 
 [lints]

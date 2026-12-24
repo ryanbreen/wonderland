@@ -278,6 +278,7 @@ impl Listing<'_> {
                 )
             }
             _ if self.a.has("print-file-name")
+                || self.format == Format::Just
                 || archive.is_none() && self.a.0.operands.len() < 2 =>
             {
                 Ok(())
@@ -497,13 +498,11 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         format,
         radix,
     };
-    let report = if a.has("print-armap") {
-        ArchiveReport::Map
-    } else {
-        ArchiveReport::None
+    let report = ArchiveReport::Map {
+        heading: format == Format::Bsd && a.0.operands.len() > 1,
+        index: a.has("print-armap"),
     };
     objects(a, w, report, |elf, file, archive, w| {
-        target(a)?;
         listing.file(elf, file, archive.map(|(path, _)| path), w)
     })
 }

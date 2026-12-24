@@ -20,8 +20,8 @@ Print the canonical name. Lookup checks /etc/hosts before asking the
 configured IPv4 DNS server for address records.
 .TP
 .B \-d, \-\-domain
-Print the canonical name after its first dot, or an empty line for a
-single label.
+Print the canonical name after its first dot, or nothing for a single
+label.
 .TP
 .B \-a, \-\-alias
 List aliases for the node name.
@@ -30,14 +30,14 @@ List aliases for the node name.
 Print the addresses obtained by looking up the name.
 .TP
 .B \-I, \-\-all\-ip\-addresses
-Request addresses from configured interfaces without a name lookup,
-excluding loopback interfaces and IPv6 link-local addresses.
-Currently unavailable (see LIMITS).
+Print the addresses of the interfaces that are up, without a name lookup.
+Loopback interfaces and IPv6 link-local addresses are left out.
 .TP
 .B \-A, \-\-all\-fqdns
-Request a reverse lookup for each configured interface address.
-Skip addresses with no name. Different addresses may yield the same name.
-Currently unavailable (see LIMITS).
+Print the name of each address that \-I prints. An address without a name
+is skipped, and one name is printed again for each address that has it.
+A name comes from /etc/hosts, or from the name servers in /etc/resolv.conf,
+each asked once for at most five seconds.
 .TP
 .B \-F FILE, \-\-file=FILE
 Set the name from the first nonempty line after removing # comments.
@@ -57,9 +57,10 @@ Print usage.
 .SH LIMITS
 A new name may contain up to 64 bytes. Each dot-separated label must
 start and end with an ASCII letter or digit. Interior hyphens are allowed.
-Breenix does not yet expose the list of interface addresses.
-When \-I or \-A is the selected query, hostname reports this limitation
-on standard error and exits with status 1. The addresses returned by
-\-i can differ from the addresses assigned to interfaces.
+The addresses that \-i prints can differ from those of the interfaces,
+which \-I prints. No other source of names is asked for \-A: on macOS,
+a name known only to the local network's multicast DNS is not found.
+On Breenix, \-I and \-A list IPv4 addresses only.
+The \-y, \-\-yp, and \-\-nis options are missing; use nisdomainname(1).
 .SH SEE ALSO
 uname(1), hosts(5)

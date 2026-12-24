@@ -89,7 +89,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv.skip(1)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("rdate: {e}");
+            eprintln!("rdate: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }
@@ -103,7 +103,7 @@ mod tests {
     fn only_a_refused_connect_is_reworded() {
         let e = refused(io::ErrorKind::ConnectionRefused.into());
         assert_eq!(
-            e.to_string(),
+            bu_diag::file_error(&e),
             "Could not connect socket: Connection refused"
         );
         let timeout = io::Error::from(io::ErrorKind::TimedOut);

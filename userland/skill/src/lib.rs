@@ -205,7 +205,7 @@ fn run(nice: bool, version: &str, argv: impl Iterator<Item = OsString>) -> io::R
         };
         if let Err(e) = result {
             failed = true;
-            eprintln!("{cmd}: {}: {e}", s.pid)
+            eprintln!("{cmd}: {}: {}", s.pid, bu_diag::file_error(&e))
         }
     }
     if failed {
@@ -221,7 +221,7 @@ pub fn entry(nice: bool, version: &str, argv: impl Iterator<Item = OsString>) ->
     match run(nice, version, argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{}: {e}", if nice { "snice" } else { "skill" });
+            eprintln!("{}: {}", if nice { "snice" } else { "skill" }, bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

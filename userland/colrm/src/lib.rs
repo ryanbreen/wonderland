@@ -50,7 +50,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error("first column is larger than last column", 1);
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             if parsed.operands.is_empty() {
                 return bu_io::copy_stdin(out);
             }

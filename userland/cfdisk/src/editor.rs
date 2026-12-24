@@ -379,7 +379,7 @@ pub(super) fn run(
             _ => {
                 status = match ui.edit(action, layout[cursor], &mut table, file) {
                     Ok(message) => message.into(),
-                    Err(e) if interactive && action != b'W' => e.to_string(),
+                    Err(e) if interactive && action != b'W' => bu_diag::file_error(&e),
                     Err(e) => return Err(e),
                 }
             }

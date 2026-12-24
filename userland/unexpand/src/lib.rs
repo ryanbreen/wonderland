@@ -98,7 +98,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut col = 0usize;
     let mut leading = true;
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let Some(mut input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;

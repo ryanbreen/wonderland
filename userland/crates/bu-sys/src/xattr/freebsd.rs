@@ -115,3 +115,33 @@ pub fn remove(file: &File, name: &[u8]) -> io::Result<()> {
     count(unsafe { extattr_delete_fd(file.as_raw_fd(), ns, name.as_ptr()) } as isize)?;
     Ok(())
 }
+
+/// The same by name. The file is opened, so only what opens for reading has any.
+pub mod path {
+    use super::{io, File};
+    use std::path::Path;
+
+    fn open(path: &Path, no_follow: bool) -> io::Result<File> {
+        if no_follow {
+            crate::Entry {
+                parent: None,
+                name: path,
+            }
+            .open_read_nofollow()
+        } else {
+            File::open(path)
+        }
+    }
+    pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
+        super::get(&open(path, no_follow)?, name, buf)
+    }
+    pub fn list(path: &Path, no_follow: bool, buf: &mut [u8]) -> io::Result<usize> {
+        super::list(&open(path, no_follow)?, buf)
+    }
+    pub fn set(path: &Path, no_follow: bool, name: &[u8], value: &[u8]) -> io::Result<()> {
+        super::set(&open(path, no_follow)?, name, value)
+    }
+    pub fn remove(path: &Path, no_follow: bool, name: &[u8]) -> io::Result<()> {
+        super::remove(&open(path, no_follow)?, name)
+    }
+}

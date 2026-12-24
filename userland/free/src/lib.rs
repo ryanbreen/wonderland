@@ -213,7 +213,7 @@ use std::{
 };
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("free: {e}");
+        eprintln!("free: {}", bu_diag::file_error(&e));
         return ExitCode::FAILURE;
     }
     let args = argv.skip(1).collect::<Vec<_>>();
@@ -262,7 +262,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("free: {e}");
+            eprintln!("free: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

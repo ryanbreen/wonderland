@@ -101,9 +101,17 @@ impl Vm {
             };
             self.input.opened = true;
             let file = std::path::Path::new(OsStr::from_bytes(&path));
-            let directory = !self.cfg.traditional && path != b"-" && file.is_dir();
+            let stdin = path == b"-" || path == b"/dev/stdin";
+            let directory = !self.cfg.traditional
+                && if stdin {
+                    bu_sys::stdin_file()
+                        .and_then(|f| f.metadata())
+                        .is_ok_and(|m| m.is_dir())
+                } else {
+                    file.is_dir()
+                };
             let loaded = |module: &str| self.cfg.modules.iter().any(|m| m == module);
-            let list = directory && loaded("readdir");
+            let list = directory && !stdin && loaded("readdir");
             let whole = loaded("readfile");
             let reader = if list {
                 modules::listing(file)
@@ -137,7 +145,13 @@ impl Vm {
                 ));
                 continue;
             }
-            let mut reader = reader.map_err(|_| Flow::Fail(Box::new(Failure::Open(path, why))))?;
+            let mut reader = reader.map_err(|_| {
+                Flow::Fail(Box::new(if stdin {
+                    Failure::Write(format!("error reading input file `-': {why}"))
+                } else {
+                    Failure::Open(path, why)
+                }))
+            })?;
             reader.whole = whole
                 && matches!(&self.globals[PROCINFO as usize],
                     Arr(a) if a.borrow().get(Look::Bytes(b"readfile")).is_some());

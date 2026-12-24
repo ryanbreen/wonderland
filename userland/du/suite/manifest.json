@@ -99,6 +99,7 @@
     {"id": "list-and-file", "argv": ["--files0-from=-", "root"], "source": "gnu", "fixture": "sizes"},
     {"id": "empty-name", "argv": ["-b", "--files0-from=-"], "source": "gnu", "fixture": "sizes"},
     {"id": "threshold-suffix", "argv": ["-t1x", "root"], "source": "gnu", "fixture": "sizes"},
-    {"id": "missing-file", "argv": ["missing"], "source": "gnu"}
+    {"id": "missing-file", "argv": ["missing"], "source": "gnu"},
+    {"id": "hyphen-in-input", "argv": ["-b", "--files0-from=-"], "fixture": "hyphen-in-input", "source": "gnu"}
   ]
 }

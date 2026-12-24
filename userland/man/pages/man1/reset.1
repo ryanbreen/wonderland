@@ -1,16 +1,48 @@
 .TH RESET 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-reset \- restore terminal input and reset the display
+reset \- restore a terminal that a program left unusable
 .SH SYNOPSIS
-.B reset [TERM]
+.B reset [OPTION]... [TERM]
 .SH DESCRIPTION
-Use this after a program leaves terminal settings unusable. With no
-argument restore the controlling terminal and send its reset sequence
-there. Without a controlling terminal this form fails.
+Restore the modes of the terminal to those of a new one, give each control key
+that has none its usual character, and send the strings that reset this kind of
+terminal to standard error. They come from the description of TERM, or of $TERM,
+in the terminfo database. The erase, line kill, and interrupt keys are reported
+when they changed or are unusual.
 .PP
-With a terminal argument probe standard error, output and input before
-trying the controlling terminal. Write the reset sequence to standard
-output. Use -V to display the version.
+The terminal is the first of standard error, standard output, standard input,
+and /dev/tty that is one. An unknown terminal type is asked for. If the terminal
+does not show what you type, end the command with ^J.
+.SH OPTIONS
+.TP
+.B \-q, \-
+Print the terminal type that would be used, and change nothing.
+.TP
+.B \-r, \-s
+Report the terminal type on standard error with -r. Print a shell command that
+sets TERM with -s, in the syntax of csh when $SHELL ends in csh.
+.TP
+.B \-c, \-w
+Set only the modes and the keys, or only the window size, which is set when the
+terminal gives none. Without either option, both are set. The modes are restored
+even with -w, as the original does; tset -w leaves them alone.
+.TP
+.B \-I, \-Q
+Send no strings with -I. Do not report the keys with -Q.
+.TP
+.B \-e KEY, \-i KEY, \-k KEY
+Choose the erase, interrupt, and line kill keys, as a character or as ^X. A key
+that is left out is ^H, ^C, or ^U.
+.TP
+.B \-m [TYPE:]TERM
+When $TERM is TYPE, or whatever it is without TYPE, use TERM instead. The first
+that applies counts. A question mark before TERM asks, and offers TERM.
+.TP
+.B \-V
+Print the version.
+.SH LIMITS
+A -m mapping by line speed is an error. The delays that some old terminals ask
+for are not sent, and a program that a description names (iprog) is not run.
 .SH EXAMPLE
 .EX
 reset

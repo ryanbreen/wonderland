@@ -121,7 +121,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             continue;
         };
         if let Err(e) = kill(pid, signal) {
-            let _ = writeln!(io::stderr(), "kill: ({pid}): {e}");
+            let _ = writeln!(io::stderr(), "kill: ({pid}): {}", bu_diag::file_error(&e));
             failed = true
         }
     }

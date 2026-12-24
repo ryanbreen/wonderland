@@ -6,7 +6,7 @@ use super::{
 };
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
@@ -59,6 +59,9 @@ pub enum Expr {
     Tuple(Vec<Expr>),
     /// Parentheses in the source. Only a program to print has them.
     Paren(Box<Expr>),
+    /// An assignment that is a whole condition, which lint warns about when it
+    /// runs. A program to print has only the assignment.
+    Tested(Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -316,6 +319,8 @@ struct Parser<'a> {
     cfg: &'a Config,
     /// One bit for each word already warned about.
     warned: u64,
+    /// How many expressions in parentheses have been read.
+    groups: usize,
     /// The namespace, or nothing for awk.
     space_name: &'a str,
     /// The parameters of the function being read.
@@ -509,8 +514,19 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         self.warned |= 1 << i;
+        if matches!(word, "**" | "**=") && self.cfg.lint != Lint::Old {
+            return self.warn(&format!("POSIX does not allow operator `{word}'"));
+        }
         let operator = if name(word) { "" } else { "operator " };
         self.warn(&format!("{operator}`{word}' is {text}"))
+    }
+    /// Warn about something that any kind of lint looks for.
+    fn remark(&self, text: &str) -> Parsed<()> {
+        // The program is read again for its profile.
+        if self.cfg.lint == Lint::Off || self.keep && self.cfg.profile.is_some() {
+            return Ok(());
+        }
+        self.warn(text)
     }
     /// Warn that a pattern among ARGS is matched with the record at once.
     fn truth_values(&self, args: &[Expr]) {
@@ -594,6 +610,7 @@ impl<'a> Parser<'a> {
             "(" => {
                 self.pop();
                 let mut args = self.expr_list(")")?;
+                self.groups += usize::from(args.len() == 1);
                 match args.len() {
                     0 => Err("empty expression".into()),
                     1 if self.keep => Ok(Expr::Paren(Box::new(args.remove(0)))),
@@ -738,6 +755,10 @@ impl<'a> Parser<'a> {
                     };
                     Ok(Expr::Call(id, args))
                 } else if s == "length" {
+                    if self.warned & LENGTH == 0 {
+                        self.warned |= LENGTH;
+                        self.remark("call of `length' without parentheses is not portable")?;
+                    }
                     Ok(Expr::Call(s.into(), Vec::new()))
                 } else {
                     Ok(Expr::Var(self.variable(full)))
@@ -860,7 +881,8 @@ impl<'a> Parser<'a> {
                     if matches!(op, "&&" | "||") {
                         self.lines()
                     }
-                    let right = self.expression(
+                    let grouped = self.tok == "(";
+                    let mut right = self.expression(
                         if matches!(power, 1 | 13) {
                             power
                         } else {
@@ -868,6 +890,14 @@ impl<'a> Parser<'a> {
                         },
                         printing,
                     )?;
+                    // As in x && y = 1, where only y can be assigned to.
+                    let assigned = matches!(
+                        self.tok,
+                        "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" | "**="
+                    );
+                    if matches!(power, 3 | 4 | 6 | 8) && assigned && !grouped && lvalue(&right) {
+                        right = self.assignment(right, printing)?;
+                    }
                     let op = match op {
                         "**" => "^",
                         "**=" => "^=",
@@ -880,6 +910,21 @@ impl<'a> Parser<'a> {
         }
         self.depth -= 1;
         Ok(left)
+    }
+    /// Assign to TO, which is the right side of a comparison or a condition.
+    fn assignment(&mut self, to: Expr, printing: bool) -> Parsed<Expr> {
+        self.note(self.tok)?;
+        let op = match self.pop() {
+            "**=" => "^=",
+            op => op,
+        };
+        let value = self.expression(1, printing)?;
+        let e = Expr::Binary(op.into(), Box::new(to), Box::new(value));
+        Ok(if self.keep {
+            Expr::Paren(Box::new(e))
+        } else {
+            e
+        })
     }
     fn enter(&mut self) -> Parsed<()> {
         if self.depth >= 128 {
@@ -918,6 +963,24 @@ impl<'a> Parser<'a> {
     fn condition(&mut self) -> Parsed<Expr> {
         self.need("(")?;
         let e = self.expr()?;
+        self.need(")")?;
+        Ok(e)
+    }
+    /// The condition of an if or a loop.
+    fn tested(&mut self) -> Parsed<Expr> {
+        let grouped = self.tok == "(";
+        let e = self.expr()?;
+        let assigns = matches!(&e, Expr::Binary(op, to, _)
+            if op == "=" && matches!(**to, Expr::Var(_) | Expr::Field(_)));
+        Ok(if assigns && !grouped && !self.keep {
+            Expr::Tested(Box::new(e))
+        } else {
+            e
+        })
+    }
+    fn test(&mut self) -> Parsed<Expr> {
+        self.need("(")?;
+        let e = self.tested()?;
         self.need(")")?;
         Ok(e)
     }
@@ -972,7 +1035,7 @@ impl<'a> Parser<'a> {
                 let mut no = loop {
                     let spot = self.spot();
                     self.pop();
-                    let test = self.condition()?;
+                    let test = self.test()?;
                     let mut yes = self.branch()?;
                     self.lines();
                     if self.keep && self.tok == "else" {
@@ -1001,7 +1064,7 @@ impl<'a> Parser<'a> {
             }
             "while" => {
                 self.pop();
-                return Ok(Stmt::While(self.condition()?, self.body()?));
+                return Ok(Stmt::While(self.test()?, self.body()?));
             }
             "for" => {
                 self.pop();
@@ -1028,7 +1091,10 @@ impl<'a> Parser<'a> {
                     return Err("invalid for loop".into());
                 }
                 self.need(";")?;
-                let test = self.before(";")?;
+                let test = match self.tok {
+                    ";" => None,
+                    _ => Some(self.tested()?),
+                };
                 self.need(";")?;
                 let step = self.before(")")?;
                 self.need(")")?;
@@ -1074,7 +1140,7 @@ impl<'a> Parser<'a> {
                 let body = self.body()?;
                 self.lines();
                 self.need("while")?;
-                Stmt::Do(body, self.condition()?)
+                Stmt::Do(body, self.test()?)
             }
             "print" | "printf" => {
                 let formatted = self.pop() == "printf";
@@ -1149,7 +1215,14 @@ impl<'a> Parser<'a> {
                 self.pop();
                 Stmt::Continue
             }
-            _ => Stmt::Expr(self.expr()?),
+            _ => {
+                let groups = self.groups;
+                let e = self.expr()?;
+                if self.groups == groups && effectless(&e) {
+                    self.remark("statement has no effect")?;
+                }
+                Stmt::Expr(e)
+            }
         };
         if !self.end() {
             return Err("expected end of statement".into());
@@ -1448,6 +1521,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         keep,
         cfg,
         warned: 0,
+        groups: 0,
         space_name: "",
         params: Vec::new(),
         breaks: 0,
@@ -1462,10 +1536,63 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     p.scan(source);
     let mut program = p.program().map_err(|err| complaint(cfg, &p, &err))?;
     program.comments = comments.take().into_iter().collect();
+    if !keep || cfg.profile.is_none() {
+        uncalled(cfg, &program)?;
+    }
     if !keep {
         check(cfg, &program)?;
     }
     Ok(program)
+}
+
+/// The bit for `length' among the words already warned about.
+const LENGTH: u64 = 1 << 63;
+
+/// Does a statement that is only E do nothing? The reference also finds no
+/// effect in fewer expressions than there are: it takes a concatenation, a
+/// choice, and the counts of records and fields for something that acts.
+fn effectless(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) => true,
+        Expr::Var(id) => !matches!(id.as_str(), "NF" | "NR" | "FNR"),
+        Expr::Field(e) => effectless(e),
+        Expr::Index(array, keys) => effectless(array) && keys.iter().all(effectless),
+        Expr::Tuple(items) => items.iter().all(effectless),
+        Expr::Unary(op, e) => matches!(op.as_str(), "-" | "!") && effectless(e),
+        Expr::Binary(op, a, b) => {
+            let constant = |e: &Expr| matches!(e, Expr::Num(_) | Expr::Str(_));
+            if op == " " && constant(a) && constant(b) {
+                return true;
+            }
+            let compares = matches!(op.as_str(), "==" | "!=" | "<=" | ">=");
+            (compares || op != " " && !op.ends_with('=')) && effectless(a) && effectless(b)
+        }
+        _ => false,
+    }
+}
+
+/// Warn about the functions that no call names.
+fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
+    if cfg.lint == Lint::Off {
+        return Ok(());
+    }
+    let mut called = HashSet::new();
+    visit(program, &mut |e, _| {
+        if let Expr::Call(id, _) = e {
+            called.insert(id.as_str());
+        }
+    });
+    let mut idle: Vec<_> = program.functions.keys().map(String::as_str).collect();
+    idle.retain(|id| !called.contains(id));
+    idle.sort_unstable();
+    for id in idle {
+        let text = format!("function `{id}' defined but never called directly");
+        if cfg.lint == Lint::Fatal {
+            return Err(format!("fatal: {text}"));
+        }
+        eprintln!("{}: warning: {text}", cfg.name());
+    }
+    Ok(())
 }
 
 /// Look for mistakes that only the whole program shows.
@@ -1655,7 +1782,9 @@ fn expressions<'a>(e: &'a Expr, line: usize, f: &mut dyn FnMut(&'a Expr, usize))
     f(e, line);
     match e {
         Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) | Expr::Var(_) => {}
-        Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) => expressions(a, line, f),
+        Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) | Expr::Tested(a) => {
+            expressions(a, line, f)
+        }
         Expr::Index(a, args) => {
             expressions(a, line, f);
             args.iter().for_each(|e| expressions(e, line, f));

@@ -1,0 +1,2 @@
+{prog}: warning: ‘0x’ is a zero multiplier; use ‘00x’ if that is intended
+{prog}: invalid number: '0x5'

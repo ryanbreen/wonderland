@@ -156,7 +156,7 @@ impl Start<'_> {
     pub(super) fn replace(&self, mut command: Command) -> u8 {
         for &(limit, values) in self.limits {
             if let Err(e) = shell::set_limit(limit, values) {
-                complain(self.name, &[b"restore limits: ", e.to_string().as_bytes()]);
+                complain(self.name, &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()]);
                 return 1;
             }
         }
@@ -217,7 +217,7 @@ impl Start<'_> {
             Session::Job(tty, keyboard) => job::run(self, tty, keyboard),
         };
         result.unwrap_or_else(|e| {
-            complain(self.name, &[e.to_string().as_bytes()]);
+            complain(self.name, &[bu_diag::file_error(&e).as_bytes()]);
             1
         })
     }

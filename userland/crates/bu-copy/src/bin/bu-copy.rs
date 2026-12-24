@@ -235,7 +235,7 @@ fn repeated(links: bool) -> io::Result<()> {
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         return Ok(());
     }
-    eprintln!("bu-copy: {error}");
+    eprintln!("bu-copy: {}", bu_diag::file_error(&error));
     std::process::exit(1)
 }
 

@@ -1,4 +1,9 @@
+use crate::stack::Stack;
 use std::{collections::HashMap, ops::Range, rc::Rc};
+
+/// The most operators of one expression that stand side by side, since the
+/// program goes through them one within the other.
+const CHAIN: usize = 500_000;
 
 pub enum Expr {
     Literal(String),
@@ -291,14 +296,19 @@ struct Parser<'a> {
     /// Where parsing went on after the last syntax error.
     resumed: Option<usize>,
     code: usize,
+    stack: Stack,
+    /// The statements nest too deeply, and nothing after that is read.
+    exhausted: bool,
 }
 /// Parse the statements of `lexer`, whose end counts for line `end`. The notes
-/// are in the order of the statements and include the syntax errors.
+/// are in the order of the statements and include the syntax errors. The
+/// statements are None when they nest too deeply.
 pub fn parse(
     lexer: &Lexer,
     end: usize,
     voids: &mut HashMap<String, bool>,
-) -> (Vec<Note>, Vec<Step>) {
+    stack: Stack,
+) -> (Vec<Note>, Option<Vec<Step>>) {
     let mut p = Parser {
         words: &lexer.tokens,
         rows: &lexer.rows,
@@ -314,15 +324,17 @@ pub fn parse(
         start: 0,
         resumed: None,
         code: 0,
+        stack,
+        exhausted: false,
     };
     let mut list = p.list();
     // A closing brace that nothing opened, or an end within the last line.
-    while p.at != p.words.len() {
+    while p.at != p.words.len() && !p.exhausted {
         p.recover();
         list.extend(p.list());
     }
     list.append(&mut p.broken);
-    (p.notes, list)
+    (p.notes, (!p.exhausted).then_some(list))
 }
 const KEYWORDS: [&str; 18] = [
     "auto", "break", "continue", "define", "else", "for", "halt", "if", "length", "limits",
@@ -341,6 +353,15 @@ impl<'a> Parser<'a> {
     }
     fn fail<T>(&self) -> Result<T> {
         Err(Unexpected)
+    }
+    /// Fail for good when there is no room for another level.
+    fn room(&mut self, room: bool) -> Result<()> {
+        if room && !self.stack.full() {
+            return Ok(());
+        }
+        self.mistake("memory exhausted");
+        self.exhausted = true;
+        self.fail()
     }
     /// Report a syntax error, unless fewer than three tokens followed the last
     /// one, and go on at the next token that can begin a statement.
@@ -494,6 +515,7 @@ impl<'a> Parser<'a> {
     }
     /// Parse an expression, and leave in `compared` whether it is a comparison.
     fn expr(&mut self, min: u8) -> Result<Expr> {
+        self.room(true)?;
         self.compared = false;
         let first = self.peek();
         let mut x = match first {
@@ -546,7 +568,7 @@ impl<'a> Parser<'a> {
             }
             _ => return self.fail(),
         };
-        loop {
+        for chain in 0.. {
             let op = self.peek();
             let p = match op {
                 "||" => 1,
@@ -567,6 +589,7 @@ impl<'a> Parser<'a> {
             if matches!(p, 5 | 10) && !lvalue {
                 return self.fail();
             }
+            self.room(chain < CHAIN)?;
             if p < 3 {
                 self.extension(format!("{op} operator"));
             }
@@ -613,6 +636,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Err(Unexpected) => self.function = function,
+            }
+            if self.exhausted {
+                break;
             }
             self.recover();
         }
@@ -686,6 +712,7 @@ impl<'a> Parser<'a> {
         Ok(Box::new(self.step()?))
     }
     fn step(&mut self) -> Result<Step> {
+        self.room(true)?;
         let at = self.code;
         Ok(Step {
             at,

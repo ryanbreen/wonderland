@@ -103,7 +103,7 @@ pub fn run_with_args(
     }
     let output = render(&fields, &selected);
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             out.write_all(&output)?;
             out.write_all(b"\n")
         }),

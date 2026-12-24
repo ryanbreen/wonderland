@@ -1,37 +1,263 @@
 .TH DD 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-dd \- copy blocks with optional conversion and padding
+dd \- copy and convert a file in blocks
 .SH SYNOPSIS
-.B dd [NAME=VALUE]...
+.B dd
+.RI [ NAME = VALUE ]...
+.br
+.B dd
+.BR \-\-help " | " \-\-version
 .SH DESCRIPTION
-Read standard input and write standard output unless if=FILE or of=FILE
-selects a file. Counts are in blocks unless marked as bytes.
-.SH OPTIONS
+Copy standard input, or the file of
+.BR if= ,
+to standard output, or to the file of
+.BR of= ,
+in blocks of a chosen size.
+At the end, and after an error, dd prints on standard error how many whole and
+partial blocks it read and wrote, how many bytes it wrote, and how fast.
+.PP
+With
+.B bs=
+and none of the conversions that change bytes or records, each block goes out as
+it came in, also a short one.
+Otherwise the output gathers until it fills a block of
+.B obs=
+bytes.
+.SH OPERANDS
 .TP
-.B bs=N, ibs=N, obs=N
-Set both block lengths or set input and output separately. The default is
-512 bytes.
+.BI if= FILE
+Read FILE instead of standard input.
 .TP
-.B skip=N, seek=N, count=N
-Skip input, advance output or limit input. Append B for a byte count.
+.BI of= FILE
+Write FILE instead of standard output.
+FILE is created if it is not there, and cut to the length that
+.B seek=
+passes over, unless
+.B conv=notrunc
+is given.
 .TP
-.B conv=LIST
-Separate conversions with commas. Use sync to pad short blocks, swab to
-exchange adjacent bytes, lcase or ucase for case conversion, notrunc to
-retain trailing data, sparse for holes and fsync or fdatasync to flush.
-Other modes include excl, nocreat and noerror.
+.BI bs= N
+Read and write blocks of N bytes. This overrides
+.BR ibs= " and " obs= .
 .TP
-.B iflag=LIST, oflag=LIST
-Use fullblock to gather short reads, append for output or sync and dsync
-for synchronous writes. Both sides accept nonblock and nofollow.
-count_bytes and skip_bytes apply to input, seek_bytes to output.
+.BI ibs= N
+Read blocks of N bytes. The default is 512.
 .TP
-.B status=LEVEL
-Use none to suppress statistics, noxfer to omit the rate report or
-progress for running totals.
-.SH EXAMPLE
+.BI obs= N
+Write blocks of N bytes. The default is 512.
+.TP
+.BI cbs= N
+The length of a record for conv=block, unblock, ascii, ebcdic, and ibm.
+.TP
+\fBskip=\fIN\fR, \fBiseek=\fIN
+Pass over N input blocks first.
+.TP
+\fBseek=\fIN\fR, \fBoseek=\fIN
+Pass over N output blocks first.
+.TP
+.BI count= N
+Copy at most N input blocks. A short read counts as a block, so
+.B iflag=fullblock
+is needed for an exact amount from a pipe.
+.TP
+.BI conv= LIST
+Convert as the words of LIST say. Commas separate them.
+.TP
+\fBiflag=\fILIST\fR, \fBoflag=\fILIST
+Open or use the input or the output as the words of LIST say.
+.TP
+.BI status= LEVEL
+.B none
+prints only errors.
+.B noxfer
+leaves out the line with the bytes and the rate.
+.B progress
+also prints that line about once a second while the copy runs.
+.PP
+N may end in c (1), w (2), b (512), or a letter for a power of 1024: k or K, M,
+G, T, P, E, Z, Y, R, or Q.
+KiB, MiB, and so on mean the same, and kB, MB, and so on are powers of 1000.
+Numbers with an
+.B x
+between them are multiplied.
+In
+.BR skip= ", " seek= ", and " count= ,
+an N that ends in B counts bytes instead of blocks.
+.SS Conversions
+.TP
+.B ascii
+From EBCDIC to ASCII. With
+.BR cbs= ,
+also
+.BR unblock .
+.TP
+.BR ebcdic ", " ibm
+From ASCII to EBCDIC, by one of two tables that differ in five characters. With
+.BR cbs= ,
+also
+.BR block .
+.TP
+.B block
+Make each line a record of
+.B cbs=
+bytes: replace the newline with spaces, and cut a longer line.
+.TP
+.B unblock
+Replace the spaces at the end of each record of
+.B cbs=
+bytes with a newline.
+.TP
+.BR lcase ", " ucase
+Change ASCII letters to lower case, or to upper case.
+.TP
+.B swab
+Exchange each two bytes.
+.TP
+.B sync
+Fill each short input block with zero bytes, or with spaces for
+.BR block " and " unblock .
+.TP
+.B sparse
+Seek over an output block of zero bytes instead of writing it. With
+.B notrunc
+the bytes that the file has there stay.
+.TP
+.B noerror
+Go on after a read error. dd prints the error and the statistics so far, and
+passes over the rest of that input block.
+With
+.B sync
+a block of zero bytes takes its place, and later data keeps its position.
+.TP
+.B notrunc
+Leave the rest of the output file as it is.
+.TP
+.B nocreat
+Do not create the output file.
+.TP
+.B excl
+Fail if the output file is there already.
+.TP
+.BR fsync ", " fdatasync
+Before dd ends, wait until the output is on its device, with its attributes or
+without.
+.SS Flags
+.TP
+.B fullblock
+Read again until a block is full. Only for
+.BR iflag= .
+.TP
+.BR count_bytes ", " skip_bytes
+Count bytes in
+.B count=
+or
+.BR skip= .
+They act in
+.BR iflag= .
+.TP
+.B seek_bytes
+Count bytes in
+.BR seek= .
+It acts in
+.BR oflag= .
+.TP
+.B append
+Write at the end of the file.
+.B conv=notrunc
+goes with it, or the file is emptied first.
+.TP
+.B direct
+Transfer without the page cache. The block size has to suit the device. A last
+output block that is shorter goes through the cache and is then synced.
+.TP
+.B directory
+Fail unless the file is a directory.
+.TP
+.BR dsync ", " sync
+Wait after each output block until it is on the device, without its attributes
+or with them. They change nothing for the input.
+.TP
+.B nonblock
+Do not wait when the file is opened, read, or written.
+.TP
+.B noatime
+Leave the time of the last access. Only the owner of the file may ask for this.
+.TP
+.B nocache
+Ask the system to drop the copied data from its cache. With
+.B count=0
+it drops the whole file, and dd fails if that cannot be done.
+.TP
+.B noctty
+Do not make the file the controlling terminal.
+.TP
+.B nofollow
+Do not follow a symbolic link.
+.SH SIGNALS
+.TP
+.B SIGUSR1
+Print the statistics so far, and go on. On macOS and FreeBSD, SIGINFO, which is
+Control-T on a terminal, does the same.
+.TP
+.B SIGINT
+Print the statistics, and end by the signal. If the caller had this signal
+ignored, it stays ignored.
+.SH EXIT STATUS
+0 if everything was copied, also when
+.B conv=noerror
+passed over errors, and otherwise 1.
+.SH EXAMPLES
+Copy the first 4 KiB:
+.PP
 .EX
 dd if=data bs=4K count=1 status=none
 .EE
+.PP
+Save what can be read of a failing disk, with everything at its place:
+.PP
+.EX
+dd if=/dev/sdb of=disk.img bs=4K conv=noerror,sync
+.EE
+.SH LIMITS
+.B direct
+is only on Linux, and
+.B noatime
+only on Linux and Breenix. Elsewhere dd refuses these flags. The reference's
+flags for other systems, such as cio, binary, and text, are refused everywhere.
+.PP
+These differ from the reference on purpose:
+.IP \(bu 2
+.B skip=
+passes over exactly the bytes of N blocks. The reference counts a short read
+from a pipe as a whole block there, so it can leave data in that should be
+skipped.
+.B count=
+with bytes is exact in the same way.
+.IP \(bu 2
+Where
+.B skip=
+is more than any file can hold, an existing output keeps its contents. The
+reference empties it, and then copies nothing.
+.IP \(bu 2
+.B conv=noerror
+stops where no later part of the input can be read: a directory, a terminal, or
+an input that cannot seek. The reference repeats the same error without end.
+.IP \(bu 2
+With
+.BR iflag=fullblock ,
+the bytes that were read before an error in the same block are written. The
+reference drops them.
+.IP \(bu 2
+.B conv=sparse
+has no effect when the output is opened to append. The reference loses the zero
+bytes there.
+.IP \(bu 2
+A
+.B seek=
+of fewer bytes than a block keeps the first bytes of an existing file. The
+reference can replace them with zero bytes.
+.IP \(bu 2
+.B seek=
+fails on a pipe. The reference waits to read from it.
 .SH SEE ALSO
-cat(1), truncate(1)
+cat(1), cp(1), truncate(1)
