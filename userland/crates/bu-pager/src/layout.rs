@@ -39,7 +39,7 @@ pub(crate) struct Layout<'a, 'query> {
     pub header_rows: usize,
     pub body: usize,
     pub unread: Option<usize>,
-    pub marks: &'a BTreeMap<u8, usize>,
+    pub marks: &'a BTreeMap<u8, (usize, bool)>,
 }
 
 // Accept ECMA-48 SGR and exclude cursor movement.
@@ -73,12 +73,21 @@ pub fn printable(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for (i, unit) in s.unit_indices() {
         match unit {
-            Unit::Scalar(c) if c.is_ascii_control() => out.extend([b'^', s[i] ^ 0x40]),
+            Unit::Scalar(c) if c.is_ascii_control() => out.extend(caret(s[i])),
             Unit::Scalar(c) if upper_control(c) => out.extend(code_point(c)),
             _ => out.extend_from_slice(&s[i..i + unit.width()]),
         }
     }
     out
+}
+
+/// ^X, and ESC for Escape, as less shows it.
+fn caret(c: u8) -> Vec<u8> {
+    if c == 27 {
+        b"ESC".to_vec()
+    } else {
+        vec![b'^', c ^ 0x40]
+    }
 }
 
 fn code_point(c: char) -> Vec<u8> {
@@ -164,6 +173,11 @@ impl<'a> Pen<'a> {
 }
 
 impl Layout<'_, '_> {
+    /// Text that is shifted is cut at the right edge, with or without -S.
+    fn chop(&self) -> bool {
+        self.opt.chop || self.shift > 0
+    }
+
     fn render(
         &self,
         text: &[u8],
@@ -194,13 +208,12 @@ impl Layout<'_, '_> {
         let mark = self
             .marks
             .iter()
-            .find(|(_, pos)| **pos == at)
-            .map(|(&key, _)| key);
+            .filter(|(_, mark)| mark.0 == at)
+            .map(|(&key, _)| key)
+            .min_by_key(|key| (key.is_ascii_uppercase(), *key));
         if opt.status {
             let size = opt.status_width.min(width.saturating_sub(1));
             let symbol = if let Some(r) = &active {
-                let start = bu_screen::columns(&text[..r.start]);
-                let end = bu_screen::columns(&text[..r.end]);
                 let right = self.shift.saturating_add(width.saturating_sub(
                     size + if opt.number {
                         opt.number_width.min(width) + 1
@@ -208,7 +221,21 @@ impl Layout<'_, '_> {
                         0
                     },
                 ));
-                match (start < self.shift, end > right) {
+                // Where the matches lie, the ones off the screen included.
+                let (mut before, mut after) = (false, false);
+                let mut next = Some(r.clone());
+                while let (Some(r), Some(q)) = (next, query) {
+                    before |= bu_screen::columns(&text[..r.start]) < self.shift;
+                    after = bu_screen::columns(&text[..r.end]) > right;
+                    if after {
+                        break;
+                    }
+                    next = q.range(text, r.end.max(r.start + 1).min(text.len()))?;
+                    if next.as_ref().is_some_and(|n| n.start <= r.start) {
+                        break;
+                    }
+                }
+                match (before, after) {
                     (true, true) => b'=',
                     (true, false) => b'<',
                     (false, true) => b'>',
@@ -279,7 +306,7 @@ impl Layout<'_, '_> {
         let mut alone = opt.one_match;
         while offset < text.len() {
             let tail = &text[offset..];
-            if opt.color && tail[0] == 27 {
+            if opt.ansi && tail[0] == 27 {
                 if let Some(n) = escape(tail) {
                     link |= tail.starts_with(b"\x1b]");
                     colored = true;
@@ -293,7 +320,6 @@ impl Layout<'_, '_> {
             let bytes = &tail[..unit.width()];
             let mut consumed = bytes.len();
             let mut effect = None;
-            let control;
             let code;
             let spaces;
             let (part, cols) = match unit {
@@ -313,8 +339,12 @@ impl Layout<'_, '_> {
                 Unit::Scalar(c) if c.is_ascii_control() && !opt.raw => {
                     // less(1), NATIONAL CHARACTER SETS and -D (C).
                     effect = (!opt.more).then_some(b'C');
-                    control = [b'^', bytes[0] ^ 0x40];
-                    (&control[..], 2)
+                    code = if opt.more {
+                        vec![b'^', bytes[0] ^ 0x40]
+                    } else {
+                        caret(bytes[0])
+                    };
+                    (&code[..], code.len())
                 }
                 // The less 668 capture shows both as codes, and more(1) shows neither.
                 Unit::Scalar(c) if upper_control(c) && !opt.raw && !opt.more => {
@@ -361,7 +391,7 @@ impl Layout<'_, '_> {
                 continue;
             }
             if cell + cols > width && !opt.logical {
-                if opt.chop {
+                if self.chop() {
                     if !opt.marker.is_empty() {
                         if cell == width {
                             line.truncate(last)
@@ -482,9 +512,9 @@ impl Layout<'_, '_> {
             None
         };
         while next.byte < src.len && rows.len() < limit {
-            let end = src.next(next.byte, !self.opt.chop && !self.opt.logical)?;
+            let end = src.next(next.byte, !self.chop() && !self.opt.logical)?;
             // Do not allocate the invisible suffix of a chopped line.
-            let visible = if self.opt.chop {
+            let visible = if self.chop() {
                 let window = next.byte.saturating_add(self.shift).min(end);
                 src.next(window, true)?.min(end)
             } else {
@@ -547,6 +577,16 @@ impl Layout<'_, '_> {
         }
         pos.row = pos.row.saturating_sub(count);
         Ok(pos)
+    }
+
+    /// The columns of the longest line on a page.
+    pub fn widest(&self, src: &mut Source, page: &Page) -> io::Result<usize> {
+        let mut most = 0;
+        for &at in &page.offsets {
+            let end = src.next(at, true)?;
+            most = most.max(bu_screen::columns(&src.text(at, end)?));
+        }
+        Ok(most)
     }
 
     pub fn last(&self, src: &mut Source) -> io::Result<Position> {

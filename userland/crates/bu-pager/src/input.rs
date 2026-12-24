@@ -54,6 +54,16 @@ impl std::fmt::Display for Fallback {
 }
 impl std::error::Error for Fallback {}
 
+/// A device, or anything else that needs -f.
+#[derive(Debug)]
+pub(crate) struct Irregular;
+impl std::fmt::Display for Irregular {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a regular file")
+    }
+}
+impl std::error::Error for Irregular {}
+
 pub(crate) struct InputFile {
     file: File,
     child: Option<Child>,
@@ -71,8 +81,14 @@ impl Drop for InputFile {
 }
 
 impl InputFile {
-    pub fn special(&self) -> io::Result<bool> {
-        Ok(self.child.is_none() && !self.file.metadata()?.is_file())
+    /// Open a file to page through it, which takes -f for a special file.
+    pub fn examine(name: &OsStr, opt: &Options) -> io::Result<Self> {
+        let input = Self::open(name, opt)?;
+        let plain = opt.force || name == "-" || input.child.is_some();
+        if !plain && !input.file.metadata()?.is_file() {
+            return Err(io::Error::other(Irregular));
+        }
+        Ok(input)
     }
     fn plain(name: &OsStr) -> io::Result<Self> {
         let file = if name == "-" {
@@ -193,6 +209,40 @@ pub(crate) struct Source {
 }
 
 impl Source {
+    /// Text of our own, as a pipe that has ended.
+    pub fn text_of(text: &[u8], opt: &Options) -> io::Result<Self> {
+        let input = InputFile {
+            file: File::open("/dev/null")?,
+            child: None,
+            fallback: None,
+        };
+        let mut src = Self::new(input, opt)?;
+        src.data = text.to_vec();
+        src.len = text.len();
+        src.pipe_limit = usize::MAX;
+        src.eof = true;
+        Ok(src)
+    }
+
+    /// Take over options that changed while the file is open.
+    pub fn adapt(&mut self, opt: &Options) {
+        self.pipe_limit = if opt.bounded {
+            opt.memory()
+        } else {
+            usize::MAX
+        };
+        self.trim_cr = opt.cr.unwrap_or(opt.special) == Processing::Normal;
+    }
+
+    /// Forget what was read from a file, and read it again.
+    pub fn reload(&mut self) {
+        if !self.pipe {
+            self.index.clear();
+            self.base = usize::MAX;
+            self.total = None;
+        }
+    }
+
     pub fn new(mut input: InputFile, opt: &Options) -> io::Result<Self> {
         let meta = input.file.metadata()?;
         // procfs files can report size 0 and still supply data on read.
@@ -205,8 +255,12 @@ impl Source {
         Ok(Self {
             input,
             origin,
-            block_size: BLOCK.min(opt.buffers),
-            pipe_limit: if opt.bounded { opt.buffers } else { usize::MAX },
+            block_size: BLOCK.min(opt.memory()),
+            pipe_limit: if opt.bounded {
+                opt.memory()
+            } else {
+                usize::MAX
+            },
             discarded: 0,
             trim_cr: opt.cr.unwrap_or(opt.special) == Processing::Normal,
             total: None,
