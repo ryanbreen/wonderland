@@ -62,21 +62,22 @@ impl Shell {
             } => {
                 let left = self.expand_text(left)?;
                 let right = self.expand_path(right)?;
-                let charset = self.charset();
-                let written = match *operator {
-                    "=~" => expression(&right),
-                    "=" | "==" | "!=" => escaped(&right, charset),
-                    _ => right.bytes().to_vec(),
-                };
-                let words = [shown(&left), operator.as_bytes(), shown(&written)];
-                self.trace_test(negated, &words)?;
+                if self.option(Opt::XTrace) {
+                    let written = match *operator {
+                        "=~" => expression(&right),
+                        "=" | "==" | "!=" => escaped(&right, self.charset()),
+                        _ => right.bytes().to_vec(),
+                    };
+                    let words = [shown(&left), operator.as_bytes(), shown(&written)];
+                    self.trace_test(negated, &words)?;
+                }
                 // Groups need no `extglob` here.
                 let rules = Rules {
                     groups: true,
                     ..self.rules()
                 };
                 let found = match *operator {
-                    "=~" => return self.search(&left, &written),
+                    "=~" => return self.search(&left, expression(&right)),
                     "=" | "==" => Pattern::new(&right, rules).matches(&left),
                     "!=" => !Pattern::new(&right, rules).matches(&left),
                     "<" => left[..] < *right.bytes(),
@@ -181,8 +182,8 @@ impl Shell {
     }
 
     /// Search for a regular expression, and keep what its groups matched.
-    fn search(&mut self, text: &[u8], expression: &[u8]) -> Flow<i32> {
-        if repeats_nothing(expression) {
+    fn search(&mut self, text: &[u8], expression: Bytes) -> Flow<i32> {
+        if repeats_nothing(&expression) {
             return Ok(TROUBLE.into());
         }
         let options = Options {
@@ -191,8 +192,18 @@ impl Shell {
             icase: self.toggles.is(Toggle::NoCaseMatch),
             ..Options::default()
         };
-        let found = Regex::new_bytes(expression, options)
-            .and_then(|regex| regex.gnu_captures_at_bytes(text, 0));
+        // A loop that tests one expression compiles it once.
+        let key = (expression, options.charset, options.icase);
+        let last = self.regex.take().filter(|(own, _)| *own == key);
+        let regex = match last {
+            Some((_, regex)) => Ok(regex),
+            None => Regex::new_bytes(&key.0, options),
+        };
+        let found = regex.and_then(|regex| {
+            let found = regex.gnu_captures_at_bytes(text, 0);
+            self.regex = Some((key, regex));
+            found
+        });
         let groups = match found {
             Ok(groups) => groups,
             Err(error) => {

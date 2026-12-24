@@ -66,7 +66,10 @@ fn name_byte(b: u8) -> bool {
 
 /// A byte that ends a word when it is not quoted.
 fn ends_word(b: u8) -> bool {
-    b" \t\n;&|<>()".contains(&b)
+    matches!(
+        b,
+        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')'
+    )
 }
 
 fn is_special(b: u8) -> bool {
@@ -287,17 +290,16 @@ impl<'a> Parser<'a> {
             return None;
         }
         let skipped = if self.dialect.bash { 0 } else { 5 };
-        OPERATORS.into_iter().skip(skipped).find(|op| {
-            op.bytes()
-                .enumerate()
-                // A byte is examined only after the one before it matched.
-                .all(|(i, b)| self.at(i) == Some(b))
-        })
+        let operators = OPERATORS.into_iter().skip(skipped);
+        operators
+            .filter(|op| op.as_bytes()[0] == first)
+            // A byte is examined only after the one before it matched.
+            .find(|op| (1..op.len()).all(|i| self.at(i) == Some(op.as_bytes()[i])))
     }
 
     fn take(&mut self, operator: &str) -> bool {
         self.skip_blank();
-        let found = self.operator() == Some(operator);
+        let found = self.at(0) == operator.bytes().next() && self.operator() == Some(operator);
         if found {
             self.skip(operator.len());
         }
@@ -307,10 +309,15 @@ impl<'a> Parser<'a> {
     /// The reserved word at the current position.
     fn keyword(&mut self) -> Option<&'static str> {
         self.skip_blank();
+        let first = self.at(0)?;
         // The last of these is `time`, which `pipeline` looks for.
         let own = if self.dialect.bash { 3 } else { 0 };
-        let words = KEYWORDS.into_iter().chain(BASH_KEYWORDS.into_iter().take(own));
-        words.into_iter().find(|word| self.is_word(word))
+        let words = KEYWORDS
+            .into_iter()
+            .chain(BASH_KEYWORDS.into_iter().take(own));
+        words
+            .into_iter()
+            .find(|word| word.as_bytes()[0] == first && self.is_word(word))
     }
 
     /// Whether this word is at the current position.
@@ -319,7 +326,8 @@ impl<'a> Parser<'a> {
     }
 
     fn expect(&mut self, word: &str) -> Parsed<()> {
-        if self.keyword() != Some(word) {
+        self.skip_blank();
+        if !self.is_word(word) {
             return self.unexpected();
         }
         self.skip(word.len());
@@ -355,7 +363,7 @@ impl<'a> Parser<'a> {
         if self.at(0).is_none() {
             return Ok(None);
         }
-        let mut list = List::default();
+        let mut list = List::new();
         while !self.newline()? {
             if self.at(0).is_none() {
                 self.here_documents()?;
@@ -404,7 +412,7 @@ impl<'a> Parser<'a> {
     /// Commands up to a closing token, which stays.
     fn commands(&mut self) -> Parsed<List> {
         self.nest()?;
-        let mut list = List::default();
+        let mut list = List::new();
         loop {
             self.linebreak()?;
             let closes = matches!(self.operator(), Some(")" | ";;" | ";&" | ";;&"))
@@ -1250,9 +1258,7 @@ impl<'a> Parser<'a> {
 
     /// Whether `<(` or `>(` is here.
     fn is_process(&mut self) -> bool {
-        self.dialect.bash
-            && matches!(self.at(0), Some(b'<' | b'>'))
-            && self.at(1) == Some(b'(')
+        self.dialect.bash && matches!(self.at(0), Some(b'<' | b'>')) && self.at(1) == Some(b'(')
     }
 
     /// The length of `{name}` before a redirection, if it is here.
@@ -1544,7 +1550,7 @@ impl<'a> Parser<'a> {
     fn word(&mut self, mode: Mode) -> Parsed<Vec<Part>> {
         let opened = self.input.line;
         let quoted = mode.is_quoted();
-        let mut parts = Vec::new();
+        let mut parts = Vec::with_capacity(1);
         let mut depth = 0;
         let mut hidden = false;
         // The `?` of `a ? b : c` whose colon is still to come.
@@ -1569,9 +1575,7 @@ impl<'a> Parser<'a> {
                     let read = b == b'<';
                     parts.push(Part::Process { list, read });
                 }
-                (b'(', Mode::Word)
-                    if self.dialect.groups && (depth > 0 || opens_group(&parts)) =>
-                {
+                (b'(', Mode::Word) if self.dialect.groups && (depth > 0 || opens_group(&parts)) => {
                     depth += 1;
                     self.skip(1);
                     push(&mut parts, b);
@@ -1651,7 +1655,9 @@ impl<'a> Parser<'a> {
                     depth -= 1;
                     push(&mut parts, b);
                 }
-                (b'\\', _) if mode.is_arithmetic() && matches!(self.raw(1), Some(b'(' | b')' | b'\'')) => {
+                (b'\\', _)
+                    if mode.is_arithmetic() && matches!(self.raw(1), Some(b'(' | b')' | b'\'')) =>
+                {
                     let next = self.raw(1).unwrap_or(b);
                     self.skip(2);
                     push(&mut parts, b);
@@ -1872,13 +1878,7 @@ impl<'a> Parser<'a> {
                 Some(b'#' | b'@' | b'*') => self.at(2) == Some(b'}'),
                 next => next.is_some_and(name_byte),
             };
-        let param = |name, op| {
-            Ok(Part::Param(Box::new(Param {
-                name,
-                indirect,
-                op,
-            })))
-        };
+        let param = |name, op| Ok(Part::Param(Box::new(Param { name, indirect, op })));
         if indirect {
             self.skip(1);
         }

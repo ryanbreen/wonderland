@@ -1,4 +1,5 @@
 //! The shell execution environment, POSIX.1-2024 XCU 2.13.
+pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
     edit::Editing,
@@ -13,7 +14,6 @@ use crate::{
     variables::Item,
     Program,
 };
-pub use crate::variables::{Value, Variable};
 use bu_sys::{
     handlers::time_limit::TimeLimit,
     screen::poll_input,
@@ -265,6 +265,10 @@ pub struct Shell {
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
+    /// How many turns of loops and commands of scripts there were.
+    pub turns: u64,
+    /// The last regular expression of `[[`, with whether case matters.
+    pub regex: Option<((Bytes, Charset, bool), bu_regex::Regex)>,
     /// The `OPTIND` that `getopts` left, and its place within a word.
     pub getopts: (Bytes, usize),
     stack: (usize, usize),
@@ -346,6 +350,8 @@ impl Shell {
             from_stdin: false,
             levels: 0,
             captured: false,
+            turns: 0,
+            regex: None,
             getopts: (Vec::new(), 0),
             stack: (stack_address(), stack / 4 * 3),
         }

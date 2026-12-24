@@ -115,7 +115,10 @@ impl Shell {
                         target,
                     });
                 }
-                return match name.strip_suffix(b"-").filter(|n| self.bash && !n.is_empty()) {
+                return match name
+                    .strip_suffix(b"-")
+                    .filter(|n| self.bash && !n.is_empty())
+                {
                     // `n-` moves the descriptor.
                     Some(from) => Ok(self.duplicate_as(fd, from, word) && {
                         let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());

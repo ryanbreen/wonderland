@@ -159,9 +159,7 @@ impl Toggles {
 /// Change a setting by its name. An error is a message without the name of
 /// the command.
 pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> {
-    let place = TOGGLES
-        .iter()
-        .position(|(own, ..)| own.as_bytes() == name);
+    let place = TOGGLES.iter().position(|(own, ..)| own.as_bytes() == name);
     let Some(index) = place else {
         return Err([name, b": invalid shell option name"].concat());
     };
@@ -231,7 +229,10 @@ pub fn shopt(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             .list()
             .find(|(own, _)| own.as_bytes() == *name);
         let Some((name, on)) = known else {
-            shell.error_about(&[b"shopt: ", &name[..]].concat(), "invalid shell option name");
+            shell.error_about(
+                &[b"shopt: ", &name[..]].concat(),
+                "invalid shell option name",
+            );
             status = 1;
             continue;
         };

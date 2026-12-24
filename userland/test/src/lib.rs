@@ -353,9 +353,7 @@ impl<'a> Words<'a, '_> {
                 self.take()?;
                 Ok(value)
             }
-            [_, op, _] if !matches!(op, b"-a" | b"-o") => {
-                Err(Wrong::Binary(op.to_vec()))
-            }
+            [_, op, _] if !matches!(op, b"-a" | b"-o") => Err(Wrong::Binary(op.to_vec())),
             _ => self.expression(depth),
         }
     }

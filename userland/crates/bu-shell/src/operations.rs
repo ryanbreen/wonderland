@@ -140,7 +140,12 @@ pub fn bounds(size: usize, offset: i64, length: Option<i64>) -> Result<(usize, u
 }
 
 /// Part of a value, counted in characters.
-pub fn slice(text: &[u8], offset: i64, length: Option<i64>, charset: Charset) -> Result<Bytes, i64> {
+pub fn slice(
+    text: &[u8],
+    offset: i64,
+    length: Option<i64>,
+    charset: Charset,
+) -> Result<Bytes, i64> {
     let ascii = charset == Charset::Bytes || text.is_ascii();
     let size = if ascii {
         text.len()

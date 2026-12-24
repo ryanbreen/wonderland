@@ -231,7 +231,9 @@ impl Shell {
     /// expansion.
     pub fn expand_fields(&mut self, word: &Word, fields: &mut Vec<Bytes>) -> Flow {
         if let [Part::Lit(text)] = &word.0[..] {
-            if !text.iter().any(|b| b"*?[+@!".contains(b)) {
+            let special = text.iter().any(|b| b"*?[+@!".contains(b));
+            // The name of `[` is the commonest word that has one of these.
+            if !special || matches!(text[..], [b'[' | b'!']) {
                 fields.push(text.clone());
                 return Ok(());
             }
@@ -702,7 +704,13 @@ impl Shell {
     }
 
     /// Put the words of a list in the output.
-    fn emit(&mut self, every: u8, values: Vec<Bytes>, flags: u8, out: &mut Output) -> Flow<Produced> {
+    fn emit(
+        &mut self,
+        every: u8,
+        values: Vec<Bytes>,
+        flags: u8,
+        out: &mut Output,
+    ) -> Flow<Produced> {
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
         if values.is_empty() {
@@ -885,7 +893,12 @@ impl Shell {
     }
 
     /// `${name@letter}` for one value.
-    fn transform_one(&mut self, name: &Name, value: Option<Bytes>, letter: u8) -> Flow<Option<Bytes>> {
+    fn transform_one(
+        &mut self,
+        name: &Name,
+        value: Option<Bytes>,
+        letter: u8,
+    ) -> Flow<Option<Bytes>> {
         let charset = self.charset();
         if letter == b'a' {
             return Ok(self.attributes(name).map(Into::into));
@@ -917,7 +930,13 @@ impl Shell {
 
     /// Report a letter that is no operator. That ends a script.
     fn no_transform(&mut self, name: &Name, letter: u8) -> crate::shell::Unwind {
-        let text = [b"${", &spelled(name)[..], b"@", &[letter], b"}: bad substitution"];
+        let text = [
+            b"${",
+            &spelled(name)[..],
+            b"@",
+            &[letter],
+            b"}: bad substitution",
+        ];
         self.error(&text.concat());
         let unwind = self.fail_expansion();
         self.status = 1;
@@ -976,7 +995,9 @@ impl Shell {
                 let is_map = self.is_map(&array);
                 let elements = self.elements(&array);
                 if letter == b'k' {
-                    let words = elements.into_iter().flat_map(|(key, value)| [key.text(), value]);
+                    let words = elements
+                        .into_iter()
+                        .flat_map(|(key, value)| [key.text(), value]);
                     return Ok(words.collect());
                 }
                 let mut text = Vec::new();
@@ -1076,9 +1097,7 @@ fn spelled(name: &Name) -> Bytes {
         Name::Var(name) => name.clone(),
         Name::Positional(n) => n.to_string().into(),
         Name::Special(b) => vec![*b],
-        Name::Element(name, subscript) => {
-            [&name[..], b"[", &written_all(subscript), b"]"].concat()
-        }
+        Name::Element(name, subscript) => [&name[..], b"[", &written_all(subscript), b"]"].concat(),
         Name::Elements(name, every) => [&name[..], b"[", &[*every], b"]"].concat(),
     }
 }

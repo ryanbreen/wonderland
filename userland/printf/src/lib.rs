@@ -687,7 +687,13 @@ pub fn builtin(argv: impl Iterator<Item = OsString>, shell: &Shell) -> ExitCode 
 /// it is without errors.
 pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, bool) {
     let mut text = Vec::new();
-    let result = render(&mut text, format.as_bytes(), values, Some(shell), shell.charset);
+    let result = render(
+        &mut text,
+        format.as_bytes(),
+        values,
+        Some(shell),
+        shell.charset,
+    );
     let failed = result.unwrap_or_else(|error| {
         complain(&error, Some(shell));
         true
@@ -703,11 +709,7 @@ fn complain(error: &io::Error, shell: Option<&Shell>) {
     }
 }
 
-fn run(
-    argv: impl Iterator<Item = OsString>,
-    own: Option<&Shell>,
-    charset: Charset,
-) -> ExitCode {
+fn run(argv: impl Iterator<Item = OsString>, own: Option<&Shell>, charset: Charset) -> ExitCode {
     if let Err(err) = bu_sys::default_sigpipe() {
         return DIAG.error(err, 1);
     }

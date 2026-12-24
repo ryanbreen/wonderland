@@ -215,7 +215,8 @@ impl Printer {
                 self.do_group(body);
             }
             Kind::Arith(_) => {
-                self.out.extend(command.text.iter().flat_map(|text| &text[..]));
+                self.out
+                    .extend(command.text.iter().flat_map(|text| &text[..]));
             }
             Kind::Test(condition) => {
                 self.put("[[ ");

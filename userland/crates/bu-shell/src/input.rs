@@ -326,6 +326,12 @@ impl Input {
     /// The byte `n` past the current one, with line continuations removed.
     /// No byte before it may be a backslash.
     pub fn at(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
+        // Nearly always the text is there and has no continuation.
+        if let Some(&[ref before @ .., last]) = self.buf.get(self.pos..=self.pos + n) {
+            if last != b'\\' && !before.contains(&b'\\') {
+                return Some(last);
+            }
+        }
         for i in 0..=n {
             while self.raw(host, i) == Some(b'\\') && self.raw(host, i + 1) == Some(b'\n') {
                 let at = self.pos + i;

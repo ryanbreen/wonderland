@@ -190,10 +190,16 @@ pub fn export(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let remove = wanted.has(b'n');
     let of_functions = wanted.has(b'f');
     let letters = std::mem::take(&mut wanted.on);
-    let into = if remove { &mut wanted.off } else { &mut wanted.on };
+    let into = if remove {
+        &mut wanted.off
+    } else {
+        &mut wanted.on
+    };
     into.push(b'x');
     if of_functions {
-        wanted.on.extend([b'f', b'p'].iter().filter(|b| letters.contains(b)));
+        wanted
+            .on
+            .extend([b'f', b'p'].iter().filter(|b| letters.contains(b)));
         return functions(shell, &wanted, names);
     }
     attribute(shell, &wanted, names)
@@ -259,7 +265,11 @@ fn list(shell: &mut Shell, wanted: &Wanted, command: &str) -> Flow<i32> {
 /// `local` without names.
 fn list_local(shell: &mut Shell) -> Flow<i32> {
     let outer = shell.frames.last().map(|frame| &frame.outer);
-    let mut names: Vec<_> = outer.into_iter().flatten().map(|(n, _)| n.clone()).collect();
+    let mut names: Vec<_> = outer
+        .into_iter()
+        .flatten()
+        .map(|(n, _)| n.clone())
+        .collect();
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
@@ -327,7 +337,10 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     let mut status = 0;
     for name in names {
         if name.contains(&b'=') && !only_names {
-            shell.error_about(wanted.command.as_bytes(), "cannot use `-f' to make functions");
+            shell.error_about(
+                wanted.command.as_bytes(),
+                "cannot use `-f' to make functions",
+            );
             return Ok(1);
         }
         let Some(function) = shell.functions.get_mut(name) else {
@@ -483,7 +496,11 @@ fn refers(shell: &Shell, wanted: &Wanted, operand: &Operand) -> bool {
     let target = match &operand.value {
         Given::Text(text) => text,
         Given::List(_) => {
-            wanted.says(shell, &operand.name, "reference variable cannot be an array");
+            wanted.says(
+                shell,
+                &operand.name,
+                "reference variable cannot be an array",
+            );
             return false;
         }
         Given::Nothing => {
@@ -517,7 +534,10 @@ fn compound(shell: &mut Shell, value: Given, map: bool) -> Flow<Given> {
     let mut input = Input::fragment([b"a=", &text[..]].concat(), shell.line);
     let parsed = Parser::new(&mut input, shell).complete_command();
     let ended = input.ended();
-    let list = parsed.ok().flatten().filter(|list| ended && list.0.len() == 1);
+    let list = parsed
+        .ok()
+        .flatten()
+        .filter(|list| ended && list.0.len() == 1);
     let command = list.and_then(|mut list| {
         let mut pipeline = list.0.pop()?.and_or.first;
         pipeline.commands.pop()

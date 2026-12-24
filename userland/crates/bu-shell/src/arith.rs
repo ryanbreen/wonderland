@@ -24,9 +24,9 @@ pub const UNBOUND: &[u8] = b": unbound variable";
 const MAX_DEPTH: usize = 64;
 
 /// A variable or an element. A subscript that is out of range has no key.
-enum Target {
-    Whole(Bytes),
-    Element(Bytes, Option<Key>),
+enum Target<'a> {
+    Whole(&'a [u8]),
+    Element(&'a [u8], Option<Key>),
 }
 
 struct Reader<'a> {
@@ -76,12 +76,7 @@ pub fn evaluate_expanded(text: &[u8], made: &[bool], variables: &mut dyn Variabl
     evaluate_at(text, made, variables, 0)
 }
 
-fn evaluate_at(
-    text: &[u8],
-    made: &[bool],
-    variables: &mut dyn Variables,
-    depth: usize,
-) -> Value {
+fn evaluate_at(text: &[u8], made: &[bool], variables: &mut dyn Variables, depth: usize) -> Value {
     let start = text.len() - text.trim_ascii_start().len();
     let mut reader = Reader {
         text: &text[start..],
@@ -108,7 +103,7 @@ fn evaluate_at(
     Ok(value)
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn fail<T>(&self, reason: &str) -> Result<T, Bytes> {
         let mut message = self.text.to_vec();
         message.extend(format!(": {reason} (error token is \"").as_bytes());
@@ -125,7 +120,10 @@ impl Reader<'_> {
     }
 
     fn starts(&mut self, operator: &str) -> bool {
-        self.peek();
+        self.peek() == operator.bytes().next() && self.here(operator)
+    }
+
+    fn here(&self, operator: &str) -> bool {
         self.text[self.pos..].starts_with(operator.as_bytes())
     }
 
@@ -147,25 +145,26 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    fn name(&mut self) -> Option<Bytes> {
+    fn name(&mut self) -> Option<&'a [u8]> {
         self.peek();
-        let rest = &self.text[self.pos..];
+        let text = self.text;
+        let rest = &text[self.pos..];
         let len = rest
             .iter()
             .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'_')
             .count();
-        (len > 0 && !rest[0].is_ascii_digit()).then(|| rest[..len].to_vec())
+        (len > 0 && !rest[0].is_ascii_digit()).then(|| &rest[..len])
     }
 
     /// The assignment operator here, as the operator it applies.
     fn assigns(&mut self) -> Option<&'static str> {
         const ASSIGNMENTS: [&str; 10] = ["*", "/", "%", "+", "-", "<<", ">>", "&", "^", "|"];
-        if self.starts("=") && !self.starts("==") {
+        self.peek().filter(|b| b"=*/%+-<>&^|".contains(b))?;
+        if self.here("=") && !self.here("==") {
             return Some("");
         }
-        ASSIGNMENTS
-            .into_iter()
-            .find(|op| self.starts(op) && self.text.get(self.pos + op.len()) == Some(&b'='))
+        let mut all = ASSIGNMENTS.into_iter();
+        all.find(|op| self.text.get(self.pos + op.len()) == Some(&b'=') && self.here(op))
     }
 
     /// Refuse more operators and parentheses than the stack holds.
@@ -181,7 +180,7 @@ impl Reader<'_> {
         if let Some(name) = self.name() {
             let start = self.pos;
             self.pos += name.len();
-            let subscript = self.subscript(&name)?;
+            let subscript = self.subscript(name)?;
             if let Some(operator) = self.assigns() {
                 let target = self.target(name, subscript, live)?;
                 self.token = self.pos;
@@ -214,7 +213,9 @@ impl Reader<'_> {
         self.nest()?;
         let mut left = self.unary(live)?;
         loop {
-            let found = OPERATORS.into_iter().find(|(op, _)| self.starts(op));
+            let start = self.peek().filter(|b| b"<>=!&|*^+-/%".contains(b));
+            let mut all = OPERATORS.into_iter().filter(|_| start.is_some());
+            let found = all.find(|(op, _)| start == op.bytes().next() && self.here(op));
             let Some((operator, level)) = found.filter(|&(_, level)| level >= least) else {
                 return Ok(left);
             };
@@ -292,7 +293,7 @@ impl Reader<'_> {
                 if let Some(name) = self.name() {
                     self.token = self.pos;
                     self.pos += name.len();
-                    let subscript = self.subscript(&name)?;
+                    let subscript = self.subscript(name)?;
                     let target = self.target(name, subscript, live)?;
                     return self.step(&target, step, live);
                 }
@@ -323,7 +324,7 @@ impl Reader<'_> {
         if let Some(name) = self.name() {
             self.token = self.pos;
             self.pos += name.len();
-            let subscript = self.subscript(&name)?;
+            let subscript = self.subscript(name)?;
             let target = self.target(name, subscript, live)?;
             for (operator, step) in [("++", 1), ("--", -1)] {
                 if self.take(operator) {
@@ -380,11 +381,16 @@ impl Reader<'_> {
         self.fail("bad array subscript")
     }
 
-    fn target(&mut self, name: Bytes, subscript: Option<Bytes>, live: bool) -> Result<Target, Bytes> {
+    fn target(
+        &mut self,
+        name: &'a [u8],
+        subscript: Option<Bytes>,
+        live: bool,
+    ) -> Result<Target<'a>, Bytes> {
         Ok(match subscript {
             Some(subscript) => {
                 let key = if live {
-                    self.variables.key(&name, &subscript)?
+                    self.variables.key(name, &subscript)?
                 } else {
                     None
                 };

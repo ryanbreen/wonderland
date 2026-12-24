@@ -210,7 +210,9 @@ impl Traps {
 
     /// Whether a signal has an action of the script.
     pub fn has(&self, number: i32) -> bool {
-        self.actions.get(&number).is_some_and(|action| !action.is_empty())
+        self.actions
+            .get(&number)
+            .is_some_and(|action| !action.is_empty())
     }
 
     /// The signals that have a handler.

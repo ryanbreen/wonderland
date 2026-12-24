@@ -625,7 +625,11 @@ impl Shell {
             return self.jobs.line(job, long);
         }
         let start = format!("[{}]{} ", job.number, self.jobs.mark(job));
-        let ends = if job.state() == State::Running { &b" &"[..] } else { b"" };
+        let ends = if job.state() == State::Running {
+            &b" &"[..]
+        } else {
+            b""
+        };
         let commands = self.job_commands(&job.text, job.processes.len());
         let text = if long {
             table(job, &commands)
@@ -645,7 +649,11 @@ impl Shell {
         let Some(signal) = status.signal() else {
             return;
         };
-        if self.captured || [Signal::INT, Signal::PIPE].map(Signal::number).contains(&signal) {
+        if self.captured
+            || [Signal::INT, Signal::PIPE]
+                .map(Signal::number)
+                .contains(&signal)
+        {
             return;
         }
         let text = if signal == SIGTERM || self.traps.has(signal) {
@@ -848,7 +856,12 @@ impl Shell {
 
     fn changes(&mut self) -> Bytes {
         let mut text = Vec::new();
-        for job in self.jobs.list.iter().filter(|job| job.changed && !job.hidden) {
+        for job in self
+            .jobs
+            .list
+            .iter()
+            .filter(|job| job.changed && !job.hidden)
+        {
             if job.state() != State::Running {
                 text.extend(self.job_line(job, false));
             }
@@ -915,7 +928,11 @@ impl Shell {
 fn described(state: State) -> String {
     let (text, after) = match state {
         State::Ended(Some(status)) if status.signal().is_some() => {
-            let core = if status.core_dumped() { "(core dumped) " } else { "" };
+            let core = if status.core_dumped() {
+                "(core dumped) "
+            } else {
+                ""
+            };
             (signal_text(status), core)
         }
         State::Ended(_) if state.status() != 0 => (format!("Exit {}", state.status()), ""),
@@ -962,7 +979,11 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             && (!has(b's') || matches!(state, State::Stopped(_)))
             && (!has(b'n') || job.changed)
     };
-    let letters: Vec<_> = letters.iter().copied().filter(|b| b"lp".contains(b)).collect();
+    let letters: Vec<_> = letters
+        .iter()
+        .copied()
+        .filter(|b| b"lp".contains(b))
+        .collect();
     shell.announce_deaths();
     shell.poll_jobs();
     let mut status = 0;
@@ -1143,7 +1164,13 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.jobs.disown();
         let last = shell.background;
         let own = |job: &&Job| !job.hidden || Some(job.id()) == last;
-        let numbers: Vec<_> = shell.jobs.list.iter().filter(own).map(|job| job.number).collect();
+        let numbers: Vec<_> = shell
+            .jobs
+            .list
+            .iter()
+            .filter(own)
+            .map(|job| job.number)
+            .collect();
         for number in numbers {
             if let Err(signal) = shell.wait_job(number, None) {
                 return Ok(128 + signal);

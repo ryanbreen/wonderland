@@ -125,6 +125,11 @@ pub enum Place {
 pub struct List(pub Vec<Item>);
 
 impl List {
+    /// An empty list with room for one item, since most have no more.
+    pub fn new() -> Self {
+        Self(Vec::with_capacity(1))
+    }
+
     /// Whether it is a function definition.
     pub fn defines(&self) -> bool {
         let first = self

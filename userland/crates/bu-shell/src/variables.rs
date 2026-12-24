@@ -124,6 +124,12 @@ impl Variable {
         matches!(self.value, Value::List(_) | Value::Map(_))
     }
 
+    /// Whether it is text without an attribute that an assignment looks at.
+    fn is_plain(&self) -> bool {
+        let changes = self.readonly || self.integer || self.reference;
+        !changes && self.letters.is_none() && self.own.is_none() && !self.is_array()
+    }
+
     /// The attributes as `declare` spells them.
     pub fn attributes(&self) -> String {
         let letters = self.letters;
@@ -718,6 +724,16 @@ impl Shell {
 
     /// Set a variable. An assignment to a read-only one ends a script.
     pub fn assign(&mut self, name: &[u8], value: Bytes) -> Flow {
+        let all = self.option(Opt::AllExport);
+        // Most assignments change the text of a variable without attributes.
+        if let Some(variable) = self.variables.get_mut(name).filter(|v| v.is_plain()) {
+            if !matches!(name, b"PATH" | b"POSIXLY_CORRECT" | b"OPTIND") {
+                variable.export |= all;
+                variable.bare = false;
+                variable.value = Value::Text(value);
+                return Ok(());
+            }
+        }
         if self.is_reference(name) {
             let (target, subscript) = self.follow(name);
             if subscript.is_none() && target == name {

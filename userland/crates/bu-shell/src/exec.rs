@@ -29,6 +29,9 @@ use std::{
 
 /// sh(1p) gives this status when the shell cannot read its commands.
 const READ_ERROR: i32 = 128;
+/// The turn of a loop, or the command of a script, from which on the shell
+/// keeps memory for more of them.
+const LONG_LOOP: u64 = 100;
 
 /// Where a command name was found.
 pub enum Found {
@@ -66,6 +69,7 @@ impl Shell {
                 self.settle_history();
                 recorded = 0;
             }
+            self.count_turn();
             let command = Parser::new(input, self).complete_command();
             if let Some(unwind) = self.unwind.take() {
                 input.resume();
@@ -892,8 +896,16 @@ impl Shell {
         self.iteration_of(|shell| shell.list(body, false))
     }
 
+    fn count_turn(&mut self) {
+        self.turns += 1;
+        if self.turns == LONG_LOOP {
+            crate::hold_pages();
+        }
+    }
+
     /// Run part of a loop and report whether the loop ends.
     fn iteration_of(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow<bool> {
+        self.count_turn();
         match run(self) {
             // No later command could end the loop.
             Ok(()) | Err(Unwind::Continue(1)) => Ok(self.skips()),
@@ -935,7 +947,11 @@ impl Shell {
             self.status = self.substituted.unwrap_or(0);
             return Ok(());
         }
-        let last = if self.bash { words.last().cloned() } else { None };
+        let last = if self.bash {
+            words.last().cloned()
+        } else {
+            None
+        };
         let result = self.run_words(words, &simple.assignments, redirects, Lookup::All, tail);
         self.last_word = last.unwrap_or_default();
         self.restore(scope);
@@ -1034,7 +1050,11 @@ impl Shell {
             } else if self.lenient() {
                 self.status = status;
             } else {
-                return Err(if special { Unwind::Abort } else { Unwind::Discard });
+                return Err(if special {
+                    Unwind::Abort
+                } else {
+                    Unwind::Discard
+                });
             }
         }
         Ok(())
@@ -1108,7 +1128,10 @@ impl Shell {
             None => builtin.map_or(Run::File, Run::Builtin),
         };
         if let (Run::File, Lookup::Builtins) = (&run, lookup) {
-            self.error_about(&[b"builtin: ", &words[0][..]].concat(), "not a shell builtin");
+            self.error_about(
+                &[b"builtin: ", &words[0][..]].concat(),
+                "not a shell builtin",
+            );
             self.status = 1;
             return Ok(());
         }
@@ -1206,12 +1229,7 @@ impl Shell {
         Ok(())
     }
 
-    pub fn call(
-        &mut self,
-        function: &Function,
-        mut words: Vec<Bytes>,
-        given: Vec<Bytes>,
-    ) -> Flow {
+    pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>, given: Vec<Bytes>) -> Flow {
         use crate::input::Host;
         if self.deep() {
             self.error_about(&words[0], "functions are nested too deeply");
@@ -1227,7 +1245,10 @@ impl Shell {
             });
         }
         let fixed = self.fixed_line.take();
-        let traps = self.traps.pseudo.then(|| self.set_aside_pseudo(function.trace));
+        let traps = self
+            .traps
+            .pseudo
+            .then(|| self.set_aside_pseudo(function.trace));
         let parameters = std::mem::replace(&mut self.parameters, words);
         let loops = std::mem::take(&mut self.loops);
         self.returns += 1;
@@ -1344,12 +1365,7 @@ impl Shell {
         self.execute_with(words, found, &environment)
     }
 
-    pub fn execute_with(
-        &mut self,
-        words: &[Bytes],
-        found: Found,
-        environment: &[CString],
-    ) -> Flow {
+    pub fn execute_with(&mut self, words: &[Bytes], found: Found, environment: &[CString]) -> Flow {
         let path = match found {
             Found::Path(path) => path,
             Found::Denied(path) => {

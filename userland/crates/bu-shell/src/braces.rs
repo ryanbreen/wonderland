@@ -233,7 +233,9 @@ pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -
             if rest.is_empty() || slash {
                 mark_tildes(&mut parts, false);
             }
-            let only_parts = made[start.len()..].iter().all(|m| matches!(m, Made::Part(_)));
+            let only_parts = made[start.len()..]
+                .iter()
+                .all(|m| matches!(m, Made::Part(_)));
             if only_parts {
                 each(&parts.iter().chain(rest).collect::<Vec<_>>())?;
                 continue;

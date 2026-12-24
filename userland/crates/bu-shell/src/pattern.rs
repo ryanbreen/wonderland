@@ -171,23 +171,90 @@ fn fold(unit: Unit) -> Unit {
     }
 }
 
+/// Places in a text, each before the character with its number, as a set of
+/// bits. Those of a short text need no memory of their own.
+#[derive(Clone)]
+struct Places {
+    /// The place at the end of the text.
+    last: usize,
+    first: u64,
+    others: Vec<u64>,
+}
+
+impl Places {
+    fn none(last: usize) -> Self {
+        Self {
+            last,
+            first: 0,
+            others: vec![0; last / 64],
+        }
+    }
+    fn only(last: usize, place: usize) -> Self {
+        let mut own = Self::none(last);
+        own.add(place);
+        own
+    }
+    fn words(&mut self) -> impl Iterator<Item = &mut u64> {
+        std::iter::once(&mut self.first).chain(&mut self.others)
+    }
+    fn word(&self, index: usize) -> u64 {
+        match index {
+            0 => self.first,
+            _ => self.others[index - 1],
+        }
+    }
+    fn add(&mut self, place: usize) {
+        let bit = 1 << (place % 64);
+        match place / 64 {
+            0 => self.first |= bit,
+            index => self.others[index - 1] |= bit,
+        }
+    }
+    fn add_all(&mut self, other: &Self) {
+        for (index, word) in self.words().enumerate() {
+            *word |= other.word(index);
+        }
+    }
+    fn remove_all(&mut self, other: &Self) {
+        for (index, word) in self.words().enumerate() {
+            *word &= !other.word(index);
+        }
+    }
+    fn has(&self, place: usize) -> bool {
+        self.word(place / 64) >> (place % 64) & 1 != 0
+    }
+    /// The places in order.
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..=self.others.len()).flat_map(|index| {
+            let mut word = self.word(index);
+            std::iter::from_fn(move || {
+                let place = word.trailing_zeros() as usize;
+                word &= word.checked_sub(1)?;
+                Some(index * 64 + place)
+            })
+        })
+    }
+}
+
 /// Where a match of the tokens can end in the text, when it can start in the
-/// places of `at`. Each place is before the character with its number.
-fn ends(tokens: &[Token], text: &[Unit], mut at: Vec<bool>) -> Vec<bool> {
+/// places of `at`.
+fn ends(tokens: &[Token], text: &[Unit], mut at: Places) -> Places {
     for token in tokens {
-        let Some(first) = at.iter().position(|&here| here) else {
+        let Some(first) = at.iter().next() else {
             break;
         };
         at = match token {
             Token::Many => {
-                at[first..].fill(true);
+                (first..=at.last).for_each(|place| at.add(place));
                 at
             }
             Token::Group { kind, options } => group_ends(*kind, options, text, at),
             token => {
-                let mut next = vec![false; at.len()];
-                for (i, unit) in text.iter().enumerate().skip(first) {
-                    next[i + 1] = at[i] && token.matches(*unit);
+                let mut next = Places::none(at.last);
+                for place in at.iter() {
+                    if text.get(place).is_some_and(|unit| token.matches(*unit)) {
+                        next.add(place + 1);
+                    }
                 }
                 next
             }
@@ -196,12 +263,11 @@ fn ends(tokens: &[Token], text: &[Unit], mut at: Vec<bool>) -> Vec<bool> {
     at
 }
 
-fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Vec<bool>) -> Vec<bool> {
-    let once = |at: &[bool]| {
-        let mut all = vec![false; at.len()];
+fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Places) -> Places {
+    let once = |at: &Places| {
+        let mut all = Places::none(at.last);
         for tokens in options {
-            let ends = ends(tokens, text, at.to_vec());
-            all.iter_mut().zip(ends).for_each(|(all, end)| *all |= end);
+            all.add_all(&ends(tokens, text, at.clone()));
         }
         all
     };
@@ -209,35 +275,29 @@ fn group_ends(kind: char, options: &[Vec<Token>], text: &[Unit], at: Vec<bool>) 
         '@' => once(&at),
         '?' => {
             let mut all = once(&at);
-            all.iter_mut().zip(at).for_each(|(all, here)| *all |= here);
+            all.add_all(&at);
             all
         }
         '!' => {
-            let mut all = vec![false; at.len()];
-            for start in (0..at.len()).filter(|&i| at[i]) {
-                let mut from = vec![false; at.len()];
-                from[start] = true;
-                let ends = once(&from);
-                for (all, end) in all.iter_mut().zip(ends).skip(start) {
-                    *all |= !end;
-                }
+            let mut all = Places::none(at.last);
+            for start in at.iter() {
+                let ends = once(&Places::only(at.last, start));
+                let others = (start..=at.last).filter(|&end| !ends.has(end));
+                others.for_each(|end| all.add(end));
             }
             all
         }
         _ => {
-            let mut all = if kind == '*' {
-                at.clone()
-            } else {
-                vec![false; at.len()]
-            };
+            let mut all = Places::none(at.last);
+            if kind == '*' {
+                all.add_all(&at);
+            }
             let mut new = at;
-            while new.contains(&true) {
+            while new.iter().next().is_some() {
                 new = once(&new);
-                for (all, new) in all.iter_mut().zip(&mut new) {
-                    // Only a place that is new can lead to others.
-                    *new &= !*all;
-                    *all |= *new;
-                }
+                // Only a place that is new can lead to others.
+                new.remove_all(&all);
+                all.add_all(&new);
             }
             all
         }
@@ -404,7 +464,8 @@ impl Pattern {
 
     /// The whole pattern as text, when it has no special characters.
     fn literal(&self) -> Option<Vec<u8>> {
-        if self.folds {
+        let plain = |token: &Token| matches!(token, Token::One(_));
+        if self.folds || !self.tokens.iter().all(plain) {
             return None;
         }
         let mut text = bu_bytes::ByteString::default();
@@ -490,9 +551,7 @@ impl Pattern {
         }
         if self.has_groups() {
             let units: Vec<_> = self.units(text).collect();
-            let mut at = vec![false; units.len() + 1];
-            at[0] = true;
-            return ends(&self.tokens, &units, at)[units.len()];
+            return self.matches_units(&units);
         }
         let mut whole = false;
         self.scan(self.units(text), false, |len| {
@@ -518,14 +577,12 @@ impl Pattern {
                 turned = reversed(&self.tokens);
                 tokens = &turned;
             }
-            let mut at = vec![false; units.len() + 1];
-            at[0] = true;
-            let ends = ends(tokens, &units, at);
-            let mut ends = ends.into_iter().enumerate().filter(|(_, end)| *end);
+            let ends = ends(tokens, &units, Places::only(units.len(), 0));
+            let mut ends = ends.iter();
             let end = if longest { ends.last() } else { ends.next() };
             // The width of the text itself, which can have another case.
             let own = self.charset.units(text);
-            return end.map(|(count, _)| {
+            return end.map(|count| {
                 if suffix {
                     own.rev().take(count).map(Unit::width).sum()
                 } else {
@@ -570,9 +627,8 @@ impl Pattern {
     }
 
     fn matches_units(&self, units: &[Unit]) -> bool {
-        let mut at = vec![false; units.len() + 1];
-        at[0] = true;
-        ends(&self.tokens, units, at)[units.len()]
+        let start = Places::only(units.len(), 0);
+        ends(&self.tokens, units, start).has(units.len())
     }
 
     /// Remove the shortest or longest part that matches at one end.
@@ -655,9 +711,12 @@ fn find_text(text: &[u8], own: &[u8]) -> Option<usize> {
 /// Whether a field can name more than itself.
 pub fn is_active(text: &Text, groups: bool) -> bool {
     let bytes = text.bytes();
-    let opens = |i: usize| groups && bytes.get(i + 1) == Some(&b'(');
-    bytes.iter().enumerate().any(|(i, b)| {
-        (b"*?[".contains(b) || b"+@!".contains(b) && opens(i)) && !text.is_quoted(i)
+    let mut active = (0..bytes.len()).filter(|&i| !text.is_quoted(i));
+    active.any(|i| match bytes[i] {
+        b'*' | b'?' => true,
+        b'[' => bytes[i + 1..].contains(&b']'),
+        b'+' | b'@' | b'!' => groups && bytes.get(i + 1) == Some(&b'('),
+        _ => false,
     })
 }
 
@@ -785,9 +844,9 @@ fn walk(
         .map(|(i, unit)| (unit, text.is_quoted(start + i)))
         .collect();
     // Only `**` and groups are special without these.
-    let plain = !chars.iter().any(|(unit, quoted)| {
-        !quoted && unit.scalar().is_some_and(|c| "*?[\\+@!".contains(c))
-    });
+    let plain = !chars
+        .iter()
+        .any(|(unit, quoted)| !quoted && unit.scalar().is_some_and(|c| "*?[\\+@!".contains(c)));
     let pattern = Pattern::from_chars(chars, how.rules);
     if plain && how.rules.folds {
         prefix.extend(&bytes[start..end]);

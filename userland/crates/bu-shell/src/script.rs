@@ -13,8 +13,9 @@ pub struct Script {
     /// Out of the way of the numbers that scripts use. The shell moves it if
     /// the script wants this one.
     pub fd: i32,
-    /// What was read and not yet used.
+    /// What was read, of which the part before `next` is used.
     text: Bytes,
+    next: usize,
 }
 
 impl Script {
@@ -24,11 +25,14 @@ impl Script {
         Ok(Self {
             fd,
             text: Vec::new(),
+            next: 0,
         })
     }
 
     /// Read more text, and report whether there was any.
     fn fill(&mut self) -> io::Result<bool> {
+        self.text.drain(..self.next);
+        self.next = 0;
         let mut block = [0; 4096];
         loop {
             match sys::read(self.fd, &mut block) {
@@ -52,12 +56,13 @@ impl Script {
     fn line(&mut self) -> io::Result<Option<Bytes>> {
         let mut seen = 0;
         loop {
-            let end = self.text[seen..].iter().position(|&b| b == b'\n');
-            if let Some(end) = end {
-                let rest = self.text.split_off(seen + end + 1);
-                return Ok(Some(std::mem::replace(&mut self.text, rest)));
+            let rest = &self.text[self.next..];
+            if let Some(end) = rest[seen..].iter().position(|&b| b == b'\n') {
+                let line = rest[..=seen + end].to_vec();
+                self.next += line.len();
+                return Ok(Some(line));
             }
-            seen = self.text.len();
+            seen = rest.len();
             if !self.fill()? {
                 let last = std::mem::take(&mut self.text);
                 return Ok((!last.is_empty()).then_some(last));

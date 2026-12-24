@@ -259,6 +259,20 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.status
 }
 
+/// Make room for a long loop, with many free blocks of each common size. An
+/// allocator such as that of musl gives a page back once its last block is
+/// free. A loop that needs one more block than a page has asked the kernel for
+/// the next page in every turn, which could take four fifths of its time.
+pub fn hold_pages() {
+    const SIZES: [usize; 19] = [
+        12, 28, 44, 60, 76, 92, 108, 124, 140, 190, 236, 316, 396, 492, 572, 668, 796, 1004, 1148,
+    ];
+    for size in SIZES {
+        let mut blocks: Vec<_> = (0..24).map(|_| Vec::<u8>::with_capacity(size)).collect();
+        std::mem::forget(std::hint::black_box(blocks.pop()));
+    }
+}
+
 /// Run the commands of the input until it ends or one of them leaves the shell.
 fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
     loop {

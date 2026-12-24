@@ -6,8 +6,7 @@ use crate::{
     ast::{Bytes, Command},
     builtins::{letters, usage, write_out},
     exec::Lookup,
-    options,
-    quote,
+    options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
     toggles,
     variables::{Item, Own},
@@ -86,7 +85,9 @@ impl Shell {
         self.last_word.clone_from(&own);
         let text = |text: &str| Value::Text(text.into());
         let level = inherited(self, b"SHLVL");
-        let level = std::str::from_utf8(&level).ok().and_then(|n| n.parse::<i64>().ok());
+        let level = std::str::from_utf8(&level)
+            .ok()
+            .and_then(|n| n.parse::<i64>().ok());
         // One that is too high starts over, as the original's does.
         let level = level.map_or(1, |level| level.saturating_add(1).max(0));
         let level = if level >= 1000 { 1 } else { level };
@@ -163,7 +164,10 @@ impl Shell {
             let variable = Variable {
                 export: list && old.is_some_and(|v| v.export),
                 readonly: list,
-                integer: matches!(own, Own::Process | Own::Random | Own::Seconds | Own::StrongRandom),
+                integer: matches!(
+                    own,
+                    Own::Process | Own::Random | Own::Seconds | Own::StrongRandom
+                ),
                 own: Some(own),
                 ..Variable::default()
             };
@@ -457,7 +461,10 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 return Ok(128 + shell.traps.interrupting().unwrap_or(0));
             }
             Err(error) => {
-                shell.error_about(&[command.as_bytes(), b": read error"].concat(), &file_error(&error));
+                shell.error_about(
+                    &[command.as_bytes(), b": read error"].concat(),
+                    &file_error(&error),
+                );
                 return Ok(1);
             }
         };
@@ -705,9 +712,8 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         return Ok(0);
     }
-    let reusable = |name: &[u8], path: &[u8]| {
-        [b"builtin hash -p ", path, b" ", name, b"\n"].concat()
-    };
+    let reusable =
+        |name: &[u8], path: &[u8]| [b"builtin hash -p ", path, b" ", name, b"\n"].concat();
     if names.is_empty() && !has(b'r') {
         if has(b'd') || has(b't') {
             let letter = if has(b'd') { "-d" } else { "-t" };
@@ -817,4 +823,3 @@ fn told(wrong: &Wrong, bracket: bool) -> String {
     };
     format!("{}: {reason}", String::from_utf8_lossy(word))
 }
-

@@ -12,8 +12,7 @@ use crate::{
     script::Script,
     shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
     toggles::{self, Toggle},
-    traps,
-    umask,
+    traps, umask,
     variables::Item,
 };
 use bu_diag::{file_error, NOT_FOUND, TROUBLE};
@@ -159,7 +158,9 @@ pub fn find(name: &[u8]) -> Option<&'static Builtin> {
 
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
-    let own = BASH.iter().find(|b| shell.bash && b.name.as_bytes() == name);
+    let own = BASH
+        .iter()
+        .find(|b| shell.bash && b.name.as_bytes() == name);
     own.or_else(|| find(name))
 }
 
@@ -612,8 +613,7 @@ fn exec_command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// The same for bash, with a name and an environment for the program.
 fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    const SYNOPSIS: &str =
-        "[-cl] [-a name] [command [argument ...]] [redirection ...]";
+    const SYNOPSIS: &str = "[-cl] [-a name] [command [argument ...]] [redirection ...]";
     let (mut clean, mut login, mut name) = (false, false, None);
     let mut words = &args[1..];
     while let Some(mut group) = words.first().and_then(|word| word.strip_prefix(b"-")) {
@@ -1267,8 +1267,7 @@ impl Reading {
                     escaped.push(false);
                 }
             }
-            let continued =
-                end == End::Delimiter && (self.exact || std::mem::take(&mut backslash));
+            let continued = end == End::Delimiter && (self.exact || std::mem::take(&mut backslash));
             if end != End::Full && !continued {
                 return Ok((line, escaped, end));
             }
