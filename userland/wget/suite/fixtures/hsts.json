@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "known", "kind": "file", "text": "# HSTS 1.0 Known Hosts database for GNU Wget.\n# <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>\nlocalhost\t49433\t0\t1700000000\t9999999999\n"}
+  ]
+}

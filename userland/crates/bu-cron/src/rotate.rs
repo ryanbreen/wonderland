@@ -1,20 +1,27 @@
-//! Numbered archives and logrotate(8) version 2 state.
+//! Log rotation as logrotate(8) does it: numbered or dated archives, scripts, and the
+//! version 2 state file.
 use super::{Timestamp, Zone};
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, Write},
+    fmt::Write as _,
+    fs::{self, File, FileTimes, OpenOptions},
+    io::{self, BufReader, Read, Write},
     os::{
         fd::{AsFd, AsRawFd},
         unix::{
-            ffi::OsStrExt,
+            ffi::{OsStrExt, OsStringExt},
             fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+            process::CommandExt,
         },
     },
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
+mod config;
+use config::{command_name, parent, Interval, Reader, Rule, Set};
+
 pub struct Options<'a> {
     pub state: &'a Path,
     pub force: bool,
@@ -23,208 +30,76 @@ pub struct Options<'a> {
     pub skip: bool,
     pub wait: bool,
     pub log: Option<&'a OsStr>,
+    /// The command that sends mail.
+    pub mail: &'a OsStr,
 }
-#[derive(Clone, Copy)]
-enum Interval {
-    Size(u64),
-    Hourly,
-    Daily,
-    Weekly,
-    Monthly,
-    Yearly,
+/// Something that was reported already. The run goes on with the next log.
+struct Failed;
+type Step<T = ()> = Result<T, Failed>;
+
+fn why(e: &io::Error) -> String {
+    bu_diag::file_error(e)
 }
-#[derive(Clone)]
-struct Rule {
-    interval: Interval,
-    keep: u32,
-    create: Option<u32>,
-    copy: bool,
-    truncate: bool,
-    empty: bool,
-    missing: bool,
-    gzip: bool,
-    delay: bool,
-    min: u64,
-    max: Option<u64>,
+fn invalid() -> io::Error {
+    io::ErrorKind::InvalidData.into()
 }
-impl Default for Rule {
-    fn default() -> Self {
-        Self {
-            interval: Interval::Size(1048576),
-            keep: 0,
-            create: None,
-            copy: false,
-            truncate: false,
-            empty: true,
-            missing: false,
-            gzip: false,
-            delay: false,
-            min: 0,
-            max: None,
+/// Where the messages go: standard error, the file of --log, or syslog.
+pub struct Reporter<'a> {
+    verbose: bool,
+    log: Option<File>,
+    syslog: bool,
+    _name: std::marker::PhantomData<&'a ()>,
+}
+impl Reporter<'_> {
+    fn keep(&mut self, message: &str) {
+        if let Some(f) = self.log.as_mut() {
+            let _ = writeln!(f, "{message}");
+        }
+        if self.syslog && !message.trim().is_empty() {
+            // LOG_USER | LOG_INFO
+            let _ = bu_syslog::local(14, b"logrotate", message.as_bytes());
         }
     }
+    /// A message for -v.
+    fn tell(&mut self, message: &str) {
+        if self.verbose {
+            let _ = writeln!(io::stderr(), "{message}");
+        }
+        self.keep(message);
+    }
+    fn always(&mut self, message: &str) {
+        let _ = writeln!(io::stderr(), "{message}");
+        self.keep(message);
+    }
+    fn warn(&mut self, message: &str) {
+        self.always(&format!("warning: {message}"));
+    }
+    fn error(&mut self, message: &str) {
+        self.always(&format!("error: {message}"));
+    }
+    fn fail<T>(&mut self, message: &str) -> Step<T> {
+        self.error(message);
+        Err(Failed)
+    }
 }
-fn bad() -> io::Error {
-    io::Error::other("invalid or unsupported logrotate directive")
-}
-fn number(s: &[u8]) -> io::Result<u64> {
-    let (s, factor) = match s {
-        [n @ .., b'k' | b'K'] => (n, 1024),
-        [n @ .., b'M'] => (n, 1 << 20),
-        [n @ .., b'G'] => (n, 1 << 30),
-        _ => (s, 1),
+/// The ID of a name in /etc/passwd or /etc/group, or of a number that is in there.
+fn account(file: &[u8], name: &[u8]) -> Option<u32> {
+    let data = fs::read(OsStr::from_bytes(file)).ok()?;
+    let entry = |line: &[u8]| {
+        let mut fields = line.split(|b| *b == b':');
+        let found = fields.next()?.to_vec();
+        let id = std::str::from_utf8(fields.nth(1)?)
+            .ok()?
+            .parse::<u32>()
+            .ok()?;
+        Some((found, id))
     };
-    std::str::from_utf8(s)
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .and_then(|n| n.checked_mul(factor))
-        .ok_or_else(bad)
-}
-fn words(mut line: &[u8]) -> io::Result<Vec<&[u8]>> {
-    let mut out = Vec::new();
-    while !line.is_empty() {
-        let (word, rest) = if matches!(line[0], b'"' | b'\'') {
-            let end = line[1..]
-                .iter()
-                .position(|c| *c == line[0])
-                .ok_or_else(bad)?
-                + 1;
-            (&line[1..end], &line[end + 1..])
-        } else {
-            line.split_at(
-                line.iter()
-                    .position(u8::is_ascii_whitespace)
-                    .unwrap_or(line.len()),
-            )
-        };
-        if word.is_empty() || word.contains(&0) {
-            return Err(bad());
-        }
-        out.push(word);
-        line = rest.trim_ascii_start()
+    let entries: Vec<_> = data.split(|b| *b == b'\n').filter_map(entry).collect();
+    if let Some((_, id)) = entries.iter().find(|(n, _)| n == name) {
+        return Some(*id);
     }
-    Ok(out)
-}
-fn expand(path: &Path) -> io::Result<Vec<PathBuf>> {
-    let base = path.file_name().ok_or_else(bad)?;
-    if !base.as_bytes().iter().any(|b| b"*?[".contains(b)) {
-        return Ok(vec![path.into()]);
-    }
-    let mut found = Vec::new();
-    let parent = path
-        .parent()
-        .filter(|x| !x.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    for entry in fs::read_dir(parent)? {
-        let e = entry?;
-        if !e.file_name().as_bytes().starts_with(b".") && bu_walk::matches(base, e.file_name()) {
-            found.push(e.path())
-        }
-    }
-    found.sort();
-    Ok(found)
-}
-fn config(
-    path: &Path,
-    defaults: &mut Rule,
-    rules: &mut BTreeMap<PathBuf, Rule>,
-    depth: usize,
-) -> io::Result<()> {
-    if depth > 16 {
-        return Err(bad());
-    }
-    if path.is_dir() {
-        let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|e| e.file_name());
-        for e in entries {
-            if e.file_type()?.is_file() && !e.file_name().as_bytes().starts_with(b".") {
-                config(&e.path(), defaults, rules, depth + 1)?
-            }
-        }
-        return Ok(());
-    }
-    let data = fs::read(path)?;
-    let mut paths = Vec::new();
-    let mut local = None;
-    for line in data.split(|b| *b == b'\n').map(<[u8]>::trim_ascii) {
-        if line.is_empty() || line.starts_with(b"#") {
-            continue;
-        }
-        if line == b"}" {
-            let rule: Rule = local.take().ok_or_else(bad)?;
-            for path in paths.drain(..) {
-                if rules.insert(path, rule.clone()).is_some() {
-                    return Err(io::Error::other("duplicate log entry"));
-                }
-            }
-            continue;
-        }
-        if local.is_none() && (line.ends_with(b"{") || matches!(line[0], b'/' | b'"' | b'\'')) {
-            let header = line.strip_suffix(b"{").unwrap_or(line).trim_ascii();
-            for word in words(header)? {
-                paths.extend(expand(Path::new(OsStr::from_bytes(word)))?)
-            }
-            if line.ends_with(b"{") {
-                local = Some(defaults.clone())
-            }
-            continue;
-        }
-        let rule = local.as_mut().unwrap_or(defaults);
-        match words(line)?.as_slice() {
-            [b"include", file] if depth < 16 => {
-                config(Path::new(OsStr::from_bytes(file)), rule, rules, depth + 1)?
-            }
-            [b"size", s] => rule.interval = Interval::Size(number(s)?),
-            [b"minsize", s] => rule.min = number(s)?,
-            [b"maxsize", s] => rule.max = Some(number(s)?),
-            [b"hourly"] => rule.interval = Interval::Hourly,
-            [b"daily"] => rule.interval = Interval::Daily,
-            [b"weekly"] => rule.interval = Interval::Weekly,
-            [b"monthly"] => rule.interval = Interval::Monthly,
-            [b"yearly"] => rule.interval = Interval::Yearly,
-            [b"rotate", n] => {
-                rule.keep = u32::try_from(number(n)?)
-                    .ok()
-                    .filter(|n| *n <= 100000)
-                    .ok_or_else(bad)?
-            }
-            [b"create"] => rule.create = Some(u32::MAX),
-            [b"create", mode] => {
-                rule.create = Some(
-                    u32::from_str_radix(std::str::from_utf8(mode).map_err(|_| bad())?, 8)
-                        .ok()
-                        .filter(|m| *m <= 0o7777)
-                        .ok_or_else(bad)?,
-                )
-            }
-            [b"nocreate"] => rule.create = None,
-            [b"copytruncate"] => {
-                rule.copy = true;
-                rule.truncate = true
-            }
-            [b"copy"] => {
-                rule.copy = true;
-                rule.truncate = false
-            }
-            [b"nocopy"] | [b"nocopytruncate"] => {
-                rule.copy = false;
-                rule.truncate = false
-            }
-            [b"compress"] => rule.gzip = true,
-            [b"nocompress"] => rule.gzip = false,
-            [b"delaycompress"] => rule.delay = true,
-            [b"nodelaycompress"] => rule.delay = false,
-            [b"missingok"] => rule.missing = true,
-            [b"nomissingok"] => rule.missing = false,
-            [b"ifempty"] => rule.empty = true,
-            [b"notifempty"] => rule.empty = false,
-            _ => return Err(bad()),
-        }
-    }
-    if local.is_some() || !paths.is_empty() {
-        return Err(bad());
-    }
-    Ok(())
+    let number = std::str::from_utf8(name).ok()?.parse::<u32>().ok()?;
+    entries.iter().map(|e| e.1).find(|id| *id == number)
 }
 fn safe() -> OpenOptions {
     let mut o = OpenOptions::new();
@@ -238,274 +113,1499 @@ fn regular(file: &File) -> io::Result<()> {
     }
     Ok(())
 }
-fn archive(path: &Path, n: u32, gzip: bool) -> PathBuf {
+fn exists(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+fn joined(path: &Path, tail: &[u8]) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
-    s.push(format!(".{n}"));
-    if gzip {
-        s.push(".gz")
-    }
+    s.push(OsStr::from_bytes(tail));
     s.into()
 }
-fn create_like(path: &Path, original: &fs::Metadata, mode: u32) -> io::Result<File> {
+/// A new file that nobody else can open before it has its owner and its mode.
+fn create_as(path: &Path, uid: u32, gid: u32, mode: u32) -> io::Result<File> {
     let file = safe().create_new(true).write(true).mode(0o600).open(path)?;
-    let created = file.metadata()?;
-    if (created.uid(), created.gid()) != (original.uid(), original.gid()) {
-        std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()))?;
-    }
-    file.set_permissions(fs::Permissions::from_mode(mode))?;
-    Ok(file)
-}
-
-fn compress(path: &Path) -> io::Result<()> {
-    let mut input = safe().read(true).open(path)?;
-    regular(&input)?;
-    let mut name = path.as_os_str().to_owned();
-    name.push(".gz");
-    let meta = input.metadata()?;
-    let mut out = create_like(Path::new(&name), &meta, meta.mode() & 0o777)?;
-    if let Err(e) = bu_flate::encode(&mut input, &mut out, bu_flate::Format::Gzip, 6, None, 0)
-        .and_then(|_| out.sync_all())
-    {
-        fs::remove_file(name)?;
+    let set = || {
+        let made = file.metadata()?;
+        if (made.uid(), made.gid()) != (uid, gid) {
+            std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
+        }
+        file.set_permissions(fs::Permissions::from_mode(mode))
+    };
+    if let Err(e) = set() {
+        fs::remove_file(path)?;
         return Err(e);
     }
-    fs::remove_file(path)
+    Ok(file)
 }
-impl Rule {
-    fn rotate(&self, path: &Path, meta: &fs::Metadata) -> io::Result<()> {
-        let mode = meta.mode() & 0o777;
-        let first = archive(path, 1, false);
-        if self.keep > 0 {
-            for i in (1..=self.keep).rev() {
-                let src = archive(path, i, self.gzip && (!self.delay || i > 1));
-                if !src.try_exists()? {
-                    continue;
-                }
-                if i == self.keep {
-                    fs::remove_file(src)?
-                } else {
-                    let next = archive(path, i + 1, self.gzip);
-                    if self.gzip && self.delay && i == 1 {
-                        compress(&src)?;
-                        fs::rename(archive(path, i, true), next)?
-                    } else {
-                        fs::rename(src, next)?
+fn create_like(path: &Path, m: &fs::Metadata) -> io::Result<File> {
+    create_as(path, m.uid(), m.gid(), m.mode() & 0o7777)
+}
+
+const HEADER: &[u8] = b"logrotate state -- version 2";
+const HEADER_1: &[u8] = b"logrotate state -- version 1";
+/// A local time: the year, month, day, hour, minute, and second.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Stamp([u32; 6]);
+impl Stamp {
+    fn parse(s: &[u8]) -> io::Result<Self> {
+        let s = std::str::from_utf8(s).map_err(|_| invalid())?;
+        let mut out = [0; 6];
+        let mut n = 0;
+        for field in s.split(['-', ':']) {
+            *out.get_mut(n).ok_or_else(invalid)? = field.parse().map_err(|_| invalid())?;
+            n += 1;
+        }
+        let [y, m, d, h, min, sec] = out;
+        let sane = (1900..10000).contains(&y)
+            && (1..13).contains(&m)
+            && (1..32).contains(&d)
+            && h < 24
+            && min < 60
+            && sec < 62;
+        if n < 3 || !sane {
+            return Err(invalid());
+        }
+        Ok(Self(out))
+    }
+    /// Days since 1970, for the difference and for the day of the week.
+    fn day(self) -> i64 {
+        let [y, m, d, ..] = self.0.map(i64::from);
+        // The year starts in March, so that a leap day is its last day.
+        let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+        let years = y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400);
+        years + (153 * m + 2) / 5 + d - 1 - 719468
+    }
+    fn weekday(self) -> i64 {
+        (self.day() + 4).rem_euclid(7)
+    }
+    fn hour(self) -> i64 {
+        self.day() * 24 + i64::from(self.0[3])
+    }
+    fn hour_start(self) -> Self {
+        let [y, m, d, h, ..] = self.0;
+        Self([y, m, d, h, 0, 0])
+    }
+    fn shown(self) -> String {
+        let [y, m, d, h, min, _] = self.0;
+        format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}")
+    }
+}
+impl std::fmt::Display for Stamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [y, m, d, h, min, s] = self.0;
+        write!(f, "{y}-{m}-{d}-{h}:{min}:{s}")
+    }
+}
+type State = BTreeMap<OsString, Stamp>;
+/// The entries, and the numbers of the lines that are not one.
+fn read_state(data: &[u8]) -> io::Result<(State, Vec<usize>)> {
+    let mut state = State::new();
+    let mut bad = Vec::new();
+    if data.is_empty() {
+        return Ok((state, bad));
+    }
+    let mut lines = data.split(|b| *b == b'\n');
+    if !lines.next().is_some_and(|l| l == HEADER || l == HEADER_1) {
+        return Err(invalid());
+    }
+    for (n, line) in lines.enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let entry = line.iter().rposition(|b| *b == b' ').and_then(|i| {
+            let name = match line[..i].trim_ascii() {
+                [b'"', inner @ .., b'"'] => {
+                    let mut out = Vec::new();
+                    let mut bytes = inner.iter();
+                    while let Some(&b) = bytes.next() {
+                        out.push(if b == b'\\' { *bytes.next()? } else { b });
                     }
+                    out
+                }
+                s if !s.is_empty() && !s.contains(&b'"') => s.to_vec(),
+                _ => return None,
+            };
+            Some((name, Stamp::parse(&line[i + 1..]).ok()?))
+        });
+        match entry {
+            Some((name, stamp)) => {
+                state.insert(OsString::from_vec(name), stamp);
+            }
+            None => bad.push(n + 2),
+        }
+    }
+    Ok((state, bad))
+}
+fn state_bytes(state: &State) -> Vec<u8> {
+    let mut out = [HEADER, b"\n"].concat();
+    for (name, stamp) in state {
+        out.push(b'"');
+        for &b in name.as_bytes() {
+            if matches!(b, b'"' | b'\\') {
+                out.push(b'\\');
+            }
+            out.push(b);
+        }
+        out.extend(format!("\" {stamp}\n").bytes());
+    }
+    out
+}
+/// Why a log stays, or `None` when it is due. `len` is its size and `age` its age in
+/// seconds.
+fn stays(rule: &Rule, len: u64, age: u64, last: Stamp, now: Stamp) -> Option<String> {
+    let gap = now.day() - last.day();
+    let ago = |what: &str| {
+        format!(
+            "log has been rotated at {}, which is less than a {what} ago",
+            last.shown()
+        )
+    };
+    let same = |n: usize| last.0[..n] == now.0[..n];
+    let reason = match rule.interval {
+        Interval::Size(n) => (len < n).then(|| "log size is below the 'size' threshold".into()),
+        _ if same(4) => Some("log has already been rotated".into()),
+        Interval::Hourly => None,
+        Interval::Daily => same(3).then(|| ago("day")),
+        Interval::Weekly(d) => {
+            let today = gap != 0 && d < 7 && now.weekday() == i64::from(d);
+            (!today && (0..7).contains(&gap)).then(|| ago("week"))
+        }
+        Interval::Monthly => same(2).then(|| ago("month")),
+        Interval::Yearly => same(1).then(|| ago("year")),
+    };
+    if rule.max.is_some_and(|n| len > n) {
+        return None;
+    }
+    if reason.is_some() {
+        return reason;
+    }
+    if len < rule.min {
+        return Some(
+            "'minsize' directive is used and the log size is smaller than the minsize value".into(),
+        );
+    }
+    if age / 86400 < rule.min_age {
+        return Some(
+            "'minage' directive is used and the log age is smaller than the minage days".into(),
+        );
+    }
+    None
+}
+/// The words of compressoptions, split as a shell splits quoted words.
+fn words(s: &[u8]) -> Vec<OsString> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut quote = None;
+    let mut open = false;
+    for &b in s {
+        match quote {
+            Some(q) if q == b => quote = None,
+            None if matches!(b, b'"' | b'\'') => {
+                quote = Some(b);
+                if !open {
+                    out.push(Vec::new());
+                }
+                open = true;
+            }
+            None if b.is_ascii_whitespace() => open = false,
+            _ => {
+                if !open {
+                    out.push(Vec::new());
+                }
+                open = true;
+                if let Some(w) = out.last_mut() {
+                    w.push(b);
                 }
             }
         }
-        if self.copy {
-            let mut src = safe().read(true).write(self.truncate).open(path)?;
-            regular(&src)?;
-            if self.keep > 0 {
-                let mut out = create_like(&first, meta, mode)?;
-                io::copy(&mut src, &mut out)?;
-                out.sync_all()?;
-            }
-            if self.truncate {
-                src.set_len(0)?
-            }
-        } else {
-            if self.keep == 0 {
-                fs::remove_file(path)?
-            } else {
-                if first.try_exists()? {
-                    return Err(io::Error::other("archive already exists"));
+    }
+    out.into_iter().map(OsString::from_vec).collect()
+}
+/// The date for dateext, and a pattern for the archives with another date.
+fn dated(rule: &Rule, now: i64, zone: &Zone) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let format = rule.date_format.as_deref().unwrap_or(match rule.interval {
+        Interval::Hourly => b"-%Y%m%d%H",
+        _ => b"-%Y%m%d",
+    });
+    let back = match (rule.yesterday, rule.hour_ago) {
+        (true, _) => 86400,
+        (_, true) => 3600,
+        _ => 0,
+    };
+    let time = Timestamp::new(now - back, 0).map_err(|_| invalid())?;
+    let (mut date, mut glob) = (Vec::new(), Vec::new());
+    let mut rest = format;
+    while let Some((&b, tail)) = rest.split_first() {
+        let digits = match tail.first() {
+            Some(b'Y') if b == b'%' => 4,
+            Some(b'm' | b'd' | b'H' | b'M' | b'S' | b'V') if b == b'%' => 2,
+            Some(b's') if b == b'%' => 10,
+            Some(b'z') if b == b'%' => 0,
+            _ => {
+                // Any other conversion stands for itself.
+                date.push(b);
+                if b"*?[\\".contains(&b) {
+                    glob.push(b'\\');
                 }
-                fs::rename(path, &first)?;
+                glob.push(b);
+                rest = tail;
+                continue;
             }
-            if let Some(m) = self.create {
-                create_like(path, meta, if m == u32::MAX { mode } else { m })?;
+        };
+        let conversion = format!("%{}", char::from(tail[0]));
+        let text = zone.format(time, &conversion).map_err(|_| invalid())?;
+        date.extend(text.bytes());
+        if digits == 0 {
+            glob.extend(b"[-+]");
+        }
+        for _ in 0..if digits == 0 { 4 } else { digits } {
+            glob.extend(b"[0-9]");
+        }
+        rest = &tail[1..];
+    }
+    Ok((date, glob))
+}
+
+/// One log that is due, and what the steps before the last one decided for it.
+struct Log {
+    path: PathBuf,
+    meta: fs::Metadata,
+    /// The name of the newest archive, before it is compressed.
+    archive: PathBuf,
+    dispose: Vec<PathBuf>,
+    /// Whether the log was put aside, so that the steps after that are due.
+    moved: bool,
+}
+struct Runner<'a> {
+    opts: &'a Options<'a>,
+    report: Reporter<'a>,
+    zone: Zone,
+    seconds: i64,
+    now: Stamp,
+    /// The groups to take back after `su`, while its account is in effect.
+    groups: Option<Vec<u32>>,
+}
+impl Runner<'_> {
+    fn enter(&mut self, user: Option<(u32, u32)>) -> Step {
+        use bu_sys::process::{setgroups, setresgid, setresuid};
+        let Some((uid, gid)) = user else {
+            return Ok(());
+        };
+        let euid = bu_sys::user_ids().1;
+        if euid != 0 {
+            if euid == uid {
+                return Ok(());
+            }
+            return self.report.fail(&format!(
+                "error switching euid from {euid} to {uid}: Operation not permitted"
+            ));
+        }
+        self.report.tell(&format!(
+            "switching euid from 0 to {uid} and egid from {} to {gid} (pid {})",
+            bu_sys::effective_gid(),
+            std::process::id()
+        ));
+        let change = || {
+            let before = bu_sys::privilege::groups()?;
+            setgroups(&[gid])?;
+            setresgid(bu_sys::real_gid(), gid, bu_sys::real_gid())?;
+            setresuid(0, uid, 0)?;
+            Ok::<_, io::Error>(before)
+        };
+        match change() {
+            Ok(before) => {
+                self.groups = Some(before);
+                Ok(())
+            }
+            Err(e) => {
+                let _ = setresgid(bu_sys::real_gid(), bu_sys::real_gid(), bu_sys::real_gid());
+                self.report
+                    .fail(&format!("error switching to user {uid}: {}", why(&e)))
             }
         }
-        if self.keep > 0 && self.gzip && !self.delay {
-            compress(&first)?
+    }
+    /// Take root back. Nothing can go on without it.
+    fn leave(&mut self) -> io::Result<()> {
+        use bu_sys::process::{setgroups, setresgid, setresuid};
+        if let Some(before) = self.groups.take() {
+            let gid = bu_sys::real_gid();
+            setresuid(0, 0, 0)?;
+            setresgid(gid, gid, gid)?;
+            setgroups(&before)?;
         }
         Ok(())
     }
-}
-const HEADER: &[u8] = b"logrotate state -- version 2";
-type State = BTreeMap<OsString, String>;
-fn read_state(file: &mut File) -> io::Result<State> {
-    let mut state = State::new();
-    let mut data = Vec::new();
-    file.read_to_end(&mut data)?;
-    if data.is_empty() {
-        return Ok(state);
-    }
-    let mut lines = data.split(|b| *b == b'\n');
-    if lines.next() != Some(HEADER) {
-        return Err(io::Error::other("invalid state file"));
-    }
-    for line in lines.filter(|s| !s.is_empty()) {
-        let end = line
-            .iter()
-            .rposition(|b| *b == b'"')
-            .filter(|i| *i > 0 && line.starts_with(b"\""))
-            .ok_or_else(bad)?;
-        let stamp = std::str::from_utf8(line[end + 1..].trim_ascii()).map_err(|_| bad())?;
-        state.insert(
-            OsStr::from_bytes(&line[1..end]).to_owned(),
-            stamp.to_owned(),
-        );
-    }
-    Ok(state)
-}
-fn due(interval: Interval, len: u64, last: &str, now: &str) -> io::Result<bool> {
-    let fields = |s: &str| {
-        s.split(['-', ':'])
-            .map(|f| f.parse::<u32>().map_err(|_| bad()))
-            .collect::<io::Result<Vec<_>>>()
-    };
-    let (a, b) = (fields(last)?, fields(now)?);
-    if a.len() < 4 || b.len() < 4 {
-        return Err(bad());
-    }
-    Ok(match interval {
-        Interval::Size(n) => len >= n,
-        Interval::Hourly => a[..4] != b[..4],
-        Interval::Daily => a[..3] != b[..3],
-        Interval::Monthly => a[..2] != b[..2],
-        Interval::Yearly => a[0] != b[0],
-        Interval::Weekly => {
-            let day = |v: &[u32]| -> io::Result<i64> {
-                let date = format!("{:04}-{:02}-{:02}", v[0], v[1], v[2]);
-                Ok(Zone::utc()
-                    .parse(&date, Timestamp::new(0, 0).map_err(|_| bad())?)
-                    .map_err(|_| bad())?
-                    .seconds()
-                    .div_euclid(86400))
-            };
-            (day(&a)? + 4).div_euclid(7) != (day(&b)? + 4).div_euclid(7)
+    /// Start a command: as the caller, or as the account of `su` for good.
+    fn run<T>(
+        &mut self,
+        cmd: &mut Command,
+        rule: &Rule,
+        as_user: bool,
+        act: impl FnOnce(&mut Command) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let switched = self.groups.is_some();
+        self.leave()?;
+        if let Some((uid, gid)) = rule.user.filter(|_| switched && as_user) {
+            cmd.uid(uid).gid(gid);
         }
-    })
-}
-impl Options<'_> {
-    pub fn execute(&self, files: &[&OsStr]) -> io::Result<()> {
-        let syslog = !self.debug && self.log == Some(OsStr::new("syslog"));
-        let mut log = if self.debug || syslog {
-            None
-        } else {
-            self.log
-                .map(|s| {
-                    let file = safe()
-                        .write(true)
-                        .create(true)
-                        .truncate(false)
-                        .mode(0o600)
-                        .open(s)?;
-                    regular(&file)?;
-                    file.set_len(0)?;
-                    Ok::<_, io::Error>(file)
-                })
-                .transpose()?
-        };
-        let mut report = |label: &[u8], name: &OsStr| -> io::Result<()> {
-            let msg = [label, name.as_bytes(), b"\n"].concat();
-            if self.verbose {
-                io::stderr().write_all(&msg)?
-            }
-            if syslog {
-                // LOG_USER | LOG_INFO
-                bu_syslog::local(14, b"logrotate", &msg[..msg.len() - 1])?;
-            }
-            if let Some(out) = log.as_mut() {
-                out.write_all(&msg)?
-            }
-            Ok(())
-        };
-        let mut rules = BTreeMap::new();
-        let mut defaults = Rule::default();
-        for file in files {
-            report(b"reading config file ", file)?;
-            config(Path::new(file), &mut defaults, &mut rules, 0)?
-        }
-        let mut state = State::new();
-        let mut handle = None;
-        if self.state != Path::new("/dev/null") && (!self.debug || self.state.try_exists()?) {
-            let mut f = safe()
-                .read(true)
-                .write(!self.debug)
-                .create(!self.debug)
-                .mode(0o600)
-                .open(self.state)?;
-            regular(&f)?;
-            if !self.skip && !self.debug {
-                if self.wait {
-                    bu_sys::launch::lock_number(f.as_raw_fd(), 2)?
-                } else {
-                    bu_sys::lock_exclusive(f.as_fd())?
-                }
-            }
-            state = read_state(&mut f)?;
-            handle = Some(f)
-        }
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_secs();
-        let now = Zone::load(std::env::var("TZ").ok().as_deref())
-            .and_then(|z| z.format(Timestamp::new(secs as i64, 0)?, "%Y-%m-%d-%H:%M:%S"))
-            .map_err(|_| bad())?;
-        let mut result = Ok(());
-        for (path, rule) in rules {
-            let attempt = (|| -> io::Result<()> {
-                let name = path.as_os_str();
-                if name.as_bytes().contains(&b'\n') || name.as_bytes().contains(&b'"') {
-                    return Err(bad());
-                }
-                report(b"considering log ", name)?;
-                let m = match fs::symlink_metadata(&path) {
-                    Err(e) if rule.missing && e.kind() == io::ErrorKind::NotFound => return Ok(()),
-                    r => r?,
-                };
-                if !m.is_file() || m.nlink() != 1 {
-                    return Err(io::Error::other("refusing linked or special log"));
-                }
-                let last = state.entry(name.to_owned()).or_insert_with(|| now.clone());
-                let rotate = (rule.empty || m.len() != 0)
-                    && (self.force
-                        || rule.max.is_some_and(|n| m.len() > n)
-                        || m.len() >= rule.min && due(rule.interval, m.len(), last, &now)?);
-                if rotate {
-                    report(b"log needs rotating", OsStr::new(""))?;
-                    if !self.debug {
-                        rule.rotate(&path, &m)?;
-                        last.clone_from(&now)
-                    }
-                } else {
-                    report(b"log does not need rotating", OsStr::new(""))?
-                }
-                Ok(())
-            })();
-            if result.is_ok() {
-                result = attempt;
-            }
-        }
-        if let Some(mut f) = handle.filter(|_| !self.debug) {
-            let mut bytes = HEADER.to_vec();
-            bytes.push(b'\n');
-            for (name, stamp) in state {
-                bytes.push(b'"');
-                bytes.extend(name.as_bytes());
-                writeln!(bytes, "\" {stamp}")?;
-            }
-            f.rewind()?;
-            f.write_all(&bytes)?;
-            f.set_len(bytes.len() as u64)?;
-            f.sync_all()?
+        let result = act(cmd);
+        if switched && self.enter(rule.user).is_err() {
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
         result
+    }
+    fn script(&mut self, rule: &Rule, text: &[u8], args: &[&[u8]]) -> bool {
+        if self.opts.debug {
+            let show = |i: usize| String::from_utf8_lossy(args.get(i).copied().unwrap_or(b""));
+            self.report.tell(&format!(
+                "running script with args {} {}: \"{}\"",
+                show(0),
+                show(1),
+                String::from_utf8_lossy(text)
+            ));
+            return true;
+        }
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg(OsStr::from_bytes(text))
+            .arg("logrotate_script")
+            .args(args.iter().map(|a| OsStr::from_bytes(a)));
+        match self.run(&mut cmd, rule, false, Command::status) {
+            Ok(s) => s.success(),
+            Err(e) => {
+                self.report
+                    .error(&format!("cannot run /bin/sh: {}", why(&e)));
+                false
+            }
+        }
+    }
+    fn describe(&mut self, set: &Set) {
+        let rule = &set.rule;
+        let mut s = format!(
+            "\nrotating pattern: {} ",
+            String::from_utf8_lossy(&set.pattern)
+        );
+        if self.opts.force {
+            s.push_str("forced from command line ");
+        } else {
+            match rule.interval {
+                Interval::Hourly => s.push_str("hourly "),
+                Interval::Daily => s.push_str("after 1 days "),
+                Interval::Weekly(_) => s.push_str("weekly "),
+                Interval::Monthly => s.push_str("monthly "),
+                Interval::Yearly => s.push_str("yearly "),
+                Interval::Size(n) => _ = write!(s, "{n} bytes "),
+            }
+        }
+        if let Some(d) = &rule.old_dir {
+            _ = write!(s, "olddir is {}, ", String::from_utf8_lossy(d));
+        }
+        s.push_str(if rule.empty {
+            "empty log files are rotated, "
+        } else {
+            "empty log files are not rotated, "
+        });
+        if rule.min > 0 {
+            _ = write!(s, "only log files >= {} bytes are rotated, ", rule.min);
+        }
+        if let Some(n) = rule.max {
+            _ = write!(s, "log files >= {n} are rotated earlier, ");
+        }
+        if rule.min_age > 0 {
+            _ = write!(
+                s,
+                "only log files older than {} days are rotated, ",
+                rule.min_age
+            );
+        }
+        if let Some(m) = &rule.mail {
+            _ = write!(s, "old logs mailed to {}, ", String::from_utf8_lossy(m));
+        }
+        let age = rule.max_age;
+        match rule.keep {
+            Some(0) => s.push_str("no old logs will be kept"),
+            None if age.is_none() => s.push_str("old logs are kept forever"),
+            keep => {
+                match keep {
+                    Some(n) => _ = write!(s, "({n} rotations), "),
+                    None => s.push_str("(unlimited rotations), "),
+                }
+                s.push_str("old logs are removed");
+                if let Some(d) = age {
+                    _ = write!(s, " after {d} days");
+                }
+            }
+        }
+        self.report.tell(&s);
+    }
+    /// The log, if it is due.
+    fn check(&mut self, path: &Path, rule: &Rule, state: &mut State) -> Step<Option<Log>> {
+        let name = path.display();
+        self.report.tell(&format!("considering log {name}"));
+        if path.as_os_str().as_bytes().contains(&b'\n') {
+            return self
+                .report
+                .fail(&format!("log name {name} holds a newline -- skipping"));
+        }
+        let meta = match fs::symlink_metadata(path) {
+            Ok(m) => Some(m),
+            Err(e) if rule.missing && e.kind() == io::ErrorKind::NotFound => {
+                self.report
+                    .tell(&format!("  log {name} does not exist -- skipping"));
+                None
+            }
+            Err(e) => {
+                return self
+                    .report
+                    .fail(&format!("stat of {name} failed: {}", why(&e)))
+            }
+        };
+        let last = match state.get(path.as_os_str()) {
+            Some(s) => *s,
+            None => {
+                self.report.tell("Creating new state");
+                let s = self.now.hour_start();
+                state.insert(path.as_os_str().to_owned(), s);
+                s
+            }
+        };
+        let Some(meta) = meta else { return Ok(None) };
+        // Whoever can write to the folder can replace the log while root works on it.
+        if rule.user.is_none() && bu_sys::user_ids().1 == 0 {
+            let open = fs::metadata(parent(path)).map_or(true, |m| {
+                m.mode() & 0o002 != 0 || m.mode() & 0o020 != 0 && m.gid() != 0
+            });
+            if open {
+                return self.report.fail(&format!("skipping \"{name}\" because parent directory has insecure permissions (It's world writable or writable by group which is not \"root\") Set \"su\" directive in config file to tell logrotate which user/group should be used for rotation."));
+            }
+        }
+        if meta.is_symlink() {
+            self.report.tell(&format!("  log {name} is symbolic link. Rotation of symbolic links is not allowed to avoid security issues -- skipping."));
+            return Ok(None);
+        }
+        if !meta.is_file() {
+            return self
+                .report
+                .fail(&format!("log {name} is not a regular file -- skipping"));
+        }
+        if meta.nlink() != 1 && !rule.links {
+            self.report.tell(&format!("  log {name} has multiple ({}) hard links. Rotation of files with multiple hard links is not allowed -- skipping.", meta.nlink()));
+            return Ok(None);
+        }
+        self.report.tell(&format!("  Now: {}", self.now.shown()));
+        self.report
+            .tell(&format!("  Last rotated at {}", last.shown()));
+        let age = self.seconds.saturating_sub(meta.mtime()).max(0) as u64;
+        let mut reason = if self.opts.force {
+            None
+        } else if last.hour() - self.now.hour() > 25 {
+            self.report.error(&format!(
+                "log {name} last rotated in the future -- rotation forced"
+            ));
+            None
+        } else {
+            stays(rule, meta.len(), age, last, self.now)
+        };
+        if reason.is_none() && !rule.empty && meta.len() == 0 {
+            reason = Some("log is empty".into());
+        }
+        if let Some(r) = reason {
+            self.report
+                .tell(&format!("  log does not need rotating ({r})"));
+            return Ok(None);
+        }
+        self.report.tell("  log needs rotating");
+        Ok(Some(Log {
+            path: path.to_owned(),
+            meta,
+            archive: PathBuf::new(),
+            dispose: Vec::new(),
+            moved: false,
+        }))
+    }
+    fn expired(&self, rule: &Rule, path: &Path) -> bool {
+        rule.max_age.is_some_and(|days| {
+            fs::symlink_metadata(path).is_ok_and(|m| {
+                self.seconds.saturating_sub(m.mtime()) > (days as i64).saturating_mul(86400)
+            })
+        })
+    }
+    /// Choose the name of the archive, and move the older ones out of its way.
+    fn prepare(&mut self, log: &mut Log, set: &Set) -> Step {
+        let rule = &set.rule;
+        let shown = log.path.display().to_string();
+        self.report.tell(&format!(
+            "rotating log {shown}, log->rotateCount is {}",
+            rule.keep.map_or("-1".to_owned(), |n| n.to_string())
+        ));
+        let dir = rule.folder(parent(&log.path));
+        let file = log.path.file_name().unwrap_or_default().to_owned();
+        let mut base = file.as_bytes();
+        let mut tail: &[u8] = b"";
+        if let Some(e) = &rule.add_extension {
+            base = base.strip_suffix(e.as_slice()).unwrap_or(base);
+            tail = e;
+        }
+        if let Some(e) = &rule.extension {
+            if let Some(b) = base.strip_suffix(e.as_slice()) {
+                base = b;
+                tail = e;
+            }
+        }
+        let packed: &[u8] = if rule.compress {
+            &rule.compress_suffix
+        } else {
+            b""
+        };
+        let (date, glob) = match dated(rule, self.seconds, &self.zone) {
+            Ok(x) => x,
+            Err(e) => return self.report.fail(&format!("bad date format: {}", why(&e))),
+        };
+        self.report.tell(&format!(
+            "dateext suffix '{}'\nglob pattern '{}'",
+            String::from_utf8_lossy(&date),
+            String::from_utf8_lossy(&glob)
+        ));
+        let named = |middle: &[u8]| dir.join(OsStr::from_bytes(&[base, middle, tail].concat()));
+        if !rule.dated {
+            let slot = |i: u32| named(format!(".{i}").as_bytes());
+            log.archive = named(format!(".{}", rule.start).as_bytes());
+            if rule.compress && rule.delay {
+                if exists(&log.archive) {
+                    self.compress(&log.archive, rule)?;
+                } else {
+                    self.report.tell(&format!(
+                        "previous log {} does not exist",
+                        log.archive.display()
+                    ));
+                }
+            }
+            return self.shift(log, set, packed, &slot);
+        }
+        let matching = |end: &[u8]| -> io::Result<Vec<PathBuf>> {
+            let mut out = Vec::new();
+            for entry in fs::read_dir(&dir)? {
+                let name = entry?.file_name();
+                let middle = name
+                    .as_bytes()
+                    .strip_prefix(base)
+                    .and_then(|n| n.strip_suffix(end))
+                    .and_then(|n| n.strip_suffix(tail));
+                if middle.is_some_and(|m| bu_walk::matches_bytes(&glob, m, false)) {
+                    out.push(dir.join(name));
+                }
+            }
+            out.sort();
+            Ok(out)
+        };
+        let mut list = |end: &[u8]| {
+            matching(end).or_else(|e| {
+                self.report
+                    .fail(&format!("cannot read {}: {}", dir.display(), why(&e)))
+            })
+        };
+        if rule.compress && rule.delay {
+            for p in list(b"")? {
+                self.compress(&p, rule)?;
+            }
+        }
+        let old = matching(packed).or_else(|e| {
+            self.report
+                .fail(&format!("cannot read {}: {}", dir.display(), why(&e)))
+        })?;
+        if old.is_empty() {
+            self.report.tell("glob finding old rotated logs failed");
+        }
+        log.archive = named(&date);
+        for taken in [log.archive.clone(), joined(&log.archive, packed)] {
+            if exists(&taken) {
+                return self.report.fail(&format!(
+                    "destination {} already exists, skipping rotation",
+                    taken.display()
+                ));
+            }
+        }
+        let extra = rule
+            .keep
+            .map_or(0, |k| (old.len() + 1).saturating_sub(k as usize));
+        for (i, p) in old.into_iter().enumerate() {
+            if i < extra || self.expired(rule, &p) {
+                log.dispose.push(p);
+            }
+        }
+        if rule.keep == Some(0) {
+            log.dispose.push(log.archive.clone());
+        }
+        Ok(())
+    }
+    /// Move each archive to the next place. The one past the last place is
+    /// disposed of after the rotation. If that fails, it stays there until the
+    /// next rotation moves another over it, as in the reference.
+    fn shift(
+        &mut self,
+        log: &mut Log,
+        set: &Set,
+        packed: &[u8],
+        slot: &dyn Fn(u32) -> PathBuf,
+    ) -> Step {
+        let rule = &set.rule;
+        let ends: Vec<&[u8]> = if packed.is_empty() {
+            vec![b""]
+        } else {
+            // An archive from before `compress` keeps its place. The reference
+            // writes the next one over it.
+            vec![packed, b""]
+        };
+        let taken = |i: u32| ends.iter().any(|e| exists(&joined(&slot(i), e)));
+        let count = match rule.keep {
+            Some(n) => n.max(1),
+            None => (0..).take_while(|n| taken(rule.start + n)).count() as u32,
+        };
+        let last = rule.start + count;
+        for i in (rule.start..last).rev() {
+            for (n, end) in ends.iter().enumerate() {
+                let from = joined(&slot(i), end);
+                let to = joined(&slot(i + 1), end);
+                let there = exists(&from);
+                if n > 0 && !there {
+                    continue;
+                }
+                if there && self.expired(rule, &from) {
+                    self.dispose(&from, set)?;
+                    continue;
+                }
+                self.report.tell(&format!(
+                    "renaming {} to {} (rotatecount {count}, logstart {}, i {i}), ",
+                    from.display(),
+                    to.display(),
+                    rule.start
+                ));
+                if self.opts.debug {
+                    continue;
+                }
+                if !there {
+                    self.report
+                        .tell(&format!("old log {} does not exist", from.display()));
+                } else if let Err(e) = fs::rename(&from, &to) {
+                    return self.report.fail(&format!(
+                        "error renaming {} to {}: {}",
+                        from.display(),
+                        to.display(),
+                        why(&e)
+                    ));
+                }
+            }
+        }
+        match rule.keep {
+            None => (),
+            // An archive from before `rotate 0` is left alone.
+            Some(0) => log.dispose.push(log.archive.clone()),
+            Some(_) => {
+                let old = ends.iter().map(|end| joined(&slot(last), end));
+                log.dispose.extend(old.filter(|p| exists(p)));
+                if log.dispose.is_empty() {
+                    self.report.tell(&format!(
+                        "log {} doesn't exist -- won't try to dispose of it",
+                        joined(&slot(last), ends[0]).display()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Copy a log into a new file with the same owner and mode, then empty it if asked.
+    fn copy(&mut self, from: &Path, to: &Path, rule: &Rule) -> Step {
+        self.report
+            .tell(&format!("copying {} to {}", from.display(), to.display()));
+        if !self.opts.debug {
+            let work = || {
+                let mut src = safe().read(true).write(rule.truncate).open(from)?;
+                if !rule.links {
+                    regular(&src)?;
+                }
+                let mut out = create_like(to, &src.metadata()?)?;
+                if let Err(e) = io::copy(&mut src, &mut out).and_then(|_| out.sync_all()) {
+                    fs::remove_file(to)?;
+                    return Err(e);
+                }
+                if rule.truncate {
+                    src.set_len(0)?;
+                }
+                Ok(())
+            };
+            if let Err(e) = work() {
+                return self.report.fail(&format!(
+                    "error copying {} to {}: {}",
+                    from.display(),
+                    to.display(),
+                    why(&e)
+                ));
+            }
+        }
+        self.report.tell(&format!(
+            "{} {}",
+            if rule.truncate {
+                "truncating"
+            } else {
+                "Not truncating"
+            },
+            from.display()
+        ));
+        Ok(())
+    }
+    fn holding(log: &Log) -> PathBuf {
+        joined(&log.path, b".tmp")
+    }
+    /// Rename what is in the way of a new file, such as the output of a run that
+    /// was interrupted. The name is the reference's.
+    fn clear(&mut self, path: &Path) -> Step {
+        if !exists(path) {
+            return Ok(());
+        }
+        let tail = Timestamp::new(self.seconds, 0)
+            .and_then(|now| self.zone.format(now, "-%Y%m%d%H.backup"))
+            .unwrap_or_else(|_| "-.backup".into());
+        let mut to = joined(path, tail.as_bytes());
+        // A second one in the same hour does not replace the first.
+        for n in 1.. {
+            if !exists(&to) {
+                break;
+            }
+            to = joined(path, format!("{tail}.{n}").as_bytes());
+        }
+        self.report.error(&format!(
+            "destination {} already exists, renaming to {}",
+            path.display(),
+            to.display()
+        ));
+        fs::rename(path, &to).or_else(|e| {
+            self.report.fail(&format!(
+                "error renaming {} to {}: {}",
+                path.display(),
+                to.display(),
+                why(&e)
+            ))
+        })
+    }
+    /// Put the log aside, and make the new one.
+    fn rotate(&mut self, log: &mut Log, rule: &Rule) -> Step {
+        if rule.copy {
+            self.copy(&log.path, &log.archive, rule)?;
+            log.moved = true;
+            return Ok(());
+        }
+        let to = if rule.rename_copy {
+            Self::holding(log)
+        } else {
+            log.archive.clone()
+        };
+        self.report.tell(&format!(
+            "renaming {} to {}",
+            log.path.display(),
+            to.display()
+        ));
+        if !self.opts.debug {
+            if rule.rename_copy {
+                self.clear(&to)?;
+            }
+            let moved = if exists(&to) {
+                Err(io::ErrorKind::AlreadyExists.into())
+            } else {
+                fs::rename(&log.path, &to)
+            };
+            if let Err(e) = moved {
+                return self.report.fail(&format!(
+                    "failed to rename {} to {}: {}",
+                    log.path.display(),
+                    to.display(),
+                    why(&e)
+                ));
+            }
+        }
+        log.moved = true;
+        let Some(o) = rule.create else {
+            return Ok(());
+        };
+        let mode = o.mode.unwrap_or(log.meta.mode() & 0o7777);
+        let (uid, gid) = (
+            o.uid.unwrap_or(log.meta.uid()),
+            o.gid.unwrap_or(log.meta.gid()),
+        );
+        self.report.tell(&format!(
+            "creating new {} mode = 0{mode:o} uid = {uid} gid = {gid}",
+            log.path.display()
+        ));
+        if !self.opts.debug {
+            match create_as(&log.path, uid, gid, mode) {
+                // The program that writes the log has made its own.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(e) => {
+                    return self.report.fail(&format!(
+                        "error creating output file {}: {}",
+                        log.path.display(),
+                        why(&e)
+                    ))
+                }
+                Ok(_) => (),
+            }
+        }
+        Ok(())
+    }
+    /// What follows the postrotate script: compress, mail, and remove.
+    fn finish(&mut self, log: &Log, set: &Set) -> Step {
+        let rule = &set.rule;
+        if rule.rename_copy {
+            let from = Self::holding(log);
+            self.copy(&from, &log.archive, rule)?;
+            self.report
+                .tell(&format!("removing tmp log {}", from.display()));
+            if !self.opts.debug {
+                self.delete(&from, rule)?;
+            }
+        }
+        let mut newest = log.archive.clone();
+        if rule.compress && !rule.delay && rule.keep != Some(0) {
+            self.compress(&newest, rule)?;
+            newest = joined(&newest, &rule.compress_suffix);
+        }
+        if rule.mail_first && rule.mail.is_some() {
+            self.mail(&newest, rule)?;
+        }
+        let mut result = Ok(());
+        for old in &log.dispose {
+            if rule.keep == Some(0) {
+                self.report
+                    .tell(&format!("disposeName will be {}", old.display()));
+            }
+            if self.dispose(old, set).is_err() {
+                result = Err(Failed);
+            }
+        }
+        result
+    }
+    /// The level, when the options leave the work to our own gzip.
+    fn level(rule: &Rule) -> Option<u8> {
+        if command_name(&rule.compress_with) != b"gzip" {
+            return None;
+        }
+        let mut level = 6;
+        for w in words(rule.compress_options.as_deref().unwrap_or(b"")) {
+            match w.as_bytes() {
+                [b'-', d @ b'1'..=b'9'] => level = d - b'0',
+                b"--best" => level = 9,
+                b"--fast" => level = 1,
+                b"-n" | b"--no-name" => (),
+                _ => return None,
+            }
+        }
+        Some(level)
+    }
+    fn compress(&mut self, path: &Path, rule: &Rule) -> Step {
+        let shown = path.display();
+        let with = OsStr::from_bytes(&rule.compress_with);
+        self.report
+            .tell(&format!("compressing log with: {}", with.display()));
+        if self.opts.debug {
+            return Ok(());
+        }
+        let opened = safe().read(true).open(path).and_then(|f| {
+            if !rule.links {
+                regular(&f)?;
+            }
+            Ok((f.metadata()?, f))
+        });
+        let (meta, mut input) = match opened {
+            Ok(x) => x,
+            Err(e) => {
+                return self.report.fail(&format!(
+                    "unable to open {shown} (read-only) for compression: {}",
+                    why(&e)
+                ))
+            }
+        };
+        let name = joined(path, &rule.compress_suffix);
+        self.clear(&name)?;
+        let mut out = match create_like(&name, &meta) {
+            Ok(f) => f,
+            Err(e) => {
+                return self.report.fail(&format!(
+                    "unable to open {} for compressed output: {}",
+                    name.display(),
+                    why(&e)
+                ))
+            }
+        };
+        let mut said = Vec::new();
+        let packed = if let Some(level) = Self::level(rule) {
+            let time = u32::try_from(self.seconds).unwrap_or(0);
+            bu_flate::encode(
+                &mut input,
+                &mut out,
+                bu_flate::Format::Gzip,
+                level,
+                None,
+                time,
+            )
+            .map(|_| true)
+        } else {
+            (|| {
+                let mut cmd = Command::new(with);
+                cmd.args(words(rule.compress_options.as_deref().unwrap_or(b"")))
+                    .stdin(input.try_clone()?)
+                    .stdout(out.try_clone()?);
+                let done = self.run(&mut cmd, rule, true, Command::output);
+                Ok(match done {
+                    Ok(o) => {
+                        said = o.stderr;
+                        o.status.success()
+                    }
+                    Err(e) => {
+                        said = format!(
+                            "error: cannot execute compress command '{}': {}\n",
+                            with.display(),
+                            why(&e)
+                        )
+                        .into_bytes();
+                        false
+                    }
+                })
+            })()
+        };
+        if !said.is_empty() {
+            self.report.error(&format!(
+                "Compressing program wrote following message to stderr when compressing log {shown}:\n{}",
+                String::from_utf8_lossy(&said).trim_end()
+            ));
+        }
+        let times = || {
+            out.sync_all()?;
+            out.set_times(
+                FileTimes::new()
+                    .set_accessed(meta.accessed()?)
+                    .set_modified(meta.modified()?),
+            )
+        };
+        let result = match packed {
+            Ok(true) => times().map_err(|e| format!(": {}", why(&e))),
+            Ok(false) => Err(String::new()),
+            Err(e) => Err(format!(": {}", why(&e))),
+        };
+        if let Err(tail) = result {
+            let _ = fs::remove_file(&name);
+            return self
+                .report
+                .fail(&format!("failed to compress log {shown}{tail}"));
+        }
+        self.delete(path, rule)
+    }
+    fn mail(&mut self, path: &Path, rule: &Rule) -> Step {
+        let Some(to) = rule.mail.as_deref() else {
+            return Ok(());
+        };
+        let shown = path.display();
+        self.report.tell(&format!(
+            "mailing {shown} to {}",
+            String::from_utf8_lossy(to)
+        ));
+        if self.opts.debug {
+            return Ok(());
+        }
+        let packed = rule.compress && path.as_os_str().as_bytes().ends_with(&rule.compress_suffix);
+        let mut text = Vec::new();
+        let ready = (|| {
+            let mut f = safe().read(true).open(path)?;
+            if !rule.links {
+                regular(&f)?;
+            }
+            if !packed {
+                f.read_to_end(&mut text)?;
+            } else if matches!(command_name(&rule.uncompress_with), b"gunzip") {
+                let mut work = bu_flate::Work::default();
+                bu_flate::decode(
+                    &mut BufReader::new(f),
+                    &mut text,
+                    bu_flate::Format::Gzip,
+                    &mut work,
+                )?;
+            } else {
+                let mut cmd = Command::new(OsStr::from_bytes(&rule.uncompress_with));
+                cmd.stdin(f).stderr(Stdio::inherit());
+                let o = self.run(&mut cmd, rule, true, Command::output)?;
+                if !o.status.success() {
+                    return Err(io::Error::other("the command failed"));
+                }
+                text = o.stdout;
+            }
+            Ok(())
+        })();
+        if let Err(e) = ready {
+            return self.report.fail(&format!(
+                "uncompress command failed mailing {shown}: {}",
+                why(&e)
+            ));
+        }
+        let mut cmd = Command::new(self.opts.mail);
+        cmd.arg("-s")
+            .arg(path)
+            .arg(OsStr::from_bytes(to))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null());
+        let sent = self.run(&mut cmd, rule, true, |cmd| {
+            let mut child = cmd.spawn()?;
+            // A command that stops reading decides by its status.
+            if let Some(mut pipe) = child.stdin.take() {
+                let _ = pipe.write_all(&text);
+            }
+            child.wait()
+        });
+        match sent {
+            Ok(s) if s.success() => Ok(()),
+            Ok(_) => self
+                .report
+                .fail(&format!("mail command failed for {shown}")),
+            Err(e) => {
+                self.report
+                    .error(&format!("cannot execute mail command: {}", why(&e)));
+                self.report
+                    .fail(&format!("mail command failed for {shown}"))
+            }
+        }
+    }
+    /// Remove an archive for good. One that could not be mailed stays.
+    fn dispose(&mut self, path: &Path, set: &Set) -> Step {
+        let rule = &set.rule;
+        let shown = path.display();
+        if rule.mail.is_some() && !rule.mail_first {
+            self.mail(path, rule)?;
+        }
+        self.report.tell(&format!("removing old log {shown}"));
+        if let Some(text) = &rule.scripts.remove {
+            self.report.tell("running preremove script");
+            if !self.script(rule, text, &[path.as_os_str().as_bytes()]) {
+                return self.report.fail(&format!(
+                    "error running preremove script for {shown} of '{}', not removing it",
+                    String::from_utf8_lossy(&set.pattern)
+                ));
+            }
+        }
+        if self.opts.debug {
+            return Ok(());
+        }
+        self.delete(path, rule)
+    }
+    fn delete(&mut self, path: &Path, rule: &Rule) -> Step {
+        let shown = path.display();
+        if rule.shred {
+            self.report
+                .tell(&format!("Using shred to remove the file {shown}"));
+            let mut cmd = Command::new("shred");
+            if let Some(n) = rule.shred_cycles {
+                cmd.arg("-n").arg(n.to_string());
+            }
+            // The open file is the one that is checked, whatever its name becomes.
+            let done = safe().read(true).write(true).open(path).and_then(|f| {
+                if !rule.links {
+                    regular(&f)?;
+                }
+                cmd.arg("-").stdout(f);
+                self.run(&mut cmd, rule, true, Command::status)
+            });
+            if !done.is_ok_and(|s| s.success()) {
+                self.report
+                    .error(&format!("Failed to shred {shown}, trying unlink"));
+            }
+        }
+        let removed = match fs::symlink_metadata(path) {
+            Ok(m) if m.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
+            _ => fs::remove_file(path),
+        };
+        match removed {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => self
+                .report
+                .fail(&format!("Failed to remove old log {shown}: {}", why(&e))),
+            _ => Ok(()),
+        }
+    }
+    /// The steps of the logs that share their scripts, or of one log with its own.
+    /// The second value tells whether a log was rotated.
+    fn batch(&mut self, set: &Set, logs: &mut [Log], state: &mut State) -> (Step, bool) {
+        let rule = &set.rule;
+        let pattern = String::from_utf8_lossy(&set.pattern).into_owned();
+        let of = |kind: &str, logs: &[Log]| {
+            if rule.shared {
+                format!("error running shared {kind} script for '{pattern}'")
+            } else {
+                format!(
+                    "error running non-shared {kind} script for {} of '{pattern}'",
+                    logs[0].path.display()
+                )
+            }
+        };
+        if let Some(text) = &rule.scripts.before {
+            self.report.tell("running prerotate script");
+            let first = if rule.shared {
+                &set.pattern[..]
+            } else {
+                logs[0].path.as_os_str().as_bytes()
+            };
+            if !self.script(rule, text, &[first]) {
+                let message = of("prerotate", logs);
+                return (self.report.fail(&message), false);
+            }
+        }
+        // Every log is looked at, but one that fails stops the rest of the block.
+        let mut result = Ok(());
+        for log in logs.iter_mut() {
+            if self.prepare(log, set).is_err() {
+                result = Err(Failed);
+            }
+        }
+        if result.is_err() {
+            return (result, false);
+        }
+        for log in logs.iter_mut() {
+            if self.rotate(log, rule).is_err() {
+                result = Err(Failed);
+            }
+            if log.moved && !self.opts.debug {
+                state.insert(log.path.as_os_str().to_owned(), self.now);
+            }
+        }
+        // One that failed must not strand the others: their programs still write
+        // to the old files until the script runs, and those are not done yet.
+        let moved = logs.iter().any(|log| log.moved);
+        if !moved {
+            return (result, false);
+        }
+        if let Some(text) = &rule.scripts.after {
+            self.report.tell("running postrotate script");
+            let (path, archive) = (&logs[0].path, &logs[0].archive);
+            let args: &[&[u8]] = if rule.shared {
+                &[&set.pattern]
+            } else {
+                &[path.as_os_str().as_bytes(), archive.as_os_str().as_bytes()]
+            };
+            if !self.script(rule, text, args) {
+                let message = of("postrotate", logs);
+                return (self.report.fail(&message), moved);
+            }
+        }
+        for log in logs.iter().filter(|log| log.moved) {
+            if self.finish(log, set).is_err() {
+                result = Err(Failed);
+            }
+        }
+        (result, moved)
+    }
+    fn set(&mut self, set: &Set, state: &mut State) -> Step {
+        let rule = &set.rule;
+        let pattern = String::from_utf8_lossy(&set.pattern).into_owned();
+        self.describe(set);
+        if set.paths.is_empty() {
+            self.report.tell("No logs found. Rotation not needed.");
+            return Ok(());
+        }
+        self.enter(rule.user)?;
+        let mut result = Ok(());
+        let mut due = Vec::new();
+        for path in &set.paths {
+            match self.check(path, rule, state) {
+                Ok(log) => due.extend(log),
+                Err(Failed) => result = Err(Failed),
+            }
+        }
+        if rule.shared && result.is_err() {
+            return result;
+        }
+        if due.is_empty() {
+            if rule.scripts.last.is_some() {
+                self.report
+                    .tell("not running last action script, since no logs will be rotated");
+            }
+            return result;
+        }
+        if let Some(text) = &rule.scripts.first {
+            self.report.tell("running first action script");
+            if !self.script(rule, text, &[&set.pattern]) {
+                return self
+                    .report
+                    .fail(&format!("error running first action script for {pattern}"));
+            }
+        }
+        let size = if rule.shared { due.len() } else { 1 };
+        let mut moved = false;
+        for logs in due.chunks_mut(size) {
+            let (step, any) = self.batch(set, logs, state);
+            moved |= any;
+            if step.is_err() {
+                result = Err(Failed);
+            }
+        }
+        if let Some(text) = rule.scripts.last.as_ref().filter(|_| moved) {
+            self.report.tell("running last action script");
+            if !self.script(rule, text, &[&set.pattern]) {
+                return self
+                    .report
+                    .fail(&format!("error running last action script for {pattern}"));
+            }
+        }
+        result
+    }
+    /// Open the state file, and take its lock.
+    fn open_state(&mut self) -> Result<Option<File>, u8> {
+        let path = self.opts.state;
+        let shown = path.display();
+        if path == Path::new("/dev/null") {
+            return Ok(None);
+        }
+        if !exists(path) {
+            if self.opts.debug {
+                self.report
+                    .tell(&format!("state file {shown} does not exist"));
+                return Ok(None);
+            }
+            self.report
+                .tell(&format!("Creating stub state file: {shown}"));
+            let made = safe()
+                .create_new(true)
+                .write(true)
+                .mode(0o640)
+                .open(path)
+                .and_then(|mut f| f.write_all(&state_bytes(&State::new())));
+            match made {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                    self.report.error(&format!(
+                        "error creating stub state file {shown}: {}",
+                        why(&e)
+                    ));
+                    return Err(3);
+                }
+                _ => (),
+            }
+        }
+        loop {
+            let opened = safe().read(true).open(path).and_then(|f| {
+                regular(&f)?;
+                Ok((f.metadata()?, f))
+            });
+            let (meta, file) = match opened {
+                Ok(x) => x,
+                Err(e) => {
+                    self.report
+                        .error(&format!("error opening state file {shown}: {}", why(&e)));
+                    return Err(3);
+                }
+            };
+            if self.opts.skip || self.opts.debug {
+                return Ok(Some(file));
+            }
+            if meta.mode() & 0o004 != 0 {
+                self.report.warn(&format!("state file {shown} is world-readable and thus can be locked from other unprivileged users. Skipping lock acquisition..."));
+                return Ok(Some(file));
+            }
+            let locked = if self.opts.wait {
+                bu_sys::launch::lock_number(file.as_raw_fd(), 2)
+            } else {
+                bu_sys::lock_exclusive(file.as_fd())
+            };
+            match locked {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    self.report.error(&format!("state file {shown} is already locked\nlogrotate does not support parallel execution on the same set of logfiles."));
+                    return Err(3);
+                }
+                Err(e) => {
+                    self.report.error(&format!(
+                        "error acquiring lock on state file {shown}: {}",
+                        why(&e)
+                    ));
+                    return Err(3);
+                }
+                Ok(()) => (),
+            }
+            // The run that had the lock has put a new file in its place.
+            if fs::symlink_metadata(path)
+                .is_ok_and(|m| (m.dev(), m.ino()) == (meta.dev(), meta.ino()))
+            {
+                self.report
+                    .tell(&format!("acquired lock on state file {shown}"));
+                return Ok(Some(file));
+            }
+        }
+    }
+    /// Write a new state file beside the old one, then put it in its place.
+    fn save_state(&mut self, state: &State, old: &File) -> Step {
+        let path = self.opts.state;
+        let temporary = joined(path, b".tmp");
+        let write = || {
+            let meta = old.metadata()?;
+            match fs::symlink_metadata(&temporary) {
+                Ok(m) if m.is_file() => fs::remove_file(&temporary)?,
+                _ => (),
+            }
+            let mut f = create_as(&temporary, meta.uid(), meta.gid(), meta.mode() & 0o7770)?;
+            f.write_all(&state_bytes(state))?;
+            f.sync_all()?;
+            fs::rename(&temporary, path)
+        };
+        write().or_else(|e| {
+            self.report.fail(&format!(
+                "error writing state file {}: {}",
+                path.display(),
+                why(&e)
+            ))
+        })
+    }
+}
+/// The file of --log, which scripts get as descriptor 3 unless the caller has
+/// something of its own open there.
+fn log_file(path: &OsStr) -> io::Result<File> {
+    let file = safe()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    regular(&file)?;
+    file.set_len(0)?;
+    if file.as_raw_fd() == 3 {
+        bu_sys::launch::inherit(3, false)?;
+    }
+    Ok(file)
+}
+impl Options<'_> {
+    /// Rotate what is due. The result is the exit status.
+    pub fn execute(&self, files: &[&OsStr]) -> u8 {
+        let syslog = !self.debug && self.log == Some(OsStr::new("syslog"));
+        let mut report = Reporter {
+            verbose: self.verbose,
+            log: None,
+            syslog,
+            _name: std::marker::PhantomData,
+        };
+        if let Some(path) = self.log.filter(|_| !self.debug && !syslog) {
+            match log_file(path) {
+                Ok(f) => report.log = Some(f),
+                Err(e) => {
+                    report.error(&format!(
+                        "error opening log file {}: {}",
+                        path.display(),
+                        why(&e)
+                    ));
+                    return 1;
+                }
+            }
+        }
+        if self.debug {
+            report.warn("logrotate in debug mode does nothing except printing debug messages!  Consider using verbose mode (-v) instead if this is not what you want.\n");
+        }
+        let clock = || -> io::Result<(Zone, i64, Stamp)> {
+            let seconds = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(io::Error::other)?
+                .as_secs() as i64;
+            let zone = Zone::load(std::env::var("TZ").ok().as_deref()).map_err(|_| invalid())?;
+            let now = Timestamp::new(seconds, 0)
+                .and_then(|t| zone.format(t, "%Y-%m-%d-%H:%M:%S"))
+                .map_err(|_| invalid())?;
+            let stamp = Stamp::parse(now.as_bytes())?;
+            Ok((zone, seconds, stamp))
+        };
+        let (zone, seconds, now) = match clock() {
+            Ok(x) => x,
+            Err(e) => {
+                report.error(&format!("cannot tell the time: {}", why(&e)));
+                return 1;
+            }
+        };
+        let mut reader = Reader::new(&mut report, self.debug);
+        let mut good = true;
+        for file in files {
+            good &= reader.read(Path::new(file), 0);
+        }
+        let sets = reader.sets;
+        let mut run = Runner {
+            opts: self,
+            report,
+            zone,
+            seconds,
+            now,
+            groups: None,
+        };
+        let mut file = match run.open_state() {
+            Ok(f) => f,
+            Err(status) => return status,
+        };
+        let mut state = State::new();
+        if let Some(f) = file.as_mut() {
+            let shown = self.state.display();
+            run.report
+                .tell(&format!("Reading state from file: {shown}"));
+            let mut data = Vec::new();
+            match f.read_to_end(&mut data).and_then(|_| read_state(&data)) {
+                Ok((s, bad)) => {
+                    state = s;
+                    for n in bad {
+                        run.report
+                            .error(&format!("bad line {n} in state file {shown}"));
+                        good = false;
+                    }
+                }
+                Err(_) => {
+                    // It may be another file, so it stays as it is.
+                    run.report
+                        .error(&format!("bad top line in state file {shown}"));
+                    return 1;
+                }
+            }
+        }
+        run.report.tell(&format!("\nHandling {} logs", sets.len()));
+        for set in &sets {
+            good &= run.set(set, &mut state).is_ok();
+            if let Err(e) = run.leave() {
+                run.report.error(&format!(
+                    "error switching back to the first user: {}",
+                    why(&e)
+                ));
+                return 1;
+            }
+        }
+        // A log that no block names any longer is forgotten after a year.
+        let named = |name: &OsStr| sets.iter().flat_map(|s| &s.paths).any(|p| p == name);
+        state.retain(|name, last| now.day() - last.day() <= 366 || named(name));
+        if let Some(f) = file.filter(|_| !self.debug) {
+            good &= run.save_state(&state, &f).is_ok();
+        }
+        u8::from(!good)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        root
+    }
+    fn options(state: &Path) -> Options<'_> {
+        Options {
+            state,
+            force: false,
+            debug: false,
+            verbose: false,
+            wait: false,
+            skip: false,
+            log: None,
+            mail: OsStr::new("/usr/bin/false"),
+        }
+    }
+    fn stamp(s: &str) -> Stamp {
+        Stamp::parse(s.as_bytes()).unwrap()
+    }
+
     #[test]
     fn missing_log_preserves_weekly_rotation_on_both_sides() {
-        let root = std::env::temp_dir().join(format!("weekly-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = folder("weekly");
         let config = root.join("config");
         let state = root.join("state");
         let mut rules = String::new();
@@ -523,20 +1623,8 @@ mod tests {
         }
         fs::write(&config, rules).unwrap();
         fs::write(&state, dates).unwrap();
-        let opts = Options {
-            state: &state,
-            force: false,
-            debug: false,
-            verbose: false,
-            wait: false,
-            skip: false,
-            log: None,
-        };
         for _ in 0..2 {
-            assert_eq!(
-                opts.execute(&[config.as_os_str()]).unwrap_err().kind(),
-                io::ErrorKind::NotFound
-            );
+            assert_eq!(options(&state).execute(&[config.as_os_str()]), 1);
         }
         for name in ["a", "c"] {
             assert_eq!(fs::read(root.join(format!("{name}.1"))).unwrap(), b"x");
@@ -545,10 +1633,11 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    // The file system of macOS refuses a name that is not UTF-8.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn copied_log_and_state_keep_non_text_names() {
-        let root = std::env::temp_dir().join(format!("rotate-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
+        let root = folder("rotate");
         let path = root.join(OsStr::from_bytes(b"x\xff"));
         let config = root.join("config");
         let state = root.join("state");
@@ -563,25 +1652,172 @@ mod tests {
             .concat(),
         )
         .unwrap();
-        let mut opts = Options {
-            state: &state,
-            force: true,
-            debug: false,
-            verbose: false,
-            wait: false,
-            skip: false,
-            log: None,
-        };
-        opts.execute(&[config.as_os_str()]).unwrap();
+        let mut opts = options(&state);
+        opts.force = true;
+        assert_eq!(opts.execute(&[config.as_os_str()]), 0);
         assert!(fs::read(&path).unwrap().is_empty());
-        assert_eq!(fs::read(archive(&path, 1, false)).unwrap(), b"raw\xfe");
-        assert!(read_state(&mut File::open(&state).unwrap())
+        assert_eq!(fs::read(joined(&path, b".1")).unwrap(), b"raw\xfe");
+        assert!(read_state(&fs::read(&state).unwrap())
             .unwrap()
+            .0
             .contains_key(path.as_os_str()));
         opts.force = false;
         fs::write(&path, b"keep").unwrap();
-        opts.execute(&[config.as_os_str()]).unwrap();
+        assert_eq!(opts.execute(&[config.as_os_str()]), 0);
         assert_eq!(fs::read(&path).unwrap(), b"keep");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// An archive that cannot be mailed stays until the next rotation, one from
+    /// before `compress` moves up, and what an interrupted run left is renamed.
+    #[test]
+    fn archives_in_the_way() {
+        let root = folder("archives");
+        let log = root.join("log");
+        let config = root.join("config");
+        let state = root.join("state");
+        let put = |tail: &str, text: &str| fs::write(root.join(tail), text).unwrap();
+        let get = |tail: &str| fs::read_to_string(root.join(tail)).unwrap();
+        let mut opts = options(&state);
+        opts.force = true;
+
+        put("log", "new");
+        put("log.1", "old");
+        let block = |lines: &str| {
+            fs::write(&config, format!("\"{}\" {{\n{lines}\n}}\n", log.display())).unwrap()
+        };
+        block("rotate 1\nmail someone");
+        assert_eq!(opts.execute(&[config.as_os_str()]), 1);
+        assert_eq!((get("log.1"), get("log.2")), ("new".into(), "old".into()));
+        put("log", "third");
+        assert_eq!(opts.execute(&[config.as_os_str()]), 1);
+        assert_eq!((get("log.1"), get("log.2")), ("third".into(), "new".into()));
+        assert!(!root.join("log.3").exists());
+
+        put("log.1", "new");
+        put("log.2", "old");
+        put("log", "newer");
+        block("rotate 5\ncompress");
+        assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+        assert_eq!((get("log.2"), get("log.3")), ("new".into(), "old".into()));
+        assert!(root.join("log.1.gz").exists() && !root.join("log.1").exists());
+
+        let saved = || {
+            let names = fs::read_dir(&root).unwrap().map(|e| e.unwrap().path());
+            let mut found: Vec<_> = names
+                .filter(|p| p.to_string_lossy().contains(".backup"))
+                .collect();
+            found.sort();
+            // The hour of the run, and a number for the second one of an hour.
+            assert!(found.iter().all(|p| {
+                let name = p.file_name().unwrap().to_str().unwrap();
+                let tail = name.split_once('-').unwrap().1;
+                tail[..10].bytes().all(|b| b.is_ascii_digit()) && tail[10..].starts_with(".backup")
+            }));
+            let text = found.iter().map(|p| fs::read_to_string(p).unwrap());
+            let text = text.collect::<Vec<_>>();
+            found.iter().for_each(|p| fs::remove_file(p).unwrap());
+            text
+        };
+        for (lines, tail) in [
+            ("rotate 9\ncompress\ndelaycompress", "log.1.gz"),
+            ("rotate 9\nrenamecopy", "log.tmp"),
+        ] {
+            block(lines);
+            put("log.1", "plain");
+            for text in ["first", "second"] {
+                put("log", text);
+                put(tail, text);
+                assert_eq!(opts.execute(&[config.as_os_str()]), 0);
+                assert_eq!(get("log.1"), text);
+            }
+            // The hour can change between the two, but the order stays.
+            assert_eq!(saved(), ["first", "second"]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A log that cannot be moved does not strand the others of its block.
+    #[test]
+    fn a_failure_in_a_shared_block() {
+        let root = folder("shared");
+        let config = root.join("config");
+        let state = root.join("state");
+        let put = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        let get = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+        let mut opts = options(&state);
+        opts.force = true;
+        let fill = || {
+            for name in ["a.log", "b.log", "c.log"] {
+                put(name, name)
+            }
+        };
+        let block = |before: &str| {
+            let at = root.display();
+            let text = format!(
+                "{at}/*.log {{\nrenamecopy\nsharedscripts\nrotate 3\nprerotate\n{before}\nendscript\npostrotate\necho >> {at}/ran\nendscript\n}}\n"
+            );
+            fs::write(&config, text).unwrap()
+        };
+        fill();
+        block(&format!("rm {}/b.log", root.display()));
+        assert_eq!(opts.execute(&[config.as_os_str()]), 1);
+        assert_eq!(
+            (get("a.log.1"), get("c.log.1")),
+            ("a.log".into(), "c.log".into())
+        );
+        assert_eq!(get("ran"), "\n");
+        assert!(!root.join("a.log.tmp").exists() && !root.join("c.log.tmp").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The answers of logrotate 3.22.0 for the same dates.
+    #[test]
+    fn intervals() {
+        let mut rule = Rule::default();
+        let now = stamp("2026-3-15-10:20:30"); // a Sunday
+        let sunday = Interval::Weekly(0);
+        for (interval, last, now, due) in [
+            (Interval::Daily, "2026-3-14-23:0:0", now, true),
+            (Interval::Daily, "2026-3-15-1:0:0", now, false),
+            (Interval::Hourly, "2026-3-15-9:59:0", now, true),
+            (Interval::Hourly, "2026-3-15-10:1:0", now, false),
+            (sunday, "2026-3-14-1:0:0", now, true),
+            (sunday, "2026-3-15-1:0:0", now, false),
+            (sunday, "2026-3-13-1:0:0", stamp("2026-3-16"), false),
+            (sunday, "2026-3-8-1:0:0", stamp("2026-3-16"), true),
+            (Interval::Weekly(7), "2026-3-9-1:0:0", now, false),
+            (Interval::Weekly(7), "2026-3-8-1:0:0", now, true),
+            (Interval::Weekly(2), "2026-3-9-1:0:0", now, false),
+            (Interval::Monthly, "2026-3-1-0:0:0", now, false),
+            (Interval::Monthly, "2026-2-28-0:0:0", now, true),
+            (Interval::Yearly, "2026-1-1-0:0:0", now, false),
+            (Interval::Yearly, "2025-12-31", now, true),
+        ] {
+            rule.interval = interval;
+            assert_eq!(
+                stays(&rule, 2, 0, stamp(last), now).is_none(),
+                due,
+                "{last} {now}"
+            );
+        }
+        rule.interval = Interval::Daily;
+        rule.min = 3;
+        assert!(stays(&rule, 2, 0, stamp("2026-1-1"), now).is_some());
+        rule.max = Some(1);
+        assert!(stays(&rule, 2, 0, stamp("2026-3-15"), now).is_none());
+    }
+
+    #[test]
+    fn state_names_and_bad_lines() {
+        let data = b"logrotate state -- version 2\n\"/a\\\"b c\" 2026-1-2-3:4:5\n\"/x\" junk\n/old 2026-1-2\n";
+        let (state, bad) = read_state(data).unwrap();
+        assert_eq!(bad, [3]);
+        assert_eq!(state[OsStr::new("/a\"b c")], stamp("2026-1-2-3:4:5"));
+        let again = read_state(&state_bytes(&state)).unwrap();
+        assert_eq!(again, (state, Vec::new()));
+        assert!(read_state(b"root:x:0:0\n").is_err());
+        assert_eq!(stamp("1970-1-1").day(), 0);
+        assert_eq!(stamp("2000-3-1").day(), 11017);
     }
 }

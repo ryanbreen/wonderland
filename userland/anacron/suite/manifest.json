@@ -14,6 +14,26 @@
       "fixture": "validate"
     },
     {
+      "id": "periods",
+      "argv": [
+        "-T",
+        "-t",
+        "tab"
+      ],
+      "source": "gnu",
+      "fixture": "periods"
+    },
+    {
+      "id": "bad-lines",
+      "argv": [
+        "-T",
+        "-t",
+        "tab"
+      ],
+      "source": "gnu",
+      "fixture": "bad-lines"
+    },
+    {
       "id": "run",
       "argv": [
         "-d",
@@ -44,7 +64,10 @@
         "spool"
       ],
       "source": "manual",
-      "fixture": "serial"
+      "fixture": "serial",
+      "tree": [
+        "result"
+      ]
     }
   ]
 }

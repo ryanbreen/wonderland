@@ -1,0 +1,26 @@
+[
+  {"type":"directory","name":"p","mode":"0755","prot":"drwxr-xr-x","contents":[
+    {"type":"file","name":"B10","mode":"0644","prot":"-rw-r--r--"},
+    {"type":"file","name":"B9","mode":"0644","prot":"-rw-r--r--"},
+    {"type":"file","name":"a&b<c>","mode":"0644","prot":"-rw-r--r--"},
+    {"type":"file","name":"big","mode":"0644","prot":"-rw-r--r--"},
+    {"type":"file","name":"café","mode":"0644","prot":"-rw-r--r--"},
+    {"type":"directory","name":"empty","mode":"0755","prot":"drwxr-xr-x"},
+    {"type":"link","name":"gone","target":"nowhere","mode":"0777","prot":"lrwxrwxrwx"},
+    {"type":"link","name":"link","target":"run.sh","mode":"0777","prot":"lrwxrwxrwx"},
+    {"type":"file","name":"run.sh","mode":"0755","prot":"-rwxr-xr-x"},
+    {"type":"directory","name":"sub","mode":"0755","prot":"drwxr-xr-x","contents":[
+      {"type":"directory","name":"deep","mode":"0755","prot":"drwxr-xr-x","contents":[
+        {"type":"file","name":"end.c","mode":"0644","prot":"-rw-r--r--"}
+      ]},
+      {"type":"file","name":"keep.o","mode":"0644","prot":"-rw-r--r--"},
+      {"type":"file","name":"main.c","mode":"0644","prot":"-rw-r--r--"},
+      {"type":"link","name":"up","target":"..","mode":"0777","prot":"lrwxrwxrwx"},
+      {"type":"file","name":"x.o","mode":"0644","prot":"-rw-r--r--"}
+    ]},
+    {"type":"link","name":"there","target":"sub","mode":"0777","prot":"lrwxrwxrwx"},
+    {"type":"file","name":"two words","mode":"0644","prot":"-rw-r--r--"}
+  ]}
+,
+  {"type":"report","directories":6,"files":13}
+]

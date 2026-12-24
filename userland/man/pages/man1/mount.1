@@ -2,12 +2,37 @@
 .SH NAME
 mount \- list or attach filesystems
 .SH SYNOPSIS
-.B mount [\-t TYPE] [\-o OPTIONS] [SOURCE] [TARGET]
+.B mount
+[\-l] [\-t TYPE]
+.br
+.B mount
+\-a [\-t TYPE] [\-O OPTIONS]
+.br
+.B mount
+[OPTION]... SOURCE | TARGET
+.br
+.B mount
+[OPTION]... SOURCE TARGET
+.br
+.B mount
+\-\-make\-shared | \-\-make\-slave | \-\-make\-private | \-\-make\-unbindable TARGET
 .SH DESCRIPTION
 With no operands, list mounted filesystems.
+.PP
+With a SOURCE and a TARGET, attach the source at the target. SOURCE is a device,
+LABEL=, UUID=, PARTLABEL=, or PARTUUID= with a value, a directory for a bind
+mount, or a name of any kind for a filesystem such as tmpfs that has no device.
+.PP
+With one operand, look for the rest in /etc/fstab. For a remount, look at what
+is mounted too.
+.PP
 Use ro, nosuid, nodev, noexec, remount, or bind in the option list.
 Later settings override earlier settings. An automatic pass skips noauto
-and swap entries. A single operand selects an entry in /etc/fstab.
+and swap entries.
+.PP
+A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows,
+unless an option such as suid or rw says otherwise.
+.PP
 On Breenix, an smb mount and the default automatic pass over /etc/shares
 run /sbin/smbfsd, which exits with mount's status.
 A listing prefers /proc/self/mountinfo and falls back to /proc/mounts.
@@ -16,30 +41,98 @@ Tables are limited to 1 MiB and 16384 records each.
 The daemon handshake is limited to 4096 bytes.
 Mount flags, bind, move, and tmpfs depend on kernel support (KI-1).
 .SH OPTIONS
+.SS "What to attach"
 .TP
 .B \-a, \-\-all
 Attach automatic entries from fstab
 .TP
-.B \-T, \-\-fstab FILE
-Read this configuration instead
+.B \-F, \-\-fork
+With \-a, attach the entries all at once. One that belongs below another may then
+come too early.
+.TP
+.B \-O, \-\-test\-opts LIST
+With \-a, take only entries that have all of these options. no before an option
+asks that it be absent.
 .TP
 .B \-t, \-\-types LIST
-Set the type or filter the table
+Set the type or filter the table. With several types, each is tried in turn.
+Without a type, or with types after no, the device is asked what it holds.
 .TP
-.B \-o, \-\-options LIST
-Set comma-separated flags and filesystem options
+.B \-\-source SOURCE, \-\-target DIR
+Say which operand is which.
+.TP
+.B \-L, \-\-label LABEL
+The same as \-\-source LABEL=LABEL
+.TP
+.B \-U, \-\-uuid UUID
+The same as \-\-source UUID=UUID
+.TP
+.B \-\-target\-prefix DIR
+Put every mount point below DIR, those of fstab included.
+.TP
+.B \-m, \-\-mkdir[=MODE]
+Make the mount point, and the directories above it, if it is missing. MODE is
+octal, and 755 without one. The option X\-mount.mkdir[=MODE] does the same.
+.TP
+.B \-\-onlyonce
+Refuse to attach a source that is already mounted at the target.
+.SS "Operations"
 .TP
 .B \-B, \-\-bind
 Attach an existing file or directory elsewhere
 .TP
+.B \-R, \-\-rbind
+The same, with everything that is mounted below it. Options such as ro apply to
+the top mount alone.
+.TP
 .B \-M, \-\-move
 Relocate a mount
 .TP
-.B \-r, \-\-read\-only
+.B \-\-make\-shared, \-\-make\-slave, \-\-make\-private, \-\-make\-unbindable
+Change how the mount at TARGET passes on what is mounted below it: to its peers
+and from them, only from them, neither, or neither and without the right to be
+bound elsewhere. Beside another operation, or as an option in \-o (shared, slave,
+private, or unbindable), this follows the mount. See
+.IR mount_namespaces (7).
+.TP
+.B \-\-make\-rshared, \-\-make\-rslave, \-\-make\-rprivate, \-\-make\-runbindable
+The same for every mount below TARGET as well
+.SS "Options for the filesystem"
+.TP
+.B \-o, \-\-options LIST
+Set comma-separated flags and filesystem options
+.TP
+.B \-r, \-\-read\-only, \-\-ro
 Request read-only access
 .TP
-.B \-w, \-\-rw
+.B \-w, \-\-rw, \-\-read\-write
 Request writable access
+.TP
+.B \-T, \-\-fstab FILE
+Read this configuration instead
+.TP
+.B \-\-options\-mode HOW
+Say how fstab's options and those given here combine. ignore leaves fstab's out,
+append puts them after, prepend puts them before (the default, so that those
+given here win), and replace uses fstab's alone.
+.TP
+.B \-\-options\-source LIST
+Look only in fstab, only in mtab (what is mounted), or in neither (disable).
+.TP
+.B \-\-options\-source\-force
+Look in fstab even when both operands are given, and fail if it has no such
+entry.
+.SS "Other options"
+.TP
+.B \-l, \-\-show\-labels
+Add the label of each filesystem to the list, in brackets
+.TP
+.B \-N, \-\-namespace NS
+Work in the mount namespace of a process ID, or in the one that a file names.
+Every path is then looked up there.
+.TP
+.B \-i, \-\-internal\-only
+Do not run a helper. Only smb on Breenix has one.
 .TP
 .B \-c, \-\-no\-canonicalize
 Keep operand paths as given
@@ -48,7 +141,7 @@ Keep operand paths as given
 Plan without changing the mount table
 .TP
 .B \-n, \-\-no\-mtab
-Leave the userspace mount table alone
+Write no /etc/mtab, which mount does not do in any case
 .TP
 .B \-v, \-\-verbose
 Describe each action
@@ -58,9 +151,32 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH EXIT STATUS
+0 on success, 1 for a usage error or something that fstab does not have, 2 when
+the namespace cannot be entered, 32 when a mount failed, and 64 when \-a did some
+and failed at others. Where fstab says nofail, a missing device is no failure.
+.SH EXAMPLES
+.EX
+mount \-m \-t tmpfs \-o size=64m tmpfs /mnt/scratch
+mount \-\-rbind \-\-make\-rslave /srv /mnt/srv
+mount \-\-make\-rprivate /
+mount \-o remount,ro /mnt
+.EE
+.SH LIMITS
+A disk image in a regular file is not given a loop device: attach one with
+losetup(8) first, and mount that. ID-mapped mounts (\-\-map\-users and
+\-\-map\-groups) and ID= sources are not known. The options for
+one mount.TYPE helper or another are not passed on, since those helpers are not
+run.
+.PP
+A failure names the likely cause from the kernel's error number. The original
+also quotes the kernel's own message where the kernel has one, such as the name
+of a parameter that the filesystem does not know.
 .SH HOSTS
 On macOS and FreeBSD a listing reads the kernel's mount list, without
 options or mount IDs. Attaching a filesystem there fails with
 "Operation not supported" and status 32.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+.SH SEE ALSO
+findmnt(1), umount(1), losetup(8)

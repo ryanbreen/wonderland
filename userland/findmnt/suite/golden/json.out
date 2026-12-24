@@ -1,0 +1,46 @@
+{
+   "filesystems": [
+      {
+         "target": "/",
+         "source": "/dev/sda2",
+         "fstype": "ext4",
+         "options": "rw,relatime,errors=remount-ro",
+         "children": [
+            {
+               "target": "/proc",
+               "source": "proc",
+               "fstype": "proc",
+               "options": "rw,nosuid,nodev,noexec"
+            },{
+               "target": "/tmp",
+               "source": "tmpfs",
+               "fstype": "tmpfs",
+               "options": "rw,nosuid,size=1024k"
+            },{
+               "target": "/mnt/nfs",
+               "source": "server:/x",
+               "fstype": "nfs4",
+               "options": "rw,vers=4.2"
+            },{
+               "target": "/srv",
+               "source": "/dev/sda3",
+               "fstype": "ext4",
+               "options": "rw,data=ordered",
+               "children": [
+                  {
+                     "target": "/srv",
+                     "source": "over",
+                     "fstype": "tmpfs",
+                     "options": "rw"
+                  },{
+                     "target": "/srv/deep dir",
+                     "source": "/dev/sda3[/sub]",
+                     "fstype": "ext4",
+                     "options": "ro"
+                  }
+               ]
+            }
+         ]
+      }
+   ]
+}

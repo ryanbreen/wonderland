@@ -1,0 +1,51 @@
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/deep.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 58 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/deep.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 58 [text/html]
+Saving to: ‘site/sub/deep.html.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/sub/deep.html.tmp.tmp’ saved [58/58]
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/leaf.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 5 [text/html]
+Remote file exists and could contain links to other resources -- retrieving.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/sub/leaf.html
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 5 [text/html]
+Saving to: ‘site/sub/leaf.html.tmp.tmp’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘site/sub/leaf.html.tmp.tmp’ saved [5/5]
+
+Removing site/sub/leaf.html.tmp.tmp.
+
+Spider mode enabled. Check if remote file exists.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/site/pic.png
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 4 [image/png]
+Remote file exists but does not contain any link -- not retrieving.
+
+Removing site/pic.png.tmp.
+unlink: No such file or directory
+
+Found no broken links.
+
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 63 in {time}s ({rate})

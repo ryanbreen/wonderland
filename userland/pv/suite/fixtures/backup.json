@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "backup",
+      "kind": "file",
+      "text": "the backup before\n"
+    },
+    {
+      "path": "data",
+      "kind": "file",
+      "text": "the only copy\n"
+    }
+  ]
+}

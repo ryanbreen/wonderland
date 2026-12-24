@@ -1,0 +1,23 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/untyped
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 23
+Saving to: ‘untyped’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘untyped’ saved [23/23]
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/x
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 2 [text/plain]
+Saving to: ‘x’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘x’ saved [2/2]
+
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 25 in {time}s ({rate})

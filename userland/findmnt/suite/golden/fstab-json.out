@@ -1,0 +1,15 @@
+{
+   "filesystems": [
+      {
+         "target": "none",
+         "source": "/dev/sdb1",
+         "fstype": "swap",
+         "options": "sw"
+      },{
+         "target": "/net",
+         "source": "server:/x",
+         "fstype": "nfs",
+         "options": "ro,noauto"
+      }
+   ]
+}

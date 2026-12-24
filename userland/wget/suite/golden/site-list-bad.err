@@ -1,0 +1,7 @@
+bad: Invalid URL no://x: Unsupported scheme
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:49417/files/a [2/2] -> "a" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:49417/files/://odd [7/7] -> "odd" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:49417/files/b [2/2] -> "b" [1]
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 3 files, 11 in {time}s ({rate})

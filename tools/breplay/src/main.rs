@@ -192,6 +192,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
         ("man", "pager") => names.push("head"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
+        ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
         ("watch", "change" | "diff") => names.push("touch"),
         ("watch", "key-interrupt" | "key-quit" | "key-suspend" | "key-terminate") => {
@@ -283,6 +284,8 @@ fn shell(program: &str, case: &Case) -> bool {
                 .any(|a| a.as_bytes().starts_with(b"--filter=")),
             "zless" | "zstdless" | "xzless" | "lzless" => true,
             "unshar" => true,
+            // The scripts of a configuration file.
+            "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),

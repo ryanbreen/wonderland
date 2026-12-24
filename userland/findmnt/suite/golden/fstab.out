@@ -1,0 +1,6 @@
+TARGET SOURCE         FSTYPE OPTIONS
+/      UUID=1111-2222 ext4   defaults,noatime
+/home  LABEL=home     ext4   rw,user
+none   /dev/sdb1      swap   sw
+/tmp   tmpfs          tmpfs  size=1g,nosuid
+/net   server:/x      nfs    ro,noauto

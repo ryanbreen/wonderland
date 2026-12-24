@@ -1,0 +1,28 @@
+Loaded 1 record from CDX.
+
+Opening WARC file ‘w.warc.gz’.
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/a
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 2 [text/plain]
+Saving to: ‘a’
+
+     0K                                                       100%{rate}={time}s
+
+Found exact match in CDX file. Saving revisit record to WARC.
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2/2]
+
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/b
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 200 OK
+Length: 2 [text/plain]
+Saving to: ‘b’
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘b’ saved [2/2]
+
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 4 in {time}s ({rate})

@@ -75,6 +75,62 @@
       "env": {
         "VISUAL": "true"
       }
+    },
+    {
+      "id": "bad-name",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-newline",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-minute",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-hour",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-day",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-month",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "odd-lists",
+      "argv": [
+        "-n",
+        "-"
+      ],
+      "source": "gnu"
     }
   ]
 }
