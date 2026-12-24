@@ -274,10 +274,6 @@ pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
         for (name, value) in &ask.login.more {
             field(&mut buf, name, value)?
         }
-    } else if let Some(token) = opts.get("oauth2-bearer") {
-        if ask.trusted {
-            own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
-        }
     } else {
         given_too(&mut buf, b"Authorization", &ask.login)?
     }

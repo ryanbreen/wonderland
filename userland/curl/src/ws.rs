@@ -40,8 +40,8 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
         false => login::login(opts, &url)?,
     };
     let signs = opts.has("aws-sigv4");
-    let plain = signs || opts.has("oauth2-bearer");
-    let mut door = Door::server(opts, &url, known.clone().filter(|_| !plain));
+    let login = known.clone().filter(|_| !signs);
+    let mut door = Door::server(opts, &url, login, !this.away);
     let verb = opts.get("request").unwrap_or(match this.body {
         _ if head => b"HEAD",
         Some(_) if this.put => b"PUT",

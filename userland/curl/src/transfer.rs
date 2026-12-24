@@ -38,7 +38,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, IsTerminal, Read, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -172,22 +172,30 @@ impl Shared {
     /// before the first run. Several operations around --next can name one file, which counts
     /// only once, since the servers have said more by the second time.
     pub(crate) fn load(&self, opts: &Options) {
-        let first = |kind, name: &[u8]| held(&self.loaded).insert((kind, name.to_vec()));
+        let first = |kind, name: &[u8]| {
+            // Another spelling of the name is the same file.
+            let path = std::fs::canonicalize(OsStr::from_bytes(name)).ok();
+            let path = path.map_or(name.to_vec(), |path| path.into_os_string().into_vec());
+            held(&self.loaded).insert((kind, path))
+        };
         let mut jar = held(&self.jar);
         for name in opts.all("cookie").filter(|c| !c.contains(&b'=')) {
             let jar = jar.get_or_insert_with(|| Jar::new(Dialect::Curl));
-            if !first("cookie", name) {
+            // The cookies that end with the session, which have the time 0, can be left for
+            // an operation without -j. Those of a server are newer by then.
+            let lasting = first("cookie", name);
+            let session = !opts.has("junk-session-cookies") && first("session cookie", name);
+            if !lasting && !session {
                 continue;
             }
             let text = read(name).unwrap_or_default();
-            if opts.has("junk-session-cookies") {
-                // A cookie that ends with the session has the time 0.
-                let session = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
-                let lines = text.split_inclusive(|b| *b == b'\n');
-                let kept: Vec<_> = lines.filter(|line| !session(line)).collect();
-                jar.load(&kept.concat(), now());
-            } else {
-                jar.load(&text, now());
+            let ends = |line: &&[u8]| line.split(|b| *b == b'\t').nth(4) == Some(b"0");
+            let lines = text.split_inclusive(|b| *b == b'\n');
+            let kept = lines.filter(|line| if ends(line) { session } else { lasting });
+            let kept: Vec<_> = kept.collect();
+            match lasting {
+                true => jar.load(&kept.concat(), now()),
+                false => jar.add(&kept.concat(), now()),
             }
         }
         if opts.has("cookie-jar") {
@@ -217,7 +225,7 @@ impl Shared {
             let done = if name == b"-" {
                 io::stdout().write_all(&text)
             } else {
-                std::fs::write(OsStr::from_bytes(name), text)
+                store::replace(name, &text)
             };
             if done.is_err() {
                 let name = String::from_utf8_lossy(name);
@@ -226,12 +234,12 @@ impl Shared {
         }
         if let Some(strict) = &*held(&self.strict) {
             for name in opts.all("hsts").filter(|name| !name.is_empty()) {
-                let _ = std::fs::write(OsStr::from_bytes(name), strict.text(now()));
+                let _ = store::replace(name, strict.text(now()).as_ref());
             }
         }
         if let Some(name) = opts.get("alt-svc").filter(|name| !name.is_empty()) {
             let text = held(&self.services).text(now());
-            let _ = std::fs::write(OsStr::from_bytes(name), text);
+            let _ = store::replace(name, text.as_ref());
         }
     }
 }
@@ -959,8 +967,8 @@ impl Try<'_, '_> {
         let signs = opts.has("aws-sigv4");
         // The login for the server of this request.
         let mut known = login.clone();
-        let asked = |known: &Option<Login>| known.clone().filter(|_| !bearer && !signs);
-        let mut door = Door::server(opts, &origin, asked(&known));
+        let asked = |known: &Option<Login>| known.clone().filter(|_| !signs);
+        let mut door = Door::server(opts, &origin, asked(&known), trusted);
         // The login of a proxy that has to ask.
         let mut gate: Option<Door> = None;
         let mut speech = match web {
@@ -1362,13 +1370,14 @@ impl Try<'_, '_> {
                     next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
                 route::permitted(opts, address::word(next.scheme), true)?;
                 self.secured(&mut next);
+                trusted = opts.has("location-trusted") || origin.allows(&next, false);
                 if !url.allows(&next, false) {
                     known = if origin.allows(&next, false) {
                         login.clone()
                     } else {
                         login::beyond(opts, &next)?
                     };
-                    door = Door::server(opts, &next, asked(&known));
+                    door = Door::server(opts, &next, asked(&known), trusted);
                 }
                 if auto {
                     referer = Some(from(moves));
@@ -1376,7 +1385,6 @@ impl Try<'_, '_> {
                 moves = true;
                 url = next;
                 self.info.effective = shown(&url);
-                trusted = opts.has("location-trusted") || origin.allows(&url, false);
                 if !keeps(put) {
                     body = None;
                     put = false;
@@ -1568,6 +1576,12 @@ impl Try<'_, '_> {
             if let Some(bytes) = self.info.stopped.filter(|_| line == b"\r\n") {
                 trace::info("HTTP error before end of send, stop sending");
                 trace::info(&format!("abort upload after having sent {bytes} bytes"));
+            }
+            if over && line == b"\r\n" {
+                trace::info("Ignoring the response-body");
+                if self.info.expected.is_some() {
+                    trace::info("setting size while ignoring");
+                }
             }
             trace::answered(line);
             if first && rewinds {

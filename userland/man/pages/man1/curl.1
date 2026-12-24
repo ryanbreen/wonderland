@@ -217,7 +217,10 @@ there is no full list of those. Like the files of
 .B \-\-hsts
 and
 .BR \-\-alt\-svc ,
-FILE stays as it is when nothing asked a web server.
+FILE stays as it is when nothing asked a web server. Each of the three is a new file that takes the place
+of the old one in one step, with its permissions, and of a symbolic link too. The original also empties
+the file that the link leads to. In a directory that takes no new file, the old one gets the
+text, and the original leaves it empty.
 .TP
 .B \-j, \-\-junk\-session\-cookies
 Leave out the cookies in the file of
@@ -560,7 +563,14 @@ Credentials apply only to the original scheme, host, and port. A redirect to
 another host gets a login only from .netrc, for that host.
 .TP
 .B \-\-oauth2-bearer TOKEN
-Send this token with Bearer instead of a login, to the original origin only.
+Send this token with Bearer instead of a login, to the original origin only. With an option for a
+way to log in, such as
+.B \-\-anyauth
+or
+.BR \-\-basic ,
+the first request has no token. It goes out when the server asks for Bearer, and otherwise the login of
+.B \-u
+serves for the other ways.
 .TP
 .B \-\-location-trusted
 Follow redirects, and send the login of
@@ -1057,7 +1067,8 @@ and
 in DIR, even one whose name starts with a slash.
 .TP
 .B \-R, \-\-remote-time
-Give the file the modification time that the server reports.
+Give the file the modification time that the server reports. For an upload over FTP, the command only
+asks for the time of the file there, as the original does, and changes none.
 .TP
 .B \-\-no\-clobber, \-\-skip\-existing
 Leave an existing file alone, and write to its name with .1 or the next free
@@ -1097,7 +1108,9 @@ umask, when opening the output file.
 .TP
 .B \-C, \-\-continue-at OFFSET
 Skip OFFSET bytes of the source, and append the rest to the output. With a
-dash, resume a download from the length of the local file.
+dash, resume a download from the length of the local file, and an upload over FTP from the length of
+the file on the server. An upload that is there in whole sends nothing, and one to a server that names
+no length starts over.
 Before appending, check that the server returned a partial response
 starting at that offset. A 416 response reporting the same total
 length as the local file succeeds without appending, and so does a complete response of exactly
@@ -1359,7 +1372,8 @@ The program of
 holds every text in whole, where the original cuts one after 2,000 bytes and still names the full
 length of the data, so that its program sends whatever lies behind them in memory. Ours also calls
 curl_easy_reset() before a transfer that lacks a setting of an earlier one, which would otherwise count
-again, such as the data of a POST. With
+again, such as the data of a POST. A transfer without cookies after one with them gets a handle of its
+own, where the program of the original sends it the cookies. With
 .BR \-\-parallel ,
 the original writes a program that transfers nothing.
 .PP

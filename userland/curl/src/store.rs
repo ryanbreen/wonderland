@@ -3,7 +3,16 @@
 use super::{console, split, Options};
 use bu_http::{url::Url, Response};
 use bu_time::{Timestamp, Zone};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    fs::OpenOptions,
+    io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{OpenOptionsExt, PermissionsExt},
+    },
+    path::{Path, PathBuf},
+};
 
 /// A host that wants HTTPS (RFC 6797).
 #[derive(Clone, Debug, PartialEq)]
@@ -197,6 +206,41 @@ pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
         // The file opened before the request, so nothing is left to tell.
         let _ = std::fs::write(OsStr::from_bytes(name), line);
     }
+}
+
+/// Write a file that another run may be reading: it gets a new file at once, in place of a
+/// symbolic link too. Where the directory takes no new file, the old one gets the text.
+pub(crate) fn replace(name: &[u8], text: &[u8]) -> io::Result<()> {
+    let path = Path::new(OsStr::from_bytes(name));
+    let mut options = OpenOptions::new();
+    options.write(true);
+    let old = match options.open(path) {
+        Ok(old) => Some(old),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    let mut mode = 0o666;
+    if let Some(mut old) = old.as_ref() {
+        let kind = old.metadata()?;
+        if !kind.is_file() {
+            return old.write_all(text);
+        }
+        mode = kind.permissions().mode() & 0o777;
+    }
+    let mut own = [0; 8];
+    bu_sys::random_bytes(&mut own)?;
+    let word = format!(".{:016x}.tmp", u64::from_ne_bytes(own));
+    let beside = PathBuf::from(OsStr::from_bytes(&[name, word.as_bytes()].concat()));
+    let Ok(mut new) = options.create_new(true).mode(mode).open(&beside) else {
+        return std::fs::write(path, text);
+    };
+    let done = new
+        .write_all(text)
+        .and_then(|()| std::fs::rename(&beside, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    done
 }
 
 #[test]

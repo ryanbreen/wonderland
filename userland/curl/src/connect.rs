@@ -632,11 +632,18 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
 pub(crate) struct Found {
     /// Which kinds the lookup was about: IPv4 and IPv6.
     kinds: (bool, bool),
+    /// Those that no server gave an answer for.
+    missed: (bool, bool),
     addresses: Vec<SocketAddr>,
 }
 impl Found {
     fn covers(&self, needs: (bool, bool)) -> bool {
-        self.kinds.0 >= needs.0 && self.kinds.1 >= needs.1
+        // One kind is enough for a transfer that takes either.
+        let missed = match needs {
+            (true, true) => false,
+            (four, six) => four && self.missed.0 || six && self.missed.1,
+        };
+        !missed && self.kinds.0 >= needs.0 && self.kinds.1 >= needs.1
     }
 }
 /// The addresses of a name in the order to try.
@@ -670,15 +677,20 @@ pub(crate) fn resolve(
         addresses = match known {
             Some(known) => known,
             None => {
-                let found = match server {
+                let (found, missed) = match server {
                     Some(server) => doh::lookup(opts, shared, server, (name, port), kinds, end)?,
-                    None => doh::system(name, port).map_err(|_| dns)?,
+                    None => (doh::system(name, port).map_err(|_| dns)?, <_>::default()),
                 };
                 if !literal && trace::on() {
                     found_names(name, port, &found);
                 }
                 let addresses = found.clone();
-                shared.names().insert(place, Found { kinds, addresses });
+                let known = Found {
+                    kinds,
+                    missed,
+                    addresses,
+                };
+                shared.names().insert(place, known);
                 found
             }
         };

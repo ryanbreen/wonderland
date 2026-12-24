@@ -826,8 +826,10 @@ fn a_place_that_a_server_took_back_does_not_return() {
         format!("h1 127.0.0.1 {own} h1 127.0.0.1 {other} {time} 0 0\n"),
     );
     let url = format!("https://127.0.0.1:{own}/");
-    let args = ["-k", "--http1.1", "--alt-svc", "places", &url];
-    let out = dir.curl(&[&args[..], &["--next", "-sS"], &args].concat());
+    let args = |name| ["-k", "--http1.1", "--alt-svc", name, &url];
+    // Another spelling is the same file.
+    let next = ["--next", "-sS"];
+    let out = dir.curl(&[&args("places")[..], &next, &args("./places")].concat());
     assert_eq!(out.stdout, b"other own ", "{out:?}");
     let left = String::from_utf8(dir.read("places")).unwrap();
     assert!(!left.contains("h1 "), "{left}");
@@ -846,11 +848,63 @@ fn a_cookie_that_a_server_replaced_does_not_return() {
     assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
 }
 
-/// Answer a question of DNS over HTTPS with the loopback address of its kind.
-fn name_server(asked: Arc<Mutex<Vec<u8>>>) -> u16 {
+/// The original empties the file that the link leads to.
+#[test]
+fn a_new_jar_takes_the_place_of_a_link() {
+    let dir = Dir::new("link");
+    let (url, _) = site(|_| reply("200 OK", "Set-Cookie: a=new\r\n", ""));
+    dir.write("real", "text");
+    std::os::unix::fs::symlink("real", dir.0.join("jar")).unwrap();
+    let out = dir.curl(&["-c", "jar", &url]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(dir.read("real"), b"text");
+    assert!(dir.read("jar").ends_with(b"\ta\tnew\n"));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+/// The program of --libcurl does with the cookies what the command does.
+#[test]
+fn a_program_keeps_cookies_to_their_operation() {
+    let dir = Dir::new("program");
+    let (url, _) = site(|_| reply("200 OK", "", ""));
+    let args = ["--libcurl", "-", "-e", "x", "-c", "jar", &url, "--next"];
+    let program = |rest: &[&str]| {
+        let out = dir.curl(&[&args[..], rest].concat());
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let alone = program(&["-sS", &url]);
+    let fresh = "  curl_easy_cleanup(hnd);\n  hnd = curl_easy_init();\n";
+    assert!(alone.contains(fresh), "{alone}");
+    let shared = program(&["-sS", "-b", "jar", &url]);
+    let kept = "  curl_easy_reset(hnd);\n  curl_easy_setopt(hnd, CURLOPT_COOKIEJAR, \"jar\");\n";
+    assert!(shared.contains(kept), "{shared}");
+}
+
+#[test]
+fn a_token_waits_for_the_server_to_ask() {
+    let dir = Dir::new("asked");
+    let (url, log) = site(|head| match head.contains("Authorization: Bearer x\r\n") {
+        true => reply("200 OK", "", "in"),
+        false => reply("401 No", "WWW-Authenticate: Basic, Bearer\r\n", "out"),
+    });
+    let args = ["--anyauth", "-u", "a:b", "--oauth2-bearer", "x", &url];
+    let out = dir.curl(&args);
+    assert_eq!(out.stdout, b"in", "{out:?}");
+    let log = log.lock().unwrap();
+    assert!(log.len() == 2 && !log[0].contains("Authorization"));
+}
+
+/// Answer a question of DNS over HTTPS with the loopback address of its kind. The first
+/// one for a kind in `fails` gets an error.
+fn name_server(asked: Arc<Mutex<Vec<u8>>>, fails: &'static [u8]) -> u16 {
     covered(move |question| {
         let kind = question[question.len() - 3];
-        asked.lock().unwrap().push(kind);
+        let mut asked = asked.lock().unwrap();
+        let first = !asked.contains(&kind);
+        asked.push(kind);
+        if first && fails.contains(&kind) {
+            return reply("500 No", "", "");
+        }
         let address: &[u8] = match kind {
             28 => &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             _ => &[127, 0, 0, 1],
@@ -871,7 +925,7 @@ fn name_server(asked: Arc<Mutex<Vec<u8>>>) -> u16 {
 fn a_lookup_of_one_kind_of_address_does_not_stand_for_the_other() {
     let dir = Dir::new("kinds");
     let asked = Arc::default();
-    let server = name_server(Arc::clone(&asked));
+    let server = name_server(Arc::clone(&asked), &[]);
     let names = format!("https://127.0.0.1:{server}/");
     let listener = TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -887,6 +941,23 @@ fn a_lookup_of_one_kind_of_address_does_not_stand_for_the_other() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(out.stdout, b"six");
     assert_eq!(*asked.lock().unwrap(), [1, 28]);
+}
+
+#[test]
+fn a_failed_lookup_does_not_stand_for_no_address() {
+    let dir = Dir::new("missed");
+    let asked = Arc::default();
+    let server = name_server(Arc::clone(&asked), &[28]);
+    let names = format!("https://127.0.0.1:{server}/");
+    let args = ["--doh-insecure", "--doh-url", &names, "-w", "%{exitcode} "];
+    let url = "http://a.test:1/";
+    let next = ["--next", "-s"];
+    let out = dir.curl(&[&args[..], &[url, url], &next, &["-6"], &args, &[url]].concat());
+    // Nothing waits at either address. The second transfer asks for nothing.
+    assert_eq!(out.stdout, b"7 7 7 ", "{out:?}");
+    let mut asked = asked.lock().unwrap().clone();
+    asked[..2].sort();
+    assert_eq!(asked, [1, 28, 28]);
 }
 
 #[test]
