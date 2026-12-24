@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+issue.test has CAA record 0 issue "ca.test"

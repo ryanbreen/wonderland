@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+1.{wildcard}.{wildcard}.{wildcard}.{wildcard}.{wildcard}.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa domain name pointer www.test.

@@ -25,8 +25,6 @@ use std::{
 
 /// The group that owns terminals (`docs/users/design.md`, section 4).
 pub const TTY_GROUP: u32 = 5;
-/// The group whose members may become root through su and the default sudo policy.
-pub const WHEEL_GROUP: u32 = 10;
 /// The PATH an administrative command receives (sudo resets to it).
 pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
 

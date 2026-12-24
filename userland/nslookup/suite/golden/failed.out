@@ -1,0 +1,6 @@
+;; Got SERVFAIL reply from {loopback}
+Server:		{loopback}
+Address:	{loopback}#29461
+
+** server can't find failed.test: SERVFAIL
+

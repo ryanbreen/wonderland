@@ -98,6 +98,7 @@ pub struct Start<'a> {
 pub fn login_env(
     account: &Account,
     config: &Config,
+    root_path: [&'static str; 2],
     default_term: Option<&str>,
     keep: impl Fn(&OsStr) -> bool,
 ) -> Env {
@@ -113,19 +114,24 @@ pub fn login_env(
             set(key, value.as_bytes());
         }
     }
-    if let Some(path) = config.path(path_items(account)) {
+    if let Some(path) = config.path(&path_items(account, root_path)) {
         set("PATH", path);
     }
     set("MAIL", format!("/var/mail/{}", account.name).as_bytes());
     env
 }
 
+/// The login.defs(5) items for root's PATH, the one that wins first. login
+/// and su rank them differently.
+pub const LOGIN_ROOT_PATH: [&str; 2] = ["ENV_ROOTPATH", "ENV_SUPATH"];
+pub const SU_ROOT_PATH: [&str; 2] = ["ENV_SUPATH", "ENV_ROOTPATH"];
+
 /// The login.defs(5) items that set this account's PATH.
-pub fn path_items(account: &Account) -> &'static [&'static str] {
+pub fn path_items(account: &Account, root: [&'static str; 2]) -> Vec<&'static str> {
     if account.uid == 0 {
-        &["ENV_ROOTPATH", "ENV_SUPATH"]
+        root.to_vec()
     } else {
-        &["ENV_PATH"]
+        vec!["ENV_PATH"]
     }
 }
 

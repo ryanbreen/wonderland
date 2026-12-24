@@ -1,0 +1,6 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+test has DNSKEY record 257 3 13 AB06V3SRrsvoBSI/XHmWs9DtCidEYX6buNXyDyxJZoOgvdr3FDFOa4il wt/8GTZTcI2qx+QBHjtYdZKvzOkGIw==

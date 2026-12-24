@@ -21,13 +21,10 @@ from sessions import BINS, GOOD, Terminal, log, put, run_all, shadow
 ROOT_RULE = "root ALL=(ALL:ALL) ALL\n"
 ASK = b"[sudo] password for ub: "
 SUDO = "/usr/bin/sudo"
-OLD = Path("/etc/sudo.policy")
-DONE = Path("/etc/.sudo-policy-migrated")
 
 
 def policy(text, mode=0o440):
-    for path in (OLD, DONE, Path("/etc/sudoers")):
-        path.unlink(missing_ok=True)
+    Path("/etc/sudoers").unlink(missing_ok=True)
     shutil.rmtree("/etc/sudoers.d", ignore_errors=True)
     shutil.rmtree("/run/sudo", ignore_errors=True)
     put("/etc/sudoers", text, mode)
@@ -834,37 +831,6 @@ def test_listing_sudoedit():
     assert b"NOPASSWD: sudoedit /etc/hosts\n" in plain("-l")[1]
     policy("ua ALL=(root) NOPASSWD: ALL\n")
     assert plain("-l", "sudoedit", "/etc/hosts") == (0, b"/bin/sudoedit /etc/hosts\n", b"")
-
-
-def test_the_old_policy_is_migrated():
-    policy("")
-    Path("/etc/sudoers").unlink()
-    put(OLD, "permit ub as ua cmd /usr/bin/id nopass\npermit %wheel as root\n", 0o440)
-    wheel = {"uid": 2002, "groups": (2002, 10)}
-    # Before the migration the old file speaks, and sudo writes no policy.
-    assert plain("-n", "-u", "ua", "id", "-u", **wheel)[1] == b"2001\n"
-    assert b"a password is required" in plain("-n", "id", **wheel)[2]
-    assert not Path("/etc/sudoers").exists() and not DONE.exists()
-    subprocess.run(["/usr/sbin/visudo", "-c"], check=True, capture_output=True)
-    done = subprocess.run(["/usr/sbin/visudo"], env={"EDITOR": "/bin/true"}, capture_output=True)
-    assert done.returncode == 0 and b"/etc/sudoers.tmp unchanged" in done.stderr, done
-    stat = os.stat("/etc/sudoers")
-    assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (0, 0, 0o440) and DONE.exists() and OLD.exists()
-    assert plain("-n", "-u", "ua", "id", "-u", **wheel)[1] == b"2001\n"
-    # From here on the old file has no effect.
-    Path("/etc/sudoers").unlink()
-    assert b"no valid sudoers sources" in plain("-n", "-u", "ua", "id", **wheel)[2]
-    # An unusable one waits for its repair.
-    policy("")
-    Path("/etc/sudoers").unlink()
-    put(OLD, "permit ub as ua cmd /usr/bin/id nopass\n", 0o644)
-    done = subprocess.run(["/usr/sbin/visudo"], env={"EDITOR": "/bin/true"}, capture_output=True)
-    assert done.returncode == 1 and b"repair or remove it first" in done.stderr, done
-    assert plain("-n", "-u", "ua", "id", **wheel)[0] == 1
-    assert not Path("/etc/sudoers").exists() and not DONE.exists()
-    OLD.chmod(0o440)
-    assert subprocess.run(["/usr/sbin/visudo"], env={"EDITOR": "/bin/true"}, capture_output=True).returncode == 0
-    assert DONE.exists() and plain("-n", "-u", "ua", "id", "-u", **wheel)[1] == b"2001\n"
 
 
 def test_visudo():

@@ -470,8 +470,8 @@ nl	-s	text-pipeline
 nl	-v	bytes-tar
 nl	-w	text-pipeline
 nslookup	-	net-edit
+nslookup	-port	net-edit
 nslookup	-type	net-edit
-nslookup	?-port	net-edit
 numfmt	-	numbers-dates,text-pipeline
 numfmt	--debug	numbers-dates
 numfmt	--field	numbers-dates
@@ -883,7 +883,7 @@ zstdcat	-	archive-roundtrip
 #total	gunzip	full 2/25	daily 1/16
 #total	gzip	full 7/25	daily 7/16
 #total	head	full 6/6	daily 4/4
-#total	host	full 2/22	daily 1/1
+#total	host	full 2/23	daily 1/1
 #total	iconv	full 5/10	daily 4/4
 #total	install	full 8/15	daily 5/7
 #total	join	full 11/13	daily 7/7
@@ -895,9 +895,9 @@ zstdcat	-	archive-roundtrip
 #total	mkdir	full 1/4	daily 1/3
 #total	mktemp	full 5/6	daily 3/4
 #total	mv	full 7/12	daily 6/8
-#total	nc	full 2/25	daily 1/7
+#total	nc	full 2/35	daily 2/14
 #total	nl	full 11/11	daily 4/4
-#total	nslookup	full 1/1	daily 1/1
+#total	nslookup	full 2/16	daily 1/1
 #total	numfmt	full 15/15	daily 5/5
 #total	od	full 19/24	daily 7/8
 #total	paste	full 3/3	daily 3/3
@@ -951,4 +951,4 @@ zstdcat	-	archive-roundtrip
 #total	zipinfo	full 1/15	daily 1/5
 #total	zstd	full 7/83	daily 6/9
 #total	zstdcat	full 0/83	daily 0/1
-#total	all 112 commands	full 721/2553	daily 393/705
+#total	all 112 commands	full 722/2579	daily 394/712

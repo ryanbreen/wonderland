@@ -10,6 +10,8 @@ use std::{
 /// times to send it, unless the two sides agree on a shorter wait.
 const WAIT: Duration = Duration::from_secs(5);
 const TIMES: u32 = 5;
+/// The answer to a packet that belongs to no transfer of ours.
+const STRAY: &[u8] = b"\0\x05\0\x05Unknown transfer ID\0";
 fn invalid() -> io::Error {
     io::Error::other("unexpected TFTP packet")
 }
@@ -260,21 +262,28 @@ impl Transfer {
                 Err(e)
                     if matches!(
                         e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
                     ) =>
                 {
                     continue;
                 }
                 other => other?,
             };
+            // RFC 1350 section 4: a packet from somewhere else gets an error,
+            // and does not disturb the transfer. An error gets no answer.
+            if peer.ip() != self.addr.ip() || self.locked && peer != self.addr {
+                if !buf[..n].starts_with(&[0, 5]) {
+                    let _ = self.socket.send_to(STRAY, peer);
+                }
+                continue;
+            }
             let most = match buf[..2] {
                 [0, 3] => self.block,
                 _ => self.block.max(BLOCK),
             };
-            if !(4..=4 + most).contains(&n)
-                || peer.ip() != self.addr.ip()
-                || self.locked && peer != self.addr
-            {
+            if !(4..=4 + most).contains(&n) {
                 return Err(invalid());
             }
             if buf[..2] == [0, 5] {
@@ -299,7 +308,7 @@ impl Transfer {
                 // Repeat an ACK for duplicate DATA. Only a timeout retransmits DATA,
                 // and it comes however often the server repeats itself.
                 if opcode == 3 {
-                    until = Instant::now();
+                    self.socket.send_to(packet, self.addr)?;
                 }
                 continue;
             }
@@ -397,7 +406,7 @@ pub fn put(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, thread};
+    use std::{cell::Cell, net::Ipv4Addr, thread};
 
     /// A server for one transfer. It expects each packet of the client and gives
     /// the reply beside it.
@@ -569,5 +578,67 @@ mod tests {
         };
         put(&[address], b"f", true, &b"w"[..], Some(terms), None).unwrap();
         server.join().unwrap();
+    }
+
+    fn socket() -> UdpSocket {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket.set_read_timeout(Some(WAIT)).unwrap();
+        socket
+    }
+    fn packet(socket: &UdpSocket) -> (Vec<u8>, SocketAddr) {
+        let mut buf = [0; 600];
+        let (n, peer) = socket.recv_from(&mut buf).unwrap();
+        (buf[..n].to_vec(), peer)
+    }
+
+    /// Packets of any size from another port, in the middle of a transfer.
+    fn disturb(client: SocketAddr) {
+        let other = socket();
+        for stray in [&b"\0\x03\0\x02wrong"[..], b"x", b"\0\x04\0\x01", &[9; 600]] {
+            other.send_to(stray, client).unwrap();
+            assert_eq!(packet(&other).0, STRAY);
+        }
+        other.send_to(b"\0\x05\0\0go away\0", client).unwrap();
+    }
+
+    #[test]
+    fn a_download_goes_on_after_packets_from_elsewhere() {
+        let server = socket();
+        let to = server.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let (_, client) = packet(&server);
+            let transfer = socket();
+            let first = [&[0, 3, 0, 1][..], &[b'a'; 512]].concat();
+            transfer.send_to(&first, client).unwrap();
+            assert_eq!(packet(&transfer).0, [0, 4, 0, 1]);
+            disturb(client);
+            // The client repeats its ACK for a block that it has.
+            for _ in 0..7 {
+                transfer.send_to(&first, client).unwrap();
+                assert_eq!(packet(&transfer).0, [0, 4, 0, 1]);
+            }
+            transfer.send_to(b"\0\x03\0\x02end", client).unwrap();
+            assert_eq!(packet(&transfer).0, [0, 4, 0, 2]);
+        });
+        let mut got = Vec::new();
+        get(&[to], b"f", true, &mut got, None, None).unwrap();
+        worker.join().unwrap();
+        assert_eq!(got, [&[b'a'; 512][..], b"end"].concat());
+    }
+
+    #[test]
+    fn an_upload_goes_on_after_packets_from_elsewhere() {
+        let server = socket();
+        let to = server.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let (_, client) = packet(&server);
+            let transfer = socket();
+            transfer.send_to(&[0, 4, 0, 0], client).unwrap();
+            assert_eq!(packet(&transfer).0, b"\0\x03\0\x01data");
+            disturb(client);
+            transfer.send_to(&[0, 4, 0, 1], client).unwrap();
+        });
+        put(&[to], b"f", true, &b"data"[..], None, None).unwrap();
+        worker.join().unwrap();
     }
 }

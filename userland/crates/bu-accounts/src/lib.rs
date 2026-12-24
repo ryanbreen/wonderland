@@ -13,7 +13,6 @@
 mod home;
 pub mod journal;
 pub mod parse;
-pub mod policy;
 pub mod session;
 mod store;
 mod way;

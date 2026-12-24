@@ -1,0 +1,9 @@
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+Nameserver {loopback}:
+	zone.test has SOA record ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300
+Nameserver {loopback}:
+	zone.test has SOA record ns1.test. ann\.b.test. 2026122301 7200 900 1209600 300

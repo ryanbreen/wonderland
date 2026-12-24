@@ -1,0 +1,32 @@
+Default server: {loopback}
+Address: {loopback}#29461
+
+Set options:
+  novc			nodebug		nod2
+  search		recurse
+  timeout = 0		retry = 3	port = 29461	ndots = 1
+  querytype = A       	class = IN
+  srchlist = test
+Default server: {loopback}
+Address: {loopback}#29461
+
+Set options:
+  vc			debug		nod2
+  search		norecurse
+  timeout = 7		retry = 2	port = 29461	ndots = 4
+  querytype = ns      	class = ch
+  srchlist = a.test
+*** Invalid option: typ=a
+*** Invalid option: bogus
+invalid port '0x': not a valid number
+invalid ndots '': not a valid number
+Default server: {loopback}
+Address: {loopback}#1
+
+Set options:
+  novc			nodebug		nod2
+  search		recurse
+  timeout = 7		retry = 2	port = 1	ndots = 4
+  querytype = ns      	class = ch
+  srchlist = a.test
+

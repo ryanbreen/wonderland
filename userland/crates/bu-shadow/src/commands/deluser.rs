@@ -20,7 +20,7 @@ const CONFLICT: u8 = 53;
 const NOT_ROOT: u8 = 54;
 const IS_ROOT: u8 = 55;
 const NOT_INSTALLED: u8 = 56;
-const FAILED: u8 = 82;
+pub(crate) const FAILED: u8 = 82;
 
 const SYSTEM: RangeInclusive<u32> = 100..=999;
 const REGULAR: RangeInclusive<u32> = 1000..=59999;
@@ -104,21 +104,13 @@ const DELETE: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-/// A status, the message, and whether the message is adduser(8)'s own
-/// complete text, printed without the program's name.
-struct Refusal(u8, String, bool);
-impl From<String> for Refusal {
-    fn from(why: String) -> Self {
-        Self(FAILED, why, false)
-    }
-}
-type Done<T = ()> = std::result::Result<T, Refusal>;
+type Done<T = ()> = Result<T>;
 fn refuse<T>(status: u8, why: impl Into<String>) -> Done<T> {
-    Err(Refusal(status, why.into(), false))
+    Err(Kind::Status(status).with(why))
 }
 /// Refuse with the reference's text, as in "fatal: The user `ann' does not exist."
 fn fatal<T>(status: u8, text: impl Into<String>) -> Done<T> {
-    Err(Refusal(status, text.into(), true))
+    Err(Failure::whole(status, text))
 }
 /// A name as adduser(8) quotes it: `name'.
 fn quoted(name: &[u8]) -> String {
@@ -147,11 +139,10 @@ pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
     }
     match run(tool, &args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Refusal(status, text, true)) => {
-            eprintln!("{text}");
-            ExitCode::from(status)
+        Err(why) => {
+            why.report(tool);
+            ExitCode::from(why.kind.status(tool))
         }
-        Err(Refusal(status, why, false)) => diag.error(why, status),
     }
 }
 
@@ -174,7 +165,7 @@ fn run(tool: &str, a: &Args) -> Done {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
     trusted(&root)?;
-    let live = fs::canonicalize(&root).map_err(ioerr)? == Path::new("/");
+    let live = is_live(&root)?;
     if uid.0 != uid.1 || live && uid.1 != 0 {
         return refuse(NOT_ROOT, "only root may change the accounts of this system");
     }
@@ -205,7 +196,7 @@ fn run(tool: &str, a: &Args) -> Done {
     }
     result?;
     match files {
-        Some(files) => Ok(files.run(tool, &root)?),
+        Some(files) => files.run(tool, &root),
         None => Ok(()),
     }
 }
@@ -252,7 +243,7 @@ fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
             None => return refuse(NO_FREE_ID, "no free group ID in the range"),
         },
     };
-    Ok(edit::insert_group(db, group, gid)?)
+    edit::insert_group(db, group, gid)
 }
 
 /// With --system, a name that does not exist is already removed. The
@@ -375,5 +366,5 @@ fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
         }],
         operands: vec![],
     });
-    Ok(groups::manage(db, &delete, 0, group)?)
+    groups::manage(db, &delete, 0, group)
 }

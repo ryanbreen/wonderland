@@ -1,0 +1,28 @@
+Trying "long.test"
+Trying "long.test"
+Using domain server:
+Name: {loopback}
+Address: {loopback}#29461
+Aliases: 
+
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: {time}
+;; flags: qr aa rd ra; QUERY: 1, ANSWER: 12, AUTHORITY: 0, ADDITIONAL: 0
+
+;; QUESTION SECTION:
+;long.test.			IN	TXT
+
+;; ANSWER SECTION:
+long.test.		60	IN	TXT	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+long.test.		60	IN	TXT	"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+long.test.		60	IN	TXT	"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+long.test.		60	IN	TXT	"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+long.test.		60	IN	TXT	"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+long.test.		60	IN	TXT	"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+long.test.		60	IN	TXT	"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+long.test.		60	IN	TXT	"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+long.test.		60	IN	TXT	"iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+long.test.		60	IN	TXT	"jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj"
+long.test.		60	IN	TXT	"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+long.test.		60	IN	TXT	"llllllllllllllllllllllllllllllllllllllllllllllllllllllllllll"
+
+Received 1011 bytes from {loopback}#29461 in {time} ms

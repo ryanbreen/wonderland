@@ -53,6 +53,9 @@ Show usage.
 Use an offline account tree owned by the caller.
 .SH EXIT STATUS
 .TP
+.B 2
+The options or operands do not go together.
+.TP
 .B 3
 The lock has no password behind it.
 .TP
@@ -60,10 +63,15 @@ The lock has no password behind it.
 The account files are in use.
 .TP
 .B 6
-The options are wrong.
+An option is not known, or its value is wrong.
 .TP
 .B 10
 The password was not changed.
+.SH LIMITS
+\-k (\-\-keep\-tokens), \-r (\-\-repository), and \-s (\-\-stdin) of the original
+are missing, and are refused as unknown options. A password already comes from
+standard input when that is not a terminal. The options \-l, \-u, and \-d of one
+run exclude each other here.
 .SH FILES
 .TP
 .I /var/log/auth.log

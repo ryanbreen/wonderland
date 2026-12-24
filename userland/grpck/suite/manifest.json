@@ -54,6 +54,15 @@
       ],
       "fixture": "accounts",
       "source": "gnu"
+    },
+    {
+      "id": "missing-root",
+      "argv": [
+        "-R",
+        "/nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "accounts"
     }
   ]
 }

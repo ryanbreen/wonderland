@@ -1,0 +1,49 @@
+Server:		{loopback}
+Address:	{loopback}#29461
+
+------------
+    QUESTIONS:
+	alias.test, type = A, class = IN
+    ANSWERS:
+    ->  alias.test
+	canonical name = www.test.
+	ttl = 300
+    ->  www.test
+	internet address = 192.0.2.1
+	ttl = 3600
+    ->  www.test
+	internet address = 192.0.2.2
+	ttl = 3600
+    AUTHORITY RECORDS:
+    ->  test
+	nameserver = ns1.test.
+	ttl = 86400
+    ->  test
+	nameserver = ns2.test.
+	ttl = 86400
+    ADDITIONAL RECORDS:
+    ->  ns1.test
+	internet address = 192.0.2.53
+	ttl = 86400
+    ->  ns2.test
+	has AAAA address 2001:db8::53
+	ttl = 86400
+------------
+alias.test	canonical name = www.test.
+Name:	www.test
+Address: 192.0.2.1
+Name:	www.test
+Address: 192.0.2.2
+------------
+    QUESTIONS:
+	www.test, type = AAAA, class = IN
+    ANSWERS:
+    ->  www.test
+	has AAAA address 2001:db8::1
+	ttl = 3600
+    AUTHORITY RECORDS:
+    ADDITIONAL RECORDS:
+------------
+Name:	www.test
+Address: 2001:db8::1
+
