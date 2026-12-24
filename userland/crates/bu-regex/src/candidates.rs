@@ -92,7 +92,6 @@ pub(super) fn search(
                     | Inst::Jmp(_)
                     | Inst::Save(_)
                     | Inst::Clear(..)
-                    | Inst::Mark(_)
                     | Inst::Backref(_) => current.push(src),
                     Inst::Assert(a) => {
                         if Context::at(text, pos, p.word_edges).holds(a, p.newline, edges) {

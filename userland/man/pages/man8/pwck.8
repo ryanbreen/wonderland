@@ -5,7 +5,7 @@ pwck \- check account records or sort by user ID
 .B pwck [OPTIONS] [PASSWD SHADOW]
 .SH DESCRIPTION
 The live database requires root. Database and configuration files are limited to 1 MiB each. Updates use the shared password lock and publish each file atomically.
-The two file operands must name the standard pair under the same etc directory. The default check reports errors without deleting entries.
+The two file operands must name the standard pair under the same etc directory. The default check reports errors without deleting entries. An invalid line of shadow is named by its number, because the line may have a password hash.
 .TP
 .B \-r, \-\-read\-only
 Report problems without modifying records.

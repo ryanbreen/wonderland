@@ -40,20 +40,22 @@ impl Destination {
         })
     }
 
+    /// Create one member, and say whether it is new. The umask limits the mode only
+    /// if the member says so.
     pub(crate) fn add(
         &mut self,
         name: &[u8],
         kind: u32,
-        mode: u32,
+        (mode, limited): (u32, bool),
         time: Option<i64>,
         decode: impl FnOnce(&mut dyn Write) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // A cleaned name cannot start at the root or name its parent.
         let mut parts = name.rsplitn(2, |&b| b == b'/');
         let leaf = CString::new(parts.next().unwrap_or_default())?;
         let parent = self.parent(parts.next().unwrap_or_default(), name, kind)?;
         let attr = Attr {
-            mode: mode & 0o777 & !self.mask,
+            mode: mode & 0o777 & if limited { !self.mask } else { !0 },
             owner: None,
             time: time.map(|t| (t, 0)),
             acls: None,
@@ -62,14 +64,14 @@ impl Destination {
             decode(&mut io::sink())?;
             // Do not chmod a pre-existing directory selected by the archive.
             match directory(&parent, &leaf, false) {
-                Ok(_) => (),
+                Ok(_) => return Ok(false),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     directory(&parent, &leaf, true)?;
                     self.dirs.insert(name.to_vec(), attr);
+                    return Ok(true);
                 }
                 Err(e) => return Err(e),
             }
-            return Ok(());
         }
         // Exclusive creation also protects against a pre-planted symlink.
         // Cleanup starts only after creation succeeds.
@@ -87,7 +89,7 @@ impl Destination {
             {
                 return Err(bad("unsafe ZIP symbolic link"));
             }
-            entry(&parent, &tmp).symlink(OsStr::from_bytes(&target))?;
+            install_link(&parent, &tmp, &target)?;
         } else {
             let mut f = create_new(&parent, &tmp)?;
             if let Err(err) = decode(&mut f).and_then(|_| attr.apply(&f, b"")) {
@@ -103,7 +105,7 @@ impl Destination {
             }
             return Err(err);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Open the directory `parent` for a member. The message for a part that is

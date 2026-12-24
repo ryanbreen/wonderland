@@ -108,26 +108,50 @@ impl<'a> Input<'a> {
             }
         }
     }
-    pub fn read(&mut self) -> io::Result<Option<Record>> {
+    /// Read the next record into RECORD, whose buffer is used again. False,
+    /// with RECORD as it was, if there is none.
+    pub fn read(&mut self, record: &mut Record) -> io::Result<bool> {
         if self.last()? {
-            return Ok(None);
+            return Ok(false);
         }
-        let mut bytes = vec![];
-        self.current
-            .as_mut()
-            .unwrap()
-            .read_until(self.config.sep, &mut bytes)?;
+        record.text.clear();
+        self.add(record)?;
+        Ok(true)
+    }
+    /// Add the next record to RECORD, after a separator.
+    pub fn append(&mut self, record: &mut Record) -> io::Result<bool> {
+        if self.last()? {
+            return Ok(false);
+        }
+        record.text.push(self.config.sep);
+        self.add(record)?;
+        Ok(true)
+    }
+    fn add(&mut self, record: &mut Record) -> io::Result<()> {
+        record.terminated = false;
+        if let Some(reader) = self.current.as_mut() {
+            loop {
+                let buf = match reader.fill_buf() {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    buf => buf?,
+                };
+                let end = bu_regex::find_byte(buf, self.config.sep);
+                record
+                    .text
+                    .extend_from_slice(&buf[..end.unwrap_or(buf.len())]);
+                let used = end.map_or(buf.len(), |end| end + 1);
+                reader.consume(used);
+                record.terminated = end.is_some();
+                if used == 0 || end.is_some() {
+                    break;
+                }
+            }
+        }
         self.name = self.source;
         self.line += 1;
-        let terminated = bytes.last() == Some(&self.config.sep);
-        if terminated {
-            bytes.pop();
-        }
-        let text = ByteString(bytes);
-        Ok(Some(Record { text, terminated }))
+        Ok(())
     }
 }
-#[derive(Clone)]
 pub struct Record {
     pub text: ByteString,
     pub terminated: bool,
@@ -138,6 +162,11 @@ impl Record {
             text,
             terminated: true,
         }
+    }
+    pub fn copy(&mut self, other: &Self) {
+        self.text.clear();
+        self.text.extend_from_slice(&other.text);
+        self.terminated = other.terminated;
     }
     pub fn append(&mut self, other: &Self, sep: u8) {
         self.text.push(sep);
@@ -185,9 +214,7 @@ impl<W: Write> Output<W> {
     }
     pub fn print_slice(&mut self, text: &[u8], terminated: bool, first: bool) -> io::Result<()> {
         self.begin()?;
-        let part = first
-            .then(|| text.iter().position(|&b| b == self.sep))
-            .flatten();
+        let part = first.then(|| bu_regex::find_byte(text, self.sep)).flatten();
         self.dest.write_all(&text[..part.unwrap_or(text.len())])?;
         if part.is_some() || terminated {
             self.dest.write_all(&[self.sep])?

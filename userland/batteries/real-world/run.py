@@ -116,7 +116,7 @@ class Proxy:
         return self
 
     def __exit__(self, *_):
-        docker("rm", "-f", self.name)
+        docker("rm", "-f", "-v", self.name)
 
 
 def packed(row):
@@ -155,7 +155,7 @@ def run(row, side, names, mode="plain", seconds=150):
         out = subprocess.run(command, input=packed(row), check=True, stdout=subprocess.PIPE,
                              timeout=seconds + 60).stdout
     except subprocess.TimeoutExpired:
-        docker("rm", "-f", name)
+        docker("rm", "-f", "-v", name)
         raise
     result, made = {}, {}
     with tarfile.open(fileobj=io.BytesIO(out)) as tar:

@@ -474,6 +474,11 @@ pub fn scratch(root: &Path, hook: Hook) -> Result<()> {
     for (name, _) in TABLES {
         unlink(&root.join("etc").join(format!("{name}+")), hook)?
     }
+    // An edit of these is not in the journal: a range of subordinate IDs that
+    // is lost or left over with a stopped writer does no harm.
+    for name in ["subuid", "subgid"] {
+        unlink(&root.join("etc").join(format!("{name}+")), hook)?
+    }
     Ok(())
 }
 

@@ -67,14 +67,13 @@ impl Edit<'_> {
     fn attempt(&self, second: &mut bool) -> Result<Option<Result<Db>>> {
         let [first, other] = self.files;
         let mut db = self.old.clone();
-        let original = encode(table(&mut db, first), first)?;
+        let original = drafted(&mut db, first)?;
         let bytes = self.open(first, &original)?;
         if bytes == original && !*second {
             return Ok(None);
         }
-        match parsed(&bytes, first) {
-            Ok(rows) => *table(&mut db, first) = rows,
-            Err(why) => return Ok(Some(Err(why))),
+        if let Err(why) = self.take(&mut db, &bytes, first) {
+            return Ok(Some(Err(why)));
         }
         if self.paired {
             if !*second {
@@ -87,10 +86,9 @@ impl Edit<'_> {
                 }
             }
             if *second {
-                let draft = encode(table(&mut db, other), other)?;
-                match parsed(&self.open(other, &draft)?, other) {
-                    Ok(rows) => *table(&mut db, other) = rows,
-                    Err(why) => return Ok(Some(Err(why))),
+                let draft = drafted(&mut db, other)?;
+                if let Err(why) = self.take(&mut db, &self.open(other, &draft)?, other) {
+                    return Ok(Some(Err(why)));
                 }
             }
         }
@@ -103,6 +101,26 @@ impl Edit<'_> {
         } else {
             Err(problems.join("\n"))
         }))
+    }
+
+    /// Read an edited file. A line that is no record may stay, and the edit
+    /// may not add one.
+    fn take(&self, db: &mut Db, bytes: &[u8], file: &'static str) -> Result<()> {
+        // A file cut short inside a record has no final newline.
+        if !bytes.ends_with(b"\n") {
+            return Err(format!("incomplete {file} file"));
+        }
+        let (rows, kept) = split(bytes, file)?;
+        let old = self.old.kept.get(file);
+        let known =
+            |other: &Other| old.is_some_and(|old| old.iter().any(|own| own.line == other.line));
+        if let Some(other) = kept.iter().find(|other| !known(other)) {
+            // The line itself may hold a hash.
+            return Err(format!("invalid {file} entry on line {}", other.number));
+        }
+        *table(db, file) = rows;
+        db.kept.insert(file, kept);
+        Ok(())
     }
 
     /// Both group files list the members. An edit of one carries over to the
@@ -272,12 +290,10 @@ fn table<'a>(db: &'a mut Db, file: &str) -> &'a mut Table {
     }
 }
 
-fn parsed(bytes: &[u8], file: &str) -> Result<Table> {
-    // A file cut short inside a record has no final newline.
-    if !bytes.ends_with(b"\n") {
-        return Err(format!("incomplete {file} file"));
-    }
-    decode(bytes, file)
+/// What the editor shows.
+fn drafted(db: &mut Db, file: &str) -> Result<Vec<u8>> {
+    let rows = table(db, file).clone();
+    db.bytes(&rows, file)
 }
 
 /// Each group's members and administrators.

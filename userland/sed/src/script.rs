@@ -72,6 +72,8 @@ pub enum Action {
     Number(char, Option<usize>),
     Replace(Substitute),
     Map(HashMap<Unit, Unit>),
+    /// The same, when every character is ASCII, by byte.
+    MapBytes(Box<[u8; 256]>),
 }
 pub struct Instruction {
     pub start: Option<Address>,
@@ -500,6 +502,7 @@ impl Parser<'_> {
         sub.pattern = self.pattern(source, i, m)?;
         if let Some(id) = sub.pattern {
             let mut bytes = sub.replacement.iter().copied();
+            let mut highest = 0;
             while let Some(c) = bytes.next() {
                 let Some(n) = (c == b'\\')
                     .then(|| bytes.next())
@@ -508,9 +511,12 @@ impl Parser<'_> {
                 else {
                     continue;
                 };
-                if n as usize > self.program.patterns[id].group_count() {
-                    return Err(format!("invalid reference \\{n} on `s' command's RHS"));
-                }
+                highest = highest.max(n as usize);
+            }
+            if highest > self.program.patterns[id].group_count() {
+                return Err(format!(
+                    "invalid reference \\{highest} on `s' command's RHS"
+                ));
             }
         }
         self.pos = end;
@@ -619,7 +625,15 @@ impl Parser<'_> {
                 if from.units().count() != to.units().count() {
                     return Err("strings for `y' command are different lengths".into());
                 }
-                Action::Map(from.units().zip(to.units()).collect())
+                if from.is_ascii() && to.is_ascii() {
+                    let mut map = std::array::from_fn(|b| b as u8);
+                    for (&b, &c) in from.iter().zip(to.iter()) {
+                        map[usize::from(b)] = c;
+                    }
+                    Action::MapBytes(Box::new(map))
+                } else {
+                    Action::Map(from.units().zip(to.units()).collect())
+                }
             }
             'a' | 'i' | 'c' | 'e' => {
                 if c == 'e' {

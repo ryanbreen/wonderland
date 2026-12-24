@@ -37,7 +37,7 @@ fn repeated_unit_skips_unequal_ascii_but_keeps_scalar_starts() {
 }
 
 fn blank(p: &Prog) -> Slots {
-    vec![NONE; 2 * (p.nsub + 1 + p.minimal as usize)]
+    vec![NONE; 2 * (p.nsub + 1)]
 }
 
 #[test]
@@ -120,6 +120,21 @@ fn relaxed_search_agrees_with_exhaustive_paths() {
     }
 }
 
+#[test]
+fn a_question_about_back_references_ends_at_the_first_match() {
+    for pattern in [r"(.+);\1;", r"(.*)\1$", r"^(a?)\1|b", r"(a|ab)\1c"] {
+        let re = crate::Regex::new(pattern, Default::default()).unwrap();
+        for text in ["", "aa", "aba", "x;é;é;", "ababc", "éé\nba", "c"] {
+            let found = re.find(text).unwrap().is_some();
+            assert_eq!(re.is_match(text), Ok(found), "{pattern} {text:?}");
+        }
+    }
+    let re = crate::Regex::new(r"^([a-z]+)\1$", Default::default()).unwrap();
+    let text = "a".repeat(22_000);
+    assert_eq!(re.find(&text), Err(Error::Limit));
+    assert_eq!(re.is_match(&text), Ok(true));
+}
+
 fn public(p: &Prog, slots: Slots) -> Captures {
     slots
         .chunks_exact(2)
@@ -128,17 +143,10 @@ fn public(p: &Prog, slots: Slots) -> Captures {
         .collect()
 }
 
-fn update(p: &Prog, inst: Inst, slots: &mut [usize], pos: usize) {
+fn update(inst: Inst, slots: &mut [usize], pos: usize) {
     match inst {
         Inst::Clear(a, b) => slots[2 * a as usize..2 * b as usize].fill(NONE),
         Inst::Save(k) => slots[k as usize] = pos,
-        Inst::Mark(k) => {
-            let i = 2 * (p.nsub + 1) + k as usize;
-            slots[i] = pos;
-            if k % 2 == 0 {
-                slots[i + 1] = NONE;
-            }
-        }
         _ => unreachable!(),
     }
 }
@@ -149,15 +157,6 @@ fn better(p: &Prog, text: &[u8], pos: usize, new: &[usize], old: &[usize], gnu: 
         let start = s[i];
         (start != NONE).then(|| text[start..s[i + 1].min(pos)].units().count())
     };
-    for i in (2 * (p.nsub + 1)..new.len()).step_by(2) {
-        if new[i..i + 2] != old[i..i + 2] {
-            let a = length(new, i).unwrap_or(NONE);
-            let b = length(old, i).unwrap_or(NONE);
-            if a != b {
-                return a < b;
-            }
-        }
-    }
     if new[1] != old[1] {
         return new[1] > old[1];
     }
@@ -192,11 +191,10 @@ pub(super) fn search(
     let Some(span) = dfa::find(p, text, from, edges) else {
         return Ok(None);
     };
-    if p.nsub == 0 && p.minimal == 0 {
+    if p.nsub == 0 {
         return Ok(Some(vec![Some(span)]));
     }
-    // The DFA fixes the start and an upper bound on the end, even for
-    // minimal repeats. Replay only this region with capture registers.
+    // The DFA fixes the span. Replay only this region with capture registers.
     let mut current = VecDeque::from([(0u32, blank(p))]);
     let mut best: Option<Slots> = None;
     let mut pos = span.start;
@@ -208,7 +206,6 @@ pub(super) fn search(
         // A simple epsilon path visits at most m PCs. A nullable loop
         // can additionally participate once without consuming input.
         // GNU ties instead follow ordered split edges depth first.
-        let ordered = gnu && p.minimal == 0;
         let mut queued = BTreeMap::new();
         let mut rounds = 0;
         while !current.is_empty() || !queued.is_empty() {
@@ -221,13 +218,13 @@ pub(super) fn search(
             }
             let (pc, mut slots) = current.pop_front().unwrap();
             if let Some(old) = seen.get(&pc) {
-                if ordered || !better(p, text, pos, &slots, old, gnu) {
+                if gnu || !better(p, text, pos, &slots, old, gnu) {
                     continue;
                 }
             }
             seen.insert(pc, slots.clone());
             let mut push = |target, s: Slots| {
-                if ordered {
+                if gnu {
                     current.push_front((target, s));
                 } else {
                     let old = queued.entry(target).or_insert_with(|| s.clone());
@@ -250,8 +247,8 @@ pub(super) fn search(
                     push(a, slots);
                 }
                 Inst::Jmp(a) => push(a, slots),
-                inst @ (Inst::Clear(..) | Inst::Save(_) | Inst::Mark(_)) => {
-                    update(p, inst, &mut slots, pos);
+                inst @ (Inst::Clear(..) | Inst::Save(_)) => {
+                    update(inst, &mut slots, pos);
                     push(pc + 1, slots);
                 }
                 Inst::Assert(a) => {
@@ -356,7 +353,14 @@ fn backtrack(
     filter: bool,
     edges: (bool, bool),
 ) -> Result<Option<Captures>, Error> {
-    paths(p, text, from, gnu, filter, None, edges)
+    paths(p, text, from, gnu, filter, None, edges, false)
+}
+
+/// Whether P, which has back-references, matches in TEXT. This ends at the
+/// first match, where finding its span and groups compares all others to it.
+pub(super) fn is_match(p: &Prog, text: &[u8]) -> Result<bool, Error> {
+    let found = paths(p, text, 0, false, !p.fragments, None, (true, true), true)?;
+    Ok(found.is_some())
 }
 
 pub(super) fn separator(
@@ -367,7 +371,16 @@ pub(super) fn separator(
     let mut live = text.len();
     // Candidate filtering discards incomplete paths, exactly the ones
     // needed here. Keep the normal backtracking work limit.
-    let caps = paths(p, text, from, false, false, Some(&mut live), (true, true))?;
+    let caps = paths(
+        p,
+        text,
+        from,
+        false,
+        false,
+        Some(&mut live),
+        (true, true),
+        false,
+    )?;
     Ok((caps.and_then(|mut v| v[0].take()), live))
 }
 
@@ -393,6 +406,7 @@ fn repeated_unit(p: &Prog) -> usize {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paths(
     p: &Prog,
     text: &[u8],
@@ -401,6 +415,7 @@ fn paths(
     filter: bool,
     mut live: Option<&mut usize>,
     edges: (bool, bool),
+    any: bool,
 ) -> Result<Option<Captures>, Error> {
     let mut work = blank(p);
     let mut last = vec![NONE; p.insts.len()];
@@ -484,6 +499,9 @@ fn paths(
                         if live.is_some() && start == pos {
                             break;
                         }
+                        if any {
+                            return Ok(Some(public(p, work)));
+                        }
                         if best
                             .as_ref()
                             .is_none_or(|old| better(p, text, pos.max(old[1]), &work, old, gnu))
@@ -531,20 +549,16 @@ fn paths(
                         pc = a;
                         continue;
                     }
-                    Inst::Clear(..) | Inst::Save(_) | Inst::Mark(_) => {
+                    Inst::Clear(..) | Inst::Save(_) => {
                         let range = match inst {
                             Inst::Clear(a, b) => 2 * a as usize..2 * b as usize,
                             Inst::Save(k) => k as usize..k as usize + 1,
-                            Inst::Mark(k) => {
-                                let i = 2 * (p.nsub + 1) + k as usize;
-                                i..i + 2 - k as usize % 2
-                            }
                             _ => unreachable!(),
                         };
                         for i in range {
                             stack.push(Step::RestoreSlot(i, work[i]));
                         }
-                        update(p, inst, &mut work, pos);
+                        update(inst, &mut work, pos);
                     }
                     Inst::Assert(a) => {
                         if !Context::at(text, pos, p.word_edges).holds(a, p.newline, edges) {

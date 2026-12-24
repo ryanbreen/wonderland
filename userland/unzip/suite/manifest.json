@@ -560,6 +560,93 @@
       ],
       "source": "gnu",
       "fixture": "sealed"
+    },
+    {
+      "id": "modes",
+      "argv": [
+        "z.zip",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "modes"
+    },
+    {
+      "id": "modes-again",
+      "argv": [
+        "-o",
+        "z.zip",
+        "current",
+        "held/*",
+        "a-*",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "modes"
+    },
+    {
+      "id": "modes-quiet",
+      "argv": [
+        "-q",
+        "z.zip",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "modes"
+    },
+    {
+      "id": "damaged-link",
+      "argv": [
+        "z.zip",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "damaged-link"
+    },
+    {
+      "id": "damaged-link-quiet",
+      "argv": [
+        "-q",
+        "z.zip",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "damaged-link"
+    },
+    {
+      "id": "damaged-link-sealed",
+      "argv": [
+        "-q",
+        "-P",
+        "p1377",
+        "z.zip",
+        "-d",
+        "dest"
+      ],
+      "source": "gnu",
+      "tree": [
+        "dest"
+      ],
+      "fixture": "damaged-link-sealed"
     }
   ]
 }

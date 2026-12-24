@@ -66,12 +66,34 @@ pub struct Held(Vec<(i32, Sigaction)>);
 impl Held {
     pub fn set(signals: &[i32], action: Sigaction) -> io::Result<Self> {
         let mut held = Self(Vec::new());
+        held.add(signals, action)?;
+        Ok(held)
+    }
+    /// The signals differ from those that are held already.
+    pub fn add(&mut self, signals: &[i32], action: Sigaction) -> io::Result<()> {
         for &sig in signals {
             let mut old = Sigaction::default();
             signal::sigaction(sig, Some(&action), Some(&mut old))?;
-            held.0.push((sig, old));
+            self.0.push((sig, old));
         }
-        Ok(held)
+        Ok(())
+    }
+    /// Leave out the signals that the caller ignores, and return the others.
+    pub fn add_unless_ignored(
+        &mut self,
+        signals: &[i32],
+        action: Sigaction,
+    ) -> io::Result<Vec<i32>> {
+        let mut added = Vec::new();
+        for &sig in signals {
+            let mut old = Sigaction::default();
+            signal::sigaction(sig, None, Some(&mut old))?;
+            if old.handler != signal::SIG_IGN {
+                self.add(&[sig], action)?;
+                added.push(sig);
+            }
+        }
+        Ok(added)
     }
 }
 impl Drop for Held {

@@ -6,7 +6,9 @@ mod decode;
 mod directory;
 pub mod tools;
 
-use super::{bad, bytes, extract, path, reason, DIR, FILE, PATH_LIMIT, SYM, TYPE};
+use super::{
+    bad, bytes, extract, path, reason, report, reporting, DIR, FILE, PATH_LIMIT, SYM, TYPE,
+};
 use bu_time::{Timestamp, Zone};
 use std::{
     collections::BTreeSet,
@@ -16,6 +18,9 @@ use std::{
     os::unix::ffi::OsStringExt,
     process::ExitCode,
 };
+
+/// The targets of links stay in memory until the files are written.
+const LINK_LIMIT: u64 = 64 << 20;
 
 struct Member {
     creator: u16,
@@ -56,6 +61,24 @@ impl Member {
             (d & 31) * 2
         );
         zone.parse(&date, Timestamp::new(0, 0).ok()?).ok()
+    }
+
+    /// The permissions to give the file, and whether the umask limits them.
+    fn permissions(&self) -> (u32, bool) {
+        // APPNOTE §4.4.2 and §4.4.15. These hosts have Unix permissions in the
+        // high half of the attributes. An MS-DOS host has them if the owner's bits
+        // agree with its own attributes. Captures of each host fix the list.
+        let high = self.external >> 16;
+        let writable = self.external & 1 == 0;
+        let directory = self.kind == DIR;
+        let owner = 0o400 | u32::from(writable) << 7 | u32::from(directory) << 6;
+        match self.creator >> 8 {
+            2 | 3 | 5 | 12 | 13 | 16 | 17 | 18 | 30 => return (high, false),
+            0 if high & 0o700 == owner => return (high, false),
+            _ => (),
+        }
+        let all = if directory { 0o777 } else { 0o666 };
+        (if writable { all } else { all & 0o555 }, true)
     }
 
     fn destination(&self, junk: bool) -> Result<Vec<u8>> {
@@ -318,11 +341,13 @@ impl Options {
         work: &mut Work,
     ) -> Result<()> {
         let mut links = BTreeSet::new();
+        let mut targets = 0;
         let mut selected = Vec::new();
         for e in entries {
             let name = e.destination(self.junk)?;
             if e.kind == SYM {
                 links.insert(name.clone());
+                targets += e.size;
             }
             selected.push((name, e));
         }
@@ -335,32 +360,85 @@ impl Options {
                 return Err(bad("symbolic link in ZIP member path"));
             }
         }
+        if targets > LINK_LIMIT {
+            return Err(bad("ZIP symbolic links exceed limit"));
+        }
         let password = self.password.as_deref();
         let mut dest = extract::zip::Destination::new(&self.dir, self.replace)?;
-        // Defer symbolic links until the second pass. Chmod directories only
-        // after their last child, so a read-only directory can have files.
-        for symlinks in [false, true] {
-            for (name, e) in &selected {
-                if (e.kind == SYM) != symlinks {
-                    continue;
+        // Make symbolic links after the last file. Chmod directories only after
+        // their last child, so a read-only directory can have files.
+        let loud = self.quiet == 0;
+        let mut waiting = Vec::new();
+        let mut failure = None;
+        for (name, e) in &selected {
+            if e.kind == SYM {
+                // A damaged link must not stop the files behind it, whatever -q says.
+                let mut target = Vec::new();
+                let result = e.decode(r, &mut target, work, password);
+                let link = Some((&target[..], false));
+                if let Err(err) = result {
+                    let told = reporting::named(name);
+                    let inner = err.get_ref().and_then(|e| e.downcast_ref());
+                    let Some(mismatch) = inner.map(decode::Mismatch::message) else {
+                        let text = bu_diag::file_error(&err);
+                        failure = Some(report(&[b"unzip: ", &told, b": ", text.as_bytes(), b"\n"]));
+                        continue;
+                    };
+                    // The reference makes this link, and leaves its progress line open.
+                    let mut start = Vec::new();
+                    if loud {
+                        out.write_all(&self.progress(name, e, link))?;
+                        out.flush()?;
+                    } else {
+                        start = column(self.place(name, io::stderr().is_terminal()));
+                        start.push(b' ');
+                    }
+                    failure = Some(report(&[&start, mismatch.as_bytes()]));
+                } else if loud {
+                    line(out, &self.progress(name, e, link))?;
                 }
-                if name.is_empty() {
-                    e.decode(r, io::sink(), work, password)?;
-                    continue;
-                }
-                let time = e.timestamp(zone).map(Timestamp::seconds);
-                dest.add(name, e.kind, e.mode, time, |w| {
-                    e.decode(r, w, work, password)
-                })?;
-                if self.quiet == 0 {
-                    self.report(out, name, e)?;
-                }
+                waiting.push((name, e, target));
+                continue;
+            }
+            if name.is_empty() {
+                e.decode(r, io::sink(), work, password)?;
+                continue;
+            }
+            let time = e.timestamp(zone).map(Timestamp::seconds);
+            let new = dest.add(name, e.kind, e.permissions(), time, |w| {
+                e.decode(r, w, work, password)
+            })?;
+            if loud && new {
+                line(out, &self.progress(name, e, None))?;
             }
         }
-        dest.finish()
+        if loud && !waiting.is_empty() {
+            writeln!(out, "finishing deferred symbolic links:")?;
+        }
+        for (name, e, target) in waiting {
+            let time = e.timestamp(zone).map(Timestamp::seconds);
+            dest.add(name, SYM, (0, false), time, |w| w.write_all(&target))?;
+            if loud {
+                line(out, &self.progress(name, e, Some((&target, true))))?;
+            }
+        }
+        dest.finish()?;
+        failure.map_or(Ok(()), Err)
     }
 
-    fn report(&self, out: &mut impl Write, name: &[u8], e: &Member) -> Result<()> {
+    /// Where a member goes.
+    fn place(&self, name: &[u8], terminal: bool) -> Vec<u8> {
+        let mut out = self.dir.clone();
+        if !out.is_empty() && !out.ends_with(b"/") {
+            out.push(b'/');
+        }
+        out.extend(shown(name, terminal));
+        out
+    }
+
+    /// The line for one member. A link has its target, and whether it is made now.
+    fn progress(&self, name: &[u8], e: &Member, link: Option<(&[u8], bool)>) -> Vec<u8> {
+        let terminal = io::stdout().is_terminal();
         let action = match (e.kind, e.method) {
             (DIR, _) => "creating",
             (SYM, _) => "linking",
@@ -369,24 +447,26 @@ impl Options {
             (_, 12) => "bunzip2",
             _ => "unpacking",
         };
-        write!(out, " {action:>10}: ")?;
-        let name = shown(name, io::stdout().is_terminal());
-        let mut len = name.len();
-        if !self.dir.is_empty() {
-            out.write_all(&self.dir)?;
-            len += self.dir.len();
-            if !self.dir.ends_with(b"/") {
-                out.write_all(b"/")?;
-                len += 1;
-            }
-        }
-        out.write_all(&name)?;
+        let mut out = match link {
+            Some((_, true)) => b"  ".to_vec(),
+            _ => format!(" {action:>10}: ").into_bytes(),
+        };
+        let place = self.place(name, terminal);
         if e.kind == DIR {
-            out.write_all(b"/")?;
-        } else {
-            write!(out, "{:width$}", "", width = 24usize.saturating_sub(len))?;
+            out.extend(place);
+            out.push(b'/');
+            return out;
         }
-        writeln!(out)
+        out.extend(column(place));
+        match link {
+            Some((target, made)) => {
+                out.extend_from_slice(if made { b" -> " } else { b"  -> " });
+                out.extend(shown(target, terminal));
+                out.extend_from_slice(if made { b"" } else { b" " });
+            }
+            None => out.extend_from_slice(b"  "),
+        }
+        out
     }
 }
 
@@ -433,6 +513,12 @@ fn comments_keep_their_lines_and_lose_controls() {
     );
     assert_eq!(shown(b"a\nb\x7f", false), b"a^Jb\x7f");
     assert_eq!(shown(b"a\nb\x7f", true), b"a^Jb\\177");
+}
+
+/// At least 22 columns, as the reference has it.
+fn column(mut place: Vec<u8>) -> Vec<u8> {
+    place.resize(place.len().max(22), b' ');
+    place
 }
 
 fn line(out: &mut impl Write, data: &[u8]) -> Result<()> {
