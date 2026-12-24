@@ -33,12 +33,16 @@ Repeated directories are tried in command order, then directories in M4PATH.
 .BR \-P ", " \-\-prefix\-builtins
 Add m4_ to the initial names of builtins.
 .TP
+.BR \-i ", " \-\-interactive
+Ignore interrupts. The old form \-e also warns that it is old.
+.TP
 .BR \-g ", " \-\-gnu ", " \-G ", " \-\-traditional
 Choose GNU extensions (the default) or traditional names and
 single-digit argument references.
 .TP
 .BR \-s ", " \-\-synclines
-Emit source line directives for subsequent files.
+Emit #line directives for subsequent files wherever the output leaves the
+order of the input lines.
 .TP
 .BR \-L " N, " \-\-nesting\-limit =N
 Allow N nested calls. Zero removes the limit.
@@ -46,6 +50,9 @@ This does not prevent endless rescanning.
 .TP
 .BR \-H " N, " \-\-hashsize =N
 Reserve capacity for N symbol table entries.
+.TP
+.BR \-B " N, " \-S " N, " \-T " N, " \-N " N, " \-\-diversions =N
+Accepted for old scripts, with a warning. They have no other effect.
 .TP
 .BR \-E ", " \-\-fatal\-warnings
 Return failure after warnings. Repeat to stop on the first warning.
@@ -61,15 +68,42 @@ The default checks multi-digit and braced parameter references.
 Trace calls to NAME from this point onward.
 .TP
 .BR \-d [FLAGS], " \-\-debug" [=FLAGS]
-Select trace details with a for arguments, e for expansions,
-q for quotes, and t to trace every name. Omitting FLAGS selects aeq.
+Choose what traces and debug output show. Omitting FLAGS selects aeq.
+The debugmode builtin takes the same flags, and there a leading plus or minus
+sign adds or removes them.
+.RS
+.IP a
+Show the arguments of each call.
+.IP e
+Show each expansion that is not empty.
+.IP q
+Put quotes around arguments and expansions.
+.IP t
+Trace every call, not only names chosen with \-t or traceon.
+.IP f
+Show the name of the input file.
+.IP l
+Show the line number.
+.IP c
+Show a call before its arguments, before its expansion, and after it.
+.IP x
+Show a number for each call.
+.IP i
+Report each change of input file.
+.IP p
+Report files that \-I or M4PATH found.
+.IP V
+Select all of the above.
+.RE
 .TP
 .BR \-l " N, " \-\-arglength =N
-Truncate displayed arguments after N bytes. Zero disables truncation.
+Cut arguments and expansions of N bytes or more to N bytes in traces.
+Zero disables truncation.
 .TP
 .BR \-\-debugfile [=FILE], " \-o " FILE ", \-\-error\-output=" FILE
 Write traces and definition listings to FILE.
-Omit FILE with the first form to restore standard error.
+Omit FILE with the first form to restore standard error. An empty FILE
+discards the output with the first form.
 .TP
 .BR \-F " FILE, " \-\-freeze\-state =FILE
 Save definitions, delimiters, and pending diversions in FILE.
@@ -90,9 +124,11 @@ Only process trusted input. The syscmd and esyscmd builtins can run
 shell commands, and include can read files.
 Unfinished tokens, macro arguments, and diversions can grow in memory.
 .SH LIMITS
-Interactive mode and custom word expressions are unavailable.
-Format conversions cover strings, characters, and integers.
-Trace flags beyond a, e, q, and t are unsupported.
+Custom word expressions, with \-W or the changeword builtin, are unavailable,
+as in most builds of other versions.
+Regular expressions work on characters, and those with an unknown class name or
+a range in the wrong order are errors.
+The mkstemp and maketemp builtins fill in six hexadecimal digits.
 .SH EXIT STATUS
 Zero indicates success. Input or expansion errors normally return one.
 The m4exit macro can supply another status.

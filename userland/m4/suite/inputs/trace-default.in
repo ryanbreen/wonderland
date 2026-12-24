@@ -1,0 +1,3 @@
+define(`add',`eval($1+$2)')dnl
+add(1,`2')
+len(`a')

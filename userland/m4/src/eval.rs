@@ -1,33 +1,75 @@
 //! Integer expressions from the GNU M4 manual, chapter 12.
 type Result<T> = std::result::Result<T, &'static str>;
-struct Parser<'a>(&'a [u8]);
+struct Parser<'a> {
+    rest: &'a [u8],
+    whole: usize,
+    /// How many times a single equal sign compared two values.
+    loose: usize,
+}
 
-pub fn evaluate(input: &[u8]) -> Result<i32> {
-    let mut p = Parser(input);
-    let value = p.expr(0, true, 0)?;
-    if !p.0.is_empty() {
-        return Err("bad expression in eval");
-    }
-    Ok(value)
+/// The one mistake that also changes the exit status.
+pub const INVALID: &str = "invalid operator in eval";
+const BAD: &str = "bad expression in eval";
+const BAD_INPUT: &str = "bad expression in eval (bad input)";
+const EXCESS: &str = "bad expression in eval (excess input)";
+
+/// The value, and the number of comparisons spelled with one equal sign.
+pub fn evaluate(input: &[u8]) -> (Result<i32>, usize) {
+    let mut p = Parser {
+        rest: input,
+        whole: input.len(),
+        loose: 0,
+    };
+    let value = p.expr(0, true, 0).and_then(|value| {
+        p.valid()?;
+        match p.rest.first() {
+            None => Ok(value),
+            Some(c) if c.is_ascii_digit() || b"!~()".contains(c) => Err(EXCESS),
+            Some(_) => Err(BAD_INPUT),
+        }
+    });
+    (value, p.loose)
 }
 
 impl Parser<'_> {
+    /// Refuse the assignment operators of C, wherever they stand.
+    fn valid(&mut self) -> Result<()> {
+        self.rest = self.rest.trim_ascii_start();
+        let two = self.rest.get(..2).unwrap_or_default();
+        let assigns = matches!(self.rest.get(..3), Some(b"<<=" | b">>="))
+            || two == b"++"
+            || two == b"--"
+            || matches!(
+                two,
+                [b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^', b'=']
+            );
+        if assigns {
+            Err(INVALID)
+        } else {
+            Ok(())
+        }
+    }
     fn expr(&mut self, min: u8, run: bool, depth: u8) -> Result<i32> {
         if depth > 96 {
             return Err("expression too deeply nested");
         }
-        self.0 = self.0.trim_ascii_start();
-        let Some((&first, rest)) = self.0.split_first() else {
-            return Err("empty expression");
+        self.valid()?;
+        let bad = if self.rest.len() == self.whole {
+            BAD
+        } else {
+            BAD_INPUT
         };
-        self.0 = rest;
+        let Some((&first, rest)) = self.rest.split_first() else {
+            return Err(BAD);
+        };
+        self.rest = rest;
         let mut n = match first {
             b'(' => {
                 let v = self.expr(0, run, depth + 1)?;
-                self.0 = self
-                    .0
+                self.rest = self
+                    .rest
                     .strip_prefix(b")")
-                    .ok_or("missing closing parenthesis")?;
+                    .ok_or("bad expression in eval (missing right parenthesis)")?;
                 v
             }
             b'-' => self.expr(12, run, depth + 1)?.wrapping_neg(),
@@ -39,32 +81,45 @@ impl Parser<'_> {
                 let mut base = 10;
                 if first == b'0' {
                     base = 8;
-                    if matches!(rest.first(), Some(b'x' | b'X')) {
-                        base = 16;
-                        self.0 = &rest[1..]
-                    } else if matches!(rest.first(), Some(b'r' | b'R')) {
-                        let pos = rest
-                            .iter()
-                            .position(|&c| c == b':')
-                            .ok_or("missing radix")?;
-                        base = std::str::from_utf8(&rest[1..pos])
-                            .ok()
-                            .and_then(|s| s.parse().ok())
-                            .filter(|n| (2..=36).contains(n))
-                            .ok_or("invalid radix")?;
-                        self.0 = &rest[pos + 1..];
+                    match rest.first() {
+                        Some(b'x' | b'X') => (base, self.rest) = (16, &rest[1..]),
+                        Some(b'b' | b'B') => (base, self.rest) = (2, &rest[1..]),
+                        Some(b'r' | b'R') => {
+                            let pos = rest.iter().position(|&c| c == b':').ok_or(bad)?;
+                            base = std::str::from_utf8(&rest[1..pos])
+                                .ok()
+                                .and_then(|s| s.parse().ok())
+                                .filter(|n| (1..=36).contains(n))
+                                .ok_or(bad)?;
+                            self.rest = &rest[pos + 1..];
+                        }
+                        _ => (),
                     }
                 }
-                while let Some(c) = self.0.first().and_then(|&b| char::from(b).to_digit(base)) {
+                if base == 1 {
+                    // Each 1 counts, after any zeros.
+                    let zeros = self.rest.iter().take_while(|&&c| c == b'0').count();
+                    let ones = self.rest[zeros..].iter().take_while(|&&c| c == b'1');
+                    let ones = ones.count();
+                    v = ones as i32;
+                    self.rest = &self.rest[zeros + ones..];
+                }
+                while let Some(c) = self
+                    .rest
+                    .first()
+                    .filter(|_| base > 1)
+                    .and_then(|&b| char::from(b).to_digit(base))
+                {
                     v = v.wrapping_mul(base as i32).wrapping_add(c as i32);
-                    self.0 = &self.0[1..];
+                    self.rest = &self.rest[1..];
                 }
                 v
             }
-            _ => return Err("bad expression in eval"),
+            b')' | b'*' | b'/' | b'%' | b'<' | b'>' | b'=' | b'&' | b'|' | b'^' => return Err(BAD),
+            _ => return Err(bad),
         };
         loop {
-            self.0 = self.0.trim_ascii_start();
+            self.valid()?;
             let Some(&(op, prec)) = [
                 ("||", 1),
                 ("&&", 2),
@@ -88,13 +143,14 @@ impl Parser<'_> {
                 ("%", 10),
             ]
             .iter()
-            .find(|(op, _)| self.0.starts_with(op.as_bytes())) else {
+            .find(|(op, _)| self.rest.starts_with(op.as_bytes())) else {
                 break;
             };
             if prec < min {
                 break;
             }
-            self.0 = &self.0[op.len()..];
+            self.rest = &self.rest[op.len()..];
+            self.loose += usize::from(op == "=");
             let active = run && !(op == "&&" && n == 0 || op == "||" && n != 0);
             let r = self.expr(prec + u8::from(op != "**"), active, depth + 1)?;
             if !run {
@@ -117,9 +173,11 @@ impl Parser<'_> {
                 "+" => n.wrapping_add(r),
                 "-" => n.wrapping_sub(r),
                 "*" => n.wrapping_mul(r),
-                "/" | "%" if r == 0 => return Err("divide by zero in eval"),
+                "/" if r == 0 => return Err("divide by zero in eval"),
+                "%" if r == 0 => return Err("modulo by zero in eval"),
                 "/" => n.wrapping_div(r),
                 "%" => n.wrapping_rem(r),
+                "**" if n == 0 && r == 0 => return Err("divide by zero in eval"),
                 "**" if r >= 0 => n.wrapping_pow(r as u32),
                 _ => return Err("negative exponent in eval"),
             };
@@ -128,20 +186,25 @@ impl Parser<'_> {
     }
 }
 
-pub fn number(n: i32, base: i32, width: i32) -> Result<Vec<u8>> {
-    if !(2..=36).contains(&base) || width > 1_000_000 {
-        return Err("invalid radix or width");
+/// Write a number in a base from 1 through 36, with at least `width` digits.
+pub fn number(n: i32, base: i32, width: usize) -> Result<Vec<u8>> {
+    if width > 1_000_000 {
+        return Err("excessive width in eval");
     }
     let mut value = n.unsigned_abs();
     let mut v = Vec::new();
-    loop {
+    if base == 1 {
+        if value > 1_000_000 {
+            return Err("excessive width in eval");
+        }
+        v.resize(value as usize, b'1');
+        value = 0;
+    }
+    while value > 0 || base > 1 && v.is_empty() {
         v.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(value % base as u32) as usize]);
         value /= base as u32;
-        if value == 0 {
-            break;
-        }
     }
-    v.resize(v.len().max(width.max(0) as usize), b'0');
+    v.resize(v.len().max(width), b'0');
     if n < 0 {
         v.push(b'-')
     }
@@ -155,8 +218,8 @@ mod tests {
 
     #[test]
     fn precedence_and_short_circuit() {
-        assert_eq!(evaluate(b"0 || 7 == (1+2*3) || 1 / 0"), Ok(1));
-        assert_eq!(evaluate(b"2 ** 3 ** 2"), Ok(512));
-        assert!(evaluate(b"1 % 0").is_err());
+        assert_eq!(evaluate(b"0 || 7 == (1+2*3) || 1 / 0").0, Ok(1));
+        assert_eq!(evaluate(b"2 ** 3 ** 2").0, Ok(512));
+        assert!(evaluate(b"1 % 0").0.is_err());
     }
 }

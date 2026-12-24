@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "one",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "two",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ]
+}

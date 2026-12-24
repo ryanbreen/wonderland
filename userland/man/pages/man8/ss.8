@@ -129,7 +129,7 @@ On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves
 out raw and packet sockets and the details that Breenix lacks. The number after
 ino: is not an inode there, but it is the same for a socket wherever ss, lsof(8),
 and fuser(1) show it. A newline in the path of a Unix socket shows as \e012.
-macOS has neither, so there ss says that the tables are
-not available and fails.
+macOS has neither, so ss is not supported there: it says
+so and exits with status 1.
 .SH SEE ALSO
 ip(8), netstat(8), services(5)

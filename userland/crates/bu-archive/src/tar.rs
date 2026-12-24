@@ -3,6 +3,7 @@
 //! Tar Internals, Large or Negative Values, and Storing Sparse Files
 //! (base 256, long links, old GNU extension blocks, and sparse pax).
 use super::*;
+pub(super) mod acls;
 pub(super) mod blocking;
 pub(super) mod compare;
 pub(super) mod dumpdir;
@@ -105,6 +106,7 @@ fn old_map(h: &Block, r: &mut impl Read) -> Result<Vec<(u64, u64)>> {
 #[derive(Default, Clone)]
 pub struct Pax {
     xattrs: Option<Vec<xattrs::Attribute>>,
+    labels: acls::Labels,
     dumpdir: Option<Vec<u8>>,
     extended: bool,
     atime: Option<(i64, i64)>,
@@ -153,7 +155,7 @@ impl Pax {
         &mut self,
         mut b: &[u8],
         rules: Option<&keywords::Keywords>,
-        attrs: Option<&xattrs::Policy>,
+        member: Option<&Options>,
     ) -> Result<()> {
         self.extended = true;
         while !b.is_empty() {
@@ -204,7 +206,11 @@ impl Pax {
                     }
                 }
                 key => {
-                    if let (Some(policy), Some(name)) = (attrs, key.strip_prefix(xattrs::PREFIX)) {
+                    if let Some(o) = member {
+                        self.labels.store(&o.labels, key, v);
+                    }
+                    let policy = member.map(|o| &o.xattrs).filter(|p| p.enabled);
+                    if let (Some(policy), Some(name)) = (policy, key.strip_prefix(xattrs::PREFIX)) {
                         // Even a fully filtered set replaces old attributes on overwrite.
                         let records = self.xattrs.get_or_insert_with(Vec::new);
                         if let Some(attr) = policy.decode(name, v)? {
@@ -416,7 +422,7 @@ fn scan(
             }
             match flag {
                 b'g' => {
-                    // Only per-member headers supply xattrs (x-global).
+                    // Only per-member headers supply xattrs (x-global) and labels.
                     global.parse(&payload, Some(rules), None)?;
                     if global.dumpdir.is_some() {
                         return Err(bad("global dumpdir is unsafe"));
@@ -435,7 +441,7 @@ fn scan(
             match kind {
                 b'L' => local.path = Some(field(&payload).to_vec()),
                 b'K' => local.link = Some(field(&payload).to_vec()),
-                _ => local.parse(&payload, Some(rules), o.xattrs.enabled.then_some(&o.xattrs))?,
+                _ => local.parse(&payload, Some(rules), Some(o))?,
             }
         }
         if !rules.local.is_empty() {
@@ -459,6 +465,7 @@ fn scan(
         let mut e = Entry {
             has_xattrs: local.xattrs.is_some(),
             xattrs: local.xattrs.take().unwrap_or_default(),
+            labels: std::mem::take(&mut local.labels),
             tar_format: if local.extended {
                 "posix"
             } else {

@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "commands",
+      "kind": "file",
+      "text": "a = 2\na ^ 10\nquit\n"
+    }
+  ]
+}

@@ -3,6 +3,8 @@
 //! See the four fixed-metadata suite goldens for case, field padding,
 //! inode numbering, the trailer link count, and block padding.
 use super::*;
+pub mod options;
+pub mod pass;
 
 const END: &[u8] = b"TRAILER!!!";
 const MAGIC: u16 = 0o70707;
@@ -242,12 +244,4 @@ pub fn finish(w: &mut impl Write, f: Format) -> Result<()> {
             ..Entry::default()
         },
     )
-}
-pub fn blocks(n: u64) {
-    let count = n.div_ceil(512);
-    let _ = writeln!(
-        io::stderr(),
-        "{count} block{}",
-        if count == 1 { "" } else { "s" }
-    );
 }
