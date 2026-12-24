@@ -65,7 +65,7 @@ fn password() -> io::Result<Vec<u8>> {
         set(&quiet)?;
         let result = line(b"Password: ");
         set(&original)?;
-        println!();
+        writeln!(io::stdout())?;
         password = result?;
         Ok(())
     })?;
@@ -200,7 +200,7 @@ impl Options {
         }
         if answer.starts_with(b"215 UNIX Type: L8") {
             if self.verbose {
-                println!("Using binary mode to transfer files.")
+                writeln!(io::stdout(), "Using binary mode to transfer files.")?
             }
             ftp.set_type(true)?;
         }
@@ -272,12 +272,12 @@ fn execute(ftp: &mut Session, args: &[&[u8]], opts: &Options) -> io::Result<()> 
             // Without an operand the name is asked for, and an empty answer
             // is a usage message; end of input at the question ends it.
             let Some(answer) = line(b"(remote-file) ")? else {
-                println!();
+                writeln!(io::stdout())?;
                 return Ok(());
             };
             match words(&answer)?.first() {
                 Some(name) => quiet(ftp, b"DELE", name)?,
-                None => println!("usage: delete remote-file"),
+                None => writeln!(io::stdout(), "usage: delete remote-file")?,
             }
         }
         // Operands after the first are ignored, as the reference does.
@@ -290,7 +290,7 @@ fn execute(ftp: &mut Session, args: &[&[u8]], opts: &Options) -> io::Result<()> 
             let result = ftp.expect(verb, args.get(1).copied(), b'2')?;
             if !ftp.verbose {
                 io::stdout().write_all(&result)?;
-                println!();
+                writeln!(io::stdout())?;
             }
         }
         _ => return Err(usage()),
@@ -314,14 +314,15 @@ fn run(args: &[OsString]) -> io::Result<()> {
         let flags = match arg {
             b"--" => break,
             b"--help" | b"-?" | b"--usage" => {
-                println!("{HELP}");
+                writeln!(io::stdout(), "{HELP}")?;
                 return Ok(());
             }
             b"--version" | b"-V" => {
-                println!(
+                writeln!(
+                    io::stdout(),
                     "{}",
                     bu_diag::version_line("ftp", env!("CARGO_PKG_VERSION"))
-                );
+                )?;
                 return Ok(());
             }
             b"--no-login" => b"n".as_slice(),
@@ -385,7 +386,7 @@ fn run(args: &[OsString]) -> io::Result<()> {
                         quit = true;
                     }
                 }
-                [b"help" | b"?", ..] => println!("{HELP}"),
+                [b"help" | b"?", ..] => writeln!(io::stdout(), "{HELP}")?,
                 [b"open", rest @ ..] if session.is_none() => session = Some(opts.open(rest)?),
                 [b"lcd", dir] => std::env::set_current_dir(OsStr::from_bytes(dir))?,
                 [b"prompt"] => opts.no_prompt = !opts.no_prompt,
@@ -423,6 +424,7 @@ impl std::fmt::Display for BadFlag {
 }
 impl std::error::Error for BadFlag {}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -431,9 +433,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 let mut err = io::stderr().lock();
                 let _ = err.write_all(b"ftp: invalid option -- '");
                 let _ = err.write_all(&[*flag]);
-                let _ = err.write_all(
-                    b"'\nTry 'ftp --help' or 'ftp --usage' for more information.\n",
-                );
+                let _ =
+                    err.write_all(b"'\nTry 'ftp --help' or 'ftp --usage' for more information.\n");
                 return ExitCode::from(64);
             }
             eprintln!("ftp: {}", bu_diag::file_error(&e));

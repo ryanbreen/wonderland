@@ -197,7 +197,9 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                     msg.extend(prompt.line().iter().filter(|c| !c.is_ascii_control()));
                     msg
                 }
-                Dialog::Failed(what, e) => format!("{what} failed: {}", bu_diag::file_error(&e)).into_bytes(),
+                Dialog::Failed(what, e) => {
+                    format!("{what} failed: {}", bu_diag::file_error(&e)).into_bytes()
+                }
                 Dialog::Notice(s) => s.as_bytes().to_vec(),
             };
             row = rows / 2;
@@ -336,7 +338,6 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                 if ed.low {
                     dialog = enter(&mut ed, (byte & 240) | n)?;
                     ed.low = dialog.is_some()
-
                 } else if ed.put((byte & 15) | (n << 4))? {
                     ed.low = true
                 } else {
@@ -353,14 +354,15 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut file = args.next();
     match file.as_deref().map(|s| s.as_encoded_bytes()) {
         Some(b"--help" | b"-h") => {
-            println!("Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.");
+            writeln!(io::stdout(), "Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
             return Ok(());
         }
         Some(b"--version" | b"-V") => {
-            println!(
+            writeln!(
+                io::stdout(),
                 "{}",
                 bu_diag::version_line("hexedit", env!("CARGO_PKG_VERSION"))
-            );
+            )?;
             return Ok(());
         }
         Some(b"--") => file = args.next(),
@@ -414,6 +416,7 @@ impl Unopened {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
