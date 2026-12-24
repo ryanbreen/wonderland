@@ -1,0 +1,13 @@
+214-EHLO x
+214-MAIL FROM:<ann@a.test>
+214-RCPT TO:<bob@b.test>
+214-DATA
+214-From: ann@a.test
+214-Subject: dots
+214-
+214-..one
+214-...
+214-end
+214-.
+214-HELP
+214 done
