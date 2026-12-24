@@ -1187,7 +1187,6 @@ impl<'a> Visit<'_, 'a> {
                 dirs: target.dirs.clone(),
                 name: target.name.clone(),
                 added: target.added,
-                older: false,
             };
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }

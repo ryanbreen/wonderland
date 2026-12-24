@@ -499,12 +499,19 @@ then compares with the server's. A suffix that
 .B \-E
 added goes from this name, so the original of page.html is page.orig if the URL ends
 in page. GNU wget does this with .html, and drops the dot after .css.
-An original replaces only that of a page of this name that this run replaced too. If
-another file has the name, such as a page.orig that is the user's or comes from the
-server, the original gets the next free one of page.html.orig, page.html.orig.1, and
-so on, and the last of them counts for
-.BR \-N .
-GNU wget writes over that file.
+.IP
+An original never replaces a file. If something has the name already, such as the
+original of an earlier run or a page.orig that is the user's, it gets the next free one of
+page.html.orig, page.html.orig.1, and so on. A page that is the same as a file with one of
+these names, and no older than that file, gets no other original. So the original of each
+version of a page stays until the user removes it, where GNU wget writes over the one file.
+.IP
+.B \-N
+goes by an original only if there is one file with these names and it is no newer than
+the page. With several of them nothing tells which one the page came from, so
+.B \-N
+gets the page again without a look at its time. Remove those that are no longer needed to
+have it compared.
 .TP
 .BI "\-A, \-\-accept=" LIST ", \-R, \-\-reject=" LIST
 Save only, or do not save, files that fit LIST. An entry is the end of a file

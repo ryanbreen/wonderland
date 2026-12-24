@@ -546,7 +546,6 @@ impl<'a> Fetch<'_, '_, 'a> {
                     .clone()
                     .unwrap_or_else(|| self.target.name.clone()),
                 added: self.target.added,
-                older: self.target.older,
             };
             if place.name != "-" {
                 let urls = (&self.first, &self.url);
@@ -887,8 +886,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             added = kind != Kind::Other;
         }
         if !self.target.written {
-            self.target.rename(self.job, &self.first, name);
             self.target.added = added;
+            self.target.rename(self.job, &self.first, name);
         }
     }
 
@@ -1085,10 +1084,9 @@ impl<'a> Fetch<'_, '_, 'a> {
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
         if self.job.shares {
-            for url in [&self.first, &self.url] {
-                let login = self.job.login(url);
-                self.job.saved.came(url, login);
-            }
+            let path = opt.path(&self.target.dirs, &self.target.name);
+            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
+            self.job.saved.came(path, urls);
         }
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);

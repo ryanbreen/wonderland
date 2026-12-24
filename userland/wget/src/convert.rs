@@ -4,10 +4,7 @@ use super::*;
 use bu_http::auth::Login;
 use letters::Letters;
 use links::{Links, Mark};
-use std::{
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use std::{collections::HashMap, rc::Rc};
 use table::Table;
 
 /// A saved file, by its directories below the -P directory and its name.
@@ -17,8 +14,6 @@ pub(super) struct Place {
     pub name: OsString,
     /// The name ends with what -E added.
     pub added: bool,
-    /// This run replaced a page of an earlier one, whose original goes too.
-    pub older: bool,
 }
 impl Place {
     /// The directory of the file, without following a symbolic link in it.
@@ -77,6 +72,8 @@ struct Page {
     url: Url,
     place: Rc<Place>,
     letters: Letters,
+    /// Something else is in the file now.
+    gone: bool,
 }
 impl Page {
     /// What finds the links of the page.
@@ -93,9 +90,12 @@ impl Page {
 #[derive(Default)]
 pub(super) struct Saved {
     files: HashMap<Vec<u8>, Rc<Place>>,
-    /// The URLs whose files are of this run, and not of an earlier one, with the
-    /// login that they came for.
-    fresh: HashMap<Vec<u8>, Option<Login>>,
+    /// The URLs that a redirect led to, by the paths of the files, which have the
+    /// names of others.
+    led: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    /// The files that came whole in this run, by their paths. Each has its URLs
+    /// with the logins that they came for.
+    fresh: HashMap<Vec<u8>, [(Vec<u8>, Option<Login>); 2]>,
     pages: Table<Page>,
     sheets: Table<Page>,
 }
@@ -110,23 +110,26 @@ impl Saved {
         &mut self,
         opt: &Options,
         (asked, last): (&Url, &Url),
-        mut place: Place,
+        place: Place,
         css: Option<(bool, Letters)>,
     ) {
         let name = opt.path(&place.dirs, &place.name);
-        // What an earlier start of this run saved is no page of an earlier run.
-        if let Some(page) = self.pages.get(&name).or_else(|| self.sheets.get(&name)) {
-            place.older = page.place.older;
-        }
         let place = Rc::new(place);
         for url in [asked, last] {
             self.files.insert(key(url), place.clone());
+        }
+        if key(asked) != key(last) {
+            let led = self.led.entry(name.clone()).or_default();
+            if !led.contains(&key(last)) {
+                led.push(key(last));
+            }
         }
         if let Some((css, letters)) = css {
             let page = Page {
                 url: last.clone(),
                 place,
                 letters,
+                gone: false,
             };
             // A page that arrives again replaces the earlier copy.
             if css {
@@ -137,9 +140,34 @@ impl Saved {
         }
     }
 
-    /// Remember that the file of a URL came whole.
-    pub fn came(&mut self, url: &Url, login: Option<Login>) {
-        self.fresh.insert(key(url), login);
+    /// Remember that a file came whole, with its URLs as in `add`.
+    pub fn came(&mut self, path: Vec<u8>, urls: [(&Url, Option<Login>); 2]) {
+        let urls = urls.map(|(url, login)| (key(url), login));
+        self.fresh.insert(path, urls);
+    }
+    /// Forget what a file had, as something else goes there now. That holds for
+    /// every URL that led to it.
+    pub fn replaced(&mut self, opt: &Options, dirs: &[OsString], name: &OsStr) {
+        self.end(opt, &opt.path(dirs, name));
+        if let (true, Some((dir, above))) = (name == "index.html", dirs.split_last()) {
+            // A page that moved in here is known by the name that it had.
+            self.end(opt, &opt.path(above, dir));
+        }
+    }
+    fn end(&mut self, opt: &Options, path: &[u8]) {
+        for table in [&mut self.pages, &mut self.sheets] {
+            if let Some(page) = table.get_mut(path) {
+                page.gone = true;
+            }
+        }
+        self.fresh.remove(path);
+        // The URL that gave the file its name leads here with whatever is in it.
+        for url in self.led.remove(path).unwrap_or_default() {
+            let place = self.files.get(&url);
+            if place.is_some_and(|place| opt.path(&place.dirs, &place.name) == path) {
+                self.files.remove(&url);
+            }
+        }
     }
     /// The file that an earlier URL of the run left for this one. Another login can
     /// get another file. A page comes with its own URL and its links.
@@ -150,12 +178,13 @@ impl Saved {
         opt: &Options,
     ) -> Option<(Name, Option<(Url, Links)>)> {
         let key = key(url);
-        let fresh = self.fresh.get(&key) == Some(login);
-        let place = self.files.get(&key).filter(|_| fresh)?;
+        let place = self.files.get(&key)?;
+        let own = opt.path(&place.dirs, &place.name);
+        let mut urls = self.fresh.get(&own)?.iter();
+        urls.find(|(url, known)| *url == key && known == login)?;
         let mut now = Place::clone(place);
         now.settle(opt).ok()?;
         let name = opt.placed(&now.dirs, &now.name);
-        let own = opt.path(&place.dirs, &place.name);
         let page = self.pages.get(&own).map(|page| (page, false));
         let page = page.or_else(|| Some((self.sheets.get(&own)?, true)));
         let Some((page, css)) = page else {
@@ -192,24 +221,15 @@ impl Saved {
         let pages = self.pages.iter().map(|(_, page)| (page, false));
         let sheets = self.sheets.iter().map(|(_, page)| (page, true));
         let mut count = 0;
-        let files = self.files.values();
-        let files = files.map(|place| opt.path(&place.dirs, &place.name));
-        let mut taken = files.collect();
-        for (page, css) in pages.chain(sheets) {
-            self.rewrite(page, css, &mut taken, opt)?;
+        for (page, css) in pages.chain(sheets).filter(|(page, _)| !page.gone) {
+            self.rewrite(page, css, opt)?;
             count += 1;
         }
         Ok(count)
     }
 
-    /// Convert a page. `taken` has the files and the originals of this run.
-    fn rewrite(
-        &self,
-        page: &Page,
-        css: bool,
-        taken: &mut HashSet<Vec<u8>>,
-        opt: &Options,
-    ) -> Result<()> {
+    /// Convert a page.
+    fn rewrite(&self, page: &Page, css: bool, opt: &Options) -> Result<()> {
         let name = opt.shown(&page.place.dirs, &page.place.name);
         opt.say(format_args!("Converting links in {name}... "));
         let parent = page.place.parent(opt)?;
@@ -226,21 +246,20 @@ impl Saved {
             return Ok(());
         }
         opt.say(format_args!("{all}.\n{near}-{far}\n"));
-        let mut file = if opt.backup {
-            let place = &page.place;
-            let (old, free) = target::originals(&parent, &place.name, place.added);
-            let path = |name: &OsString| opt.path(&place.dirs, name);
-            // Only the original of the page that was here makes room.
-            let old = old.filter(|name| place.older && !taken.contains(&path(name)));
-            let name = old.unwrap_or(free);
-            own.publish(&entry(&parent, &name), true)?;
-            taken.insert(path(&name));
-            own.create_new(0o666)?
-        } else {
-            own.remove(false)?;
-            own.create_new(0o666)?
-        };
-        file.write_all(&new)
+        let mut backup = None;
+        if opt.backup {
+            let (kept, free) = target::originals(&parent, &page.place.name, page.place.added);
+            let time = old.metadata()?.modified()?;
+            if !kept.iter().any(|name| holds(&parent, name, &text, time)) {
+                backup = Some(free);
+            }
+        }
+        match backup {
+            // No file makes room for it.
+            Some(name) => own.publish(&entry(&parent, &name), false)?,
+            None => own.remove(false)?,
+        }
+        own.create_new(0o666)?.write_all(&new)
     }
 
     /// The new text, with the numbers of all changes, of links to files, and of
@@ -333,6 +352,21 @@ impl Saved {
         new.extend(fragment);
         Some((new, place.is_some()))
     }
+}
+
+/// Whether a file has this text already, and is no newer, so that -N can go by it.
+fn holds(parent: &Option<File>, name: &OsStr, text: &[u8], time: SystemTime) -> bool {
+    let same = || -> Result<bool> {
+        let mut file = entry(parent, name).open_read_nofollow()?;
+        let about = file.metadata()?;
+        if !about.is_file() || about.len() != text.len() as u64 || about.modified()? > time {
+            return Ok(false);
+        }
+        let mut own = Vec::new();
+        file.read_to_end(&mut own)?;
+        Ok(own == text)
+    };
+    same().unwrap_or(false)
 }
 
 /// A URL without what would end a url() or a string of CSS, or the style element

@@ -41,32 +41,32 @@ pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> 
         name: Path::new(name),
     }
 }
-/// The name of the original that -K kept of a file, if there is one, and the name
-/// for another. What -E added goes, so that page.html comes from page.orig. If
-/// something else has that name, page.html.orig is next, and then numbers follow,
-/// so the last one there is the original.
+/// The files that -K can have kept of a page, and the name for another. What -E
+/// added goes, so that page.html comes from page.orig. If something has a name of
+/// these already, page.html.orig is next, and then numbers follow. Any of them can
+/// be a file that is no original.
 pub(super) fn originals(
     parent: &Option<File>,
     name: &OsStr,
     added: bool,
-) -> (Option<OsString>, OsString) {
+) -> (Vec<OsString>, OsString) {
     let there = |name: &OsString| entry(parent, name).status().is_ok();
     let named = |name: &[u8]| OsString::from_vec([name, b".orig"].concat());
     let name = name.as_bytes();
     let cut = [&b".html"[..], b".css"].map(|end| name.strip_suffix(end));
     let short = cut.into_iter().flatten().next().filter(|_| added);
     let short = short.map(named);
-    let mut last = short.clone().filter(there);
+    let mut kept = Vec::from_iter(short.clone().filter(there));
     let mut free = named(name);
     for index in 1.. {
         if !there(&free) {
             break;
         }
-        last = Some(free);
+        kept.push(free);
         free = numbered(&named(name), index);
     }
-    let free = short.filter(|_| last.is_none()).unwrap_or(free);
-    (last, free)
+    let free = short.filter(|_| kept.is_empty()).unwrap_or(free);
+    (kept, free)
 }
 /// Whether the name is that of a directory or of a link to one.
 fn folder(parent: &Option<File>, name: &OsStr) -> bool {
@@ -272,8 +272,6 @@ pub(super) struct Target {
     pub nested: bool,
     /// The name ends with what -E added.
     pub added: bool,
-    /// What this run wrote replaced the file of an earlier one.
-    pub older: bool,
 }
 impl Options {
     /// Whether a download that finds its name taken replaces that file.
@@ -438,9 +436,14 @@ impl Target {
                 self.offset = file.metadata()?.len()
             }
             if opt.timestamp {
-                // -k changed the file later than the server did.
+                // -k changed the file later than the server did, so the time is that
+                // of the original. If several files can be that, the server sends the
+                // page again, as the time of a wrong one could hide a change.
                 let original = self.original(opt);
-                self.modified = Some(original.as_ref().unwrap_or(file).metadata()?.modified()?)
+                self.modified = match self.originals(opt).len() {
+                    0 | 1 => Some(original.as_ref().unwrap_or(file).metadata()?.modified()?),
+                    _ => None,
+                }
             }
         }
         Ok(())
@@ -547,11 +550,20 @@ impl Target {
         }
         entry(&self.parent, &self.whole()).remove(false)
     }
-    /// The file as it came, if -k -K changed it.
+    fn originals(&self, opt: &Options) -> Vec<OsString> {
+        let kept = || originals(&self.parent, &self.name, self.added).0;
+        opt.backup.then(kept).unwrap_or_default()
+    }
+    /// The file as it came, if -k -K changed it. -k writes the page after that, so
+    /// a newer file is something else.
     pub fn original(&self, opt: &Options) -> Option<File> {
-        let name = || originals(&self.parent, &self.name, self.added).0;
-        let name = opt.backup.then(name)??;
-        entry(&self.parent, &name).open_read_nofollow().ok()
+        let time = |file: &File| file.metadata()?.modified();
+        let names = self.originals(opt);
+        let file = entry(&self.parent, names.last()?)
+            .open_read_nofollow()
+            .ok()?;
+        let page = entry(&self.parent, &self.name).open_read_nofollow().ok()?;
+        (!self.written && time(&file).ok()? <= time(&page).ok()?).then_some(file)
     }
     /// The size to compare with the server's.
     pub fn size(&self, opt: &Options) -> Option<u64> {
@@ -670,7 +682,7 @@ impl Target {
         let name = self.whole();
         let temporary = !self.suffix.is_empty();
         if opt.backups > 0 && !temporary {
-            self.rotate(&name, opt.backups.into())?;
+            self.rotate(job, &name, opt.backups.into())?;
         }
         let mode = if temporary { 0o600 } else { 0o666 };
         for index in 0.. {
@@ -701,7 +713,7 @@ impl Target {
     /// Move the file with this name, and those with a number after it, one
     /// number up. When a directory would have to move or to make room, nothing
     /// does.
-    fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
+    fn rotate(&self, job: &mut Job<'_>, name: &OsStr, count: u64) -> Result<()> {
         let there = |index| {
             let name = numbered(name, index);
             entry(&self.parent, &name).status().is_ok()
@@ -713,8 +725,9 @@ impl Target {
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));
             match entry(&self.parent, &old).rename(&entry(&self.parent, &new)) {
+                Ok(()) => job.saved.replaced(job.opt, &self.dirs, &new),
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
+                Err(_) => {}
             }
         }
         Ok(())
@@ -750,12 +763,8 @@ impl Target {
     }
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         if !self.single {
-            if !self.written {
-                let old = self.file.as_ref().map(|file| job.kept.has(file));
-                let replaces = !append && job.opt.backups == 0;
-                self.older = replaces && old.transpose()? == Some(false);
-            }
             self.make(job, url, append)?;
+            job.saved.replaced(job.opt, &self.dirs, &self.name);
         }
         let first = !std::mem::replace(&mut self.written, true);
         if self.onward {

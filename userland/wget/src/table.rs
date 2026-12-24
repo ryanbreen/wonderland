@@ -33,6 +33,10 @@ impl<V> Table<V> {
     pub fn get(&self, name: &[u8]) -> Option<&V> {
         self.slots[self.slot(name)].as_ref().map(|(_, value)| value)
     }
+    pub fn get_mut(&mut self, name: &[u8]) -> Option<&mut V> {
+        let at = self.slot(name);
+        self.slots[at].as_mut().map(|(_, value)| value)
+    }
     pub fn insert(&mut self, name: Vec<u8>, value: V) {
         let mut at = self.slot(&name);
         if self.slots[at].is_none() {
