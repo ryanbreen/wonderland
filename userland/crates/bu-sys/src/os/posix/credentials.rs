@@ -41,11 +41,37 @@ pub fn setgroups(groups: &[u32]) -> io::Result<()> {
 /// whose they are to find the others.
 pub fn take_account_groups(name: &[u8], gid: u32, groups: &[u32]) -> io::Result<()> {
     #[cfg(target_os = "macos")]
-    return apple::initgroups(name, gid).map(|()| debug_assert!(groups.contains(&gid)));
+    {
+        let _ = groups;
+        apple::initgroups(name, gid)
+    }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (name, gid);
         setgroups(groups)
+    }
+}
+
+/// Start a command as a user with that group and no other. The caller is root.
+pub fn run_as(command: &mut std::process::Command, uid: u32, gid: u32) {
+    use std::os::unix::process::CommandExt;
+    #[cfg(not(target_os = "macos"))]
+    command.uid(uid).gid(gid);
+    // Std empties the list of supplementary groups after it sets the group,
+    // which on macOS makes the effective group 0 again.
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn setgroups(count: i32, groups: *const u32) -> i32;
+        }
+        let take = move || {
+            setgid(gid)?;
+            // SAFETY: setgroups(2) reads one ID, which is live.
+            checked(unsafe { setgroups(1, &gid) })?;
+            setuid(uid)
+        };
+        // SAFETY: the callback only makes system calls, and allocates nothing.
+        unsafe { command.pre_exec(take) };
     }
 }
 

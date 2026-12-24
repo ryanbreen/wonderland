@@ -86,7 +86,11 @@ fn a_record_of_macos_counts_64_ticks_a_second() {
     put(36, &[ASU | AFORK]);
     let r = Record::from_apple(&a);
     assert_eq!((&r.comm[..], r.uid, r.gid, r.btime), (&b"softwareup"[..], 501, 20, 1_700_000_000));
-    assert_eq!((r.utime, r.stime, r.etime, r.mem, r.io), (200, 25, 102_400.0, 33, 5));
+    assert_eq!((r.hz, r.utime, r.stime, r.etime, r.mem, r.io), (64.0, 128, 16, 65_536.0, 33, 5));
+    assert_eq!(r.cpu_seconds(), 2.25);
+    // A version 3 copy has ticks of 1/100 second.
+    let copy = Record::parse(&r.raw);
+    assert_eq!((copy.utime, copy.stime, copy.etime), (200, 25, 102_400.0));
     assert_eq!((r.tty, r.flags().as_str()), ((16, 0x123), "SF   "));
     assert_eq!(Record::parse(&r.raw).comm, r.comm);
     a[32..36].copy_from_slice(&u32::MAX.to_ne_bytes());
@@ -100,6 +104,13 @@ fn a_record_of_macos_counts_64_ticks_a_second() {
         let (found, partial) = records(&[&a[..], &a, &[0; 3]].concat());
         assert_eq!((found.len(), partial), (2, true));
         assert_eq!(records(&raw(b"make", 0, 0, 0, 0, [0; 8])).0[0].comm, b"make");
+        // Names whose second byte is 0x83.
+        for name in ["フ", "ă"] {
+            let mut a = a;
+            a[..10].fill(0);
+            a[..name.len()].copy_from_slice(name.as_bytes());
+            assert_eq!(records(&[a, a].concat()).0[1].comm, name.as_bytes());
+        }
     }
 }
 

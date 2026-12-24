@@ -13,7 +13,6 @@ use std::{
         unix::{
             ffi::{OsStrExt, OsStringExt},
             fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-            process::CommandExt,
         },
     },
     path::{Path, PathBuf},
@@ -438,7 +437,7 @@ impl Runner<'_> {
         let switched = self.groups.is_some();
         self.leave()?;
         if let Some((uid, gid)) = rule.user.filter(|_| switched && as_user) {
-            cmd.uid(uid).gid(gid);
+            bu_sys::process::run_as(cmd, uid, gid);
         }
         let result = act(cmd);
         if switched && self.enter(rule.user).is_err() {

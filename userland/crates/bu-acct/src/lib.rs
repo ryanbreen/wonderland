@@ -34,11 +34,14 @@ const LETTERS: [(u8, u8); 5] = [(ASU, b'S'), (AFORK, b'F'), (ACOMPAT, b'C'), (AC
 /// acct of sys/acct.h.
 pub const APPLE_RECORD: usize = 40;
 
-/// Whether a record is one of macOS's. Those have no version, and hold the
-/// second byte of the command's name in its place. Only macOS reads them, as
-/// the reference takes every file for its own system's.
+/// Whether a record is one of macOS's. Those have no version, and begin with the
+/// command's name. The second byte of a name can look like version 3 too, as in
+/// UTF-8's e3 83 95 or c4 83, but then the first has bits that no flag of acct(5)
+/// has. Only macOS reads them, as the reference takes every file for its own
+/// system's.
 pub fn is_apple(record: &[u8]) -> bool {
-    cfg!(target_os = "macos") && record.get(1).is_some_and(|b| b & !BYTEORDER != 3)
+    let version_3 = |r: &[u8]| r[1] & !BYTEORDER == 3 && r[0] & 0xc0 == 0;
+    cfg!(target_os = "macos") && record.len() > 1 && !version_3(record)
 }
 
 /// One record, its comp_t fields expanded.
@@ -54,6 +57,8 @@ pub struct Record {
     pub pid: u32,
     pub ppid: u32,
     pub btime: u32,
+    /// Ticks per second in the three times: AHZ, or 64 in a record of macOS.
+    pub hz: f64,
     pub etime: f32,
     pub utime: u64,
     pub stime: u64,
@@ -123,6 +128,7 @@ impl Record {
             pid: u32_at(16),
             ppid: u32_at(20),
             btime: u32_at(24),
+            hz: AHZ,
             etime: f32::from_bits(u32_at(28)),
             utime: comp_t(u16_at(32)),
             stime: comp_t(u16_at(34)),
@@ -137,12 +143,15 @@ impl Record {
         }
     }
 
-    /// Decode a record of macOS, as the version 3 record that says the same. It
-    /// counts 64 ticks a second, and has no process IDs, exit status, or faults.
+    /// Decode a record of macOS, with the version 3 record that says the same in
+    /// `raw`. It counts 64 ticks a second, and has no process IDs, exit status, or
+    /// faults.
     pub fn from_apple(a: &[u8; APPLE_RECORD]) -> Record {
         let u16_at = |at: usize| u16::from_ne_bytes([a[at], a[at + 1]]);
         let u32_at = |at: usize| u32::from_ne_bytes([a[at], a[at + 1], a[at + 2], a[at + 3]]);
-        let ticks = |at: usize| (comp_t(u16_at(at)) as f64 * AHZ / 64.0).round() as u64;
+        const HZ: f64 = 64.0;
+        let time = |at: usize| comp_t(u16_at(at));
+        let ticks = |at: usize| (time(at) as f64 * AHZ / HZ).round() as u64;
         let end = a[..10].iter().position(|&b| b == 0).unwrap_or(10);
         // dev_t is -1 for a process without a terminal.
         let tty = match u32_at(32) {
@@ -164,8 +173,10 @@ impl Record {
         }
         raw[48..48 + end].copy_from_slice(&a[..end]);
         let record = Self::parse(&raw);
-        // The numbers that version 3 has less room for are kept whole.
-        Self { tty, utime: ticks(10), stime: ticks(12), mem: u16_at(28).into(), io: comp_t(u16_at(30)), ..record }
+        // The numbers that version 3 has less room for are kept whole. The times
+        // keep their own ticks: rounding each one would add up in a sum.
+        let (utime, stime, etime) = (time(10), time(12), time(14) as f32);
+        Self { tty, hz: HZ, utime, stime, etime, mem: u16_at(28).into(), io: comp_t(u16_at(30)), ..record }
     }
 
     /// The five flag columns, `SFCDX`, a space for each flag not set.
@@ -205,7 +216,7 @@ impl Record {
 
     /// User plus system time in seconds.
     pub fn cpu_seconds(&self) -> f64 {
-        (self.utime + self.stime) as f64 / AHZ
+        (self.utime + self.stime) as f64 / self.hz
     }
 
     /// The record with each multi-byte field's bytes reversed, for files

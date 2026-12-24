@@ -322,8 +322,9 @@ impl<'a> Parser<'a> {
                 let name = self.operand(op)?.as_bytes();
                 let user = op == "-user";
                 let table = if user { Table::Users } else { Table::Groups };
-                let id = bu_sys::identity::parse::id(name.strip_prefix(b"+").unwrap_or(name))
-                    .or_else(|| table.id_of(name))
+                let id = table
+                    .id_of(name)
+                    .or_else(|| bu_sys::identity::parse::id(name.strip_prefix(b"+").unwrap_or(name)))
                     .ok_or_else(|| {
                         let id = if user { "UID" } else { "GID" };
                         format!(

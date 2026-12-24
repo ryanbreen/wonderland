@@ -195,9 +195,7 @@ pub fn group_id(name: &[u8]) -> Option<u32> {
     )
 }
 
-/// Whole group records and whole tables, which only macOS's lookup needs: the
-/// other systems read the two files (accounts/database.rs).
-#[cfg(target_os = "macos")]
+/// Whole group records and whole tables, for accounts/database.rs.
 mod tables {
     use super::*;
     use crate::accounts::database::{Group as Entry, User};
@@ -258,7 +256,10 @@ mod tables {
         fn getpwent() -> *const Passwd;
         fn endpwent();
         // int on macOS and void elsewhere (getgrent(3)).
+        #[cfg(target_os = "macos")]
         fn setgrent() -> i32;
+        #[cfg(not(target_os = "macos"))]
+        fn setgrent();
         fn getgrent() -> *const Group;
         fn endgrent();
     }
@@ -277,8 +278,9 @@ mod tables {
         }
         once(users, |user: &User| &user.name)
     }
-    /// The directory service lists the accounts of the two files a second time.
-    fn once<T>(entries: Vec<T>, name: impl Fn(&T) -> &Vec<u8>) -> Vec<T> {
+    /// The first entry of each name. The directory service of macOS lists the
+    /// accounts of the two files a second time.
+    pub fn once<T>(entries: impl IntoIterator<Item = T>, name: impl Fn(&T) -> &Vec<u8>) -> Vec<T> {
         let mut seen = std::collections::HashSet::new();
         entries.into_iter().filter(|entry| seen.insert(name(entry).clone())).collect()
     }
@@ -296,40 +298,54 @@ mod tables {
         once(groups, |group: &Entry| &group.name)
     }
 }
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "macos"))]
+pub(crate) use tables::once;
 pub(crate) use tables::{all_groups, all_users, group, group_by_id};
 
+/// The groups of the account of that name, whose own group is `gid`.
+pub(crate) fn group_list(name: &[u8], gid: u32) -> io::Result<Vec<u32>> {
+    // More than any of these systems lets an account have.
+    const MOST: usize = 1 << 20;
+    let name = CString::new(name)?;
+    let mut ids = vec![0; 128];
+    loop {
+        let mut n = ids.len() as i32;
+        // SAFETY: getgrouplist(3) reads the terminated name and writes at
+        // most n IDs, the length of ids, and then n itself. Std has no
+        // account lookup.
+        let rc = unsafe { getgrouplist(name.as_ptr(), gid, ids.as_mut_ptr(), &mut n) };
+        if rc >= 0 {
+            ids.truncate(n as usize);
+            return Ok(ids);
+        }
+        if ids.len() >= MOST {
+            return Err(io::Error::other("cannot determine group list"));
+        }
+        // macOS 27.3 leaves the count as it was, and the others say how many
+        // there are.
+        ids.resize((n.max(0) as usize).clamp(ids.len() * 2, MOST), 0);
+    }
+}
 impl Account {
     pub fn group_list(&self) -> io::Result<Vec<u32>> {
-        let name = CString::new(self.name.as_encoded_bytes())?;
-        let mut ids = vec![0; 128];
-        loop {
-            let mut n = ids.len() as i32;
-            // SAFETY: getgrouplist(3) reads the terminated name and writes at
-            // most n IDs, the length of ids, and then n itself. Std has no
-            // account lookup.
-            let rc = unsafe { getgrouplist(name.as_ptr(), self.gid, ids.as_mut_ptr(), &mut n) };
-            if rc >= 0 {
-                ids.truncate(n as usize);
-                return Ok(ids);
-            }
-            if n <= ids.len() as i32 {
-                return Err(io::Error::other("cannot determine group list"));
-            }
-            ids.resize(n as usize, 0);
-        }
+        group_list(self.name.as_encoded_bytes(), self.gid)
     }
 }
 
+/// How many groups setgroups(2) takes, the effective one included, though
+/// getgrouplist(3) can give more.
+#[cfg(target_os = "macos")]
+pub(crate) fn credential_limit() -> io::Result<usize> {
+    // The key is NGROUPS_MAX in os/config.rs.
+    let limit = crate::configuration::system(3)?.and_then(|n| usize::try_from(n).ok());
+    limit.ok_or(io::ErrorKind::Unsupported.into())
+}
+
 /// Limit automatic memberships only. Explicit lists must reach setgroups intact.
+/// The first group is the one to run as.
 #[cfg(target_os = "macos")]
 pub fn limit_credential_groups(mut groups: Vec<u32>) -> io::Result<Vec<u32>> {
-    // setgroups(2) rejects more than NGROUPS_MAX entries even when
-    // getgrouplist returns more. The key is NGROUPS_MAX in os/config.rs.
-    let limit = crate::configuration::system(3)?
-        .and_then(|n| usize::try_from(n).ok())
-        .ok_or(io::ErrorKind::Unsupported)?;
-    groups.truncate(limit);
+    groups.truncate(credential_limit()?);
     Ok(groups)
 }
 

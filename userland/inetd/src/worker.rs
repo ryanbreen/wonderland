@@ -4,7 +4,17 @@ use super::*;
 use bu_sys::{accounts, process};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
+/// Whom a service runs as.
+#[derive(Default)]
+pub(super) struct Identity {
+    uid: u32,
+    gid: u32,
+    /// The name and the groups of the account.
+    name: Vec<u8>,
+    groups: Vec<u32>,
+}
+
+pub(super) fn resolve(spec: &OsStr) -> io::Result<Identity> {
     let mut parts = spec.as_bytes().splitn(2, |b| matches!(b, b':' | b'.'));
     let user = parts.next().unwrap();
     let group = parts.next();
@@ -12,7 +22,7 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
     // works in a sandbox with no access to the account database.
     let current = bu_sys::user_ids().1;
     if current != 0 && group.is_none() && number::<u32>(user) == Some(current) {
-        return Ok((current, bu_sys::effective_gid(), Vec::new()));
+        return Ok(Identity { uid: current, gid: bu_sys::effective_gid(), ..Identity::default() });
     }
     let missing = || {
         bad(&format!(
@@ -37,17 +47,14 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<(u32, u32, Vec<u32>)> {
             .gid,
         None => account.gid,
     };
-    let groups = account.group_ids();
-    #[cfg(target_os = "macos")]
-    let groups = bu_sys::identity::limit_credential_groups(groups)?;
     if uid == u32::MAX || gid == u32::MAX {
         return Err(bad("invalid service identity"));
     }
-    Ok((uid, gid, groups))
+    Ok(Identity { uid, gid, groups: account.group_ids(), name: account.name })
 }
 
 fn identity(spec: &OsStr) -> io::Result<()> {
-    let (uid, gid, groups) = resolve(spec)?;
+    let Identity { uid, gid, name, groups } = resolve(spec)?;
     let current = bu_sys::user_ids().1;
     if current != 0 {
         return if current == uid && bu_sys::effective_gid() == gid {
@@ -57,7 +64,7 @@ fn identity(spec: &OsStr) -> io::Result<()> {
         };
     }
     process::setgid(gid)?;
-    process::setgroups(&groups)?;
+    process::take_account_groups(&name, gid, &groups)?;
     process::setuid(uid)
 }
 

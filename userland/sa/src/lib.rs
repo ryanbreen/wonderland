@@ -95,9 +95,9 @@ impl Sums {
     fn record(r: &Record) -> Sums {
         Sums {
             count: 1,
-            user: r.utime as f64 / bu_acct::AHZ,
-            sys: r.stime as f64 / bu_acct::AHZ,
-            real: f64::from(r.etime) / bu_acct::AHZ,
+            user: r.utime as f64 / r.hz,
+            sys: r.stime as f64 / r.hz,
+            real: f64::from(r.etime) / r.hz,
             // Kilobytes in four-kilobyte units, and I/O in ticks, as the
             // reference keeps them.
             mem: r.mem as f64 / 4.0,

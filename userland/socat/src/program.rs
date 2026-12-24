@@ -94,8 +94,8 @@ fn id_number(text: &[u8]) -> Option<u32> {
 }
 /// The record of a user by name or number.
 fn user(name: &[u8]) -> Result<User> {
-    accounts::user(name)
-        .or_else(|| accounts::user_by_id(id_number(name)?))
+    id_number(name)
+        .map_or_else(|| accounts::user(name), accounts::user_by_id)
         .ok_or_else(|| fail(format!("unknown user \"{}\"", show(name))))
 }
 pub(super) fn user_id(name: &[u8]) -> Result<u32> {
@@ -115,9 +115,10 @@ pub(super) fn group_id(name: &[u8]) -> Result<u32> {
 
 /// Become the user, the groups, and the root directory that the options name.
 /// Every step has to work: a program never runs with more rights than asked.
-/// Returns the variables that describe the user.
+/// Accounts and groups are looked up before `chroot`: what the new root holds does
+/// not decide who the user is. Returns the variables that describe the user.
 pub(super) fn take_identity(o: &Options) -> Result<Vec<(OsString, OsString)>> {
-    let become_user = o.text("su").map(user).transpose()?;
+    let become_user = o.text("su").map(user).transpose()?.map(|user| (user.group_ids(), user));
     let uid = o.text("setuid").map(user_id).transpose()?;
     let gid = o.text("setgid").map(group_id).transpose()?;
     if let Some(root) = o.text("chroot") {
@@ -138,8 +139,8 @@ pub(super) fn take_identity(o: &Options) -> Result<Vec<(OsString, OsString)>> {
             .map_err(|e| fail(format!("setgid({gid}): {}", bu_inet::reason(&e))))?;
     }
     let mut variables = Vec::new();
-    if let Some(user) = become_user {
-        accounts::session::take_identity(&show(&user.name), user.uid, user.gid, &user.group_ids())
+    if let Some((groups, user)) = become_user {
+        accounts::session::take_identity(&show(&user.name), user.uid, user.gid, &groups)
             .map_err(fail)?;
         for (name, value) in [
             ("USER", user.name.clone()),

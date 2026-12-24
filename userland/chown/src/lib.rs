@@ -39,6 +39,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
+/// A user by name, or by number when no user has that name (chown(1p)), and the
+/// group of the account.
 pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
     let name = name.as_ref().as_bytes();
     let number = id(name.strip_prefix(b"+").unwrap_or(name));
@@ -47,9 +49,10 @@ pub fn user(name: impl AsRef<OsStr>) -> Option<(u32, Option<u32>)> {
         None => Some((number?, None)),
     }
 }
+/// A group, in the same way.
 pub fn group(name: impl AsRef<OsStr>) -> Option<u32> {
     let name = name.as_ref().as_bytes();
-    id(name.strip_prefix(b"+").unwrap_or(name)).or_else(|| Table::Groups.id_of(name))
+    Table::Groups.id_of(name).or_else(|| id(name.strip_prefix(b"+").unwrap_or(name)))
 }
 
 #[derive(Default, Clone, Copy)]

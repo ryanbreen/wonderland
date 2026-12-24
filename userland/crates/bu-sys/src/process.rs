@@ -125,6 +125,12 @@ pub fn setresgid(real: u32, effective: u32, saved: u32) -> Result<()> {
 pub fn take_account_groups(_name: &[u8], _gid: u32, groups: &[u32]) -> Result<()> {
     setgroups(groups)
 }
+/// Start a command as a user with that group and no other. The caller is root.
+#[cfg(target_os = "breenix")]
+pub fn run_as(command: &mut std::process::Command, uid: u32, gid: u32) {
+    std::os::unix::process::CommandExt::uid(command, uid);
+    std::os::unix::process::CommandExt::gid(command, gid);
+}
 
 #[cfg(target_os = "breenix")]
 pub use crate::Usage;

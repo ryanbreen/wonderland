@@ -21,7 +21,9 @@ fn archive_device() {
     assert_eq!(parts(raw), expected);
     assert_eq!(dev(expected.0, expected.1), raw);
     // Numbers that Linux has and macOS does not.
-    for pair in [(259, 3), (1, 0xfffff), (200, 1)] {
+    // The minor numbers of FreeBSD have no bits 8 to 15.
+    let large = if cfg!(target_os = "freebsd") { 0xf00ff } else { 0xfffff };
+    for pair in [(259, 3), (1, large), (200, 1)] {
         assert_eq!(parts(dev(pair.0, pair.1)), pair);
     }
 }

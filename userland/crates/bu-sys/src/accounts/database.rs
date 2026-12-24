@@ -2,8 +2,9 @@
 //!
 //! macOS keeps ordinary accounts in a directory service, not in /etc/passwd
 //! and /etc/group, so there the C library is asked: getpwnam_r(3),
-//! getpwuid_r(3), getgrnam_r(3), getgrgid_r(3), and getgrouplist(3). Every
-//! other system keeps them in the two files, which are read here.
+//! getpwuid_r(3), getgrnam_r(3), getgrgid_r(3), and getgrouplist(3). Linux and
+//! FreeBSD have the two files, and may have a directory such as LDAP behind
+//! them, which their C library asks. Breenix has the files alone.
 //!
 //! A command that reads a file or a root folder that its user named does not
 //! belong here: that file is not this system's.
@@ -51,20 +52,18 @@ impl Table {
     }
 }
 
+/// Whether an account can have this name. A colon ends it in the two files.
+fn possible(name: &[u8]) -> bool {
+    !name.is_empty() && !name.iter().any(|b| matches!(b, b':' | b'\n'))
+}
 pub fn user(name: &[u8]) -> Option<User> {
-    if name.is_empty() {
-        return None;
-    }
-    imp::user(name)
+    possible(name).then(|| imp::user(name))?
 }
 pub fn user_by_id(uid: u32) -> Option<User> {
     imp::user_by_id(uid)
 }
 pub fn group(name: &[u8]) -> Option<Group> {
-    if name.is_empty() {
-        return None;
-    }
-    imp::group(name)
+    possible(name).then(|| imp::group(name))?
 }
 pub fn group_by_id(gid: u32) -> Option<Group> {
     imp::group_by_id(gid)
@@ -92,16 +91,20 @@ impl User {
 }
 
 /// The lines of the two files. A name and its IDs are enough, as with the
-/// original commands on Debian 13, and a line without them is passed over.
+/// original commands on Debian 13. A line without them, and one that `#` turns
+/// into a comment, is passed over.
 #[cfg(any(test, not(target_os = "macos")))]
-mod files {
+mod line {
     use super::{Group, User};
     use crate::identity::parse::id;
 
+    fn name(field: Option<&[u8]>) -> Option<Vec<u8>> {
+        field.filter(|name| !name.is_empty() && !name.starts_with(b"#")).map(<[u8]>::to_vec)
+    }
     impl User {
         pub(super) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.split(|&b| b == b':');
-            let name = fields.next().filter(|name| !name.is_empty())?.to_vec();
+            let name = name(fields.next())?;
             let uid = id(fields.nth(1)?)?;
             let gid = id(fields.next()?)?;
             let mut text = || fields.next().unwrap_or_default().to_vec();
@@ -111,7 +114,7 @@ mod files {
     impl Group {
         pub(super) fn parse(line: &[u8]) -> Option<Self> {
             let mut fields = line.split(|&b| b == b':');
-            let name = fields.next().filter(|name| !name.is_empty())?.to_vec();
+            let name = name(fields.next())?;
             let gid = id(fields.nth(1)?)?;
             let members = fields.next().unwrap_or_default().split(|&b| b == b',');
             let members = members.filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect();
@@ -120,8 +123,9 @@ mod files {
     }
 }
 
+/// What the two files say.
 #[cfg(not(target_os = "macos"))]
-mod imp {
+mod files {
     use super::{Group, User};
     use crate::identity::parse::id;
 
@@ -164,16 +168,18 @@ mod imp {
     pub fn groups() -> Vec<Group> {
         all(GROUPS, Group::parse)
     }
+    #[cfg(target_os = "breenix")]
     pub fn memberships(user: &User) -> Vec<u32> {
         groups().iter().filter(|group| group.members.contains(&user.name)).map(|group| group.gid).collect()
     }
 }
 
-#[cfg(target_os = "macos")]
-mod imp {
+/// What the C library says.
+#[cfg(not(target_os = "breenix"))]
+mod library {
     use super::User;
     pub(super) use crate::os::posix::identity::{all_groups as groups, all_users as users, group, group_by_id};
-    use crate::os::posix::identity::{user_by_name, user_by_uid, Account};
+    use crate::os::posix::identity::{group_list, user_by_name, user_by_uid, Account};
     use std::os::unix::ffi::OsStringExt;
 
     impl From<Account> for User {
@@ -194,8 +200,60 @@ mod imp {
     pub fn user_by_id(uid: u32) -> Option<User> {
         user_by_uid(uid).map(User::from)
     }
+    /// The groups that a login of this system would get, whatever gives them. On
+    /// Debian 13 those include one whose line in /etc/group is commented out.
     pub fn memberships(user: &User) -> Vec<u32> {
-        user_by_name(&user.name).and_then(|account| account.group_list().ok()).unwrap_or_default()
+        #[allow(unused_mut)]
+        let mut ids = group_list(&user.name, user.gid).unwrap_or_default();
+        // macOS counts an account into its own group though that does not list
+        // it. A caller that puts another group in its place gives that one up.
+        #[cfg(target_os = "macos")]
+        if let Some(own) = self::user(&user.name).map(|found| found.gid).filter(|&own| own != user.gid) {
+            if !group_by_id(own).is_some_and(|group| group.members.contains(&user.name)) {
+                ids.retain(|&id| id != own);
+            }
+        }
+        ids
+    }
+}
+
+#[cfg(target_os = "breenix")]
+use files as imp;
+#[cfg(target_os = "macos")]
+use library as imp;
+/// Linux and FreeBSD: the files, and then the C library for what they lack. A
+/// commented line is no account, though some C libraries take it for one.
+#[cfg(not(any(target_os = "breenix", target_os = "macos")))]
+mod imp {
+    pub use super::library::memberships;
+    use super::{files, library, Group, User};
+    use crate::os::posix::identity::once;
+
+    fn real_user(user: &User) -> bool {
+        !user.name.starts_with(b"#")
+    }
+    fn real_group(group: &Group) -> bool {
+        !group.name.starts_with(b"#")
+    }
+    pub fn user(name: &[u8]) -> Option<User> {
+        files::user(name).or_else(|| library::user(name).filter(real_user))
+    }
+    pub fn user_by_id(uid: u32) -> Option<User> {
+        files::user_by_id(uid).or_else(|| library::user_by_id(uid).filter(real_user))
+    }
+    pub fn group(name: &[u8]) -> Option<Group> {
+        files::group(name).or_else(|| library::group(name).filter(real_group))
+    }
+    pub fn group_by_id(gid: u32) -> Option<Group> {
+        files::group_by_id(gid).or_else(|| library::group_by_id(gid).filter(real_group))
+    }
+    pub fn users() -> Vec<User> {
+        let all = files::users().into_iter().chain(library::users().into_iter().filter(real_user));
+        once(all, |user| &user.name)
+    }
+    pub fn groups() -> Vec<Group> {
+        let all = files::groups().into_iter().chain(library::groups().into_iter().filter(real_group));
+        once(all, |group| &group.name)
     }
 }
 
@@ -210,7 +268,7 @@ mod tests {
         assert_eq!((user.uid, user.gid, &user.home[..]), (72, 73, &b""[..]));
         let user = User::parse(b"a\xff:*:0:5:G:/h:/s").unwrap();
         assert_eq!((&user.name[..], &user.gecos[..], &user.home[..], &user.shell[..]), (&b"a\xff"[..], &b"G"[..], &b"/h"[..], &b"/s"[..]));
-        for line in [&b""[..], b"s:x:71", b":x:1:1::/:/", b"s:x::76:g:/h:/s", b"s:x:4294967295:1::/:/"] {
+        for line in [&b""[..], b"s:x:71", b":x:1:1::/:/", b"s:x::76:g:/h:/s", b"s:x:4294967295:1::/:/", b"#s:x:1:1::/:/"] {
             assert_eq!(User::parse(line), None);
         }
         assert_eq!(Group::parse(b"g:x:71").unwrap().members, [[0u8; 0]; 0]);
@@ -218,6 +276,7 @@ mod tests {
         // sshd's DenyGroups holds for a line like this too.
         assert_eq!(Group::parse(b"dev:*:60:bob,").unwrap().members, [b"bob"]);
         assert_eq!(Group::parse(b"g:x"), None);
+        assert_eq!(Group::parse(b"#g:x:71:a"), None);
     }
 
     #[test]
@@ -231,7 +290,20 @@ mod tests {
         assert_eq!(Table::Groups.id_of(&group.name), Some(user.gid));
         assert_eq!(user.group_ids()[0], user.gid);
         assert_eq!(super::user(b""), None);
+        assert_eq!(super::user(&[&user.name[..], b":x"].concat()), None);
         assert_eq!(super::group(b"no such group"), None);
+    }
+
+    /// Another group in the place of an account's own replaces that.
+    #[test]
+    fn another_group_of_its_own() {
+        let user = user_by_id(crate::user_ids().0).unwrap();
+        let (own, other) = (user.gid, u32::MAX - 7);
+        if group_by_id(own).unwrap().members.contains(&user.name) {
+            return;
+        }
+        let ids = User { gid: other, ..user }.group_ids();
+        assert_eq!((ids[0], ids.contains(&own)), (other, false));
     }
 
     /// macOS writes this account's ID as -2, and the kernel's is unsigned.

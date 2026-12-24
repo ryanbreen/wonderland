@@ -152,12 +152,13 @@ fn reversed(mut input: File) -> Vec<Record> {
 /// One record as a line of `|`-separated fields.
 pub fn line(r: &Record, terminals: &mut Terminals, clock: &Clock) -> Vec<u8> {
     let mut out = bu_acct::pad(&r.comm, 16);
+    let ticks = |time: f64| time * bu_acct::AHZ / r.hz;
     let tail = format!(
         "|v{}|{:9.2}|{:9.2}|{:9.2}|{:6}|{:6}|{:9.2}|{:9.2}|{:8}|{:8}|{}|{:8}|",
         r.version,
-        r.utime as f64,
-        r.stime as f64,
-        f64::from(r.etime),
+        ticks(r.utime as f64),
+        ticks(r.stime as f64),
+        ticks(r.etime.into()),
         r.uid,
         r.gid,
         r.mem as f64,

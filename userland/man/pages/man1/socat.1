@@ -170,7 +170,8 @@ Control how a file opens.
 Set the mode and owner of what is made, or when it is removed.
 .TP
 .BR su=\fIuser\fR ", " setuid ", " setgid ", " chroot ", " chdir
-Change what the process may do after opening the address.
+Change what the process may do after opening the address. A \fIuser\fR of digits
+alone is a user ID. The accounts and groups are those outside of the new root.
 .PP
 .B \-hh
 lists every option, with its other names.

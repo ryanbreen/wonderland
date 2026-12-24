@@ -62,17 +62,12 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
             b"-u" | b"--user" => Scope::User,
             _ => {
                 pending = false;
-                let id = arg
-                    .to_str()
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .filter(|&id| id <= i32::MAX as u32)
-                    .or_else(|| {
-                        if matches!(scope, Scope::User) {
-                            Table::Users.id_of(arg.as_encoded_bytes())
-                        } else {
-                            None
-                        }
-                    });
+                // A user can have a name of digits, which then means that user.
+                let named = matches!(scope, Scope::User).then(|| Table::Users.id_of(arg.as_encoded_bytes()));
+                let id = named.flatten().or_else(|| {
+                    let number = arg.to_str()?.parse::<u32>().ok();
+                    number.filter(|&id| id <= i32::MAX as u32)
+                });
                 let kind = match scope {
                     Scope::Process => "process ID",
                     Scope::Group => "process group ID",
