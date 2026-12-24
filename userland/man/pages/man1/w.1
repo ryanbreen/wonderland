@@ -21,9 +21,25 @@ Toggle the remote field.
 .TP
 .B \-i, \-\-ip\-addr
 Use a recorded numeric address when available.
+.SH SOURCES
+Whoever keeps utmp(5) records the boot in it: init, or a systemd that was built with
+utmp. On Linux, when
+.I /run/utmp
+has no boot record or is missing, as on Debian 13, the sessions are those of
+systemd-logind(8), whose files are in
+.IR /run/systemd/sessions ,
+where the classes that begin with "user" count, and login screens and service managers do
+not. When there are none, those of
+.I /run/utmp
+count.
+.PP
+For a session of systemd-logind, WHAT and PCPU belong to the process that registered the
+session, as in the original. For a login over the network that is the server's process,
+and not what runs on the terminal. A session whose process has ended counts in the
+heading and has no row.
 .SH EXAMPLE
 .EX
 w -hs
 .EE
 .SH SEE ALSO
-who(1), uptime(1)
+who(1), uptime(1), utmp(5)

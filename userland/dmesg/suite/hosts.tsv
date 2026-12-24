@@ -59,3 +59,8 @@ color-equals-bad	run	unprivileged
 color-equals	refused-name	macos
 format-none	run	unprivileged
 format-none	refused-name	macos
+callers	run	unprivileged
+callers-json	run	unprivileged
+callers-color	run	unprivileged
+callers-device	run	unprivileged
+callers-device-json	run	unprivileged

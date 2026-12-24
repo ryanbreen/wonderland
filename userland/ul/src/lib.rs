@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use bu_terminfo::Entry;
 use std::process::ExitCode;
 const HELP: &str = r#"Usage: ul [OPTION]... [FILE]...
 Read files or standard input. Translate underscore overstrikes into
@@ -39,28 +40,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let env = std::env::var_os("TERM").unwrap_or_else(|| "dumb".into());
     let given = parsed.options.iter().filter_map(|o| o.value).next_back();
     let named = given.unwrap_or(&env);
-    let known = named.to_str().filter(|term| {
-        bu_screen::entry(term).is_some()
-            || matches!(
-                *term,
-                "vt220" | "vt102" | "rxvt" | "rxvt-unicode" | "cygwin" | "pcansi"
-            )
-    });
-    let term = known.unwrap_or("dumb");
+    let known = Entry::load(named).ok();
     // The reference warns only about a terminal named with -t, in the name's
     // own bytes. An unknown TERM quietly becomes dumb.
-    if let (None, Some(given)) = (known, given) {
+    if let (None, Some(given)) = (&known, given) {
         report(&[
             b"terminal `",
             given.as_encoded_bytes(),
             b"' is not known, defaulting to `dumb'",
         ]);
     }
+    let terminal = known.or_else(|| Entry::load("dumb".as_ref()).ok());
     let mut files = parsed.operands;
     if files.is_empty() {
         files.push(std::ffi::OsStr::new("-"));
     }
     let mut failed = false;
+    let mut page = Page::new(terminal, indicated);
     let result = bu_diag::stdout(|out| {
         for file in files {
             let mut input = match bu_io::input(file) {
@@ -78,9 +74,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             };
             let mut line = Vec::new();
             while input.read_until(b'\n', &mut line)? != 0 {
-                render(out, &line, term, indicated)?;
+                page.read(out, &line)?;
                 line.clear();
             }
+            page.end_file(out)?;
         }
         Ok(())
     });
@@ -99,122 +96,236 @@ use std::{
     collections::BTreeMap,
     io::{self, Write},
 };
+const UNDERLINE: u8 = 1;
+const BOLD: u8 = 2;
+const ALTERNATE: u8 = 4;
+const RAISED: u8 = 8;
+const LOWERED: u8 = 16;
+
 #[derive(Default)]
 struct Cell {
     glyph: Vec<u8>,
     mode: u8,
     width: usize,
 }
-fn render(out: &mut impl Write, line: &[u8], term: &str, indicated: bool) -> io::Result<()> {
-    let mut cells = BTreeMap::<usize, Cell>::new();
-    let mut x = 0usize;
-    let mut length = 0;
-    let mut alt = 0;
-    for (i, u) in line.unit_indices() {
-        let bytes = &line[i..i + u.width()];
-        match u.scalar() {
-            Some('\x08') => x = x.saturating_sub(1),
-            Some('\r') => x = 0,
-            Some(' ') => x += 1,
-            Some('\t') => x += 8 - x % 8,
-            Some('\x0e') => alt = 4,
-            Some('\x0f') => alt = 0,
-            Some(c) if c.is_control() => continue,
-            _ => {
-                let width = bu_screen::columns(bytes);
-                if width == 0 {
-                    if let Some((_, prev)) = cells.range_mut(..x).next_back() {
-                        prev.glyph.extend_from_slice(bytes);
-                    }
-                    continue;
-                }
-                let cell = cells.entry(x).or_default();
-                cell.mode |= alt;
-                if cell.glyph.is_empty() {
-                    cell.glyph.extend_from_slice(bytes);
-                } else if cell.glyph == b"_" || bytes == b"_" {
-                    cell.mode |= 1;
-                    if bytes != b"_" {
-                        cell.glyph = bytes.to_vec();
-                    }
-                } else if cell.glyph == bytes {
-                    cell.mode |= 2;
-                }
-                cell.width = width;
-                x += width;
-            }
+/// The line being put together, and where the paper is.
+struct Page {
+    /// None gives the marks below the text, and no other emphasis.
+    terminal: Option<Entry>,
+    indicated: bool,
+    cells: BTreeMap<usize, Cell>,
+    column: usize,
+    /// One past the last column that the line has reached.
+    length: usize,
+    /// The length of the line that a motion left, which this one is filled up to
+    /// until it has a character of its own.
+    filled: usize,
+    mode: u8,
+    /// Half a line above the line's own height is -1, and half a line below it is 1.
+    half: i8,
+    /// Lines that lie over others, whose blanks must not erase what is there.
+    over: u32,
+}
+impl Page {
+    fn new(terminal: Option<Entry>, indicated: bool) -> Self {
+        Self {
+            terminal,
+            indicated,
+            cells: BTreeMap::new(),
+            column: 0,
+            length: 0,
+            filled: 0,
+            mode: 0,
+            half: 0,
+            over: 0,
         }
-        length = length.max(x);
     }
-    let cap = |out: &mut dyn Write, key: &str| -> io::Result<()> {
-        if !indicated {
-            if let Some((_, _, base)) = bu_screen::capability(key, b"") {
-                let seq = match (term, key) {
-                    ("vt102" | "pcansi", "rmul") => Some(b"\x1b[m".as_slice()),
-                    ("vt220" | "rxvt-unicode", "sgr0") => Some(b"\x1b[m\x1b(B".as_slice()),
-                    ("cygwin" | "pcansi", "sgr0") => Some(b"\x1b[0;10m".as_slice()),
-                    ("vt102" | "rxvt", "sgr0") => Some(b"\x1b[m\x0f".as_slice()),
-                    ("vt220" | "vt102" | "rxvt" | "rxvt-unicode" | "cygwin" | "pcansi", _) => {
-                        Some(base)
-                    }
-                    _ => bu_screen::template(term, key, base),
-                };
-                if let Some(seq) = seq {
-                    out.write_all(seq)?;
+    /// Write the first of the capabilities that the terminal has.
+    fn capability(&self, out: &mut impl Write, keys: &[&str]) -> io::Result<()> {
+        let entry = self.terminal.as_ref();
+        match keys.iter().find_map(|key| entry?.text(key)) {
+            Some(text) => out.write_all(&bu_terminfo::unpadded(text)),
+            None => Ok(()),
+        }
+    }
+    /// Add one line of input, with its newline if it has one.
+    fn read(&mut self, out: &mut impl Write, line: &[u8]) -> io::Result<()> {
+        let mut units = line.unit_indices();
+        while let Some((i, u)) = units.next() {
+            let bytes = &line[i..i + u.width()];
+            match u.scalar() {
+                Some('\n') => self.flush(out)?,
+                Some('\x0c') => {
+                    self.flush(out)?;
+                    out.write_all(b"\x0c")?;
                 }
+                Some('\x08') => self.column = self.column.saturating_sub(1),
+                Some('\r') => self.column = 0,
+                Some(' ') => self.column += 1,
+                Some('\t') => self.column += 8 - self.column % 8,
+                Some('\x0e') => self.mode |= ALTERNATE,
+                Some('\x0f') => self.mode &= !ALTERNATE,
+                Some('\x1b') => {
+                    let next = units.next().map(|(_, u)| u);
+                    self.escape(out, next.and_then(|u| u.scalar()))?;
+                }
+                Some(c) if c.is_control() => continue,
+                _ => self.put(bytes),
             }
+            self.length = self.length.max(self.column);
         }
         Ok(())
-    };
-    let mut marks = Vec::new();
-    let mut mode = 0;
-    x = 0;
-    while x < length {
-        let cell = cells.get(&x);
-        let next = cell.map_or(0, |c| c.mode);
-        if mode != next {
-            match mode {
-                0 => {}
-                1 => cap(out, "rmul")?,
-                _ => cap(out, "sgr0")?,
+    }
+    fn put(&mut self, bytes: &[u8]) {
+        let width = bu_screen::columns(bytes);
+        if width == 0 {
+            if let Some((_, prev)) = self.cells.range_mut(..self.column).next_back() {
+                prev.glyph.extend_from_slice(bytes);
             }
-            if next & 1 != 0 {
-                cap(out, "smul")?;
+            return;
+        }
+        let cell = self.cells.entry(self.column).or_default();
+        let (first, underscore) = (cell.glyph.is_empty(), bytes == b"_");
+        match cell.glyph.as_slice() {
+            // An underscore by itself is not raised, lowered, or alternate.
+            b"" if underscore => {}
+            b"" => cell.mode = self.mode,
+            _ if underscore => cell.mode |= UNDERLINE | self.mode,
+            b"_" => cell.mode |= UNDERLINE | self.mode,
+            glyph if glyph == bytes => cell.mode |= BOLD | self.mode,
+            _ => cell.mode = self.mode,
+        }
+        if first || cell.glyph == b"_" {
+            cell.glyph = bytes.to_vec();
+        }
+        cell.width = width;
+        self.column += width;
+        if !underscore {
+            self.filled = 0;
+        }
+    }
+    /// The motions of a teletype: 7 is a line up, 8 half a line up, and 9 half a line down.
+    fn escape(&mut self, out: &mut impl Write, code: Option<char>) -> io::Result<()> {
+        match code {
+            Some('7') => self.up(out),
+            // Two halves the same way are a whole line.
+            Some('8') => {
+                let half = std::mem::take(&mut self.half);
+                match half {
+                    0 => (self.half, self.mode) = (-1, self.mode | RAISED),
+                    1 => self.mode &= !LOWERED,
+                    _ => self.up(out)?,
+                }
+                Ok(())
             }
-            if next & 2 != 0 {
-                cap(out, "bold")?;
+            Some('9') => {
+                let half = std::mem::take(&mut self.half);
+                match half {
+                    0 => (self.half, self.mode) = (1, self.mode | LOWERED),
+                    -1 => self.mode &= !RAISED,
+                    _ => self.turn(out)?,
+                }
+                Ok(())
             }
-            if next & 4 != 0 {
-                cap(out, "rev")?;
+            code => {
+                let code = code.map_or(0o37777777777, u32::from);
+                let text = format!("unknown escape sequence in input: 33, {code:o}");
+                Err(io::Error::other(text))
             }
+        }
+    }
+    /// Finish the line and go on below it in the same column.
+    fn turn(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let (column, filled) = (self.column, self.length.max(self.filled));
+        self.flush(out)?;
+        (self.column, self.filled) = (column, filled);
+        Ok(())
+    }
+    fn up(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.over += 1;
+        self.turn(out)?;
+        // One for the newline that ended the line, and one for the line itself.
+        self.capability(out, &["cuu1"])?;
+        self.capability(out, &["cuu1"])?;
+        self.over += 1;
+        Ok(())
+    }
+    fn end_file(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if self.length.max(self.filled) > 0 {
+            self.flush(out)?;
+        }
+        Ok(())
+    }
+    fn change(&self, out: &mut impl Write, from: u8, to: u8) -> io::Result<()> {
+        if from == to || self.indicated {
+            return Ok(());
+        }
+        match from {
+            0 => {}
+            UNDERLINE => self.capability(out, &["rmul", "sgr0"])?,
+            _ => self.capability(out, &["sgr0"])?,
+        }
+        // What the terminal lacks stands out instead.
+        match to {
+            0 => Ok(()),
+            UNDERLINE => self.capability(out, &["smul", "smso"]),
+            BOLD => self.capability(out, &["bold", "smso"]),
+            ALTERNATE => self.capability(out, &["rev", "smso"]),
+            RAISED => {
+                self.capability(out, &["smul", "smso"])?;
+                self.capability(out, &["dim", "smso"])
+            }
+            LOWERED => self.capability(out, &["dim", "smso"]),
+            // Two kinds at once stand out, whichever they are.
+            _ => self.capability(out, &["smso"]),
+        }
+    }
+    fn flush(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let cells = std::mem::take(&mut self.cells);
+        let mut marks = Vec::new();
+        let mut mode = 0;
+        let mut x = 0;
+        let length = self.length.max(self.filled);
+        while x < length {
+            let cell = cells.get(&x);
+            let next = cell.map_or(0, |c| c.mode);
+            self.change(out, mode, next)?;
             mode = next;
+            if self.indicated && mode != 0 {
+                marks.resize(x, b' ');
+                let mark = match mode {
+                    UNDERLINE => b'_',
+                    BOLD => b'!',
+                    ALTERNATE => b'g',
+                    RAISED => b'^',
+                    LOWERED => b'v',
+                    _ => b'X',
+                };
+                marks.resize(x + cell.map_or(1, |c| c.width), mark);
+            }
+            if let Some(cell) = cell {
+                out.write_all(&cell.glyph)?;
+                x += cell.width;
+            } else {
+                if self.over > 0 {
+                    self.capability(out, &["cuf1"])?;
+                } else {
+                    out.write_all(b" ")?;
+                }
+                x += 1;
+            }
         }
-        if indicated && mode != 0 {
-            marks.resize(x, b' ');
-            marks.push(match mode {
-                1 => b'_',
-                2 => b'!',
-                4 => b'g',
-                _ => b'X',
-            });
-        }
-        if let Some(cell) = cell {
-            out.write_all(&cell.glyph)?;
-            x += cell.width;
-        } else {
-            out.write_all(b" ")?;
-            x += 1;
-        }
-    }
-    match mode {
-        0 => {}
-        1 => cap(out, "rmul")?,
-        _ => cap(out, "sgr0")?,
-    }
-    writeln!(out)?;
-    if !marks.is_empty() {
-        out.write_all(&marks)?;
+        self.change(out, mode, 0)?;
         writeln!(out)?;
+        if !marks.is_empty() {
+            out.write_all(&marks)?;
+            writeln!(out)?;
+        }
+        // A raised or lowered part ends with the line, also where the paper stays half
+        // a line away. The alternate characters go on.
+        self.mode &= ALTERNATE;
+        (self.column, self.length, self.filled) = (0, 0, 0);
+        self.over = self.over.saturating_sub(1);
+        Ok(())
     }
-    Ok(())
 }

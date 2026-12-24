@@ -1,0 +1,17 @@
+.Dd May 1, 2026
+.Dt TOOL 1
+.Os
+.Sh NAME
+.Nm tool
+.Nd does things
+.Sh EXAMPLES
+Count the lines:
+.Pp
+.Dl $ tool -l file | wc -l
+.Dl $ tool ( one , two ) Ar file No text ?
+.Pp
+There are no options to
+.Nm , and users should not run it.
+Give
+.Ar , or not .
+.Pa , too .

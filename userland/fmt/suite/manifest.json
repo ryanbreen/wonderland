@@ -75,6 +75,11 @@
     {"id": "tab-sticky", "argv": [], "source": "gnu"},
     {"id": "tagged-one-line", "argv": ["-t", "-w", "30"], "source": "gnu"},
     {"id": "tagged-rest-before", "argv": ["-t", "-w", "30"], "source": "gnu"},
-    {"id": "tagged-prefix-left", "argv": ["-t", "-w", "30", "-p", "#"], "source": "gnu"}
+    {"id": "tagged-prefix-left", "argv": ["-t", "-w", "30", "-p", "#"], "source": "gnu"},
+    {"id": "parts-words", "argv": [], "source": "gnu"},
+    {"id": "parts-prose", "argv": [], "source": "gnu"},
+    {"id": "parts-prose-wide", "argv": ["-w", "130"], "source": "gnu"},
+    {"id": "long-words", "argv": [], "source": "gnu"},
+    {"id": "period-one-space", "argv": ["-w", "40"], "source": "gnu"}
   ]
 }

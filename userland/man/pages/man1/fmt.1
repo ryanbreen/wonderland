@@ -10,8 +10,11 @@ Keep blank lines, indentation, and spacing between words. Start a new
 paragraph when the indentation changes. A word too long for a line
 stays intact.
 .PP
-Input is read in pieces. A paragraph longer than 64 KiB is printed in parts:
-line breaks in each part are chosen from the text read so far. With \-p, a line
+Line breaks are chosen for up to 998 words, or 5000 bytes of them, at a time. Of a
+longer paragraph, the first lines are printed when that much is read, and the breaks of
+the others are chosen again with the text that follows. A word of more than 5000 bytes
+stays in one piece. In a long paragraph, \-c and \-t keep the indentation of the second
+line, where GNU fmt changes it. With \-p, a line
 with more than 8 MiB of leading blanks is copied unchanged.
 .SH OPTIONS
 .TP
