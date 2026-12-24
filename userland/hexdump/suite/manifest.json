@@ -36,6 +36,7 @@
     {"id": "float-value", "argv": ["-e", "2/4 \"%e \" \"\\n\""], "source": "gnu"},
     {"id": "displays", "argv": ["-b", "-c", "-d", "-o", "-x", "data"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "displays"},
     {"id": "format-file", "argv": ["-f", "form", "data"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "format-file"},
-    {"id": "missing-between", "argv": ["-C", "a", "none", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "missing-between"}
+    {"id": "missing-between", "argv": ["-C", "a", "none", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "missing-between"},
+    {"id": "multibyte-format", "argv": ["-e", "1/1 \"é%02x €\" \"\\n\"", "-f", "form", "data"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "multibyte-format"}
   ]
 }
