@@ -53,7 +53,7 @@ Name archives by date. FORMAT holds %Y, %m, %d, %H, %M, %S, %V, %s, and %z. The 
 Keep EXT at the end of a name that has it, or put it at the end of every name.
 .TP
 .B olddir DIR, createolddir [MODE [OWNER [GROUP]]]
-Keep archives in DIR, which is relative to the folder of the log, and create it if needed.
+Keep archives in DIR, which is relative to the folder of the log, and create it if needed. When root runs the command without su, a DIR that another account can redirect is refused; see LIMITS.
 .TP
 .B compress, delaycompress
 Compress archives. With delaycompress, the newest one stays plain until the next rotation.
@@ -62,7 +62,7 @@ Compress archives. With delaycompress, the newest one stays plain until the next
 Compress with another command, which reads standard input and writes standard output. The default is gzip at level 6, which needs no other program.
 .TP
 .B mail ADDRESS, mailfirst, maillast
-Mail each archive before it is removed, or, with mailfirst, each new one.
+Mail each archive before it is removed, or, with mailfirst, each new one. An archive that cannot be mailed is kept above the last place, and tried again at the next rotation.
 .TP
 .B shred, shredcycles N
 Overwrite a file with shred(1) before it is removed.
@@ -91,7 +91,7 @@ prerotate and postrotate run for each log, with its name as $1. For postrotate, 
 firstaction and lastaction run once, before and after everything else, if a log is rotated.
 preremove runs before an archive is removed, with its name as $1.
 .PP
-A prerotate or firstaction script that fails keeps the logs as they are. With sharedscripts, one log that cannot be rotated stops the rest of the block.
+A prerotate or firstaction script that fails keeps the logs as they are. An archive whose preremove script fails is kept, like one that cannot be mailed. With sharedscripts, one log that fails a check stops the block before any log is moved. One that fails later is reported, and the scripts and the other steps still run for the logs that were moved.
 .SH OTHER FILES
 .TP
 .B include PATH
@@ -126,13 +126,15 @@ Wait for the current state writer. Otherwise lock contention exits with status 3
 Explain each decision.
 .TP
 .B \-l, \-\-log FILE
-Write progress to a fresh log. Scripts can write to it as descriptor 3. With the word syslog, use the system log.
+Write progress to a fresh log. Scripts can write to it as descriptor 3, unless the caller has that open already. With the word syslog, use the system log.
 .SH EXIT STATUS
 0 if all went well, 1 if something was reported, 2 for a wrong option, and 3 if the state file cannot be opened or is locked.
 .SH LIMITS
 Access control lists and SELinux contexts of a log are not given to the new one.
 .PP
-Where the reference can lose an archive, this command keeps it. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. A temporary file that renamecopy left behind stops the rotation. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
+Where the reference can lose an archive, this command keeps it. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. A temporary file that renamecopy left behind stops the rotation: move it away, or give it the name of an archive. Archives that wait for their mail are never overwritten. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
+.PP
+When root runs the command without su, a folder of olddir is refused if another account owns, or can write, a folder on the way to it, for that account could put a link there and choose where root writes. The reference follows such a link. Use su, or an absolute DIR below folders of root. DIR itself may belong to the other account.
 .PP
 A log that is not a regular file is refused.
 A block with a wrong line is always skipped, also where the reference goes on.

@@ -364,17 +364,34 @@ impl Options<'_> {
         let date = today("%Y%m%d")?;
         let shown = today("%Y-%m-%d")?;
         let mut jobs = self.chosen(jobs);
+        // One job that cannot start does not keep the others from running. The
+        // first failure is the result.
+        let mut result = Ok(());
+        let claim = |job: &Job, result: &mut io::Result<()>| {
+            self.claim(job, &date).unwrap_or_else(|e| {
+                self.tell(&format!(
+                    "Cannot open timestamp file for job `{}': {}",
+                    String::from_utf8_lossy(&job.id),
+                    bu_diag::file_error(&e)
+                ));
+                keep(result, Err(e));
+                None
+            })
+        };
         if self.update {
             for job in &jobs {
-                if let Some(mut file) = self.claim(job, &date)? {
-                    self.record(&mut file)?;
-                    self.tell(&format!(
-                        "Updated timestamp for job `{}' to {shown}",
-                        String::from_utf8_lossy(&job.id)
-                    ));
+                if let Some(mut file) = claim(job, &mut result) {
+                    let done = self.record(&mut file);
+                    if done.is_ok() {
+                        self.tell(&format!(
+                            "Updated timestamp for job `{}' to {shown}",
+                            String::from_utf8_lossy(&job.id)
+                        ));
+                    }
+                    keep(&mut result, done);
                 }
             }
-            return Ok(());
+            return result;
         }
         self.tell(&format!(
             "Anacron (Wonderland) {} started on {shown}",
@@ -385,7 +402,7 @@ impl Options<'_> {
         }
         let mut ready = Vec::new();
         for job in jobs {
-            if let Some(file) = self.claim(&job, &date)? {
+            if let Some(file) = claim(&job, &mut result) {
                 let name = String::from_utf8_lossy(&job.id);
                 self.tell(&if self.now {
                     format!("Will run job `{name}'")
@@ -399,16 +416,8 @@ impl Options<'_> {
             self.tell("Jobs will be executed sequentially");
         }
         let mut count = 0;
-        // One job that cannot start does not keep the others from running.
-        let mut result = Ok(());
-        let mut settle = |ran: io::Result<bool>| match ran {
-            Ok(ran) => count += u32::from(ran),
-            Err(e) => {
-                if result.is_ok() {
-                    result = Err(e)
-                }
-            }
-        };
+        let mut settle =
+            |ran: io::Result<bool>| keep(&mut result, ran.map(|ran| count += u32::from(ran)));
         if self.serial {
             for (job, file) in ready {
                 settle(self.run(&job, file, start));
@@ -432,6 +441,12 @@ impl Options<'_> {
             if count == 1 { "" } else { "s" }
         ));
         result
+    }
+}
+/// Keep the first failure.
+fn keep(result: &mut io::Result<()>, next: io::Result<()>) {
+    if result.is_ok() {
+        *result = next
     }
 }
 #[cfg(test)]
@@ -462,6 +477,32 @@ mod tests {
             );
             assert_eq!(Period::Year.days(today.as_bytes()).unwrap(), 365);
         }
+    }
+    #[test]
+    fn a_date_file_that_cannot_be_opened_does_not_stop_the_others() {
+        let spool = std::env::temp_dir().join(format!("anacron-{}", std::process::id()));
+        std::fs::create_dir_all(spool.join("bad")).unwrap();
+        let mut options = Options {
+            spool: &spool,
+            patterns: &[],
+            update: false,
+            force: false,
+            serial: false,
+            now: true,
+            quiet: true,
+            version: "",
+        };
+        let table = b"1 0 good true\n1 0 bad true\n1 0 last true\n";
+        for update in [false, true] {
+            options.update = update;
+            assert!(options.execute(parse(table, "t").0).is_err());
+            for name in ["good", "last"] {
+                let date = std::fs::read(spool.join(name)).unwrap();
+                assert_eq!(date.len(), 9, "{name}");
+                std::fs::remove_file(spool.join(name)).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(spool).unwrap();
     }
     #[test]
     fn a_wrong_line_does_not_stop_the_others() {

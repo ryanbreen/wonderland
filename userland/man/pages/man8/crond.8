@@ -8,6 +8,6 @@ Run @reboot entries at startup and check the tables at minute boundaries. The ta
 .PP
 \-L takes a sum of 1 for starts, 2 for completions, 4 for failures, and 8 for process IDs. The default is 1.
 .PP
-\-c DIR reads the private file DIR/crontab as the invoking account. \-\-once with \-c runs only the startup entries, forwards output, and exits.
+\-c DIR reads the private file DIR/crontab as the invoking account. In the background, a relative DIR keeps the daemon in the folder it was started in, and an absolute one lets it move to /. \-\-once with \-c runs only the startup entries, forwards output, and exits.
 .SH SEE ALSO
 cron(8), crontab(1)

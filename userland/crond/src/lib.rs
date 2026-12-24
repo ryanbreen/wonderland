@@ -533,7 +533,8 @@ impl Tables<'_> {
         let start = || -> io::Result<Child> {
             let mut worker = Command::new(std::env::current_exe()?);
             worker
-                .arg0(self.program.to_ascii_uppercase())
+                // The multicall program looks its command up by this name.
+                .arg0(self.program)
                 .env_clear()
                 .arg("-L")
                 .arg(self.level.to_string());
@@ -814,9 +815,13 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     }
     let lock = if scratch.is_none() { only()? } else { None };
     if !has("foreground") && !has("once") {
-        // The daemon takes the lock again for itself.
+        // The daemon takes the lock again for itself. What is wrong with a
+        // private table is said while somebody can still read it.
         drop(lock);
-        detach(args, program)?;
+        if let Some(dir) = scratch {
+            private(dir)?;
+        }
+        detach(args, program, scratch.is_none_or(Path::is_absolute))?;
         return Ok(0);
     }
     if scratch.is_none() {
@@ -834,9 +839,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     let mut skip = !times.is_empty();
     loop {
         if let Some(dir) = scratch {
-            let uid = bu_sys::user_ids().0;
-            spool::directory(dir, uid)?;
-            let jobs = bu_cron::parse(&spool::read(&dir.join("crontab"), uid)?)?;
+            let jobs = private(dir)?;
             let set = setting(true)?;
             let status = perform(due(jobs, &times, false)?, &set, has("once"));
             if has("once") {
@@ -858,15 +861,25 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         times.push(now()? as i64);
     }
 }
-fn detach(args: &[OsString], program: &str) -> io::Result<()> {
+/// The jobs of a private spool.
+fn private(dir: &Path) -> io::Result<Vec<Job>> {
+    let uid = bu_sys::user_ids().0;
+    spool::directory(dir, uid)?;
+    bu_cron::parse(&spool::read(&dir.join("crontab"), uid)?)
+}
+/// Start the daemon in the background. It leaves the folder it was started in,
+/// unless a relative name of its spool needs that.
+fn detach(args: &[OsString], program: &str, leave: bool) -> io::Result<()> {
     let mut c = Command::new(std::env::current_exe()?);
     c.arg0(program)
         .arg("-f")
         .args(args)
-        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if leave {
+        c.current_dir("/");
+    }
     bu_sys::launch::new_session(&mut c, false);
     c.spawn().map(|_| ())
 }

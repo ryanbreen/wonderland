@@ -49,6 +49,7 @@ Wait for each command before starting the next.
 .B \-n
 Ignore delays and run serially.
 .SH LIMITS
+A job whose date file cannot be opened is reported, and the others still run. The reference ends there.
 Randomized delays are unavailable, as in the reference.
 @daily and @weekly are periods of 1 and 7 days. The reference reports them as unknown, and then runs their jobs every time.
 The signal SIGUSR1 ends the program like any other, and does not wait for running jobs.

@@ -54,7 +54,8 @@ Use polling, the native scheduling mode.
 Inherit PATH unless the table supplies its own value.
 .TP
 .B \-\-spool DIR
-Read the private table DIR/crontab as the caller, and nothing else.
+Read the private table DIR/crontab as the caller, and nothing else. In the background,
+a relative DIR keeps the daemon in the folder it was started in.
 .TP
 .B \-\-once
 With \-\-spool, run the startup entries, wait for them, and exit.
