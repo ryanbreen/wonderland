@@ -70,7 +70,7 @@ static BUILTINS: [Builtin; 40] = [
     regular("[", |shell, args| {
         let version = shell.program.version;
         utility(shell, args, |_, argv| {
-            test_expr::run_with_args(true, version, argv)
+            test_expr::builtin(true, version, argv)
         })
     }),
     regular("alias", alias),
@@ -114,7 +114,10 @@ static BUILTINS: [Builtin; 40] = [
     special("source", dot),
     regular("test", |shell, args| {
         // As a built-in, the utility has no options of its own.
-        utility(shell, args, |_, argv| test_expr::main(argv))
+        let version = shell.program.version;
+        utility(shell, args, |_, argv| {
+            test_expr::builtin(false, version, argv)
+        })
     }),
     special("times", times),
     special("trap", traps::trap),

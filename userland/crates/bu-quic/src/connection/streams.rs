@@ -1,0 +1,344 @@
+//! The streams of a connection and their flow control (RFC 9000 sections 2 to
+//! 4).
+use super::*;
+
+/// How many bytes a stream may have on their way to a reader. All streams
+/// together get twice that.
+pub(super) const WINDOW: u64 = 10 << 20;
+
+pub(super) struct Stream {
+    pub(super) send: Option<Sender>,
+    /// How much the other side lets this one send.
+    pub(super) limit: u64,
+    /// This side ended the stream early, with a code and a size.
+    pub(super) reset: Option<(u64, u64)>,
+    pub(super) reset_known: bool,
+    /// The other side does not want the rest, with its code.
+    pub(super) refused: Option<u64>,
+    receive: Option<Receiver>,
+    read: u64,
+    pub(super) window: u64,
+    /// The other side ended the stream early, with its code.
+    failed: Option<u64>,
+    /// This side does not want the rest, with its code.
+    pub(super) stopped: Option<u64>,
+    /// The reader knows how the stream ended.
+    done: bool,
+}
+impl Stream {
+    /// Whether the other side sends more than what arrived.
+    pub(super) fn going(&self) -> bool {
+        let end = self.receive.as_ref().is_some_and(|r| r.end.is_some());
+        self.receive.is_some() && !end
+    }
+}
+
+/// What a stream had to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    /// Some bytes, which are now at the end of the buffer.
+    Data,
+    /// Nothing yet.
+    Wait,
+    End,
+    /// The other side gave the stream up, with this code.
+    Reset(u64),
+}
+
+fn one_way(id: u64) -> usize {
+    (id >> 1 & 1) as usize
+}
+impl Connection {
+    /// Open a stream that goes both ways, or one way. None means that the
+    /// other side allows no more of them for now.
+    pub fn open_stream(&mut self, both: bool) -> Option<u64> {
+        let way = usize::from(!both);
+        if self.opened[way] >= self.may_open[way] {
+            return None;
+        }
+        let id = self.opened[way] << 2 | (way as u64) << 1 | u64::from(self.server);
+        self.opened[way] += 1;
+        self.add(id, true, both);
+        Some(id)
+    }
+    fn add(&mut self, id: u64, send: bool, receive: bool) {
+        let limits = self.remote.as_ref().map_or([0; 3], |remote| {
+            [remote.their_stream, remote.own_stream, remote.one_way]
+        });
+        let own = (id & 1 == 1) == self.server;
+        let limit = match (one_way(id), own) {
+            (1, _) => limits[2],
+            (_, true) => limits[0],
+            _ => limits[1],
+        };
+        let stream = Stream {
+            send: send.then(Sender::default),
+            limit,
+            reset: None,
+            reset_known: false,
+            refused: None,
+            receive: receive.then(Receiver::default),
+            read: 0,
+            window: WINDOW,
+            failed: None,
+            stopped: None,
+            done: false,
+        };
+        self.streams.insert(id, stream);
+    }
+    /// The next stream that the other side opened.
+    pub fn accept(&mut self) -> Option<u64> {
+        self.fresh.pop_front()
+    }
+    /// Find a stream that the other side names, and open its streams up to
+    /// that one. None is a stream that is over.
+    fn named(&mut self, id: u64) -> Result<Option<&mut Stream>, Fault> {
+        let way = one_way(id);
+        if (id & 1 == 1) == self.server {
+            if id >> 2 >= self.opened[way] {
+                let reason = "a stream that no one opened";
+                return Err(Fault::Broken(code::STREAM_STATE, reason));
+            }
+        } else {
+            if id >> 2 >= self.allowed[way] {
+                return Err(Fault::Broken(code::STREAM_LIMIT, "too many streams"));
+            }
+            while self.accepted[way] <= id >> 2 {
+                let new = self.accepted[way] << 2 | id & 3;
+                self.accepted[way] += 1;
+                self.add(new, way == 0, true);
+                self.fresh.push_back(new);
+            }
+        }
+        Ok(self.streams.get_mut(&id))
+    }
+    /// A stream on which the other side sends.
+    pub(super) fn incoming(&mut self, id: u64) -> Result<Option<&mut Stream>, Fault> {
+        if id & 2 != 0 && (id & 1 == 1) == self.server {
+            let reason = "data on a stream that goes the other way";
+            return Err(Fault::Broken(code::STREAM_STATE, reason));
+        }
+        self.named(id)
+    }
+    /// A stream on which this side sends.
+    pub(super) fn outgoing(&mut self, id: u64) -> Result<Option<&mut Stream>, Fault> {
+        if id & 2 != 0 && (id & 1 == 1) != self.server {
+            let reason = "a limit for a stream that goes the other way";
+            return Err(Fault::Broken(code::STREAM_STATE, reason));
+        }
+        self.named(id)
+    }
+
+    /// Take the data of a frame.
+    pub(super) fn arrive(
+        &mut self,
+        id: u64,
+        offset: u64,
+        data: &[u8],
+        end: bool,
+    ) -> Result<(), Fault> {
+        let left = self.window - self.arrived;
+        let Some(stream) = self.incoming(id)? else {
+            return Ok(());
+        };
+        let window = stream.window;
+        let failed = stream.failed.is_some();
+        let Some(receive) = stream.receive.as_mut().filter(|_| !failed) else {
+            return Ok(());
+        };
+        let to = offset + data.len() as u64;
+        if to > window {
+            return Err(Fault::Broken(code::FLOW_CONTROL, "too much for a stream"));
+        }
+        let more = to.saturating_sub(receive.top);
+        // Check all limits before the bytes take memory.
+        if more > left {
+            let reason = "too much for the connection";
+            return Err(Fault::Broken(code::FLOW_CONTROL, reason));
+        }
+        let more = receive.add(offset, data, end)?;
+        let stopped = stream.stopped.is_some();
+        self.arrived += more;
+        if stopped {
+            self.discard(id);
+        }
+        Ok(())
+    }
+    /// The other side gives a stream up (section 19.4).
+    pub(super) fn abort(&mut self, id: u64, code: u64, size: u64) -> Result<(), Fault> {
+        let left = self.window - self.arrived;
+        let Some(stream) = self.incoming(id)? else {
+            return Ok(());
+        };
+        let window = stream.window;
+        let Some(receive) = stream.receive.as_mut() else {
+            return Ok(());
+        };
+        let whole = receive.whole();
+        receive.finish(size, true)?;
+        let more = size - receive.top;
+        if size > window || more > left {
+            let reason = "a stream that ends after its limit";
+            return Err(Fault::Broken(code::FLOW_CONTROL, reason));
+        }
+        // A stream that arrived with its end needs no reset.
+        if stream.failed.is_none() && !whole {
+            receive.top = size;
+            stream.failed = Some(code);
+            let rest = size - stream.read;
+            stream.read = size;
+            // Without a reader, no one else ends the stream.
+            stream.done |= stream.stopped.is_some();
+            self.arrived += more;
+            self.consume(rest);
+            self.sweep(id);
+        }
+        Ok(())
+    }
+    /// Read and forget what a stream has, which this side does not want.
+    fn discard(&mut self, id: u64) {
+        let mut none = Vec::new();
+        while self.read(id, &mut none) == Read::Data {
+            none.clear();
+        }
+    }
+    /// Append what arrived on a stream.
+    pub fn read(&mut self, id: u64, out: &mut Vec<u8>) -> Read {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return Read::End;
+        };
+        let Some(receive) = stream.receive.as_mut().filter(|_| !stream.done) else {
+            return Read::End;
+        };
+        if let Some(code) = stream.failed {
+            stream.done = true;
+            self.sweep(id);
+            return Read::Reset(code);
+        }
+        let count = receive.read(out) as u64;
+        if count == 0 {
+            if !receive.over() {
+                return Read::Wait;
+            }
+            stream.done = true;
+            self.sweep(id);
+            return Read::End;
+        }
+        stream.read += count;
+        // Let more come when half of the window was read.
+        if stream.going() && stream.window - stream.read < WINDOW / 2 {
+            stream.window = stream.read + WINDOW;
+            self.controls.insert(Control::MaxStreamData(id));
+        }
+        self.consume(count);
+        Read::Data
+    }
+    /// Whether the other side gave a stream up, which `read` tells once.
+    pub fn failed(&self, id: u64) -> bool {
+        let stream = self.streams.get(&id);
+        stream.is_some_and(|stream| stream.failed.is_some())
+    }
+    /// How many bytes went out on streams, without those that went again.
+    pub fn sent(&self) -> u64 {
+        self.sent.0
+    }
+    fn consume(&mut self, count: u64) {
+        self.read += count;
+        if self.window - self.read < WINDOW {
+            self.window = self.read + 2 * WINDOW;
+            self.controls.insert(Control::MaxData);
+        }
+    }
+    /// Forget a stream that is over for both sides.
+    pub(super) fn sweep(&mut self, id: u64) {
+        let Some(stream) = self.streams.get(&id) else {
+            return;
+        };
+        let received = stream.receive.is_none() || stream.done;
+        let sent = match (&stream.send, stream.reset) {
+            (Some(send), _) => send.over(),
+            (None, Some(_)) => stream.reset_known,
+            (None, None) => true,
+        };
+        if !received || !sent {
+            return;
+        }
+        self.streams.remove(&id);
+        if (id & 1 == 1) != self.server {
+            // Let the other side open another one in its place.
+            let way = one_way(id);
+            self.allowed[way] += 1;
+            self.controls.insert(Control::MaxStreams(way == 1));
+        }
+    }
+
+    /// How many bytes a stream takes for now.
+    pub fn room(&self, id: u64) -> usize {
+        // Twice the window keeps the network busy between two calls.
+        let most = (2.0 * self.congestion.window).clamp(262_144.0, 16_777_216.0) as usize;
+        let send = self
+            .streams
+            .get(&id)
+            .and_then(|stream| stream.send.as_ref());
+        send.map_or(0, |send| most.saturating_sub(send.held()))
+    }
+    /// Send bytes on a stream, whatever room there is.
+    pub fn write(&mut self, id: u64, data: &[u8]) {
+        let stream = self.streams.get_mut(&id);
+        if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
+            send.write(data);
+        }
+    }
+    /// Say that a stream has no more bytes.
+    pub fn finish(&mut self, id: u64) {
+        let stream = self.streams.get_mut(&id);
+        if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
+            send.end();
+        }
+    }
+    /// Whether the other side has all that this one sent on a stream.
+    pub fn flushed(&self, id: u64) -> bool {
+        let send = self
+            .streams
+            .get(&id)
+            .and_then(|stream| stream.send.as_ref());
+        send.is_none_or(|send| send.held() == 0)
+    }
+    /// The code with which the other side refused the rest of a stream.
+    pub fn refused(&self, id: u64) -> Option<u64> {
+        self.streams.get(&id)?.refused
+    }
+    /// End what this side sends on a stream early.
+    pub fn reset_stream(&mut self, id: u64, code: u64) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        if let Some(send) = stream.send.take_if(|send| !send.over()) {
+            stream.reset = Some((code, send.sent()));
+            self.controls.insert(Control::Reset(id));
+        }
+    }
+    pub(super) fn refuse_stream(&mut self, id: u64, code: u64) {
+        if let Some(stream) = self.streams.get_mut(&id) {
+            stream.refused = Some(code);
+        }
+        self.reset_stream(id, code);
+    }
+    /// Read no more of a stream.
+    pub fn stop_stream(&mut self, id: u64, code: u64) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        if stream.stopped.is_none() {
+            stream.stopped = Some(code);
+            if stream.going() {
+                self.controls.insert(Control::Stop(id));
+            }
+            self.discard(id);
+        }
+    }
+    /// How far the bytes of a stream may go for now.
+    pub(super) fn limit(&self, stream: &Stream, send: &Sender) -> u64 {
+        stream.limit.min(send.sent() + (self.sent.1 - self.sent.0))
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "interfaces",
+      "text": "auto lo eth0 eth2\nallow-hotplug eth1 eth3\niface lo inet loopback\niface base inet manual\n\tmtu 1300\n\tup echo base\niface eth0 inet static\n\taddress 192.0.2.1/24\n\tgateway 192.0.2.2\n\tpre-up echo a  b\n\thwaddress ether 02:00:00:00:00:01\n\tdns-nameservers 192.0.2.3 \\\n\t  192.0.2.4\n\tmtu 1400\n\tmtu 1300\n\tup echo c\n\tup echo d\niface eth0 inet6 static\n\taddress 2001:db8::1/64\n\tgateway fe80::1\niface eth1 inet dhcp\n\thostname h\niface eth2 inherits base\n\tmtu 1200\niface home inet static\n\taddress 198.51.100.4\n\tnetmask 255.255.255.128\niface auto6 inet6 auto\n\tprivext 2\nmapping wlan* home2\n\tscript /bin/basename\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate",
+      "text": "lo=lo\neth0=eth0\neth1=home\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.lo",
+      "text": "lo\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.eth0",
+      "text": "eth0\n"
+    },
+    {
+      "kind": "file",
+      "path": "ifstate.eth1",
+      "text": "home\n"
+    }
+  ]
+}

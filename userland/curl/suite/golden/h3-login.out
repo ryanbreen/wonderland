@@ -1,0 +1,10 @@
+connection 1, request 2
+:method: GET
+:scheme: https
+:authority: {loopback}:29482
+:path: /login
+authorization: Basic YTpi
+accept: */*
+
+
+3 1 200 0

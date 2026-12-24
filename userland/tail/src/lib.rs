@@ -277,6 +277,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             watches.push(Watch {
                                 path,
                                 file: None,
+                                unfit: false,
                                 index,
                                 unchanged: 0,
                             })
@@ -342,6 +343,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         Ok(n) => n,
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                         Err(e) => {
+                            out.flush()?;
                             diag.error(
                                 format!(
                                     "error reading {}: {}",
@@ -351,8 +353,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 1,
                             );
                             if follow && e.kind() == io::ErrorKind::IsADirectory {
-                                let why = "cannot follow end of this type of file; giving up on this name";
-                                diag.error(format!("{}: {why}", bu_diag::input_name(path)), 1);
+                                let name = bu_diag::input_name(path);
+                                let end = if retry { "" } else { GIVING_UP };
+                                let why = "cannot follow end of this type of file";
+                                diag.error(format!("{name}: {why}{end}"), 1);
+                                if retry && by_name {
+                                    watches.push(Watch {
+                                        path,
+                                        file: None,
+                                        unfit: true,
+                                        index,
+                                        unchanged: 0,
+                                    })
+                                }
                             }
                             failed = true;
                             continue 'operands;
@@ -382,6 +395,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 watches.push(Watch {
                     path,
                     file,
+                    unfit: false,
                     index,
                     unchanged: 0,
                 })
@@ -397,66 +411,83 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 let path = watch.path;
                 if watch.file.is_none() || by_name && watch.unchanged >= limit {
                     watch.unchanged = 0;
-                    match File::open(path) {
-                        Ok(new) => {
-                            let m = new.metadata()?;
+                    let name = bu_quote::diagnostic(path);
+                    // A FIFO that takes the place of the file is not waited for.
+                    let new = File::options()
+                        .read(true)
+                        .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
+                        .open(path)
+                        .and_then(|file| Ok((file.metadata()?, file)));
+                    match new {
+                        Ok((m, _)) if !followed(&m) => {
+                            watch.file = None;
+                            if !std::mem::replace(&mut watch.unfit, true) {
+                                let end = if retry { "" } else { GIVING_UP };
+                                let why = "has been replaced with an untailable file";
+                                diag.error(format!("{name} {why}{end}"), 0);
+                            }
+                            failed |= !retry;
+                            continue;
+                        }
+                        Ok((m, new)) => {
                             let old = watch.file.as_ref().map(File::metadata).transpose()?;
-                            let change = if old.is_some() {
-                                "been replaced"
+                            let change = if std::mem::take(&mut watch.unfit) {
+                                "become accessible"
+                            } else if old.is_some() {
+                                "been replaced;  following new file"
                             } else {
-                                "appeared"
+                                "appeared;  following new file"
                             };
                             if old.is_none_or(|o| (o.dev(), o.ino()) != (m.dev(), m.ino())) {
-                                diag.error(
-                                    format!(
-                                        "{} has {change};  following new file",
-                                        bu_quote::diagnostic(path)
-                                    ),
-                                    0,
-                                );
+                                diag.error(format!("{name} has {change}"), 0);
                                 watch.file = Some(new)
                             }
                         }
                         Err(e) => {
-                            if watch.file.take().is_some() {
-                                diag.error(
-                                    format!(
-                                        "{}: {}",
-                                        bu_quote::diagnostic(path),
-                                        bu_diag::file_error(&e)
-                                    ),
-                                    1,
-                                );
+                            let reason = bu_diag::file_error(&e);
+                            watch.unfit = false;
+                            if watch.file.take().is_none() {
+                                // This has been said.
+                            } else if retry {
+                                diag.error(format!("{name} has become inaccessible: {reason}"), 1);
+                            } else {
+                                let name = bu_diag::input_name(path);
+                                diag.error(format!("{name}: {reason}"), 1);
                             }
-                            if !retry {
-                                failed = true
-                            }
+                            failed |= !retry;
                             continue;
                         }
                     }
                 }
                 let Some(f) = &mut watch.file else { continue };
                 if f.metadata()?.is_file() && f.metadata()?.len() < f.stream_position()? {
-                    diag.error(format!("{}: file truncated", bu_quote::diagnostic(path)), 0);
+                    diag.error(format!("{}: file truncated", bu_diag::input_name(path)), 0);
                     f.rewind()?;
                 }
+                watch.unchanged = watch.unchanged.saturating_add(1);
                 let mut buf = [0; 32768];
-                let n = f.read(&mut buf)?;
-                if n == 0 {
-                    watch.unchanged = watch.unchanged.saturating_add(1);
-                    continue;
+                loop {
+                    let n = match f.read(&mut buf) {
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => 0,
+                        n => n?,
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    watch.unchanged = 0;
+                    if headers && last != Some(watch.index) {
+                        header(out, path, true)?;
+                        last = Some(watch.index)
+                    }
+                    out.write_all(&buf[..n])?;
                 }
-                watch.unchanged = 0;
-                if headers && last != Some(watch.index) {
-                    header(out, path, true)?;
-                    last = Some(watch.index)
-                }
-                out.write_all(&buf[..n])?;
-                io::copy(f, out)?;
                 out.flush()?
             }
             if !retry {
-                watches.retain(|w| w.file.is_some())
+                watches.retain(|w| w.file.is_some());
+                if watches.is_empty() {
+                    diag.error("no files remaining", 1);
+                }
             }
             if done || watches.is_empty() {
                 break;
@@ -470,10 +501,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 use std::{
     collections::VecDeque,
     ffi::OsStr,
-    fs::File,
+    fs::{self, File},
     io::{self, Read, Seek, Write},
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
 };
+/// Whether a file of this kind can grow.
+fn followed(m: &fs::Metadata) -> bool {
+    let kind = m.file_type();
+    kind.is_file() || kind.is_fifo() || kind.is_socket() || kind.is_char_device()
+}
 // Scan backwards from the last byte, ignoring a final record terminator.
 // Never seek before the caller's starting position on redirected input.
 fn seek_suffix(
@@ -511,9 +547,12 @@ fn seek_suffix(
     f.seek(Start(floor))?;
     Ok(())
 }
+const GIVING_UP: &str = "; giving up on this name";
 struct Watch<'a> {
     path: &'a OsStr,
     file: Option<File>,
+    /// Whether something that cannot be followed, such as a folder, has the name.
+    unfit: bool,
     index: usize,
     unchanged: u64,
 }

@@ -1,0 +1,8 @@
+# Between two words, -a and -o join them, whatever they look like.
+t() { test "$@" 2>/dev/null; echo "$? $*"; }
+t x -a -n
+t '' -a -n
+t '' -o -f
+t '' -o ''
+t '(' -a ')'
+t '(' '(' a ')' ')'

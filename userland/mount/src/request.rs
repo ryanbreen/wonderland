@@ -135,7 +135,7 @@ fn detect(source: &OsStr, wanted: &OsStr, target: &OsStr) -> Result<OsString, Fa
         Failure::Said(32, text)
     };
     if !Path::new(target).exists() {
-        return Err(refuse("mount point does not exist."));
+        return Err(refused(target, "mount point does not exist."));
     }
     let shown = source.to_string_lossy();
     let mut file = fs::File::open(source).map_err(|e| match e.kind() {

@@ -10,7 +10,6 @@ workspace = true
 
 [dependencies]
 bu-expand = { path = "../crates/bu-expand" }
-bu-zstd = { path = "../crates/bu-zstd" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-opt = { path = "../crates/bu-opt" }
 grep = { path = "../grep" }

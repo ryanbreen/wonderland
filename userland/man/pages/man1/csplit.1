@@ -16,6 +16,12 @@ Append a signed line offset to adjust either cut.
 .PP
 Follow a pattern with {N} for N further cuts or {*} to continue
 through the input. Repeating a line number advances by that many lines.
+.PP
+Line numbers cannot go back: a smaller one than the one before it is an
+error, and nothing is written. The same number twice is allowed, with a
+warning, and gives an empty piece. So does a number that an expression in
+front of it has passed already.
+
 .SH OPTIONS
 .TP
 .B \-f TEXT

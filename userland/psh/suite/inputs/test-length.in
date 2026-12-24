@@ -1,0 +1,12 @@
+# -l is a word like others here, and not the length that the test program reads.
+t() { test "$@" 2>/dev/null; echo "$? $*"; }
+for opt in -l --list -a; do
+  if [ "$opt" = -l -o "$opt" = --list ]; then echo "list for $opt"; fi
+done
+t a = -l -o b = b
+t a = -l -a b = b
+t '(' -l = -l ')'
+t a -ef -l -o b = b
+t -l -o b = c
+t -l a -eq 1 -o b = c
+t 1 -eq -l a -o b = c

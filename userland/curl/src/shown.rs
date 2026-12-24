@@ -1,10 +1,9 @@
 //! What -v, --trace, and -w tell about TLS: the messages of the handshake, what
 //! the two sides agreed on, the certificates, and the names of errors.
-use crate::connect::Wire;
 use crate::report::Report;
 use crate::trace;
 use crate::{message, Error};
-use bu_tls::{Client, Fault, Naming, Piece, Sheet, Version};
+use bu_tls::{Fault, Met, Naming, Piece, Sheet, Version};
 use std::io;
 
 fn version(version: Version) -> &'static str {
@@ -206,13 +205,13 @@ pub(crate) fn broken(error: &io::Error) -> Option<Error> {
 }
 
 /// Say what the two sides agreed on.
-pub(crate) fn agreed(client: &Client<Wire>, protocols: bool, early: bool) {
-    let (suite, group, kind) = client.agreed();
-    let own = version(client.version());
+pub(crate) fn agreed(met: &Met, protocols: bool, early: bool) {
+    let (suite, group, kind) = met.agreed();
+    let own = version(met.version());
     trace::info(&format!(
         "SSL connection using {own} / {suite} / {group} / {kind}"
     ));
-    match client.protocol() {
+    match met.protocol() {
         Some(name) if early => {
             let name = String::from_utf8_lossy(name);
             trace::info(&format!("ALPN: server confirmed to use '{name}'"));
@@ -267,7 +266,7 @@ pub(crate) fn matched(naming: &Naming, host: &[u8]) {
 }
 /// Say who vouches for the certificate. `trouble` is why no one does, for a
 /// user who does not mind.
-pub(crate) fn issuer(client: &Client<Wire>, sheet: Option<&Sheet>, trouble: Option<u8>) {
+pub(crate) fn issuer(met: &Met, sheet: Option<&Sheet>, trouble: Option<u8>) {
     if let Some(sheet) = sheet {
         line(" issuer: ", &sheet.issuer);
     }
@@ -278,7 +277,7 @@ pub(crate) fn issuer(client: &Client<Wire>, sheet: Option<&Sheet>, trouble: Opti
             format!(" SSL certificate verify result: {text} ({code}), continuing anyway.")
         }
     });
-    for (level, raw) in client.path().iter().enumerate() {
+    for (level, raw) in met.path().iter().enumerate() {
         let Some(sheet) = Sheet::read(raw) else {
             continue;
         };

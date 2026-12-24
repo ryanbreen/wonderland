@@ -1,0 +1,77 @@
+//! What a handshake tells the caller, over TCP and over QUIC alike.
+use super::*;
+
+pub struct Met {
+    /// What a later connection can take up again. A ticket adds its part.
+    pub(super) session: Session,
+    pub(super) resumed: bool,
+    /// What the server passed on about its certificate.
+    pub(super) status: Option<Vec<u8>>,
+    /// The scheme of the server's signature, if it made one.
+    pub(super) scheme: Option<u16>,
+    /// The certificates from that of the server up to an authority.
+    pub(super) path: Vec<Vec<u8>>,
+    /// As in the settings.
+    pub(super) short: bool,
+}
+impl Met {
+    pub fn version(&self) -> Version {
+        self.session.version
+    }
+    /// The names of what the two sides agreed on: the suite, the group of the
+    /// key exchange, and the kind of the server's signature.
+    pub fn agreed(&self) -> (&'static str, &'static str, &'static str) {
+        let suite = self.session.suite.id;
+        let own = names::SUITES.iter().find(|(_, _, id)| *id == suite);
+        let kind = match self.scheme {
+            Some(0x303 | 0x403 | 0x503 | 0x603 | 0x81a..=0x81c) => "id-ecPublicKey",
+            Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
+            Some(0x807) => "ED25519",
+            Some(0x808) => "ED448",
+            Some(_) => "rsaEncryption",
+            None => "UNDEF",
+        };
+        let suite = own.map_or("", |(name, ..)| *name);
+        (suite, names::group(self.session.group), kind)
+    }
+    /// The certificates that the server showed, now or when the session began.
+    pub fn certificates(&self) -> &[Vec<u8>] {
+        &self.session.chain
+    }
+    /// The certificates from that of the server up to the authority that counts,
+    /// or as far as they go. None on a session that goes on.
+    pub fn path(&self) -> &[Vec<u8>] {
+        &self.path
+    }
+    /// The public key of the server's certificate, as the DER of its
+    /// SubjectPublicKeyInfo (RFC 5280 section 4.1).
+    pub fn public_key(&self) -> Vec<u8> {
+        cert::public_key_info(self.certificates())
+    }
+    /// Whether this connection took up an earlier one again.
+    pub fn resumed(&self) -> bool {
+        self.resumed
+    }
+    /// The status of the server's certificate, for a client that asked for it
+    /// and trusts the certificate.
+    pub fn status(&self) -> io::Result<Status> {
+        let now = cert::now()?;
+        let known = self.status.as_ref();
+        Ok(known.map_or(Status::Missing, |raw| {
+            cert::status(raw, self.certificates(), now)
+        }))
+    }
+    /// What the server's certificate says about this name.
+    pub fn named(&self, host: &[u8]) -> Naming {
+        cert::naming(self.certificates(), host)
+    }
+    /// What is wrong with the server's certificates for someone who trusts no
+    /// one: a number of verify(1ssl).
+    pub fn trouble(&self) -> io::Result<u8> {
+        Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
+    }
+    /// The protocol that the server chose from those offered, if any.
+    pub fn protocol(&self) -> Option<&[u8]> {
+        self.session.protocol()
+    }
+}

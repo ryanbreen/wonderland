@@ -296,6 +296,17 @@ fn run(p: Parsed) -> io::Result<u8> {
             _ => unreachable!(),
         });
     };
+    let is_directory = |path: &OsStr| path != "-" && fs::metadata(path).is_ok_and(|m| m.is_dir());
+    let folders = [a, b].map(|path| is_directory(path));
+    if folders == [true; 2] && dest.is_some() {
+        return Err(io::Error::other(
+            "both files to be compared are directories",
+        ));
+    }
+    // diff finds the files in a folder, and compares one pair after the other.
+    if folders.contains(&true) {
+        program = program.or(Some(OsStr::new("diff")));
+    }
     // Without a file to write, the program's own output is the whole answer.
     if let (Some(program), None) = (program, dest) {
         use std::os::unix::process::CommandExt;
@@ -325,13 +336,12 @@ fn run(p: Parsed) -> io::Result<u8> {
             .and_then(|_| writeln!(err, ": {}", bu_diag::file_error(e)));
     };
     // A directory stands for its file of the other operand's name.
-    let is_directory = |path: &OsStr| path != "-" && fs::metadata(path).is_ok_and(|m| m.is_dir());
     let within = |dir: &OsStr, file: &OsStr| -> Option<OsString> {
-        let name = Path::new(file).file_name()?;
-        (is_directory(dir) && !is_directory(file) && file != "-")
-            .then(|| Path::new(dir).join(name).into_os_string())
+        let name = Path::new(file).file_name().filter(|_| file != "-")?;
+        Some(Path::new(dir).join(name).into_os_string())
     };
-    let (first, second) = (within(a, b), within(b, a));
+    let first = folders[0].then(|| within(a, b)).flatten();
+    let second = folders[1].then(|| within(b, a)).flatten();
     let a = first.as_deref().unwrap_or(a);
     let b = second.as_deref().unwrap_or(b);
     // The reference's diff opens both files before reading either, and names

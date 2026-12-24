@@ -5,7 +5,10 @@ sdiff \- display two files in parallel and optionally merge their changes
 .B sdiff
 [OPTION]... LEFT RIGHT
 .SH DESCRIPTION
-With an output file, type l or r at each prompt to copy the left
+A folder beside a file stands for its file of the same name. Two folders
+are compared one pair of files after the other, by diff.
+.PP
+With an output file, which two folders cannot have, type l or r at each prompt to copy the left
 or right change. Type s to hide common lines, v to show them, or q
 to quit. Use e followed by l, r, or b to edit a side or both sides
 in EDITOR, d to edit both with a line above each that names its file and its

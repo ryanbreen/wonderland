@@ -44,6 +44,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         fs::{self, OpenOptions},
         io,
         os::unix::fs::MetadataExt,
+        os::unix::fs::OpenOptionsExt,
     };
     let mut create = true;
     let mut blocks = false;
@@ -117,6 +118,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .write(true)
             .create(create)
             .truncate(false)
+            // A FIFO without a reader is an error, and nothing to wait for.
+            .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
             .open(path)
         {
             Err(e) if !create && e.kind() == io::ErrorKind::NotFound => continue,
@@ -133,6 +136,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             Ok(f) => f,
         };
+        let mut size_text = String::new();
         let result = f.metadata().and_then(|m| {
             let start = base.unwrap_or(m.len());
             let n = u128::from(count) * u128::from(if blocks { m.blksize() } else { 1 });
@@ -151,12 +155,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             if target > i64::MAX as u128 {
                 return Err(io::Error::from_raw_os_error(27));
             }
+            size_text = format!(" at {target} bytes");
             f.set_len(target as u64)
         });
         if let Err(e) = result {
             status = diag.error(
                 format!(
-                    "failed to truncate {}: {}",
+                    "failed to truncate {}{size_text}: {}",
                     bu_quote::diagnostic(path),
                     bu_diag::file_error(&e)
                 ),

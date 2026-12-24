@@ -25,6 +25,8 @@ file, in single quotes where the shell would split the name or act on it, as it
 does with a number in front of > or <; the original puts the bare name there. Write the buffer with w
 and leave with q. An unwritten change causes a warning on the first q.
 .PP
+Commands in a file stop at the first error, and those from a pipe go on after
+it. Either way ed then ends with status 1.
 s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each
 once. A match of no characters does not move on, so s/x*/-/g is refused as an
 infinite loop on a line where one stands before the end. s alone repeats the last

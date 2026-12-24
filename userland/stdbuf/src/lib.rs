@@ -1,7 +1,9 @@
 //! stdbuf(1). Pass canonical byte counts to both standard stream runtimes.
 #![forbid(unsafe_code)]
 use bu_run::*;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 /// The mode for the environment, or why there is none.
 fn mode(value: &OsStr) -> Result<String, &'static str> {
     let s = value.to_str().ok_or("")?;
@@ -42,6 +44,52 @@ fn mode(value: &OsStr) -> Result<String, &'static str> {
         .map(|n| n.to_string())
         .ok_or(": Value too large for defined data type")
 }
+
+/// Whether the program is sure to ignore the settings. Wonderland's programs
+/// and Breenix's C library hold one of two names, and a script is judged by its
+/// interpreter. What cannot be read or started, such as a pipe, is left to exec.
+fn ignores(command: &OsStr) -> bool {
+    let Some(path) = locate(command) else {
+        return false;
+    };
+    let mut program = contents(&path);
+    // An interpreter can itself be a script, but not without end.
+    for _ in 0..4 {
+        let Some(line) = program.strip_prefix(b"#!") else {
+            break;
+        };
+        let line = line.split(|&b| b == b'\n').next().unwrap_or_default();
+        let mut words = line.split(|b| b" \t".contains(b)).filter(|w| !w.is_empty());
+        let interpreter = OsString::from_vec(words.next().unwrap_or_default().to_vec());
+        program = contents(Path::new(&interpreter));
+    }
+    let holds = |name: &[u8]| program.windows(name.len()).any(|part| part == name);
+    !program.is_empty() && !holds(b"(Wonderland)") && !holds(b"_STDBUF_")
+}
+
+/// The file that exec would run.
+fn locate(command: &OsStr) -> Option<PathBuf> {
+    if command.as_bytes().contains(&b'/') {
+        return Some(command.into());
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(command))
+        .find(|file| executable(file))
+}
+
+fn executable(file: &Path) -> bool {
+    file.is_file()
+        && bu_sys::check_access(file.as_os_str().as_bytes(), bu_sys::Access::EXECUTE).is_ok()
+}
+
+fn contents(program: &Path) -> Vec<u8> {
+    let runs = executable(program);
+    runs.then(|| std::fs::read(program).ok())
+        .flatten()
+        .unwrap_or_default()
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     bu_sys::restore_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
@@ -77,6 +125,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     let mut cmd = command("stdbuf", &p.operands);
     if modes.is_empty() {
         usage("stdbuf", "you must specify a buffering mode option")
+    }
+    if ignores(cmd.get_program()) {
+        let program = bu_quote::locale(cmd.get_program());
+        let reason =
+            format!("cannot set the buffering of {program}: it does not read the settings");
+        fail("stdbuf", reason, 125)
     }
     cmd.envs(modes);
     exec("stdbuf", cmd)

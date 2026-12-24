@@ -6,6 +6,7 @@ use super::hello::*;
 use super::*;
 use std::{net::TcpStream, sync::Mutex, time::Instant};
 
+pub mod quic;
 mod staple;
 pub use staple::Staple;
 
@@ -243,6 +244,8 @@ struct Offer {
     /// The name of the ticket, and whether data follows.
     ticket: Option<Vec<u8>>,
     early: bool,
+    /// The transport parameters of QUIC.
+    parameters: Vec<u8>,
     /// Whether the client wants the status of the certificate.
     status: bool,
     /// The whole message except for a cookie extension and the key shares.
@@ -292,6 +295,7 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
                 offer.modern = versions.any(|v| v == [3, 4]);
             }
             44 => offer.cookie = vector(&mut val, 2)?.to_vec(),
+            0x39 => offer.parameters = val.to_vec(),
             51 => {
                 let mut shares = vector(&mut val, 2)?;
                 while !shares.is_empty() {

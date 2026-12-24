@@ -58,10 +58,45 @@ fn list(arg: Option<&[u8]>, table: bool) -> io::Result<()> {
     }
     Ok(())
 }
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+/// The long name of an option, whole or cut short, and a value joined to it.
+/// A signal such as -SEGV or -quit is no option.
+fn split(word: &[u8]) -> (&[u8], Option<&[u8]>) {
+    if let Some(long) = word.strip_prefix(b"--") {
+        let end = long.iter().position(|&b| b == b'=').unwrap_or(long.len());
+        let (name, value) = (&long[..end], long.get(end + 1..));
+        let known = [
+            "--list",
+            "--signal",
+            "--table",
+            "--queue",
+            "--help",
+            "--version",
+        ];
+        let found = known
+            .iter()
+            .find(|k| !name.is_empty() && k.as_bytes()[2..].starts_with(name));
+        return (found.map_or(word, |k| k.as_bytes()), value);
+    }
+    if parse(&word[1..]).is_some() {
+        return (word, None);
+    }
+    let option: &[u8] = match word[1..].first() {
+        Some(b'l') => b"--list",
+        Some(b'L') => b"--table",
+        Some(b'q') => b"--queue",
+        Some(b's') => b"--signal",
+        Some(b'h') if word.len() == 2 => b"--help",
+        Some(b'V') if word.len() == 2 => b"--version",
+        _ => word,
+    };
+    (option, word.get(2..).filter(|v| !v.is_empty()))
+}
+pub fn main(argv
+: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let mut words = args.iter().map(|a| a.as_encoded_bytes());
     let mut signal = None;
+    let mut queued = None;
     let mut targets = Vec::new();
     // Resolve the signal before sending anything, even for PID -SIGNAL.
     while let Some(a) = words.next() {
@@ -73,20 +108,42 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             targets.push(a);
             continue;
         }
-        let v = match a {
-            b"-l" | b"--list" | b"-L" | b"--table" => {
-                return if list(words.next(), matches!(a, b"-L" | b"--table")).is_ok() {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::FAILURE
-                }
+        // The value of an option is joined to it, or is the next word.
+        let (option, joined) = split(a);
+        let v = match option {
+            b"--list" | b"--table" => {
+                let table = option == b"--table";
+                let name = joined.or_else(|| words.next()).filter(|_| !table);
+                return match list(name, table) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(_) => ExitCode::FAILURE,
+                };
             }
-            b"--help" | b"-h" => {
+            b"--queue" => {
+                let Some(v) = joined.or_else(|| words.next()) else {
+                    diagnostic("option needs a value: ", a);
+                    return ExitCode::FAILURE;
+                };
+                let number = std::str::from_utf8(v)
+                    .ok()
+                    .and_then(|v| v.trim_start().parse().ok());
+                let Some(n) = number else {
+                    let quoted = [b"'", v, b"'"].concat();
+                    diagnostic(
+                        "must be an integer value to be passed with the signal.: ",
+                        &quoted,
+                    );
+                    return ExitCode::FAILURE;
+                };
+                queued = Some(n);
+                continue;
+            }
+            b"--help" => {
                 let mut out = bu_diag::Reports::default();
-                out.line(format_args!("Usage: kill [-SIGNAL | -s SIGNAL | --signal SIGNAL] [--] PID...\nSend TERM by default. Use -l [SIGNAL] to list or translate names and -L for a table."));
+                out.line(format_args!("Usage: kill [-SIGNAL | -s SIGNAL | --signal SIGNAL] [-q NUMBER | --queue NUMBER] [--] PID...\nSend TERM by default, and with -q the NUMBER along with it.\nUse -l [SIGNAL] to list or translate names and -L for a table."));
                 return out.finish(&bu_diag::Diagnostics("kill"), ExitCode::SUCCESS);
             }
-            b"--version" | b"-V" => {
+            b"--version" => {
                 let mut out = bu_diag::Reports::default();
                 out.line(format_args!(
                     "{}",
@@ -94,11 +151,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 ));
                 return out.finish(&bu_diag::Diagnostics("kill"), ExitCode::SUCCESS);
             }
-            b"-s" | b"--signal" => words.next().unwrap_or_default(),
-            _ => a
-                .strip_prefix(b"--signal=")
-                .or_else(|| a.strip_prefix(b"-s").filter(|_| parse(&a[1..]).is_none()))
-                .unwrap_or(&a[1..]),
+            b"--signal" => joined.or_else(|| words.next()).unwrap_or_default(),
+            _ => &a[1..],
         };
         let Some(n) = parse(v) else {
             diagnostic("unknown signal name ", v);
@@ -120,7 +174,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             failed = true;
             continue;
         };
-        if let Err(e) = kill(pid, signal) {
+        let sent = match queued {
+            Some(number) => bu_sys::procinfo::sigqueue(pid, signal, number),
+            None => kill(pid, signal),
+        };
+        if let Err(e) = sent {
             let _ = writeln!(io::stderr(), "kill: ({pid}): {}", bu_diag::file_error(&e));
             failed = true
         }

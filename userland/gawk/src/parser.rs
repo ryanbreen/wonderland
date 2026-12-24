@@ -17,8 +17,6 @@ pub struct Program {
     /// Where each rule and each function starts in the source.
     pub rule_at: Vec<usize>,
     pub function_at: HashMap<String, usize>,
-    /// Do the rules hold those of the inplace library?
-    pub inplace: bool,
     /// Where the comments start and end, in a program to print.
     pub comments: Vec<(usize, usize)>,
     /// Where each @namespace starts, and its name, which is empty for awk.
@@ -84,8 +82,6 @@ pub enum Stmt {
     NextFile,
     Exit(Option<Expr>),
     Delete(Expr),
-    /// What the inplace library does in its rule of this kind.
-    Inplace(Pattern),
 }
 
 type Parsed<T> = Result<T, String>;
@@ -1340,24 +1336,11 @@ impl<'a> Parser<'a> {
         self.space_name = if id == "awk" { "" } else { id };
         Ok(())
     }
-    /// Add the rules of the inplace library when the program comes to its place.
-    fn inplace(&self, result: &mut Program, at: usize) {
-        if self.keep || result.inplace || self.cfg.inplace.is_none_or(|place| at < place) {
-            return;
-        }
-        result.inplace = true;
-        for kind in [Pattern::Begin, Pattern::BeginFile, Pattern::End] {
-            let action = vec![Stmt::Inplace(kind.clone())];
-            result.rules.push((kind, action));
-            result.rule_at.push(usize::MAX);
-        }
-    }
     fn program(&mut self) -> Parsed<Program> {
         let mut result = Program::default();
         self.between_rules(false)?;
         while !self.tok.is_empty() {
             let start = self.at();
-            self.inplace(&mut result, start);
             if self.tok == "@" && self.directive() {
                 self.namespace()?;
                 if !self.cfg.implied.contains(&start) {
@@ -1468,7 +1451,6 @@ impl<'a> Parser<'a> {
             }
             self.between_rules(true)?;
         }
-        self.inplace(&mut result, usize::MAX);
         Ok(result)
     }
 }

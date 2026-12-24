@@ -1,0 +1,4 @@
+hostname: h
+address: 198.51.100.4
+netmask: 255.255.255.128
+broadcast: 198.51.100.127

@@ -1,0 +1,9 @@
+{"entries": [
+  {"path": "l", "kind": "directory"}, {"path": "r", "kind": "directory"},
+  {"path": "l/both", "kind": "directory"}, {"path": "r/both", "kind": "directory"},
+  {"path": "l/f", "kind": "file", "mode": "0644", "text": "a\nb\n"},
+  {"path": "r/f", "kind": "file", "mode": "0644", "text": "a\nc\n"},
+  {"path": "l/g", "kind": "file", "mode": "0644", "text": "same\n"},
+  {"path": "r/g", "kind": "file", "mode": "0644", "text": "same\n"},
+  {"path": "r/new", "kind": "file", "mode": "0644", "text": "1\n"}
+]}

@@ -7,7 +7,7 @@ use crate::report::Report;
 use crate::trace;
 use crate::transfer::{held, transport, TIME};
 use bu_tls::{
-    Authorities, Client, Fault, Grounds, Identity, IdentityError, Naming, Piece, Reason,
+    Authorities, Client, Fault, Grounds, Identity, IdentityError, Met, Naming, Piece, Reason,
     Revocations, Session, Sheet, Shut, Status, Trust, Version, Watch,
 };
 use std::cell::Cell;
@@ -322,9 +322,24 @@ fn revoked(opts: &Options, side: Side) -> Result<Option<Revocations>> {
     Ok(Some(found))
 }
 
+/// Who may vouch for the other end. `then` runs once the authorities are read.
+pub(crate) fn grounds(opts: &Options, side: Side, then: impl FnOnce()) -> Result<Grounds> {
+    let anyone = side.has(opts, "insecure");
+    let authorities = match anyone {
+        true => None,
+        false => authorities(opts, side)?,
+    };
+    then();
+    Ok(Grounds {
+        anyone,
+        authorities,
+        revoked: revoked(opts, side)?,
+    })
+}
+
 /// Refuse a certificate for another name than that of the server.
-fn named(client: &Client<Wire>, host: &[u8]) -> Result<()> {
-    let naming = client.named(host);
+fn named(met: &Met, host: &[u8]) -> Result<()> {
+    let naming = met.named(host);
     shown::matched(&naming, host);
     if naming.fits() {
         return Ok(());
@@ -356,7 +371,7 @@ const LOST: Error = (35, "TLS connect error: the connection ended");
 /// The issuer does not know the certificate.
 pub(crate) const UNKNOWN: Error = (91, "SSL server certificate status verification FAILED");
 /// Refuse a certificate whose issuer does not vouch for it, for --cert-status.
-fn vouched(client: &Client<Wire>, anyone: bool) -> Result<()> {
+fn vouched(met: &Met, anyone: bool) -> Result<()> {
     // The names of RFC 6960 section 4.2.1, and of RFC 5280 section 5.3.1.
     const REFUSALS: [&str; 7] = [
         "successful",
@@ -385,7 +400,7 @@ fn vouched(client: &Client<Wire>, anyone: bool) -> Result<()> {
         name.copied().unwrap_or("(UNKNOWN)")
     };
     let state = |text: &str| trace::info(&format!("SSL certificate status: {text}"));
-    let status = client
+    let status = met
         .status()
         .map_err(|_| (91, "No OCSP response received"))?;
     Err(match status {
@@ -421,6 +436,51 @@ fn vouched(client: &Client<Wire>, anyone: bool) -> Result<()> {
         Status::Other => (91, "Could not find certificate ID in OCSP response"),
         Status::Stale => (91, "OCSP response has expired"),
     })
+}
+
+/// Tell about the certificate of the other end, and check what the handshake
+/// left to do. The number, one of verify(1ssl), is what is wrong with it.
+pub(crate) fn check(opts: &Options, side: Side, host: &[u8], met: &Met) -> (u8, Result<()>) {
+    let anyone = side.has(opts, "insecure");
+    let sheet = met.certificates().first().filter(|_| trace::on());
+    let sheet = sheet.and_then(|raw| Sheet::read(raw));
+    shown::subject(sheet.as_ref(), side == Side::Proxy);
+    let mut verdict = 0;
+    if anyone {
+        verdict = met.trouble().unwrap_or(1);
+        shown::issuer(met, sheet.as_ref(), Some(verdict));
+    } else {
+        if let Err(error) = named(met, host) {
+            return (1, Err(error));
+        }
+        shown::issuer(met, sheet.as_ref(), None);
+    }
+    // The issuer vouched for the certificate of a session when it began.
+    if side.has(opts, "cert-status") && !met.resumed() {
+        if let Err(error) = vouched(met, anyone) {
+            return (verdict, Err(error));
+        }
+    }
+    let pin = side.get(opts, "pinnedpubkey");
+    if pin.is_some_and(|pin| pin.starts_with(b"sha256//")) && trace::on() {
+        let hash = bu_http::auth::base64(&bu_tls::pin::hash(&met.public_key()));
+        let hash = String::from_utf8_lossy(&hash);
+        trace::info(&format!(" public key hash: sha256//{hash}"));
+    }
+    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &met.public_key())) {
+        let error = (90, "SSL: public key does not match pinned public key");
+        return (verdict, Err(error));
+    }
+    (verdict, Ok(()))
+}
+/// The error of a certificate that no one vouches for, and why that is.
+pub(crate) fn untrusted(reason: Reason) -> (u8, Error) {
+    let verdict = match reason {
+        Reason::Path(code) => code,
+        _ => 1,
+    };
+    let text = format!("SSL certificate problem: {}", reason.text());
+    (verdict, message(60, text))
 }
 
 /// Who is at the other end of TLS.
@@ -570,7 +630,7 @@ pub(crate) struct Terms {
 impl Terms {
     pub(crate) fn read(opts: &Options, peer: &Peer) -> Result<Self> {
         let versions = versions(opts, peer.side)?;
-        let mut limits = Limits::read(opts, peer.side)?;
+        let mut limits = Limits::read(opts, peer)?;
         let identity = match peer.own {
             true => identity(opts, peer.side, limits.short)?,
             false => None,
@@ -581,6 +641,30 @@ impl Terms {
             limits,
             identity,
         })
+    }
+    /// Whether TLS 1.3 is among the versions.
+    pub(crate) fn modern(&self) -> bool {
+        self.versions.1 == Some(Version::Tls13)
+    }
+    /// The settings that come from here. Those about the server are up to the
+    /// caller.
+    pub(crate) fn settings(&self, opts: &Options, side: Side) -> bu_tls::Settings<'_> {
+        let limits = &self.limits;
+        let login = limits.login.as_ref();
+        bu_tls::Settings {
+            identity: self.identity.as_ref(),
+            oldest: self.versions.0,
+            suites: &limits.suites,
+            groups: &limits.groups.0,
+            shares: &limits.groups.1,
+            short: limits.short,
+            schemes: &limits.schemes,
+            // What the certificate says of the name goes to the user.
+            unnamed: true,
+            status: side.has(opts, "cert-status"),
+            login: login.map(|(name, password)| (&name[..], &password[..])),
+            ..bu_tls::Settings::default()
+        }
     }
 }
 /// What goes ahead of the handshake, and what to do once it is out.
@@ -600,12 +684,6 @@ pub(crate) fn begin(
     info: &mut Report,
 ) -> Result<Client<Wire>> {
     let side = peer.side;
-    let anyone = side.has(opts, "insecure");
-    let Terms {
-        versions: (oldest, newest),
-        limits,
-        identity,
-    } = terms;
     if let Some(session) = session.as_ref().filter(|_| early.is_none()) {
         // The reference keeps no protocol for a session of TLS 1.2.
         let name = session.protocol();
@@ -622,20 +700,13 @@ pub(crate) fn begin(
         if count > 0 {
             trace::info(&format!("SSL sending {count} bytes of early data"));
         }
-        let authorities = match anyone {
-            true => None,
-            false => authorities(opts, side)?,
-        };
-        if let Some(early) = &early {
-            (early.sent)();
-        }
-        Ok(Grounds {
-            anyone,
-            authorities,
-            revoked: revoked(opts, side)?,
+        grounds(opts, side, || {
+            if let Some(early) = &early {
+                (early.sent)();
+            }
         })
     };
-    let Some(newest) = newest else {
+    let Some(newest) = terms.versions.1 else {
         // No version is left to speak, which the other end hears too.
         let refusal = [21, 3, 1, 0, 2, 2, 70];
         shown::piece(true, Version::Tls13, Piece::Header, &refusal[..5]);
@@ -655,30 +726,17 @@ pub(crate) fn begin(
             io::Error::other(error.1)
         })
     };
-    let status = side.has(opts, "cert-status");
     let kept = !opts.lacks("sessionid");
     let keeper = Keeper(peer.sessions.clone(), kept.then(|| Key::new(opts, peer)));
     let keeper: Arc<dyn Watch> = Arc::new(keeper);
-    let login = limits.login.as_ref();
     let settings = bu_tls::Settings {
         trust: Trust::Later(&find),
         protocols: peer.protocols,
-        identity: identity.as_ref(),
-        oldest,
         newest,
-        suites: &limits.suites,
-        groups: &limits.groups.0,
-        shares: &limits.groups.1,
-        short: limits.short,
-        schemes: &limits.schemes,
-        // What the certificate says of the name goes to the user.
-        unnamed: true,
-        status,
         session: session.as_deref(),
         early: early.as_ref().map(|early| early.data),
         watch: Some(&keeper),
-        login: login.map(|(name, password)| (&name[..], &password[..])),
-        ..bu_tls::Settings::default()
+        ..terms.settings(opts, side)
     };
     let client = Client::connect(wire, peer.server.0, &settings);
     let verdict = match side {
@@ -690,17 +748,14 @@ pub(crate) fn begin(
         // The reference loses the reason when its own alert went out through
         // TLS to a proxy, and ends with the status of a failed handshake.
         Some(Fault::Untrusted(reason)) => {
-            *verdict = match reason {
-                Reason::Path(code) => code,
-                _ => 1,
-            };
-            let text = format!("SSL certificate problem: {}", reason.text());
+            let error;
+            (*verdict, error) = untrusted(reason);
             if peer.inner {
                 *verdict = 1;
-                trace::info(&text);
+                trace::info(error.1);
                 return (35, "TLS connect error: error:00000000:lib(0)::reason(0)");
             }
-            message(60, text)
+            error
         }
         // The original reads them even so.
         Some(Fault::NoSuite) => {
@@ -730,33 +785,15 @@ pub(crate) fn begin(
     if client.certificates().is_empty() {
         // The password alone vouches for the server, which has no name then.
         *verdict = 1;
-        if !anyone {
+        if !side.has(opts, "insecure") {
             return Err((60, "SSL: could not get peer certificate"));
         }
         client.keep();
         return Ok(client);
     }
-    let sheet = client.certificates().first();
-    let sheet = sheet
-        .filter(|_| trace::on())
-        .and_then(|raw| Sheet::read(raw));
-    shown::subject(sheet.as_ref(), side == Side::Proxy);
-    if anyone {
-        *verdict = client.trouble().unwrap_or(1);
-        shown::issuer(&client, sheet.as_ref(), Some(*verdict));
-    } else {
-        *verdict = 0;
-        named(&client, peer.server.0).inspect_err(|_| *verdict = 1)?;
-        shown::issuer(&client, sheet.as_ref(), None);
-    }
-    // The issuer vouched for the certificate of a session when it began.
-    if status && !client.resumed() {
-        vouched(&client, anyone)?;
-    }
-    let pin = side.get(opts, "pinnedpubkey");
-    if pin.is_some_and(|pin| !bu_tls::pin::matches(pin, &client.public_key())) {
-        return Err((90, "SSL: public key does not match pinned public key"));
-    }
+    let good;
+    (*verdict, good) = check(opts, side, peer.server.0, &client);
+    good?;
     if client.ahead() > 0 {
         shown::early(client.early());
     }
@@ -784,15 +821,19 @@ struct Limits {
 }
 impl Limits {
     /// The suites.
-    fn read(opts: &Options, side: Side) -> Result<Self> {
+    fn read(opts: &Options, peer: &Peer) -> Result<Self> {
         use bu_tls::names;
+        let side = peer.side;
         let bad = |what: &str, list: &[u8]| {
             let list = String::from_utf8_lossy(list);
             message(59, format!("failed setting {what}: {list}"))
         };
         let given = |name| side.get(opts, name).filter(|list: &&[u8]| !list.is_empty());
         let mut limits = Self::default();
-        let (older, modern) = (given("ciphers"), given("tls13-ciphers"));
+        // QUIC has no use for the suites of TLS 1.2.
+        let quic = peer.protocols == [bu_http3::NAME];
+        let older = given("ciphers").filter(|_| !quic);
+        let modern = given("tls13-ciphers");
         if older.is_some() || modern.is_some() {
             // The list for one version leaves the suites of the other.
             for (list, version) in [(older, Version::Tls12), (modern, Version::Tls13)] {

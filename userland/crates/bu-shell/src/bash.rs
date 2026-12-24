@@ -738,15 +738,18 @@ pub fn test(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// What bash says about an expression that is not one.
 fn told(wrong: &Wrong, bracket: bool) -> String {
     let (word, reason) = match wrong {
-        Wrong::Ends | Wrong::EndsAfter(_, None) => return "argument expected".into(),
-        Wrong::EndsAfter(_, Some(left)) => (left, "unary operator expected"),
-        Wrong::Unary(word) => (word, "unary operator expected"),
+        Wrong::Ends(_) => return "argument expected".into(),
+        Wrong::Two(word, _) | Wrong::Unary(word) => (word, "unary operator expected"),
         Wrong::Binary(word) => (word, "binary operator expected"),
         Wrong::Integer(word) => (word, "integer expression expected"),
         Wrong::Extra(_) => return "too many arguments".into(),
-        Wrong::Parenthesis if bracket => return "`)' expected, found ]".into(),
-        Wrong::Parenthesis => return "`)' expected".into(),
-        Wrong::Depth => return wrong.to_string(),
+        Wrong::Close(Some(word)) => {
+            let word = String::from_utf8_lossy(word);
+            return format!("`)' expected, found {word}");
+        }
+        Wrong::Close(None) if bracket => return "`)' expected, found ]".into(),
+        Wrong::Close(None) => return "`)' expected".into(),
+        Wrong::Length(_) | Wrong::Depth => return wrong.to_string(),
     };
     format!("{}: {reason}", String::from_utf8_lossy(word))
 }

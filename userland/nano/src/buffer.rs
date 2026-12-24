@@ -272,8 +272,19 @@ impl Buffer {
     }
     pub fn open(path: PathBuf, o: &Config) -> io::Result<Self> {
         let mut b = Self::empty();
-        if path.as_os_str() == "-" && !o.restricted {
+        if path.as_os_str() == "-" {
+            use std::os::fd::AsFd;
+            if bu_sys::isatty(io::stdin().as_fd()) {
+                eprintln!("Reading data from keyboard; type ^D or ^D^D to finish.");
+
+            }
             io::stdin().read_to_end(&mut b.data)?;
+
+            if !b.data.is_empty() {
+                // No file has this text yet.
+                b.saved = None
+            }
+
         } else if !path.as_os_str().is_empty() {
             files::allowed(&path, o, true)?;
             if o.no_read {

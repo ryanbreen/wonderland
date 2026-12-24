@@ -15,11 +15,12 @@ for line buffering or a byte count with optional units such as KiB. Input
 refuses L.
 .SH LIMITS
 Only a program that reads the three variables obeys them. Wonderland's own
-programs that buffer their standard streams do. A program from elsewhere does
-not: stdbuf has no library to load into it, as the GNU stdbuf has, so
-.B stdbuf \-oL
-in front of a system's own grep or of a C program changes nothing, and stdbuf
-cannot tell, so it gives no warning.
+programs that buffer their standard streams do, and so do programs that use
+Breenix's C library. stdbuf has no library to load into another program, as
+the GNU stdbuf has, so it refuses such a COMMAND, or a script for such an
+interpreter, with a message and status 125. A program that COMMAND starts in
+its turn, for example with env or timeout, is not checked. To run a shell from
+elsewhere that starts Wonderland's programs, set the variables with env(1).
 .SH EXAMPLE
 .EX
 stdbuf -oL printenv

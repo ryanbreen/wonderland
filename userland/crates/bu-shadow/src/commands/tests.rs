@@ -595,6 +595,78 @@ fn a_conflict_keeps_the_journal_and_the_original_files() {
     assert!(pending > 10, "{pending}");
 }
 
+/// A lost edit gives a user's subordinate IDs back with the account, wherever
+/// it stopped, and a commit keeps them all away.
+#[test]
+fn a_lost_edit_covers_the_subordinate_ids() {
+    let none = &mut ac::journal::no_hook;
+    let ids = b"ann:100000:65536\nbob:165536:65536\n".to_vec();
+    for (step, commit) in (0..=4).map(|step| (step, false)).chain([(4, true)]) {
+        let root = tree("ranges-lost", true);
+        let file = |name: &str| root.join("etc").join(name);
+        for name in ["subuid", "subgid"] {
+            fs::write(file(name), &ids).unwrap();
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+            fs::set_permissions(file(name), mode).unwrap();
+        }
+        let old = Db::load(&root).unwrap();
+        let mut new = edited(&old, false);
+        for name in ["subuid", "subgid"] {
+            let left = b"ann:100000:65536\n".to_vec();
+            new.subids.insert(name, (ids.clone(), left));
+        }
+        let writes = new.writes(&root, &old).unwrap();
+        assert_eq!(writes.len(), 4);
+        ac::journal::open(&root, none).unwrap();
+        ac::journal::begin(&root, &writes, none).unwrap();
+        for (name, _, bytes, _) in &writes[..step] {
+            fs::write(file(name), bytes).unwrap();
+        }
+        if commit {
+            ac::journal::commit(&root, none).unwrap();
+        }
+        ac::journal::reclaim(&root, none).unwrap();
+        for (name, _, now, before) in &writes {
+            let want = if commit { now } else { before };
+            assert!(fs::read(file(name)).unwrap() == *want, "{step}, {name}");
+        }
+        let left: Vec<_> = names(&root).into_iter().filter(|name| !name.starts_with("sub")).collect();
+        assert!(left.is_empty(), "{step}: {left:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// An edit that does not change subuid or subgid does not read them either.
+#[test]
+fn other_edits_leave_the_subordinate_ids_alone() {
+    let root = tree("ranges-mode", true);
+    fs::write(root.join("etc/subuid"), "ann:100000:65536\n").unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    fs::set_permissions(root.join("etc/subuid"), mode).unwrap();
+    command(&root, "groupadd new");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A command that another program's lock stops leaves that program's new files.
+#[test]
+fn a_refused_command_leaves_the_staged_files_of_another() {
+    let root = tree("staged", true);
+    let file = |name: &str| root.join("etc").join(name);
+    // Process 1 always runs.
+    fs::write(file("passwd.lock"), "1").unwrap();
+    let staged = ["passwd+", "shadow+", "group+", "gshadow+", "subuid+", "subgid+"];
+    for name in staged {
+        fs::write(file(name), "theirs").unwrap();
+    }
+    for line in ["groupadd new", "userdel ann", "chage -M 30 ann", "grpck -s", "passwd -l ann", "useradd -D -g no"] {
+        assert!(!attempt(&root, line).status.success(), "{line}");
+        for name in staged {
+            assert!(file(name).exists(), "{line} removed {name}");
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// Where a writer of passwd and shadow stopped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stopped {
@@ -928,9 +1000,9 @@ fn a_published_file_without_the_marker_is_refused() {
             let mut before = contents(&etc);
             let listed = fs::read(private.join("publishing")).unwrap();
             assert!(listed.starts_with(b"original-shadow "), "{listed:?}");
-            // Lookups of the private directory, the eight possible files, and
+            // Lookups of the private directory, the twelve possible files, and
             // the state file.
-            let (done, _) = missed(root, 10);
+            let (done, _) = missed(root, 14);
             if !done.is_err_and(|why| why.contains(named)) || contents(&etc) != before {
                 wrong.push(format!("{n}, ENOENT"));
                 return;

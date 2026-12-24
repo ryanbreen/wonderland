@@ -11,3 +11,6 @@ bad-date	run	unprivileged
 bad-name	run	unprivileged
 fields	unsupported	privileged
 aging	unsupported	privileged
+stale-lock	run	unprivileged
+group-exists	run	unprivileged
+home-exists	run	unprivileged

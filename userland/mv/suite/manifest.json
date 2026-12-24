@@ -105,6 +105,8 @@
     {"id": "own-name-numbered", "argv": ["--backup=numbered", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "own-name-plain", "argv": ["other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "backup-of-source", "argv": ["-b", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
-    {"id": "backup-short", "argv": ["--backup=e", "other/x", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]}
+    {"id": "backup-short", "argv": ["--backup=e", "other/x", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-for-a-directory", "argv": ["-Tb", "dir", "a"], "source": "gnu", "fixture": "conflicts", "tree": ["a", "a~"]},
+    {"id": "backup-of-a-directory", "argv": ["-Tb", "a", "dir"], "source": "gnu", "fixture": "conflicts", "tree": ["dir", "dir~"]}
   ]
 }
