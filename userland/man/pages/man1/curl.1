@@ -131,7 +131,10 @@ A space becomes a plus sign. Use name@file to read the value from a file.
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
 a file, or <FILE to take the value from one. Separate several attached files
-with commas, and use a dash for standard input. Put content with a comma or a
+with commas, and use a dash for standard input. The first dash gets all of that,
+and a later one, even after
+.BR \-\-next ,
+gets nothing, as in the original curl. Put content with a comma or a
 semicolon in double quotes. Any of these can follow: ;type=MEDIA/TYPE,
 ;filename=NAME, ;headers="FIELD: VALUE", and ;encoder=NAME for binary, 8bit,
 7bit, base64, or quoted\-printable. The fields between =( and =) form one part
@@ -293,7 +296,8 @@ reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .TP
 .B \-\-proxy\-http2
 Speak HTTP/2 with an HTTPS proxy that agrees to it. When the proxy then asks for
-HTTP/1.1 after all, the request goes there again that way.
+HTTP/1.1 after all, the request goes there again that way. When it says so to the
+request for a tunnel, the transfer ends with status 56, as in the original curl.
 .TP
 .B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
 Do for the TLS to a proxy what the options without proxy\- in their names do for
@@ -395,7 +399,20 @@ NTLM is for old servers of Windows. The user can be
 It takes two more requests on the same connection, and the first of them leaves
 out the body of a POST or PUT. When the server takes that one as it is, the
 request goes out again with its body. The connection then belongs to that user, so
-other logins get their own. Names and passwords can have letters beyond ASCII.
+other logins get their own. After
+.BR \-\-proxy\-ntlm ,
+only transfers that let the proxy use NTLM share it, and mail never does.
+.IP
+.B Warning:
+a server that needs no login takes that first request for the whole one, as it
+does with the original curl. A PUT then leaves an empty file until the second
+request brings the content. If the second one fails, the file stays empty, and
+with an If\-Match field it does fail, as the first one changed the file. A POST
+without data arrives twice. Use
+.B \-\-anyauth
+where a server may not ask for the login.
+.IP
+Names and passwords can have letters beyond ASCII.
 NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
 poorly: whoever records the exchange can try passwords against it.
 .TP
@@ -419,6 +436,10 @@ sends stays out of it. The request tells the service s3 so, and other services
 refuse it. An X\-Amz\-Date field of your own sets the time, and an
 X\-Amz\-Content\-Sha256 field the digest of the body. For a temporary key, give
 the X\-Amz\-Security\-Token field.
+The path, the query, and the host are those of the URL, whatever
+.B \-\-request\-target
+says, so a service refuses a request with another target, as it does with the
+original curl.
 .B \-\-path\-as\-is
 does not go with a signature.
 Credentials apply only to the original scheme, host, and port. A redirect to
@@ -758,8 +779,9 @@ Up to five connections stay open for later requests. One that holds bytes past
 the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, interim replies of
 up to 64 KiB together, and no server
-push. Over HTTP/1.1, the whole body of a request goes out before its reply is
-read.
+push. Over HTTP/1.1, a reply with status 300 or higher ends a body that is still on
+its way, and the connection with it. After any other reply, the rest of the body goes
+out first.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where

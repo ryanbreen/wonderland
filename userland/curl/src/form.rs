@@ -56,6 +56,13 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         body: Vec::new(),
     }];
     let mut quoted = false;
+    // The first part that wants the standard input gets all of it.
+    let mut typed = opts.typed.as_deref();
+    let mut read = |path: &[u8], header| match path {
+        _ if header => Ok(fields(path)),
+        b"-" => typed.replace(b"").map(<[u8]>::to_vec).ok_or(UNREAD),
+        _ => file(path),
+    };
     for given in opts.uses(&names) {
         let raw = given.value.unwrap_or_default();
         let (name, content) = split(raw, b'=');
@@ -73,7 +80,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
             let mut part = Part::default();
             let mut rest = &content[1..];
             word(&mut rest, b";");
-            attributes(&mut rest, b";", &mut part)?;
+            attributes(&mut rest, b";", &mut part, &mut read)?;
             levels.push(Level {
                 head,
                 part,
@@ -90,7 +97,7 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
             continue;
         }
         let mut parts = if form {
-            parse(content, mail)?
+            parse(content, mail, &mut read)?
         } else {
             vec![Part {
                 bytes: content.to_vec(),
@@ -293,31 +300,45 @@ fn printable(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn read(path: &[u8]) -> Result<Vec<u8>> {
-    use std::{io::Read, os::unix::ffi::OsStrExt, sync::OnceLock};
-    /// The standard input ends only once, and a mail can need it after the web.
-    static INPUT: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    if path == b"-" {
-        let input = INPUT.get_or_init(|| {
-            let mut data = Vec::new();
-            io::stdin().read_to_end(&mut data).ok().map(|_| data)
-        });
-        return input.clone().ok_or(UNREAD);
-    }
+fn file(path: &[u8]) -> Result<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
     std::fs::read(std::ffi::OsStr::from_bytes(path)).map_err(|_| UNREAD)
 }
+/// The fields of a file. One that cannot be read has none, and a dash is no
+/// more than the name of a file, as in the reference.
+fn fields(path: &[u8]) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt;
+    std::fs::read(std::ffi::OsStr::from_bytes(path)).unwrap_or_else(|error| {
+        let (name, why) = (String::from_utf8_lossy(path), reason(&error));
+        console::warn(&format!("Cannot read from {name}: {why}"));
+        Vec::new()
+    })
+}
+/// Whether the value of a -F sends the standard input.
+pub(crate) fn typed(raw: &[u8]) -> bool {
+    let mut typed = false;
+    let mut look = |path: &[u8], header: bool| {
+        typed |= path == b"-" && !header;
+        Ok(Vec::new())
+    };
+    // `build` tells what is wrong with it.
+    let _ = parse(split(raw, b'=').1, false, &mut look);
+    typed
+}
 
+/// How to get the bytes of a file. The flag is for one with header fields.
+type Source<'a> = &'a mut dyn FnMut(&[u8], bool) -> Result<Vec<u8>>;
 /// What follows "NAME=": @FILES, <FILE, or the value itself.
-fn parse(content: &[u8], mail: bool) -> Result<Vec<Part>> {
+fn parse(content: &[u8], mail: bool, read: Source) -> Result<Vec<Part>> {
     if let Some(mut rest) = content.strip_prefix(b"@") {
         let mut parts = Vec::new();
         loop {
             let path = word(&mut rest, b";,");
             let mut part = Part {
-                bytes: read(&path)?,
+                bytes: read(&path, false)?,
                 ..Part::default()
             };
-            attributes(&mut rest, b";,", &mut part)?;
+            attributes(&mut rest, b";,", &mut part, read)?;
             let base = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
             let name = part.file.get_or_insert_with(|| base.to_vec());
             if part.kind.is_none() && path != b"-" {
@@ -338,11 +359,11 @@ fn parse(content: &[u8], mail: bool) -> Result<Vec<Part>> {
     let mut rest = content.strip_prefix(b"<").unwrap_or(content);
     let value = word(&mut rest, b";");
     part.bytes = if content.starts_with(b"<") {
-        read(&value)?
+        read(&value, false)?
     } else {
         value
     };
-    attributes(&mut rest, b";", &mut part)?;
+    attributes(&mut rest, b";", &mut part, read)?;
     Ok(vec![part])
 }
 /// A quoted word, or the trimmed text before any of the `stops`.
@@ -382,7 +403,7 @@ fn known(text: &[u8]) -> bool {
         b"type" | b"filename" | b"headers" | b"encoder"
     )
 }
-fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part) -> Result<()> {
+fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part, read: Source) -> Result<()> {
     while let Some(more) = rest.strip_prefix(b";") {
         if !known(more) {
             *rest = more;
@@ -407,7 +428,7 @@ fn attributes(rest: &mut &[u8], stops: &[u8], part: &mut Part) -> Result<()> {
                 let value = word(rest, stops);
                 match value.strip_prefix(b"@").or(value.strip_prefix(b"<")) {
                     Some(path) => part.headers.extend(
-                        read(path)?
+                        read(path, true)?
                             .split(|b| *b == b'\n')
                             .map(|line| line.trim_ascii().to_vec())
                             .filter(|line| !line.is_empty() && !line.starts_with(b"#")),
@@ -470,12 +491,17 @@ fn values_and_attributes() {
         ("\"unclosed", "", "", "\"unclosed"),
         ("x;other=1", "", "", "x"),
     ] {
-        let part = &parse(content.as_bytes(), false).unwrap()[0];
+        let part = &parse(content.as_bytes(), false, &mut |path, _| self::file(path)).unwrap()[0];
         assert_eq!(part.bytes, bytes.as_bytes(), "{content}");
         assert_eq!(part.kind.as_deref().unwrap_or_default(), kind.as_bytes());
         assert_eq!(part.file.as_deref().unwrap_or_default(), file.as_bytes());
     }
-    assert!(parse(b"x;headers=\"A: 1\r\nB: 2\"", false).is_err());
+    assert!(
+        parse(b"x;headers=\"A: 1\r\nB: 2\"", false, &mut |path, _| file(
+            path
+        ))
+        .is_err()
+    );
     let long = [b'a'; 80];
     let want = [&long[..75], b"=\r\n", &long[75..]].concat();
     assert_eq!(printable(&long), want);

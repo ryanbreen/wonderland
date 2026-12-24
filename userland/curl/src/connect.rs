@@ -7,7 +7,7 @@ use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, sending, transport, Shared, TIME};
 use crate::{meter, report::Report, tls, trace};
 use bu_http::url::{Scheme, Url};
-use bu_http::{h2, Pace, Paced, Response};
+use bu_http::{h2, Pace, Response};
 use bu_inet::{socks, Family};
 use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_tls::Fault;
@@ -17,7 +17,7 @@ use std::{
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
     net::{SocketAddr, TcpStream},
     os::{
-        fd::AsFd,
+        fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
     rc::Rc,
@@ -103,15 +103,18 @@ impl Socket {
             Self::Unix(unix) => (&*unix).write(b),
         }
     }
-    /// Wait until there is something to read, or room to write too.
-    fn wait(&self, write: bool, time: Option<Duration>) -> io::Result<()> {
-        let fd = match self {
+    fn fd(&self) -> BorrowedFd<'_> {
+        match self {
             Self::Tcp(tcp) => tcp.as_fd(),
             Self::Unix(unix) => unix.as_fd(),
-        };
-        match wait_ready(&mut [Ready::new(fd, true, write)], time) {
+        }
+    }
+    /// Wait until there is something to read, or room to write too. Tell
+    /// whether that is so.
+    fn wait(&self, write: bool, time: Option<Duration>) -> io::Result<bool> {
+        match wait_ready(&mut [Ready::new(self.fd(), true, write)], time) {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
-            _ => Ok(()),
+            found => Ok(found.is_ok_and(|n| n > 0)),
         }
     }
 }
@@ -144,6 +147,8 @@ pub(crate) struct Connection {
     /// Set for HTTP/2, whose socket never blocks.
     duplex: Rc<RefCell<Option<Duplex>>>,
     floor: Rc<Cell<Option<Floor>>>,
+    /// A read takes only what is there already.
+    glance: Rc<Cell<bool>>,
     /// What %{remote_ip} and %{local_ip} print.
     pub(crate) remote: End,
     pub(crate) local: End,
@@ -154,6 +159,7 @@ impl Connection {
             socket: Rc::new(socket),
             deadline: Rc::new(Cell::new(end)),
             floor: Rc::new(Cell::new(None)),
+            glance: Rc::default(),
             duplex: Rc::default(),
             remote,
             local,
@@ -212,6 +218,17 @@ impl Connection {
                 return Err((12, "FTP response timeout"));
             }
             std::thread::sleep(WAIT);
+        }
+    }
+    /// Wait for room to write, or for something to read. Tell whether there is
+    /// room.
+    fn room(&self) -> io::Result<bool> {
+        let time = self.remaining()?;
+        let fd = self.socket.fd();
+        let mut both = [Ready::new(fd, false, true), Ready::new(fd, true, false)];
+        match wait_ready(&mut both, time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            _ => Ok(both[0].ready),
         }
     }
     /// Set another time limit, and give the one so far.
@@ -279,6 +296,9 @@ impl Read for Connection {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
         loop {
             let left = self.remaining()?;
+            if self.glance.get() && !self.socket.wait(false, Some(Duration::ZERO))? {
+                return Err(WouldBlock.into());
+            }
             let floor = self.floor.get();
             let next = floor.map(|floor| {
                 let rest = floor.time.saturating_sub(floor.since.elapsed());
@@ -876,6 +896,8 @@ pub(crate) struct Reached {
     pub(crate) name: Vec<u8>,
     /// The proxy that reads the requests speaks HTTP/2.
     two: bool,
+    /// NTLM logged the connection in at the proxy that made the tunnel.
+    pub(crate) bound: bool,
 }
 
 /// Connect to a server, and give its name too. The headers of a proxy that
@@ -904,6 +926,7 @@ pub(crate) fn reach(
             connection,
             name: url.host.clone(),
             two: false,
+            bound: false,
         });
     }
     let (host, port) = route::direct(opts, url)?;
@@ -932,6 +955,7 @@ pub(crate) fn reach(
             connection: stream,
             name: host,
             two: false,
+            bound: false,
         });
     };
     let name = String::from_utf8_lossy(&first.host);
@@ -996,6 +1020,7 @@ pub(crate) fn reach(
             connection,
             name: first.host.clone(),
             two,
+            bound: path.tunneled && gate.is_some_and(|gate| gate.binds(url)),
         });
     }
 }
@@ -1185,6 +1210,10 @@ pub(crate) struct Line {
     /// How many of the bytes that wait to be read the trace has seen. None
     /// leaves them out, as those of a header.
     told: Option<usize>,
+    /// A reply came before the whole request was out, so no other can follow.
+    stopped: bool,
+    /// NTLM logged it in at the proxy that made the tunnel.
+    bound: bool,
     /// How far a login is that belongs to the connection, at the server and at
     /// the proxy that gets the requests, and whose login the server's is.
     pub(crate) login: Handshake,
@@ -1232,6 +1261,7 @@ impl Line {
             connection: kept,
             name,
             two: proxied,
+            bound,
         } = reached?;
         introduce(opts, kept.ends(), &mut wire)?;
         let secure = url.scheme == Scheme::Https;
@@ -1277,6 +1307,8 @@ impl Line {
             name,
             count: 0,
             told: None,
+            stopped: false,
+            bound,
             login: Handshake::default(),
             entry: Handshake::default(),
             owner: None,
@@ -1289,7 +1321,7 @@ impl Line {
     /// Keep the connection for the next request, or end it.
     pub(crate) fn leave(self, lasts: bool, pool: &mut Pool) {
         let (id, name) = (self.id, String::from_utf8_lossy(&self.name).into_owned());
-        if lasts {
+        if lasts && !self.stopped {
             trace::info(&format!("Connection #{id} to host {name} left intact"));
             pool.keep(self);
         } else {
@@ -1332,7 +1364,7 @@ impl Line {
         let no = |e: io::Error| (Again::No, failure(e));
         self.told = None;
         self.count += 1;
-        info.told = 0;
+        (info.told, info.stopped) = (0, None);
         info.ready += info.hop.elapsed();
         let first = headers.len();
         match &mut self.talk {
@@ -1372,25 +1404,17 @@ impl Line {
                 }
                 match load.filter(|_| agreed) {
                     Some(load) if !load.bytes.is_empty() || load.chunked => {
-                        let mut paced = Paced::new(input.get_mut(), rate, deadline);
-                        for piece in load.bytes.chunks(PIECE) {
-                            let wire = if load.chunked {
-                                let size = format!("{:x}\r\n", piece.len());
-                                [size.as_bytes(), piece, b"\r\n"].concat()
-                            } else {
-                                piece.to_vec()
-                            };
-                            paced.write_all(&wire).map_err(sent)?;
-                            trace::sent(&wire);
-                            meter::sent(piece.len());
-                            info.uploaded += piece.len() as u64;
+                        let before = info.uploaded;
+                        let mut pace = Pace::new(rate, deadline);
+                        let whole =
+                            upload(input, &self.connection, load, &mut pace, &mut early, info)?;
+                        let count = info.uploaded - before;
+                        if whole {
+                            trace::info(&format!("upload completely sent off: {count} bytes"));
+                        } else {
+                            self.stopped = true;
+                            info.stopped = Some(count);
                         }
-                        if load.chunked {
-                            paced.write_all(b"0\r\n\r\n").map_err(sent)?;
-                            trace::sent(b"0\r\n\r\n");
-                        }
-                        let count = load.bytes.len();
-                        trace::info(&format!("upload completely sent off: {count} bytes"));
                     }
                     _ if agreed => trace::info("Request completely sent off"),
                     _ => {}
@@ -1491,7 +1515,7 @@ impl Line {
     pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<bool> {
         self.told = None;
         let most = if needed { u64::MAX } else { SPARE };
-        let lasts = reply.lasts() || !self.old();
+        let lasts = (reply.lasts() || !self.old()) && !self.stopped;
         if !lasts || reply.length().is_some_and(|n| n > most) {
             return Ok(false);
         }
@@ -1512,6 +1536,119 @@ impl Line {
                 Ok(over && input.get_ref().idle())
             }
         }
+    }
+}
+/// Send a body over HTTP/1.1, and tell whether all of it went out. As in the
+/// reference, a reply that is no success ends it.
+fn upload(
+    input: &mut BufReader<Wire>,
+    connection: &Connection,
+    load: Load,
+    pace: &mut Pace,
+    early: &mut Vec<u8>,
+    info: &mut Report,
+) -> std::result::Result<bool, (Again, Error)> {
+    let mut look = |input: &mut BufReader<Wire>| {
+        connection.glance.set(true);
+        let found = verdict(input, early);
+        connection.glance.set(false);
+        found
+    };
+    // The size of a record of TLS. With room for some, there is room for one.
+    const STEP: usize = 1 << 14;
+    // Whether the reply is still to come.
+    let mut open = true;
+    let mut first = true;
+    let end = load.chunked.then_some(&b""[..]);
+    for piece in load.bytes.chunks(PIECE).chain(end) {
+        let size = format!("{:x}\r\n", piece.len());
+        let (head, tail) = match load.chunked {
+            true => (size.as_bytes(), &b"\r\n"[..]),
+            false => (&b""[..], &b""[..]),
+        };
+        let wire = [head, piece, tail].concat();
+        let mut gone = 0;
+        let mut stops = false;
+        while gone < wire.len() && !stops {
+            if open && !std::mem::take(&mut first) {
+                match look(input) {
+                    Ok(Some(refuses)) => (open, stops) = (false, refuses),
+                    Ok(None) => {}
+                    Err(error) => return Err((Again::Silent, failure(error))),
+                }
+                if stops {
+                    break;
+                }
+                // A server that has its reply can read nothing more.
+                let room = if open { connection.room() } else { Ok(true) };
+                if !room.map_err(|e| (Again::Silent, sending(e)))? {
+                    continue;
+                }
+            }
+            let most = if open { STEP } else { PIECE };
+            let next = &wire[gone..(gone + most).min(wire.len())];
+            match pace.write(next, |data| input.get_mut().write(data)) {
+                Ok(0) => return Err((Again::Silent, sending(io::ErrorKind::WriteZero.into()))),
+                Ok(n) => {
+                    let payload = |gone: usize| gone.saturating_sub(head.len()).min(piece.len());
+                    let sent = payload(gone + n) - payload(gone);
+                    meter::sent(sent);
+                    info.uploaded += sent as u64;
+                    gone += n;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    // A server can reply and go away.
+                    let late = transport_late(&error);
+                    stops = open && !late && matches!(look(input), Ok(Some(true)));
+                    if !stops {
+                        return Err((Again::Silent, sending(error)));
+                    }
+                }
+            }
+        }
+        if gone > 0 {
+            trace::sent(&wire[..gone]);
+        }
+        if stops {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+/// Whether the final reply ends an upload, or None before its status is there.
+/// The replies before it, and a status that is not complete, go to `early`.
+fn verdict(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Option<bool>> {
+    const MOST: usize = 65536;
+    const START: &[u8] = b"HTTP/1.1 ";
+    loop {
+        let waiting = match input.fill_buf() {
+            Err(error) if error.kind() == WouldBlock => return Ok(None),
+            waiting => waiting?,
+        };
+        if waiting.is_empty() {
+            return Ok(Some(true));
+        }
+        let ends = early.windows(4).rposition(|text| text == b"\r\n\r\n");
+        let known = &early[ends.map_or(0, |at| at + 4)..];
+        let row = known.iter().chain(waiting).take(START.len() + 3);
+        let row: Vec<u8> = row.copied().collect();
+        let most = row.len().min(START.len() - 2);
+        if row[..most] != START[..most] || early.len() > MOST {
+            return Ok(Some(false));
+        }
+        let taken = match row.get(START.len()..START.len() + 3) {
+            None => waiting.len(),
+            Some(status) if status[0] != b'1' || status == b"101" => {
+                return Ok(Some(status[0] > b'2'));
+            }
+            Some(_) => {
+                let end = waiting.iter().position(|b| *b == b'\n');
+                end.map_or(waiting.len(), |at| at + 1)
+            }
+        };
+        early.extend(&waiting[..taken]);
+        input.consume(taken);
     }
 }
 /// What a server says to a request that waits to send its body.
@@ -1620,10 +1757,19 @@ impl BufRead for Line {
 pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
-    /// user is for the same user alone, and best for that one.
-    pub(crate) fn take(&mut self, place: &Place, owner: Option<&door::Owner>) -> Option<Line> {
+    /// user is for the same user alone, and best for that one. One that knows
+    /// the user at a proxy is only for a transfer that lets `ntlm` do so.
+    pub(crate) fn take(
+        &mut self,
+        place: &Place,
+        owner: Option<&door::Owner>,
+        ntlm: bool,
+    ) -> Option<Line> {
         let find = |owner: Option<&door::Owner>| {
-            let fits = |line: &Line| line.place == *place && line.owner.as_ref() == owner;
+            let fits = |line: &Line| {
+                let bound = line.bound || line.entry.begun();
+                line.place == *place && line.owner.as_ref() == owner && (ntlm || !bound)
+            };
             self.0.iter().rposition(fits)
         };
         let at = find(owner).or_else(|| find(None))?;

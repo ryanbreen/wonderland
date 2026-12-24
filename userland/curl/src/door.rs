@@ -113,6 +113,10 @@ impl Handshake {
         self.0 = Step::Answered;
         Ok(Some(text))
     }
+    /// Whether the connection took part in one.
+    pub(crate) fn begun(&self) -> bool {
+        !matches!(self.0, Step::Fresh)
+    }
     /// A reply that refuses nothing.
     pub(crate) fn passed(&mut self) {
         if matches!(self.0, Step::Answered) {

@@ -57,6 +57,9 @@ pub(crate) struct Talk {
     ahead: Vec<u8>,
     at: usize,
     key: Key,
+    /// NTLM logged the connection in at a proxy. As in the reference, no other
+    /// transfer uses it then.
+    bound: bool,
     id: u64,
     host: String,
     pub(crate) secure: bool,
@@ -101,7 +104,8 @@ impl Talk {
             tls: opts.uses(&["ssl", "ssl-reqd"]).collect(),
         };
         let mut waiting = this.pool.1.iter();
-        let kept = waiting.rposition(|talk| talk.key.serves(&key, talk.secure));
+        let serves = |talk: &Self| !talk.bound && talk.key.serves(&key, talk.secure);
+        let kept = waiting.rposition(serves);
         if let Some(mut talk) = kept.map(|at| this.pool.1.remove(at)) {
             if talk.fit() {
                 trace::connection(talk.id);
@@ -134,6 +138,7 @@ impl Talk {
             mut wire,
             connection,
             name: host,
+            bound,
             ..
         } = reached?;
         connect::introduce(opts, connection.ends(), &mut wire)?;
@@ -143,6 +148,7 @@ impl Talk {
             ahead: Vec::new(),
             at: 0,
             key,
+            bound,
             id,
             host: String::from_utf8_lossy(&host).into_owned(),
             secure: false,

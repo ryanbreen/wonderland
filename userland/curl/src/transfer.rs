@@ -3,7 +3,7 @@
 use super::{
     address::{self, Parts},
     connect, console,
-    door::{Door, Pass},
+    door::{Door, Pass, Way, Ways},
     file, ftp, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
@@ -778,7 +778,11 @@ impl Try<'_, '_> {
             let place = Place::new(opts, &url, path, origin.allows(&url, false))?;
             let proxied = place.path.reader().is_some();
             let mut early = Vec::new();
-            let kept = self.pool.take(&place, door.owner(&url).as_ref());
+            let kept = {
+                let whose = door.owner(&url);
+                let ntlm = Ways::proxy(opts).has(Way::Ntlm);
+                self.pool.take(&place, whose.as_ref(), ntlm)
+            };
             if let Some(line) = &kept {
                 gate = gate.or_else(|| line.place.path.reader()?.door(opts));
             } else {
@@ -973,7 +977,8 @@ impl Try<'_, '_> {
             }
             let refused = status == 417 && asks && request::expects(&req);
             // No one asks for the login, so the body is still to be sent.
-            // Behind a proxy, the reference forgets it.
+            // Behind a proxy, the reference forgets it, so an empty one goes
+            // out only once there.
             let unsent = nothing.is_some() && status < 300;
             if unsent && opens {
                 door.waive();
@@ -981,7 +986,8 @@ impl Try<'_, '_> {
             if let Some(gate) = gate.as_mut().filter(|_| unsent && enters) {
                 gate.waive();
             }
-            let again = again || refused || unsent;
+            let empty = body.is_some_and(|body| body.bytes.is_empty());
+            let again = again || refused || unsent && (opens || !empty);
             self.tell(&headers, next.is_some() || again, body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
@@ -1222,6 +1228,10 @@ impl Try<'_, '_> {
             let first = line.starts_with(b"HTTP/");
             if first && old {
                 trace::info("HTTP 1.0, assume close after body");
+            }
+            if let Some(bytes) = self.info.stopped.filter(|_| line == b"\r\n") {
+                trace::info("HTTP error before end of send, stop sending");
+                trace::info(&format!("abort upload after having sent {bytes} bytes"));
             }
             trace::answered(line);
             if first && rewinds {

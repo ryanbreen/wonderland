@@ -2,10 +2,7 @@
 //! publishes for its services. The signature covers the method, the path, the
 //! query, the fields of -H, and a digest of the body.
 use super::{door::Pass, options::Options, request::host, split, trace, Error, Payload, Result};
-use bu_http::{
-    h2,
-    url::{decode, Url},
-};
+use bu_http::url::{decode, Url};
 use bu_mac::{digest, hex, hmac};
 use bu_time::{Timestamp, Zone};
 
@@ -235,11 +232,8 @@ pub(crate) fn pass(
         lines.extend(value);
     }
     let names = names.join(&b';');
-    // The server sees the target of --request-target, though the reference
-    // signs the one of the URL.
-    let target = opts.get("request-target").unwrap_or(&url.target);
-    let target = h2::parts(target).1;
-    let (path, own) = split(&target, b'?');
+    // As in the reference, --request-target changes nothing here.
+    let (path, own) = split(&url.target, b'?');
     let path = if ["s3", "s3-express", "s3-outposts"].contains(&&scope.service[..]) {
         String::from_utf8_lossy(path).into_owned()
     } else {

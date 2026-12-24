@@ -131,6 +131,16 @@ fn settle(stream: &mut impl Write) -> io::Result<()> {
     stream.write_all(&answer)
 }
 
+/// HTTP_1_1_REQUIRED (RFC 9113 section 7).
+const OLDER: u8 = 13;
+/// End a stream with an error.
+fn reset(stream: &mut impl Write, id: u32, code: u8) -> io::Result<()> {
+    let mut out = Vec::new();
+    h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, code]);
+    stream.write_all(&out)?;
+    stream.flush()
+}
+
 /// How a connection got here, and the requests that it brought.
 #[derive(Default)]
 struct Way {
@@ -140,6 +150,8 @@ struct Way {
     known: [bool; 2],
     /// The requests that brought no login yet.
     before: String,
+    /// The version of /tag, which each PUT makes anew, and its size.
+    tag: (usize, usize),
 }
 struct Request {
     verb: String,
@@ -148,6 +160,8 @@ struct Request {
     text: String,
     length: usize,
     upgrade: bool,
+    /// The version that the request is for.
+    wants: Option<String>,
     /// The messages of NTLM for the server and for the proxy.
     ntlm: [Vec<u8>; 2],
 }
@@ -162,6 +176,7 @@ impl Request {
             text: first + "\n",
             length: 0,
             upgrade: false,
+            wants: None,
             ntlm: Default::default(),
         };
         for (name, value) in fields {
@@ -173,6 +188,10 @@ impl Request {
                 }
                 "upgrade" => {
                     request.upgrade = true;
+                    value
+                }
+                "if-match" => {
+                    request.wants = Some(value.trim_matches('"').to_owned());
                     value
                 }
                 name @ ("authorization" | "proxy-authorization") => {
@@ -468,6 +487,12 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             cut: false,
         }));
     }
+    let (version, _) = way.tag;
+    let wanted = request.wants.as_ref();
+    let fits = wanted.is_none_or(|wants| *wants == version.to_string());
+    if request.target == "/tag" && request.verb == "PUT" && fits {
+        way.tag = (version + 1, body.len());
+    }
     let mut reply = Reply {
         status: 200,
         asks: None,
@@ -489,6 +514,11 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
         "/hop" => {
             (reply.status, reply.location) = (302, "/end");
             reply.body = "moved\n".into();
+        }
+        "/tag" => {
+            let (version, size) = way.tag;
+            reply.status = if fits { 200 } else { 412 };
+            reply.body += &format!("version {version} has {size} bytes\n");
         }
         _ => {}
     }
@@ -514,6 +544,13 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
         (name.to_owned(), value.to_owned())
     });
     let request = Request::new(first, pairs)?;
+    if request.target.ends_with("/early") {
+        // The reply does not wait for the body, which goes nowhere.
+        stream.write_all(b"HTTP/1.1 413 Reply\r\nContent-Length: 6\r\n\r\nearly\n")?;
+        stream.flush()?;
+        io::copy(stream, &mut io::sink())?;
+        return Ok(Next::End);
+    }
     let body = bytes(stream, request.length)?;
     if request.verb == "CONNECT" {
         if let Some(ask) = ntlm(&request, way, true) {
@@ -538,6 +575,9 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
         }
         way.text += &format!(", tunnel by {fields}");
         stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")?;
+        if request.target.ends_with(":25") {
+            return mail(stream).map(|()| Next::End);
+        }
         return Ok(Next::Tunnel);
     }
     let Some(reply) = reply(&request, way, body)? else {
@@ -569,6 +609,32 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
     let count = if request.target == "/extra" { 2 } else { 1 };
     stream.write_parts(&parts[..count])?;
     Ok(if reply.last { Next::End } else { Next::Request })
+}
+
+/// The mail server behind a tunnel, which takes everything.
+fn mail(stream: &mut impl Stream) -> io::Result<()> {
+    stream.write_all(b"220 h.test\r\n")?;
+    let mut data = false;
+    loop {
+        let mut line = Vec::new();
+        while !line.ends_with(b"\r\n") {
+            line.push(byte(stream)?);
+        }
+        let answer: &[u8] = match &line[..] {
+            b".\r\n" if data => {
+                data = false;
+                b"250 taken\r\n"
+            }
+            _ if data => continue,
+            b"DATA\r\n" => {
+                data = true;
+                b"354 go on\r\n"
+            }
+            b"QUIT\r\n" => return stream.write_all(b"221 bye\r\n"),
+            _ => b"250 h.test\r\n",
+        };
+        stream.write_all(answer)?;
+    }
 }
 
 /// Answer requests over HTTP/2 until the client leaves. `waiting` is for the
@@ -630,6 +696,10 @@ fn two_requests(
                 let verb = text(own(":method").unwrap_or_default())?;
                 if verb == "CONNECT" {
                     let place = text(own(":authority").unwrap_or_default())?;
+                    if place.starts_with("older.") {
+                        reset(&mut stream, next.stream, OLDER)?;
+                        continue;
+                    }
                     way.text += &format!(", tunnel by HTTP/2 to {place}");
                     let mut block = Vec::new();
                     let status: &[u8] = match place.starts_with("refused.") {
@@ -665,15 +735,13 @@ fn two_requests(
             _ => ended = false,
         }
         if let Some((id, request, body)) = open.take_if(|_| ended) {
-            let refused = request.target == "/refused" && way.requests > 0;
-            if refused || request.target == "/older" {
-                // REFUSED_STREAM: nothing was done with the request, or
-                // HTTP_1_1_REQUIRED.
-                let code = if refused { 7 } else { 13 };
-                let mut out = Vec::new();
-                h2::frame(&mut out, h2::RST_STREAM, 0, id, &[0, 0, 0, code]);
-                stream.write_all(&out)?;
-                stream.flush()?;
+            if request.target == "/refused" && way.requests > 0 {
+                // REFUSED_STREAM: nothing was done with the request.
+                reset(&mut stream, id, 7)?;
+                continue;
+            }
+            if request.target == "/older" {
+                reset(&mut stream, id, OLDER)?;
                 continue;
             }
             let Some(reply) = reply(&request, &mut way, body)? else {
