@@ -3577,13 +3577,6 @@
       "source": "gnu"
     },
     {
-      "id": "version",
-      "argv": [
-        "-V"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "engines",
       "argv": [
         "--engine",
@@ -4031,6 +4024,870 @@
         "http://h.test/"
       ],
       "source": "manual"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-V"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "smtp-mail",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/size.utf8",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--mail-rcpt",
+        "<cid@c.test>",
+        "--mail-rcpt",
+        "dan"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-lines",
+      "argv": [
+        "--no-progress-meter",
+        "--crlf",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "lines",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-stdin",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/size",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "-",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-form",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/size",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-H",
+        "Subject: parts",
+        "-F",
+        "=hello",
+        "-F",
+        "file=@m;encoder=base64",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "smtp-names",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/utf8",
+        "--mail-from",
+        "jörg@a.test",
+        "--mail-rcpt",
+        "bob@bücher.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-no-sender",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "<>",
+        "--mail-rcpt",
+        "bob",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--mail-rcpt",
+        "nobody"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-allowfails",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-rcpt",
+        "nobody",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--mail-rcpt",
+        "noone",
+        "--mail-rcpt-allowfails",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-all-refused",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann",
+        "--mail-rcpt",
+        "nobody",
+        "--mail-rcpt",
+        "noone",
+        "--mail-rcpt-allowfails",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-sender-refused",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/nomail",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-data-refused",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/nodata",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-spam",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/spam",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-busy",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-old",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/old",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-verify",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-rcpt",
+        "ann",
+        "--mail-rcpt",
+        "two",
+        "--mail-rcpt",
+        "nobody"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-command",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "-X",
+        "NOOP"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-expand",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "-X",
+        "EXPN",
+        "--mail-rcpt",
+        "friends"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "smtp://127.0.0.1:49470/x"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-kept",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-write",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/size",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "-w",
+        "%{response_code} %{scheme} %{size_upload} %{num_connects} %{url.port} %{exitcode}\\n"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-two-files",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "{m,m}",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-plain",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN.LOGIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-login",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN.LOGIN",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=LOGIN",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-cram",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN.CRAM-MD5",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-digest",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/PLAIN.CRAM-MD5.DIGEST-MD5",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-early",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--sasl-ir",
+        "--sasl-authzid",
+        "zoe",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-external",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://ann;AUTH=EXTERNAL@127.0.0.1:49470/PLAIN.EXTERNAL",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-bearer",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN.OAUTHBEARER.XOAUTH2",
+        "-u",
+        "ann:",
+        "--oauth2-bearer",
+        "tok",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-xoauth2",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN.XOAUTH2",
+        "-u",
+        "ann:",
+        "--oauth2-bearer",
+        "tok",
+        "--sasl-ir",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-bearer-old",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/OAUTHBEARER",
+        "-u",
+        "ann:",
+        "--oauth2-bearer",
+        "old",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:no",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-none",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=CRAM-MD5",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-scram",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/SCRAM-SHA-256",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-login-for",
+      "argv": [
+        "--no-progress-meter",
+        "-v",
+        "smtp://127.0.0.1:49470/PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-auth",
+        "<zoe@a.test>",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-tls-try",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtp://127.0.0.1:49470/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-tls-absent",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "smtp://127.0.0.1:49470/x",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtp-tls-early",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "smtp://127.0.0.1:49470/tls.early",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "smtps-mail",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "smtps://127.0.0.1:49471/PLAIN.tls",
+        "-u",
+        "ann:pw",
+        "--mail-from",
+        "ann@a.test",
+        "--mail-rcpt",
+        "bob@b.test",
+        "-T",
+        "m",
+        "--next",
+        "-s",
+        "-k",
+        "smtps://127.0.0.1:49471/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

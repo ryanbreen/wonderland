@@ -22,21 +22,32 @@ pub(crate) const URL: Error = (3, "URL using bad/illegal format or missing URL")
 
 /// Which transfers can share a connection: those to one place with the same
 /// protocol, login, and options about both.
-#[derive(PartialEq)]
 struct Key {
     name: &'static str,
     place: Place,
     login: Option<(Vec<u8>, Vec<u8>)>,
     options: Vec<crate::options::Given>,
+    /// Whether a connection without TLS gets some: --ssl and --ssl-reqd.
+    tls: Vec<crate::options::Given>,
 }
 const SHAPE: &[&str] = &[
     "login-options",
     "oauth2-bearer",
     "sasl-authzid",
     "sasl-ir",
-    "ssl",
-    "ssl-reqd",
 ];
+impl Key {
+    /// Whether a connection with this key serves a transfer with another one.
+    /// Without TLS, that is up to the options about TLS only if the transfer
+    /// asks for it.
+    fn serves(&self, other: &Self, secure: bool) -> bool {
+        let same = self.place == other.place && self.tls == other.tls;
+        self.name == other.name
+            && self.login == other.login
+            && self.options == other.options
+            && (same || !secure && other.tls.is_empty() && self.place.bare_eq(&other.place))
+    }
+}
 
 pub(crate) struct Talk {
     /// None only while TLS starts, and after that failed.
@@ -87,8 +98,10 @@ impl Talk {
             place: Place::new(opts, url, path, true)?,
             login: login::find(opts, url)?,
             options: opts.uses(SHAPE).collect(),
+            tls: opts.uses(&["ssl", "ssl-reqd"]).collect(),
         };
-        let kept = this.pool.1.iter().rposition(|talk| talk.key == key);
+        let mut waiting = this.pool.1.iter();
+        let kept = waiting.rposition(|talk| talk.key.serves(&key, talk.secure));
         if let Some(mut talk) = kept.map(|at| this.pool.1.remove(at)) {
             if talk.fit() {
                 trace::connection(talk.id);

@@ -6,8 +6,8 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, tftp, file, ipfs, and ipns. A URL without one uses
-HTTP, or FTP when its host starts with ftp.
+schemes are http, https, ftp, tftp, smtp, smtps, file, ipfs, and ipns. A URL
+without one uses HTTP, or FTP or SMTP when its host starts with ftp or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -225,7 +225,8 @@ or 303 drops the POST body. An upload goes again, except after a 303.
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, and tftp, at all or after a redirect.
+Allow only some of http, https, ftp, tftp, smtp, and smtps, at all or after a
+redirect.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
@@ -491,6 +492,61 @@ of the user.
 FTP over TLS is unsupported, so the second and the third end an FTP transfer with
 status 64 before any login. The first goes on without TLS. None of them matters
 for HTTPS.
+.SH MAIL
+A URL of smtp or smtps names the server that takes a mail, and its path is the
+name that this machine gives itself there. Without a path that is the name of
+the host. The ports are 25 and 465, and smtps starts with TLS.
+.TP
+.B \-\-mail\-from ADDRESS
+The sender, which the server tells when it cannot deliver the mail.
+.TP
+.B \-\-mail\-rcpt ADDRESS
+Someone to send the mail to. Give the option once for each. The addresses can
+stand in angle brackets.
+.TP
+.B \-\-mail\-rcpt\-allowfails
+Send the mail as long as the server takes one of the recipients.
+.TP
+.B \-\-mail\-auth ADDRESS
+Who wrote the mail, for a server that trusts the user of
+.BR \-u .
+.PP
+The mail is the file of
+.BR \-T ,
+headers and all, or the parts of
+.BR \-F
+with the headers of
+.BR \-H .
+A server wants lines to end with CR LF, which
+.B \-\-crlf
+takes care of. Without a mail, the command asks the server about each
+.B \-\-mail\-rcpt
+with VRFY, or for HELP when there is none.
+.B \-X
+gives another command.
+.PP
+.B \-\-ssl\-reqd
+secures the connection of a smtp URL with STARTTLS before it sends anything
+else, and ends with status 64 when the server cannot.
+.B \-\-ssl
+goes on without TLS then. A server that says more than its go-ahead before TLS
+starts ends the transfer.
+.PP
+With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5,
+PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with
+.BR \-\-oauth2\-bearer .
+EXTERNAL needs a URL or an option that asks for it, and no password. PLAIN and
+LOGIN show the password to anyone on the way when there is no TLS.
+.TP
+.B \-\-login\-options AUTH=NAME
+Use only this mechanism, or any for AUTH=*. A URL can say so too, as in
+smtp://user;AUTH=PLAIN@host.
+.TP
+.B \-\-sasl\-ir
+Start the login in the first command instead of waiting for the server to ask.
+.TP
+.B \-\-sasl\-authzid NAME
+Act as another user, which PLAIN can ask for.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -628,12 +684,13 @@ fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
 .SH EXIT STATUS
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
-option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 22 for HTTP failure with
+option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 8 for a reply that makes no
+sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
-35 for a failed start of TLS, 52 for an empty reply, 56 for a refused proxy
+35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for an unknown compression, 63 for a file that is too large, 64
-for FTP over TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
+for FTP or mail that needs TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
 Up to five connections stay open for later requests. One that holds bytes past
@@ -654,6 +711,10 @@ did act on the first. An HTTP/2 request goes out again, up to five times, only w
 server says that it did not take it. No option turns this off. A run of curl with one
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
+.PP
+A login to a mail server cannot use NTLM or GSSAPI. SCRAM is not there either, as
+in Debian's build of the original. The command refuses an address with a control
+character in it, and a line of the server that is longer than 64 KiB.
 .PP
 HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
 services, name servers of one's own choice, DNS over HTTPS, HTTPS proxies, FTP
@@ -680,7 +741,7 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-cert FILE, \-\-proxy\-cert\-type TYPE, \-\-proxy\-ciphers LIST, \-\-proxy\-insecure, \-\-proxy\-key FILE, \-\-proxy\-key\-type TYPE, \-\-proxy\-pass PASSWORD, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tls13\-ciphers LIST, \-\-proxy\-tlsv1
@@ -694,7 +755,8 @@ With
 the steps of TLS and the certificate of the server stay out of what this curl
 tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 5246, RFC 7541, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
+RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4422, RFC 4954,
+RFC 5246, RFC 5321, RFC 7541, RFC 7628, RFC 8305, RFC 8446, RFC 9110, RFC 9112,
 and RFC 9113.
 .SH SEE ALSO
 .BR wget (1)

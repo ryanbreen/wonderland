@@ -1,0 +1,13 @@
+214-EHLO utf8
+214-MAIL FROM:<j\xc3\xb6rg@a.test> SMTPUTF8
+214-RCPT TO:<bob@xn--bcher-kva.test>
+214-DATA
+214-From: ann@a.test
+214-Subject: dots
+214-
+214-..one
+214-...
+214-end
+214-.
+214-HELP
+214 done

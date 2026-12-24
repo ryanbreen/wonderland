@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 bu-hash = { path = "../bu-hash" }
 bu-http = { path = "../bu-http" }
+bu-mac = { path = "../bu-mac" }
 bu-sys = { path = "../bu-sys" }
 bu-tls = { path = "../bu-tls", features = ["fixture"] }
 

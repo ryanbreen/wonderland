@@ -1216,7 +1216,27 @@ const SHAPE: &[&str] = &[
     "tlsv1.3",
     "unix-socket",
 ];
+/// Those that matter to a connection without TLS and without HTTP.
+const BARE: &[&str] = &[
+    "abstract-unix-socket",
+    "ipv4",
+    "ipv6",
+    "local-port",
+    "proxy-header",
+    "resolve",
+    "socks5-basic",
+    "tcp-nodelay",
+    "unix-socket",
+];
 impl Place {
+    /// Whether two places are the same for a connection without TLS.
+    pub(crate) fn bare_eq(&self, other: &Self) -> bool {
+        let shape = |place: &Self| -> Vec<crate::options::Given> {
+            let all = place.shape.iter().copied();
+            all.filter(|given| BARE.contains(&given.name)).collect()
+        };
+        self.path == other.path && self.server == other.server && shape(self) == shape(other)
+    }
     pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {
             Some(_) => None,

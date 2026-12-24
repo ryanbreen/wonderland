@@ -1,0 +1,329 @@
+//! Mail servers for curl's cases. The name in EHLO says what the server can
+//! do, one word after another with dots between them, and HELP answers with
+//! every line that the server got, on any connection.
+use super::TIME;
+use bu_http::auth::base64;
+use bu_mac::{digest, hmac, same};
+use std::{
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        Mutex,
+    },
+    thread,
+};
+
+const USER: &str = "ann";
+const PASSWORD: &str = "pw";
+const TOKEN: &str = "tok";
+/// The longest line that a client can send here.
+const LINE: usize = 65536;
+
+/// One connection, which can become a secure one.
+struct Link<'a> {
+    wire: Option<Wire>,
+    /// Whether the client said nothing so far.
+    silent: bool,
+    /// What the clients said on every connection.
+    log: &'a Mutex<Vec<String>>,
+}
+enum Wire {
+    Plain(TcpStream),
+    Secure(Box<bu_tls::fixture::Server>),
+}
+impl Link<'_> {
+    fn note(&mut self, text: String) {
+        self.silent = false;
+        self.log.lock().unwrap().push(text);
+    }
+    fn secure(&mut self) -> io::Result<()> {
+        if let Some(Wire::Plain(stream)) = self.wire.take() {
+            let site = bu_tls::fixture::Site::default();
+            let server = bu_tls::fixture::accept(stream, &site)?;
+            self.wire = Some(Wire::Secure(Box::new(server)));
+            self.note("(TLS)".into());
+        }
+        Ok(())
+    }
+    fn byte(&mut self) -> io::Result<Option<u8>> {
+        let mut byte = [0];
+        let count = match &mut self.wire {
+            Some(Wire::Plain(stream)) => stream.read(&mut byte)?,
+            Some(Wire::Secure(server)) => server.read(&mut byte)?,
+            None => 0,
+        };
+        Ok((count > 0).then_some(byte[0]))
+    }
+    /// A line without its end, or None after the last one.
+    fn line(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let mut line = Vec::new();
+        while let Some(byte) = self.byte()? {
+            line.push(byte);
+            if line.ends_with(b"\r\n") {
+                line.truncate(line.len() - 2);
+                self.note(line.escape_ascii().to_string());
+                return Ok(Some(line));
+            }
+            super::check(line.len() < LINE)?;
+        }
+        Ok(None)
+    }
+    fn say(&mut self, text: &str) -> io::Result<()> {
+        match &mut self.wire {
+            Some(Wire::Plain(stream)) => stream.write_all(text.as_bytes()),
+            Some(Wire::Secure(server)) => server.write_all(text.as_bytes()),
+            None => Ok(()),
+        }
+    }
+    fn close(&mut self) -> io::Result<()> {
+        match self.wire.take() {
+            Some(Wire::Secure(server)) => server.close(),
+            _ => Ok(()),
+        }
+    }
+    /// Send a challenge and get the answer, without its Base64.
+    fn ask(&mut self, lead: &str, text: &[u8]) -> io::Result<Vec<u8>> {
+        self.say(&format!("{lead}{}\r\n", String::from_utf8_lossy(&base64(text))))?;
+        let line = self.line()?.unwrap_or_default();
+        Ok(plain(&line))
+    }
+    /// Hear out a mechanism of SASL. `lead` starts each challenge.
+    fn login(&mut self, name: &str, first: Option<&[u8]>, lead: &str) -> io::Result<bool> {
+        let first = first.map(plain);
+        let early = |this: &mut Self, text: &[u8]| match &first {
+            Some(text) => Ok(text.clone()),
+            None => this.ask(lead, text),
+        };
+        let bearer = |text: &[u8]| {
+            let want = format!("\x01auth=Bearer {TOKEN}\x01\x01");
+            text.ends_with(want.as_bytes())
+        };
+        Ok(match name {
+            "PLAIN" => {
+                let text = early(self, b"")?;
+                let mut parts = text.split(|b| *b == 0).skip(1);
+                parts.next() == Some(USER.as_bytes()) && parts.next() == Some(PASSWORD.as_bytes())
+            }
+            "LOGIN" => {
+                let user = early(self, b"Username:")?;
+                let password = self.ask(lead, b"Password:")?;
+                user == USER.as_bytes() && password == PASSWORD.as_bytes()
+            }
+            "CRAM-MD5" => {
+                let text = b"<1.2@mail.test>";
+                let answer = self.ask(lead, text)?;
+                let proof = hex(&hmac("md5", PASSWORD.as_bytes(), &[text]));
+                same(&answer, format!("{USER} {proof}").as_bytes())
+            }
+            "DIGEST-MD5" => {
+                let text = b"realm=\"mail.test\",nonce=\"n1\",qop=\"auth\",algorithm=md5-sess,charset=utf-8";
+                let answer = self.ask(lead, text)?;
+                let known = proven(&String::from_utf8_lossy(&answer));
+                // The answer has a random part.
+                let text = if known { "(the right digest)" } else { "(another digest)" };
+                *self.log.lock().unwrap().last_mut().unwrap() = text.into();
+                if known {
+                    self.ask(lead, b"rspauth=0")?;
+                }
+                known
+            }
+            "EXTERNAL" => early(self, b"")? == USER.as_bytes(),
+            "XOAUTH2" | "OAUTHBEARER" => {
+                let known = bearer(&early(self, b"")?);
+                if !known {
+                    self.ask(lead, b"{\"status\":\"401\"}")?;
+                }
+                known
+            }
+            _ => false,
+        })
+    }
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// The bytes behind some Base64.
+fn plain(text: &[u8]) -> Vec<u8> {
+    let (mut out, mut word, mut bits) = (Vec::new(), 0_u32, 0);
+    for byte in text {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => break,
+        };
+        word = word << 6 | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((word >> bits) as u8);
+        }
+    }
+    out
+}
+/// Whether an answer of DIGEST-MD5 has the right proof (RFC 2831).
+fn proven(answer: &str) -> bool {
+    let field = |name: &str| {
+        let at = answer.split(',').find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
+        at.unwrap_or_default().trim_matches('"')
+    };
+    let (own, uri) = (field("cnonce"), field("digest-uri"));
+    let secret = digest("md5", &[format!("{USER}:mail.test:{PASSWORD}").as_bytes()]);
+    let one = hex(&digest("md5", &[&secret, format!(":n1:{own}").as_bytes()]));
+    let two = hex(&digest("md5", &[format!("AUTHENTICATE:{uri}").as_bytes()]));
+    let all = format!("{one}:n1:00000001:{own}:auth:{two}");
+    let want = hex(&digest("md5", &[all.as_bytes()]));
+    field("username") == USER && !own.is_empty() && same(field("response").as_bytes(), want.as_bytes())
+}
+
+/// Serve connections, side by side, until one says nothing.
+pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::Result<()> {
+    let log = Mutex::new(Vec::new());
+    let done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let mut workers = Vec::new();
+        let mut next = Some(stream);
+        loop {
+            let stream = match next.take() {
+                Some(stream) => stream,
+                None => listener.accept()?.0,
+            };
+            if done.load(SeqCst) {
+                break;
+            }
+            workers.push(scope.spawn(|| {
+                if serve_one(stream, id, &log)? {
+                    done.store(true, SeqCst);
+                    // This wakes the loop above.
+                    TcpStream::connect(listener.local_addr()?)?;
+                }
+                io::Result::Ok(())
+            }));
+        }
+        for worker in workers {
+            worker.join().map_err(|_| io::Error::other("fixture panicked"))??;
+        }
+        Ok(())
+    })
+}
+/// Whether the client said nothing.
+fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Result<bool> {
+    stream.set_read_timeout(Some(TIME))?;
+    stream.set_write_timeout(Some(TIME))?;
+    let mut link = Link {
+        wire: Some(Wire::Plain(stream)),
+        silent: true,
+        log,
+    };
+    let done = session(&mut link, id).and_then(|()| link.close());
+    use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof};
+    match done {
+        // A client can leave at any time.
+        Err(e) if [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof].contains(&e.kind()) => {}
+        done => done?,
+    }
+    Ok(link.silent)
+}
+fn session(link: &mut Link, id: &str) -> io::Result<()> {
+    if id.starts_with("smtps-") {
+        link.secure()?;
+    }
+    smtp(link, id)
+}
+
+fn smtp(link: &mut Link, id: &str) -> io::Result<()> {
+    if id == "smtp-busy" {
+        link.say("554-No mail\r\n554 today\r\n")?;
+        return link.line().map(drop);
+    }
+    link.say("220-mail.test\r\n220 ready\r\n")?;
+    let mut able: Vec<String> = Vec::new();
+    while let Some(line) = link.line()? {
+        let line = String::from_utf8_lossy(&line).into_owned();
+        let (word, rest) = line.split_once(' ').unwrap_or((&line, ""));
+        let can = |word: &str| able.iter().any(|own| own == word);
+        match word {
+            "EHLO" | "HELO" => {
+                able = rest.split('.').map(Into::into).collect();
+                let can = |word: &str| able.iter().any(|own| own == word);
+                if word == "EHLO" && can("old") {
+                    link.say("502 What?\r\n")?;
+                    continue;
+                }
+                let mut out = String::from("250-mail.test\r\n");
+                if can("size") {
+                    out += "250-SIZE 100000\r\n";
+                }
+                if can("utf8") {
+                    out += "250-SMTPUTF8\r\n";
+                }
+                if can("tls") && matches!(link.wire, Some(Wire::Plain(_))) {
+                    out += "250-STARTTLS\r\n";
+                }
+                let names = able.iter().filter(|word| word.starts_with(|c: char| c.is_ascii_uppercase()));
+                let names: Vec<_> = names.map(String::as_str).collect();
+                if !names.is_empty() {
+                    out += &format!("250-AUTH {}\r\n", names.join(" "));
+                }
+                link.say(&(out + "250 HELP\r\n"))?;
+            }
+            "STARTTLS" if can("early") => {
+                // What comes before TLS must not count after it.
+                link.say("220 Go on\r\n250-mail.test\r\n250 AUTH PLAIN\r\n")?;
+                link.secure()?;
+            }
+            "STARTTLS" if can("tls") => {
+                link.say("220 Go on\r\n")?;
+                link.secure()?;
+            }
+            "STARTTLS" => link.say("454 Not now\r\n")?,
+            "AUTH" => {
+                let (name, first) = match rest.split_once(' ') {
+                    Some((name, first)) => (name, Some(first.as_bytes())),
+                    None => (rest, None),
+                };
+                let known = link.login(name, first, "334 ")?;
+                link.say(if known { "235 Welcome\r\n" } else { "535 Who?\r\n" })?;
+            }
+            "MAIL" if can("nomail") => link.say("451 Not now\r\n")?,
+            "RCPT" if rest.contains("<no") => link.say("550 Nobody\r\n")?,
+            "DATA" if can("nodata") => link.say("452 Full\r\n")?,
+            "DATA" => {
+                link.say("354 Go on\r\n")?;
+                loop {
+                    match link.line()? {
+                        None => return Ok(()),
+                        Some(line) if line == b"." => break,
+                        Some(_) => {}
+                    }
+                }
+                if can("cut") {
+                    return Ok(());
+                }
+                link.say(if can("spam") { "554 Spam\r\n" } else { "250 Sent\r\n" })?;
+            }
+            "VRFY" if rest == "two" => link.say("553-Which?\r\n553-<two@a.test>\r\n553 <two@b.test>\r\n")?,
+            "VRFY" if rest.starts_with("no") => link.say("550 Nobody\r\n")?,
+            "VRFY" => link.say(&format!("250 <{rest}>\r\n"))?,
+            "HELP" if rest == "long" => {
+                // A line without an end.
+                for _ in 0..70 {
+                    link.say(&"x".repeat(1024))?;
+                }
+                link.line()?;
+                return Ok(());
+            }
+            "HELP" => {
+                let lines = link.log.lock().unwrap().iter().map(|l| format!("214-{l}\r\n")).collect::<String>();
+                link.say(&(lines + "214 done\r\n"))?;
+            }
+            "NOOP" | "RSET" | "MAIL" | "RCPT" => link.say("250 OK\r\n")?,
+            "QUIT" => return link.say("221 Bye\r\n"),
+            _ => link.say("500 What?\r\n")?,
+        }
+    }
+    Ok(())
+}
