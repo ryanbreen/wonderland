@@ -982,6 +982,7 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         .fold(connecting, Duration::min)
         .as_secs_f64()
         .round() as u64;
+    let put = this.put;
     let terms = bu_tftp::Terms {
         block: match opts.number("tftp-blksize") {
             Some(size @ 8..) => size.min(65464) as u16,
@@ -991,7 +992,12 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
             .round()
             .max(1.0) as u64,
         size: if this.put { bytes.len() as u64 } else { 0 },
-        known: &|size| meter::expect(Some(size)),
+        // For an upload, the server says the size that it got.
+        known: &|size| {
+            if !put {
+                meter::expect(Some(size))
+            }
+        },
     };
     let terms = Some(terms).filter(|_| !opts.has("tftp-no-options"));
     if this.put {

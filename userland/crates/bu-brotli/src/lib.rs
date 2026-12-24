@@ -21,30 +21,7 @@ fn check(right: bool) -> Result<()> {
 /// Decode one stream, and tell whether the input ends with it. An input that ends
 /// before the stream gives `UnexpectedEof`.
 pub fn decode(input: impl Read, out: impl Write) -> Result<bool> {
-    let mut bits = Bits::new(input);
-    // The size of the window (section 9.1).
-    let window = match bits.flag()? {
-        false => 16,
-        true => match bits.take(3)? {
-            0 => match bits.take(3)? {
-                0 => 17,
-                1 => return Err(broken()),
-                n => 8 + n,
-            },
-            n => 17 + n,
-        },
-    };
-    let mut stream = Stream {
-        bits,
-        output: Output {
-            out,
-            data: Vec::new(),
-            sent: 0,
-            window: (1 << window) - 16,
-            total: 0,
-        },
-        distances: [4, 11, 15, 16],
-    };
+    let mut stream = Stream::open(input, out)?;
     while !stream.block()? {}
     stream.bits.align()?;
     stream.output.send()?;
@@ -65,8 +42,13 @@ struct Output<W> {
     total: usize,
 }
 impl<W: Write> Output<W> {
+    /// Send what waits, and forget what the window has no room for, once that is
+    /// as much as the window.
     fn send(&mut self) -> Result<()> {
         self.out.write_all(&self.data[self.sent..])?;
+        if self.data.len() >= 2 * self.window.max(PART) {
+            self.data.drain(..self.data.len() - self.window);
+        }
         self.sent = self.data.len();
         Ok(())
     }
@@ -75,10 +57,6 @@ impl<W: Write> Output<W> {
         self.total = self.window.min(self.total + n);
         if self.data.len() - self.sent >= PART {
             self.send()?;
-            if self.data.len() >= 2 * self.window.max(PART) {
-                self.data.drain(..self.data.len() - self.window);
-                self.sent = self.data.len();
-            }
         }
         Ok(())
     }
@@ -187,6 +165,32 @@ struct Stream<R, W> {
     distances: [usize; 4],
 }
 impl<R: Read, W: Write> Stream<R, W> {
+    /// Read the size of the window (section 9.1).
+    fn open(input: R, out: W) -> Result<Self> {
+        let mut bits = Bits::new(input);
+        let window = match bits.flag()? {
+            false => 16,
+            true => match bits.take(3)? {
+                0 => match bits.take(3)? {
+                    0 => 17,
+                    1 => return Err(broken()),
+                    n => 8 + n,
+                },
+                n => 17 + n,
+            },
+        };
+        Ok(Self {
+            bits,
+            output: Output {
+                out,
+                data: Vec::new(),
+                sent: 0,
+                window: (1 << window) - 16,
+                total: 0,
+            },
+            distances: [4, 11, 15, 16],
+        })
+    }
     /// Read a meta-block (section 9.2), and tell whether it is the last one.
     fn block(&mut self) -> Result<bool> {
         let bits = &mut self.bits;

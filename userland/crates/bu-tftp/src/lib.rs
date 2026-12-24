@@ -6,8 +6,10 @@ use std::{
     net::{SocketAddr, UdpSocket},
     time::{Duration, Instant},
 };
-/// How long to wait for a packet before sending the last one again.
+/// How long to wait for a packet before sending the last one again, and how many
+/// times to send it, unless the two sides agree on a shorter wait.
 const WAIT: Duration = Duration::from_secs(5);
+const TIMES: u32 = 5;
 fn invalid() -> io::Error {
     io::Error::other("unexpected TFTP packet")
 }
@@ -48,7 +50,8 @@ impl std::error::Error for Larger {}
 pub struct Terms<'a> {
     /// The bytes of a block (RFC 2348), from 8 to 65464.
     pub block: u16,
-    /// How many seconds the server waits for a packet (RFC 2349).
+    /// How many seconds each side waits for a packet before it sends its last one
+    /// again (RFC 2349). This side never waits longer than without options.
     pub wait: u64,
     /// The size of the file that goes to the server (RFC 2349).
     pub size: u64,
@@ -71,9 +74,9 @@ impl Terms<'_> {
         }
         Ok(())
     }
-    /// Take the server's answer, and return the size of a block.
-    fn agree(&self, answer: &[u8]) -> io::Result<usize> {
-        let mut block = BLOCK;
+    /// Take the server's answer, and return the size of a block and the wait.
+    fn agree(&self, answer: &[u8]) -> io::Result<(usize, Duration)> {
+        let (mut block, mut wait) = (BLOCK, WAIT);
         let mut words = answer.split(|b| *b == 0);
         while let (Some(name), Some(value)) = (words.next(), words.next()) {
             let value = std::str::from_utf8(value)
@@ -87,9 +90,11 @@ impl Terms<'_> {
                 };
             } else if name.eq_ignore_ascii_case(b"tsize") {
                 (self.known)(value.ok_or_else(invalid)?);
+            } else if name.eq_ignore_ascii_case(b"timeout") {
+                wait = Duration::from_secs(self.wait.max(1)).min(WAIT);
             }
         }
-        Ok(block)
+        Ok((block, wait))
     }
 }
 /// The bytes of a block without options.
@@ -140,6 +145,7 @@ struct Transfer {
     locked: bool,
     /// The bytes of a block.
     block: usize,
+    wait: Duration,
     /// Whether the request has options, and then the server's answer to them.
     asks: bool,
     answer: Option<Vec<u8>>,
@@ -164,6 +170,7 @@ impl Transfer {
             addr,
             locked: false,
             block: BLOCK,
+            wait: WAIT,
             asks,
             answer: None,
             deadline,
@@ -178,9 +185,9 @@ impl Transfer {
     ) -> io::Result<(Self, Vec<u8>)> {
         let mut last = io::Error::other("no address");
         // Only the original request may move between addresses.
-        for (index, &addr) in addresses.iter().take(5).enumerate() {
-            let attempts = if index + 1 == addresses.len() {
-                5 - index
+        for (&addr, index) in addresses.iter().zip(0..TIMES) {
+            let attempts = if index as usize + 1 == addresses.len() {
+                TIMES - index
             } else {
                 1
             };
@@ -191,10 +198,10 @@ impl Transfer {
                     continue;
                 }
             };
-            match t.next(packet, opcode, block, attempts) {
+            match t.attempt(packet, opcode, block, attempts) {
                 Ok(data) => {
                     if let (Some(terms), Some(answer)) = (terms, &t.answer) {
-                        t.block = terms.agree(answer).inspect_err(|_| {
+                        (t.block, t.wait) = terms.agree(answer).inspect_err(|_| {
                             // The code is for options that do not suit (RFC 2347).
                             let _ = t.socket.send_to(b"\0\x05\0\x08\0", t.addr);
                         })?;
@@ -217,26 +224,38 @@ impl Transfer {
         }
         Err(last)
     }
-    fn next(
+    /// Send a packet, and give the data of the one that follows it. A shorter wait
+    /// means more attempts, so that a server has as long as ever.
+    fn next(&mut self, packet: &[u8], opcode: u8, block: u16) -> io::Result<Vec<u8>> {
+        let attempts = (TIMES * WAIT).as_secs().div_ceil(self.wait.as_secs());
+        self.attempt(packet, opcode, block, attempts as u32)
+    }
+    fn attempt(
         &mut self,
         packet: &[u8],
         opcode: u8,
         block: u16,
-        attempts: usize,
+        attempts: u32,
     ) -> io::Result<Vec<u8>> {
-        let mut buf = vec![0; 5 + self.block];
-        let mut send = true;
-        for _ in 0..attempts {
-            if let Some(end) = self.deadline {
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() {
+        // An answer to options, or an error, can be longer than a small block.
+        let mut buf = vec![0; 5 + self.block.max(BLOCK)];
+        let mut sent = 0;
+        let mut until = Instant::now();
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let left = self.deadline.map_or(self.wait, |end| {
+                    end.saturating_duration_since(Instant::now()).min(self.wait)
+                });
+                if left.is_zero() || sent == attempts {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
-                self.socket.set_read_timeout(Some(left.min(WAIT)))?;
-            }
-            if send {
                 self.socket.send_to(packet, self.addr)?;
+                sent += 1;
+                until = Instant::now() + left;
+                continue;
             }
+            self.socket.set_read_timeout(Some(left))?;
             let (n, peer) = match self.socket.recv_from(&mut buf) {
                 Err(e)
                     if matches!(
@@ -244,12 +263,15 @@ impl Transfer {
                         io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                     ) =>
                 {
-                    send = true;
                     continue;
                 }
                 other => other?,
             };
-            if !(4..=4 + self.block).contains(&n)
+            let most = match buf[..2] {
+                [0, 3] => self.block,
+                _ => self.block.max(BLOCK),
+            };
+            if !(4..=4 + most).contains(&n)
                 || peer.ip() != self.addr.ip()
                 || self.locked && peer != self.addr
             {
@@ -264,24 +286,21 @@ impl Transfer {
                 }));
             }
             // The answer to the options comes instead of the first block.
-            if buf[..2] == [0, 6] && self.asks {
-                if self.answer.is_none() && !self.locked {
-                    self.addr = peer;
-                    self.locked = true;
-                    self.answer = Some(buf[2..n].to_vec());
-                    return Ok(Vec::new());
-                }
-                if self.answer.is_some() && block == 1 {
-                    send = opcode == 3;
-                    continue;
-                }
+            let answers = buf[..2] == [0, 6] && self.asks;
+            if answers && self.answer.is_none() && !self.locked {
+                self.addr = peer;
+                self.locked = true;
+                self.answer = Some(buf[2..n].to_vec());
+                return Ok(Vec::new());
             }
-            if self.locked
-                && buf[..2] == [0, opcode]
-                && buf[2..4] == block.wrapping_sub(1).to_be_bytes()
-            {
-                // Repeat an ACK for duplicate DATA. Only a timeout retransmits DATA.
-                send = opcode == 3;
+            let repeats =
+                buf[..2] == [0, opcode] && buf[2..4] == block.wrapping_sub(1).to_be_bytes();
+            if answers && self.answer.is_some() || self.locked && repeats {
+                // Repeat an ACK for duplicate DATA. Only a timeout retransmits DATA,
+                // and it comes however often the server repeats itself.
+                if opcode == 3 {
+                    until = Instant::now();
+                }
                 continue;
             }
             if buf[..2] != [0, opcode] || buf[2..4] != block.to_be_bytes() || opcode == 4 && n != 4
@@ -292,7 +311,6 @@ impl Transfer {
             self.locked = true;
             return Ok(buf[4..n].to_vec());
         }
-        Err(io::ErrorKind::TimedOut.into())
     }
 }
 /// Read a file from a server, by the deadline if there is one. A server can send
@@ -309,7 +327,7 @@ pub fn get(
     terms.map_or(Ok(()), |terms| terms.ask(&mut first))?;
     let (mut t, mut data) = Transfer::begin(addresses, &first, (3, 1), terms, deadline)?;
     if t.answer.is_some() {
-        data = t.next(&[0, 4, 0, 0], 3, 1, 5)?;
+        data = t.next(&[0, 4, 0, 0], 3, 1)?;
     }
     let mut cr = false;
     let mut block = 1u16;
@@ -333,7 +351,7 @@ pub fn get(
             return Ok(());
         }
         block = block.wrapping_add(1);
-        data = t.next(&packet, 3, block, 5)?;
+        data = t.next(&packet, 3, block)?;
     }
 }
 /// Write a file to a server, by the deadline if there is one.
@@ -368,7 +386,7 @@ pub fn put(
         let mut packet = vec![0, 3];
         packet.extend(block.to_be_bytes());
         packet.extend(&pending[..n]);
-        t.next(&packet, 4, block, 5)?;
+        t.next(&packet, 4, block)?;
         if n < t.block {
             return Ok(());
         }
@@ -455,6 +473,34 @@ mod tests {
             (ack(3), vec![]),
         ]);
         assert_eq!(got, (Ok(()), file.clone(), None));
+        // Its answer and its errors are longer than a block, and an ACK is lost.
+        let small = Terms { block: 8, ..terms };
+        let request = b"\0\x01f\0octet\0tsize\x000\0blksize\x008\0timeout\x002\0";
+        let answer = b"\0\x06tsize\x0010\0blksize\x008\0timeout\x002\0";
+        for (last, want) in [
+            (block(2, b"90"), Ok(())),
+            (
+                b"\0\x05\0\x02Access violation\0".into(),
+                Err("Error code 2"),
+            ),
+        ] {
+            let mut script = vec![
+                (request.into(), answer.into()),
+                (ack(0), answer.into()),
+                (ack(0), block(1, b"12345678")),
+                (ack(1), last),
+            ];
+            script.extend(want.is_ok().then(|| (ack(2), vec![])));
+            let (address, server) = serve(script);
+            let mut out = Vec::new();
+            let got = get(&[address], b"f", true, &mut out, Some(small), None);
+            server.join().unwrap();
+            let got = got.map_err(|e| e.to_string());
+            match want {
+                Ok(()) => assert_eq!((got, &out[..]), (Ok(()), &b"1234567890"[..])),
+                Err(text) => assert!(got.unwrap_err().starts_with(text)),
+            }
+        }
         // It asks for more than it may, or for nothing.
         for (answer, error) in [
             (
@@ -493,5 +539,35 @@ mod tests {
             put(&[address], b"f", true, &file[..], Some(terms), None).unwrap();
             server.join().unwrap();
         }
+    }
+    /// The first block is lost, and the server repeats its answer more often than a
+    /// packet goes out.
+    #[test]
+    fn a_lost_block_goes_out_again() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(WAIT)).unwrap();
+        let address = server.local_addr().unwrap();
+        let run = move || {
+            let mut packet = [0; 600];
+            let (_, client) = server.recv_from(&mut packet).unwrap();
+            for _ in 0..40 {
+                let answer = b"\0\x06timeout\x001\0";
+                server.send_to(answer, client).unwrap();
+            }
+            for _ in 0..2 {
+                let (n, _) = server.recv_from(&mut packet).unwrap();
+                assert_eq!(packet[..n], block(1, b"w"));
+            }
+            server.send_to(&ack(1), client).unwrap();
+        };
+        let server = thread::spawn(run);
+        let terms = Terms {
+            block: 512,
+            wait: 1,
+            size: 1,
+            known: &|_| (),
+        };
+        put(&[address], b"f", true, &b"w"[..], Some(terms), None).unwrap();
+        server.join().unwrap();
     }
 }

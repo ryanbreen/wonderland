@@ -941,11 +941,18 @@ second option says, the connection ends. The third turns the probes off.
 .B \-\-tcp\-fastopen
 Send the first data with the packet that opens the connection, once the server has
 allowed that before. This works on Linux, and other systems open the connection as usual.
-A server that refuses such a connection gives status 56.
+A server that refuses such a connection gives status 56. An FTP or SMTP server without
+TLS speaks first, so a connection to one opens as usual, where the original curl waits for
+the server until its time is over.
 .TP
 .B \-\-mptcp
 Let the connection use several paths at once, with a server that can. Without support
 in the system, the connection fails with status 7.
+.PP
+These options are about new connections. A later transfer after
+.B \-\-next
+goes over a connection that is open already, whatever these options say, as in the
+original.
 .TP
 .B \-\-tftp\-blksize N
 Ask a TFTP server for blocks of N bytes, from 8 to 65464. Without this option, or with a

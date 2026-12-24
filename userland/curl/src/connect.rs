@@ -542,11 +542,13 @@ fn found_names(name: &[u8], port: u16, found: &[SocketAddr]) {
     }
 }
 
-/// Connect to a server or a proxy by the end of the time for connecting.
+/// Connect to a server or a proxy by the end of the time for connecting. `leads`
+/// tells that this side is the first to send something.
 fn open(
     opts: &Options,
     shared: &Shared,
     (name, port): (&[u8], u16),
+    leads: bool,
     dns: Error,
     end: Instant,
     info: &mut Report,
@@ -563,7 +565,8 @@ fn open(
     let ports = opts.get("local-port").and_then(crate::options::ports);
     let kind = Kind {
         multipath: opts.has("mptcp"),
-        early: opts.has("tcp-fastopen"),
+        // A server that speaks first would never hear of the connection.
+        early: leads && opts.has("tcp-fastopen"),
     };
     let tcp = match ports {
         None => {
@@ -1030,7 +1033,8 @@ pub(crate) fn reach(
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        let stream = open(opts, shared, server, unknown(&host), end, info)?;
+        let leads = !matches!(info.scheme, Some("ftp" | "smtp"));
+        let stream = open(opts, shared, server, leads, unknown(&host), end, info)?;
         info.connects += 1;
         return Ok(Reached {
             wire: Box::new(stream.clone()),
@@ -1047,7 +1051,15 @@ pub(crate) fn reach(
     // not get another for ever.
     let mut shake = Handshake::default();
     'fresh: loop {
-        let connection = open(opts, shared, (&first.host, first.port), dns, end, info)?;
+        let connection = open(
+            opts,
+            shared,
+            (&first.host, first.port),
+            true,
+            dns,
+            end,
+            info,
+        )?;
         info.connects += 1;
         let mut wire: Wire = Box::new(connection.clone());
         let mut two = false;

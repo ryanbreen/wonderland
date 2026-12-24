@@ -57,6 +57,14 @@ fn sample() -> Vec<u8> {
     }
     out
 }
+/// Gives a few bytes at a time.
+struct Pieces<'a>(&'a [u8]);
+impl Read for Pieces<'_> {
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        let n = out.len().min(self.0.len()).min(1 + self.0.len() % 7);
+        self.0.read(&mut out[..n])
+    }
+}
 /// The files are what brotli(1) made of the sample, with -q 11 -w 16, and with
 /// -q 5 -w 10.
 #[test]
@@ -71,13 +79,6 @@ fn streams_of_the_original() {
         assert!(decode(stream, &mut out).unwrap());
         assert!(out == sample);
         // Whatever comes in pieces gives the same.
-        struct Pieces<'a>(&'a [u8]);
-        impl Read for Pieces<'_> {
-            fn read(&mut self, out: &mut [u8]) -> Result<usize> {
-                let n = out.len().min(self.0.len()).min(1 + self.0.len() % 7);
-                self.0.read(&mut out[..n])
-            }
-        }
         out.clear();
         assert!(decode(Pieces(stream), &mut out).unwrap());
         assert!(out == sample);
@@ -95,22 +96,64 @@ fn streams_of_the_original() {
         }
     }
 }
-/// Streams that are written by hand, each field as its value and its bits, and
-/// None for the way to the next byte.
+/// A stream that is written by hand, each field as its value and its bits, and None
+/// for the way to the next byte.
+fn written(fields: &[Option<(usize, usize)>]) -> Vec<u8> {
+    let mut bits = Vec::new();
+    for field in fields {
+        match field {
+            Some((value, width)) => bits.extend((0..*width).map(|i| value >> i & 1)),
+            None => bits.resize(bits.len().next_multiple_of(8), 0),
+        }
+    }
+    let byte = |bits: &[usize]| bits.iter().rev().fold(0, |sum, bit| sum << 1 | *bit as u8);
+    bits.chunks(8).map(byte).collect()
+}
+/// A long stream takes no more memory when its input comes in small pieces, each
+/// of them good for less than goes out at once.
+#[test]
+fn memory_of_a_slow_stream() {
+    const EACH: usize = 60_000;
+    const COUNT: usize = 100;
+    let header = [
+        // A window of 64 KiB, and the last meta-block, with 6 digits of its size.
+        (0, 1),
+        (1, 2),
+        (2, 2),
+        (EACH * COUNT - 1, 24),
+        // One type of block in each category, no direct distances, one mode, and
+        // one code for literals and for distances.
+        (0, 3 + 6 + 2 + 2),
+        // Codes of one symbol, which take no bits: the literal, the command for 4
+        // literals and a copy with 24 more bits of length, and the last distance.
+        (1, 4),
+        (usize::from(b'a'), 8),
+        (1, 4),
+        (384 + (4 << 3) + 7, 10),
+        (1, 4),
+        (0, 6),
+    ];
+    let command = (EACH - 4 - COPIES[23].1, 24);
+    let fields: Vec<_> = header
+        .into_iter()
+        .chain([command; COUNT])
+        .map(Some)
+        .collect();
+    let input = written(&fields);
+    let mut out = Vec::new();
+    let mut stream = Stream::open(Pieces(&input), &mut out).unwrap();
+    assert!(stream.block().unwrap());
+    let kept = stream.output.data.len();
+    assert!(kept < 2 * PART + EACH, "{kept}");
+    stream.output.send().unwrap();
+    assert!(out == [b'a'; EACH * COUNT]);
+}
+/// The rules about headers, metadata, and the end.
 #[test]
 fn small_streams() {
     fn decoded(fields: &[Option<(usize, usize)>]) -> std::result::Result<Vec<u8>, ErrorKind> {
-        let mut bits = Vec::new();
-        for field in fields {
-            match field {
-                Some((value, width)) => bits.extend((0..*width).map(|i| value >> i & 1)),
-                None => bits.resize(bits.len().next_multiple_of(8), 0),
-            }
-        }
-        let byte = |bits: &[usize]| bits.iter().rev().fold(0, |sum, bit| sum << 1 | *bit as u8);
-        let stream: Vec<u8> = bits.chunks(8).map(byte).collect();
         let mut out = Vec::new();
-        let whole = decode(&stream[..], &mut out).map_err(|e| e.kind())?;
+        let whole = decode(&written(fields)[..], &mut out).map_err(|e| e.kind())?;
         assert!(whole);
         Ok(out)
     }

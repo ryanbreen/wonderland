@@ -1920,6 +1920,31 @@
       }
     },
     {
+      "id": "web-kept-settings",
+      "argv": [
+        "-s",
+        "-A",
+        "t",
+        "-w",
+        " %{num_connects}\\n",
+        "http://127.0.0.1:29433/a",
+        "--next",
+        "-s",
+        "-A",
+        "t",
+        "-w",
+        " %{num_connects}\\n",
+        "--mptcp",
+        "--tcp-fastopen",
+        "--no-keepalive",
+        "http://127.0.0.1:29433/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-quiet",
       "argv": [
         "--no-progress-meter",
