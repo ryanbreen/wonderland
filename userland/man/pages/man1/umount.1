@@ -75,6 +75,11 @@ Helpers for file systems, such as umount.nfs and umount.fuse, are not run: the
 kernel is asked directly. A file system that needs its helper to end cleanly
 wants the helper to be run by hand.
 .PP
+A mount that another one covers, at its own directory or at one above, cannot be
+detached by its path. This version reports that as a failure and leaves both, also
+with \-A and with the filters of \-a. Other versions detach the one on top, which
+nobody named.
+.PP
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS
 On macOS and FreeBSD the mount table comes from the kernel's mount list.

@@ -74,7 +74,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_mount::Mount;
-use std::{ffi::OsStr, fs::File, os::unix::ffi::OsStrExt, path::Path};
+use std::{collections::HashMap, ffi::OsStr, fs::File, os::unix::ffi::OsStrExt, path::Path};
 
 /// What this asks of the kernel.
 trait System {
@@ -121,6 +121,60 @@ fn say(pieces: &[&[u8]]) -> io::Result<()> {
     io::stderr().write_all(&[b"umount: ", &pieces.concat()[..], b"\n"].concat())
 }
 
+/// The mounts of the table, and which of them are gone by now.
+struct Mounts<'a> {
+    rows: &'a [Mount],
+    parents: Vec<Option<usize>>,
+    gone: Vec<bool>,
+}
+impl<'a> Mounts<'a> {
+    fn new(rows: &'a [Mount]) -> Self {
+        let ids: HashMap<_, _> = (0..rows.len())
+            .filter_map(|i| Some((rows[i].id?, i)))
+            .collect();
+        let parent = |row: &Mount| ids.get(&row.parent?).copied();
+        Self {
+            rows,
+            parents: rows.iter().map(parent).collect(),
+            gone: vec![false; rows.len()],
+        }
+    }
+    /// Whether the path of a mount leads to another one, which is mounted over it or
+    /// over a directory above it. umount(2) would detach that one instead.
+    fn covered(&self, row: usize) -> bool {
+        // From the mount up to the root of the tree.
+        let mut line = vec![row];
+        while let Some(above) = self.parents[line[line.len() - 1]] {
+            if line.contains(&above) {
+                break;
+            }
+            line.push(above);
+        }
+        let target = Path::new(&self.rows[row].target);
+        (0..self.rows.len()).any(|other| {
+            let over = match self.rows[other].id {
+                Some(_) => self.parents[other].is_some_and(|on| line.contains(&on)),
+                // Without IDs the table's order says which one came later.
+                None => other > row,
+            };
+            over && !self.gone[other]
+                && !line.contains(&other)
+                && target.starts_with(&self.rows[other].target)
+        })
+    }
+    /// The lowest one of the mounts that are stacked on one directory.
+    fn lowest(&self, mut row: usize) -> usize {
+        for _ in 0..self.rows.len() {
+            let below = self.parents[row].filter(|&i| i != row);
+            match below.filter(|&i| self.rows[i].target == self.rows[row].target) {
+                Some(below) => row = below,
+                None => break,
+            }
+        }
+        row
+    }
+}
+
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let namespace = p.options.iter().rev().find(|o| o.name == "namespace");
     if let Some(namespace) = namespace.and_then(|o| o.value) {
@@ -164,13 +218,9 @@ fn dispatch(
     let root = system.root();
     let mut ok = false;
     let mut failed = false;
-    let mut done = vec![false; rows.len()];
-    let mut detach = |i: usize| -> io::Result<bool> {
+    let mut mounts = Mounts::new(rows);
+    let ignored = |i: usize| {
         let row = &rows[i];
-        if done[i] {
-            return Ok(true);
-        }
-        let target = row.target.as_bytes();
         let ignored = match types {
             Some(t) => !bu_mount::matches(t, &row.kind),
             None => {
@@ -181,11 +231,24 @@ fn dispatch(
             }
         };
         let options = row.options.as_bytes();
-        if ignored || all && test.is_some_and(|list| !bu_mount::options_match(list, options)) {
+        ignored || all && test.is_some_and(|list| !bu_mount::options_match(list, options))
+    };
+    let mut done = vec![false; rows.len()];
+    let mut detach = |mounts: &mut Mounts, i: usize| -> io::Result<bool> {
+        let row = &rows[i];
+        if done[i] {
+            return Ok(true);
+        }
+        let target = row.target.as_bytes();
+        if ignored(i) {
             if all && has("verbose") {
                 writeln!(out, "{:<25}: ignored", row.target.display())?;
             }
             return Ok(true);
+        }
+        if mounts.covered(i) {
+            say(&[target, b": covered by another mount."])?;
+            return Ok(false);
         }
         let mut read_only = false;
         if !has("fake") {
@@ -203,6 +266,7 @@ fn dispatch(
             }
         }
         done[i] = true;
+        mounts.gone[i] = !read_only;
         ok = true;
         if has("verbose") {
             let what = if read_only {
@@ -235,9 +299,16 @@ fn dispatch(
         }
         Ok(true)
     };
+    // The next one that nothing covers, or that is left alone anyway. Those that stay
+    // covered come last, to be reported.
+    let next = |mounts: &Mounts, left: &mut Vec<usize>| {
+        let free = |&i: &usize| mounts.gone[i] || ignored(i) || !mounts.covered(i);
+        (!left.is_empty()).then(|| left.remove(left.iter().position(free).unwrap_or(0)))
+    };
     if all {
-        for i in (0..rows.len()).rev() {
-            failed |= !detach(i)?
+        let mut left = (0..rows.len()).rev().collect();
+        while let Some(i) = next(&mounts, &mut left) {
+            failed |= !detach(&mut mounts, i)?
         }
     }
     for &arg in &p.operands {
@@ -250,10 +321,11 @@ fn dispatch(
             }
         };
         let target = full.as_deref().map(Path::as_os_str).unwrap_or(arg);
-        let Some(i) = rows
-            .iter()
-            .rposition(|m| m.target == target || !recursive && m.source == arg)
-        else {
+        let named = |m: &Mount| m.target == target || !recursive && m.source == arg;
+        let found = (0..rows.len())
+            .rev()
+            .find(|&i| named(&rows[i]) && !mounts.gone[i] && !mounts.covered(i));
+        let Some(i) = found.or_else(|| rows.iter().rposition(named)) else {
             // A network source such as //server/share names no local file,
             // so an unresolved operand is an error only when no table row
             // carries it. The reference then stops with status 1 for a user,
@@ -284,14 +356,14 @@ fn dispatch(
         } else {
             vec![i]
         };
-        let order: Vec<usize> = if recursive {
-            let below = |&start| bu_mount::descendants(rows, start);
+        let mut left: Vec<usize> = if recursive {
+            let below = |&start| bu_mount::descendants(rows, mounts.lowest(start));
             starts.iter().flat_map(below).collect()
         } else {
             starts
         };
-        for index in order {
-            if !detach(index)? {
+        while let Some(index) = next(&mounts, &mut left) {
+            if !detach(&mut mounts, index)? {
                 failed = true;
                 break;
             }
@@ -348,7 +420,11 @@ mod tests {
         5 0 0:1 / /c rw - ufs x rw\n6 0 0:9 / /mnt/share rw - smbfs //server/share rw\n";
 
     fn calls(args: &[&str], busy: bool) -> (u8, Vec<String>) {
-        let rows = bu_mount::parse(TABLE, true).unwrap();
+        calls_in(TABLE, args, busy)
+    }
+
+    fn calls_in(table: &[u8], args: &[&str], busy: bool) -> (u8, Vec<String>) {
+        let rows = bu_mount::parse(table, true).unwrap();
         let args: Vec<OsString> = args.iter().map(Into::into).collect();
         let p = bu_opt::getopt_native(OPTIONS, &args).unwrap();
         let mut fake = Fake {
@@ -386,6 +462,27 @@ mod tests {
                 ),
                 "{args:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_mount_that_covers_another_stays() {
+        // B lies over the second mount of A, and D over the directory of the third.
+        let table = b"1 0 0:1 / / rw - x root rw\n2 1 0:2 / /a rw - x A rw\n\
+            3 1 0:2 / /b ro - x A rw\n4 3 0:3 / /b rw - x B rw\n5 1 0:4 / /c rw - x C rw\n\
+            6 5 0:2 / /c/d ro - x A rw\n7 5 0:5 / /c rw - x D rw\n";
+        for (args, status, expected) in [
+            (&["-Ac", "/a"][..], 64, &["/a"][..]),
+            (&["-a", "-O", "ro"], 32, &[]),
+            (&["-c", "/c/d"], 32, &[]),
+            (&["-c", "/b"], 0, &["/b"]),
+            (&["-c", "/b", "/b"], 0, &["/b", "/b"]),
+            (&["-Rc", "/b"], 0, &["/b", "/b"]),
+            (&["-Rc", "/c"], 0, &["/c", "/c/d", "/c"]),
+            (&["-a"], 0, &["/c", "/c/d", "/c", "/b", "/b", "/a", "/"]),
+        ] {
+            let expected = expected.iter().map(|t| format!("{t} 0")).collect();
+            assert_eq!(calls_in(table, args, false), (status, expected), "{args:?}");
         }
     }
 
