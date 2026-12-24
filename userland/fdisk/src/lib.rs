@@ -240,7 +240,7 @@ fn number(s: &str, default: usize) -> Result<usize> {
         s.parse().map_err(|_| invalid())
     }
 }
-fn edit(f: &mut std::fs::File, path: &[u8], mut t: Table, out: &mut impl Write) -> Result<()> {
+fn edit(f: &mut std::fs::File, path: &[u8], mut t: Table, out: &mut impl Write) -> Result<u8> {
     let tty = Console::enter()?;
     writeln!(out, "\nPartition editor for regular images.")?;
     writeln!(out, "Edits stay in memory until you write.")?;
@@ -256,7 +256,7 @@ fn edit(f: &mut std::fs::File, path: &[u8], mut t: Table, out: &mut impl Write) 
                     t.slots[i] = None;
                     writeln!(out, "Partition {} has been deleted.", i + 1)?
                 }
-                "p" => sfdisk::list(out, path, f.metadata()?.len() as usize, Some(&t))?,
+                "p" => sfdisk::list(out, path, bu_probe::size(f)? as usize, Some(&t))?,
                 "t" => {
                     let i = tty.select(&t, out)?;
                     let kind = loop {
@@ -303,9 +303,21 @@ fn edit(f: &mut std::fs::File, path: &[u8], mut t: Table, out: &mut impl Write) 
         match cmd.as_str() {
             "w" => {
                 t.save(f)?;
-                return writeln!(out, "The partition table has been altered.");
+                writeln!(out, "The partition table has been altered.")?;
+                let Some(result) = bu_probe::reread(f)? else {
+                    return Ok(0);
+                };
+                writeln!(out, "Calling ioctl() to re-read partition table.")?;
+                if let Err(e) = result {
+                    out.flush()?;
+                    sfdisk::change::reread_failed(&e)?;
+                    writeln!(out, "\n{}\n", sfdisk::change::STALE)?;
+                    return Ok(1);
+                }
+                writeln!(out, "Syncing disks.\n")?;
+                return Ok(0);
             }
-            "q" => return Ok(()),
+            "q" => return Ok(0),
             _ => {}
         }
     }
@@ -315,12 +327,33 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     if !list && p.operands.len() != 1 {
         return Err(Error::other("expected one image"));
     }
-    for &path in &p.operands {
-        let mut f = match sfdisk::open(name, path, !list)? {
-            Some(f) => f,
-            None => return Ok(1),
+    if p.operands.is_empty() {
+        return sfdisk::list_disks(name, out).map(|_| 0);
+    }
+    let mut status = 0;
+    for (i, &path) in p.operands.iter().enumerate() {
+        if i > 0 {
+            writeln!(out, "\n")?
+        }
+        // A disk in use can still be edited, as with the reference, after a
+        // warning: a partition may be added next to those in use.
+        let busy = !list && matches!(bu_probe::in_use(Path::new(path)), Ok(Some(_)));
+        let opened = if busy {
+            sfdisk::change::open_shared(name, path)?
+        } else {
+            sfdisk::open(name, path, !list)?
         };
-        let len = f.metadata()?.len() as usize;
+        let Some(mut f) = opened else {
+            status = 1;
+            continue;
+        };
+        if busy {
+            writeln!(
+                io::stderr(),
+                "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n"
+            )?;
+        }
+        let len = bu_probe::size(&f)? as usize;
         let t = Table::load(&mut f)?;
         if t.as_ref().is_some_and(|t| t.sectors != len / 512) {
             if !list {
@@ -337,9 +370,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             };
             match edit(&mut f, path.as_bytes(), t, out) {
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(0),
-                r => r?,
+                r => return r,
             }
         }
     }
-    Ok(0)
+    Ok(status)
 }

@@ -1338,6 +1338,7 @@ name = "bu-part"
 version = "0.1.0"
 dependencies = [
  "bu-crc",
+ "bu-probe",
  "bu-sys",
  "bu-uuid",
 ]
@@ -1362,6 +1363,8 @@ dependencies = [
 name = "bu-probe"
 version = "0.1.0"
 dependencies = [
+ "bu-mount",
+ "bu-sys",
  "bu-uuid",
 ]
 
@@ -4284,6 +4287,7 @@ dependencies = [
  "bu-diag",
  "bu-mount",
  "bu-opt",
+ "bu-part",
  "bu-probe",
  "bu-sys",
 ]

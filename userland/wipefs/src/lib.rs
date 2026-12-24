@@ -8,15 +8,36 @@ use std::{
 };
 const OPTIONS: &[Spec] = &[
     Spec::new("all", Some('a'), Arg::Flag),
+    Spec::new("backup", Some('b'), Arg::Optional),
+    Spec::new("force", Some('f'), Arg::Flag),
+    Spec::new("json", Some('J'), Arg::Flag),
     Spec::new("no-act", Some('n'), Arg::Flag),
-    Spec::new("offset", Some('o'), Arg::Required),
-    Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("noheadings", Some('i'), Arg::Flag),
+    Spec::new("offset", Some('o'), Arg::Required),
+    Spec::new("output", Some('O'), Arg::Required),
+    Spec::new("parsable", Some('p'), Arg::Flag),
+    Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("types", Some('t'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: wipefs [-anqi] [-o OFFSET] [-t TYPES] IMAGE...\nList signatures by default. Erasure changes only the identifying bytes.\n  -a, --all        Remove filesystem signatures and preserve partition tables\n  -n, --no-act     Show the operation without writing\n  -o, --offset N   Select a signature by decimal or hexadecimal offset\n  -q, --quiet      Omit erasure reports\n  -i, --noheadings Omit column names\n  -t, --types LIST Select comma-separated types\n  -h, --help     Show this guide\n  -V, --version  Show the version\n";
+const HELP: &str = "Usage: wipefs [OPTIONS] DEVICE...
+List the signatures on block devices and image files. Erasure changes only the
+identifying bytes, and refuses a device that is mounted or in use.
+  -a, --all            Erase every signature
+  -o, --offset N       Erase the signature at this decimal or 0x offset
+  -t, --types LIST     Only these comma-separated types, or none of them after no
+  -b, --backup[=DIR]   Keep the erased bytes in DIR, the home folder by default
+  -f, --force          Erase partition tables that are not on a whole disk
+  -n, --no-act         Show the operation without writing
+  -q, --quiet          Omit erasure reports
+  -i, --noheadings     Omit column names
+  -J, --json           Show the list as JSON
+  -O, --output LIST    Choose UUID, LABEL, LENGTH, TYPE, OFFSET, USAGE, and DEVICE
+  -p, --parsable       Print offset,uuid,label,type lines
+  -h, --help           Show this guide
+  -V, --version        Show the version
+";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("wipefs");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -44,45 +65,128 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-use std::{os::unix::ffi::OsStrExt, path::Path};
+use std::{
+    ffi::OsStr,
+    fs::{File, OpenOptions},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+    },
+    path::Path,
+};
+const COLUMNS: [&str; 7] = [
+    "UUID", "LABEL", "LENGTH", "TYPE", "OFFSET", "USAGE", "DEVICE",
+];
+
+/// Whether partition tables on this device are its own: it is a disk, not a
+/// partition or an image file.
+fn whole_disk(file: &File) -> io::Result<bool> {
+    let meta = file.metadata()?;
+    let (major, minor) = bu_mount::device(meta.rdev());
+    Ok(meta.file_type().is_block_device()
+        && !bu_probe::entry::is_partition(Path::new("/"), major, minor))
+}
+
+/// Keep the bytes about to be erased, as `wipefs-NAME-OFFSET.bak`. A failure
+/// carries the name of the file.
+fn back_up(
+    dir: &OsStr,
+    device: &Path,
+    sig: &bu_probe::Signature,
+) -> Result<(), (OsString, io::Error)> {
+    let mut name = OsString::from("wipefs-");
+    name.push(device.file_name().unwrap_or(device.as_os_str()));
+    name.push(format!("-0x{:08x}.bak", sig.offset));
+    let path = Path::new(dir).join(name);
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&path);
+    file.and_then(|mut f| f.write_all(&sig.bytes))
+        .map_err(|e| (path.into_os_string(), e))
+}
+
+fn text(out: &mut impl Write, value: &[u8]) -> io::Result<()> {
+    write!(out, "\"")?;
+    for c in String::from_utf8_lossy(value).chars() {
+        match c {
+            '"' | '\\' => write!(out, "\\{c}")?,
+            c if c < ' ' => write!(out, "\\u{:04x}", c as u32)?,
+            c => write!(out, "{c}")?,
+        }
+    }
+    write!(out, "\"")
+}
+
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let has = |n| p.options.iter().any(|o| o.name == n);
-    if p.operands.is_empty() || has("all") && has("offset") {
-        return Err(io::Error::other("expected an image and one selection mode"));
+    let value = |n| {
+        p.options
+            .iter()
+            .rev()
+            .find(|o| o.name == n)
+            .and_then(|o| o.value)
+    };
+    let complain = |parts: &[&[u8]]| -> io::Result<u8> {
+        let line = [b"wipefs: ".as_slice(), &parts.concat(), b"\n"].concat();
+        io::stderr().write_all(&line)?;
+        Ok(1)
+    };
+    if p.operands.is_empty() {
+        complain(&[b"no device specified"])?;
+        writeln!(io::stderr(), "Try 'wipefs --help' for more information.")?;
+        return Ok(1);
+    }
+    if has("all") && has("offset") {
+        return complain(&[b"mutually exclusive arguments: --output --all --offset"]);
     }
     let erase = has("all") || has("offset");
     let write = erase && !has("no-act");
     let mut offsets = Vec::new();
     for opt in p.options.iter().filter(|o| o.name == "offset") {
-        let value = opt.value.unwrap();
+        let value = opt.value.unwrap_or_default();
         let s = value.to_str().unwrap_or("");
         match s
             .strip_prefix("0x")
             .map_or_else(|| s.parse::<u64>(), |v| u64::from_str_radix(v, 16))
         {
             Ok(n) => offsets.push(n),
+            // The reference quotes the value's bytes (case bad-offset).
             Err(_) => {
-                // The reference quotes the value's bytes (case bad-offset).
-                let message = [
-                    b"wipefs: invalid offset argument: '" as &[u8],
+                return complain(&[
+                    b"invalid offset argument: '",
                     value.as_bytes(),
-                    b"': Invalid argument\n",
-                ];
-                io::stderr().write_all(&message.concat())?;
-                return Ok(1);
+                    b"': Invalid argument",
+                ])
             }
         }
     }
-    let types = p
-        .options
-        .iter()
-        .find(|o| o.name == "types")
-        .and_then(|o| o.value);
-    let mut rows = Vec::new();
-    if !has("noheadings") {
-        rows.push(["DEVICE", "OFFSET", "TYPE", "UUID", "LABEL"].map(|s| s.as_bytes().to_vec()))
+    let mut columns = Vec::new();
+    match value("output") {
+        None => columns.extend(["DEVICE", "OFFSET", "TYPE", "UUID", "LABEL"]),
+        Some(list) => {
+            for name in list.as_bytes().split(|&b| b == b',') {
+                let known = COLUMNS
+                    .iter()
+                    .find(|c| c.as_bytes().eq_ignore_ascii_case(name));
+                let Some(column) = known else {
+                    return complain(&[b"unknown column: ", name]);
+                };
+                columns.push(*column);
+            }
+        }
     }
-    let head = rows.len();
+    let home = std::env::var_os("HOME");
+    let backup = match (has("backup"), value("backup"), &home) {
+        (false, ..) => None,
+        (_, Some(dir), _) => Some(dir),
+        (_, None, Some(home)) => Some(home.as_os_str()),
+        _ => return complain(&[b"failed to create a signature backup, $HOME undefined"]),
+    };
+    let types = value("types");
+    let mut rows = Vec::new();
     for name in &p.operands {
         let path = Path::new(name);
         let mut file = match bu_probe::image(path, write) {
@@ -91,19 +195,17 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             // and missing-bytes); the name keeps its bytes.
             Err(e) if e.raw_os_error().is_some() => {
                 let reason = bu_diag::file_error(&e);
-                let message = [
-                    b"wipefs: error: " as &[u8],
+                return complain(&[
+                    b"error: ",
                     name.as_bytes(),
                     b": probing initialization failed: ",
                     reason.as_bytes(),
-                    b"\n",
-                ];
-                io::stderr().write_all(&message.concat())?;
-                return Ok(1);
+                ]);
             }
             Err(e) => return Err(e),
         };
-        let mut seen = Vec::new();
+        let nested = erase && !has("force") && !whole_disk(&file)?;
+        let (mut seen, mut spared, mut reread) = (Vec::new(), false, false);
         loop {
             let signatures = bu_probe::probe(&mut file)?;
             let mut removed = false;
@@ -116,38 +218,44 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 }
                 seen.push(sig.offset);
                 if !erase {
-                    let device = path.file_name().unwrap_or(name);
-                    rows.push([
-                        device.as_bytes().to_vec(),
-                        format!("{:#x}", sig.offset).into_bytes(),
-                        sig.kind.as_bytes().to_vec(),
-                        sig.uuid.into_bytes(),
-                        sig.label,
-                    ]);
+                    let device = path.file_name().unwrap_or(name).as_bytes().to_vec();
+                    rows.push((device, sig));
                     continue;
                 }
-                if sig.partition {
+                if sig.partition && nested {
                     if !has("quiet") {
-                        writeln!(
-                            io::stderr(),
-                            "wipefs: ignoring nested \"{}\" partition table on image",
-                            sig.kind
-                        )?;
+                        complain(&[
+                            name.as_bytes(),
+                            b": ignoring nested \"",
+                            sig.kind.as_bytes(),
+                            b"\" partition table on non-whole disk device",
+                        ])?;
                     }
+                    spared = true;
                     continue;
                 }
                 if write {
+                    if let Some(dir) = backup {
+                        if let Err((name, e)) = back_up(dir, path, &sig) {
+                            return complain(&[
+                                name.as_bytes(),
+                                b": failed to create a signature backup: ",
+                                bu_diag::file_error(&e).as_bytes(),
+                            ]);
+                        }
+                    }
                     bu_probe::erase(&mut file, &sig)?;
-                    removed = true
+                    removed = true;
+                    reread |= sig.partition;
                 }
                 if !has("quiet") {
+                    let count = sig.bytes.len();
+                    let noun = if count == 1 { "byte was" } else { "bytes were" };
                     out.write_all(name.as_bytes())?;
                     write!(
                         out,
-                        ": {} bytes were erased at offset 0x{:08x} ({}):",
-                        sig.bytes.len(),
-                        sig.offset,
-                        sig.kind
+                        ": {count} {noun} erased at offset 0x{:08x} ({}):",
+                        sig.offset, sig.kind
                     )?;
                     for b in &sig.bytes {
                         write!(out, " {b:02x}")?
@@ -159,24 +267,87 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 break;
             }
         }
-    }
-    if rows.len() > head {
-        let mut widths = [0; 5];
-        for row in &rows {
-            for (n, v) in row.iter().enumerate() {
-                widths[n] = widths[n].max(v.len())
-            }
+        if spared && !has("quiet") {
+            complain(&[b"Use the --force option to force erase."])?;
         }
-        for row in rows {
-            let last = row.iter().rposition(|s| !s.is_empty()).unwrap_or(0);
-            for i in 0..=last {
-                out.write_all(&row[i])?;
-                if i < last {
-                    out.write_all(&vec![32; widths[i] + 1 - row[i].len()])?
+        if write {
+            file.sync_all()?;
+        }
+        if reread {
+            if let Some(result) = bu_probe::reread(&file)? {
+                if !has("quiet") {
+                    out.write_all(name.as_bytes())?;
+                    let text = result
+                        .as_ref()
+                        .map_or_else(bu_diag::file_error, |_| "Success".into());
+                    writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
                 }
             }
+        }
+    }
+    if erase || rows.is_empty() && !has("json") {
+        return Ok(0);
+    }
+    let cell = |device: &[u8], sig: &bu_probe::Signature, column: &str| -> Vec<u8> {
+        match column {
+            // The table's own identifier is not a file system's UUID.
+            "UUID" if sig.partition => Vec::new(),
+            "UUID" => sig.uuid.clone().into_bytes(),
+            "LABEL" => sig.label.clone(),
+            "LENGTH" => sig.bytes.len().to_string().into_bytes(),
+            "TYPE" => sig.kind.into(),
+            "OFFSET" => format!("{:#x}", sig.offset).into_bytes(),
+            "USAGE" if sig.partition => b"partition-table".to_vec(),
+            "USAGE" if sig.kind == "swap" => b"other".to_vec(),
+            "USAGE" => b"filesystem".to_vec(),
+            _ => device.to_vec(),
+        }
+    };
+    if has("json") {
+        write!(out, "{{\n   \"signatures\": [")?;
+        for (i, (device, sig)) in rows.iter().enumerate() {
+            write!(out, "{}{{", if i > 0 { "," } else { "\n      " })?;
+            for (j, column) in columns.iter().enumerate() {
+                let comma = if j > 0 { "," } else { "" };
+                write!(out, "{comma}\n         \"{}\": ", column.to_lowercase())?;
+                let value = cell(device, sig, column);
+                if value.is_empty() {
+                    write!(out, "null")?
+                } else {
+                    text(out, &value)?
+                }
+            }
+            write!(out, "\n      }}")?;
+        }
+        writeln!(out, "\n   ]\n}}")?;
+        return Ok(0);
+    }
+    if has("parsable") {
+        for (device, sig) in &rows {
+            let line = ["OFFSET", "UUID", "LABEL", "TYPE"].map(|c| cell(device, sig, c));
+            out.write_all(&line.join(&b','))?;
             writeln!(out)?
         }
+        return Ok(0);
+    }
+    let mut table: Vec<Vec<Vec<u8>>> = Vec::new();
+    if !has("noheadings") {
+        table.push(columns.iter().map(|c| c.as_bytes().to_vec()).collect())
+    }
+    for (device, sig) in &rows {
+        table.push(columns.iter().map(|c| cell(device, sig, c)).collect())
+    }
+    let widths: Vec<_> = (0..columns.len())
+        .map(|i| table.iter().map(|row| row[i].len()).max().unwrap_or(0))
+        .collect();
+    for row in table {
+        for (i, value) in row.iter().enumerate() {
+            out.write_all(value)?;
+            if i + 1 < row.len() {
+                write!(out, "{:1$}", "", widths[i] + 1 - value.len())?
+            }
+        }
+        writeln!(out)?
     }
     Ok(0)
 }

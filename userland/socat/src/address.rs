@@ -92,7 +92,7 @@ pub(super) fn output(
             let f = if append {
                 File::options().read(true).append(true).open(name)?
             } else {
-                bu_probe::image(name, true)?
+                bu_probe::image_file(name, true)?
             };
             if !f.metadata()?.is_file() {
                 return Err(io::Error::other("expected a regular file"));

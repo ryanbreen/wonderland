@@ -6,7 +6,7 @@ use std::{
 };
 
 use bu_diag::Diagnostics;
-const HELP:&str="Usage: mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]\n  -t, --type TYPE  Select mkfs.TYPE (default ext2)\n  -V, --verbose    Show the command. Twice prints it without running it.\nFilesystem options follow the type. Only regular image files are accepted.\n  -h, --help     Show this guide\n      --version  Show the version\n";
+const HELP:&str="Usage: mkfs [-V] [-t TYPE] [OPTIONS] IMAGE [BLOCKS]\n  -t, --type TYPE  Select mkfs.TYPE (default ext2)\n  -V, --verbose    Show the command. Twice prints it without running it.\nFilesystem options follow the type. The image is a block device or an existing file.\n  -h, --help     Show this guide\n      --version  Show the version\n";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("mkfs");
     if let Err(e) = bu_sys::default_sigpipe() {

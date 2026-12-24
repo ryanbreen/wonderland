@@ -107,7 +107,7 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
     } = opt;
     if !matches!(size, 1024 | 2048 | 4096)
         || !(32..=(1usize << 32) / size).contains(&blocks)
-        || blocks * size > f.metadata()?.len() as usize
+        || blocks * size > bu_probe::size(f)? as usize
         || !(0.0..=50.0).contains(&percent)
     {
         return Err(bad());
@@ -173,7 +173,8 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
     let len = label.len().min(16);
     sb[120..120 + len].copy_from_slice(&label[..len]);
     let mut descriptors = vec![0; desc * size];
-    write(f, 0, &[0; 2048])?;
+    // The whole of the first blocks, so that no older signature is left there.
+    write(f, 0, &vec![0; size.max(2048)])?;
     for g in 0..groups {
         let base = first + g * per;
         let n = (blocks - base).min(per);

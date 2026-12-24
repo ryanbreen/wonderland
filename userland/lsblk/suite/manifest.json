@@ -36,6 +36,190 @@
       "fixture": "disk",
       "source": "gnu"
     },
-    {"id": "column", "argv": ["--sysroot", "root", "-o", "BOGUS"], "fixture": "disk", "source": "gnu"}
+    {
+      "id": "column",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-o",
+        "BOGUS"
+      ],
+      "fixture": "disk",
+      "source": "gnu"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-J",
+        "-o",
+        "NAME,MAJ:MIN,RO,TYPE,SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "json-fs",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-J",
+        "-b",
+        "-o",
+        "NAME,SIZE,MOUNTPOINTS"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "pairs",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-P",
+        "-o",
+        "NAME,MAJ:MIN,SIZE,TYPE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-r",
+        "-o",
+        "NAME,SIZE,MOUNTPOINTS"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "list-sorted",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-x",
+        "SIZE",
+        "-o",
+        "NAME,SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "tree-size",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-T",
+        "-o",
+        "SIZE,NAME"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "shell",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-y",
+        "-P",
+        "-o",
+        "NAME,MAJ:MIN"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "exclude",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-e",
+        "8",
+        "-o",
+        "NAME"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "include",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-I",
+        "8",
+        "-o",
+        "NAME,SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "both-lists",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-I",
+        "8",
+        "-e",
+        "8"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "bad-list",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-e",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "bad-sort",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-x",
+        "FOO"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "nodeps",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-d",
+        "-n",
+        "-o",
+        "NAME"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "dedup",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-E",
+        "MAJ",
+        "-o",
+        "NAME"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    }
   ]
 }

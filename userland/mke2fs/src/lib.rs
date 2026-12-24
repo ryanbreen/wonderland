@@ -119,9 +119,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let [path, rest @ ..] = p.operands.as_slice() else {
         return Err(Error::other("missing image"));
     };
+    if bu_probe::refuse_in_use(None, Path::new(path), "will not make a filesystem here!")? {
+        return Ok(1);
+    }
     let mut file = bu_probe::image(Path::new(path), true)?;
     let bytes = match rest {
-        [] => file.metadata()?.len() as usize,
+        [] => bu_probe::size(&file)? as usize,
         [n] => {
             let s = n.to_str().ok_or_else(|| Error::other("invalid size"))?;
             let (num, mult) = match s.as_bytes().last().map(u8::to_ascii_lowercase) {

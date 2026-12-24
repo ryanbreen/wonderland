@@ -8,23 +8,65 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: sfdisk [OPTIONS] IMAGE
-Read a sector-based partition script from standard input.
-  -d, --dump    Print a reusable script
-  -J, --json    Describe the table in JSON
-  -l, --list    Display partitions
-  -q, --quiet   Omit progress messages
-  -h, --help    Show this guide
-  --version     Show the package version
+const HELP: &str = "Usage: sfdisk [OPTIONS] DISK [[-N] PARTITION]
+       sfdisk COMMAND DISK [PARTITION [VALUE]]
+Read a sector-based partition script from standard input. DISK is a block
+device or an image file.
+Commands:
+  -A, --activate DISK [N...]     List or set the bootable partitions, - for none
+      --delete DISK [N...]       Delete all or the named partitions
+  -d, --dump DISK                Print a reusable script
+  -F, --list-free DISK...        Show the unpartitioned areas
+  -g, --show-geometry DISK...    Show cylinders, heads, and sectors
+  -J, --json DISK                Describe the table in JSON
+  -l, --list [DISK...]           Display partitions, of every disk by default
+  -s, --show-size [DISK...]      Show sizes in units of 1024 bytes
+  -T, --list-types               List the partition types, of GPT with -X gpt
+  -V, --verify DISK...           Check the table
+      --disk-id DISK [ID]        Print or change the disk identifier
+      --part-attrs DISK N [LIST] Print or change GPT attributes
+      --part-label DISK N [NAME] Print or change a GPT partition name
+      --part-type DISK N [TYPE]  Print or change a partition type
+      --part-uuid DISK N [UUID]  Print or change a GPT partition UUID
+Options:
+  -a, --append          Keep the partitions that are there
+  -f, --force           Write to a disk that is in use
+  -N, --partno N        Change one partition
+  -n, --no-act          Do everything except write
+      --no-reread       Do not check whether the disk is in use
+      --no-tell-kernel  Do not have the kernel read the new table
+  -q, --quiet           Omit progress messages
+  -X, --label TYPE      Create a dos or gpt table
+  -h, --help            Show this guide
+  -v, --version         Show the package version
 Use label: dos or label: gpt before the partition lines.
 ";
 const OPTIONS: &[Spec] = &[
-    Spec::new("list", Some('l'), Arg::Flag),
+    Spec::new("activate", Some('A'), Arg::Flag),
+    Spec::new("append", Some('a'), Arg::Flag),
+    Spec::new("delete", None, Arg::Flag),
+    Spec::new("disk-id", None, Arg::Flag),
     Spec::new("dump", Some('d'), Arg::Flag),
+    Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("json", Some('J'), Arg::Flag),
+    Spec::new("label", Some('X'), Arg::Required),
+    Spec::new("list", Some('l'), Arg::Flag),
+    Spec::new("list-free", Some('F'), Arg::Flag),
+    Spec::new("list-types", Some('T'), Arg::Flag),
+    Spec::new("no-act", Some('n'), Arg::Flag),
+    Spec::new("no-reread", None, Arg::Flag),
+    Spec::new("no-tell-kernel", None, Arg::Flag),
+    Spec::new("part-attrs", None, Arg::Flag),
+    Spec::new("part-label", None, Arg::Flag),
+    Spec::new("part-type", None, Arg::Flag),
+    Spec::new("part-uuid", None, Arg::Flag),
+    Spec::new("partno", Some('N'), Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
+    Spec::new("show-geometry", Some('g'), Arg::Flag),
+    Spec::new("show-size", Some('s'), Arg::Flag),
+    Spec::new("verify", Some('V'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", None, Arg::Flag),
+    Spec::new("version", Some('v'), Arg::Flag),
 ];
 pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let prog = argv.next().unwrap_or_default();
@@ -58,9 +100,9 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_part::{random, Partition, Table};
+pub mod change;
 use bu_uuid::Uuid;
 use std::ffi::OsStr;
-use std::io::BufRead;
 fn invalid() -> Error {
     Error::other("invalid partition script")
 }
@@ -130,30 +172,8 @@ pub fn kind(gpt: bool, s: &str) -> Result<String> {
         ))
     }
 }
-fn description(s: &str) -> &'static str {
-    match s {
-        "1" => "FAT12",
-        "27" => "Hidden NTFS WinRE",
-        "a5" => "FreeBSD",
-        "e" => "FAT16 (LBA)",
-        "21686148-6449-6E6F-744E-656564454649" => "BIOS boot",
-        "E3C9E316-0B5C-4DB8-817D-F92DF00215AE" => "Microsoft reserved",
-        "44479540-F297-41B2-9AF7-D131D5F0458A" => "Linux root (x86)",
-        "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709" => "Linux root (x86-64)",
-        "933AC7E1-2EB4-4F13-B844-0E14E2AEF915" => "Linux home",
-        "83" => "Linux",
-        "82" => "Linux swap / Solaris",
-        "7" => "HPFS/NTFS/exFAT",
-        "b" => "W95 FAT32",
-        "c" => "W95 FAT32 (LBA)",
-        "6" => "FAT16",
-        "5" => "Extended",
-        "ef" => "EFI (FAT-12/16/32)",
-        _ => TYPES
-            .iter()
-            .find(|t| t.2 == s || t.0 == s)
-            .map_or("unknown", |t| t.3),
-    }
+fn description(gpt: bool, s: &str) -> &'static str {
+    bu_part::types::name(gpt, s).unwrap_or("unknown")
 }
 pub fn sectors(s: &str) -> Result<usize> {
     let s = s.trim_start_matches('+');
@@ -169,21 +189,28 @@ pub fn sectors(s: &str) -> Result<usize> {
     };
     n.checked_mul(mult).ok_or_else(invalid)
 }
+/// The sectors that a new partition takes from `start` through `last`. At the
+/// end of a GPT disk it stops at a multiple of the alignment, as in the
+/// reference.
+pub fn whole(t: &Table, start: usize, last: usize) -> usize {
+    let end = last - last % t.grain();
+    if t.gpt && last == t.last && end > start {
+        end - start
+    } else {
+        (last + 1).saturating_sub(start)
+    }
+}
+/// The first and last sector that a new partition gets by default: those of the
+/// first free area, or of the largest one on a GPT disk.
 pub fn space(t: &Table) -> Result<(usize, usize)> {
-    let grain = if t.sectors >= 8192 { 2048 } else { 1 };
-    let mut start = t.first.max(grain);
-    let mut parts: Vec<_> = t.parts().map(|(_, p)| (p.start, p.size)).collect();
-    parts.sort_unstable();
-    for (at, n) in parts {
-        if start < at {
-            return Ok((start, at - 1));
-        }
-        start = (at + n).next_multiple_of(grain)
-    }
-    if start > t.last {
-        return Err(invalid());
-    }
-    Ok((start, t.last))
+    let gaps = gaps(t);
+    let best = if t.gpt {
+        gaps.iter().rev().max_by_key(|(_, n)| *n)
+    } else {
+        gaps.first()
+    };
+    let &(start, n) = best.ok_or_else(|| Error::other("no free sectors available"))?;
+    Ok((start, start + n - 1))
 }
 const FLAGS: [&str; 3] = [
     "RequiredPartition",
@@ -246,22 +273,29 @@ fn fields(line: &str) -> Result<Vec<&str>> {
         Ok(parts)
     }
 }
-fn add(t: &mut Table, slot: Option<usize>, line: &str) -> Result<()> {
+/// Add the partition a script line describes, and give its number. `was` is the
+/// partition the line changes, whose fields it keeps where it is silent.
+fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -> Result<usize> {
     let i = slot
         .or_else(|| t.slots.iter().position(Option::is_none))
         .ok_or_else(invalid)?;
     if t.slots.get(i).is_none_or(Option::is_some) {
         return Err(invalid());
     }
-    let mut p = Partition {
-        start: 0,
-        size: 0,
-        kind: kind(t.gpt, "")?,
-        boot: false,
-        uuid: random()?,
-        name: String::new(),
-        attributes: 0,
+    let mut p = match &was {
+        Some(p) => p.clone(),
+        None => Partition {
+            start: 0,
+            size: 0,
+            kind: kind(t.gpt, "")?,
+            boot: false,
+            uuid: random()?,
+            name: String::new(),
+            attributes: 0,
+        },
     };
+    // `+` takes all the room there is, even for a partition that has a size.
+    let mut fill = was.is_none();
     let named = line.contains('=');
     let mut start = None;
     let mut size = None;
@@ -270,6 +304,9 @@ fn add(t: &mut Table, slot: Option<usize>, line: &str) -> Result<()> {
         parts = line.split_whitespace().collect()
     }
     for (j, field) in parts.into_iter().enumerate() {
+        if j == 1 && !named && field == "+" {
+            fill = true;
+        }
         if matches!(field, "" | "-" | "+") {
             continue;
         }
@@ -287,7 +324,7 @@ fn add(t: &mut Table, slot: Option<usize>, line: &str) -> Result<()> {
         };
         match key {
             "start" => start = Some(sectors(v)?),
-            "size" if v == "+" => {}
+            "size" if v == "+" => fill = true,
             "size" => size = Some(sectors(v)?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
             "bootable" if !t.gpt => p.boot = true,
@@ -302,107 +339,23 @@ fn add(t: &mut Table, slot: Option<usize>, line: &str) -> Result<()> {
             _ => return Err(invalid()),
         }
     }
-    p.start = match start {
-        Some(n) => n,
-        None => space(t)?.0,
+    p.start = match (start, &was) {
+        (Some(n), _) => n,
+        (None, Some(was)) => was.start,
+        _ => space(t)?.0,
     };
     let end = t
         .parts()
         .filter_map(|(_, q)| (q.start > p.start).then_some(q.start))
         .min()
         .unwrap_or(t.last.saturating_add(1));
-    p.size = size.unwrap_or(end.saturating_sub(p.start));
+    p.size = match size {
+        Some(size) => size,
+        None if fill => whole(t, p.start, end - 1),
+        None => p.size,
+    };
     t.slots[i] = Some(p);
-    t.validate()
-}
-fn script(n: usize, gpt: bool, path: &[u8], input: impl BufRead) -> Result<Table> {
-    let mut t = Table::new(n, gpt)?;
-    let mut total = 0;
-    let mut seen = false;
-    for line in io::Read::take(input, 65537).split(b'\n') {
-        let line = line?;
-        total += line.len() + 1;
-        if total > 65536 {
-            return Err(Error::other("script exceeds 64 KiB"));
-        }
-        let mut bytes = line.trim_ascii();
-        if bytes.is_empty() || bytes.starts_with(b"#") {
-            continue;
-        }
-        let mut slot = None;
-        // A dump may be restored to a differently named image. The device
-        // prefix has no authority to redirect writes away from the operand.
-        if bytes.starts_with(b"device:") {
-            continue;
-        }
-        if let Some(rest) = bytes
-            .strip_prefix(path)
-            .filter(|r| r.contains(&b':'))
-            .or_else(|| {
-                let colon = bytes.iter().position(|b| *b == b':')?;
-                let prefix = bytes[..colon].trim_ascii_end();
-                let digits = prefix
-                    .iter()
-                    .rev()
-                    .take_while(|b| b.is_ascii_digit())
-                    .count();
-                (digits > 0 && !prefix.contains(&b'=')).then_some(&bytes[prefix.len() - digits..])
-            })
-        {
-            let k = rest.iter().position(|b| *b == b':').ok_or_else(invalid)?;
-            let suffix = std::str::from_utf8(&rest[..k])
-                .map_err(|_| invalid())?
-                .trim()
-                .trim_start_matches('p');
-            slot = Some(
-                suffix
-                    .parse::<usize>()
-                    .map_err(|_| invalid())?
-                    .checked_sub(1)
-                    .ok_or_else(invalid)?,
-            );
-            bytes = rest[k + 1..].trim_ascii()
-        }
-        let line = std::str::from_utf8(bytes).map_err(|_| invalid())?;
-        if let Some((h, v)) = line.split_once(':').filter(|(key, _)| !key.contains('=')) {
-            if t.parts().next().is_some() {
-                return Err(invalid());
-            }
-            let v = v.trim();
-            match h.trim() {
-                "label" => {
-                    t = Table::new(
-                        n,
-                        match v {
-                            "gpt" => true,
-                            "dos" | "mbr" => false,
-                            _ => return Err(invalid()),
-                        },
-                    )?;
-                    seen = true
-                }
-                "label-id" => t.id = v.into(),
-                "unit" if v == "sectors" => {}
-                "sector-size" if v == "512" => {}
-                "grain" if matches!(v, "512" | "1048576") => {}
-                "first-lba" => t.first = sectors(v)?,
-                "last-lba" => t.last = sectors(v)?,
-                "table-length" if v == "128" => {}
-                _ => return Err(invalid()),
-            }
-            continue;
-        }
-        if line == "write" {
-            break;
-        }
-        add(&mut t, slot, line)?;
-        seen = true
-    }
-    if !seen {
-        return Err(invalid());
-    }
-    t.validate()?;
-    Ok(t)
+    t.validate().map(|_| i + 1)
 }
 fn node(path: &[u8], i: usize) -> Vec<u8> {
     let mut b = path.to_vec();
@@ -424,7 +377,7 @@ fn quoted(out: &mut impl Write, bytes: &[u8]) -> Result<()> {
     write!(out, "\"")
 }
 fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> {
-    let small = t.sectors < 10240;
+    let small = t.grain() == 1;
     if json {
         write!(out,"{{\n   \"partitiontable\": {{\n      \"label\": \"{}\",\n      \"id\": \"{}\",\n      \"device\": ",t.label(),t.id)?;
         quoted(out, path)?;
@@ -477,7 +430,10 @@ fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> 
         if small {
             writeln!(out, "grain: 512")?
         }
-        writeln!(out, "sector-size: 512\n")?;
+        writeln!(out, "sector-size: 512")?;
+        if t.parts().next().is_some() {
+            writeln!(out)?
+        }
         for (i, p) in t.parts() {
             out.write_all(&node(path, i))?;
             write!(
@@ -513,16 +469,8 @@ fn human(bytes: usize, verbose: bool) -> String {
         unit += 1;
         v /= 1024.
     }
-    let number = format!(
-        "{v:.prec$}",
-        prec = if v.fract() == 0. {
-            0
-        } else if verbose {
-            2
-        } else {
-            1
-        }
-    );
+    let number = format!("{v:.prec$}", prec = if verbose { 2 } else { 1 });
+    let number = number.trim_end_matches('0').trim_end_matches('.');
     let suffix = if verbose {
         [" B", " KiB", " MiB", " GiB", " TiB"]
     } else {
@@ -531,27 +479,37 @@ fn human(bytes: usize, verbose: bool) -> String {
     format!("{number}{}", suffix[unit])
 }
 pub fn list(out: &mut impl Write, path: &[u8], bytes: usize, table: Option<&Table>) -> Result<()> {
+    head(out, path, bytes)?;
+    let Some(t) = table else { return Ok(()) };
+    identity(out, t)?;
+    parts(out, path, t)
+}
+fn head(out: &mut impl Write, path: &[u8], bytes: usize) -> Result<()> {
     write!(out, "Disk ")?;
     out.write_all(path)?;
-    writeln!(out,": {}, {bytes} bytes, {} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes",human(bytes,true),bytes/512)?;
-    let Some(t) = table else { return Ok(()) };
+    writeln!(out,": {}, {bytes} bytes, {} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes",human(bytes,true),bytes/512)
+}
+fn identity(out: &mut impl Write, t: &Table) -> Result<()> {
     writeln!(
         out,
         "Disklabel type: {}\nDisk identifier: {}",
         t.label(),
         t.id
-    )?;
+    )
+}
+fn parts(out: &mut impl Write, path: &[u8], t: &Table) -> Result<()> {
     let Some(width) = t.parts().map(|(i, _)| node(path, i).len()).max() else {
         return Ok(());
     };
-    let width = width.max(6);
-    let (mut a, mut b, mut n, mut h) = (5, 5, 7, 4);
+    let width = width.max(path.len() + 2).max(6);
+    let (mut a, mut b, mut n, mut h) = (5, 0, 7, 0);
     for (_, p) in t.parts() {
         a = a.max(p.start.to_string().len());
         b = b.max((p.start + p.size - 1).to_string().len());
         n = n.max(p.size.to_string().len());
         h = h.max(human(p.size * 512, false).len());
     }
+    (b, h) = (self::width(b, "End"), self::width(h, "Size"));
     write!(out, "\n{:<width$} ", "Device")?;
     if !t.gpt {
         write!(out, "Boot ")?
@@ -583,35 +541,145 @@ pub fn list(out: &mut impl Write, path: &[u8], bytes: usize, table: Option<&Tabl
         if !t.gpt {
             write!(out, "{:>2} ", p.kind)?
         }
-        writeln!(out, "{}", description(&p.kind))?
+        writeln!(out, "{}", description(t.gpt, &p.kind))?
     }
     Ok(())
 }
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
+    let mut mode = change::Mode::default();
+    let mut plan = change::Plan::Replace(None);
     let mut action = "";
-    let mut quiet = false;
     for o in &p.options {
-        if o.name == "quiet" {
-            quiet = true
-        } else if action.is_empty() {
-            action = o.name
-        } else {
-            return Err(invalid());
+        match o.name {
+            "quiet" => mode.quiet = true,
+            "no-act" => mode.no_act = true,
+            "force" => mode.force = true,
+            "no-reread" => mode.unchecked = true,
+            "no-tell-kernel" => mode.silent = true,
+            "append" => plan = change::Plan::Append,
+            "partno" => {
+                let value = o.value.unwrap_or_default();
+                match value.to_str().and_then(|s| s.parse().ok()) {
+                    Some(n) if n > 0 => plan = change::Plan::One(n),
+                    _ => {
+                        let text: &[&[u8]] = &[
+                            b"failed to parse partition number: '",
+                            value.as_bytes(),
+                            b"'",
+                        ];
+                        report(name, text)?;
+                        return Ok(1);
+                    }
+                }
+            }
+            "label" => {
+                let value = o.value.unwrap_or_default();
+                let gpt = match value.as_bytes() {
+                    b"gpt" => true,
+                    b"dos" | b"mbr" => false,
+                    _ => {
+                        report(name, &[b"unsupported label '", value.as_bytes(), b"'"])?;
+                        return Ok(1);
+                    }
+                };
+                plan = change::Plan::Replace(Some(gpt))
+            }
+            other if action.is_empty() || action == other => action = other,
+            _ => return Err(Error::other("only one command may be given")),
         }
     }
-    if p.operands.is_empty() && action == "list" {
-        return Ok(0);
+    match action {
+        "list-types" => {
+            let gpt = matches!(plan, change::Plan::Replace(Some(true)));
+            writeln!(out, "Id  Name\n")?;
+            for (code, name) in bu_part::types::table(gpt) {
+                writeln!(out, "{code:>2}  {name}")?;
+            }
+            return Ok(0);
+        }
+        "list" | "show-size" if p.operands.is_empty() => {
+            for (path, bytes) in disks()? {
+                if action == "show-size" {
+                    out.write_all(path.as_os_str().as_bytes())?;
+                    writeln!(out, ": {:>9}", bytes / 1024)?;
+                }
+            }
+            if action == "list" {
+                list_disks(name, out)?;
+            }
+            return Ok(0);
+        }
+        "delete" | "activate" | "disk-id" | "part-type" | "part-label" | "part-uuid"
+        | "part-attrs" => return change::action(name, action, &p.operands, mode, out),
+        _ => {}
     }
-    if p.operands.len() != 1 && action != "list" {
-        return Err(Error::other("expected one image"));
+    let Some(&path) = p.operands.first() else {
+        report(name, &[b"no disk device specified"])?;
+        return Ok(1);
+    };
+    if matches!(action, "" | "dump" | "json") && p.operands.len() > 1 {
+        return Err(Error::other("unexpected arguments"));
     }
+    if action.is_empty() {
+        let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
+            return Ok(1);
+        };
+        let table = Table::load(&mut f)?;
+        if table
+            .as_ref()
+            .is_some_and(|t| t.sectors as u64 != bu_probe::size(&f).unwrap_or(0) / 512)
+        {
+            return Err(Error::other("cannot edit a displaced GPT backup"));
+        }
+        return change::from_script(&mut f, table, path.as_bytes(), plan, mode, out);
+    }
+    let mut status = 0;
+    let mut shown = false;
     for &path in &p.operands {
-        let status = process(name, path, action, quiet, out)?;
-        if status != 0 {
-            return Ok(status);
+        let mut text = Vec::new();
+        status = status.max(process(name, path, action, mode.quiet, &mut text)?);
+        if text.is_empty() {
+            continue;
         }
+        if std::mem::replace(&mut shown, true) {
+            match action {
+                "list" | "list-free" => writeln!(out, "\n")?,
+                "verify" => writeln!(out, " ")?,
+                _ => {}
+            }
+        }
+        out.write_all(&text)?
     }
-    Ok(0)
+    Ok(status)
+}
+/// The whole disks that the kernel lists, without RAM disks. The reference
+/// leaves out nothing but devices of its own choosing, and shows RAM disks.
+pub fn disks() -> Result<Vec<(std::path::PathBuf, u64)>> {
+    let root = Path::new("/");
+    let mut found = Vec::new();
+    for d in bu_probe::devices::list(root)? {
+        let dir = root.join(format!("sys/dev/block/{}:{}", d.major, d.minor));
+        if d.major == 1 || dir.join("partition").exists() {
+            continue;
+        }
+        found.push((d.path(root), d.bytes))
+    }
+    Ok(found)
+}
+/// Show every disk that can be read, two empty lines apart.
+pub fn list_disks(name: &str, out: &mut impl Write) -> Result<()> {
+    let mut first = true;
+    for (path, _) in disks()? {
+        let mut text = Vec::new();
+        if process(name, path.as_os_str(), "list", false, &mut text)? != 0 {
+            continue;
+        }
+        if !std::mem::take(&mut first) {
+            writeln!(out, "\n")?
+        }
+        out.write_all(&text)?
+    }
+    Ok(())
 }
 /// Write the reference's diagnostic, `NAME: MESSAGE`, keeping the bytes of
 /// the image name inside MESSAGE.
@@ -625,7 +693,14 @@ fn report(name: &str, message: &[&[u8]]) -> Result<()> {
 /// reported as the reference reports it (`cannot open NAME: REASON`, cases
 /// missing and missing-bytes) and gives `None`; the caller exits with status 1.
 pub fn open(name: &str, path: &OsStr, write: bool) -> Result<Option<std::fs::File>> {
-    match bu_probe::image(Path::new(path), write) {
+    report_open(name, path, bu_probe::image(Path::new(path), write))
+}
+fn report_open(
+    name: &str,
+    path: &OsStr,
+    opened: Result<std::fs::File>,
+) -> Result<Option<std::fs::File>> {
+    match opened {
         Ok(f) => Ok(Some(f)),
         Err(e) if e.raw_os_error().is_some() => {
             let reason = bu_diag::file_error(&e);
@@ -645,44 +720,135 @@ fn process(
     quiet: bool,
     out: &mut impl Write,
 ) -> Result<u8> {
-    let Some(mut f) = open(name, path, action.is_empty())? else {
+    let Some(mut f) = open(name, path, false)? else {
         return Ok(1);
     };
-    let len = f.metadata()?.len() as usize;
+    let len = bu_probe::size(&f)? as usize;
+    let path = path.as_bytes();
+    if action == "show-size" {
+        writeln!(out, "{}", len / 1024)?;
+        return Ok(0);
+    }
+    if action == "show-geometry" {
+        out.write_all(path)?;
+        let cylinders = len / 512 / (255 * 63);
+        writeln!(out, ": {cylinders} cylinders, 255 heads, 63 sectors/track")?;
+        return Ok(0);
+    }
     let table = Table::load(&mut f)?;
     if table.as_ref().is_some_and(|t| t.sectors != len / 512) {
-        if action.is_empty() {
-            return Err(Error::other("cannot edit a displaced GPT backup"));
-        }
         writeln!(io::stderr(), "GPT backup is not at the end of the image")?;
     }
-    let path = path.as_bytes();
-    match action {
-        "list" => list(out, path, len, table.as_ref()).map(|_| 0),
-        "dump" | "json" => match &table {
-            Some(t) => dump(out, t, path, action == "json").map(|_| 0),
-            // Cases no-table and json-no-table.
-            None => {
-                report(
-                    name,
-                    &[path, b": does not contain a recognized partition table"],
-                )?;
-                Ok(1)
-            }
-        },
-        _ => {
-            let t = script(
-                len / 512,
-                table.is_some_and(|t| t.gpt),
-                path,
-                io::stdin().lock(),
-            )?;
-            t.save(&mut f)?;
-            if !quiet {
-                list(out, path, len, Some(&t))?;
-                writeln!(out, "The partition table has been altered.")?;
-            }
-            Ok(0)
+    let Some(t) = &table else {
+        if action == "list" {
+            return list(out, path, len, None).map(|_| 0);
         }
+        // Cases no-table and json-no-table.
+        report(
+            name,
+            &[path, b": does not contain a recognized partition table"],
+        )?;
+        return Ok(1);
+    };
+    match action {
+        "list" => list(out, path, len, table.as_ref())?,
+        "list-free" => free(out, t, path)?,
+        "verify" if quiet => {}
+        "verify" => {
+            let gaps = gaps(t);
+            let left: usize = gaps.iter().map(|(_, n)| n).sum();
+            out.write_all(path)?;
+            writeln!(out, ":\nNo errors detected.")?;
+            if t.gpt {
+                writeln!(
+                    out,
+                    "Header version: 1.0\nUsing {} out of 128 partitions.\nA total of {left} free sectors is available in {} segment{}.",
+                    t.parts().count(),
+                    gaps.len(),
+                    if gaps.len() == 1 { "" } else { "s" }
+                )?
+            } else {
+                // The reference counts from the usual first partition on.
+                let used: usize = t.parts().map(|(_, p)| p.size).sum();
+                let left = t.sectors.saturating_sub(2048 + used);
+                if left > 0 {
+                    writeln!(out, "Remaining {left} unallocated 512-byte sectors.")?
+                }
+            }
+        }
+        _ => dump(out, t, path, action == "json")?,
     }
+    Ok(0)
+}
+/// The free areas, as (start, sectors), from their first aligned sector. One at
+/// the end of the disk that is no larger than the alignment is left out.
+pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
+    let grain = t.grain();
+    let mut start = t.first.max(grain);
+    let mut taken: Vec<_> = t.parts().map(|(_, p)| (p.start, p.size)).collect();
+    taken.sort_unstable();
+    taken.push((t.last + 1, 0));
+    let mut found = Vec::new();
+    for (at, n) in taken {
+        if start < at && (n > 0 || at - start > grain) {
+            found.push((start, at - start))
+        }
+        start = start.max((at + n).next_multiple_of(grain))
+    }
+    found
+}
+/// The width of a column of numbers: its heading's when every value is shorter
+/// than that, and otherwise at least five.
+fn width(data: usize, title: &str) -> usize {
+    if data < title.len() {
+        title.len()
+    } else {
+        data.max(5)
+    }
+}
+/// The table of free areas, as `sfdisk --list-free` and fdisk's F show it.
+pub fn free(out: &mut impl Write, t: &Table, path: &[u8]) -> Result<()> {
+    let gaps = gaps(t);
+    let total: usize = gaps.iter().map(|(_, n)| n).sum();
+    write!(out, "Unpartitioned space ")?;
+    out.write_all(path)?;
+    writeln!(
+        out,
+        ": {}, {} bytes, {total} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes",
+        human(total * 512, true),
+        total * 512
+    )?;
+    if gaps.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<_> = gaps
+        .iter()
+        .map(|&(at, n)| {
+            [
+                at.to_string(),
+                (at + n - 1).to_string(),
+                n.to_string(),
+                human(n * 512, false),
+            ]
+        })
+        .collect();
+    let titles = ["Start", "End", "Sectors", "Size"];
+    let widths: Vec<_> = (0..4)
+        .map(|i| {
+            let data = rows.iter().map(|r| r[i].len()).max().unwrap_or(0);
+            width(data, titles[i])
+        })
+        .collect();
+    writeln!(out)?;
+    let mut line = |cells: [&str; 4]| {
+        let cells: Vec<_> = (0..4)
+            .map(|i| format!("{:>1$}", cells[i], widths[i]))
+            .collect();
+        writeln!(out, "{}", cells.join(" "))
+    };
+    line(titles)?;
+    for r in &rows {
+        line([&r[0], &r[1], &r[2], &r[3]])?
+    }
+    Ok(())
 }

@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
 };
 const HELP: &str = "Usage: mkfs.fat [-F BITS] [-n LABEL] [-s SECTORS] IMAGE [KIB]
-Format a regular file with two FAT copies and 512-byte sectors.
+Format a block device or an image file with two FAT copies and 512-byte sectors.
   -F BITS     Select FAT12, FAT16, or FAT32 using 12, 16, or 32
   -n LABEL    Set the volume name (up to 11 bytes)
   -s SECTORS  Use a power of two from 1 through 128 per cluster
@@ -124,6 +124,19 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let [path, rest @ ..] = p.operands.as_slice() else {
         return Err(Error::other("missing image"));
     };
+    if matches!(
+        bu_probe::in_use(Path::new(path)),
+        Ok(Some(bu_probe::Use::Mounted))
+    ) {
+        let line = [
+            name.as_bytes(),
+            b": ",
+            path.as_bytes(),
+            b" contains a mounted filesystem.\n",
+        ];
+        io::stderr().write_all(&line.concat())?;
+        return Ok(1);
+    }
     let mut file = match bu_probe::image(Path::new(path), true) {
         Ok(file) => file,
         // The reference's line, with the name's bytes (mkfs-msdos cases
@@ -144,7 +157,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         Err(e) => return Err(e),
     };
     let total = match rest {
-        [] => file.metadata()?.len() as usize / 512,
+        [] => bu_probe::size(&file)? as usize / 512,
         [n] => n
             .to_str()
             .and_then(|s| s.parse::<usize>().ok())
@@ -152,6 +165,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             .ok_or_else(|| Error::other("invalid block count"))?,
         _ => return Err(Error::other("extra operand")),
     };
+    if bu_probe::sector(&file)? != 512 {
+        return Err(Error::other(
+            "only devices with 512-byte sectors are supported",
+        ));
+    }
     let serial = match id {
         Some(v) => v,
         None => {
