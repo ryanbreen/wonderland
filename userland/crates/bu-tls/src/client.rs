@@ -113,7 +113,13 @@ impl<S: Read + Write> Client<S> {
             Trust::System => Judge::System,
             #[cfg(not(target_os = "macos"))]
             Trust::System => {
-                system = cert::anchors()?;
+                let found = cert::anchors();
+                // Without a store no one vouches for the server, which is
+                // only worth a note here.
+                system = match doubt {
+                    Some(_) => found.unwrap_or_default(),
+                    None => found?,
+                };
                 Judge::Roots(&system)
             }
             Trust::Only(named) => Judge::Roots(&named.0),

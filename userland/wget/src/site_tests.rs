@@ -919,6 +919,50 @@ fn a_file_kept_from_ftp_has_no_links() {
 }
 
 #[test]
+fn a_redirect_to_ftp_keeps_the_first_name() {
+    // CVE-2016-4971: the server must not choose the name of a startup file.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let files = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let data = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = data.local_addr().unwrap().port();
+        let port = format!("227 (127,0,0,1,{},{})", port >> 8, port & 255);
+        let mut stream = listener.accept().unwrap().0;
+        let mut input = BufReader::new(stream.try_clone().unwrap());
+        stream.write_all(b"220 ready\r\n").unwrap();
+        loop {
+            let mut line = String::new();
+            if input.read_line(&mut line).unwrap() == 0 {
+                return;
+            }
+            let reply = match line.trim_end() {
+                "PWD" => "257 \"/\"",
+                "PASV" => &port,
+                "SIZE .profile" => "213 5",
+                "RETR .profile" => {
+                    data.accept().unwrap().0.write_all(b"body\n").unwrap();
+                    "150 file\r\n226 done"
+                }
+                line if line.starts_with("USER") => "331 word",
+                line if line.starts_with("PASS") => "230 in",
+                _ => "200 ok",
+            };
+            stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
+        }
+    });
+    let site = Site::new(move |_, _| {
+        let field = format!("Location: ftp://{files}/.profile\r\n");
+        status("302 Found", &field)
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/note", site.origin);
+    assert_eq!(wget(&["-qt1", "-T4", &dir, &url]), 0);
+    assert_eq!(site.read("note"), "body\n");
+    assert!(!site.dir().join(".profile").exists());
+    server.join().unwrap();
+}
+
+#[test]
 fn a_reply_to_the_head_method_has_no_body() {
     let site = Site::new(|line, _| match line {
         "HEAD /old" => status("302 Found", "Location: /new\r\n"),
