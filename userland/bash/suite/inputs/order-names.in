@@ -1,0 +1,9 @@
+printf '<%s>' *; echo
+printf '<%s>' */; echo
+[[ é < ez && E- > e- && ch > cz ]] && echo one
+[[ a-b < ab || ab < a-b ]] && echo two
+[[ á < â || á > â ]] || echo equal
+[ ch '<' cz ] && echo bytes
+LC_COLLATE=C
+printf '<%s>' *; echo
+[[ ch < cz ]] && echo bytes

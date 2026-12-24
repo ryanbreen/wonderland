@@ -1,0 +1,9 @@
+case é in [a-d]) echo 1 ;; [d-e]) echo 2 ;; esac
+for c in A b B c C d e E é ē 1; do
+    [[ $c == [a-c] ]] && printf 'on %s\n' $c
+    [[ $c == [[.a.]-c] ]] && printf 'named %s\n' $c
+done
+shopt -u globasciiranges
+for c in A b B c C d e E é ē 1; do [[ $c == [a-c] ]] && printf 'off %s\n' $c; done
+printf '<%s>' [b-d]*; echo
+x=aBcDe; echo ${x//[b-d]/_} ${x#[A-a]}
