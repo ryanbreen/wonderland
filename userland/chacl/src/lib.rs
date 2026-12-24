@@ -6,7 +6,7 @@
 //! acl_get_file(3) and acl_set_file(3) report it. Each failure adds one to
 //! the exit status.
 #![forbid(unsafe_code)]
-use bu_acl::{from_text, short_text, Acl};
+use bu_acl::{from_text, short_text, Acl, Output};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -46,11 +46,9 @@ struct Run<'a> {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = argv.skip(1).collect();
-    let stdout = io::stdout();
-    let mut out = io::BufWriter::new(stdout.lock());
+    let mut out = Output::new(bu_diag::FilterOutput);
     let status = run(&args, &mut out, &mut io::stderr());
-    let _ = out.flush();
-    ExitCode::from(status)
+    bu_diag::Diagnostics(NAME).finish(out.finish(), status)
 }
 
 fn usage(err: &mut dyn Write) -> u8 {

@@ -8,6 +8,7 @@
 //! 16-bit permissions, and a 32-bit ID. The tags are the acl(5) types.
 #![forbid(unsafe_code)]
 use std::ffi::OsString;
+use std::io::{self, BufWriter, Write};
 use std::os::unix::ffi::OsStrExt;
 
 pub const USER_OBJ: u16 = 0x01;
@@ -520,6 +521,40 @@ pub fn from_text(text: &[u8]) -> Option<Acl> {
         acl.0.push(Entry::new(tag, id, perm));
     }
     Some(acl)
+}
+
+/// Standard output, buffered, that remembers the first write it lost, so a
+/// command can finish its work and still not report success.
+pub struct Output<W: Write> {
+    out: BufWriter<W>,
+    lost: Option<io::Error>,
+}
+
+impl<W: Write> Output<W> {
+    pub fn new(out: W) -> Self {
+        Output { out: BufWriter::new(out), lost: None }
+    }
+    /// Write what is left, and answer for everything written.
+    pub fn finish(mut self) -> io::Result<()> {
+        let flushed = self.out.flush();
+        self.lost.map_or(flushed, Err)
+    }
+}
+
+impl<W: Write> Write for Output<W> {
+    /// Always takes the bytes; `finish` reports the ones that were lost.
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.lost.is_none() {
+            self.lost = self.out.write_all(bytes).err();
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.lost.is_none() {
+            self.lost = self.out.flush().err();
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
