@@ -39,8 +39,7 @@ following `bcapture --linux` observations. Image IDs are in `golden/ORACLE`.
   ioctls on stderr. Breenix reads its own snapshots and expects empty
   stderr for well-formed devices.
 
-The usbutils 018 observations in the review of #3900 cover two malformed
-configurations. In `broken`, the interface length is 0. Verbose output
+usbutils 018 was also run on two malformed configurations. In `broken`, the interface length is 0. Verbose output
 retains the device descriptor and warns about configuration 0. In `mixed`,
 device 002 has a six-byte endpoint descriptor. The plain listing includes
 both 002 and 005 without a warning. Both commands exit successfully.

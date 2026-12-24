@@ -333,7 +333,7 @@ fn native_queries_and_scan_error() -> io::Result<()> {
     assert!(scanned);
     assert_eq!(SignalSet::current()?, before);
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
-    // PU3-G0 made the terminal and signal-mask queries native.
+    // The terminal and signal-mask queries ask the host itself.
     let (_master, slave) = bu_sys::process::terminal_pair()?;
     bu_sys::terminal_attributes(slave.as_fd())?;
     let error = bu_sys::terminal_attributes(File::open("/")?.as_fd()).unwrap_err();

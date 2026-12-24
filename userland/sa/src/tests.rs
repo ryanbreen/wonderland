@@ -165,7 +165,7 @@ fn a_merge_that_cannot_read_a_summary_fails_and_keeps_both() {
     assert_eq!(fs::read(&sav).unwrap(), cc_row(), "the command totals are untouched");
     fs::remove_dir(&usr).unwrap();
 
-    // A summary that does not open: write-only, as the review found.
+    // A summary that does not open, because it is write-only.
     fs::set_permissions(&sav, fs::Permissions::from_mode(0o200)).unwrap();
     if File::open(&sav).is_err() {
         let (status, out, err) = call(&merge_args(&sav, &usr, &acct), b"");
@@ -203,7 +203,7 @@ fn a_merge_that_cannot_write_one_summary_changes_neither() {
 }
 
 /// Both replacements are staged, but the user summary will not rename into
-/// place (an immutable file, as the review found): the command summary goes
+/// place (as when it is an immutable file): the command summary goes
 /// back to its old totals, or is missing again if it was missing, so a
 /// retried merge never counts the same records twice.
 #[test]

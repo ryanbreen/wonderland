@@ -1,5 +1,6 @@
-//! Board interface from the published BusyBox adjtimex manual. Breenix
-//! applies a microsecond offset with adjtimex(2)'s finite single-shot slew.
+//! adjtimex(8), with the options of the published BusyBox manual page: -q, -o,
+//! -f, and -t. An offset in microseconds is applied with adjtimex(2)'s finite
+//! single-shot slew.
 #![forbid(unsafe_code)]
 use bu_sys::klog::{self as timex, Request, State};
 use std::{

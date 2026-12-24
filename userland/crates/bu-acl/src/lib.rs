@@ -2,10 +2,10 @@
 //! entries, their stored form, their text forms, and the rules a valid ACL
 //! keeps. bu-sys moves the stored form to and from a file.
 //!
-//! The stored form is the published layout that Linux and Breenix (PR #4422)
-//! keep in `system.posix_acl_access` and `system.posix_acl_default`: a
-//! little-endian version word of 2, then one record per entry of a 16-bit tag,
-//! 16-bit permissions, and a 32-bit ID. The tags are the acl(5) types.
+//! The stored form is the published layout that Linux and Breenix keep in
+//! `system.posix_acl_access` and `system.posix_acl_default`: a little-endian
+//! version word of 2, then one record per entry of a 16-bit tag, 16-bit
+//! permissions, and a 32-bit ID. The tags are the acl(5) types.
 #![forbid(unsafe_code)]
 use std::ffi::OsString;
 use std::io::{self, BufWriter, Write};

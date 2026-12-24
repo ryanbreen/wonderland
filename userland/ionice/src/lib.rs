@@ -152,7 +152,7 @@ fn run<'a>(
             }
         }
         // ioprio_set(2) resets with 0. Stock ionice -c 3 sends
-        // level 7 by default (idle readback 24583 in #3881).
+        // level 7 by default: ioprio_get(2) then answers 24583, 3 << 13 | 7.
         match class {
             0 => 0,
             IDLE => (IDLE << SHIFT) | level.unwrap_or(7),

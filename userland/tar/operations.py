@@ -1,4 +1,4 @@
-"""Run with a built Breenix tar. Exercise edits that need multiple invocations."""
+"""Run with the path of our built tar. Exercise edits that need multiple invocations."""
 import os
 from pathlib import Path
 import subprocess
