@@ -1,0 +1,4 @@
+a=(  1   "b  c"   [5]=x  # note
+ $(echo  q) ); declare -p a; f() { a=(  1   "b  c"
+  [5]=x   # note
+  y ); local -a b=( 1  2 ); }; declare -f f; f; declare -p a

@@ -1,0 +1,7 @@
+{prog}: line 1: ((: 1+: syntax error: operand expected (error token is "+")
+{prog}: line 1: let: 1+: syntax error: operand expected (error token is "+")
+{prog}: line 1: 1+: syntax error: operand expected (error token is "+")
+{prog}: line 2: 1/0: division by 0 (error token is "0")
+{prog}: line 3: a: bad array subscript
+{prog}: line 3: a: bad array subscript
+{prog}: line 5: let: expression expected

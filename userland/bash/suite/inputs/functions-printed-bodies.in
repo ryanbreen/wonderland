@@ -1,0 +1,23 @@
+f() { while read -r a; do
+  echo "$a"  # comment
+done < <(ls); if a
+then b; fi > x; { a & b; } 2>/dev/null; ( a; b ) >y
+}
+function g() (echo hi)
+h() for i in a; do b; done
+k() { cat <<EOF
+text
+EOF
+echo after; if x; then cat <<EOF
+in
+EOF
+fi
+}
+j() { a
+b &
+c; d; }
+m() { echo a &
+}
+n() { a && b & c || d; }
+declare -f f g h k j m n; f() { :; } >&2; declare -f f; declare -F; p() { function a-b { :; }; { x; } ; [[ a =~ b(c|d) ]]; [[ -z $a ]]; [[ x ]]; $((1+2)); a[1]=2 b; case x in esac; if (a) then b; fi; while ((x)); do :; done; echo \
+ joined; for x in; do y; done; }; declare -f p

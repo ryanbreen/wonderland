@@ -1,0 +1,22 @@
+f () 
+{ 
+    [[ -n x ]];
+    [[ ! -n x ]];
+    [[ -n x && -n $y ]];
+    [[ ( -n x ) ]];
+    [[ -n x ]]
+}
+f () 
+{ 
+    declare -a b=(1 2)
+}
+f () 
+{ 
+    local b=(1 2)
+}
+f () 
+{ 
+    local b=(1 2) c=3 d;
+    echo x;
+    export q=(1)
+}

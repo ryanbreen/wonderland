@@ -1,0 +1,1 @@
+x=str; x[1]=t; declare -p x; echo ${x[@]:0:1} ${x[@]:1}; set -- "${x[@]}"; echo $#; e=(); set -- "${e[@]}"; echo $#; set -- x"${e[@]}"y; echo $# $1; f=("" ""); set -- "${f[@]}"; echo $#; echo "${#f[*]}"

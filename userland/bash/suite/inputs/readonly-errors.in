@@ -1,0 +1,16 @@
+readonly x=1
+x=2; echo same line $?
+echo next $?
+unset -v x; readonly r=1
+f() { r=2; echo in f; }
+f; echo same $?
+echo next $?
+eval 'r=3; echo ev'; echo same2
+echo next2 $?
+echo 'r=4; echo insrc
+echo src2' > s; . ./s; echo same3
+echo next3 $?
+(r=5; echo sub); echo after sub $?
+x=$(r=5; echo sub); echo after cs $? $x
+if r=3; then echo a; fi; echo same4
+echo next4

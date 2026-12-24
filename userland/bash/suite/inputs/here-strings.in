@@ -1,0 +1,2 @@
+HOME=/h
+cat <<< "a b"; cat <<< a\ b; x='1  2'; cat <<< $x; cat <<< "$x"; cat <<<'$x'; cat <<< ''; cat <<< ~; read a b <<< "p q r"; echo "$a|$b"; cat 3<<< x <&3; cat <<< $'a\nb'

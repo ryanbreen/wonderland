@@ -1,0 +1,9 @@
+{prog}: line 2: x: readonly variable
+{prog}: line 4: unset: x: cannot unset: readonly variable
+main: line 5: r: readonly variable
+{prog}: line 8: r: readonly variable
+./s: line 1: r: readonly variable
+{prog}: line 13: r: readonly variable
+{prog}: line 14: r: readonly variable
+{prog}: line 14: x: readonly variable
+{prog}: line 15: r: readonly variable

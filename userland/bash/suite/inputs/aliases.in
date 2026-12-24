@@ -1,0 +1,5 @@
+unalias; echo $?; unalias x; echo $?; alias q; echo $?; alias 'a b=c'; echo $?; alias q=1 r='x y'; alias; alias -p
+shopt -s expand_aliases
+alias hi='echo hello '
+alias w=world
+hi w

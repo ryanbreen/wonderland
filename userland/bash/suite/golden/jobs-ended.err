@@ -1,0 +1,4 @@
+{prog}: line 1: wait: pid 999999 is not a child of this shell
+{prog}: line 1: wait: `abc': not a pid or valid job spec
+{prog}: line 1: fg: no job control
+{prog}: line 1: bg: no job control

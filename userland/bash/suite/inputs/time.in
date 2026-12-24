@@ -1,0 +1,1 @@
+TIMEFORMAT=%0R; time :; TIMEFORMAT='x%%y'; time sleep 0.01 | cat; echo $?; TIMEFORMAT=; time :; ! time false; echo $?; TIMEFORMAT='%0lU'; time :

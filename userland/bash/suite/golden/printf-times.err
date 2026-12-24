@@ -1,0 +1,9 @@
+{prog}: line 2: printf: warning: `d': invalid time format specification
+{prog}: line 2: printf: `Y': invalid format character
+{prog}: line 2: printf: warning: `s': invalid time format specification
+{prog}: line 2: printf: `$': invalid format character
+{prog}: line 2: printf: `\': invalid format character
+{prog}: line 2: printf: `\': invalid format character
+{prog}: line 2: printf: `%': missing format character
+{prog}: line 2: printf: `%5': missing format character
+{prog}: line 2: printf: `%-': missing format character

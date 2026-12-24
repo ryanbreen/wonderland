@@ -1,0 +1,2 @@
+{prog}: line 5: 1/0: division by 0 (error token is "0")
+{prog}: line 8: unset: s: not an array variable

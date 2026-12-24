@@ -1,0 +1,1 @@
+x='hello World'; echo ${x^} ${x^^} ${x,,} ${x^^[lo]} ${x^h} ${x^w} ${x~} ${x~~} ${x,,W}; a=(ab cd); echo ${a[@]^} ${a[*]^^}; y=ÉCOLE; echo ${y,,} ${y,}; declare -c cap=hELLO; echo $cap

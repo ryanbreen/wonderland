@@ -1,0 +1,3 @@
+{prog}: line 1: declare: arr: not found
+{prog}: line 1: declare: r: not found
+{prog}: line 1: declare: self: nameref variable self references not allowed

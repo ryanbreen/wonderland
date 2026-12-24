@@ -1,0 +1,10 @@
+type if type cd . f nope; echo $?
+f() { echo hi; }
+type f
+type -t if type cat cd . f nope
+type -a cd
+type -p cd; echo $?
+type -x; echo $?
+alias zz='a b'; type zz; shopt -s expand_aliases; type zz; type -t zz
+set -o posix; type . export
+command -v f if cd nope; command -V f

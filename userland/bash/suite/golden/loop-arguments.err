@@ -1,0 +1,12 @@
+{prog}: line 1: break: a: numeric argument required
+{prog}: line 4: break: 0: loop count out of range
+{prog}: line 5: continue: -1: loop count out of range
+{prog}: line 6: break: too many arguments
+{prog}: line 8: break: only meaningful in a `for', `while', or `until' loop
+{prog}: line 9: continue: only meaningful in a `for', `while', or `until' loop
+main: line 10: break: only meaningful in a `for', `while', or `until' loop
+main: line 10: break: only meaningful in a `for', `while', or `until' loop
+{prog}: line 11: shift: abc: numeric argument required
+{prog}: line 11: shift: -1: shift count out of range
+{prog}: line 11: shift: too many arguments
+{prog}: line 12: shift: 5: shift count out of range

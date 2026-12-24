@@ -1,0 +1,24 @@
+[x][y z]
+declare -a arr=([0]="x" [1]="y" [2]="z")
+0 ab
+0 abc
+0 a
+b
+1 [ab
+]
+[x y z][]
+a\b
+ab c
+[  x y ]
+[x][][z:w]
+declare -a arr=([0]="x" [1]="y" [2]="z" [5]="q")
+0
+1 []
+1 a
+a
+b
+declare -a arr=([0]="x" [1]="y")
+[a
+b]
+1
+abc

@@ -1,0 +1,7 @@
+bash <<'END'; echo "= $?"
+set -o posix; echo {a,b} <(echo x) ; export 1a=2; echo after $?
+END
+bash <<'END'; echo "= $?"
+echo "[$POSIXLY_CORRECT]"; set -o posix; echo "[$POSIXLY_CORRECT]"; unset POSIXLY_CORRECT; set -o | { while read o v; do [ $o = posix ] && echo $v; done; }
+set +o posix; POSIXLY_CORRECT=; set -o | { while read o v; do [ $o = posix ] && echo $v; done; }; set +o posix; echo "[${POSIXLY_CORRECT-unset}]"
+END

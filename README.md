@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **586 commands.** 585 stand in for programs from 87 existing packages, and the other
+- **587 commands.** 586 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **513,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -69,6 +69,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | `psh` |
+| **GNU Bash** | 1 | `bash` |
 | **Vim** | 4 | `ex vi view xxd` |
 | **GNU nano** | 2 | `nano rnano` |
 | **GNU ed** | 2 | `ed red` |
@@ -154,6 +155,11 @@ Some of these names are large programs in their own right:
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
+- **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
+  name references, every parameter expansion, `[[ ]]` with regular expressions, extended
+  patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
+  `RETURN`. At a prompt it has no line editing as in the original, no history file, no
+  completion, and no `~/.bashrc`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
@@ -183,7 +189,7 @@ Some of these names are large programs in their own right:
   included, and `debugfs` copies files and whole directories out of them.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. `man` also reads compressed pages. 591 manual pages come with the
+  formatter written here. `man` also reads compressed pages. 592 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
@@ -224,7 +230,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 601 names, second spellings included, 574 were compared with Debian stable's
+  with. Of the 602 names, second spellings included, 575 were compared with Debian stable's
   version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
 - **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,513 options
@@ -440,13 +446,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,485 cases. bcapture records the 11,440 marked
-`"source":"gnu"`, and the 1,045 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 11,924 rows, for 576 commands: 11,811 name a pinned reference
-program (415 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 12,641 cases. bcapture records the 11,593 marked
+`"source":"gnu"`, and the 1,048 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,078 rows, for 577 commands: 11,965 name a pinned reference
+program (416 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 596 of 12,485
-cases have no ORACLE row (596 of the 1,045 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 598 of 12,641
+cases have no ORACLE row (598 of the 1,048 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

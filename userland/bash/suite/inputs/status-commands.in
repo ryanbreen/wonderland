@@ -1,0 +1,12 @@
+bash -c 'echo ${x?y}'; echo $?
+bash -c 'set -u; echo $x'; echo $?
+bash -c 'readonly x=1; x=2; echo no'; echo $?
+bash -c 'readonly x=1; x=2 
+echo yes'; echo $?
+bash -c 'echo ${x!}'; echo $?
+bash -c 'readonly x=1; x=2 true; echo $?'; echo $?
+bash -c 'readonly x=1; readonly x=2; echo $?; export x=3; echo $?; declare x=4; echo $?; read x <<< 1; echo $?; for x in 1; do echo $x; done; echo $?; unset x; echo $?'
+bash -c 'if'; echo $?
+bash -c 'exec /nonexist; echo no'; echo $?
+bash -c 'eval "if"; echo $?; . /none; echo $?; shift 5; echo $?; break; echo $?; return; echo $?; exit 1 2; echo $?; exit abc'; echo $?
+bash -c 'f() { local x=1 y; local; }; f; set a b; shift -1; echo $?; cd a b; echo $?; echo $((08)); echo no'; echo $?

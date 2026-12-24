@@ -1,0 +1,32 @@
+D 2 x=1
+D 3 echo a b > /dev/null
+D 4 for i in 1 2
+D 4 echo $i
+1
+D 4 for i in 1 2
+D 4 echo $i
+2
+D 6 f
+inf
+D 7 true
+D 7 echo t
+t
+D 8 case x in 
+D 8 echo c
+c
+D 9 ((y=1))
+D 10 [[ -n a ]]
+D 11 false
+D 12 ((i=0))
+D 12 ((i<1))
+D 12 :
+D 12 ((i++))
+D 12 ((i<1))
+D 13 echo p
+D 13 cat
+p
+sub
+D 15 trap -p
+trap -- 'echo "D $LINENO $BASH_COMMAND"' DEBUG
+D 16 trap - DEBUG
+off

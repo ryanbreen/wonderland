@@ -1,0 +1,7 @@
+a
+b
++ echo a
++ x=1
++ set +x
++1:echo c
+c

@@ -31,6 +31,8 @@ enum Oracle {
         path: String,
         version: String,
         container: Rc<Container>,
+        /// Whether bash follows POSIX, as the reference of psh.
+        posix: bool,
     },
 }
 
@@ -190,6 +192,7 @@ impl Oracle {
             path: path.into(),
             version: version.into(),
             container,
+            posix: binary == "psh",
         })
     }
 
@@ -887,7 +890,7 @@ fn capture(
                     },
                 );
             }
-            if oracle.name() == "bash" {
+            if matches!(oracle, Oracle::Linux { posix: true, .. }) {
                 // bash(1): follow POSIX where the default behavior differs.
                 cell.arg("s--posix");
             }

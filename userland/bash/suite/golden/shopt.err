@@ -1,0 +1,5 @@
+{prog}: line 1: shopt: nope: invalid shell option name
+{prog}: line 1: shopt: nope: invalid shell option name
+{prog}: line 1: shopt: cannot set and unset shell options simultaneously
+{prog}: line 1: shopt: -z: invalid option
+shopt: usage: shopt [-pqsu] [-o] [optname ...]

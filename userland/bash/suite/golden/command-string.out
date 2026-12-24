@@ -1,0 +1,2 @@
+name 2 one
+echo "$0 $# $1"; echo "$BASH_EXECUTION_STRING"

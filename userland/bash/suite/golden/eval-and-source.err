@@ -1,0 +1,12 @@
+{prog}: eval: line 2: syntax error: unexpected end of file
+{prog}: line 2: 1+: syntax error: operand expected (error token is "+")
+{prog}: line 3: eval: -x: invalid option
+eval: usage: eval [arg ...]
+{prog}: line 6: .: filename argument required
+.: usage: . filename [arguments]
+{prog}: line 7: /nonexist: No such file or directory
+{prog}: line 8: nonexist: No such file or directory
+{prog}: line 11: source: -x: invalid option
+source: usage: source filename [arguments]
+./bad: line 2: syntax error: unexpected end of file
+{prog}: line 13: .: /: is a directory

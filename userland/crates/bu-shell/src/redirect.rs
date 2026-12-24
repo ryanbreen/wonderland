@@ -1,0 +1,432 @@
+//! Redirection, POSIX.1-2024 XCU 2.7. Each change is recorded, so the shell
+//! can undo it after a built-in or compound command.
+use crate::{
+    ast::{Bytes, List, Redirect, Target, Word},
+    expand,
+    shell::{Flow, Opt, Saved, Shell, Unwind},
+};
+use bu_diag::file_error;
+use bu_sys::shell::{self as sys, Fork};
+use std::{
+    ffi::{CString, OsStr},
+    fs::{self, File, OpenOptions},
+    io::{self, Seek, Write},
+    os::{
+        fd::{AsFd, AsRawFd, IntoRawFd},
+        unix::{ffi::OsStrExt, fs::FileTypeExt},
+    },
+};
+
+/// A pipe holds this much without a reader.
+const PIPE_ROOM: usize = 4096;
+
+/// Process substitutions use the numbers from this one down. A script with
+/// more of them at once than there are numbers here gets others.
+const LAST_END: i32 = 63;
+const FIRST_END: i32 = 20;
+
+impl Shell {
+    /// Apply redirections in order. False means that one failed and its error
+    /// is written. The caller undoes them with `restore`.
+    pub fn redirect(&mut self, redirects: &[Redirect]) -> Flow<bool> {
+        for redirect in redirects {
+            if !self.redirect_one(redirect)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The name after an operator. Where bash is not strict, it is one field
+    /// of an ordinary word, and there is none after an error.
+    fn redirect_name(&mut self, word: &Word) -> Flow<Option<Bytes>> {
+        if !self.lenient() {
+            return self.expand_text(word).map(Some);
+        }
+        let mut fields = Vec::new();
+        self.expand_fields(word, &mut fields)?;
+        if fields.len() == 1 {
+            return Ok(fields.pop());
+        }
+        self.error_about(&expand::written_all(&word.0), "ambiguous redirect");
+        Ok(None)
+    }
+
+    /// The first free number for `{name}`, and the variable that gets it.
+    fn choose_number(&mut self, name: &[u8], file: i32) -> Flow<bool> {
+        let number = match sys::duplicate(file, sys::FIRST_COPY) {
+            Ok(number) => number,
+            Err(error) => {
+                self.error_about(name, &file_error(&error));
+                return Ok(false);
+            }
+        };
+        // The commands of the script can use it too.
+        let kept = self.report(number, sys::replace(number, number));
+        if !kept || !self.try_assign(name, number.to_string().into())? {
+            sys::close(number);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn redirect_one(&mut self, redirect: &Redirect) -> Flow<bool> {
+        let input = matches!(
+            &redirect.target,
+            Target::Read(_)
+                | Target::ReadWrite(_)
+                | Target::Here { .. }
+                | Target::Text(_)
+                | Target::Duplicate { output: false, .. }
+        );
+        let fd = redirect.fd.unwrap_or(if input { 0 } else { 1 });
+        let both = |shell: &mut Self, done: bool| Ok(done && shell.duplicate(2, b"1"));
+        let opened = match &redirect.target {
+            Target::Here { body, .. } => {
+                let text = match body.get() {
+                    Some(word) => self.expand_text(word)?,
+                    None => Vec::new(),
+                };
+                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+            }
+            Target::Text(word) => {
+                let mut text = self.expand_text(word)?;
+                text.push(b'\n');
+                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+            }
+            Target::Duplicate { word, output } => {
+                let Some(name) = self.redirect_name(word)? else {
+                    return Ok(false);
+                };
+                if let Some(variable) = &redirect.variable {
+                    return self.duplicate_chosen(variable, &name);
+                }
+                let number = name.strip_suffix(b"-").unwrap_or(&name);
+                let number = number.iter().all(u8::is_ascii_digit);
+                if !number && *output && redirect.fd.is_none() && self.lenient() {
+                    // An older form of `&>`.
+                    let target = Target::Both {
+                        word: Word(vec![crate::ast::Part::Quoted(name)]),
+                        append: false,
+                    };
+                    return self.redirect_one(&Redirect {
+                        fd: None,
+                        variable: None,
+                        target,
+                    });
+                }
+                return match name
+                    .strip_suffix(b"-")
+                    .filter(|n| self.bash && !n.is_empty())
+                {
+                    // `n-` moves the descriptor.
+                    Some(from) => Ok(self.duplicate_as(fd, from, word) && {
+                        let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
+                        from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
+                    }),
+                    None => Ok(self.duplicate_as(fd, &name, word)),
+                };
+            }
+            Target::Read(word)
+            | Target::Write { word, .. }
+            | Target::Append(word)
+            | Target::Both { word, .. }
+            | Target::ReadWrite(word) => {
+                let Some(name) = self.redirect_name(word)? else {
+                    return Ok(false);
+                };
+                loop {
+                    match self.open(&redirect.target, &name) {
+                        // Opening a FIFO can wait for a long time.
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                            let user = self.interactive && self.traps.interrupting().is_some();
+                            if user || self.traps.ending().is_some() {
+                                self.run_traps()?;
+                            }
+                            if user {
+                                return Err(Unwind::Interrupt);
+                            }
+                        }
+                        result => break result.map_err(|error| (name, error)),
+                    }
+                }
+            }
+        };
+        match opened {
+            Ok(file) if redirect.variable.is_some() => {
+                let name = redirect.variable.as_deref().unwrap_or_default();
+                self.choose_number(name, file.as_raw_fd())
+            }
+            Ok(file) => {
+                let from = file.into_raw_fd();
+                // The file can open on the very number it is meant for.
+                let done = if from == fd {
+                    self.saved.push(Saved { fd, copy: None });
+                    sys::replace(from, fd)
+                } else {
+                    let done = self.save(fd).and_then(|()| sys::replace(from, fd));
+                    sys::close(from);
+                    done
+                };
+                let done = self.report(fd, done);
+                if let Target::Both { .. } = redirect.target {
+                    return both(self, done);
+                }
+                Ok(done)
+            }
+            Err((name, error)) => {
+                let reason = if error.get_ref().is_some() {
+                    bu_diag::file_error(&error)
+                } else {
+                    file_error(&error)
+                };
+                self.error_about(&name, &reason);
+                Ok(false)
+            }
+        }
+    }
+
+    /// `{name}>&number` and `{name}>&-`.
+    fn duplicate_chosen(&mut self, variable: &[u8], name: &[u8]) -> Flow<bool> {
+        let number = |text: &[u8]| std::str::from_utf8(text).ok().and_then(|n| n.parse().ok());
+        if name == b"-" {
+            let value = self.value(variable).unwrap_or_default();
+            let Some(fd) = number(&value) else {
+                self.error_about(variable, "ambiguous redirect");
+                return Ok(false);
+            };
+            // Like the opening, the closing lasts.
+            let scope = self.saved.len();
+            let done = self.duplicate(fd, b"-");
+            self.keep(scope);
+            return Ok(done);
+        }
+        let from = name.strip_suffix(b"-").unwrap_or(name);
+        let Some(fd) = number(from).filter(|fd| sys::access(*fd).is_ok()) else {
+            self.error_about(name, "ambiguous redirect");
+            return Ok(false);
+        };
+        let done = self.choose_number(variable, fd)?;
+        if done && from.len() < name.len() {
+            return Ok(self.duplicate(fd, b"-"));
+        }
+        Ok(done)
+    }
+
+    /// Start the commands of `<(...)` or `>(...)`, and return a name for the
+    /// other end of their pipe.
+    pub fn process(&mut self, list: &List, read: bool) -> Flow<String> {
+        let (reader, writer) = self.pipe()?;
+        let (own, other, stream) = if read {
+            (reader, writer, 1)
+        } else {
+            (writer, reader, 0)
+        };
+        let mut job = self.new_job(std::rc::Rc::default());
+        match self.spawn(Some((&mut job, false)))? {
+            Fork::Child => {
+                drop(own);
+                let _ = sys::replace(other.as_raw_fd(), stream);
+                drop(other);
+                self.finish_child(|shell| shell.list(list, true));
+            }
+            Fork::Parent(pid) => job.join(pid),
+        }
+        self.finish_process(job);
+        drop(other);
+        let free = |fd: &i32| sys::access(*fd).is_err();
+        let number = (FIRST_END..=LAST_END).rev().find(free);
+        let kept = match number {
+            Some(number) => sys::replace(own.as_raw_fd(), number).map(|()| number),
+            None => sys::duplicate(own.as_raw_fd(), LAST_END)
+                .and_then(|number| sys::replace(number, number).map(|()| number)),
+        };
+        match kept {
+            Ok(number) => {
+                self.ends.push(number);
+                Ok(format!("/dev/fd/{number}"))
+            }
+            Err(error) => {
+                self.error_about(b"process substitution", &file_error(&error));
+                Err(self.abort())
+            }
+        }
+    }
+
+    fn report(&self, fd: i32, result: io::Result<()>) -> bool {
+        if let Err(error) = &result {
+            self.error_about(fd.to_string().as_bytes(), &file_error(error));
+        }
+        result.is_ok()
+    }
+
+    fn open(&self, target: &Target, name: &[u8]) -> io::Result<File> {
+        use sys::{O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
+        // A name has no NUL, because the input drops them.
+        let path = CString::new(name)?;
+        let open = |flags| sys::open(&path, flags).map(File::from);
+        match target {
+            Target::Read(_) => open(O_RDONLY),
+            Target::Append(_) | Target::Both { append: true, .. } => {
+                open(O_WRONLY | O_APPEND | O_CREAT)
+            }
+            Target::ReadWrite(_) => open(O_RDWR | O_CREAT),
+            Target::Write { clobber: false, .. } | Target::Both { append: false, .. }
+                if self.option(Opt::NoClobber) =>
+            {
+                // Only a regular file is protected, and only if it exists.
+                match open(O_WRONLY | O_CREAT | O_EXCL) {
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                    result => return result,
+                }
+                let regular = fs::metadata(OsStr::from_bytes(name)).map_or(true, |m| {
+                    let kind = m.file_type();
+                    !(kind.is_char_device()
+                        || kind.is_block_device()
+                        || kind.is_fifo()
+                        || kind.is_socket()
+                        || kind.is_dir())
+                });
+                if regular {
+                    return Err(io::Error::other("cannot overwrite existing file"));
+                }
+                open(O_WRONLY)
+            }
+            _ => open(O_WRONLY | O_CREAT | O_TRUNC),
+        }
+    }
+
+    /// Do the same for a word, which bash names as it was written.
+    fn duplicate_as(&mut self, fd: i32, name: &[u8], word: &Word) -> bool {
+        if self.lenient() {
+            let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
+            if let Some(error) = from.and_then(|from| self.unusable(from).err()) {
+                self.error_about(&expand::written_all(&word.0), &file_error(&error));
+                return false;
+            }
+        }
+        self.duplicate(fd, name)
+    }
+
+    /// Whether a script can use a descriptor. To it, the numbers of our own
+    /// are closed.
+    fn unusable(&mut self, from: i32) -> io::Result<()> {
+        let terminal = self.terminal.file.as_ref().map(File::as_raw_fd);
+        if terminal == Some(from) || self.own_descriptors().any(|own| *own == from) {
+            const EBADF: i32 = 9;
+            return Err(io::Error::from_raw_os_error(EBADF));
+        }
+        sys::access(from).map(drop)
+    }
+
+    /// Make a descriptor a copy of the one that `name` gives, or close it.
+    pub fn duplicate(&mut self, fd: i32, name: &[u8]) -> bool {
+        if name == b"-" {
+            let saved = self.save(fd);
+            if saved.is_ok() {
+                sys::close(fd);
+            }
+            return self.report(fd, saved);
+        }
+        let number = std::str::from_utf8(name)
+            .ok()
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|s| s.parse::<i32>().ok());
+        let Some(from) = number else {
+            self.error_about(name, "ambiguous redirect");
+            return false;
+        };
+        if let Err(error) = self.unusable(from) {
+            self.error_about(name, &file_error(&error));
+            return false;
+        }
+        if from == fd {
+            return true;
+        }
+        let done = self.save(fd).and_then(|()| sys::replace(from, fd));
+        self.report(fd, done)
+    }
+
+    /// Read from a pipe until `restore`.
+    pub fn take_input(&mut self, reader: std::os::fd::OwnedFd) -> bool {
+        let done = self.save(0);
+        let done = done.and_then(|()| sys::replace(reader.as_raw_fd(), 0));
+        self.report(0, done)
+    }
+
+    /// Copy a descriptor before it changes.
+    fn save(&mut self, fd: i32) -> io::Result<()> {
+        // A script can name a number that the shell uses itself.
+        if let Some(file) = &mut self.terminal.file {
+            if file.as_raw_fd() == fd {
+                *file = sys::duplicate_owned(file.as_fd())?.into();
+            }
+        }
+        for own in self.own_descriptors().filter(|own| **own == fd) {
+            *own = copy(fd)?;
+            sys::close(fd);
+        }
+        let copy = match sys::access(fd) {
+            Ok(_) => Some(copy(fd)?),
+            Err(_) => None,
+        };
+        self.saved.push(Saved { fd, copy });
+        Ok(())
+    }
+
+    /// Undo the redirections made since `scope`, the newest first.
+    pub fn restore(&mut self, scope: usize) {
+        while self.saved.len() > scope {
+            let Some(saved) = self.saved.pop() else { break };
+            match saved.copy {
+                Some(copy) => {
+                    let _ = sys::replace(copy, saved.fd);
+                    sys::close(copy);
+                }
+                None => sys::close(saved.fd),
+            }
+        }
+    }
+
+    /// Make the redirections since `scope` permanent, for `exec`.
+    pub fn keep(&mut self, scope: usize) {
+        for saved in self.saved.split_off(scope) {
+            if let Some(copy) = saved.copy {
+                sys::close(copy);
+            }
+            self.forget_end(saved.fd);
+        }
+    }
+}
+
+/// Copy an open descriptor out of the script's way.
+pub fn copy(fd: i32) -> io::Result<i32> {
+    // A low `ulimit -n` can leave only the script's own numbers.
+    sys::duplicate(fd, sys::FIRST_COPY).or_else(|_| sys::duplicate(fd, 3))
+}
+
+/// A descriptor that reads the text.
+fn here_document(text: &Bytes) -> io::Result<File> {
+    if text.len() <= PIPE_ROOM {
+        let (reader, mut writer) = io::pipe()?;
+        writer.write_all(text)?;
+        return Ok(File::from(std::os::fd::OwnedFd::from(reader)));
+    }
+    let directory = std::env::temp_dir();
+    for attempt in 0.. {
+        let name = format!("bu-shell-here-{}-{attempt}", std::process::id());
+        let path = directory.join(name);
+        let mut options = OpenOptions::new();
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = match options.read(true).write(true).create_new(true).open(&path) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            result => result?,
+        };
+        // The name goes away at once, and the descriptor keeps the file.
+        fs::remove_file(&path)?;
+        file.write_all(text)?;
+        file.rewind()?;
+        return Ok(file);
+    }
+    unreachable!("the loop only ends by returning")
+}

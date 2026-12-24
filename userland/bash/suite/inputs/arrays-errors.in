@@ -1,0 +1,4 @@
+a[0]=1; a[-5]=2; echo $?; echo ${a[-7]}; echo $?
+a[]=1; echo $?; echo next
+declare -A m; m[]=1; echo $?; m=5; declare -p m; m=(1 2 3); declare -p m
+m=([a]=1 b); declare -p m; echo ${#m[@]}
