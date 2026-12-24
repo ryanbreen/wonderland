@@ -1,0 +1,14 @@
+PUT /echo/up.txt HTTP/1.1
+Content-Length: 18
+Host: {loopback}:49416
+User-Agent: t
+
+line one
+line two
+PUT /echo/lines HTTP/1.1
+Content-Length: 5
+Host: {loopback}:49416
+User-Agent: t
+
+a
+b

@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::{self, Read};
 
-fn decode(body: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decode(body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut pending = 0u16;
     let mut bits = 0;

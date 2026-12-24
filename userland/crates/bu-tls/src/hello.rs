@@ -1,5 +1,6 @@
 //! The hello messages, and the key exchange that they start (RFC 8446
 //! sections 4.1 and 4.2). One ClientHello offers both versions.
+use super::client::allows;
 use super::*;
 use crate::x25519::{x25519, x25519_basepoint};
 
@@ -61,6 +62,8 @@ pub(super) struct Offer<'a> {
     pub(super) protocols: &'a [&'a [u8]],
     pub(super) modern: bool,
     pub(super) older: bool,
+    /// Which lists to keep to.
+    pub(super) settings: &'a Settings<'a>,
     /// Section 4.1.2: an echo of this makes TLS 1.3 look like a resumption
     /// to devices that know only TLS 1.2 (appendix D.4).
     pub(super) session: [u8; 32],
@@ -76,8 +79,12 @@ impl Offer<'_> {
         let older = OLDER.iter().filter(|_| self.older).map(|(suite, _)| suite);
         let suites: Vec<u8> = modern
             .chain(older)
+            .filter(|suite| allows(self.settings.suites, suite.id))
             .flat_map(|suite| suite.id.to_be_bytes())
             .collect();
+        if suites.is_empty() {
+            return Err(invalid("no suite is left to offer"));
+        }
         hello.extend(sized(2, &suites));
         hello.extend([1, 0]);
         let mut ext = Vec::new();
@@ -87,8 +94,20 @@ impl Offer<'_> {
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
         }
-        ext.extend(extension(10, &[0, 6, 0, 29, 0, 23, 0, 24]));
-        ext.extend(extension(13, &sized(2, &SCHEMES)));
+        let group = |code: &u16| allows(self.settings.groups, *code);
+        let groups: Vec<u8> = [X25519, P256, P384]
+            .into_iter()
+            .filter(group)
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        ext.extend(extension(10, &sized(2, &groups)));
+        let schemes: Vec<u8> = SCHEMES
+            .chunks_exact(2)
+            .filter(|s| allows(self.settings.schemes, u16::from_be_bytes([s[0], s[1]])))
+            .flatten()
+            .copied()
+            .collect();
+        ext.extend(extension(13, &sized(2, &schemes)));
         if !self.protocols.is_empty() {
             let list: Vec<u8> = self.protocols.iter().flat_map(|p| sized(1, p)).collect();
             ext.extend(extension(16, &sized(2, &list)));
@@ -103,8 +122,12 @@ impl Offer<'_> {
         if self.modern {
             let versions: &[u8] = if self.older { &[3, 4, 3, 3] } else { &[3, 4] };
             ext.extend(extension(43, &sized(1, versions)));
-            let mut shares = extension(X25519, &secrets.public(X25519));
-            shares.extend(extension(P256, &secrets.public(P256)));
+            // P-384 alone leaves this empty, and then the server asks.
+            let shares: Vec<u8> = [X25519, P256]
+                .into_iter()
+                .filter(group)
+                .flat_map(|group| extension(group, &secrets.public(group)))
+                .collect();
             ext.extend(extension(51, &sized(2, &shares)));
         }
         hello.extend(sized(2, &ext));
@@ -122,7 +145,7 @@ pub(super) const RETRY: [u8; 32] = [
 pub(super) struct Reply<'a> {
     pub(super) random: &'a [u8],
     session: &'a [u8],
-    suite: u16,
+    pub(super) suite: u16,
     pub(super) extensions: Vec<(u16, &'a [u8])>,
 }
 impl<'a> Reply<'a> {

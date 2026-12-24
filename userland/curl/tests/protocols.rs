@@ -1,6 +1,7 @@
 //! Uploads with -T, and the ftp:// and tftp:// schemes (#4340, #4341).
 //! Each peer records what curl sends. The expected FTP command sequences
-//! are the reference's, recorded with -v against the net-edit fixture.
+//! are the reference's, recorded with -v against the net-edit fixture; -v
+//! leaves out the QUIT that ends each one, so the peer stops there.
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, UdpSocket},
@@ -50,6 +51,9 @@ fn ftp_peer() -> (String, thread::JoinHandle<Session>) {
                 break;
             }
             let line = line.trim_end().to_owned();
+            if line == "QUIT" {
+                break;
+            }
             seen.push(line.clone());
             let (verb, arg) = line.split_once(' ').unwrap_or((&line, ""));
             let file = |name: &str| match (cwd.as_str(), name) {

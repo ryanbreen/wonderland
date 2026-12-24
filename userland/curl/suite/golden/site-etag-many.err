@@ -1,0 +1,3 @@
+{prog}: The etag options only work on a single URL
+{prog}: option http://127.0.0.1:49416/tag: is badly used here
+{prog}: try 'curl --help' or 'curl --manual' for more information
