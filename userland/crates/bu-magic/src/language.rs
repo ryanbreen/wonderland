@@ -716,7 +716,9 @@ const LANGUAGES: [(&str, &str, &str); 33] = [
 ];
 const AUTOCONF: usize = 0;
 const GETTEXT: usize = 1;
+const PERL: usize = 2;
 const RUBY: usize = 3;
+const HTML: usize = 5;
 const PYTHON: usize = 7;
 const C: usize = 21;
 const M4: usize = 22;
@@ -805,7 +807,16 @@ fn program(text: &[u8]) -> Vec<Kind> {
     // What is clear in one way and less so in another has two places.
     known[M4] &= !known[AUTOCONF];
     known[DECLARATIONS] &= !known[C];
-    let found = (0..LANGUAGES.len()).filter(|&i| known[i]);
+    // A page comes before the languages in it. If only a tag is first, and not the
+    // page itself, it can be a template around one of the clearest ones.
+    let page = known[HTML]
+        && match opening(text) {
+            Some(true) => true,
+            Some(false) => !known[GETTEXT] && !known[PERL] && !lines(text).any(module),
+            None => false,
+        };
+    let others = (0..LANGUAGES.len()).filter(|&i| known[i] && !(page && i == HTML));
+    let found = page.then_some(HTML).into_iter().chain(others);
     let kinds = found.map(|index| {
         let (words, mime, extensions) = LANGUAGES[match index {
             AUTOCONF => M4,
@@ -845,6 +856,33 @@ fn bibtex(line: &[u8]) -> bool {
     ]
     .iter()
     .any(|word| starts(line, word))
+}
+
+/// Whether a page starts here, after blanks and comments, or at least a tag.
+fn opening(text: &[u8]) -> Option<bool> {
+    let mut rest = text.trim_ascii_start();
+    while let Some(comment) = rest.strip_prefix(b"<!--") {
+        let end = comment.windows(3).position(|part| part == b"-->")?;
+        rest = comment[end + 3..].trim_ascii_start();
+    }
+    let page = starts(rest, "<!doctype html") || starts(rest, "<html");
+    let tag = rest.first() == Some(&b'<') && rest.get(1).is_some_and(u8::is_ascii_alphabetic);
+    (page || tag).then_some(page)
+}
+
+/// ECMA-262, "Modules", and those of Node.js: a line that takes or gives a name.
+fn module(line: &[u8]) -> bool {
+    let declared = ["const", "let", "var"]
+        .iter()
+        .find_map(|word| after(line, word));
+    line.starts_with(b"module.exports ")
+        || line.starts_with(b"module.exports=")
+        || declared.is_some_and(|rest| has(rest, "= require('") || has(rest, "= require(\""))
+        || after(line, "export").is_some_and(|rest| {
+            let word = name(rest).map_or(&b""[..], |(word, _)| word);
+            matches!(word, b"default" | b"const" | b"function" | b"class")
+        })
+        || after(line, "import").is_some_and(|rest| has(rest, " from '") || has(rest, " from \""))
 }
 
 /// The start of a class, a module, or a method.
@@ -910,20 +948,11 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
 
     // ECMA-262 for JavaScript, with the module system of Node.js.
     let strict = [b"\"use strict\"", b"'use strict'"];
-    let declared = ["const", "let", "var"]
-        .iter()
-        .find_map(|word| after(line, word));
     if strict.iter().any(|word| bare.starts_with(&word[..]))
         || has(line, "(function(")
         || has(line, "(function ")
         || has(line, "typeof ") && has(line, " === ")
-        || begins(&["module.exports ", "module.exports="])
-        || declared.is_some_and(|rest| has(rest, "= require('") || has(rest, "= require(\""))
-        || after(line, "export").is_some_and(|rest| {
-            let word = name(rest).map_or(&b""[..], |(word, _)| word);
-            matches!(word, b"default" | b"const" | b"function" | b"class")
-        })
-        || after(line, "import").is_some_and(|rest| has(rest, " from '") || has(rest, " from \""))
+        || module(line)
     {
         say("JavaScript source");
     }

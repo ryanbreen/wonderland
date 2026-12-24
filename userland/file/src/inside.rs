@@ -48,7 +48,7 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             let result = bu_flate::decode_member(&mut &head[..], &mut out, &mut work);
             ("zlib", result.map(drop).map_err(reason))
         }
-        [b'B', b'Z', b'h', ..] => {
+        [b'B', b'Z', b'h', b'1'..=b'9', ..] => {
             let mut meter = Default::default();
             // Only the end of a member has no block number.
             let seen = |block: Option<u64>, _, _| ended.set(ended.get() || block.is_none());
@@ -71,6 +71,11 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             let mut work = bu_flate::Work::default();
             let format = bu_flate::Format::Zlib;
             let result = bu_flate::decode(&mut &head[..], &mut out, format, &mut work);
+            // Text can start with these two bytes, as in "HKG" and "x^2". Then it is
+            // compressed only if all of it is.
+            if result.is_err() && out.bytes.len() < limit && bu_magic::readable(head) {
+                return None;
+            }
             ("zlib", result.map(drop).map_err(reason))
         }
         [0xfd, b'7', b'z', b'X', b'Z', 0, ..]
@@ -141,6 +146,20 @@ fn a_damaged_file_gives_the_part_before_the_damage() {
         Some(Err("xzlib: Unexpected end of input".into()))
     );
     assert_eq!(unpack(b"words\n", 64), None);
+}
+
+#[test]
+fn text_that_starts_like_zlib_is_text() {
+    for text in [
+        &b"HKG,LHR,12\nLHR,HKG,13\n"[..],
+        b"x^2 + y^2 = z^2\n",
+        b"HKJ\n",
+        b"BZhello\n",
+    ] {
+        assert_eq!(unpack(text, 64), None);
+    }
+    // Damage in something else is still an error.
+    assert!(unpack(b"HK\x07\0\x01\x02", 64).unwrap().is_err());
 }
 
 #[test]

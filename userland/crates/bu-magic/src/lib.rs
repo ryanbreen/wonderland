@@ -224,6 +224,12 @@ pub struct Report {
     pub plain_text: bool,
 }
 
+/// Whether these bytes are text in a character set that the text test knows.
+pub fn readable(head: &[u8]) -> bool {
+    let most = Limits::default().encoding;
+    text::classify(&head[..head.len().min(most)], head.len() >= most).is_some()
+}
+
 pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     let head = input.head;
     let sample = &head[..head.len().min(limits.encoding)];
@@ -406,8 +412,9 @@ fn format(
     text: Option<&text::Text>,
 ) -> Option<Match> {
     let head = input.head;
-    // Only the parts of an ELF file, which have their own limits, and the size
-    // at the end of a gzip file are read from beyond the head.
+    // Only the parts of an ELF file, which have their own limits, the size at the
+    // end of a gzip file, and the directory and properties of a compound document
+    // are read from beyond the head.
     let start = &Input {
         read_at: None,
         ..*input
@@ -449,7 +456,7 @@ fn format(
         .or_else(|| pe::object(start))
         .or_else(|| picture::guess(head))
         .or_else(|| language::print_job(head, text.is_some()))
-        .or_else(|| pack::zip_behind(input))
+        .or_else(|| pack::zip_behind(start))
         .or_else(|| archive::zlib(head).filter(|_| text.is_none()))
         .or_else(|| language::marked(head, text?))
 }

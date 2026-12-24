@@ -295,17 +295,18 @@ fn ext(head: &[u8]) -> Option<Vec<u8>> {
     let [compatible, incompatible, read_only] =
         [0x5c, 0x60, 0x64].map(|at| le32(block, at).unwrap_or(0));
     // The features that only ext4 has: extents, 64-bit numbers, flexible
-    // groups, huge files, and the ones after them.
-    let kind = match () {
-        () if compatible & 4 == 0 => 2,
-        () if incompatible & !0x3f != 0 || read_only & !7 != 0 => 4,
-        () => 3,
+    // groups, huge files, and the ones after them. It can do without a journal.
+    let journal = compatible & 4 != 0;
+    let kind = match journal {
+        _ if incompatible & !0x3f != 0 || read_only & !7 != 0 => 4,
+        true => 3,
+        false => 2,
     };
     let mut out = b"Linux rev ".to_vec();
     say!(out, "{}.{}", le32(block, 0x4c)?, le16(block, 0x3e)?);
     say!(out, " ext{kind} filesystem data");
-    // A journal keeps a file system whole, so only ext2 can be unclean.
-    if state & 1 == 0 && kind == 2 {
+    // A journal keeps a file system whole, so only one without can be unclean.
+    if state & 1 == 0 && !journal {
         out.extend(b" (mounted or unclean)");
     }
     say!(out, ", UUID={}", uuid(&block[0x68..])?);
@@ -713,21 +714,24 @@ fn boot_sector(head: &[u8]) -> Option<Match> {
             }
             // "NTFS.com", "NTFS Partition Boot Sector", has the same fields.
             if ntfs {
+                say!(out, "; NTFS, sectors/track {}", short(24));
+                if sector[36] != 0x80 {
+                    say!(out, ", physical drive {}", hex(sector[36]));
+                }
                 say!(
                     out,
-                    "; NTFS, sectors/track {}, physical drive {}, sectors {}, \
-                     $MFT start cluster {}, $MFTMirror start cluster {}",
-                    short(24),
-                    hex(sector[36]),
+                    ", sectors {}, $MFT start cluster {}, $MFTMirror start cluster {}",
                     le64(sector, 40)?,
                     le64(sector, 48)?,
                     le64(sector, 56)?,
                 );
-                match sector[64] {
-                    n @ 128.. => say!(out, ", bytes/RecordSegment 2^(-1*{n})"),
-                    n => say!(out, ", clusters/RecordSegment {n}"),
+                // A size below one cluster is a power of 2, as a negative number.
+                for (at, words) in [(64, "RecordSegment"), (68, "index block")] {
+                    match sector[at] as i8 {
+                        n @ ..0 => say!(out, ", bytes/{words} 2^(-1*{n})"),
+                        n => say!(out, ", clusters/{words} {n}"),
+                    }
                 }
-                say!(out, ", clusters/index block {}", sector[68] as i8);
                 say!(out, ", serial number 0{:x}", le64(sector, 72)?);
             }
         }
@@ -787,7 +791,13 @@ fn parameter_block(out: &mut Vec<u8>, sector: &[u8], wide: bool) -> Option<()> {
             (44, 2, "rootdir cluster"),
             (48, 1, "infoSector"),
         ] {
-            match short(at)? {
+            // Only the cluster has 32 bits.
+            let value = if at == 44 {
+                word(at)?
+            } else {
+                short(at)?.into()
+            };
+            match value {
                 n if n == usual => {}
                 n if at == 40 => say!(out, ", {words} {}", hex(n)),
                 n => say!(out, ", {words} {n}"),

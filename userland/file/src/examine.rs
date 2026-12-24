@@ -201,10 +201,8 @@ fn inspect(settings: &Settings, input: &Input) -> Result<Report, Vec<u8>> {
         let report = bu_magic::identify(input, settings.tests, &settings.limits);
         if settings.trace {
             for found in &report.matches {
-                trace(format!(
-                    "format: {}",
-                    String::from_utf8_lossy(&found.description)
-                ));
+                let shown = settings.escaped(found.description.clone());
+                trace(format!("format: {}", String::from_utf8_lossy(&shown)));
             }
         }
         return Ok(report);

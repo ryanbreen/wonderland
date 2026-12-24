@@ -70,19 +70,49 @@ pub fn tiff(head: &[u8]) -> Option<Vec<u8>> {
     for entry in 0..usize::from(entries) {
         let at = start + 2 + 12 * entry;
         let Some(tag) = word(at) else { break };
-        let value = word(at + 8).unwrap_or(0);
-        let offset = long(at + 8).unwrap_or(0);
+        // Values of more than four bytes in all are at an offset, and others in the
+        // entry itself, from its first byte on. Without the bytes, nothing is said.
+        let size = match word(at + 2) {
+            Some(1 | 2 | 6 | 7) => 1,
+            Some(3 | 8) => 2,
+            Some(4 | 9 | 11) => 4,
+            _ => 8,
+        };
+        let inside = long(at + 4).is_some_and(|count| u64::from(count) * size <= 4);
+        let place = if inside {
+            at + 8
+        } else {
+            long(at + 8).map_or(head.len(), |at| at as usize)
+        };
+        let value = match size {
+            1 => head.get(place).map(|&n| n.into()),
+            2 => word(place).map(u32::from),
+            4 => long(place),
+            _ => None,
+        };
+        // Two numbers of four bytes, with at most two digits of the quotient.
+        let ratio = || {
+            let (over, under) = (long(place)?, long(place + 4)?);
+            let ratio = f64::from(over) / f64::from(under);
+            (size == 8 && under != 0).then(|| (ratio * 100.0).round() / 100.0)
+        };
+        let number = |text: &mut Vec<u8>, name: &str| {
+            if let Some(value) = value {
+                say!(text, ", {name}={value}");
+            }
+        };
         // Appendix A lists the tags. The reference stops at one that it does not
         // describe, unless it is among the last in this list.
         match tag {
-            256 => say!(text, ", width={value}"),
-            257 => say!(text, ", height={value}"),
-            258 => say!(text, ", bps={value}"),
+            256 => number(&mut text, "width"),
+            257 => number(&mut text, "height"),
+            258 => number(&mut text, "bps"),
+            259 | 262 | 274 if value.is_none() => {}
             259 => {
                 text.extend(b", compression=");
                 // Section 8, "Compression", TIFF Technical Note 2, and the
                 // registry of the TIFF tag reference.
-                let name: &[u8] = match value {
+                let name: &[u8] = match value.unwrap_or(0) {
                     1 => b"none",
                     2 => b"huffman",
                     3 => b"bi-level group 3",
@@ -101,7 +131,7 @@ pub fn tiff(head: &[u8]) -> Option<Vec<u8>> {
                     34661 => b"JBIG",
                     34712 => b"JPEG2000",
                     0 => b"(unknown 0)",
-                    _ => {
+                    value => {
                         say!(text, "(unknown {value:#x})");
                         b""
                     }
@@ -110,7 +140,7 @@ pub fn tiff(head: &[u8]) -> Option<Vec<u8>> {
             }
             262 => {
                 text.extend(b", PhotometricInterpretation=");
-                match value {
+                match value.unwrap_or(0) {
                     0 => text.extend(b"WhiteIsZero"),
                     1 => text.extend(b"BlackIsZero"),
                     2 => text.extend(b"RGB"),
@@ -119,23 +149,27 @@ pub fn tiff(head: &[u8]) -> Option<Vec<u8>> {
                     5 => text.extend(b"CMYK"),
                     6 => text.extend(b"YCbCr"),
                     8 => text.extend(b"CIELab"),
-                    _ => say!(text, "(unknown={value:#x})"),
+                    value => say!(text, "(unknown={value:#x})"),
                 }
             }
             274 => {
                 text.extend(b", orientation=");
-                match value {
+                match value.unwrap_or(0) {
                     1 => text.extend(b"upper-left"),
                     3 => text.extend(b"lower-right"),
                     6 => text.extend(b"upper-right"),
                     8 => text.extend(b"lower-left"),
                     9 => text.extend(b"undefined"),
-                    _ => say!(text, "[*{value}*]"),
+                    value => say!(text, "[*{value}*]"),
                 }
             }
-            282 => say!(text, ", xresolution={offset}"),
-            283 => say!(text, ", yresolution={offset}"),
-            296 => say!(text, ", resolutionunit={value}"),
+            282 | 283 => {
+                let name = if tag == 282 { 'x' } else { 'y' };
+                if let Some(ratio) = ratio() {
+                    say!(text, ", {name}resolution={ratio}");
+                }
+            }
+            296 => number(&mut text, "resolutionunit"),
             34853 => text.extend(b", GPS-Data"),
             269 | 270 | 271 | 272 | 305 | 306 | 316 | 33432 => {
                 let name = match tag {
@@ -148,7 +182,7 @@ pub fn tiff(head: &[u8]) -> Option<Vec<u8>> {
                     316 => "hostcomputer",
                     _ => "copyright",
                 };
-                if let Some(value) = head.get(offset as usize..).filter(|rest| !rest.is_empty()) {
+                if let Some(value) = head.get(place..).filter(|rest| !rest.is_empty()) {
                     say!(text, ", {name}=");
                     text.extend(string(value, 127));
                 }

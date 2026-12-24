@@ -405,9 +405,6 @@ pub fn zipped(head: &[u8]) -> Option<Match> {
         let size = le32(head, 18)? as usize;
         return Some(declared(data.get(..size.min(data.len()))?));
     }
-    if let Some(answer) = part(name) {
-        return Some(answer);
-    }
     // The JAR File Specification leaves the mark of the tool jar to it: an extra
     // field with the ID CAFE.
     if extra >= 4 && le16(head, 30 + name.len()) == Some(0xcafe) {
@@ -431,39 +428,40 @@ pub fn zipped(head: &[u8]) -> Option<Match> {
     if let Some(rest) = name.strip_prefix(b"Payload/") {
         // Apple, "Bundle Programming Guide": the program is one folder in Payload.
         let folder = if rest.is_empty() {
-            members.next().map(|(name, ..)| name)
+            members.next().map_or(rest, |(name, ..)| name)
         } else {
-            Some(name)
+            name
         };
-        let app = folder.is_some_and(|name| name.windows(5).any(|part| part == b".app/"));
-        let text = if app {
-            "IOS/iPadOS IPA file iOS App"
-        } else {
-            "IOS/iPadOS IPA file"
-        };
-        let mime = if app { "application/x-ios-app" } else { "" };
-        return Some(Match::new(text, mime));
+        let app = folder.windows(5).any(|part| part == b".app/");
+        return app.then(|| Match::new("IOS/iPadOS IPA file iOS App", "application/x-ios-app"));
     }
     // ECMA-376 part 2, sections 6.5.3 and 7.2.3: the names that a package has,
-    // whatever is in it.
-    let package = [
-        &b"[Content_Types].xml"[..],
-        b"_rels/.rels",
-        b"docProps",
-        b"customXml",
-        b"[trash]",
-    ];
-    if !package.iter().any(|start| name.starts_with(start)) {
+    // whatever is in it. Every package has the first two, in any place.
+    const TYPES: &[u8] = b"[Content_Types].xml";
+    const RELATIONS: &[u8] = b"_rels/.rels";
+    let starts = [TYPES, RELATIONS, b"docProps", b"customXml", b"[trash]"];
+    let mut found = part(name);
+    if found.is_none() && !starts.iter().any(|start| name.starts_with(start)) {
         return None;
     }
+    let marked = |name: &[u8]| name == TYPES || name == RELATIONS;
+    let mut package = marked(name);
     let mut count = 1;
-    for (name, ..) in members.by_ref().take(10_000) {
+    for (name, ..) in members.by_ref() {
         count += 1;
-        if let Some(answer) = part(name) {
-            return Some(answer);
+        package |= marked(name);
+        found = found.or_else(|| part(name));
+        if package && found.is_some() {
+            return found;
         }
     }
-    (name == b"[Content_Types].xml" && count > 3).then(|| Match::new("Microsoft OOXML", ""))
+    // Any ZIP file can have folders with these names. They decide alone only if the
+    // list goes on past these bytes, so that the central directory is not here.
+    if members.0.windows(4).any(|start| start == b"PK\x01\x02") {
+        found = None;
+    }
+    let other = || (name == TYPES && count > 3).then(|| Match::new("Microsoft OOXML", ""));
+    found.or_else(other)
 }
 
 /// The folder for the parts of each program, as Office names them.

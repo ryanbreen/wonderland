@@ -91,12 +91,19 @@ The reference's answer is kept where it is right. Ours differs where the referen
 shows a value that the file does not have, or misses a file that follows the document:
 
 - **Office files.** The parts of an Office file can come in any order in its ZIP file.
-  A ZIP file with only local headers is a ZIP file. Property strings are shown whole.
+  A folder with the name `word`, `xl`, `ppt`, or `visio` is not enough: the file also
+  needs the content types or the relationships that every package has. The folder decides
+  alone only if the list of members goes on past the bytes that are read. An IPA file
+  needs an application in `Payload`. Property strings are shown whole.
   A shortcut shows the local path of its target, and not the other link details.
 - **Pictures, video, and sound.** WAVE files with other chunks before the format are
   still described. The four letters of an IVF codec are shown. The details of E-AC-3
-  are left out, and PICT and SGI files have no unnamed numbers.
-- **Disks.** The numbers of a Minix file system are read in its own byte order. QCOW
+  are left out, and PICT and SGI files have no unnamed numbers. The numbers of a TIFF
+  file are read with their types, so a big-endian width of 32 bits is not 0, and the
+  bits of a sample and the resolutions are the values and not their offsets.
+- **Disks.** An ext file system without a journal is ext4 if it has a feature that only
+  ext4 has, as blkid(8) says too. In an NTFS boot sector, a record size below one cluster
+  is shown with its sign, such as `2^(-1*-10)` for 1024 bytes. The numbers of a Minix file system are read in its own byte order. QCOW
   images of versions 2 and 3 say once what they are, and are encrypted only if the
   header says so. Before version 4, a SquashFS image gives only its version. UDF and
   the boot record are found anywhere in the sequence of volume descriptors. Boot code
@@ -106,7 +113,10 @@ shows a value that the file does not have, or misses a file that follows the doc
 - **Keys.** The versions of X.509 are 1, 2, and 3. The packets in PGP armor have the
   names of RFC 9580, and its newer algorithms are named.
 - **Text.** A mailbox needs a day of the week in its first line. An INF file needs a
-  signature in its `[Version]` section. JSON is also found in UTF-32 text.
+  signature in its `[Version]` section. JSON is also found in UTF-32 text. A page that
+  starts with its `<html>` tag is HTML, whatever languages are in it.
+- **-z.** Text can start with two bytes that pass for a zlib header, as `HKG` and `x^2`
+  do. It is only taken for zlib if all of it decodes, and is described as text otherwise.
 - **-k.** A format is one answer with all of its details, where the reference starts a
   new line for some of them. The bytes of one format are not taken for another one,
   such as an lzip file for an MS-DOS program, and one language is named once.

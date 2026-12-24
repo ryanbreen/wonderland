@@ -38,7 +38,6 @@ a.vicar:     ???
 a.webp:      webp
 a.xbm:       ???
 a.xwd:       xwd/dmp
-b.tif:       tif/tiff
 b.webp:      webp
 bmp-bpp-1:   bmp/ico
 bmp-comp-1:  bmp/ico
@@ -51,7 +50,6 @@ d.psd:       psd
 d.tif:       tif/tiff
 d.webp:      webp
 dens.jpg:    jpeg/jpg/jpe/jfif
-e.tif:       tif/tiff
 enc.jxl:     jxl
 enc2.jxl:    jxl
 g.bmp:       bmp

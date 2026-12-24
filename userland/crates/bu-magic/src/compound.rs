@@ -150,7 +150,8 @@ pub fn identify(input: &Input) -> Option<Match> {
             while at < SPECIAL && bytes.len() < size {
                 let start = (at as usize) << short;
                 let end = (start + (1 << short)).min(shorts.len());
-                bytes.extend(shorts.get(start..end)?);
+                // A chain past the end would add nothing, and could go on forever.
+                bytes.extend(shorts.get(start..end).filter(|part| !part.is_empty())?);
                 at = le32(&minor, 4 * at as usize)?;
             }
         }
@@ -478,6 +479,8 @@ fn properties(bytes: &[u8], msi: bool) -> Option<(Vec<u8>, String)> {
     let mut application = String::new();
     // A set that does not have what it promises says nothing.
     set.get(..8 + 8 * count).filter(|_| count > 0)?;
+    // Each string has bytes of its own, so all of them fit in the set.
+    let mut left = set.len();
     for i in 0..count {
         let (id, offset) = (le32(set, 8 + 8 * i)?, le32(set, 12 + 8 * i)? as usize);
         let kind = le32(set, offset)?;
@@ -485,6 +488,9 @@ fn properties(bytes: &[u8], msi: bool) -> Option<(Vec<u8>, String)> {
         let Some(value) = value(set, kind, offset + 4)?.filter(|_| id != 0) else {
             continue;
         };
+        if matches!(kind, 30 | 31) {
+            left = left.checked_sub(value.len())?;
+        }
         text.extend(b", ");
         const NAMES: [&str; 19] = [
             "Code page",

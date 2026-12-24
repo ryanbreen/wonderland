@@ -38,7 +38,6 @@ a.vicar:     VICAR image data
 a.webp:      RIFF (little-endian) data, Web/P image, VP8 encoding, 64x48, Scaling: [none]x[none], YUV color, decoders should clamp
 a.xbm:       xbm image (64x48), ASCII text
 a.xwd:       X-Window screen dump image data, version X11, 64x48x24, order 1, 256 colors 0 entries
-b.tif:       TIFF image data, big-endian, direntries=16, width=64, height=48, bps=0, compression=LZW, PhotometricInterpretation=RGB, orientation=upper-left
 b.webp:      RIFF (little-endian) data, Web/P image, lossless, with alpha
 bmp-bpp-1:   PC bitmap, Windows 3.x format, 5 x 6 x 1, cbSize 100, bits offset 54
 bmp-comp-1:  PC bitmap, Windows 3.x format, 5 x 6 x 24, 1 compression, cbSize 100, bits offset 54
@@ -51,7 +50,6 @@ d.psd:       Adobe Photoshop Image, 64 x 48, grayscale, 16-bit channel
 d.tif:       TIFF image data, little-endian, direntries=13, width=64, height=48, bps=1, compression=bi-level group 4, PhotometricInterpretation=BlackIsZero, orientation=upper-left
 d.webp:      RIFF (little-endian) data, Web/P image, with alpha, 63+1x47+1
 dens.jpg:    JPEG image data, JFIF standard 1.01, resolution (DPI), density 300x300, segment length 16, baseline, precision 8, 64x48, components 3
-e.tif:       TIFF image data, little-endian, direntries=16, width=64, height=48, bps=702, compression=JPEG, PhotometricInterpretation=RGB, orientation=upper-left
 enc.jxl:     JPEG XL codestream
 enc2.jxl:    JPEG XL container
 g.bmp:       PC bitmap, Windows 95/NT4 and newer format, 64 x 48 x 1, cbSize 514, bits offset 130

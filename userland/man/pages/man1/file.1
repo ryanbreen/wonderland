@@ -77,7 +77,8 @@ Describe symbolic links themselves. This is the default otherwise.
 .TP
 .B \-z, \-\-uncompress
 Look inside gzip, compress, bzip2, lzip, LZMA, xz, zlib, and Zstandard files, and
-ZIP files that hold one file. Put the compression in parentheses. Only the first
+ZIP files that hold one file. Text that starts like zlib data is text, unless all of it
+decodes. Put the compression in parentheses. Only the first
 member of a stream counts. If a file other than a Zstandard one is damaged, what
 comes before the damage is described. The answer for a ZIP file with more files, for
 a Zstandard file that is damaged, and for one that needs a dictionary or a window of
@@ -134,8 +135,10 @@ The same, but ignore a name that is not known.
 .TP
 .B \-P, \-\-parameter=NAME=VALUE
 Set a limit. bytes is how much of a file is read (7340032), apart from the tables
-of an ELF file, the size at the end of a gzip file, and as many bytes at the end of
-the file for patterns that count back from it. encoding is how
+of an ELF file, the size at the end of a gzip file, the directory and properties of an
+older office document (at most 64 KiB of properties), and as many bytes at the end of
+the file for patterns that count back from it. The members of a ZIP file are only
+looked for within bytes. encoding is how
 much of that decides the character set (65536). elf_notes (256), elf_phnum
 (2048), elf_shnum (32768), and elf_shsize (134217728) bound the parts of an ELF
 file. indir (50) and name (100) bound how deep patterns can use others, and regex

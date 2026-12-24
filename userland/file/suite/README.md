@@ -18,6 +18,12 @@ These rows are manual:
   `#!/usr/bin/sh` and `#!/usr/bin/env sh` "a /usr/bin/sh script" and "a sh script".
   Ours goes by the interpreter's own name in any directory, also after `env -S`.
   Ours shows the stored name of a gzip file that also has an extra field.
+- `own-look-alikes`. The reference calls an ext4 file system without a journal ext2, and
+  a ZIP file with a folder `word` or `xl` an Office file. It shows the size of an NTFS
+  record without its sign. In a TIFF file it shows half of a 32-bit number, and
+  the offsets of the values that are not in the entry itself.
+- `own-uncompress-text`. The reference takes text that starts with `HKG`, `x^2`, or `BZh`
+  for damaged zlib or bzip2 data.
 - `uncompress-compress`. The reference gives the answer for a `.Z` file twice.
 - `list-formats` and `compile-none`. Our formats are code and not patterns, so `-l`
   without `-m` names them, and there is nothing for `-C` to compile.
@@ -82,9 +88,10 @@ Other differences have no row:
 - If the first 64 KiB end inside the first multibyte character, the text is still
   UTF-8.
 - `bytes` is 7 MiB by default, as `file --help` says. file(1) says 1 MiB. A
-  negative value counts as 0. An ELF file and the size at the end of a gzip file
-  are read past the limit, as in the reference, which needs a little more than
-  the ELF header to do so.
+  negative value counts as 0. An ELF file, the size at the end of a gzip file, and the
+  directory and properties of an older office document are read past the limit, as in
+  the reference (`limit-bytes-inside`). For an ELF file the reference needs a little
+  more than the header to do so. For an office document, ours needs 512 bytes.
 - `-s` describes a pipe. The reference fails.
 - `-f` aligns a long list in parts, each of at most 1 MiB of names, and cuts a
   name after 8192 bytes.
