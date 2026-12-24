@@ -110,7 +110,7 @@ fn binary_data(text: &[u8]) -> usize {
         if !block && !row.starts_with(b"literal ") && !row.starts_with(b"delta ") {
             break;
         }
-        block = row != b"\n";
+        block = !matches!(row, b"\n" | b"\r\n");
         length += row.len();
     }
     length
@@ -257,6 +257,28 @@ pub(crate) fn relative(p: &Path, strip: Option<usize>, follow: bool) -> Result<P
         Err(Unusable::Link(path))
     } else {
         Ok(path)
+    }
+}
+/// Add the files that a part of the patch names.
+pub(crate) fn named(chunk: &[u8], git: Option<&Git>, strip: Option<usize>, to: &mut Vec<PathBuf>) {
+    let rows = &chunk[git.map_or(0, |git| git.header)..];
+    let rows = rows.split_inclusive(|&c| c == b'\n').take(3);
+    let heads = rows.filter_map(|row| match row.strip_prefix(b"Index: ") {
+        Some(name) => Some(std::ffi::OsStr::from_bytes(name.trim_ascii_end()).into()),
+        None if [b"--- ", b"+++ ", b"*** "]
+            .iter()
+            .any(|h| row.starts_with(*h)) =>
+        {
+            Some(header(row).ok()?.0)
+        }
+        None => None,
+    });
+    let names = git.and_then(|git| git.names.clone());
+    for name in names.into_iter().flatten().chain(heads) {
+        to.extend(match strip {
+            Some(n) => Some(name.components().skip(n).collect()),
+            None => name.file_name().map(PathBuf::from),
+        });
     }
 }
 pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {

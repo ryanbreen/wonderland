@@ -1,0 +1,17 @@
+diff --git a/m b/new/m
+similarity index 80%
+rename from m
+rename to new/m
+--- a/m
++++ b/new/m
+@@ -5,3 +5,3 @@
+ b
+-c
++C
+ d
+diff --git a/z b/z
+--- a/z
++++ b/z
+@@ -1 +1 @@
+-z
++Z

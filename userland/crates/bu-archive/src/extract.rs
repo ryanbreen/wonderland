@@ -40,6 +40,47 @@ fn entry<'a>(parent: &'a File, name: &'a CStr) -> bu_sys::Entry<'a> {
     }
 }
 
+/// Whether two names of one file can be the same entry. They are two entries when they are
+/// in two directories, or when a directory has both of them as they are spelled here. Else
+/// the file system says it, in a folder of ours.
+fn one_name(dir: &File, name: &CStr, other_dir: &File, other: &CStr) -> bool {
+    let place = |dir: &File| dir.metadata().map(|m| (m.dev(), m.ino())).ok();
+    if place(dir) != place(other_dir) {
+        return false;
+    }
+    let mut budget = unpack::METADATA_LIMIT;
+    let names = directory(dir, c".", false).and_then(|d| incremental::children(&d, &mut budget));
+    let there = |name: &CStr| {
+        let mut names = names.iter().flatten();
+        names.any(|n| n.to_bytes() == name.to_bytes())
+    };
+    if name == other {
+        return true;
+    }
+    if there(name) && there(other) {
+        return false;
+    }
+    let mut folders = (0..).map(|n| format!(".tar-{}-{n}", std::process::id()));
+    let folder = folders.find_map(|folder| {
+        let folder = CString::new(folder).expect("no zeros");
+        match entry(dir, &folder).create_directory(0o700) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+            made => Some(made.map(|()| folder)),
+        }
+    });
+    let Some(Ok(folder)) = folder else {
+        return true;
+    };
+    let one = directory(dir, &folder, false).and_then(|inner| {
+        create_new(&inner, name)?;
+        let one = entry(&inner, other).status().is_ok();
+        unlink(&inner, name, false)?;
+        Ok(one)
+    });
+    let _ = unlink(dir, &folder, true);
+    one.unwrap_or(true)
+}
+
 fn create_new(parent: &File, leaf: &CStr) -> Result<File> {
     entry(parent, leaf).create_new(0o600)
 }
@@ -552,20 +593,21 @@ impl Root {
         Ok(identity(parent, leaf).is_ok_and(|(old, _)| old == id))
     }
     /// Whether a hard link would take the place of the file that it needs: both names stand
-    /// for one entry, as when their directories are stripped, or differ in case only on a
-    /// file system that takes no account of it. The file would be lost. Names that are
-    /// links of one file already need nothing either, except a backup.
+    /// for one entry, as when their directories are stripped, or are two spellings of it on
+    /// a file system that takes README and Readme for one. The file would be lost. Names
+    /// that are links of one file already need nothing either, except a backup.
     fn is_target(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> bool {
         if !e.hard || e.name == e.link {
             return e.hard;
         }
-        let target = self.parent(&e.link, false);
-        let target = target.and_then(|(dir, name)| identity(&dir, &name));
-        let (Ok((target, _)), Ok((old, links))) = (target, identity(parent, leaf)) else {
+        let Ok((dir, name)) = self.parent(&e.link, false) else {
             return false;
         };
-        let alike = e.name.eq_ignore_ascii_case(&e.link);
-        target == old && (links == 1 || alike || !o.backup.on())
+        let (Ok((target, _)), Ok((old, links))) = (identity(&dir, &name), identity(parent, leaf))
+        else {
+            return false;
+        };
+        target == old && (links == 1 || !o.backup.on() || one_name(&dir, &name, parent, leaf))
     }
     /// Warn of a time that a file can hardly have, just before the member gets it.
     fn doubt(&self, name: &[u8], attr: &Attr) -> Result<()> {

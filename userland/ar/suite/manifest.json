@@ -100,6 +100,13 @@
         "dest",
         "outside"
       ]
-    }
+    },
+    {"id": "output-after-names", "argv": ["x", "l.a", "--output=o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-after-names", "tree": ["o/a"]},
+    {"id": "newer", "argv": ["ru", "l.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "newer", "tree": ["l.a"]},
+    {"id": "newer-verbose", "argv": ["-rUuv", "l.a", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "newer-verbose"},
+    {"id": "arguments-from-file", "argv": ["@args"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "arguments-from-file"},
+    {"id": "delete-missing", "argv": ["dv", "l.a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "delete-missing", "tree": ["l.a"]},
+    {"id": "move-missing", "argv": ["m", "l.a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "move-missing", "tree": ["l.a"]},
+    {"id": "two-operations", "argv": ["tx", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-operations"}
   ]
 }

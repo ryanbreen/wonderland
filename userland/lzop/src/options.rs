@@ -16,6 +16,10 @@ With no FILE, or with -, read standard input and write standard output.
   -x, --extract          Like -d -P -p: restore stored paths here
   -t, --test             Check the data and write nothing
   -l, --list             Print the sizes, ratio, and name of each member
+      --ls[=FLAGS]       Print each member like ls -ln. FLAGS: F marks a program,
+                         G omits the group, and Q quotes the name
+      --info             Like -lv, and print the fields of each header
+  -I, --sysinfo          Print the time and the variable LZOP
   -c, --stdout           Write to standard output
   -o, --output FILE      Write everything to FILE
   -p[DIR], --path DIR    Put output files in DIR (default: the current one)
@@ -39,6 +43,8 @@ With no FILE, or with -, read standard input and write standard output.
   -T, --threads NUMBER   Accepted for compatibility. One thread does the work
   -q, --quiet            Print errors only
   -v, --verbose          Name each file
+      --color, --mono, --no-color
+                         Accepted for compatibility. No message has color
   -h, --help             Print this text
   -L, --license          Print the license
   -V, --version          Print the release
@@ -60,6 +66,9 @@ const SPECS: &[Spec] = &[
     Spec::new("extract", Some('x'), Arg::Flag),
     Spec::new("test", Some('t'), Arg::Flag),
     Spec::new("list", Some('l'), Arg::Flag),
+    Spec::new("ls", None, Arg::Optional),
+    Spec::new("info", None, Arg::Flag),
+    Spec::new("sysinfo", Some('I'), Arg::Flag),
     Spec::new("stdout", Some('c'), Arg::Flag),
     Spec::new("to-stdout", None, Arg::Flag),
     Spec::new("output", Some('o'), Arg::Required),
@@ -87,6 +96,10 @@ const SPECS: &[Spec] = &[
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("silent", None, Arg::Flag),
     Spec::new("verbose", Some('v'), Arg::Flag),
+    Spec::new("color", None, Arg::Flag),
+    Spec::new("mono", None, Arg::Flag),
+    Spec::new("no-color", None, Arg::Flag),
+    Spec::new("intro", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("license", Some('L'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
@@ -99,6 +112,9 @@ const NOT_IN_ENVIRONMENT: &[&str] = &[
     "extract",
     "test",
     "list",
+    "ls",
+    "info",
+    "sysinfo",
     "stdout",
     "to-stdout",
     "output",
@@ -107,6 +123,7 @@ const NOT_IN_ENVIRONMENT: &[&str] = &[
     "force",
     "suffix",
     "filter",
+    "intro",
     "help",
     "license",
     "version",
@@ -119,6 +136,9 @@ pub enum Mode {
     Decompress,
     Test,
     List,
+    Ls,
+    Info,
+    System,
     Help,
     License,
     Version,
@@ -142,6 +162,8 @@ pub enum Warnings {
 pub struct Options {
     pub mode: Mode,
     pub level: u8,
+    /// The flags of --ls.
+    pub ls: Vec<u8>,
     pub names: Names,
     pub stdout: bool,
     pub output: Option<PathBuf>,
@@ -171,6 +193,7 @@ impl Options {
         Self {
             mode: Mode::Compress,
             level: 3,
+            ls: Vec::new(),
             names: Names::Input,
             stdout: false,
             output: None,
@@ -219,7 +242,20 @@ impl Options {
             }
             "test" => self.select(Mode::Test),
             "list" => self.select(Mode::List),
-            "help" => self.select(Mode::Help),
+            "ls" => {
+                if !value.as_bytes().iter().all(|b| b"FGQ".contains(b)) {
+                    let mut message = wrong("invalid '--ls' flags: '", value);
+                    message.push("'");
+                    return Err(message);
+                }
+                self.ls.extend_from_slice(value.as_bytes());
+                self.select(Mode::Ls);
+            }
+            "info" => self.select(Mode::Info),
+            "sysinfo" => self.select(Mode::System),
+            // They change only the colors of the reference's banner.
+            "color" | "mono" | "no-color" => {}
+            "help" | "intro" => self.select(Mode::Help),
             "license" => self.select(Mode::License),
             "version" => self.select(Mode::Version),
             "stdout" | "to-stdout" => self.stdout = true,

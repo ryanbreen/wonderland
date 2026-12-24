@@ -29,7 +29,23 @@ Check the data and write nothing. Each result goes to standard error.
 .TP
 .B \-l, \-\-list
 Print the method, sizes, ratio, and output name of each member. With \-v,
-print its time as well. With \-q, omit the headings and totals.
+print its time as well. With \-vv, print its permissions, time, compressed file,
+and output name, and no sizes. With \-q, omit the headings and totals.
+.TP
+.B \-\-ls[=FLAGS]
+Print each member in the form of ls \-ln, with the size of its data and the
+stored permissions and time. The owner and group are those of the compressed
+file. FLAGS are letters: F puts a star after a file that can be run, G omits the
+group, and Q puts the name in quotes.
+.TP
+.B \-\-info
+Print each member as \-lv does, and below it the fields of its header: the
+versions of the program, of its library, and of the oldest program that can read
+it, then the flags (Fl), the mode (Mo), the method and level (Me), the operating
+system (OS), and the filter (Fi).
+.TP
+.B \-I, \-\-sysinfo
+Print the local time, the time in UTC, and the variable LZOP.
 .TP
 .B \-h, \-\-help
 Print a summary of the options.
@@ -125,6 +141,9 @@ Print no warnings. The exit status stays the same.
 .TP
 .B \-\-ignore\-warn
 Print no warnings, and do not let them change the exit status.
+.TP
+.B \-\-color, \-\-mono, \-\-no\-color
+Accepted for compatibility. The messages have no color.
 .SH ENVIRONMENT
 LZOP can hold options, separated by white space. They apply before those on
 the command line. Options that select an operation or an output are refused.

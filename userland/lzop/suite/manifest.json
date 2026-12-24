@@ -1216,6 +1216,11 @@
     "-L"
    ],
    "source": "manual"
-  }
- ]
+  },
+    {"id": "list-like-ls", "argv": ["--ls"], "source": "gnu", "env": {"LC_ALL": "C", "TZ": "UTC"}},
+    {"id": "list-like-ls-flags", "argv": ["--ls=FGQ", "-o", "a name"], "source": "gnu", "env": {"LC_ALL": "C", "TZ": "UTC"}},
+    {"id": "header-fields", "argv": ["--info", "-N", "a.lzo", "b.lzo"], "source": "gnu", "env": {"LC_ALL": "C", "TZ": "UTC"}, "fixture": "header-fields"},
+    {"id": "list-very-verbose", "argv": ["-lvv", "a.lzo", "b.lzo"], "source": "gnu", "env": {"LC_ALL": "C", "TZ": "UTC"}, "fixture": "list-very-verbose"},
+    {"id": "list-output-name", "argv": ["-l", "-o", "x", "a.lzo"], "source": "gnu", "env": {"LC_ALL": "C", "TZ": "UTC"}, "fixture": "list-output-name"}
+  ]
 }

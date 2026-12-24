@@ -9,15 +9,16 @@ starting with x unless a different size or prefix is given.
 .SH OPTIONS
 .TP
 .B \-l N, \-b SIZE, \-C SIZE
-Count lines, cut at byte boundaries or fit complete lines into a byte
-limit when possible.
+Count lines, cut at byte boundaries, or fit complete lines into a byte
+limit when possible. Digits among the letters of an option word, as in
+-3 and -d3, are the old form of -l.
 .TP
 .B \-n [l/|r/][K/]N
 Divide into N pieces by size. Use l/ to align records or r/ to distribute
 them cyclically. K/ selects a single piece.
 .TP
 .B \-t SEP, \-u, \-e
-Change the record separator, flush each record or suppress empty pieces.
+Change the record separator, flush each record, or suppress empty pieces.
 .TP
 .B \-a N, \-d, \-x
 Set suffix length or select decimal or hexadecimal digits.
@@ -27,6 +28,16 @@ Set suffix length or select decimal or hexadecimal digits.
 .B \-\-filter=COMMAND, \-\-verbose
 Pipe each part to COMMAND with FILE set to its name. Request name reports
 with --verbose.
+.SH NOTES
+A piece never replaces the input, even if the input is a file on standard
+input: split stops with an error before that file changes.
+.PP
+With -n, suffixes have room for the last piece. The original counts only the
+digits of the start or of the number of pieces, so that -n 12 with
+--numeric-suffixes=95 ends with an error after five pieces. A start that has
+the letters of another base, as in --hex-suffixes=a -d, is an error, and with
+-x after it the count goes on from the start. The original writes names with
+other characters there.
 .SH EXAMPLE
 .EX
 split -l 500 -d data part-

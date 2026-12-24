@@ -1,0 +1,1 @@
+{"entries": [{"kind": "directory", "path": "folder"}, {"kind": "file", "path": "folder/f", "text": "a  b\nqr\nsame\nx\n"}, {"kind": "file", "path": "f", "text": "a b\nq r\nsame\ny\n"}]}

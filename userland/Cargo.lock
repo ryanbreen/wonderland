@@ -1056,6 +1056,7 @@ dependencies = [
 name = "bu-diff"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-locale",
  "bu-sys",
 ]
@@ -3870,9 +3871,10 @@ dependencies = [
 name = "hexdump"
 version = "0.1.5"
 dependencies = [
- "bu-bytes",
+ "bu-color",
  "bu-diag",
  "bu-fmt",
+ "bu-intarg",
  "bu-opt",
  "bu-sys",
 ]
