@@ -92,8 +92,8 @@ One record for each change of the live accounts, and for each that fails. A miss
 .SH EXIT STATUS
 .TP
 .B 12
-The account has its new IDs, but some of its files still have the old ones, for example because they are immutable. usermod names the first ten, and all others have changed.
+The account has its new IDs, but some of its files still have the old ones, for example because they are immutable, or because the home is a link itself. usermod names the first ten, and all others have changed.
 .SH LIMITS
-The owner of files changes only in a home directory that belongs to the user, and links are not followed. Files elsewhere keep the old ID, and find(1) finds them with -nouser. -m renames the home, so it cannot move one to another file system. The user must have no running process for -d, -l, and -u.
+The owner of files changes only in a home directory that belongs to the user. Links above it are followed, and those in it are not. If the home is a link itself, nothing in it changes, as in the original. Files elsewhere keep the old ID, and find(1) finds them with -nouser. -m renames the home, so it cannot move one to another file system. For -m, every directory above the old home and the new one must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. The original also moves a home elsewhere. The user must have no running process for -d, -l, and -u.
 .PP
 -g is allowed while the user has processes, as in the original. A directory of the home belongs to root alone, with mode 0700, until everything in it has changed, so that no process can put another file in the place of one. For that time the user's processes cannot open files there by name. If usermod is killed with SIGKILL meanwhile, some directories stay root's.

@@ -1,6 +1,6 @@
 //! The live `/etc` is the v2 shared binding of `/.breenix-shared/etc`.
 //! Keep account updates in that binding rather than a second copy or a generation factory tree.
-use crate::parse;
+use crate::{home_path, parse};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
@@ -469,32 +469,6 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
     }
     Ok(false)
 }
-/// The place of a home, by a name without the slashes that say nothing.
-pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
-    let home = &home.components().collect::<PathBuf>();
-    if home == Path::new("/") || !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-        return Err("invalid home".into());
-    }
-    let path = root.join(home.strip_prefix("/").map_err(|_| "invalid home")?);
-    // Parents must belong to the writer (root on the live system, or
-    // the unprivileged owner of an offline prefix). Reject links and
-    // directories another identity can rename entries in.
-    let writer = bu_sys::user_ids().1;
-    let parent = path.parent().ok_or("home has no parent")?;
-    let mut current = root.to_path_buf();
-    for part in parent
-        .strip_prefix(root)
-        .map_err(|_| "home outside root")?
-        .components()
-    {
-        current.push(part);
-        let m = io(fs::symlink_metadata(&current))?;
-        if !m.is_dir() || m.uid() != writer || m.mode() & 0o022 != 0 {
-            return Err("unsafe home parent".into());
-        }
-    }
-    Ok(path)
-}
 /// The directories whose files a new home gets.
 pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];
 /// Make a home directory from skeletons, of which the first has priority and
@@ -604,23 +578,16 @@ fn copy_skel(
     }
     Ok(())
 }
-pub fn remove_home(root: &Path, home: &Path, uid: u32) -> Result<()> {
-    let path = home_path(root, home)?;
-    let m = io(fs::symlink_metadata(&path))?;
-    if !m.is_dir() || m.uid() != uid {
-        return Err("home is not a directory owned by the account".into());
-    }
+/// Remove a home that `own_home` found.
+pub fn remove_home(path: &Path) -> Result<()> {
     // Freeze the directory against the deleted user before traversing it.
     io(std::os::unix::fs::chown(
-        &path,
+        path,
         Some(owner()),
         Some(group_owner()),
     ))?;
-    io(fs::set_permissions(
-        &path,
-        fs::Permissions::from_mode(0o700),
-    ))?;
-    io(fs::remove_dir_all(&path))?;
+    io(fs::set_permissions(path, fs::Permissions::from_mode(0o700)))?;
+    io(fs::remove_dir_all(path))?;
     sync_dir(path.parent().ok_or("home has no parent")?)
 }
 

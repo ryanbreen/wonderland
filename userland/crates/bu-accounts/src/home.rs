@@ -1,12 +1,13 @@
 //! The files of an account outside /etc: its home directory's parents and
 //! owners, its mailbox, and its entry in the log of failed logins.
 use crate::store::{io, owner, sync_dir};
+use crate::way::Home;
 use crate::{Result, home_path, parse};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::os::unix::fs::{
-    DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt, fchown, lchown,
+    DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt, fchown,
 };
 use std::path::{Component, Path, PathBuf};
 
@@ -129,6 +130,7 @@ pub type Ids = (u32, u32);
 
 /// A directory that is root's alone until everything in it is done.
 struct Frozen {
+    dir: File,
     path: PathBuf,
     /// What it was before.
     was: fs::Metadata,
@@ -136,25 +138,30 @@ struct Frozen {
 }
 impl Frozen {
     /// Take a directory from everyone else, and only then list it.
-    fn new(path: PathBuf, was: fs::Metadata) -> std::io::Result<Self> {
-        lchown(&path, Some(owner()), None)?;
+    fn new(dir: File, path: PathBuf) -> std::io::Result<Self> {
+        let was = dir.metadata()?;
+        fchown(&dir, Some(owner()), None)?;
         let list = || {
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
-            let entries = fs::read_dir(&path)?;
-            entries.map(|entry| Ok(entry?.file_name())).collect()
+            dir.set_permissions(fs::Permissions::from_mode(0o700))?;
+            bu_sys::directory_names(&dir)
         };
         match list() {
-            Ok(names) => Ok(Self { path, was, names }),
+            Ok(names) => Ok(Self {
+                dir,
+                path,
+                was,
+                names,
+            }),
             Err(why) => {
-                give_back(&path, &was, (was.uid(), was.gid()))?;
+                give_back(&dir, &was, (was.uid(), was.gid()))?;
                 Err(why)
             }
         }
     }
 }
-fn give_back(path: &Path, was: &fs::Metadata, (user, group): Ids) -> std::io::Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(was.mode() & 0o7777))?;
-    lchown(path, Some(user), Some(group))
+fn give_back(dir: &File, was: &fs::Metadata, (user, group): Ids) -> std::io::Result<()> {
+    dir.set_permissions(fs::Permissions::from_mode(was.mode() & 0o7777))?;
+    fchown(dir, Some(user), Some(group))
 }
 
 /// Give a home directory and what is in it from the old user and group of its
@@ -162,51 +169,59 @@ fn give_back(path: &Path, was: &fs::Metadata, (user, group): Ids) -> std::io::Re
 /// they are. A home that does not belong to the account is not touched. The
 /// answer is what could not be changed; the rest is.
 ///
-/// The user may have running processes. So each directory belongs to root alone
-/// from before it is listed until everything in it is done, and those above it
-/// do too. Nobody can then put another file, or a link, in the place of one
-/// that is about to change, not even a process that has the directory open.
+/// The user may have running processes, and may even own the directory above the
+/// home. So each file is addressed from the open directory that has it, and each
+/// directory belongs to root alone from before it is listed until everything in
+/// it is done, and those above it in the home do too. Nobody can then put another
+/// file, or a link, in the place of one that is about to change, not even a
+/// process that has the directory open.
 pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String>> {
-    if home == Path::new("/") || home.as_os_str().is_empty() {
-        return Ok(vec![]);
-    }
-    let path = root.join(home.strip_prefix("/").map_err(|_| "invalid home")?);
-    let Ok(top) = fs::symlink_metadata(&path) else {
+    let Some(found) = Home::find(root, home)?.filter(|found| found.uid == old.0) else {
         return Ok(vec![]);
     };
-    if !top.is_dir() || top.uid() != old.0 {
+    let path = found.path();
+    let named = |why: &dyn std::fmt::Display| format!("{}: {why}", path.display());
+    if !found.is_dir {
+        return Err(named(&"not a directory, so nothing changes there"));
+    }
+    let (top, was) = found.open().map_err(|why| named(&why))?;
+    if was.uid() != old.0 {
         return Ok(vec![]);
     }
-    let path = home_path(root, home)?;
-    let ids = |m: &fs::Metadata| {
-        let user = if m.uid() == old.0 { new.0 } else { m.uid() };
-        let group = if m.gid() == old.1 { new.1 } else { m.gid() };
+    let ids = |user: u32, group: u32| {
+        let user = if user == old.0 { new.0 } else { user };
+        let group = if group == old.1 { new.1 } else { group };
         (user, group)
     };
     let mut failed = Vec::new();
     let mut note = |path: &Path, why| failed.push(format!("{}: {why}", path.display()));
     let mut open = Vec::new();
-    match Frozen::new(path.clone(), top) {
+    match top.try_clone().and_then(|dir| Frozen::new(dir, path.clone())) {
         Ok(dir) => open.push(dir),
         Err(why) => note(&path, why),
     }
-    while let Some(dir) = open.last_mut() {
-        let Some(name) = dir.names.pop() else {
-            if let Err(why) = give_back(&dir.path, &dir.was, ids(&dir.was)) {
-                note(&dir.path, why);
+    while let Some(outer) = open.last_mut() {
+        let Some(name) = outer.names.pop() else {
+            let ids = ids(outer.was.uid(), outer.was.gid());
+            if let Err(why) = give_back(&outer.dir, &outer.was, ids) {
+                note(&outer.path, why);
             }
             open.pop();
             continue;
         };
-        let path = dir.path.join(name);
+        let path = outer.path.join(&name);
+        let entry = bu_sys::Entry {
+            parent: Some(&outer.dir),
+            name: Path::new(&name),
+        };
         let change = || {
-            let m = fs::symlink_metadata(&path)?;
+            let m = entry.status()?;
             if m.is_dir() {
-                return Frozen::new(path.clone(), m).map(Some);
+                return Frozen::new(entry.open_directory()?, path.clone()).map(Some);
             }
-            let (user, group) = ids(&m);
-            if (user, group) != (m.uid(), m.gid()) {
-                lchown(&path, Some(user), Some(group))?;
+            let (user, group) = ids(m.st_uid, m.st_gid);
+            if (user, group) != (m.st_uid, m.st_gid) {
+                entry.set_owner_nofollow(user, group)?;
             }
             Ok(None)
         };
@@ -215,7 +230,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
             Err(why) => note(&path, why),
         }
     }
-    sync_dir(&path)?;
+    io(top.sync_all())?;
     Ok(failed)
 }
 

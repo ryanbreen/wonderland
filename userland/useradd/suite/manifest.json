@@ -244,6 +244,27 @@
       "tree": [
         "db/etc/passwd"
       ]
+    },
+    {
+      "id": "linked-home",
+      "argv": [
+        "-P",
+        "db",
+        "-m",
+        "-d",
+        "/home/demo",
+        "demo"
+      ],
+      "fixture": "linked",
+      "source": "gnu",
+      "tree": [
+        "db/etc/passwd",
+        "db/home"
+      ],
+      "env": {
+        "SOURCE_DATE_EPOCH": "1555200000",
+        "BTEST_ROOT": "1"
+      }
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory."

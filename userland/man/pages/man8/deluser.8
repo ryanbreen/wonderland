@@ -20,7 +20,7 @@ Accepted without effect: the name still names a user, as in adduser 3.152's delu
 Remove only a system user, and accept that it does not exist.
 .TP
 .B \-\-remove\-home
-Also remove the user's home directory and mail. If the home is also that of another account, by whatever name, or has another account's home in it, deluser refuses with status 82 and changes nothing. The original removes it.
+Also remove the user's home directory and mail. If the home is also that of another account, or has another account's home in it, deluser refuses with status 82 and changes nothing. That holds for every name of the directory, also by a link or a bind mount. The original removes it. Every directory above the home must belong to root, and only root may be able to write to it. Otherwise deluser refuses too, where the original removes the home. A link there is followed if it belongs to root, and below the DIR of \-\-root it leads below DIR.
 .TP
 .B \-\-only\-if\-empty
 Accepted with \-\-group, without effect.
@@ -51,4 +51,4 @@ The options or names are wrong, or conflict.
 Only root may do this, or it would remove root's account.
 .TP
 .B 82
-An account file could not be read or changed. The files stay as they were.
+An account file could not be read or changed, and the files stay as they were. Or the account is gone, but its home directory or its mailbox could not be removed.

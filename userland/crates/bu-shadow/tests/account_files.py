@@ -1,8 +1,8 @@
 """What useradd, adduser, usermod, and userdel do outside /etc, which only root
 can see.
 
-Run as root in a throwaway container that has the LINUX_IMMUTABLE capability,
-with the directory of the standalone binaries as the first argument.
+Run as root in a throwaway container that has the LINUX_IMMUTABLE and SYS_ADMIN
+capabilities, with the directory of the standalone binaries as the first argument.
 """
 import fcntl
 import os
@@ -159,6 +159,72 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             run("usermod", "-g", "x", "x")
             assert ids(prey) == (0, 1500) and swap.poll() is None
         swap.kill()
+
+    # A home below a link of root is as good as another.
+    (root / "srv/homes").mkdir()
+    os.symlink("/srv/homes", root / "linked")
+    run("useradd", "-m", "-k", "/skel", "-b", "/linked", "-u", "1300", "l")
+    home = root / "srv/homes/l"
+    assert (home / "dir/file").read_bytes() == b"text"
+    run("usermod", "-u", "1301", "-g", "crew", "l")
+    for path in (home, home / "dir", home / "dir/file", home / "near"):
+        assert ids(path) == (1301, 1500), path
+    # So is one below a directory of the user, or one that all can write.
+    for number, (owner, mode) in enumerate(((1301, 0o755), (0, 0o777)), 1302):
+        os.chown(home.parent, owner, 0)
+        home.parent.chmod(mode)
+        run("usermod", "-u", str(number), "l")
+        assert ids(home / "dir/file") == ids(home) == (number, 1500)
+    os.chown(home.parent, 0, 0)
+    home.parent.chmod(0o755)
+    # The original changes nothing in a home that is a link itself, and says so.
+    os.symlink("l", home.parent / "link")
+    run("usermod", "-d", "/linked/link", "l")
+    run("usermod", "-u", "1310", "l", status=12, says=b"/srv/homes/link: not a directory")
+    assert ids(home) == (1303, 1500)
+    run("userdel", "-r", "l", status=1, says=b"home is not a directory")
+    assert home.exists() and (root / "var/mail/l").exists()
+    run("usermod", "-u", "1303", "-d", "/linked/l", "l")
+
+    # The user of the directory above cannot put another place in that of the home.
+    space = root / "space"
+    (space / "inner").mkdir(parents=True)
+    os.symlink(prey.parent, space / "link")
+    for path in (prey.parent, space, space / "inner"):
+        os.chown(path, 1303, 1500)
+    run("usermod", "-d", "/space/inner", "l")
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=1303, group=1500, extra_groups=(), cwd=space) as swap:
+        for _ in range(40):
+            for group in ("x", "crew"):
+                done = subprocess.run([bins / "usermod", "-R", root, "-g", group, "l"], capture_output=True, check=False)
+                assert done.returncode in (0, 12), done
+            assert ids(prey) == (0, 1500) and swap.poll() is None
+        swap.kill()
+    run("usermod", "-d", "/linked/l", "-g", "crew", "l")
+
+    # userdel -r and deluser --remove-home leave what is somebody else's by a
+    # bind mount, whose names say nothing. The account and its mailbox stay too.
+    run("useradd", "-u", "1400", "-d", "/other", "other")
+    (home / "deep/er").mkdir(parents=True)
+    (home / "deep/er/precious").touch()
+    (root / "other").mkdir()
+    (root / "other/precious").touch()
+    for source, target in ((home, "other"), (home / "deep/er", "other"), (root / "other", "srv/homes/l/deep/er")):
+        subprocess.run(["mount", "--bind", source, root / target], check=True)
+        try:
+            run("userdel", "-r", "l", status=1, says=b"shared home")
+            run("deluser", "--remove-home", "l", status=82, says=b"another user has a home")
+        finally:
+            subprocess.run(["umount", root / target], check=True)
+        assert (home / "deep/er/precious").exists() and (root / "other/precious").exists()
+        assert (root / "var/mail/l").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+    # A home that is a mount point itself is emptied, and stays, as in the original.
+    subprocess.run(["mount", "--bind", home, home], check=True)
+    try:
+        run("userdel", "-r", "l", status=12, says=b"error removing directory")
+    finally:
+        subprocess.run(["umount", home], check=True)
+    assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
 
     # The options for the group exclude each other for a system user too.
     for group in ("--gid", "--ingroup"):

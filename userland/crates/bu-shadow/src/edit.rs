@@ -634,6 +634,7 @@ pub(super) struct Files {
     /// A home that moves, and its new place.
     moved: Option<(PathBuf, PathBuf)>,
     follow: Option<Follow>,
+    removal: Option<Removal>,
 }
 impl Files {
     /// What comes before the databases change, and is undone if they do not.
@@ -674,6 +675,9 @@ impl Files {
             if let Err(e) = ac::clear_failures(root, new.ids.0) {
                 eprintln!("{tool}: warning: the failed logins of the ID were not cleared: {e}");
             }
+        }
+        if let Some(removal) = &self.removal {
+            return removal.run(tool, root);
         }
         let Some(Follow { home, names, ids }) = &self.follow else {
             return Ok(());
@@ -864,63 +868,65 @@ fn warning(tool: &str, pieces: &[&[u8]]) {
     }
     let _ = writeln!(err);
 }
-pub(super) fn remove_files(
-    tool: &str,
-    root: &Path,
-    user: &[u8],
-    home: &[u8],
-    uid: u32,
-) -> Result<()> {
-    let base = root.as_os_str().as_bytes();
-    let mail = [b"/var/mail/".as_slice(), user].concat();
-    let spool = root.join(path(&mail[1..]));
-    if spool.try_exists().map_err(ioerr)? {
-        let checked = ac::mailbox(root, path(user))?;
-        let m = fs::symlink_metadata(&checked).map_err(ioerr)?;
-        if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
-            return Err("unsafe mail spool".into());
-        }
-        fs::remove_file(checked).map_err(ioerr)?;
-    } else {
-        warning(
-            tool,
-            &[user, b" mail spool (", base, b"/", &mail, b") not found"],
-        )
-    }
-    if !relative(home).is_empty()
-        && root
-            .join(path(relative(home)))
-            .try_exists()
-            .map_err(ioerr)?
-    {
-        ac::remove_home(root, path(home), uid)?;
-    } else {
-        warning(
-            tool,
-            &[user, b" home directory (", base, b"/", home, b") not found"],
-        )
-    }
-    Ok(())
+/// The files that go with an account. They are looked at while a refusal still
+/// leaves everything as it is, and removed once the account is gone, so that its
+/// user cannot add files meanwhile.
+pub(super) struct Removal {
+    user: Vec<u8>,
+    /// The home as the account has it, and its place if it exists.
+    home: (Vec<u8>, Option<PathBuf>),
+    mailbox: Option<PathBuf>,
 }
-/// Whether a home directory is another account's too, or that one's home is in
-/// it. The names can differ: a slash at the end, or a way through a link.
-pub(super) fn home_in_use(db: &Db, root: &Path, home: &[u8]) -> bool {
-    let place = |home| root.join(path(relative(home)));
-    let own = match relative(home) {
-        // Nothing is removed there, and nothing is there.
-        b"" => return false,
-        _ => match fs::canonicalize(place(home)) {
-            Ok(own) => own,
-            Err(_) => return false,
-        },
-    };
-    db.users.iter().any(|u| {
-        let other = place(&u[5]);
-        // A home that does not exist is where its last existing directory is.
-        let real = other.ancestors().find_map(|dir| fs::canonicalize(dir).ok());
-        !relative(&u[5]).is_empty()
-            && (other.starts_with(place(home)) || real.is_none_or(|real| real.starts_with(&own)))
-    })
+impl Removal {
+    pub(super) fn find(root: &Path, user: &[u8], home: &[u8], uid: u32) -> Result<Self> {
+        let mut mailbox = None;
+        let mail = [b"/var/mail/", user].concat();
+        if ac::exists(root, path(&mail))? {
+            let place = ac::mailbox(root, path(user))?;
+            let m = fs::symlink_metadata(&place).map_err(ioerr)?;
+            if !m.is_file() || m.uid() != uid || m.nlink() != 1 {
+                return Err("unsafe mail spool".into());
+            }
+            mailbox = Some(place);
+        }
+        Ok(Self {
+            user: user.to_vec(),
+            home: (home.to_vec(), ac::own_home(root, path(home), uid)?),
+            mailbox,
+        })
+    }
+    pub(super) fn run(&self, tool: &str, root: &Path) -> Result<()> {
+        let base = root.as_os_str().as_bytes();
+        let absent = |what: &[u8], place: &[u8]| {
+            let place = [b" (", base, b"/", place, b") not found"].concat();
+            warning(tool, &[&self.user, what, &place]);
+            Ok(())
+        };
+        let mail = match &self.mailbox {
+            Some(place) => {
+                fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {e}"))
+            }
+            None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
+        };
+        let (home, place) = &self.home;
+        let home = match place {
+            Some(place) => ac::remove_home(place)
+                .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
+            None => absent(b" home directory", home),
+        };
+        match (mail, home) {
+            (Err(mail), Err(home)) => Err(format!("{mail}\n{tool}: {home}")),
+            (mail, home) => mail.and(home),
+        }
+    }
+}
+/// The account is gone, and some of its files are not.
+pub(super) const UNREMOVED: &str = "error removing ";
+
+/// Whether a home directory is another account's too, or has another's in it.
+pub(super) fn home_in_use(db: &Db, root: &Path, home: &[u8]) -> Result<bool> {
+    let others: Vec<_> = db.users.iter().map(|u| path(&u[5])).collect();
+    ac::home_in_use(root, path(home), &others)
 }
 pub(super) fn user(
     db: &mut Db,
@@ -978,13 +984,14 @@ pub(super) fn user(
                 remove_group(db, k)
             }
         }
+        let mut files = Files::default();
         if a.has("remove") {
-            if home_in_use(db, root, &home) {
+            if home_in_use(db, root, &home)? {
                 return Err("shared home".into());
             }
-            remove_files(tool, root, user, &home, uid)?;
+            files.removal = Some(Removal::find(root, user, &home, uid)?);
         }
-        return Ok(Files::default());
+        return Ok(files);
     }
     let mut files = Files::default();
     check_change(a)?;
@@ -1054,16 +1061,14 @@ pub(super) fn user(
         }
         db.users[i][5] = v.to_vec();
         if a.has("move-home") && path(v) != path(&home) {
-            let old = ac::home_path(root, path(&home))?;
             let dest = ac::home_path(root, path(v))?;
             if dest.try_exists().map_err(ioerr)? || fs::symlink_metadata(&dest).is_ok() {
                 return Err("destination exists".into());
             }
-            match fs::symlink_metadata(&old) {
-                Ok(m) if m.is_dir() && m.uid() == uid && uid != 0 => {
-                    files.moved = Some((old, dest))
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => warning(
+            match ac::own_home(root, path(&home), uid)? {
+                Some(_) if uid == 0 => return Err("unsafe home".into()),
+                Some(old) => files.moved = Some((old, dest)),
+                None => warning(
                     "usermod",
                     &[
                         b"The previous home directory (",
@@ -1073,7 +1078,6 @@ pub(super) fn user(
                         b") does not exist or is inaccessible. Move cannot be completed.",
                     ],
                 ),
-                _ => return Err("unsafe home".into()),
             }
         }
     }

@@ -211,6 +211,9 @@ fn a_home_in_use_stays() {
     let home = f.0.join("home/a");
     fs::create_dir(&home).unwrap();
     std::os::unix::fs::symlink("home", f.0.join("people")).unwrap();
+    // This leads to the home of the offline tree, not to that of the system.
+    std::os::unix::fs::symlink("/home/", f.0.join("root")).unwrap();
+    std::os::unix::fs::symlink("../root", f.0.join("bin/up")).unwrap();
     if bu_sys::user_ids().1 == 0 {
         std::os::unix::fs::chown(&home, Some(uid), None).unwrap();
     }
@@ -227,6 +230,8 @@ fn a_home_in_use_stays() {
         "/people/a",
         "/home/a/b",
         "/people/a/b/c",
+        "/root/a",
+        "/bin/up/a/none",
     ] {
         assert_eq!(other(dir).unwrap_err(), "shared home", "{dir}");
         assert!(home.exists(), "{dir}");
@@ -295,9 +300,18 @@ fn move_and_remove() {
             std::os::unix::fs::chown(p, Some(uid), None).unwrap();
         }
     }
-    f.cmd("usermod", &[b"-d", b"/home/b", b"-m", b"a"]).unwrap();
+    // A link of the writer above a home is no obstacle.
+    std::os::unix::fs::symlink("/home", f.0.join("people")).unwrap();
+    f.cmd("usermod", &[b"-d", b"/people/b", b"-m", b"a"])
+        .unwrap();
     assert!(!home.exists());
     assert_eq!(fs::read(f.0.join("home/b/kept")).unwrap(), b"contents");
+    // A home that cannot go keeps the account and the mailbox.
+    std::os::unix::fs::symlink("b", f.0.join("home/link")).unwrap();
+    f.cmd("usermod", &[b"-d", b"/home/link", b"a"]).unwrap();
+    f.cmd("userdel", &[b"-r", b"a"]).unwrap_err();
+    assert!(mail.exists() && f.0.join("home/b/kept").exists());
+    f.cmd("usermod", &[b"-d", b"/people/b", b"a"]).unwrap();
     f.cmd("userdel", &[b"-r", b"a"]).unwrap();
     assert!(!mail.exists());
     assert!(!f.0.join("home/b").exists());

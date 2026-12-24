@@ -375,6 +375,10 @@ def test_default_targets():
     # With -U the settings are the caller's own, as in the original.
     policy("Defaults:ua runas_default=ub\nua ALL=(ub) NOPASSWD: /bin/id\n" + ROOT_RULE)
     assert plain("-l", "-U", "ua", "id", uid=0, groups=())[:2] == (1, b"")
+    policy("Defaults:ua runas_default=ub\nua ALL=NOPASSWD: /bin/id\n" + ROOT_RULE)
+    assert plain("-l", "-U", "ua", uid=0, groups=())[1].endswith(b"\n    (root) NOPASSWD: /bin/id\n")
+    assert plain("-l")[1].endswith(b"\n    (ub) NOPASSWD: /bin/id\n")
+    policy("Defaults:ua runas_default=ub\nua ALL=(ub) NOPASSWD: /bin/id\n" + ROOT_RULE)
     assert plain("-l", "-U", "ua", "-u", "ub", "id", uid=0, groups=())[:2] == (0, b"/bin/id\n")
 
 

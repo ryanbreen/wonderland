@@ -16,5 +16,7 @@ pub mod parse;
 pub mod policy;
 pub mod session;
 mod store;
+mod way;
 pub use home::*;
 pub use store::*;
+pub use way::{exists, home_in_use, home_path, own_home};
