@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "rotate 1\n\"a.log\" \"b.log\" {\n create\n firstaction\n  echo \"first $# $1\"\n endscript\n prerotate\n  echo \"before $# $1 {\"\n endscript\n postrotate\n  echo \"after $# $1 $2\"\n  /bin/cat \"$2\"\n endscript\n preremove\n  echo \"remove $# $1\"\n endscript\n lastaction\n  echo \"last $# $1\"\n endscript\n}\n"
+    },
+    {
+      "path": "a.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "a.log.1",
+      "kind": "file",
+      "mode": "0600",
+      "text": "old\n"
+    },
+    {
+      "path": "b.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    }
+  ]
+}

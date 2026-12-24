@@ -1,31 +1,117 @@
 .TH LOGROTATE 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-logrotate \- rotate numbered log archives
+logrotate \- rotate, compress, and mail logs
 .SH SYNOPSIS
-.B logrotate [-dfv] [-s STATE] [-l LOG] CONFIG ...
+.B logrotate [-dfv] [-s STATE] [-l LOG] [-m COMMAND] CONFIG ...
 .SH DESCRIPTION
-Each block names logs before an opening brace. Put each directive and the closing brace on a separate line.
-Use absolute paths or double quotes around relative names. A pattern in the last component selects matching files.
-An include directive reads a file or a directory in name order.
+Each CONFIG is a file, or a folder whose files are read in order.
+A block names logs before an opening brace, and holds the directives for them. A directive before the first block, or between blocks, sets the default for the blocks that follow.
+Start a name with a slash, or put it in double quotes. Patterns with *, ?, and [ ] match in every part of a path.
+A comment starts with # on a line of its own.
 .PP
-Use hourly, daily, weekly, monthly, yearly, or size N to choose a trigger.
-The size suffixes k, M, and G count powers of 1024.
-Use minsize and maxsize to constrain time triggers.
-A new time record starts at the current time.
+A wrong line in a block is reported, and the block is skipped. Outside of a block, it drops the blocks of its file. An unknown directive is reported and ignored.
+A file that its group or others can write is refused when root runs the command, and so is one that is not root's.
+.SH WHEN TO ROTATE
+.TP
+.B hourly, daily, monthly, yearly
+Rotate a log when the hour, the day, the month, or the year has changed since the last time.
+.TP
+.B weekly [DAY]
+Rotate on this day of the week, with 0 for Sunday, or after seven days. 7 always waits for seven days. The default is 0.
+.TP
+.B size N
+Rotate a log of N bytes or more, whatever its date. The suffixes k, M, and G count powers of 1024. The last of size and the intervals counts. Without any of them, the size is 1M.
+.TP
+.B minsize N, maxsize N
+With an interval, wait until the log has N bytes, or do not wait for the interval once it has more than N.
+.TP
+.B minage DAYS
+Leave a log that changed in the last DAYS days.
+.TP
+.B notifempty, ifempty
+Leave, or rotate, an empty log.
+.TP
+.B missingok, nomissingok
+Pass over a log that does not exist, or report it.
 .PP
-Set rotate N to keep N generations. The default discards the old log.
-Use create with an optional octal mode to replace a renamed file, copy to keep the original, or copytruncate to empty it after copying.
-Writers can lose data between copying and truncating.
-Compress writes gzip archives. Delaycompress leaves the newest one plain.
-Missingok tolerates absent files, and notifempty leaves empty logs alone.
-Write directive names in lowercase.
+A log that is new to the state file counts as rotated in the current hour.
+.SH ARCHIVES
+.TP
+.B rotate N
+Keep N archives. With 0, the default, the old log is removed. With \-1, every archive stays.
+.TP
+.B maxage DAYS
+Remove an archive that is older when its log is rotated.
+.TP
+.B start N
+Give the newest archive this number. The default is 1.
+.TP
+.B dateext, dateformat FORMAT, dateyesterday, datehourago
+Name archives by date. FORMAT holds %Y, %m, %d, %H, %M, %S, %V, %s, and %z. The default is \-%Y%m%d, and \-%Y%m%d%H for hourly. The names must sort by date. A log whose archive exists already is not rotated.
+.TP
+.B extension EXT, addextension EXT
+Keep EXT at the end of a name that has it, or put it at the end of every name.
+.TP
+.B olddir DIR, createolddir [MODE [OWNER [GROUP]]]
+Keep archives in DIR, which is relative to the folder of the log, and create it if needed.
+.TP
+.B compress, delaycompress
+Compress archives. With delaycompress, the newest one stays plain until the next rotation.
+.TP
+.B compresscmd COMMAND, compressoptions OPTIONS, compressext EXT, uncompresscmd COMMAND
+Compress with another command, which reads standard input and writes standard output. The default is gzip at level 6, which needs no other program.
+.TP
+.B mail ADDRESS, mailfirst, maillast
+Mail each archive before it is removed, or, with mailfirst, each new one.
+.TP
+.B shred, shredcycles N
+Overwrite a file with shred(1) before it is removed.
+.SH THE LOG FILE
+.TP
+.B create [MODE [OWNER GROUP]], create OWNER GROUP
+Create a new log before the postrotate script runs. What is not given stays as it was.
+.TP
+.B copy, copytruncate, renamecopy
+Copy the log and leave it, copy it and then empty it, or rename it and copy it after the postrotate script. A program can write between the copy and the emptying, and those lines are lost.
+.TP
+.B su USER GROUP
+Work on the logs with this account's rights. When root runs the command, a log in a folder that others can write is refused without su.
+.TP
+.B allowhardlink
+Rotate a log that has several links.
+.PP
+Most of these directives have an opposite that starts with no, such as nocreate and nocompress.
+.SH SCRIPTS
+.B prerotate, postrotate, firstaction, lastaction,
+and
+.B preremove
+start a script, which ends at a line with only endscript. /bin/sh runs it with the caller's rights.
+.PP
+prerotate and postrotate run for each log, with its name as $1. For postrotate, $2 is the name of the archive. With sharedscripts, they run once for the block, and $1 is the text before the brace.
+firstaction and lastaction run once, before and after everything else, if a log is rotated.
+preremove runs before an archive is removed, with its name as $1.
+.PP
+A prerotate or firstaction script that fails keeps the logs as they are. With sharedscripts, one log that cannot be rotated stops the rest of the block.
+.SH OTHER FILES
+.TP
+.B include PATH
+Read a file, or the files of a folder in order.
+.TP
+.B tabooext [+] LIST, taboopat [+] LIST
+Ignore files in a folder with these endings, or that match these patterns. With +, add to the list, which starts with the endings of backups and of files that package managers keep.
+.TP
+.B ignoreduplicates
+Pass over a log that an earlier block names. Otherwise the later block is an error.
 .SH OPTIONS
 .TP
 .B \-f, \-\-force
-Rotate eligible files regardless of size or the last rotation.
+Rotate every log regardless of size or the last rotation.
 .TP
 .B \-d, \-\-debug
-Explain decisions on standard error without modifying logs or state.
+Explain decisions on standard error without modifying logs or state, and print the scripts without running them.
+.TP
+.B \-m, \-\-mail COMMAND
+Send mail with this command. It gets \-s, a subject, and the address, and reads the text. The default is /usr/bin/mail.
 .TP
 .B \-s, \-\-state FILE
 Store dates here. The default is /var/lib/logrotate/status. Use /dev/null to disable persistence.
@@ -40,6 +126,16 @@ Wait for the current state writer. Otherwise lock contention exits with status 3
 Explain each decision.
 .TP
 .B \-l, \-\-log FILE
-Write progress to a fresh log.
+Write progress to a fresh log. Scripts can write to it as descriptor 3. With the word syslog, use the system log.
+.SH EXIT STATUS
+0 if all went well, 1 if something was reported, 2 for a wrong option, and 3 if the state file cannot be opened or is locked.
 .SH LIMITS
-Use trusted directories. Linked logs, mail delivery, ownership directives, date suffixes, and rotation scripts are unsupported.
+Access control lists and SELinux contexts of a log are not given to the new one.
+.PP
+Where the reference can lose an archive, this command keeps it. A plain archive from before compress was set moves up like the others, where the reference writes over it. Old archives with a date are removed after the new one is in place, not before. A temporary file that renamecopy left behind stops the rotation. A state file with an unknown first line is left alone, and a wrong line in it costs only that entry.
+.PP
+A log that is not a regular file is refused.
+A block with a wrong line is always skipped, also where the reference goes on.
+include is refused inside a block.
+.SH SEE ALSO
+cron(8), gzip(1), shred(1)
