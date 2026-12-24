@@ -2,7 +2,6 @@
 //! parses. Written from the manual. The policy is judged as a whole, with the
 //! edited copies in the place of the files they will replace.
 #![forbid(unsafe_code)]
-use bu_accounts::policy;
 use bu_login::input::Held;
 use bu_opt::{Arg, Spec};
 use bu_sudoers::{editor, Defaults, Editor, Error, Policy, POLICY};
@@ -153,7 +152,6 @@ impl Signals {
 struct Options {
     /// The policy, as the caller named it.
     path: PathBuf,
-    default: bool,
     owner: bool,
     mode: bool,
     includes: bool,
@@ -192,7 +190,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let options = Options {
         path,
-        default: file.is_none(),
         owner: file.is_none() || has("owner"),
         mode: file.is_none() || has("perms"),
         includes: !has("no-includes"),
@@ -283,11 +280,6 @@ impl Options {
             if stdin && main {
                 return standard_input();
             }
-            if self.default && main {
-                if let Some(text) = policy::unmigrated(Path::new("/")) {
-                    return Ok(text.into_bytes());
-                }
-            }
             // What sudo refuses is an error here even when the text is good.
             if self.owner && self.mode {
                 bu_sudoers::trusted(path, directory)?;
@@ -357,10 +349,6 @@ impl Options {
     }
 
     fn edit(&self) -> Result<(), u8> {
-        if self.default {
-            policy::migrate(Path::new("/"))
-                .map_err(|why| fail(&[why.as_bytes(), b"; repair or remove it first"]))?;
-        }
         let mut signals = Signals::hold().map_err(failed(&self.path))?;
         // The drafts are gone, and the installed files put back, when this
         // returns.

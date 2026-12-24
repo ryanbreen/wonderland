@@ -4,7 +4,6 @@ use super::{
     parse::{parse, Draft},
     Error, Policy,
 };
-use bu_accounts::policy;
 use std::{
     ffi::OsString,
     fs, io,
@@ -215,17 +214,8 @@ pub fn bounded(file: fs::File) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// The policy sudo acts on. A system whose `/etc/sudo.policy` has not been
-/// migrated yet is governed by the sudoers text that the migration will write,
-/// so a new sudo on an old `/etc` locks nobody out.
+/// The policy sudo acts on.
 pub fn installed(root: &Path, host: &[u8]) -> Result<Policy, (Vec<File>, Vec<Error>)> {
     let main = root.join(POLICY.trim_start_matches('/'));
-    load(&main, host, &mut |path, directory| {
-        if path == main {
-            if let Some(text) = policy::unmigrated(root) {
-                return Ok(text.into_bytes());
-            }
-        }
-        trusted(path, directory)
-    })
+    load(&main, host, &mut trusted)
 }
