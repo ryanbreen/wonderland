@@ -1,0 +1,54 @@
+{
+   "filesystems": [
+      {
+         "id": 20,
+         "parent": 1,
+         "maj:min": "8:2",
+         "target": "/",
+         "propagation": "shared",
+         "label": null
+      },{
+         "id": 21,
+         "parent": 20,
+         "maj:min": "0:20",
+         "target": "/proc",
+         "propagation": "shared",
+         "label": null
+      },{
+         "id": 22,
+         "parent": 20,
+         "maj:min": "0:21",
+         "target": "/tmp",
+         "propagation": "shared,slave",
+         "label": null
+      },{
+         "id": 26,
+         "parent": 24,
+         "maj:min": "8:3",
+         "target": "/srv/deep dir",
+         "propagation": "private",
+         "label": null
+      },{
+         "id": 24,
+         "parent": 20,
+         "maj:min": "8:3",
+         "target": "/srv",
+         "propagation": "private",
+         "label": null
+      },{
+         "id": 25,
+         "parent": 24,
+         "maj:min": "0:30",
+         "target": "/srv",
+         "propagation": "private",
+         "label": null
+      },{
+         "id": 23,
+         "parent": 20,
+         "maj:min": "0:31",
+         "target": "/mnt/nfs",
+         "propagation": "private",
+         "label": null
+      }
+   ]
+}

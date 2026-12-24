@@ -45,7 +45,9 @@ pub struct Listing {
 
 fn sector(f: &mut File, size: u64, number: u64) -> io::Result<Vec<u8>> {
     let mut b = vec![0; size as usize];
-    f.seek(SeekFrom::Start(number.checked_mul(size).ok_or_else(invalid)?))?;
+    f.seek(SeekFrom::Start(
+        number.checked_mul(size).ok_or_else(invalid)?,
+    ))?;
     f.read_exact(&mut b)?;
     Ok(b)
 }
@@ -60,7 +62,12 @@ fn long(b: &[u8], at: usize) -> u64 {
 
 /// The table on `f`, `sectors` long in sectors of `size` bytes, or None when
 /// it carries no MBR signature. `only` restricts the scheme, as partx -t does.
-pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::Result<Option<Listing>> {
+pub fn read(
+    f: &mut File,
+    size: u64,
+    sectors: u64,
+    only: Option<Scheme>,
+) -> io::Result<Option<Listing>> {
     if sectors < 2 {
         return Ok(None);
     }
@@ -102,7 +109,11 @@ pub fn read(f: &mut File, size: u64, sectors: u64, only: Option<Scheme>) -> io::
         sectors,
         kind: format!("{kind:#x}"),
         // A zero disk signature gives no UUID, as the reference prints it.
-        uuid: if signature == 0 { String::new() } else { format!("{signature:08x}-{number:02x}") },
+        uuid: if signature == 0 {
+            String::new()
+        } else {
+            format!("{signature:08x}-{number:02x}")
+        },
         name: String::new(),
         flags: boot.into(),
     };
@@ -236,7 +247,15 @@ mod tests {
         let found: Vec<_> = listing
             .entries
             .iter()
-            .map(|e| (e.number, e.start, e.sectors, e.kind.as_str(), e.uuid.as_str()))
+            .map(|e| {
+                (
+                    e.number,
+                    e.start,
+                    e.sectors,
+                    e.kind.as_str(),
+                    e.uuid.as_str(),
+                )
+            })
             .collect();
         assert_eq!(
             found,
@@ -247,7 +266,9 @@ mod tests {
                 (6, 13312, 4000, "0x82", "deadbeef-06"),
             ]
         );
-        assert!(read(&mut f, 512, 32768, Some(Scheme::Gpt)).unwrap().is_none());
+        assert!(read(&mut f, 512, 32768, Some(Scheme::Gpt))
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -259,13 +280,19 @@ mod tests {
             put(f, 0, 510, &[0x55, 0xaa]);
         });
         let listing = read(&mut f, 512, 4096, None).unwrap().unwrap();
-        let spans: Vec<_> = listing.entries.iter().map(|e| (e.start, e.sectors, e.uuid.as_str())).collect();
+        let spans: Vec<_> = listing
+            .entries
+            .iter()
+            .map(|e| (e.start, e.sectors, e.uuid.as_str()))
+            .collect();
         assert_eq!(spans, [(2048, 4096, ""), (5000, 100, "")]);
     }
 
     #[test]
     fn partition_names_split_from_their_disk() {
-        let split = |s: &str| split_partition(s.as_bytes()).map(|(d, n)| (String::from_utf8(d).unwrap(), n));
+        let split = |s: &str| {
+            split_partition(s.as_bytes()).map(|(d, n)| (String::from_utf8(d).unwrap(), n))
+        };
         assert_eq!(split("/dev/sda3"), Some(("/dev/sda".into(), 3)));
         assert_eq!(split("/dev/disk0p2"), Some(("/dev/disk0".into(), 2)));
         assert_eq!(split("/dev/nvme0n1p12"), Some(("/dev/nvme0n1".into(), 12)));

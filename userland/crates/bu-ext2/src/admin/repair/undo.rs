@@ -100,7 +100,7 @@ pub(super) fn replay(p: &Parsed<'_>, out: &mut impl Write) -> Result<()> {
     }
     let mut expected = read(&mut log, size, 1024)?;
     invert(&mut expected);
-    let limit = (image.metadata()?.len() as usize)
+    let limit = (bu_probe::size(&image)? as usize)
         .checked_sub(offset)
         .ok_or_else(bad)?;
     if limit < 2048 || crc(&expected) != long(&hdr, 40) || word(&expected, 56) != 0xef53 {

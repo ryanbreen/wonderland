@@ -23,12 +23,8 @@ fn rows(t: &Table) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut next = t.first;
     let gap = |rows: &mut Vec<Row>, start: usize, end: usize| {
-        let aligned = start.next_multiple_of(2048);
-        let start = if t.sectors >= 8192 && aligned < end {
-            aligned
-        } else {
-            start
-        };
+        let aligned = start.next_multiple_of(t.grain());
+        let start = if aligned < end { aligned } else { start };
         if start < end {
             rows.push(Row {
                 slot: None,
@@ -266,6 +262,9 @@ impl Ui {
                 }
                 if self.prompt("Write the table? Type yes to confirm: ")?.as_deref() == Some(b"yes") {
                     table.save(file)?;
+                    if matches!(bu_probe::reread(file)?, Some(Err(_))) {
+                        return Ok("Partition table written, but the kernel still uses the old one");
+                    }
                     return Ok("Partition table written");
                 }
                 return Ok("Write canceled");

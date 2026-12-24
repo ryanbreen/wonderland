@@ -1,0 +1,6 @@
+[
+  {"type":"directory","name":"p/sub","contents":[{"error": "5 entries exceeds filelimit, not opening dir"}
+  ]}
+,
+  {"type":"report","directories":1,"files":0}
+]

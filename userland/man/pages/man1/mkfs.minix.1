@@ -4,7 +4,7 @@ mkfs.minix \- format a MINIX image
 .SH SYNOPSIS
 .B mkfs.minix [-c] [-1|-2|-v] [-n LENGTH] [-i COUNT] IMAGE [BLOCKS]
 .SH DESCRIPTION
-Create a MINIX filesystem on a regular file in 1024-byte blocks.
+Create a MINIX filesystem on a block device or in an image file in 1024-byte blocks.
 .TP
 .B \-c, \-\-check
 Read all selected blocks before writing
@@ -24,4 +24,4 @@ Show this guide
 .B \-V, \-\-version
 Show the version
 .SH LIMITS
-MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Only regular files are accepted. Structural damage can require manual recovery.
+MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.

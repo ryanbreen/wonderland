@@ -6,7 +6,7 @@
     {
       "id": "startup",
       "argv": [
-        "-n",
+        "-f",
         "-i",
         "-P",
         "--spool",

@@ -1,0 +1,7 @@
+TARGET="/" SOURCE="/dev/sda2" FSTYPE="ext4" OPTIONS="rw,relatime,errors=remount-ro"
+TARGET="/proc" SOURCE="proc" FSTYPE="proc" OPTIONS="rw,nosuid,nodev,noexec"
+TARGET="/tmp" SOURCE="tmpfs" FSTYPE="tmpfs" OPTIONS="rw,nosuid,size=1024k"
+TARGET="/srv/deep dir" SOURCE="/dev/sda3[/sub]" FSTYPE="ext4" OPTIONS="ro"
+TARGET="/srv" SOURCE="/dev/sda3" FSTYPE="ext4" OPTIONS="rw,data=ordered"
+TARGET="/srv" SOURCE="over" FSTYPE="tmpfs" OPTIONS="rw"
+TARGET="/mnt/nfs" SOURCE="server:/x" FSTYPE="nfs4" OPTIONS="rw,vers=4.2"

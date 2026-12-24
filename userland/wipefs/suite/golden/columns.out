@@ -1,0 +1,2 @@
+UUID                                 LABEL LENGTH TYPE OFFSET USAGE      DEVICE
+00010203-0405-0607-0809-0a0b0c0d0e0f hello 2      ext2 0x438  filesystem disk

@@ -1,0 +1,20 @@
+{
+   "blockdevices": [
+      {
+         "name": "vda",
+         "size": 8388608,
+         "mountpoints": [
+             "/g3-whole"
+         ],
+         "children": [
+            {
+               "name": "vda1",
+               "size": 2097152,
+               "mountpoints": [
+                   "/g3-data"
+               ]
+            }
+         ]
+      }
+   ]
+}

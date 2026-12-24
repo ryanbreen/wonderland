@@ -1,0 +1,7 @@
+Unpartitioned space disk: 3 MiB, 3145216 bytes, 6143 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+
+Start   End Sectors    Size
+    1  2047    2047 1048064
+ 4096  8191    4096 2097152

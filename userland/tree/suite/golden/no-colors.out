@@ -1,0 +1,21 @@
+[0mp[0m
+├── B10
+├── B9
+├── a&b<c>
+├── big
+├── café
+├── [0mempty[0m
+├── gone -> nowhere
+├── link -> run.sh
+├── run.sh
+├── [0msub[0m
+│   ├── [0mdeep[0m
+│   │   └── end.c
+│   ├── keep.o
+│   ├── main.c
+│   ├── up -> [0m..[0m
+│   └── x.o
+├── there -> [0msub[0m
+└── two words
+
+6 directories, 13 files

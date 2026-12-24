@@ -34,7 +34,15 @@
       "source": "gnu",
       "fixture": "data"
     },
-    {"id": "raw-bytes", "argv": [{"hex": "642f61ff62e9"}], "source": "gnu"},
+    {
+      "id": "raw-bytes",
+      "argv": [
+        {
+          "hex": "642f61ff62e9"
+        }
+      ],
+      "source": "gnu"
+    },
     {
       "id": "bad-level",
       "argv": [
@@ -59,6 +67,513 @@
         }
       ],
       "source": "gnu"
+    },
+    {
+      "id": "hidden-links",
+      "argv": [
+        "-alF",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "patterns",
+      "argv": [
+        "--prune",
+        "-P",
+        "*.c|run*",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "match-directories",
+      "argv": [
+        "--matchdirs",
+        "--ignore-case",
+        "-P",
+        "SUB",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "without",
+      "argv": [
+        "-I",
+        "B*|sub/",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "git-ignored",
+      "argv": [
+        "-a",
+        "--gitignore",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "permissions",
+      "argv": [
+        "-p",
+        "-L",
+        "1",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "file-bytes",
+      "argv": [
+        "-s",
+        "p/B9",
+        "p/B10",
+        "p/big"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "usage-files",
+      "argv": [
+        "--du",
+        "-h",
+        "p/big",
+        "p/sub/main.c"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "powers-of-ten",
+      "argv": [
+        "--si",
+        "p/B9",
+        "p/big"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "dates",
+      "argv": [
+        "-D",
+        "--timefmt",
+        "%Y-%m-%d",
+        "p/big",
+        "p/B9"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "old-dates",
+      "argv": [
+        "-D",
+        "p/big",
+        "p/B10"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "by-version",
+      "argv": [
+        "-v",
+        "-P",
+        "B*",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "reversed",
+      "argv": [
+        "-r",
+        "--dirsfirst",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "files-first",
+      "argv": [
+        "--filesfirst",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "no-lines",
+      "argv": [
+        "-if",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "ascii-lines",
+      "argv": [
+        "--charset=US-ASCII",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "c-locale",
+      "argv": [
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project",
+      "env": {
+        "LC_ALL": "C"
+      }
+    },
+    {
+      "id": "terminal-lines",
+      "argv": [
+        "-A",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "console-lines",
+      "argv": [
+        "-S",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "question-quote",
+      "argv": [
+        "-qQ",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "meta-first",
+      "argv": [
+        "--metafirst",
+        "-p",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "limit",
+      "argv": [
+        "--filelimit",
+        "5",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "no-report",
+      "argv": [
+        "--noreport",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-J",
+        "-p",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "json-compact",
+      "argv": [
+        "-Ji",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "xml",
+      "argv": [
+        "-X",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "xml-links",
+      "argv": [
+        "-Xl",
+        "-P",
+        "*.c",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "json-limit",
+      "argv": [
+        "-J",
+        "--filelimit",
+        "2",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "html",
+      "argv": [
+        "-H",
+        "http://localhost/x",
+        "--hintro",
+        "p/B9",
+        "--houtro",
+        "p/B10",
+        "-p",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "html-no-links",
+      "argv": [
+        "-H",
+        "-",
+        "--nolinks",
+        "-L",
+        "1",
+        "--hintro",
+        "p/B9",
+        "--houtro",
+        "p/B10",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "colors",
+      "argv": [
+        "-C",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project",
+      "env": {
+        "TERM": "xterm"
+      }
+    },
+    {
+      "id": "chosen-colors",
+      "argv": [
+        "-CF",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project",
+      "env": {
+        "TERM": "xterm",
+        "LS_COLORS": "di=34:ln=target:or=31:mi=41:ex=32:*.c=36:fi=2"
+      }
+    },
+    {
+      "id": "no-colors",
+      "argv": [
+        "-C",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project",
+      "env": {
+        "TERM": "xterm",
+        "LS_COLORS": "di=0"
+      }
+    },
+    {
+      "id": "to-file",
+      "argv": [
+        "-o",
+        "out",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "joined-options",
+      "argv": [
+        "-daL",
+        "1",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "level-end",
+      "argv": [
+        "-L1d",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "toggled",
+      "argv": [
+        "--opt-toggle",
+        "-a",
+        "-a",
+        "p/sub"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "from-list",
+      "argv": [
+        "--fromfile",
+        "list"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-json",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-J",
+        "list"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-tabs",
+      "argv": [
+        "--fromtabfile",
+        "tabs"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "two-roots",
+      "argv": [
+        "p/sub",
+        "p/sub/deep",
+        "p/B9"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "no-value",
+      "argv": [
+        "-P"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "by-size",
+      "argv": [
+        "--sort=size",
+        "--prune",
+        "-P",
+        "B*|big",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "by-time",
+      "argv": [
+        "-t",
+        "--prune",
+        "-P",
+        "B*|big",
+        "p"
+      ],
+      "source": "gnu",
+      "fixture": "project"
+    },
+    {
+      "id": "from-list-links",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "links"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-followed",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-l",
+        "links"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-below-link",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-J",
+        "below"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-below-link-followed",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-l",
+        "-X",
+        "below"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
     }
   ]
 }
