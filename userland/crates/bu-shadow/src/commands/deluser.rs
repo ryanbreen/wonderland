@@ -338,10 +338,11 @@ fn delete_user(
     if !a.has("remove-home") {
         return Ok(None);
     }
-    if edit::home_in_use(db, root, &home)? {
+    let removal = edit::Removal::find("deluser", root, user, &home, uid)?;
+    if removal.shares_home(db, root)? {
         return refuse(FAILED, "another user has a home in the same directory");
     }
-    Ok(Some(edit::Removal::find("deluser", root, user, &home, uid)?))
+    Ok(Some(removal))
 }
 
 fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {

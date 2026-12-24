@@ -27,6 +27,7 @@ id groups logname whoami
 ifup ifdown
 last lastb
 newgrp sg
+sudo sudoedit
 vipw vigr
 ls dir vdir
 mknod mkfifo

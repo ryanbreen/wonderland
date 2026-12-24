@@ -182,8 +182,6 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     run("usermod", "-d", "/linked/link", "l")
     run("usermod", "-u", "1310", "l", status=12, says=b"/srv/homes/link: not a directory")
     assert ids(home) == (1303, 1500)
-    run("userdel", "-r", "l", status=1, says=b"home is not a directory")
-    assert home.exists() and (root / "var/mail/l").exists()
     run("usermod", "-u", "1303", "-d", "/linked/l", "l")
 
     # The user of the directory above cannot put another place in that of the home.
@@ -273,12 +271,47 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             assert name == "nothing" or (root / name).exists()
             box.unlink(missing_ok=True)
 
-    # A home that is a link to a file is no missing home.
-    run("useradd", "-u", "1406", "-d", "/pointer", "pointer")
-    put("letters", b"mail", owner=(1406, 0))
-    os.symlink("letters", root / "pointer")
-    run("userdel", "-r", "pointer", status=1, says=b"home is not a directory")
-    run("usermod", "-u", "1407", "pointer", status=12, says=b"/pointer: not a directory")
+    # Neither goes a home or a mailbox of another user, and nothing but a directory
+    # as a home. The account goes all the same, also when others share such a home.
+    # Of a link, deluser takes the link. What userdel says and its status are the
+    # original's.
+    run("useradd", "-u", "1407", "-d", "/srv/taken", "neighbor")
+    box, home = root / "var/mail/taken", root / "srv/taken"
+    not_owned = b"/srv/taken not owned by taken, not removing"
+    no_directory = b"error removing directory %s/srv/taken" % bytes(root)
+    for tool, option, status in (("userdel", "-r", 12), ("deluser", "--remove-home", 82)):
+        for kind, owner, says in (("directory", 1407, not_owned), ("directory", 0, not_owned), ("file", 1407, not_owned),
+                                  ("file", 1406, no_directory), ("link", 1406, no_directory), ("link", 1407, not_owned)):
+            run("useradd", "-u", "1406", "-d", "/srv/taken", "taken")
+            file = put("srv/letters/mail", b"mail", owner=(owner, 0))
+            os.chown(file.parent, owner, 0)
+            if kind == "directory":
+                home.mkdir()
+                (home / "file").touch()
+                os.chown(home, owner, 0)
+            elif kind == "file":
+                put("srv/taken", b"text", owner=(owner, 0))
+            else:
+                home.symlink_to("letters")
+            os.chown(box, owner, 0)
+            unlinks = tool == "deluser" and kind == "link"
+            if unlinks:
+                run("usermod", "-d", "/srv/other", "neighbor")
+            run(tool, option, "taken", status=0 if unlinks and owner == 1406 else status, says=b"" if unlinks else says)
+            assert gone(b"taken") and file.exists() and box.exists() == (owner != 1406), (tool, kind, owner)
+            assert os.path.lexists(home) != unlinks and (kind != "directory" or (home / "file").exists())
+            run("usermod", "-d", "/srv/taken", "neighbor")
+            box.unlink(missing_ok=True)
+            if kind == "directory":
+                (home / "file").unlink()
+                home.rmdir()
+            else:
+                home.unlink(missing_ok=True)
+    # A mailbox with a second name loses this one.
+    run("useradd", "-u", "1406", "taken")
+    os.link(box, root / "srv/copy")
+    run("userdel", "-r", "taken", says=b"home directory")
+    assert not box.exists() and (root / "srv/copy").exists()
 
     # The options for the group exclude each other for a system user too.
     for group in ("--gid", "--ingroup"):

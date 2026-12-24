@@ -9,8 +9,10 @@ pub const HELP: &str = "\
 Usage: sudo [OPTION]... [VAR=VALUE]... COMMAND [ARGUMENT]...
   or:  sudo [OPTION]... [VAR=VALUE]... -i|-s [COMMAND [ARGUMENT]...]
   or:  sudo -l [-U USER] [-u USER] [-g GROUP] [COMMAND [ARGUMENT]...]
+  or:  sudo -e [OPTION]... FILE...
   or:  sudo -v | -k | -K | -V | -h
-Run COMMAND as another user, root by default, if /etc/sudoers allows it.
+Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
+-e, edit copies of each FILE as yourself, and write back what changed.
 
   -u, --user=USER              run as USER, a name or #UID
   -g, --group=GROUP            run with the primary group GROUP, a name or #GID
@@ -22,6 +24,9 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it.
   -H, --set-home               set HOME to the target's home directory
   -P, --preserve-groups        keep the caller's supplementary groups
   -b, --background             run COMMAND in the background
+  -C, --close-from=NUM         close the descriptors from NUM up, if allowed, and
+                                 not those from the policy's limit up
+  -e, --edit                   edit each FILE instead of running a command
   -l, --list                   list the caller's rules, or check COMMAND
                                  against them; -ll shows more
   -U, --other-user=USER        with -l, list the rules of USER
@@ -41,10 +46,59 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it.
       --                       end the options
 ";
 pub const USAGE: &str = "\
-usage: sudo [-BbEHnPS] [-kN] [-g group] [-p prompt] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo [-BbEHnPS] [-kN] [-C num] [-g group] [-p prompt] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-u user] file ...
 usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
 usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V
 ";
+
+pub const EDIT_HELP: &str = "\
+Usage: sudoedit [OPTION]... FILE...
+Edit each FILE as another user, root by default, if /etc/sudoers allows it. The
+editor runs with your own rights on copies, and what changed is written back. It
+is the one that SUDO_EDITOR, VISUAL, or EDITOR names, or else the first one in
+the policy's editor setting.
+
+  -u, --user=USER              open the files as USER, a name or #UID
+  -g, --group=GROUP            open them with the primary group GROUP, a name or
+                                 #GID
+  -C, --close-from=NUM         close the descriptors from NUM up for the editor,
+                                 if allowed, and not those from the policy's
+                                 limit up
+  -k, --reset-timestamp        ignore a remembered authentication
+  -N, --no-update              do not remember this authentication
+  -n, --non-interactive        fail instead of asking for a password
+  -p, --prompt=PROMPT          ask with PROMPT; %H, %h, %p, %U, %u, and %% are
+                                 replaced
+  -S, --stdin                  read the password from standard input
+  -B, --bell                   ring the bell with the prompt
+  -h, --help                   show this help and exit
+  -V, --version                show version information and exit
+      --                       end the options
+";
+pub const EDIT_USAGE: &str = "\
+usage: sudoedit [-BkNnS] [-C num] [-g group] [-p prompt] [-u user] file ...
+usage: sudoedit -h | -V
+";
+/// The options of sudo that sudoedit has too.
+const EDIT: &[&str] = &[
+    "askpass",
+    "bell",
+    "chdir",
+    "chroot",
+    "close-from",
+    "command-timeout",
+    "group",
+    "help",
+    "host",
+    "no-update",
+    "non-interactive",
+    "prompt",
+    "reset-timestamp",
+    "stdin",
+    "user",
+    "version",
+];
 
 const SPECS: &[Spec] = &[
     Spec::new("askpass", Some('A'), Arg::Flag),
@@ -80,6 +134,8 @@ const SPECS: &[Spec] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Run,
+    /// Edit the files that `Request::command` names.
+    Edit,
     List,
     Validate,
     /// -k without a command.
@@ -115,6 +171,8 @@ pub struct Request {
     pub set: Vec<(Vec<u8>, Vec<u8>)>,
     pub set_home: bool,
     pub preserve_groups: bool,
+    /// -C
+    pub close_from: Option<u32>,
     pub background: bool,
     pub bell: bool,
     pub stdin: bool,
@@ -124,6 +182,8 @@ pub struct Request {
     pub fresh: bool,
     /// -ll
     pub long: bool,
+    /// sudo was asked to run sudoedit, which needs no sudo in front of it.
+    pub indirect: bool,
     pub command: Vec<OsString>,
 }
 
@@ -147,7 +207,10 @@ fn assignment(word: &OsStr) -> Option<(Vec<u8>, Vec<u8>)> {
     (!name.contains(&b'/')).then(|| (name.to_vec(), word[at + 1..].to_vec()))
 }
 
-pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
+/// Read the arguments of sudo, or with `edit` those of sudoedit.
+pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
+    let own = |spec: &&Spec| !edit || EDIT.contains(&spec.name());
+    let specs: Vec<Spec> = SPECS.iter().filter(own).copied().collect();
     let mut seen: Vec<(&'static str, Option<OsString>)> = Vec::new();
     let mut set = Vec::new();
     let mut rest = args;
@@ -157,7 +220,7 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
             seen.push(("help", None));
             break &[][..];
         }
-        let parsed = bu_opt::parse_native(SPECS, rest, true, |_| false).map_err(Refusal::Usage)?;
+        let parsed = bu_opt::parse_native(&specs, rest, true, |_| false).map_err(Refusal::Usage)?;
         for option in parsed.options {
             seen.push((option.name, option.value.map(OsStr::to_owned)));
         }
@@ -188,8 +251,39 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
         (_, true) => Some(Shell::Caller),
         _ => None,
     };
+    let mut command = command.to_vec();
+    let edits = edit || has("edit");
+    if edits && !set.is_empty() {
+        return usage("you may not specify environment variables in edit mode");
+    }
+    // As in the original, sudoedit is no command, and its path is its name.
+    let named =
+        |word: &OsString| word.as_bytes().rsplit(|&b| b == b'/').next() == Some(b"sudoedit");
+    let indirect = !edits
+        && shell.is_none()
+        && !["list", "validate", "help", "version", "remove-timestamp"]
+            .iter()
+            .any(|name| has(name))
+        && command.first().is_some_and(named);
+    if indirect {
+        command.remove(0);
+        set.clear();
+    }
     let runs = !command.is_empty() || shell.is_some();
-    let mode = if has("help") {
+    let single = [
+        "help",
+        "version",
+        "remove-timestamp",
+        "list",
+        "validate",
+        "login",
+        "shell",
+    ];
+    let mode = if has("edit") && single.iter().any(|name| has(name)) {
+        return usage(
+            "only one of the -e, -h, -i, -K, -l, -s, -v, and -V options may be specified",
+        );
+    } else if has("help") {
         Mode::Help
     } else if has("version") {
         Mode::Version
@@ -210,6 +304,8 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
             return usage("the -v option takes no command");
         }
         Mode::Validate
+    } else if edits || indirect {
+        Mode::Edit
     } else if has("reset-timestamp") && !runs {
         Mode::Reset
     } else {
@@ -218,9 +314,15 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
     if matches!(mode, Mode::List | Mode::Validate) && !set.is_empty() {
         return usage("environment variables may be set only when running a command");
     }
-    if matches!(mode, Mode::List | Mode::Validate | Mode::Reset) {
-        for name in ["background", "preserve-env", "preserve-groups", "set-home"] {
-            if has(name) {
+    if matches!(mode, Mode::List | Mode::Validate | Mode::Reset) || edits {
+        for name in [
+            "background",
+            "close-from",
+            "preserve-env",
+            "preserve-groups",
+            "set-home",
+        ] {
+            if has(name) && !(edits && name == "close-from") {
                 return usage(format!(
                     "the --{name} option may be used only when running a command"
                 ));
@@ -254,6 +356,15 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
         set,
         set_home: has("set-home"),
         preserve_groups: has("preserve-groups"),
+        close_from: match value("close-from")? {
+            None => None,
+            Some(text) => match text.to_str().and_then(bu_sudoers::descriptor) {
+                Some(lowest) => Some(lowest),
+                None => {
+                    return usage("the argument to -C must be a number greater than or equal to 3")
+                }
+            },
+        },
         background: has("background"),
         bell: has("bell"),
         stdin: has("stdin"),
@@ -261,14 +372,28 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
         no_update: has("no-update"),
         fresh: has("reset-timestamp"),
         long: seen.iter().filter(|(name, _)| *name == "list").count() > 1,
-        command: command.to_vec(),
+        indirect,
+        command,
     };
+    let edits = mode == Mode::Edit;
     for (name, why) in [
-        ("edit", "sudoedit is not supported on this platform"),
         ("askpass", "no askpass program is available"),
-        ("close-from", "you are not permitted to use the -C option"),
-        ("chdir", "you are not permitted to use the -D option"),
-        ("chroot", "you are not permitted to use the -R option"),
+        (
+            "chdir",
+            if edits {
+                "you are not permitted to use the -D option with sudoedit"
+            } else {
+                "you are not permitted to use the -D option"
+            },
+        ),
+        (
+            "chroot",
+            if edits {
+                "you are not permitted to use the -R option with sudoedit"
+            } else {
+                "you are not permitted to use the -R option"
+            },
+        ),
         (
             "command-timeout",
             "you are not permitted to use the -T option",
@@ -280,6 +405,7 @@ pub fn parse(args: &[OsString]) -> Result<Request, Refusal> {
     }
     match mode {
         Mode::Run if !runs => return usage("a command is required"),
+        Mode::Edit if !runs => return usage("a file is required"),
         Mode::Help | Mode::Version | Mode::List => {}
         _ if request.other.is_some() => {
             return usage("the -U option may only be used with the -l option");
@@ -325,6 +451,9 @@ mod tests {
 
     fn words(words: &[&str]) -> Vec<OsString> {
         words.iter().map(OsString::from).collect()
+    }
+    fn parse(args: &[OsString]) -> Result<Request, Refusal> {
+        super::parse(args, false)
     }
 
     #[test]
@@ -378,7 +507,44 @@ mod tests {
         ] {
             assert!(matches!(mode(bad), Err(Refusal::Usage(_))), "{bad:?}");
         }
-        assert!(matches!(mode(&["-e", "f"]), Err(Refusal::Policy(_))));
+    }
+
+    #[test]
+    fn files_to_edit() {
+        let got = |args: &[&str], edit| {
+            let request = super::parse(&words(args), edit).ok()?;
+            Some((request.mode, request.indirect, request.command))
+        };
+        let files = |indirect| Some((Mode::Edit, indirect, words(&["a", "-n"])));
+        assert_eq!(got(&["-kn", "a", "-n"], true), files(false));
+        assert_eq!(got(&["-ek", "a", "-n"], false), files(false));
+        assert_eq!(
+            got(&["-b", "A=1", "sudoedit", "a", "-n"], false),
+            files(true)
+        );
+        assert_eq!(got(&["/x/sudoedit", "a", "-n"], false), files(true));
+        assert_eq!(got(&["-l", "sudoedit", "a"], false).unwrap().0, Mode::List);
+        assert_eq!(got(&["-h"], true).unwrap().0, Mode::Help);
+        for bad in [
+            &["-e"][..],
+            &["-es", "a"],
+            &["-el", "a"],
+            &["-eE", "a"],
+            &["-e", "A=1", "a"],
+            &["sudoedit"],
+        ] {
+            assert_eq!(got(bad, false), None, "{bad:?}");
+        }
+        for bad in [
+            &[][..],
+            &["-s", "a"],
+            &["-e", "a"],
+            &["-K"],
+            &["A=1", "a"],
+            &["-h", "box", "a"],
+        ] {
+            assert_eq!(got(bad, true), None, "{bad:?}");
+        }
     }
 
     #[test]

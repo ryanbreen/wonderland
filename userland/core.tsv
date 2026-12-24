@@ -448,6 +448,7 @@ strip
 stty
 su
 sudo
+sudoedit
 sulogin
 sum
 swaplabel

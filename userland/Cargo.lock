@@ -734,6 +734,7 @@ dependencies = [
  "stty",
  "su",
  "sudo",
+ "sudoedit",
  "sulogin",
  "sum",
  "swaplabel",
@@ -1486,6 +1487,7 @@ name = "bu-sudoers"
 version = "0.1.0"
 dependencies = [
  "bu-accounts",
+ "bu-sys",
  "bu-walk",
 ]
 
@@ -2033,6 +2035,7 @@ dependencies = [
  "stty",
  "su",
  "sudo",
+ "sudoedit",
  "sulogin",
  "sum",
  "swaplabel",
@@ -6184,7 +6187,15 @@ dependencies = [
  "bu-proc",
  "bu-sudoers",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
+]
+
+[[package]]
+name = "sudoedit"
+version = "0.1.1"
+dependencies = [
+ "sudo",
 ]
 
 [[package]]

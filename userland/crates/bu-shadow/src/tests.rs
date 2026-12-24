@@ -331,12 +331,14 @@ fn move_and_remove() {
         .unwrap();
     assert!(!home.exists());
     assert_eq!(fs::read(f.0.join("home/b/kept")).unwrap(), b"contents");
-    // A home that cannot go keeps the account and the mailbox.
-    std::os::unix::fs::symlink("b", f.0.join("home/link")).unwrap();
-    f.cmd("usermod", &[b"-d", b"/home/link", b"a"]).unwrap();
+    // A home in a place that others can change keeps the account and the mailbox.
+    let above = |mode| {
+        fs::set_permissions(f.0.join("home"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    above(0o777);
     f.cmd("userdel", &[b"-r", b"a"]).unwrap_err();
     assert!(mail.exists() && f.0.join("home/b/kept").exists());
-    f.cmd("usermod", &[b"-d", b"/people/b", b"a"]).unwrap();
+    above(0o755);
     f.cmd("userdel", &[b"-r", b"a"]).unwrap();
     assert!(!mail.exists());
     assert!(!f.0.join("home/b").exists());

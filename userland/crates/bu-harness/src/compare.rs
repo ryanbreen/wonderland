@@ -71,12 +71,14 @@ pub fn check(
     }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    if binary.ends_with("partprobe") || binary.ends_with("mount") {
-        replace(&mut goldens.out, b"/work/", &{
-            let mut path = scratch.as_os_str().as_encoded_bytes().to_vec();
-            path.push(b'/');
-            path
-        });
+    if ["partprobe", "mount", "sudo", "sudoedit"]
+        .iter()
+        .any(|name| binary.ends_with(name))
+    {
+        let path = [scratch.as_os_str().as_encoded_bytes(), b"/"].concat();
+        for text in [&mut goldens.out, &mut goldens.err] {
+            replace(text, b"/work/", &path);
+        }
     }
     // mandb and catman name each hierarchy by its absolute path. bcapture's
     // unprivileged account works in one of these two directories.

@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "path": "file",
+      "kind": "file",
+      "text": "one\n",
+      "mode": "0640"
+    },
+    {
+      "path": "other",
+      "kind": "file",
+      "text": "two\n",
+      "mode": "0644"
+    },
+    {
+      "path": "dir",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "link",
+      "kind": "symlink",
+      "target": "file"
+    },
+    {
+      "path": "edit",
+      "kind": "file",
+      "text": "#!/bin/sh\ncase $1 in -*) echo \"option $1\"; shift;; esac\nfor f; do cat \"$f\"; echo more >> \"$f\"; done\n",
+      "mode": "0644"
+    },
+    {
+      "path": "keep",
+      "kind": "file",
+      "text": "#!/bin/sh\ncat \"$@\"\n",
+      "mode": "0644"
+    },
+    {
+      "path": "fail",
+      "kind": "file",
+      "text": "#!/bin/sh\necho more >> \"$1\"\nexit 3\n",
+      "mode": "0644"
+    }
+  ]
+}

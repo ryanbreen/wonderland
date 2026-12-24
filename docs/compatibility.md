@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-23. The original's own version decides, so the revision of
-Debian's package can differ. The 595 installed names stand like this:
+Debian's package can differ. The 596 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 567 | Debian stable's version, in every recorded case |
+| 568 | Debian stable's version, in every recorded case |
 | 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 8 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 595 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 595 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 586 of them have such records,
+expected output, or that read ours back, and its version. 596 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 587 of them have such records,
 from 85 projects, and 8 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
@@ -90,7 +90,7 @@ the one that these cases were run from.
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 104 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.13.1 | no package | login 1:4.13.1+dfsg1-0+deb12u1, passwd 1:4.13.1+dfsg1-0+deb12u1 | 15 | `faillog groupmems lastlog` |
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
-| [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u5, sudo 1.9.16p2-3+deb13u9 | 33 | `sudo visudo` |
+| [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 49 | `sudo sudoedit visudo` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 17 | `cron crontab` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | cronie 1.7.2 | cron 3.0pl1-197 | 1 | `crond` |
 | [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 19 | `cronnext` |
@@ -273,7 +273,7 @@ written by hand.
 | `showkey` | kbd 2.7.1 | 4 | `keys scan` |
 | `sshd` | OpenSSH 10.0p1 | 15 | `unsupported-keyword` |
 | `su` | util-linux 2.41.5 | 18 | `no-set-id` |
-| `sudo` | sudo 1.9.16p2 | 13 | `no-set-id` |
+| `sudo` | sudo 1.9.16p2 | 15 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 13 | `roundtrip quiet config help` |
 | `syslogd` | GNU Inetutils 2.6 | 1 | `inet` |
 | `top` | procps 4.0.4 | 30 | `help geometry once keys inspect-shell` |
@@ -307,7 +307,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 45 names, below. The lists of `crond` and `klogd` are of our own manuals'
-options, and `psh` has no original manual. For the other 547 names the version is unknown.
+options, and `psh` has no original manual. For the other 548 names the version is unknown.
 
 | Project | Manual | Commands |
 |---|---|---|

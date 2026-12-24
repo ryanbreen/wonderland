@@ -37,6 +37,7 @@ const PRIVILEGED: &[&str] = &[
     "sg",
     "su",
     "sudo",
+    "sudoedit",
     "umount",
     "wall",
     "write",

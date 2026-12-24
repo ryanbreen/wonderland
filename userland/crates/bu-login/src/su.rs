@@ -207,6 +207,9 @@ impl Caller {
             Session::Same
         };
         Ok(Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: self.name,
             account,
             umask: if request.login {

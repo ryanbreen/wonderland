@@ -26,14 +26,15 @@ struct Address {
     next: *const Address,
 }
 
-// getifaddrs(3) on each host lists these fields first, in this order.
-// interface_addresses checks them against the host's own listing.
+// getifaddrs(3) on each host lists these fields first, in this order. The
+// tests check them against the host's own listing.
 #[repr(C)]
 struct Interface {
     next: *const Interface,
     _name: *const c_char,
     flags: u32,
     address: *const c_void,
+    mask: *const c_void,
 }
 
 type Fields = [[u8; abi::UTS_WIDTH]; abi::UTS_COUNT];
@@ -227,6 +228,24 @@ unsafe fn family(socket: *const c_void) -> u32 {
 /// The configured addresses in the host's order, without the loopback
 /// interface and IPv6 link-local addresses (hostname(1), -I).
 pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
+    let all = interfaces()?;
+    let listed = all
+        .iter()
+        .filter(|(flags, address, _)| listed(*flags, address));
+    Ok(listed.map(|(_, address, _)| *address).collect())
+}
+
+/// The address and the network mask of each interface that is up, but for the
+/// loopback interface. Link-local addresses are among them.
+pub fn networks() -> io::Result<Vec<(IpAddr, IpAddr)>> {
+    let on = |flags| flags & (abi::IFF_UP | abi::IFF_LOOPBACK) == abi::IFF_UP;
+    let all = interfaces()?.into_iter().filter(|(flags, ..)| on(*flags));
+    Ok(all.map(|(_, address, mask)| (address, mask)).collect())
+}
+
+/// The flags, the address, and the network mask of each interface. An address
+/// without a mask of its own family gets one of all bits.
+fn interfaces() -> io::Result<Vec<(u32, IpAddr, IpAddr)>> {
     // Take each family and length from the resolver's own records instead of
     // declaring family numbers.
     // Each entry is two whole words on purpose. The pinned compiler packs a
@@ -257,9 +276,21 @@ pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
         // family has the length the resolver gave. Std cannot decode a
         // native socket address.
         let address = unsafe { numeric(entry.address, len) }?;
-        if listed(entry.flags, &address) {
-            found.push(address);
-        }
+        let whole = match address {
+            IpAddr::V4(_) => IpAddr::from([0xff; 4]),
+            IpAddr::V6(_) => IpAddr::from([0xff; 16]),
+        };
+        // SAFETY: a non-null mask is a socket address, live while list is, and
+        // one of this family has the same length. Std cannot decode a native
+        // socket address.
+        let mask = unsafe {
+            if entry.mask.is_null() || family(entry.mask) != kind {
+                whole
+            } else {
+                numeric(entry.mask, len)?
+            }
+        };
+        found.push((entry.flags, address, mask));
     }
     Ok(found)
 }
