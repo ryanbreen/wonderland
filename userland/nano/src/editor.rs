@@ -1,0 +1,2814 @@
+//! The editor: its buffers, what its keys do, and the questions it asks.
+use super::*;
+use buffer::{Format, Kind, Part};
+use files::History;
+use menus::{Cmd, Toggle};
+use std::{ops::Range, time::Instant};
+
+/// Whether to go on, and what to do with the terminal set aside.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Key,
+    Quit,
+    Suspend,
+    /// Run a program on a copy of the text: the speller, or a formatter.
+    Program {
+        words: Vec<u8>,
+        spell: bool,
+    },
+}
+/// A question on the status line.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Ask {
+    Find {
+        replace: bool,
+    },
+    With,
+    /// A match to replace, and the place of the sweep.
+    Each(Range<usize>, Sweep),
+    Write {
+        exit: bool,
+    },
+    Insert,
+    Execute,
+    GoTo,
+    GoToDirectory,
+    FindName,
+    Save,
+    Exists {
+        exit: bool,
+    },
+    Different {
+        exit: bool,
+    },
+    Changed {
+        exit: bool,
+    },
+    Locked(Vec<u8>),
+}
+impl Ask {
+    fn choice(&self) -> bool {
+        use Ask::*;
+        matches!(
+            self,
+            Each(..) | Save | Exists { .. } | Different { .. } | Changed { .. } | Locked(_)
+        )
+    }
+    /// The list of old answers it adds to.
+    fn history(&self) -> Option<usize> {
+        match self {
+            Ask::Find { .. } => Some(0),
+            Ask::With => Some(1),
+            Ask::Execute => Some(2),
+            _ => None,
+        }
+    }
+}
+/// One Replace session: the start of the first match it offered before
+/// wrapping to the top, which is where the swept text begins, and whether it
+/// has wrapped.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(super) struct Sweep {
+    first: Option<usize>,
+    wrapped: bool,
+    count: usize,
+    from: usize,
+    all: bool,
+    /// The end of the marked text, when only that is swept.
+    end: Option<usize>,
+}
+pub(super) struct Status {
+    pub text: Vec<u8>,
+    /// Shown even when the bars are hidden.
+    pub loud: bool,
+    pub alarm: bool,
+    pub keys: usize,
+    pub since: Instant,
+    /// Stays until a key, even over the text.
+    pub stays: bool,
+}
+/// The file browser: its directory, its entries, and the chosen one.
+pub(super) struct Browser {
+    pub dir: PathBuf,
+    pub entries: Vec<Entry>,
+    pub at: usize,
+    /// The question that asked for the browser, and its answer so far.
+    back: Ask,
+    answer: Vec<u8>,
+}
+pub(super) struct Entry {
+    pub name: Vec<u8>,
+    pub path: PathBuf,
+    pub note: String,
+}
+#[derive(Default)]
+struct Completion {
+    start: usize,
+    stem: Vec<u8>,
+    from: usize,
+    seen: Vec<Vec<u8>>,
+}
+pub(super) struct Editor {
+    pub o: Config,
+    pub bufs: Vec<Buffer>,
+    pub at: usize,
+    /// More than one buffer was open at some time.
+    pub several: bool,
+    /// The help text, when it is on the screen, and the menu it is about.
+    pub viewer: Option<Buffer>,
+    pub browser: Option<Browser>,
+    pub ask: Option<Ask>,
+    pub prompt: Vec<u8>,
+    pub caret: usize,
+    pub status: Option<Status>,
+    pub query: Vec<u8>,
+    pub case: bool,
+    pub regex: bool,
+    pub backward: bool,
+    pub format: Format,
+    pub part: Part,
+    pub back_up: bool,
+    pub convert: bool,
+    /// The match to show in its own colors until the next key.
+    pub spot: Option<Range<usize>>,
+    pub recording: bool,
+    /// The buffer was just read, written, or switched to.
+    pub fresh: bool,
+    pub size: (usize, usize),
+    pub history: History,
+    paste: Vec<u8>,
+    old: Option<usize>,
+    draft: Vec<u8>,
+    meta: bool,
+    csi: Option<Vec<u8>>,
+    verbatim: Option<Vec<u8>>,
+    last: Option<Cmd>,
+    typing: bool,
+    pieces: Vec<u8>,
+    goal: Option<usize>,
+    /// Hard wrapping made the next line, so it takes what the next wrap adds.
+    spill: bool,
+    cycle: usize,
+    completion: Option<Completion>,
+    macros: Vec<Key>,
+    clicked: Option<usize>,
+    /// How many buffers at the front have been checked for a lock.
+    checked: usize,
+    /// The buffer that was shown before the one now being opened.
+    came_from: Option<usize>,
+}
+fn step(text: &[u8], at: usize) -> usize {
+    at + text[at..].units().next().map_or(0, |u| u.width())
+}
+fn step_back(text: &[u8], at: usize) -> usize {
+    at - text[..at].units().next_back().map_or(0, |u| u.width())
+}
+fn plural(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+impl Editor {
+    pub fn new(o: Config, bufs: Vec<Buffer>) -> Self {
+        let mut e = Self {
+            several: bufs.len() > 1,
+            at: 0,
+            viewer: None,
+            browser: None,
+            ask: None,
+            prompt: vec![],
+            caret: 0,
+            status: None,
+            query: vec![],
+            case: o.case,
+            regex: o.regex,
+            backward: false,
+            format: Format::Unix,
+            part: Part::All,
+            back_up: false,
+            convert: !o.raw,
+            spot: None,
+            recording: false,
+            fresh: true,
+            size: (24, 80),
+            history: if o.history {
+                History::load()
+            } else {
+                History::default()
+            },
+            paste: vec![],
+            old: None,
+            draft: vec![],
+            meta: false,
+            csi: None,
+            verbatim: None,
+            last: None,
+            typing: false,
+            pieces: vec![],
+            goal: None,
+            spill: false,
+            cycle: 0,
+            completion: None,
+            macros: vec![],
+            clicked: None,
+            checked: 0,
+            came_from: None,
+            o,
+            bufs,
+        };
+        let read = |g: &Vec<u8>| g.starts_with(b"Read ");
+        for b in &mut e.bufs {
+            b.finish(&e.o)
+        }
+        if e.several && e.bufs[0].greeting.as_ref().is_some_and(read) {
+            e.bufs[0].greeting = None;
+            e.switched()
+        }
+        // A file that is read in view mode opens beside the others.
+        e.o.multi |= e.o.view;
+        e.greet();
+        if let Some(path) = e.o.mistakes.clone() {
+            e.alarm([b"Mistakes in '", path.as_os_str().as_bytes(), b"'"].concat())
+        } else if let Some(name) = e.o.syntax.clone().filter(|_| e.o.plain) {
+            e.alarm([b"Unknown syntax name: ", &name[..]].concat())
+        }
+        e
+    }
+    pub fn buf(&mut self) -> &mut Buffer {
+        match &mut self.viewer {
+            Some(b) => b,
+            None => &mut self.bufs[self.at],
+        }
+    }
+    pub fn shown(&self) -> &Buffer {
+        self.viewer.as_ref().unwrap_or(&self.bufs[self.at])
+    }
+    fn note(&mut self, text: impl Into<Vec<u8>>, loud: bool, alarm: bool) {
+        self.status = Some(Status {
+            text: text.into(),
+            loud,
+            alarm,
+            keys: if self.o.quick || self.o.minibar || self.o.zero {
+                1
+            } else {
+                20
+            },
+            since: Instant::now(),
+            stays: false,
+        })
+    }
+    /// A message that does not show when the bars are hidden.
+    fn quiet(&mut self, text: impl Into<Vec<u8>>) {
+        self.note(text, false, false)
+    }
+    pub fn say(&mut self, text: impl Into<Vec<u8>>) {
+        self.note(text, true, false)
+    }
+    pub fn alarm(&mut self, text: impl Into<Vec<u8>>) {
+        self.note(text, true, true)
+    }
+    fn greet(&mut self) {
+        if let Some(text) = self.bufs[self.at].greeting.take() {
+            if text.is_empty() {
+                self.status = None
+            } else {
+                let quiet = text.starts_with(b"Read ") || text.starts_with(b"Welcome ");
+                self.note(text, !quiet, false)
+            }
+        }
+    }
+    fn switched(&mut self) {
+        let b = &self.bufs[self.at];
+        let name = if b.path.as_os_str().is_empty() {
+            b"New Buffer".to_vec()
+        } else {
+            b.path.as_os_str().as_bytes().to_vec()
+        };
+        let lines = plural(buffer::lines(&b.data), "line");
+        self.fresh = true;
+        self.quiet([&name[..], b" -- ", lines.as_bytes()].concat())
+    }
+
+    /// Lock the files that are open, asking about those another editor has.
+    pub fn take_locks(&mut self) {
+        if !self.o.lock {
+            return;
+        }
+        while self.checked < self.bufs.len() {
+            let path = self.bufs[self.checked].path.clone();
+            if !path.as_os_str().is_empty() {
+                match files::holder(&path) {
+                    Some(Ok(question)) => {
+                        self.ask = Some(Ask::Locked(question));
+                        return;
+                    }
+                    Some(Err(bad)) => {
+                        self.bufs[self.checked].greeting = None;
+                        self.alarm(bad)
+                    }
+                    None => {
+                        self.lock(self.checked, false);
+                    }
+                }
+            }
+            self.checked += 1
+        }
+        self.came_from = None
+    }
+    /// Lock a buffer's file; false when another editor has it, and keeps it.
+    /// `over` replaces the lock of another nano.
+    fn lock(&mut self, i: usize, over: bool) -> bool {
+        let b = &mut self.bufs[i];
+        b.lock = None;
+        if !self.o.lock || b.path.as_os_str().is_empty() {
+            return true;
+        }
+        match files::lock(&b.path, &self.o.version, over) {
+            Ok(lock) => {
+                b.lock = lock;
+                return b.lock.is_some();
+            }
+            Err(e) => {
+                let text = format!("Error writing lock file: {}", files::plain(&e));
+                self.alarm(text)
+            }
+        }
+        true
+    }
+    fn answer_lock(&mut self, answer: u8) -> Outcome {
+        self.ask = None;
+        match (answer, self.came_from.take()) {
+            (b'y', _) => {
+                self.lock(self.checked, true);
+                self.checked += 1;
+            }
+            // The buffers that were open before stay as they are.
+            (_, Some(from)) => {
+                self.bufs.remove(self.checked);
+                self.at = from;
+                self.status = None
+            }
+            (b'n', None) => {
+                self.bufs.remove(self.checked);
+                if self.at >= self.bufs.len() {
+                    self.at = self.bufs.len().saturating_sub(1)
+                }
+                if self.bufs.is_empty() {
+                    let mut b = Buffer::empty();
+                    b.finish(&self.o);
+                    self.bufs.push(b);
+                    self.say(self.welcome());
+                } else {
+                    self.greet()
+                }
+            }
+            _ => return Outcome::Quit,
+        }
+        self.take_locks();
+        Outcome::Key
+    }
+    fn welcome(&self) -> String {
+        let key = if self.o.modern { 'H' } else { 'G' };
+        format!("Welcome to nano.  For basic help, type Ctrl+{key}.")
+    }
+
+    pub fn menu_is_choice(&self, ask: &Ask) -> bool {
+        ask.choice()
+    }
+    /// How long to wait before something on the screen goes by itself.
+    pub fn fades(&self) -> Option<Duration> {
+        let over = self.o.zero || self.o.minibar;
+        let status = self.status.as_ref().filter(|s| over && s.loud && !s.stays);
+        if status.is_none() && self.spot.is_none() || self.ask.is_some() {
+            return None;
+        }
+        let whole = Duration::from_millis(if self.o.quick { 800 } else { 1500 });
+        let since = status.map_or(Duration::ZERO, |s| s.since.elapsed());
+        Some(whole.saturating_sub(since))
+    }
+    pub fn faded(&mut self) {
+        self.spot = None;
+        if self.o.zero || self.o.minibar {
+            self.status = None
+        }
+    }
+    fn start_prompt(&mut self, ask: Ask, text: Vec<u8>) {
+        self.caret = text.len();
+        self.prompt = text;
+        self.ask = Some(ask);
+        self.old = None;
+        self.status = None;
+    }
+    /// The text before the answer on the status line.
+    pub fn label(&self) -> Vec<u8> {
+        let Some(ask) = &self.ask else { return vec![] };
+        let on = |flag: bool, text: &'static str| if flag { text } else { "" };
+        match ask {
+            Ask::Find { replace } => {
+                let mut text = format!(
+                    "Search{}{}{}{}",
+                    on(self.case, " [Case Sensitive]"),
+                    on(self.regex, " [Regexp]"),
+                    on(self.backward, " [Backwards]"),
+                    on(*replace, " (to replace)"),
+                )
+                .into_bytes();
+                if !self.query.is_empty() {
+                    let most = self.size.1 / 3;
+                    text.extend(b" [");
+                    if view::width(&self.query) > most {
+                        let mut row = view::Row::default();
+                        row.put(0, &self.query, most, view::Style::PLAIN);
+                        text.extend(row.render());
+                        text.extend(b"...")
+                    } else {
+                        text.extend(&self.query)
+                    }
+                    text.push(b']')
+                }
+                text.extend(b": ");
+                text
+            }
+            Ask::With => b"Replace with: ".to_vec(),
+            Ask::Each(..) => b"Replace this instance?".to_vec(),
+            Ask::Write { .. } => format!(
+                "{}{}{}: ",
+                match self.part {
+                    Part::Append if self.shown().mark.is_some() => "Append Selection to File",
+                    Part::Prepend if self.shown().mark.is_some() => "Prepend Selection to File",
+                    Part::Append => "Append to File",
+                    Part::Prepend => "Prepend to File",
+                    Part::Selection => "Write Selection to File",
+                    Part::All => "Write to File",
+                },
+                match self.format {
+                    Format::Dos => " [DOS Format]",
+                    Format::Mac => " [Mac Format]",
+                    Format::Unix => "",
+                },
+                on(self.back_up, " [Backup]"),
+            )
+            .into_bytes(),
+            Ask::Insert => {
+                let dir = self.o.confine.as_ref().map_or(b"./".to_vec(), |d| {
+                    [d.as_os_str().as_bytes(), b"/"].concat()
+                });
+                let start = match (self.o.multi, self.convert) {
+                    (false, true) => "File to insert",
+                    (false, false) => "File to insert unconverted",
+                    (true, true) => "File to read into new buffer",
+                    (true, false) => "File to read unconverted into new buffer",
+                };
+                [start.as_bytes(), b" [from ", &dir[..], b"]: "].concat()
+            }
+            Ask::Execute if self.o.multi => b"Command to execute in new buffer: ".to_vec(),
+            Ask::Execute => b"Command to execute: ".to_vec(),
+            Ask::GoTo => b"Enter line number, column number: ".to_vec(),
+            Ask::GoToDirectory => b"Go To Directory: ".to_vec(),
+            Ask::FindName => b"Search: ".to_vec(),
+            Ask::Save => b"Save modified buffer?".to_vec(),
+            Ask::Exists { .. } => [b"File \"", &self.prompt[..], b"\" exists; OVERWRITE?"].concat(),
+            Ask::Different { .. } => b"Save file under DIFFERENT NAME?".to_vec(),
+            Ask::Changed { .. } => {
+                b"File was modified since you opened it; continue saving?".to_vec()
+            }
+            Ask::Locked(text) => text.clone(),
+        }
+    }
+    pub fn menu(&self) -> menus::Menu {
+        use menus::Menu;
+        match &self.ask {
+            None if self.browser.is_some() => Menu::Browser,
+            None if self.viewer.is_some() => Menu::Viewer,
+            None => Menu::Main {
+                several: self.bufs.len() > 1,
+            },
+            Some(Ask::Find { replace: false }) => Menu::Search,
+            Some(Ask::Find { replace: true }) => Menu::SearchToReplace,
+            Some(Ask::With | Ask::GoToDirectory | Ask::FindName) => Menu::ReplaceWith,
+            Some(Ask::Write { .. }) => Menu::Write,
+            Some(Ask::Insert) => Menu::Insert,
+            Some(Ask::Execute) => Menu::Execute,
+            Some(Ask::GoTo) => Menu::GoTo,
+            Some(Ask::Each(..)) => Menu::YesNo { all: true },
+            Some(_) => Menu::YesNo { all: false },
+        }
+    }
+
+    fn write_prompt(&mut self, exit: bool) {
+        let b = &self.bufs[self.at];
+        self.format = if self.o.unix { Format::Unix } else { b.format };
+        self.back_up = self.o.backup;
+        let selection = !exit && !self.o.restricted && b.region().is_some_and(|r| !r.is_empty());
+        self.part = if selection {
+            Part::Selection
+        } else {
+            Part::All
+        };
+        let name = if selection {
+            vec![]
+        } else {
+            b.path.as_os_str().as_bytes().to_vec()
+        };
+        self.start_prompt(Ask::Write { exit }, name)
+    }
+    /// Write the buffer to a name that was accepted; close it after `exit`.
+    fn save(&mut self, name: Vec<u8>, exit: bool) -> Outcome {
+        self.ask = None;
+        let path = PathBuf::from(OsStr::from_bytes(&name));
+        if let Err(e) = files::allowed(&path, &self.o, false) {
+            self.alarm(files::read_failure(&e));
+            return Outcome::Key;
+        }
+        let mut o = self.o.clone();
+        o.backup = self.back_up;
+        o.view = false;
+        let (format, part) = (self.format, self.part);
+        let b = &mut self.bufs[self.at];
+        let old = std::mem::replace(&mut b.format, format);
+        let whole = part == Part::All;
+        let moved = b.path != path;
+        let result = if whole {
+            b.save(&path, &o).map(|_| buffer::lines(&b.data))
+        } else {
+            b.save_part(&path, part, &o)
+        };
+        match result {
+            Ok(lines) => {
+                if whole {
+                    if moved {
+                        b.syntax = syntax::choose(&o, &b.path, &b.data);
+                    }
+                } else {
+                    b.format = old
+                }
+                self.fresh = true;
+                self.note(
+                    format!("Wrote {}", plural(lines, "line")),
+                    !self.o.minibar,
+                    false,
+                );
+                if whole && moved && !self.lock(self.at, false) {
+                    self.alarm("Someone else is also editing this file")
+                }
+                if exit {
+                    return self.close();
+                }
+            }
+            Err(e) => {
+                b.format = old;
+                self.alarm(save_failure(&path, &e))
+            }
+        }
+        Outcome::Key
+    }
+    /// Ask what a save to a name needs, and then save.
+    fn check_save(&mut self, exit: bool, sure: bool) -> Outcome {
+        let name = self.prompt.clone();
+        let path = PathBuf::from(OsStr::from_bytes(&name));
+        let b = &self.bufs[self.at];
+        if self.part == Part::All {
+            let own = b.path == path;
+            if !own && !sure && !b.path.as_os_str().is_empty() {
+                self.ask = Some(Ask::Different { exit });
+                return Outcome::Key;
+            }
+            if !own && path.symlink_metadata().is_ok() {
+                self.ask = Some(Ask::Exists { exit });
+                return Outcome::Key;
+            }
+            if own && !self.o.no_read && b.changed(&path) {
+                self.ask = Some(Ask::Changed { exit });
+                return Outcome::Key;
+            }
+        } else if self.part == Part::Selection && path.symlink_metadata().is_ok() {
+            self.ask = Some(Ask::Exists { exit });
+            return Outcome::Key;
+        }
+        self.save(name, exit)
+    }
+    fn save_now(&mut self, exit: bool) -> Outcome {
+        self.write_prompt(exit);
+        self.part = Part::All;
+        self.prompt = self.bufs[self.at].path.as_os_str().as_bytes().to_vec();
+        self.caret = self.prompt.len();
+        if self.prompt.is_empty() {
+            return Outcome::Key;
+        }
+        self.check_save(exit, false)
+    }
+    /// Close the buffer without a question; the last one ends the program.
+    fn close(&mut self) -> Outcome {
+        let b = &self.bufs[self.at];
+        if self.o.positions && !b.path.as_os_str().is_empty() {
+            let row = buffer::lines(&b.data[..b.start()]) + 1;
+            let col = b.data[b.start()..b.pos].units().count() + 1;
+            files::remember(&b.path, row, col)
+        }
+        if self.bufs.len() == 1 {
+            return Outcome::Quit;
+        }
+        self.bufs.remove(self.at);
+        self.at %= self.bufs.len();
+        self.checked = self.bufs.len();
+        self.switched();
+        self.goal = None;
+        Outcome::Key
+    }
+    /// Open a buffer after the others and show it.
+    fn adopt(&mut self, mut b: Buffer) {
+        b.finish(&self.o);
+        self.came_from = Some(self.at);
+        self.checked = self.bufs.len();
+        self.bufs.push(b);
+        self.at = self.bufs.len() - 1;
+        self.several = true;
+        self.greet();
+        self.take_locks();
+    }
+
+    /// Offer the next match from `start`, or from the top once the end is
+    /// reached. After that wrap, only matches that end by the start of the
+    /// first match offered before it, as the text from there on was already
+    /// swept; with no such match, the sweep runs on to the end, as no text
+    /// was swept before the wrap. A match that spans the starting cursor begins before it, so
+    /// it is reached after the wrap.
+    fn next_replacement(&mut self, start: Option<usize>, mut sweep: Sweep) {
+        let b = &self.bufs[self.at];
+        let find = |from: usize| b.seek(&self.query, self.regex, self.case, from, false);
+        let mut found = match start.map_or(Ok(None), find) {
+            Ok(found) => found,
+            Err(text) => {
+                self.ask = None;
+                self.alarm(text);
+                return;
+            }
+        };
+        if let Some(end) = sweep.end {
+            found = found.filter(|r| r.end <= end);
+            sweep.wrapped = true;
+        }
+        if found.is_none() && !sweep.wrapped {
+            sweep.wrapped = true;
+            found = find(0).ok().flatten();
+        }
+        if let (true, Some(first)) = (sweep.wrapped, sweep.first) {
+            // A wrapped match that starts before the swept text and ends in
+            // it is passed over; a later one may still end before it.
+            while let Some(r) = &found {
+                if r.start >= first {
+                    found = None;
+                } else if r.end > first {
+                    found = find(step(&b.data, r.start)).ok().flatten();
+                    continue;
+                }
+                break;
+            }
+        }
+        match found {
+            Some(r) => {
+                if !sweep.wrapped {
+                    sweep.first.get_or_insert(r.start);
+                }
+                self.bufs[self.at].pos = r.start;
+                self.bufs[self.at].aim = Aim::Reveal;
+                self.spot = Some(r.clone());
+                self.ask = Some(Ask::Each(r, sweep))
+            }
+            None => {
+                self.ask = None;
+                self.spot = None;
+                let b = &mut self.bufs[self.at];
+                b.pos = sweep.from.min(b.data.len());
+                b.aim = Aim::Reveal;
+                if sweep.count > 0 || sweep.first.is_some() || sweep.all {
+                    self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
+                } else {
+                    self.not_found()
+                }
+            }
+        }
+    }
+    fn answer_each(&mut self, answer: u8) {
+        while let Some(Ask::Each(range, mut sweep)) = self.ask.clone() {
+            // A newline that the text needs after a replacement at its end is
+            // not searched.
+            let last = range.end == self.bufs[self.at].data.len();
+            if answer != b'n' {
+                let text = self.replacement(&range);
+                let b = &mut self.bufs[self.at];
+                b.change(range.clone(), &text, Kind::Replacement, false);
+                sweep.count += 1;
+                sweep.all = answer == b'a';
+                // The places after the match move by the change in length.
+                let moved = |at: usize| (at + text.len()).saturating_sub(range.len());
+                if sweep.from >= range.end && sweep.from > range.start {
+                    sweep.from = moved(sweep.from)
+                }
+                sweep.end = sweep.end.map(moved);
+                if let (true, Some(first)) = (sweep.wrapped, &mut sweep.first) {
+                    *first = moved(*first)
+                }
+            } else {
+                self.bufs[self.at].pos = range.end;
+            }
+            // An empty match moves on by one character before the next search,
+            // and none counts right after the text of another match.
+            let b = &self.bufs[self.at];
+            let start = if last {
+                None
+            } else if !range.is_empty() && !self.empty_here() {
+                Some(b.pos)
+            } else {
+                Some(b.next())
+            };
+            self.next_replacement(start, sweep);
+            if answer != b'a' {
+                break;
+            }
+        }
+    }
+    /// Whether the next match is an empty one at the cursor.
+    fn empty_here(&self) -> bool {
+        let b = &self.bufs[self.at];
+        self.regex
+            && b.seek(&self.query, true, self.case, b.pos, false)
+                .is_ok_and(|r| r == Some(b.pos..b.pos))
+    }
+    /// The replacement text, where \1 to \9 are groups of a regex.
+    fn replacement(&self, range: &Range<usize>) -> Vec<u8> {
+        if !self.regex {
+            return self.prompt.clone();
+        }
+        let data = &self.bufs[self.at].data;
+        let groups = syntax::regex(&self.query, !self.case)
+            .ok()
+            .and_then(|r| r.captures_at_bytes(data, range.start).ok().flatten())
+            .unwrap_or_default();
+        let mut out = vec![];
+        let mut rest = &self.prompt[..];
+        while let Some((&c, more)) = rest.split_first() {
+            match more.first() {
+                Some(d @ b'1'..=b'9') if c == b'\\' => {
+                    if let Some(Some(r)) = groups.get(usize::from(d - b'0')) {
+                        out.extend(&data[r.clone()])
+                    }
+                    rest = &more[1..];
+                }
+                _ => {
+                    out.push(c);
+                    rest = more
+                }
+            }
+        }
+        out
+    }
+    fn not_found(&mut self) {
+        let text = [b"\"", &self.query[..], b"\" not found"].concat();
+        self.say(text)
+    }
+    fn find(&mut self, backward: bool) {
+        if self.query.is_empty() {
+            self.say("No current search pattern");
+            return;
+        }
+        let (query, regex, case) = (self.query.clone(), self.regex, self.case);
+        let b = self.buf();
+        let here = b.pos;
+        let from = if backward { here } else { step(&b.data, here) };
+        let mut wrapped = !backward && here == b.data.len();
+        let first = if wrapped {
+            Ok(None)
+        } else {
+            b.seek(&query, regex, case, from, backward)
+        };
+        let found = first.and_then(|r| match r {
+            Some(r) => Ok(Some(r)),
+            None => {
+                wrapped = true;
+                let end = if backward { b.data.len() + 1 } else { 0 };
+                b.seek(&query, regex, case, end, backward)
+            }
+        });
+        match found {
+            Err(text) => self.alarm(text),
+            Ok(None) => self.not_found(),
+            Ok(Some(r)) => {
+                b.pos = r.start;
+                b.aim = Aim::Reveal;
+                self.status = None;
+                self.o.post = true;
+                self.spot = Some(r.clone());
+                self.goal = None;
+                if r.start == here {
+                    self.say("This is the only occurrence")
+                } else if wrapped {
+                    self.say("Search Wrapped")
+                }
+            }
+        }
+    }
+
+    fn insert_file(&mut self, name: &[u8]) {
+        let path = match (name.strip_prefix(b"~/"), env::var_os("HOME")) {
+            (Some(rest), Some(home)) => PathBuf::from(home).join(OsStr::from_bytes(rest)),
+            _ => PathBuf::from(OsStr::from_bytes(name)),
+        };
+        if self.o.multi {
+            let o = Config {
+                raw: !self.convert,
+                ..self.o.clone()
+            };
+            match Buffer::open(path, &o) {
+                Ok(mut b) => {
+                    if self.o.positions {
+                        if let Some((r, c)) = files::position(&b.path) {
+                            b.go(r, c)
+                        }
+                    }
+                    self.adopt(b)
+                }
+                Err(e) => self.alarm(files::read_failure(&e)),
+            }
+            return;
+        }
+        let read = files::allowed(&path, &self.o, true).and_then(|()| {
+            if path.is_dir() {
+                return Err(files::directory(&path));
+            }
+            fs::read(&path).map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => {
+                    options::complain("File \"", path.as_os_str().as_bytes(), "\" not found")
+                }
+                _ => files::reading(&path, &e),
+            })
+        });
+        match read {
+            Ok(data) => self.take_text(data, Kind::Insertion),
+            Err(e) => self.alarm(files::read_failure(&e)),
+        }
+    }
+    /// Convert the line endings, unless the prompt or -N says to keep them.
+    fn decode(&self, data: &mut Vec<u8>) -> Format {
+        if self.convert {
+            buffer::decode(data)
+        } else {
+            Format::Unix
+        }
+    }
+    fn take_text(&mut self, mut data: Vec<u8>, kind: Kind) {
+        let format = self.decode(&mut data);
+        let note = buffer::size_note(&data, format);
+        let b = &mut self.bufs[self.at];
+        b.mark = None;
+        b.change(b.pos..b.pos, &data, kind, false);
+        self.say(format!("Read {note}"))
+    }
+    /// Run a shell command and read what it writes. A command after "|"
+    /// reads the marked text, or all of it, and what it writes replaces that.
+    fn execute(&mut self, text: &[u8]) {
+        let (filter, command) = match text.strip_prefix(b"|") {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let b = &self.bufs[self.at];
+        let range = b.region().unwrap_or(0..b.data.len());
+        let input = if filter {
+            b.data[range.clone()].to_vec()
+        } else {
+            vec![]
+        };
+        let output = shell(command, filter.then_some(input));
+        let mut data = match output {
+            Ok(Some(data)) => data,
+            Ok(None) => {
+                self.alarm("Error: ---");
+                return;
+            }
+            Err(e) => {
+                self.alarm(format!("Error: {}", files::plain(&e)));
+                return;
+            }
+        };
+        if self.o.multi {
+            let mut b = Buffer::empty();
+            b.format = self.decode(&mut data);
+            b.greeting = Some(format!("Read {}", buffer::size_note(&data, b.format)).into());
+            b.data = data;
+            b.saved = None;
+            self.adopt(b);
+            return;
+        }
+        if !filter {
+            self.take_text(data, Kind::Insertion);
+            return;
+        }
+        let format = self.decode(&mut data);
+        let note = buffer::size_note(&data, format);
+        self.filter(range, &data, false);
+        self.say(format!("Read {note}"))
+    }
+    /// Put the text a program made in place of the marked text, or of it all.
+    fn filter(&mut self, range: Range<usize>, data: &[u8], stay: bool) {
+        let b = &mut self.bufs[self.at];
+        let marked = b.mark.take().is_some();
+        let row = b.data[..b.pos].iter().filter(|&&c| c == 10).count();
+        let col = b.data[b.start()..b.pos].units().count();
+        b.change(range, data, Kind::Filter, false);
+        if stay || !marked {
+            b.go(row as isize + 1, col as isize + 1);
+            b.aim = Aim::Flow;
+            let pos = b.pos;
+            b.rest_at(pos)
+        }
+    }
+    /// The text that a speller or a formatter gets, from the marked text.
+    pub fn program_text(&self) -> Vec<u8> {
+        let b = &self.bufs[self.at];
+        b.data[b.region().unwrap_or(0..b.data.len())].to_vec()
+    }
+    pub fn program_done(&mut self, name: &[u8], spell: bool, result: io::Result<Option<Vec<u8>>>) {
+        let quoted = |a: &str, b: &str| [a.as_bytes(), name, b.as_bytes()].concat();
+        match result {
+            Err(_) => self.alarm(quoted("Error invoking '", "'")),
+            Ok(None) => self.alarm(quoted("Program '", "' complained")),
+            Ok(Some(text)) if text == self.program_text() => self.say("Nothing changed"),
+            Ok(Some(text)) => {
+                let b = &self.bufs[self.at];
+                let range = b.region().unwrap_or(0..b.data.len());
+                self.filter(range, &text, true);
+                self.say(if spell {
+                    "Finished checking spelling"
+                } else {
+                    "Buffer has been processed"
+                })
+            }
+        }
+    }
+
+    fn leave_prompt(&mut self) {
+        self.ask = None;
+        self.prompt.clear();
+        self.caret = 0;
+    }
+    fn choice_key(&mut self, key: Key) -> Outcome {
+        let answer = match key {
+            Key::Byte(3) => 3,
+            Key::Byte(c) => c.to_ascii_lowercase(),
+            _ => return Outcome::Key,
+        };
+        let Some(ask) = self.ask.clone() else {
+            return Outcome::Key;
+        };
+        let all = matches!(ask, Ask::Each(..));
+        if !(matches!(answer, 3 | b'y' | b'n') || all && answer == b'a') {
+            return Outcome::Key;
+        }
+        let yes = answer == b'y';
+        match ask {
+            Ask::Locked(_) => return self.answer_lock(answer),
+            Ask::Each(_, sweep) => {
+                if answer == 3 {
+                    self.leave_prompt();
+                    self.spot = None;
+                    let b = &mut self.bufs[self.at];
+                    b.pos = sweep.from.min(b.data.len());
+                    self.quiet("Cancelled")
+                } else {
+                    self.answer_each(answer)
+                }
+            }
+            _ if answer == 3 => {
+                self.leave_prompt();
+                self.quiet("Cancelled")
+            }
+            Ask::Save if yes => {
+                self.write_prompt(true);
+                if self.o.restricted && !self.prompt.is_empty() {
+                    return self.check_save(true, false);
+                }
+            }
+            Ask::Save => {
+                self.leave_prompt();
+                return self.close();
+            }
+            Ask::Exists { exit } | Ask::Changed { exit } if yes => {
+                let name = self.prompt.clone();
+                return self.save(name, exit);
+            }
+            Ask::Different { exit } if yes => return self.check_save(exit, true),
+            Ask::Exists { exit } | Ask::Different { exit } => {
+                self.caret = self.prompt.len();
+                self.ask = Some(Ask::Write { exit })
+            }
+            _ => {
+                self.leave_prompt();
+                self.quiet("Cancelled")
+            }
+        }
+        Outcome::Key
+    }
+    /// Give the prompt an older or newer answer from its list.
+    fn recall(&mut self, older: bool) {
+        let Some(which) = self.ask.as_ref().and_then(Ask::history) else {
+            return;
+        };
+        let list = &self.history.lists[which];
+        let at = match (self.old, older) {
+            (None, true) if !list.is_empty() => {
+                self.draft = self.prompt.clone();
+                Some(list.len() - 1)
+            }
+            (Some(i), true) => Some(i.saturating_sub(1)),
+            (Some(i), false) if i + 1 < list.len() => Some(i + 1),
+            (Some(_), false) => None,
+            _ => return,
+        };
+        self.prompt = at.map_or_else(|| std::mem::take(&mut self.draft), |i| list[i].clone());
+        self.old = at;
+        self.caret = self.prompt.len();
+    }
+    fn prompt_key(&mut self, key: Key) -> Outcome {
+        let Some(ask) = self.ask.clone() else {
+            return Outcome::Key;
+        };
+        if ask.choice() {
+            return self.choice_key(key);
+        }
+        let meta = std::mem::take(&mut self.meta);
+        let named = self.o.restricted
+            && matches!(ask, Ask::Write { .. })
+            && !self.bufs[self.at].path.as_os_str().is_empty();
+        match key {
+            Key::Escape => self.meta = !meta,
+            Key::Byte(c) if meta => match (c.to_ascii_lowercase(), &ask) {
+                (b'c', Ask::Find { .. }) => self.case ^= true,
+                (b'r', Ask::Find { .. }) => self.regex ^= true,
+                (b'b', Ask::Find { .. }) => self.backward ^= true,
+                (b'd', Ask::Write { .. }) => {
+                    self.format = if self.format == Format::Dos {
+                        Format::Unix
+                    } else {
+                        Format::Dos
+                    }
+                }
+                (b'm', Ask::Write { .. }) => {
+                    self.format = if self.format == Format::Mac {
+                        Format::Unix
+                    } else {
+                        Format::Mac
+                    }
+                }
+                (k @ (b'a' | b'p'), Ask::Write { .. }) if !self.o.restricted => {
+                    let to = if k == b'a' {
+                        Part::Append
+                    } else {
+                        Part::Prepend
+                    };
+                    let b = &self.bufs[self.at];
+                    let marked = b.region().is_some_and(|r| !r.is_empty());
+                    if self.part == to {
+                        self.part = if marked { Part::Selection } else { Part::All }
+                    } else {
+                        if self.part == Part::All && self.prompt == b.path.as_os_str().as_bytes() {
+                            self.prompt.clear();
+                            self.caret = 0
+                        }
+                        self.part = to
+                    }
+                }
+                (b'b', Ask::Write { .. }) if !self.o.restricted => self.back_up ^= true,
+                (b'f', Ask::Insert | Ask::Execute) if !self.o.view => self.o.multi ^= true,
+                (b'n', Ask::Insert) => self.convert ^= true,
+                (b'\\', Ask::Execute) => {
+                    if self.prompt.first() == Some(&b'|') {
+                        self.prompt.remove(0);
+                        self.caret = self.caret.saturating_sub(1)
+                    } else {
+                        self.prompt.insert(0, b'|');
+                        self.caret += 1
+                    }
+                }
+                _ => (),
+            },
+            Key::Enter => return self.accept(ask),
+            Key::Byte(3) => {
+                self.leave_prompt();
+                self.quiet("Cancelled")
+            }
+            Key::Byte(7) | Key::Function(1) => {
+                let menu = self.menu();
+                self.leave_prompt();
+                self.open_help(menu)
+            }
+            Key::Byte(18) if matches!(ask, Ask::Find { .. }) => {
+                let replace = matches!(ask, Ask::Find { replace: false });
+                if replace && self.o.view {
+                    return Outcome::Key;
+                }
+                self.ask = Some(Ask::Find { replace })
+            }
+            Key::Byte(20) if ask == (Ask::Find { replace: false }) => {
+                self.ask = Some(Ask::GoTo);
+            }
+            Key::Byte(20) if ask == Ask::GoTo => {
+                self.ask = Some(Ask::Find { replace: false });
+            }
+            Key::Byte(c @ (23 | 15 | 25 | 22)) if ask == Ask::GoTo => {
+                self.leave_prompt();
+                return self.run(match c {
+                    23 => Cmd::ParagraphStart,
+                    15 => Cmd::ParagraphEnd,
+                    25 => Cmd::FirstLine,
+                    _ => Cmd::LastLine,
+                });
+            }
+            Key::Byte(24) if ask == Ask::Insert && !self.o.view => {
+                self.start_prompt(Ask::Execute, vec![])
+            }
+            Key::Byte(18) if ask == Ask::Execute => self.start_prompt(Ask::Insert, vec![]),
+            Key::Byte(20)
+                if matches!(ask, Ask::Insert | Ask::Write { .. }) && !self.o.restricted =>
+            {
+                self.browse(ask)
+            }
+            Key::Byte(c @ (19 | 20 | 25 | 10 | 15 | 22 | 26)) if ask == Ask::Execute => {
+                self.leave_prompt();
+                return match c {
+                    26 => Outcome::Suspend,
+                    19 | 20 => self.run(Cmd::Spell),
+                    25 => self.run(Cmd::Linter),
+                    10 => self.run(Cmd::JustifyAll),
+                    15 => self.run(Cmd::Formatter),
+                    _ => self.run(Cmd::CutTillEnd),
+                };
+            }
+            Key::Up | Key::Byte(16) => self.recall(true),
+            Key::Down | Key::Byte(14) => self.recall(false),
+            Key::Left | Key::Byte(2) => self.caret = step_back(&self.prompt, self.caret),
+            Key::Right | Key::Byte(6) => self.caret = step(&self.prompt, self.caret),
+            Key::Home | Key::Byte(1) => self.caret = 0,
+            Key::End | Key::Byte(5) => self.caret = self.prompt.len(),
+            _ if named => (),
+            Key::Backspace => {
+                let start = step_back(&self.prompt, self.caret);
+                self.prompt.drain(start..self.caret);
+                self.caret = start
+            }
+            Key::Delete | Key::Byte(4) => {
+                let end = step(&self.prompt, self.caret);
+                self.prompt.drain(self.caret..end);
+            }
+            Key::Byte(11) => self.prompt.truncate(self.caret),
+            Key::Byte(21) => {
+                let line = self.paste.split(|&c| c == 10).next().unwrap_or_default();
+                let line = line.to_vec();
+                self.type_answer(&line)
+            }
+            Key::Byte(9) if matches!(ask, Ask::Insert | Ask::Write { .. }) => self.complete_name(),
+            Key::Byte(c @ (9 | 32..=255)) => self.type_answer(&[c]),
+            Key::Paste(text) => self.type_answer(&text),
+            _ => (),
+        }
+        Outcome::Key
+    }
+    fn type_answer(&mut self, text: &[u8]) {
+        self.prompt.splice(self.caret..self.caret, text.to_vec());
+        self.caret += text.len()
+    }
+    /// Complete a file name as far as the names that start so agree.
+    fn complete_name(&mut self) {
+        let typed = self.prompt[..self.caret].to_vec();
+        let at = typed.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+        let dir = if at == 0 { &b"."[..] } else { &typed[..at] };
+        let mut found: Option<Vec<u8>> = None;
+        for e in fs::read_dir(OsStr::from_bytes(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let mut name = e.file_name().into_vec();
+            if !name.starts_with(&typed[at..]) || at == typed.len() && name.starts_with(b".") {
+                continue;
+            }
+            if e.path().is_dir() {
+                name.push(b'/')
+            }
+            found = Some(match found {
+                None => name,
+                Some(old) => old
+                    .iter()
+                    .zip(&name)
+                    .take_while(|(a, b)| a == b)
+                    .map(|(a, _)| *a)
+                    .collect(),
+            })
+        }
+        if let Some(name) = found.filter(|n| n.len() > typed.len() - at) {
+            self.type_answer(&name[typed.len() - at..])
+        }
+    }
+    /// Act on the text given to a prompt.
+    fn accept(&mut self, ask: Ask) -> Outcome {
+        let text = std::mem::take(&mut self.prompt);
+        self.caret = 0;
+        self.ask = None;
+        if let Some(which) = ask.history() {
+            self.history.add(which, &text)
+        }
+        match ask {
+            Ask::Find { replace } => {
+                if !text.is_empty() {
+                    self.query = text
+                }
+                if self.query.is_empty() {
+                    self.quiet("Cancelled")
+                } else if replace {
+                    self.start_prompt(Ask::With, vec![])
+                } else {
+                    self.find(self.backward)
+                }
+            }
+            Ask::With => {
+                self.prompt = text;
+                let from = self.bufs[self.at].pos;
+                let region = self.bufs[self.at].region();
+                let sweep = Sweep {
+                    from,
+                    end: region.as_ref().map(|r| r.end),
+                    ..Sweep::default()
+                };
+                self.bufs[self.at].mark = None;
+                self.next_replacement(Some(region.map_or(from, |r| r.start)), sweep);
+            }
+            Ask::Write { .. } if text.is_empty() => self.quiet("Cancelled"),
+            Ask::Write { exit } => {
+                self.prompt = text;
+                return self.check_save(exit, false);
+            }
+            Ask::Insert if text.is_empty() && self.o.multi => {
+                let mut b = Buffer::empty();
+                b.greeting = Some(vec![]);
+                self.adopt(b)
+            }
+            Ask::Insert if text.is_empty() => self.quiet("Cancelled"),
+            Ask::Insert => self.insert_file(&text),
+            Ask::Execute if text.is_empty() => self.quiet("Cancelled"),
+            Ask::Execute => self.execute(&text),
+            Ask::GoTo if text.is_empty() => self.quiet("Cancelled"),
+            Ask::GoTo => match std::str::from_utf8(&text).ok().and_then(options::location) {
+                Some((line, col)) => {
+                    self.buf().go(line, col);
+                    self.goal = None
+                }
+                None => self.alarm("Invalid line or column number"),
+            },
+            Ask::GoToDirectory => self.enter_directory(PathBuf::from(OsStr::from_bytes(&text))),
+            Ask::FindName => self.find_name(&text),
+            _ => (),
+        }
+        Outcome::Key
+    }
+
+    fn open_help(&mut self, menu: menus::Menu) {
+        self.viewer = Some(Buffer {
+            data: menus::help_text(&self.o, menu),
+            saved: Some(0),
+            ..Buffer::default()
+        });
+        self.goal = None;
+        self.status = None;
+    }
+    fn browse(&mut self, back: Ask) {
+        let answer = self.prompt.clone();
+        let typed = PathBuf::from(OsStr::from_bytes(&self.prompt));
+        let dir = if typed.is_dir() {
+            typed
+        } else {
+            let parent = typed.parent().filter(|p| !p.as_os_str().is_empty());
+            parent.unwrap_or(Path::new(".")).to_owned()
+        };
+        self.leave_prompt();
+        self.browser = Some(Browser {
+            dir: PathBuf::new(),
+            entries: vec![],
+            at: 0,
+            back,
+            answer,
+        });
+        self.enter_directory(dir);
+        if self.browser.as_ref().is_some_and(|b| b.entries.is_empty()) {
+            self.browser = None
+        }
+    }
+    fn enter_directory(&mut self, dir: PathBuf) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let dir = browser.dir.join(dir);
+        let read = files::allowed(&dir, &self.o, true).and_then(|()| {
+            let dir = fs::canonicalize(&dir)?;
+            let entries = fs::read_dir(&dir)?;
+            Ok((dir, entries))
+        });
+        let (dir, list) = match read {
+            Ok(found) => found,
+            Err(e) => {
+                let mut text = b"Cannot open directory: ".to_vec();
+                text.extend(files::read_failure(&e));
+                self.alarm(text);
+                return;
+            }
+        };
+        let from = std::mem::replace(&mut browser.dir, dir.clone());
+        let mut entries: Vec<(bool, Entry)> = list
+            .flatten()
+            .map(|e| {
+                let path = e.path();
+                let meta = fs::metadata(&path).ok();
+                let folder = meta.as_ref().is_some_and(fs::Metadata::is_dir);
+                let link = path.is_symlink();
+                let note = match &meta {
+                    Some(_) if folder && link => "(dir)".to_string(),
+                    Some(_) if folder => "(dir)".into(),
+                    Some(_) if link => "--".into(),
+                    Some(m) => size(m.len()),
+                    None => "--".into(),
+                };
+                let name = e.file_name().into_vec();
+                (!folder, Entry { name, path, note })
+            })
+            .collect();
+        entries.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
+        browser.entries = entries.into_iter().map(|e| e.1).collect();
+        if let Some(parent) = dir.parent() {
+            browser.entries.insert(
+                0,
+                Entry {
+                    name: b"..".to_vec(),
+                    path: parent.to_owned(),
+                    note: "(parent dir)".into(),
+                },
+            )
+        }
+        // Coming up from a directory, choose it.
+        browser.at = browser
+            .entries
+            .iter()
+            .position(|e| e.path == from)
+            .unwrap_or(0);
+        self.status = None;
+    }
+    fn find_name(&mut self, text: &[u8]) {
+        if !text.is_empty() {
+            self.query = text.to_vec()
+        }
+        let Some(b) = &mut self.browser else { return };
+        let holds = |e: &Entry| {
+            e.name
+                .windows(self.query.len().max(1))
+                .any(|w| w.eq_ignore_ascii_case(&self.query))
+        };
+        let n = b.entries.len();
+        match (1..=n)
+            .map(|i| (b.at + i) % n)
+            .find(|&i| holds(&b.entries[i]))
+        {
+            Some(i) => b.at = i,
+            None => self.not_found(),
+        }
+    }
+    /// The width of a browser column, and how many go side by side.
+    pub fn browser_columns(b: &Browser, cols: usize) -> (usize, usize) {
+        let widest = b
+            .entries
+            .iter()
+            .map(|e| view::width(&e.name) + 10)
+            .max()
+            .unwrap_or(0)
+            .clamp(15, cols.max(15));
+        (widest, ((cols + 2) / (widest + 2)).max(1))
+    }
+    fn browser_key(&mut self, key: Key) -> Outcome {
+        let (rows, cols) = self.size;
+        let Some(b) = &mut self.browser else {
+            return Outcome::Key;
+        };
+        let across = Self::browser_columns(b, cols).1;
+        let page = across * rows.saturating_sub(4).max(1);
+        let last = b.entries.len() - 1;
+        let to = match key {
+            Key::Left | Key::Byte(2) => b.at.saturating_sub(1),
+            Key::Right | Key::Byte(6) => b.at + 1,
+            Key::Up | Key::Byte(16) => b.at.checked_sub(across).unwrap_or(b.at),
+            Key::Down | Key::Byte(14) => {
+                if b.at + across <= last {
+                    b.at + across
+                } else {
+                    b.at
+                }
+            }
+            Key::PageUp | Key::Byte(25) => b.at.saturating_sub(page),
+            Key::PageDown | Key::Byte(22) => b.at + page,
+            Key::Home => 0,
+            Key::End => last,
+            Key::Enter => {
+                let path = b.entries[b.at].path.clone();
+                if path.is_dir() {
+                    self.enter_directory(path);
+                    return Outcome::Key;
+                }
+                let back = b.back.clone();
+                self.browser = None;
+                let name = env::current_dir()
+                    .ok()
+                    .and_then(|d| path.strip_prefix(d).ok().map(Path::to_owned))
+                    .unwrap_or(path);
+                let name = name.into_os_string().into_vec();
+                if back == Ask::Insert {
+                    self.insert_file(&name);
+                } else {
+                    self.start_prompt(back, name)
+                }
+                return Outcome::Key;
+            }
+            Key::Byte(24 | 3) | Key::Function(2) => {
+                let (back, answer) = (b.back.clone(), std::mem::take(&mut b.answer));
+                self.browser = None;
+                self.start_prompt(back, answer);
+                return Outcome::Key;
+            }
+            Key::Byte(31) => {
+                self.start_prompt(Ask::GoToDirectory, vec![]);
+                return Outcome::Key;
+            }
+            Key::Byte(23) => {
+                self.start_prompt(Ask::FindName, vec![]);
+                return Outcome::Key;
+            }
+            Key::Byte(12) => {
+                self.enter_directory(PathBuf::from("."));
+                return Outcome::Key;
+            }
+            _ => return Outcome::Key,
+        };
+        b.at = to.min(last);
+        Outcome::Key
+    }
+
+    /// Take a key. While a macro is recorded, it is kept too.
+    pub fn key(&mut self, k: Key) -> Outcome {
+        if self.recording {
+            self.macros.push(k.clone())
+        }
+        self.act(k)
+    }
+    fn act(&mut self, k: Key) -> Outcome {
+        if self.verbatim.is_some() {
+            self.take_verbatim(k);
+            return Outcome::Key;
+        }
+        if let Some(seq) = &mut self.csi {
+            if let Key::Byte(c) = k {
+                seq.push(c);
+                // CSI M of the oldest mouse reports has three more bytes.
+                let old_mouse = seq.starts_with(b"M");
+                if old_mouse && seq.len() < 4 || !old_mouse && !(0x40..=0x7e).contains(&c) {
+                    return Outcome::Key;
+                }
+            }
+            let seq = self.csi.take().unwrap_or_default();
+            self.fade();
+            if self.o.mouse && !self.o.raw_keys {
+                if let Some((row, col, press)) = mouse(&seq) {
+                    if press {
+                        return self.click(row, col);
+                    }
+                    return Outcome::Key;
+                }
+            }
+            if self.ask.is_none() {
+                self.say("Unknown sequence")
+            }
+            return Outcome::Key;
+        }
+        if self.meta && k == Key::Byte(b'[') {
+            self.meta = false;
+            self.csi = Some(vec![]);
+            return Outcome::Key;
+        }
+        if self.ask.is_some() {
+            self.typing = false;
+            return self.prompt_key(k);
+        }
+        let meta = std::mem::take(&mut self.meta);
+        if k == Key::Escape {
+            self.meta = !meta;
+            return Outcome::Key;
+        }
+        self.fade();
+        if self.browser.is_some() {
+            return self.browser_key(k);
+        }
+        match k {
+            Key::Byte(c @ 32..=255) if !meta => {
+                self.type_byte(c);
+                return Outcome::Key;
+            }
+            Key::Paste(text) => {
+                if self.refused(true) {
+                    return Outcome::Key;
+                }
+                self.typing = false;
+                self.last = None;
+                let mut text = text;
+                text.iter_mut().filter(|c| **c == 13).for_each(|c| *c = 10);
+                self.bufs[self.at].insert(&text);
+                self.goal = None;
+                return Outcome::Key;
+            }
+            _ => (),
+        }
+        match menus::command(&k, meta, self.o.modern) {
+            Some(cmd) => {
+                let shifted = matches!(&k, Key::Modified(base, bits)
+                    if bits & 1 != 0 && **base != Key::Byte(9) && **base != Key::Delete);
+                let moves = !cmd.edits();
+                let b = self.buf();
+                if shifted && b.mark.is_none() {
+                    (b.mark, b.soft) = (Some(b.pos), true)
+                } else if !shifted && b.soft && moves && !matches!(cmd, Cmd::Copy | Cmd::Mark) {
+                    (b.mark, b.soft) = (None, false)
+                }
+                self.run(cmd)
+            }
+            None => {
+                self.typing = false;
+                self.last = None;
+                let text = match k {
+                    Key::Byte(c @ 0..=31) => format!("Unbound key: ^{}", (c ^ 64) as char),
+                    Key::Byte(c) => format!("Unbound key: M-{}", (c as char).to_ascii_uppercase()),
+                    _ => "Unbound key".into(),
+                };
+                self.say(text);
+                Outcome::Key
+            }
+        }
+    }
+    /// A key ends the marking of a match, and counts against the message.
+    fn fade(&mut self) {
+        self.spot = None;
+        self.fresh = false;
+        if let Some(s) = &mut self.status {
+            s.keys = s.keys.saturating_sub(1);
+            if s.keys == 0 || self.o.constant {
+                self.status = None
+            }
+        }
+    }
+    /// Whether an edit is refused in the help text and in view mode.
+    fn refused(&mut self, edits: bool) -> bool {
+        if edits && self.viewer.is_some() {
+            return true;
+        }
+        if edits && self.o.view {
+            self.say("Key is invalid in view mode");
+            return true;
+        }
+        false
+    }
+    fn type_byte(&mut self, c: u8) {
+        if self.refused(true) {
+            return;
+        }
+        // Hold the bytes of a character until it is whole, or cannot be.
+        self.pieces.push(c);
+        if let Err(e) = std::str::from_utf8(&self.pieces) {
+            if e.error_len().is_none() {
+                return;
+            }
+        }
+        let text = std::mem::take(&mut self.pieces);
+        let goes_on = std::mem::replace(&mut self.typing, true);
+        let b = &mut self.bufs[self.at];
+        if self.o.zap && b.soft {
+            b.mark = None
+        }
+        b.soft = false;
+        b.change(b.pos..b.pos, &text, Kind::Addition, goes_on);
+        self.goal = None;
+        self.last = None;
+        self.completion = None;
+        if self.o.hard_wrap {
+            self.wrap_line()
+        }
+    }
+    /// Break the cursor's line when it is over the width.
+    fn wrap_line(&mut self) {
+        let width = self.o.fill_width(self.size.1).max(1);
+        let b = &mut self.bufs[self.at];
+        let (start, end, pos) = (b.start(), b.end(), b.pos);
+        let line = &b.data[start..end];
+        let from = line
+            .iter()
+            .take_while(|c| matches!(c, b' ' | b'\t'))
+            .count();
+        let Some(at) = para::break_at(line, width, from, self.o.tab) else {
+            return;
+        };
+        let at = start + at;
+        let blank = |c: &u8| matches!(c, b' ' | b'\t');
+        let next = b.data.get(end + 1..).unwrap_or_default();
+        let next = next.split(|&c| c == 10).next().unwrap_or_default();
+        // A new line starts like the one after it, or like this one.
+        let model = if next.trim_ascii().is_empty() {
+            line
+        } else {
+            next
+        };
+        let blanks = model.iter().take_while(|c| blank(c)).count();
+        let lead = if self.o.indent {
+            model[..blanks].to_vec()
+        } else {
+            vec![]
+        };
+        let mut keep = at;
+        if self.o.trim {
+            // The blank that was just typed stays.
+            let least = if pos < at { pos } else { start };
+            while keep > least && blank(&b.data[keep - 1]) {
+                keep -= 1
+            }
+        }
+        let mut text = [&lead[..], &b.data[at..end]].concat();
+        let mut stop = end;
+        // What an earlier break moved to the next line follows this text.
+        let mut joined = false;
+        if self.spill {
+            let rest = next.strip_prefix(&lead[..]).unwrap_or(next);
+            let gap = !text.last().is_some_and(blank);
+            let both = [&text[..], if gap { b" " } else { b"" }, rest].concat();
+            if view::width(&both) <= width {
+                joined = true;
+                stop = end + 1 + next.len();
+                text = both
+            }
+        }
+        text.insert(0, 10);
+        b.change(keep..stop, &text, Kind::Break, false);
+        if pos >= at {
+            b.rest_at(keep + 1 + lead.len() + pos - at);
+            self.spill &= !joined
+        } else {
+            b.rest_at(pos.min(keep));
+            self.spill = true
+        }
+        self.typing = false;
+    }
+    fn take_verbatim(&mut self, k: Key) {
+        let mut held = self.verbatim.take().unwrap_or_default();
+        self.status = None;
+        let byte = match k {
+            Key::Byte(c) => c,
+            Key::Escape => 27,
+            Key::Enter => 13,
+            Key::Backspace => 127,
+            _ => return,
+        };
+        let digits = !held.is_empty();
+        let text = if byte.is_ascii_hexdigit() && (digits || byte.is_ascii_digit()) {
+            held.push(byte);
+            if held.len() < 6 {
+                let dots = ".".repeat(6 - held.len());
+                let shown = [b"Unicode Input: ", &held[..], dots.as_bytes()].concat();
+                self.say(shown);
+                self.verbatim = Some(held);
+                return;
+            }
+            code(&held)
+        } else if digits {
+            if !matches!(byte, b' ' | 13) {
+                self.alarm("Invalid code");
+                return;
+            }
+            code(&held)
+        } else {
+            Some(vec![if byte == 13 { 10 } else { byte }])
+        };
+        match text {
+            Some(text) => {
+                let b = &mut self.bufs[self.at];
+                b.change(b.pos..b.pos, &text, Kind::Addition, false);
+                self.typing = false
+            }
+            None => self.alarm("Invalid code"),
+        }
+    }
+    fn click(&mut self, row: usize, col: usize) -> Outcome {
+        let geo = view_geometry(self, self.size);
+        let (rows, cols) = self.size;
+        if geo.help && row + 2 >= rows {
+            // The help lines act like the keys they name.
+            let mut last = Outcome::Key;
+            for k in menus::keys_at(self.menu(), &self.o, cols, row + 2 - rows, col) {
+                last = self.act(k)
+            }
+            return last;
+        }
+        let text = geo.first..geo.first + geo.height;
+        let page = self.browser.is_some() || self.viewer.is_some() || self.ask.is_some();
+        if page || !text.contains(&row) || col < geo.margin {
+            return Outcome::Key;
+        }
+        let b = &self.bufs[self.at];
+        let lay = view::Lay::new(&b.data, &self.o, geo.width);
+        let (spot, left) = lay.step(b.top, (row - geo.first) as isize);
+        let pos = if left > 0 {
+            b.data.len()
+        } else {
+            let from = draw::first_column(&lay, &self.o, geo.width, b.pos, spot.0);
+            lay.place(spot, from + col - geo.margin)
+        };
+        let again = self.clicked == Some(pos) && b.pos == pos;
+        self.typing = false;
+        self.last = None;
+        self.goal = None;
+        if again {
+            self.clicked = None;
+            return self.run(Cmd::Mark);
+        }
+        self.clicked = Some(pos);
+        self.bufs[self.at].pos = pos;
+        Outcome::Key
+    }
+
+    /// Change whole lines: `edit` gives the bytes to take off a line at a
+    /// column, and those to put there.
+    fn edit_lines(
+        &mut self,
+        kind: Kind,
+        edit: impl Fn(&[u8]) -> Vec<(usize, usize, Vec<u8>)>,
+    ) -> bool {
+        let b = &mut self.bufs[self.at];
+        let region = b.region().unwrap_or(b.pos..b.pos);
+        let start = b.data[..region.start]
+            .iter()
+            .rposition(|&c| c == 10)
+            .map_or(0, |i| i + 1);
+        // A region that ends at a line's start does not have that line.
+        let last = if region.end > region.start && b.data[region.end - 1] == 10 {
+            region.end - 1
+        } else {
+            region.end
+        };
+        let end = b.data[last..]
+            .iter()
+            .position(|&c| c == 10)
+            .map_or(b.data.len(), |i| last + i);
+        let (pos, mark) = (b.pos, b.mark);
+        let (mut to, mut to_mark) = (pos, mark);
+        let mut out = vec![];
+        let mut at = start;
+        let mut changed = false;
+        for line in b.data[start..end].split(|&c| c == 10) {
+            if at > start {
+                out.push(10)
+            }
+            let mut from = 0;
+            for (col, gone, new) in edit(line) {
+                changed |= gone > 0 || !new.is_empty();
+                out.extend(&line[from..col]);
+                out.extend(&new);
+                from = col + gone;
+                let place = at + col;
+                let shift = |old: usize, now: &mut usize| {
+                    if old >= place + gone && (old > place || gone > 0) {
+                        *now = *now + new.len() - gone
+                    } else if old > place {
+                        *now -= old - place
+                    }
+                };
+                shift(pos, &mut to);
+                if let (Some(old), Some(now)) = (mark, &mut to_mark) {
+                    shift(old, now)
+                }
+            }
+            out.extend(&line[from..]);
+            at += line.len() + 1;
+        }
+        if changed {
+            b.change(start..end, &out, kind, false);
+            b.rest_at(to);
+            b.mark = to_mark;
+        }
+        changed
+    }
+    fn comment(&mut self) {
+        let b = &self.bufs[self.at];
+        let mark = b
+            .syntax
+            .and_then(|i| self.o.syntaxes[i].comment.clone())
+            .unwrap_or_else(|| b"#".to_vec());
+        if mark.is_empty() {
+            self.alarm("Commenting is not supported for this file type");
+            return;
+        }
+        let (before, after) = match mark.iter().position(|&c| c == b'|') {
+            Some(i) => (mark[..i].to_vec(), mark[i + 1..].to_vec()),
+            None => (mark, vec![]),
+        };
+        let empty = |l: &[u8]| l.trim_ascii().is_empty();
+        let has = |l: &[u8]| {
+            l.starts_with(&before) && l.ends_with(&after) && l.len() >= before.len() + after.len()
+        };
+        let lay: Vec<Vec<u8>> = {
+            let r = b.region().unwrap_or(b.pos..b.pos);
+            let start = b.data[..r.start]
+                .iter()
+                .rposition(|&c| c == 10)
+                .map_or(0, |i| i + 1);
+            let last = if !r.is_empty() && b.data[r.end - 1] == 10 {
+                r.end - 1
+            } else {
+                r.end
+            };
+            let end = b.data[last..]
+                .iter()
+                .position(|&c| c == 10)
+                .map_or(b.data.len(), |i| last + i);
+            b.data[start..end]
+                .split(|&c| c == 10)
+                .map(<[u8]>::to_vec)
+                .collect()
+        };
+        let marked = b.region().is_some_and(|r| !r.is_empty());
+        if b.pos == b.data.len() && b.start() == b.pos && b.pos > 0 && !marked {
+            self.alarm("Cannot comment past end of file");
+            return;
+        }
+        let blank = lay.iter().all(|l| empty(l));
+        let on = lay.iter().filter(|l| !empty(l)).all(|l| has(l)) && !blank;
+        let (a, z) = (before.clone(), after.clone());
+        self.edit_lines(if on { Kind::Uncomment } else { Kind::Comment }, move |l| {
+            if on && has(l) && !empty(l) {
+                vec![(0, a.len(), vec![]), (l.len() - z.len(), z.len(), vec![])]
+            } else if !on && (blank || !empty(l)) {
+                vec![(0, 0, a.clone()), (l.len(), 0, z.clone())]
+            } else {
+                vec![]
+            }
+        });
+    }
+    fn complete(&mut self) {
+        let o = self.o.clone();
+        let b = &mut self.bufs[self.at];
+        let mut state = match self.completion.take() {
+            Some(c) => c,
+            None => {
+                let start = b.data[..b.pos].unit_indices().fold(0, |start, (i, u)| {
+                    let c = u.scalar().filter(|c| c.is_alphanumeric());
+                    let own = o.word_chars.contains(&b.data[i]);
+                    if c.is_some() || own {
+                        start
+                    } else {
+                        i + u.width()
+                    }
+                });
+                Completion {
+                    start,
+                    stem: b.data[start..b.pos].to_vec(),
+                    from: 0,
+                    seen: vec![],
+                }
+            }
+        };
+        if state.stem.is_empty() {
+            self.alarm("No word fragment");
+            return;
+        }
+        let part = |at: usize| {
+            b.data[at..]
+                .units()
+                .next()
+                .and_then(|u| u.scalar())
+                .is_some_and(|c| c.is_alphanumeric())
+                || b.data.get(at).is_some_and(|c| o.word_chars.contains(c))
+        };
+        let mut at = state.from;
+        let mut found = None;
+        while at < b.data.len() {
+            if !part(at) {
+                at = step(&b.data, at);
+                continue;
+            }
+            let start = at;
+            while at < b.data.len() && part(at) {
+                at = step(&b.data, at)
+            }
+            let word = &b.data[start..at];
+            if start != state.start
+                && word.len() > state.stem.len()
+                && word.starts_with(&state.stem)
+                && !state.seen.iter().any(|w| w == word)
+            {
+                found = Some(word.to_vec());
+                break;
+            }
+        }
+        let gone = state.start..b.pos;
+        match found {
+            Some(word) => {
+                // The text before the cursor grows, and so does what is read.
+                let grown = word.len() as isize - gone.len() as isize;
+                state.from = if at > state.start {
+                    at.saturating_add_signed(grown)
+                } else {
+                    at
+                };
+                state.seen.push(word.clone());
+                if !state.seen[1..].is_empty() {
+                    b.undo(false);
+                }
+                let gone = state.start + state.stem.len();
+                b.change(gone..gone, &word[state.stem.len()..], Kind::Addition, false);
+                self.completion = Some(state);
+            }
+            None => {
+                if !state.seen.is_empty() {
+                    b.undo(false);
+                }
+                self.say("No further matches");
+            }
+        }
+    }
+    fn bracket(&mut self) {
+        let pairs = self.o.pairs.clone().unwrap_or_else(|| b"(<[{)>]}".to_vec());
+        let half = pairs.len() / 2;
+        let b = &mut self.bufs[self.at];
+        let Some(i) = b
+            .data
+            .get(b.pos)
+            .and_then(|c| pairs.iter().position(|p| p == c))
+        else {
+            self.say("Not a bracket");
+            return;
+        };
+        let (own, other) = (pairs[i], pairs[(i + half) % (half * 2)]);
+        let mut depth = 0;
+        let mut test = |c: u8| {
+            if c == own {
+                depth += 1
+            } else if c == other {
+                depth -= 1
+            }
+            depth == 0
+        };
+        let found = if i < half {
+            b.data[b.pos..]
+                .iter()
+                .position(|&c| test(c))
+                .map(|n| b.pos + n)
+        } else {
+            b.data[..=b.pos].iter().rposition(|&c| test(c))
+        };
+        match found {
+            Some(at) => {
+                b.pos = at;
+                b.aim = Aim::Reveal
+            }
+            None => self.say("No matching bracket"),
+        }
+    }
+    fn anchors(&mut self, cmd: Cmd) {
+        let b = &mut self.bufs[self.at];
+        let start = b.start();
+        if cmd == Cmd::Anchor {
+            let there = b.anchors.binary_search(&start);
+            match there {
+                Ok(i) => {
+                    b.anchors.remove(i);
+                }
+                Err(i) => b.anchors.insert(i, start),
+            }
+            self.quiet(if there.is_ok() {
+                "Removed anchor"
+            } else {
+                "Placed anchor"
+            });
+            return;
+        }
+        if b.anchors.is_empty() {
+            self.say("There are no anchors");
+            return;
+        }
+        let to = if cmd == Cmd::NextAnchor {
+            b.anchors.iter().find(|&&a| a > start).or(b.anchors.first())
+        } else {
+            b.anchors
+                .iter()
+                .rev()
+                .find(|&&a| a < start)
+                .or(b.anchors.last())
+        };
+        let to = *to.unwrap_or(&start);
+        if to == start {
+            self.say("This is the only anchor");
+            return;
+        }
+        b.pos = to;
+        b.aim = Aim::Reveal;
+        self.quiet("Jumped to anchor")
+    }
+    fn justify(&mut self, all: bool) {
+        let width = self.o.fill_width(self.size.1).max(1);
+        let o = self.o.clone();
+        let b = &mut self.bufs[self.at];
+        let shape = para::Shape::new(&b.data, &o);
+        let row = shape.line_of(b.pos);
+        let mut out = vec![];
+        let region = b.region().filter(|_| !all);
+        if region.as_ref().is_some_and(Range::is_empty) {
+            self.say("Selection is empty");
+            return;
+        }
+        if let Some(r) = region {
+            let (range, text, to) = shape.region(&b.data, r, width);
+            b.mark = None;
+            b.change(range, &text, Kind::Justification, false);
+            b.rest_at(to);
+            self.say("Justified selection");
+            return;
+        }
+        let (first, end, note) = if all {
+            let mut line = 0;
+            while line < shape.count() {
+                match shape.at(line).filter(|p| p.start == line) {
+                    Some(p) => {
+                        line = p.end;
+                        shape.justify(p, width, &mut out)
+                    }
+                    None => {
+                        let stop = b.data[shape.start(line)..]
+                            .iter()
+                            .position(|&c| c == 10)
+                            .map_or(b.data.len(), |i| shape.start(line) + i);
+                        out.extend(&b.data[shape.start(line)..stop]);
+                        out.push(10);
+                        line += 1
+                    }
+                }
+            }
+            (0, shape.count(), "Justified file")
+        } else {
+            let Some(p) = shape.at(shape.line_of(b.pos)) else {
+                b.pos = b.data.len();
+                return;
+            };
+            shape.justify(p.clone(), width, &mut out);
+            (p.start, p.end, "Justified paragraph")
+        };
+        let start = shape.start(first);
+        let stop = if end < shape.count() {
+            shape.start(end)
+        } else {
+            out.pop();
+            b.data.len()
+        };
+        b.mark = None;
+        b.change(start..stop, &out, Kind::Justification, false);
+        if all {
+            // The cursor stays on its row, at the start.
+            let starts = (0..b.data.len())
+                .filter(|&i| b.data[i] == 10)
+                .map(|i| i + 1);
+            let to = starts.take(row).last().unwrap_or(0);
+            b.rest_at(to)
+        }
+        self.say(note)
+    }
+    fn count(&mut self) {
+        let b = self.shown();
+        let region = b.region().filter(|r| !r.is_empty());
+        let text = &b.data[region.clone().unwrap_or(0..b.data.len())];
+        let mut words = 0;
+        let mut inside = false;
+        for u in text.units() {
+            let word = u.scalar().is_some_and(|c| {
+                c.is_alphanumeric() || self.o.word_bounds && !c.is_whitespace() && !c.is_control()
+            });
+            words += usize::from(word && !inside);
+            inside = word;
+        }
+        let note = format!(
+            "{}{},  {},  {}",
+            if region.is_some() {
+                "In Selection:  "
+            } else {
+                ""
+            },
+            plural(buffer::lines(text), "line"),
+            plural(words, "word"),
+            plural(text.units().count(), "character"),
+        );
+        self.say(note)
+    }
+    fn toggle(&mut self, what: Toggle) {
+        let o = &mut self.o;
+        let (flag, name, inverse) = match what {
+            Toggle::Zero => {
+                o.zero ^= true;
+                self.status = None;
+                return;
+            }
+            Toggle::NoHelp => (&mut o.hide, "Help mode", true),
+            Toggle::Constant => {
+                o.constant ^= true;
+                o.zero = false;
+                self.status = None;
+                return;
+            }
+            Toggle::SoftWrap => (&mut o.wrap, "Soft wrapping of overlong lines", false),
+            Toggle::Numbers => (&mut o.numbers, "Line numbering", false),
+            Toggle::Whitespace => (&mut o.show_blanks, "Whitespace display", false),
+            Toggle::Color => (&mut o.plain, "Color syntax highlighting", true),
+            Toggle::SmartHome => (&mut o.smart, "Smart home key", false),
+            Toggle::AutoIndent => (&mut o.indent, "Auto indent", false),
+            Toggle::CutToEnd => (&mut o.cut, "Cut to end", false),
+            Toggle::HardWrap => (&mut o.hard_wrap, "Hard wrapping of overlong lines", false),
+            Toggle::TabsToSpaces => (&mut o.spaces, "Conversion of typed tabs to spaces", false),
+            Toggle::Mouse => (&mut o.mouse, "Mouse support", false),
+        };
+        *flag ^= true;
+        let on = *flag != inverse;
+        let text = format!("{name} {}", if on { "enabled" } else { "disabled" });
+        let seen = matches!(what, Toggle::NoHelp | Toggle::Numbers | Toggle::Whitespace);
+        self.note(text, !seen, false)
+    }
+    fn vertical(&mut self, rows: isize) {
+        let geo = view_geometry(self, self.size);
+        let o = self.o.clone();
+        let goal = self.goal;
+        let b = self.buf();
+        let lay = view::Lay::new(&b.data, &o, geo.width);
+        let from = lay.spot(b.pos);
+        let goal = goal.unwrap_or_else(|| {
+            lay.col(from.0, b.pos)
+                - if o.wrap {
+                    lay.chunks(from.0)[from.1]
+                } else {
+                    0
+                }
+        });
+        let (to, _) = lay.step(from, rows);
+        if to != from {
+            b.pos = lay.place(to, goal)
+        }
+        self.goal = Some(goal);
+    }
+    fn page(&mut self, down: bool) {
+        let geo = view_geometry(self, self.size);
+        let o = self.o.clone();
+        let goal = self.goal;
+        let b = self.buf();
+        let lay = view::Lay::new(&b.data, &o, geo.width);
+        let from = lay.spot(b.pos);
+        let goal = goal.unwrap_or_else(|| {
+            lay.col(from.0, b.pos)
+                - if o.wrap {
+                    lay.chunks(from.0)[from.1]
+                } else {
+                    0
+                }
+        });
+        let by = geo.height.saturating_sub(2).max(1) as isize;
+        let by = if down { by } else { -by };
+        let start = if o.jumpy { b.top } else { from };
+        let (to, short) = lay.step(start, by);
+        if short > 0 {
+            // Past an end: go to that end, and scroll no more than it takes.
+            let goal = if down { goal } else { 0 };
+            b.pos = lay.place(to, goal);
+            if !down {
+                b.top = (0, 0)
+            }
+        } else {
+            if o.jumpy {
+                b.top = to
+            } else {
+                b.top = lay.step(b.top, by).0
+            }
+            b.pos = lay.place(to, goal);
+        }
+        self.goal = Some(goal);
+    }
+    fn blocks(&mut self, down: bool) {
+        let b = self.buf();
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(
+                (0..b.data.len())
+                    .filter(|&i| b.data[i] == 10)
+                    .map(|i| i + 1),
+            )
+            .collect();
+        let empty = |i: usize| {
+            let end = starts.get(i + 1).map_or(b.data.len(), |s| s - 1);
+            b.data[starts[i]..end].trim_ascii().is_empty()
+        };
+        let mut line = starts.partition_point(|&s| s <= b.pos) - 1;
+        if down {
+            let mut was = empty(line);
+            while line + 1 < starts.len() && (!was || empty(line)) {
+                line += 1;
+                was |= empty(line);
+            }
+        } else {
+            let mut was = false;
+            while line > 0 && !(was && empty(line)) {
+                line -= 1;
+                was |= !empty(line);
+            }
+            if empty(line) && line + 1 < starts.len() && was {
+                line += 1
+            }
+        }
+        b.pos = starts[line];
+    }
+    fn cut(&mut self, copy: bool, again: bool) {
+        let whole = !self.o.cut;
+        let b = self.buf();
+        let marked = b.region();
+        let range = b.cut_range(whole);
+        if range.is_empty() {
+            let b = self.buf();
+            b.mark = None;
+            self.say(if copy {
+                "Copied nothing"
+            } else {
+                "Nothing was cut"
+            });
+            return;
+        }
+        let text = b.data[range.clone()].to_vec();
+        if !again || marked.is_some() {
+            self.paste.clear()
+        }
+        self.paste.extend(text);
+        let b = self.buf();
+        b.mark = None;
+        if !copy {
+            b.change(range, b"", Kind::Cut, again && marked.is_none());
+        } else if marked.is_none() {
+            // Copying again takes the next line too.
+            b.pos = range.end
+        }
+    }
+    fn erase(&mut self, range: Range<usize>, kind: Kind) {
+        let goes_on = matches!(
+            (self.last, kind),
+            (Some(Cmd::Backspace), Kind::Backspace) | (Some(Cmd::Delete), Kind::Delete)
+        );
+        let b = &mut self.bufs[self.at];
+        // The newline that the text ends with stays.
+        let last = b.ends && range.end == b.data.len() && b.data[range.clone()] == *b"\n";
+        if range.is_empty() {
+            return;
+        }
+        if last && b.data[..range.start].last().is_some_and(|&c| c != 10) {
+            b.pos = range.start;
+            return;
+        }
+        let join = b.data[range.clone()] == *b"\n";
+        b.change(
+            range,
+            b"",
+            if join { Kind::Join } else { kind },
+            goes_on && !join,
+        )
+    }
+    pub fn run(&mut self, cmd: Cmd) -> Outcome {
+        use Cmd::*;
+        self.typing = false;
+        if !matches!(cmd, Up | Down | PageUp | PageDown | ScrollUp | ScrollDown) {
+            self.goal = None
+        }
+        if cmd != Complete {
+            self.completion = None
+        }
+        if cmd != Cycle {
+            self.cycle = 0
+        }
+        let last = self.last.replace(cmd);
+        if matches!(cmd, Cut | Copy | Paste | ZapLine | Complete)
+            || matches!(cmd, Backspace | Delete if self.o.zap && self.shown().mark.is_some())
+        {
+            self.status = None
+        }
+        if !matches!(cmd, Left | Right | Home | End | Backspace | Delete) {
+            self.spill = false
+        }
+        if self.o.restricted && cmd.restricted() {
+            self.alarm("This function is disabled in restricted mode");
+            return Outcome::Key;
+        }
+        if self.refused(cmd.edits()) {
+            return Outcome::Key;
+        }
+        if self.viewer.is_some() {
+            match cmd {
+                Exit | Help => {
+                    self.viewer = None;
+                    return Outcome::Key;
+                }
+                Up | Down | PageUp | PageDown | FirstLine | LastLine | Where | WhereWas | Next
+                | Previous | Cycle | ScrollUp | ScrollDown | Home | End | Left | Right => (),
+                _ => return Outcome::Key,
+            }
+        }
+        let o = self.o.clone();
+        let geo = view_geometry(self, self.size);
+        match cmd {
+            Help => self.open_help(self.menu()),
+            Exit => {
+                let b = &self.bufs[self.at];
+                if !b.dirty() || o.view {
+                    return self.close();
+                }
+                if o.save && !b.path.as_os_str().is_empty() {
+                    return self.save_now(true);
+                }
+                self.start_prompt(Ask::Save, vec![]);
+            }
+            WriteOut => self.write_prompt(false),
+            Save => return self.save_now(false),
+            Insert => self.start_prompt(Ask::Insert, vec![]),
+            Execute => self.start_prompt(Ask::Execute, vec![]),
+            Where | WhereWas => {
+                self.backward = cmd == WhereWas;
+                self.start_prompt(Ask::Find { replace: false }, vec![])
+            }
+            Replace => {
+                self.backward = false;
+                self.start_prompt(Ask::Find { replace: true }, vec![])
+            }
+            Next | Previous => self.find(cmd == Previous),
+            GoTo => self.start_prompt(Ask::GoTo, vec![]),
+            Cut => self.cut(false, last == Some(Cut)),
+            Copy => self.cut(true, last == Some(Copy)),
+            Paste => {
+                if self.paste.is_empty() {
+                    self.say("Cutbuffer is empty")
+                } else {
+                    let text = self.paste.clone();
+                    let b = &mut self.bufs[self.at];
+                    b.mark = None;
+                    b.insert(&text)
+                }
+            }
+            CutTillEnd => {
+                let b = &mut self.bufs[self.at];
+                b.mark = None;
+                self.paste = b.data[b.pos..].to_vec();
+                b.change(b.pos..b.data.len(), b"", Kind::Cut, false)
+            }
+            ZapLine => {
+                let b = &mut self.bufs[self.at];
+                let range = b.cut_range(!o.cut);
+                b.mark = None;
+                if !range.is_empty() {
+                    b.change(range, b"", Kind::Zap, last == Some(ZapLine))
+                }
+            }
+            Justify => self.justify(false),
+            JustifyAll => self.justify(true),
+            Location => {
+                let text = self.position();
+                self.say(text);
+                if let Some(s) = &mut self.status {
+                    s.stays = true
+                }
+            }
+            Count => self.count(),
+            Undo | Redo => {
+                let redo = cmd == Redo;
+                match self.bufs[self.at].undo(redo) {
+                    Some(kind) => self.quiet(format!(
+                        "{} {}",
+                        if redo { "Redid" } else { "Undid" },
+                        kind.name()
+                    )),
+                    None => self.say(if redo {
+                        "Nothing to redo"
+                    } else {
+                        "Nothing to undo"
+                    }),
+                }
+            }
+            Mark => {
+                let b = self.buf();
+                b.soft = false;
+                let on = b.mark.is_none();
+                b.mark = on.then_some(b.pos);
+                self.quiet(if on { "Mark Set" } else { "Mark Unset" })
+            }
+            Bracket => self.bracket(),
+            Left => {
+                let b = self.buf();
+                b.pos = b.prev()
+            }
+            Right => {
+                let b = self.buf();
+                b.pos = b.next()
+            }
+            WordLeft => {
+                let b = self.buf();
+                b.pos = b.previous_word(&o)
+            }
+            WordRight => {
+                let b = self.buf();
+                b.pos = b.next_word(&o)
+            }
+            Home | End => {
+                let b = self.buf();
+                let lay = view::Lay::new(&b.data, &o, geo.width);
+                let (line, chunk) = lay.spot(b.pos);
+                let range = lay.range(line);
+                let chunks = lay.chunks(line);
+                if cmd == End {
+                    let edge = lay.place((line, chunk), usize::MAX / 2);
+                    b.pos = if b.pos == edge { range.end } else { edge };
+                    return Outcome::Key;
+                }
+                let text = lay.line(line);
+                let first = text.iter().take_while(|c| matches!(c, b' ' | 9)).count();
+                let first = if first == text.len() { 0 } else { first };
+                let start = lay.at(line, chunks[chunk]);
+                b.pos = if o.smart && chunk == 0 {
+                    if b.pos == range.start + first {
+                        range.start
+                    } else {
+                        range.start + first
+                    }
+                } else if b.pos == start {
+                    range.start
+                } else {
+                    start
+                }
+            }
+            Up => self.vertical(-1),
+            Down => self.vertical(1),
+            PageUp => self.page(false),
+            PageDown => self.page(true),
+            BlockUp => self.blocks(false),
+            BlockDown => self.blocks(true),
+            ScrollUp | ScrollDown => {
+                let b = self.buf();
+                let lay = view::Lay::new(&b.data, &o, geo.width);
+                let by = if cmd == ScrollUp { -1 } else { 1 };
+                let (top, _) = lay.step(b.top, by);
+                b.top = top;
+                let cur = lay.spot(b.pos);
+                let bottom = lay.step(top, geo.height as isize - 1).0;
+                if cur < top {
+                    self.vertical(1)
+                } else if cur > bottom {
+                    self.vertical(-1)
+                }
+            }
+            ParagraphStart | ParagraphEnd => {
+                let b = self.buf();
+                let shape = para::Shape::new(&b.data, &o);
+                let line = shape.line_of(b.pos);
+                let to = if cmd == ParagraphStart {
+                    let mut line = line;
+                    if line > 0 && shape.begins(line) {
+                        line -= 1
+                    }
+                    while line > 0 && !shape.begins(line) {
+                        line -= 1
+                    }
+                    shape.start(line)
+                } else {
+                    match shape.at(line) {
+                        Some(p) if p.end < shape.count() => shape.start(p.end),
+                        _ => b.data.len(),
+                    }
+                };
+                b.pos = to
+            }
+            TopRow | BottomRow => {
+                let b = self.buf();
+                let lay = view::Lay::new(&b.data, &o, geo.width);
+                let by = if cmd == TopRow { 0 } else { geo.height - 1 };
+                let spot = lay.step(b.top, by as isize).0;
+                b.pos = lay.place(spot, 0)
+            }
+            FirstLine => {
+                let b = self.buf();
+                b.pos = 0
+            }
+            LastLine => {
+                let b = self.buf();
+                b.pos = b.data.len();
+                b.pos = b.start().max(b.end());
+            }
+            PreviousFile | NextFile => {
+                let n = self.bufs.len();
+                if n == 1 {
+                    self.say("No more open file buffers");
+                    return Outcome::Key;
+                }
+                self.at = (self.at + if cmd == NextFile { 1 } else { n - 1 }) % n;
+                self.switched();
+                if self.bufs[self.at].greeting.is_some() {
+                    // Its messages were for its first showing.
+                    self.bufs[self.at].greeting = None
+                }
+            }
+            Tab => self.tab(),
+            Enter => {
+                let b = &mut self.bufs[self.at];
+                let mut text = vec![10];
+                if o.indent {
+                    let line = &b.data[b.start()..b.pos];
+                    let blanks = line.iter().take_while(|c| matches!(c, b' ' | 9)).count();
+                    text.extend(&line[..blanks]);
+                    // A line of only its indentation gives all of it up.
+                    let whole = !matches!(b.data.get(b.pos), Some(b' ' | 9));
+                    if blanks == line.len() && blanks > 0 && whole {
+                        b.change(b.pos - blanks..b.pos, &text, Kind::Break, false);
+                        return Outcome::Key;
+                    }
+                }
+                b.change(b.pos..b.pos, &text, Kind::Break, false)
+            }
+            Backspace | Delete if o.zap && self.bufs[self.at].mark.is_some() => {
+                let b = &mut self.bufs[self.at];
+                let region = b.region().filter(|r| !r.is_empty());
+                b.mark = None;
+                if let Some(r) = region {
+                    b.change(r, b"", Kind::Zap, false)
+                }
+            }
+            Backspace | Delete => {
+                self.last = last;
+                let b = &self.bufs[self.at];
+                if (cmd == Backspace) != o.rebind {
+                    self.erase(b.prev()..b.pos, Kind::Backspace)
+                } else {
+                    self.erase(b.pos..b.next(), Kind::Delete)
+                }
+                self.last = Some(cmd);
+            }
+            ChopLeft => {
+                let b = &self.bufs[self.at];
+                // Stop at the start of the line; from there, join the line of
+                // the word before.
+                let start = b.start();
+                let word = b.previous_word(&o);
+                let from = if start == b.pos {
+                    b.data[word..start]
+                        .iter()
+                        .position(|&c| c == 10)
+                        .map_or(word, |n| word + n)
+                } else {
+                    word.max(start)
+                };
+                self.erase(from..b.pos, Kind::Cut)
+            }
+            ChopRight => {
+                let b = &self.bufs[self.at];
+                let end = b.end();
+                let to = b.next_word(&o);
+                let to = if end == b.pos { to } else { to.min(end) };
+                self.erase(b.pos..to, Kind::Cut)
+            }
+            Indent => {
+                let unit = self.indent_unit();
+                self.edit_lines(Kind::Indent, |l| {
+                    if l.is_empty() {
+                        vec![]
+                    } else {
+                        vec![(0, 0, unit.clone())]
+                    }
+                });
+            }
+            Unindent => {
+                self.edit_lines(Kind::Unindent, |l| {
+                    let mut n = 0;
+                    while n < o.tab && l.get(n) == Some(&b' ') {
+                        n += 1
+                    }
+                    if n < o.tab && l.get(n) == Some(&9) {
+                        n += 1
+                    }
+                    vec![(0, n, vec![])]
+                });
+            }
+            Comment => self.comment(),
+            Complete => self.complete(),
+            Record => {
+                self.recording ^= true;
+                if self.recording {
+                    self.macros.clear();
+                    self.say("Recording a macro...")
+                } else {
+                    // The keys that stop the recording are not in the macro.
+                    self.macros.truncate(self.macros.len().saturating_sub(2));
+                    self.say("Stopped recording")
+                }
+            }
+            Run => {
+                if self.recording {
+                    self.recording = false;
+                    self.macros.clear();
+                    self.alarm("Cannot run macro while recording")
+                } else if self.macros.is_empty() {
+                    self.say("Macro is empty")
+                } else {
+                    for k in self.macros.clone() {
+                        let next = self.act(k);
+                        if next != Outcome::Key {
+                            return next;
+                        }
+                    }
+                    self.last = Some(Run)
+                }
+            }
+            Anchor | PreviousAnchor | NextAnchor => self.anchors(cmd),
+            Verbatim => {
+                self.verbatim = Some(vec![]);
+                self.say("Verbatim Input")
+            }
+            Cycle => {
+                let aim = [Aim::Center, Aim::Top, Aim::Bottom][self.cycle % 3];
+                self.cycle += 1;
+                self.buf().aim = aim
+            }
+            Spell => {
+                return match &o.speller {
+                    Some(words) => Outcome::Program {
+                        words: words.clone(),
+                        spell: true,
+                    },
+                    None => {
+                        self.alarm("No spelling program is set; see --speller");
+                        Outcome::Key
+                    }
+                }
+            }
+            Linter | Formatter => {
+                let own = self.bufs[self.at].syntax.map(|i| &o.syntaxes[i]);
+                let what = if cmd == Linter { "linter" } else { "formatter" };
+                let words = own.and_then(|s| {
+                    if cmd == Linter {
+                        s.linter.clone()
+                    } else {
+                        s.formatter.clone()
+                    }
+                });
+                match words {
+                    None => self.alarm(format!("No {what} is defined for this type of file")),
+                    Some(_) if cmd == Linter => self.alarm("Running a linter is not supported"),
+                    Some(words) => {
+                        return Outcome::Program {
+                            words,
+                            spell: false,
+                        }
+                    }
+                }
+            }
+            Suspend => self.say("To suspend, type ^T^Z"),
+            Toggle(what) => self.toggle(what),
+        }
+        Outcome::Key
+    }
+    fn indent_unit(&self) -> Vec<u8> {
+        let own = self.bufs[self.at]
+            .syntax
+            .and_then(|i| self.o.syntaxes[i].tab.clone());
+        own.unwrap_or_else(|| {
+            if self.o.spaces {
+                vec![b' '; self.o.tab]
+            } else {
+                vec![9]
+            }
+        })
+    }
+    fn tab(&mut self) {
+        let own = self.bufs[self.at]
+            .syntax
+            .and_then(|i| self.o.syntaxes[i].tab.clone());
+        let marked = self.bufs[self.at].region();
+        if marked.is_some_and(|r| self.bufs[self.at].data[r].contains(&10)) {
+            self.run(Cmd::Indent);
+            return;
+        }
+        let o = self.o.clone();
+        let b = &mut self.bufs[self.at];
+        let text = match own {
+            Some(text) => text,
+            None if o.spaces => {
+                let lay = view::Lay::new(&b.data, &o, 1);
+                let x = lay.col(lay.line_of(b.pos), b.pos);
+                vec![b' '; o.tab - x % o.tab]
+            }
+            None => vec![9],
+        };
+        b.change(b.pos..b.pos, &text, Kind::Addition, false);
+        if o.hard_wrap {
+            self.wrap_line()
+        }
+    }
+    /// The report of the cursor's place that ^C and -c give.
+    pub fn position(&self) -> String {
+        let b = self.shown();
+        let lay = view::Lay::new(&b.data, &self.o, 1);
+        let line = lay.line_of(b.pos);
+        let col = lay.col(line, b.pos) + 1;
+        let cols = lay.col(line, lay.range(line).end) + 1;
+        let (lines, chars) = (lay.lines(), b.data.units().count());
+        let (row, at) = (line + 1, b.data[..b.pos].units().count());
+        let part = |a: usize, b: usize| if b == 0 { 0 } else { 100 * a / b };
+        let digits = |n: usize| n.to_string().len();
+        format!(
+            "line {row:>lw$}/{lines} ({:>2}%), col {col:>2}/{cols:>2} ({:>3}%), char {at:>cw$}/{chars} ({:>2}%)",
+            part(row, lines),
+            part(col, cols),
+            part(at, chars),
+            lw = digits(lines).max(2),
+            cw = digits(chars).max(2),
+        )
+    }
+}
+/// The size of a file in the browser: up to four digits and a unit.
+fn size(n: u64) -> String {
+    let (mut n, mut unit) = (n, 0);
+    while n >= 1024 * 10 && unit < 3 || n >= 1024 && unit > 0 && unit < 3 {
+        n >>= 10;
+        unit += 1
+    }
+    format!("{n:>4} {:>2}", ["B", "KB", "MB", "GB"][unit])
+}
+fn code(digits: &[u8]) -> Option<Vec<u8>> {
+    let n = u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
+    Some(char::from_u32(n)?.to_string().into_bytes())
+}
+/// A mouse report after "ESC [": its row and column from 0, and whether the
+/// left button went down. Xterm Control Sequences, "Mouse Tracking".
+fn mouse(seq: &[u8]) -> Option<(usize, usize, bool)> {
+    if let [b'M', button, x, y] = seq {
+        let at = |c: u8| usize::from(c.checked_sub(33)?).into();
+        let at: (Option<usize>, Option<usize>) = (at(*y), at(*x));
+        return Some((at.0?, at.1?, *button == 32));
+    }
+    let body = std::str::from_utf8(seq.strip_prefix(b"<")?).ok()?;
+    let press = body.ends_with('M');
+    let mut parts = body[..body.len() - 1].split(';').map(str::parse::<usize>);
+    let (button, x, y) = (
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    );
+    Some((y.checked_sub(1)?, x.checked_sub(1)?, press && button == 0))
+}
+/// What a shell command writes, its errors too, or `None` when it fails.
+fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> {
+    use std::process::{Command, Stdio};
+    let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+    let (mut out, writer) = io::pipe()?;
+    let mut child = Command::new(shell)
+        .arg("-c")
+        .arg(OsStr::from_bytes(command))
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stderr(writer.try_clone()?)
+        .stdout(writer)
+        .spawn()?;
+    let feed = child.stdin.take().zip(input).map(|(mut pipe, text)| {
+        std::thread::spawn(move || {
+            // A command that stops reading early is not an error.
+            let _ = pipe.write_all(&text);
+        })
+    });
+    let mut data = vec![];
+    out.read_to_end(&mut data)?;
+    let status = child.wait()?;
+    if let Some(feed) = feed {
+        let _ = feed.join();
+    }
+    Ok(status.success().then_some(data))
+}
+/// The status line for a failed save, naming any kept copy of the new text.
+pub(super) fn save_failure(path: &Path, e: &io::Error) -> Vec<u8> {
+    let mut status = b"Error writing ".to_vec();
+    status.extend(path.as_os_str().as_bytes());
+    let kept = e.get_ref().and_then(|e| e.downcast_ref::<buffer::Kept>());
+    let cause = kept.map_or(e, |k| &k.error);
+    status.extend(format!(": {}", files::plain(cause)).bytes());
+    if let Some(kept) = kept {
+        status.extend(b"; the new text is in ");
+        status.extend(kept.copy.as_os_str().as_bytes());
+    }
+    status
+}

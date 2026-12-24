@@ -1,0 +1,29 @@
+{
+  "entries": [
+    {
+      "path": "data",
+      "kind": "directory"
+    },
+    {
+      "path": "data/nano",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "data/nano/search_history",
+      "kind": "file",
+      "text": "beta\nalpha\n\nrepl\n\ncmd\n",
+      "mode": "0600"
+    },
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "first\nsecond\nbeta\nalpha\n"
+    },
+    {
+      "path": "other",
+      "kind": "file",
+      "text": "one\ntwo\nthree\n"
+    }
+  ]
+}

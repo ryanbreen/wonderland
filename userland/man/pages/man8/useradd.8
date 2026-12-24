@@ -46,3 +46,7 @@ Create a same-named private group.
 .TP
 .B \-R, \-\-root DIR
 Resolve account paths under DIR.
+.SH FILES
+.TP
+.I /var/log/auth.log
+One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, useradd warns, and its exit status is still that of the change.

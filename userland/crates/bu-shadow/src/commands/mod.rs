@@ -192,7 +192,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     let result = action();
     let login = std::str::from_utf8(label).map_err(|_| "invalid name")?;
     if live && !a.has("status") {
-        ac::audit(&root, tool, login, result.is_ok())?
+        ac::audit(&root, tool, login, result.is_ok());
     }
     result?;
     if tool == "gpasswd" {
@@ -230,8 +230,8 @@ pub fn renew(login: &str, old: &Secret, new: &Secret) -> Result<()> {
     };
     let result = update();
     bu_sys::replace_umask(mask);
-    let audit = ac::audit(root, "passwd", login, result.is_ok());
-    result.and(audit)
+    ac::audit(root, "passwd", login, result.is_ok());
+    result
 }
 
 fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()> {
@@ -259,8 +259,8 @@ pub fn first_password(login: &str, new: &Secret) -> Result<()> {
     };
     let result = update();
     bu_sys::replace_umask(mask);
-    let audit = ac::audit(root, "passwd", login, result.is_ok());
-    result.and(audit)
+    ac::audit(root, "passwd", login, result.is_ok());
+    result
 }
 
 fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {

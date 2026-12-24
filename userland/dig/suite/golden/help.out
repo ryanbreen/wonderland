@@ -1,0 +1,40 @@
+Usage: dig [@SERVER] [OPTION...] [NAME] [TYPE] [CLASS] [+OPTION...]
+Options before the first NAME hold for every query, and later ones for the last NAME.
+
+  -4, -6             use only IPv4, or only IPv6
+  -b ADDRESS[#PORT]  send from this address
+  -c CLASS           ask for this class (IN, CH, HS, or ANY)
+  -f FILE            read the lines of FILE (- for the standard input) as command lines
+  -k FILE            sign the queries with the key in FILE
+  -m                 accepted, and does nothing
+  -p PORT            ask at this port
+  -q NAME            ask for NAME, whatever it looks like
+  -r                 do not read ~/.digrc
+  -t TYPE            ask for this type
+  -u                 show times in microseconds
+  -x ADDRESS         ask for the name of an address
+  -y [HMAC:]NAME:KEY sign the queries with this key
+  -h, --help         show this help
+  -v, --version      show the version
+
+Each of these also has a +no form:
+  +aaflag, +aaonly, +adflag, +cdflag, +raflag, +rdflag, +recurse, +tcflag, +zflag
+                     set a flag in the query
+  +cookie[=HEX], +dnssec, +do, +edns[=VERSION], +ednsflags[=N], +ednsnegotiation,
+  +ednsopt=CODE[:HEX], +expire, +keepalive, +nsid, +padding=N, +subnet=ADDRESS[/N]
+                     choose what the EDNS record holds
+  +tcp, +vc, +ignore, +badcookie, +fail, +besteffort
+                     choose how to ask, and what to do with the reply
+  +search, +showsearch, +nssearch, +trace
+                     look through the search list, the name servers, or the delegations
+  +all, +answer, +additional, +authority, +cmd, +comments, +question, +stats,
+  +qr, +identify, +short, +showbadcookie, +showbadvers, +onesoa
+                     choose the parts to show
+  +class, +crypto, +expandaaaa, +multiline, +rrcomments, +split[=N], +ttlid,
+  +ttlunits, +unknownformat
+                     choose how records look
+  +fuzztime[=TIME], +header-only, +opcode=CODE
+                     change the query for a test
+
+These take a value only:
+  +bufsize[=N], +domain=NAME, +ndots=N, +qid=N, +retry=N, +timeout=N, +tries=N
