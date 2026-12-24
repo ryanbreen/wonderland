@@ -1,6 +1,7 @@
 //! The log file that `logfile` in sudoers(5) names, for people to read. The
 //! record that has to be there before a command runs is that of the auth log.
 use super::*;
+use bu_sudoers::escaped;
 use bu_sys::OpenFlags;
 use bu_time::{Timestamp, Zone};
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,18 +16,23 @@ pub struct Event {
     pub command: Vec<OsString>,
 }
 
-/// One word. Control characters become `#` and three octal digits. One with
-/// white space gets quotes, so that it cannot look like two, or like the next
-/// field.
-fn word(text: &[u8]) -> Vec<u8> {
+/// Text on one line. Control characters, and those of `more`, become `#` and
+/// three octal digits.
+fn line(text: &[u8], more: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for &byte in text {
-        match byte {
-            b'\'' | b'\\' => out.extend([b'\\', byte]),
-            _ if byte.is_ascii_control() => out.extend(format!("#{byte:03o}").bytes()),
-            _ => out.push(byte),
+        if byte.is_ascii_control() || more.contains(&byte) {
+            out.extend(format!("#{byte:03o}").bytes());
+        } else {
+            out.push(byte);
         }
     }
+    out
+}
+/// One word. One with white space gets quotes, so that it cannot look like two,
+/// or like the next field.
+fn word(text: &[u8]) -> Vec<u8> {
+    let mut out = line(&escaped(text, b"'\\"), b"");
     if text.contains(&b' ') {
         out.insert(0, b'\'');
         out.push(b'\'');
@@ -62,7 +68,9 @@ impl Event {
         let words: Vec<_> = self.command.iter().map(|w| word(w.as_bytes())).collect();
         field("COMMAND", words.join(&b' '));
         if let Some(why) = why {
-            fields.insert(0, why.to_vec());
+            // It can have what the caller typed, the directory of -D for example.
+            // Our own words have no semicolon, which is between two fields.
+            fields.insert(0, line(why, b";"));
         }
         fields.join(&b" ; "[..])
     }
@@ -105,7 +113,7 @@ pub fn time(year: bool) -> Option<String> {
 
 impl Call<'_> {
     /// Add a record to the log file, if there is one. A file that cannot be
-    /// written is reported, and stops nothing.
+    /// written is reported, and `ignore_logfile_errors` says what comes of it.
     pub fn note(&self, fields: &[u8]) {
         let Some(path) = &self.defaults.logfile else {
             return;
@@ -134,6 +142,7 @@ impl Call<'_> {
         let text = wrap(&text, self.defaults.loglinelen);
         let written = file.and_then(|mut file| file.write_all(&text));
         if let Err(e) = written {
+            self.unlogged.set(true);
             let why = bu_diag::file_error(&e);
             say(&[
                 b"unable to open log file ",
@@ -156,10 +165,10 @@ fn records_stay_one_record() {
             .map(OsString::from)
             .to_vec(),
     };
-    let text = event.text(Some(b"command not allowed"), Some(b"box"), Some("pts/1"));
+    let text = event.text(Some(b"command\nnot ; allowed"), Some(b"box"), Some("pts/1"));
     assert_eq!(
         String::from_utf8(text).unwrap(),
-        "command not allowed ; HOST=box ; TTY=pts/1 ; PWD='/tmp/a ; USER=x' ; USER=root ; \
+        "command#012not #073 allowed ; HOST=box ; TTY=pts/1 ; PWD='/tmp/a ; USER=x' ; USER=root ; \
          ENV=A=q#012r ; COMMAND=/bin/true it\\'s  'b c'"
     );
     assert_eq!(wrap(b"aa bb cc", 5), b"aa bb\n    cc\n");

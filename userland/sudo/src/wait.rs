@@ -2,21 +2,42 @@
 use super::*;
 use bu_sys::{
     handlers::sender,
-    signal::{SIGALRM, SIGCHLD, SIGCONT, SIGUSR1, SIGUSR2},
+    signal::{
+        kill, setitimer, sigmask, sigprocmask, Itimerval, Timeval, ITIMER_REAL, SIGALRM, SIGCHLD,
+        SIGCONT, SIGKILL, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIG_BLOCK, SIG_SETMASK,
+    },
     Signal, SignalSet,
 };
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{parent_id, ExitStatusExt};
 
-/// How the child ended, with its status or the signal that killed it, and the
-/// signal that told sudo itself to end meanwhile.
-pub type Outcome = (Result<u8, i32>, Option<i32>);
+/// How the child ended.
+pub struct Outcome {
+    /// Its status, or the signal that killed it.
+    pub end: Result<u8, i32>,
+    /// The signal that told sudo itself to end meanwhile.
+    pub told: Option<i32>,
+    /// Whether it was told to end because its time was up. It may have caught
+    /// that and ended as if nothing had happened.
+    pub late: bool,
+}
 
-/// The signals that go on to the child, unless the caller ignores them.
-const RELAYED: [i32; 7] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM];
+/// The signals that go on to the child, unless the caller ignores them. Those
+/// that stop a job are caught for another reason too: the child may ignore one,
+/// and must not go on without its sudo.
+const RELAYED: [i32; 10] = [
+    SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM, SIGTSTP, SIGTTIN, SIGTTOU,
+];
+/// Of these, the ones that a terminal sends to the whole job, so to the child.
+const KEYS: [i32; 5] = [SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU];
+/// When the child has had its time, and the signals that it gets then.
+type Late = Option<(Instant, &'static [i32])>;
 
 /// Run `work` in a child, with the signal handling of this process as it was,
-/// and wait for its end.
-pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
+/// and wait for its end, or end it when it has had its time.
+pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Result<Outcome> {
+    // The caller may signal a process with the caller's real user ID, and so
+    // could lift the time limit, or keep the end from the records.
+    bu_sys::process::setuid(0)?;
     let mut watched = SignalSet::default();
     for &sig in RELAYED.iter().chain(&[SIGCHLD]) {
         if let Some(signal) = Signal::from_number(sig) {
@@ -28,6 +49,9 @@ pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
     let mut held = Held::set(&[SIGCHLD], Sigaction::counted())?;
     let relayed = held.add_unless_ignored(&RELAYED, Sigaction::counted_with_sender())?;
     let counts = relayed.iter().map(|&sig| (sig, caught(sig))).collect();
+    if timeout.is_some() && !relayed.contains(&SIGALRM) {
+        held.add(&[SIGALRM], Sigaction::counted())?;
+    }
     let child = match shell::fork()? {
         Fork::Child => {
             drop(held);
@@ -36,10 +60,32 @@ pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
         }
         Fork::Parent(pid) => pid,
     };
-    let outcome = supervise(child, counts, || mask.suspend_without(watched));
+    let late = timeout.map(|timeout| Instant::now() + timeout);
+    if let Some(timeout) = timeout {
+        // It wakes the wait below, which looks at the time itself.
+        ring(timeout)?;
+    }
+    let outcome = supervise(child, counts, late, || mask.suspend_without(watched));
+    if timeout.is_some() {
+        let _ = ring(Duration::ZERO);
+    }
     drop(held);
     mask.restore()?;
     outcome
+}
+
+/// Have SIGALRM come after this time, and then again after each grace. Zero
+/// ends that.
+fn ring(after: Duration) -> io::Result<()> {
+    let time = |time: Duration| Timeval {
+        tv_sec: time.as_secs() as i64,
+        tv_usec: 0,
+    };
+    let timer = Itimerval {
+        it_interval: time(job::GRACE),
+        it_value: time(after),
+    };
+    setitimer(ITIMER_REAL, &timer, None)
 }
 
 /// Wait for the child. When it stops, stop too, so that the caller's shell sees
@@ -48,22 +94,27 @@ pub fn stand_by(work: impl FnOnce() -> u8) -> io::Result<Outcome> {
 fn supervise(
     child: i32,
     mut counts: Vec<(i32, u32)>,
+    late: Option<Instant>,
     wait: impl Fn() -> io::Result<()>,
 ) -> io::Result<Outcome> {
     let own = std::process::id() as i32;
     // The keys of a terminal signal the child too.
     let typed = job::terminal().is_some();
     let mut told = None;
+    let timed = late.is_some();
+    let mut over = false;
+    let mut late: Late = late.map(|at| (at, job::LATE));
     loop {
         let mut changed = shell::wait(child, false, true)?;
         if let Some(sig) = changed.and_then(|(_, status)| status.stopped_signal()) {
-            // A key stops both at once, and they go on one after the other. A
-            // moment later the child's own state tells which it was.
+            // SIGSTOP can stop both at once, and they go on one after the
+            // other. A moment later the child's own state tells which it was.
             std::thread::sleep(Duration::from_millis(50));
             changed = shell::wait(child, false, true)?;
             if changed.is_none() {
-                bu_sys::signal::kill(own, sig)?;
-                bu_sys::signal::kill(child, SIGCONT)?;
+                let held = counts.iter().any(|&(held, _)| held == sig);
+                stop(own, (sig, held), child, late)?;
+                kill(child, SIGCONT)?;
             }
         }
         let end = changed.and_then(|(_, status)| match (status.code(), status.signal()) {
@@ -73,10 +124,19 @@ fn supervise(
             _ => None,
         });
         if let Some(end) = end {
-            return Ok((end, told));
+            return Ok(Outcome {
+                end,
+                told,
+                // It can have ended while sudo was stopped.
+                late: over || due(late),
+            });
         }
         if changed.is_some() {
             continue;
+        }
+        if due(late) {
+            over = true;
+            late = press(child, late)?;
         }
         match wait() {
             Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
@@ -88,15 +148,72 @@ fn supervise(
                 continue;
             }
             let from = sender(*sig);
-            let key = typed && from.is_none() && [SIGINT, SIGQUIT].contains(sig);
+            let key = typed && from.is_none() && KEYS.contains(sig);
+            let timer = timed && from.is_none() && *sig == SIGALRM;
             // As in the original, the child does not hear from itself.
-            if key || from == Some(child) {
+            if key || timer || from == Some(child) {
                 continue;
             }
             if ENDING.contains(sig) {
                 told = Some(*sig);
             }
-            bu_sys::signal::kill(child, *sig)?;
+            kill(child, *sig)?;
         }
     }
+}
+
+fn due(late: Late) -> bool {
+    late.is_some_and(|(at, _)| Instant::now() >= at)
+}
+/// Send the child what is due, and return what comes next.
+fn press(child: i32, late: Late) -> io::Result<Late> {
+    let Some((at, signals)) = late else {
+        return Ok(None);
+    };
+    for &sig in signals {
+        kill(child, sig)?;
+    }
+    Ok((signals == job::LATE).then(|| (at + job::GRACE, &[SIGKILL][..])))
+}
+
+/// Stop this process by a signal, which it may have `held`, until somebody
+/// continues it. kill(2) lets anyone in the session continue the child alone,
+/// so another process keeps the child's time meanwhile.
+fn stop(own: i32, (sig, held): (i32, bool), child: i32, mut late: Late) -> io::Result<()> {
+    let keeper = match late {
+        None => None,
+        Some(_) => match shell::fork()? {
+            Fork::Child => {
+                // Away from the signals of the caller's terminal.
+                let _ = bu_sys::process::setsid();
+                while let Some((at, _)) = late {
+                    std::thread::sleep(at.saturating_duration_since(Instant::now()));
+                    // Without its parent the child's number can be another's.
+                    if parent_id() as i32 != own {
+                        break;
+                    }
+                    late = press(child, late).unwrap_or(None);
+                }
+                std::process::exit(0)
+            }
+            Fork::Parent(pid) => Some(pid),
+        },
+    };
+    let signals = [sig];
+    let default = Held::set(
+        if held { &signals } else { &[] },
+        Sigaction::default_action(),
+    )?;
+    let mut mask = 0;
+    sigprocmask(SIG_BLOCK, None, Some(&mut mask))?;
+    sigprocmask(SIG_SETMASK, Some(&(mask & !sigmask(sig))), None)?;
+    let stopped = kill(own, sig);
+    sigprocmask(SIG_SETMASK, Some(&mask), None)?;
+    drop(default);
+    if let Some(pid) = keeper {
+        // Before the child is waited for, and its number is free.
+        kill(pid, SIGKILL)?;
+        shell::wait(pid, true, false)?;
+    }
+    stopped
 }

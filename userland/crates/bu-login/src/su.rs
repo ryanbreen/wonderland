@@ -155,7 +155,9 @@ impl Caller {
             return Err(self.fail(&[b"may not be used by non-root users"]));
         }
         if effective != 0 {
-            return Err(self.fail(&[b"this copy does not run as root, so it cannot switch users; use the system's su"]));
+            return Err(self.fail(&[
+                b"this copy does not run as root, so it cannot switch users; use the system's su",
+            ]));
         }
         let defs = LoginDefs::read(root());
         let mut status = self.authorize(&request, &defs)?;
@@ -214,6 +216,8 @@ impl Caller {
             noexec: false,
             shell_scripts: false,
             ended: None,
+            directory: None,
+            timeout: None,
             name: self.name,
             account,
             umask,
@@ -480,7 +484,11 @@ pub fn check(found: Result<Status, String>, secret: &Secret) -> Result<Status, S
 
 fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
     if checked.by.is_none() {
-        let why = if status.entry.foreign_hash() { FOREIGN } else { "password" };
+        let why = if status.entry.foreign_hash() {
+            FOREIGN
+        } else {
+            "password"
+        };
         return Err(why.into());
     }
     if status.expired {

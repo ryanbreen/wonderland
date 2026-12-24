@@ -4,7 +4,7 @@ vigr \- Edit the group database under the password lock
 .SH SYNOPSIS
 .B vigr [OPTIONS]
 .SH DESCRIPTION
-VISUAL or EDITOR names an executable. The default is vi. A failed editor changes nothing.
+VISUAL, or else EDITOR, names the editor. The shell sh(1) reads it, so it can have arguments, as in EDITOR=\(dqemacs \-nw\(dq. The default is vi. If the editor fails, nothing changes, and vigr ends with its status, or with 1 if a signal ended it.
 .PP
 group and gshadow are one edit, under the locks of both. After a change to the first file, vigr offers the other one. To add, delete, or rename an entry, answer y and make the same change there. vigr writes the files only when every entry is in both, and names each entry that is in only one. It then offers another attempt, which keeps the edited copies. Any other answer, or the end of the input, means no. Two separate runs, vigr and then vigr \-s, cannot make such a change.
 .PP

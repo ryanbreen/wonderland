@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "policy",
+      "kind": "file",
+      "text": "Defaults nosuch\nDefaults !nosuch, insults\nDefaults insults=1\nDefaults umask=9\nDefaults umask\nDefaults passwd_tries=many, passwd_timeout=1.5\nDefaults timestamp_type=never\nDefaults command_timeout=1w\nDefaults runcwd=here\nDefaults runcwd=~/x, runcwd=*\nDefaults lecture=sometimes\nDefaults !lecture, !logfile, !umask\nDefaults syslog=nowhere\nDefaults rlimit_core=\"0,0\", rlimit_nofile=x\nDefaults env_keep\nDefaults env_keep=A, env_keep+=\"B C*\", !env_keep, env_keep-=A\nDefaults logfile=relative\nDefaults timestamp_timeout=2.5, !timestamp_timeout\n"
+    }
+  ]
+}

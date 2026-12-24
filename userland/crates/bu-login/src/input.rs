@@ -5,7 +5,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready, Secret, MAX_PASSWORD},
     handlers::caught,
     signal::{self, Sigaction},
-    terminal::{lflag, TCSANOW},
+    terminal::{cc, lflag, TCSANOW},
     Termios,
 };
 use std::{
@@ -170,7 +170,12 @@ impl<'a> Input<'a> {
                     Ok(0) => continue,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Ok(_) => {}
-                    Err(e) => return Err(Stop::Failed(format!("wait for input: {}", bu_diag::file_error(&e)))),
+                    Err(e) => {
+                        return Err(Stop::Failed(format!(
+                            "wait for input: {}",
+                            bu_diag::file_error(&e)
+                        )))
+                    }
                 }
             }
             match file.read(&mut byte) {
@@ -219,6 +224,58 @@ impl<'a> Input<'a> {
         })?;
         self.print(prompt);
         let read = self.collect(&mut secret.0, MAX_PASSWORD);
+        drop(modes);
+        self.print(b"\n");
+        read.map(|()| secret)
+    }
+    /// The same with a star for each byte. The terminal's own keys for that take
+    /// back the last byte or all of them, and in the end every star goes.
+    pub fn starred(&self, prompt: &[u8]) -> Result<Secret, Stop> {
+        const BACK: &[u8] = b"\x08 \x08";
+        let mut secret = Secret(Vec::with_capacity(MAX_PASSWORD));
+        let mut keys = [0; 3];
+        let modes = Modes::change(self.fd, bu_sys::terminal::TCSAFLUSH, |t| {
+            keys = [cc::VERASE, cc::VKILL, cc::VEOF].map(|at| t.c_cc[at]);
+            t.c_lflag &= !(lflag::ECHO | lflag::ECHONL | lflag::ICANON);
+            t.c_cc[cc::VMIN] = 1;
+            t.c_cc[cc::VTIME] = 0;
+        })?;
+        self.print(prompt);
+        let [erase, kill, end] = keys;
+        let take = |secret: &mut Secret, count: usize| {
+            for _ in 0..count.min(secret.0.len()) {
+                // The buffer is cleared as far as it is filled.
+                if let Some(last) = secret.0.last_mut() {
+                    *last = 0;
+                }
+                secret.0.pop();
+                self.print(BACK);
+            }
+        };
+        let read = loop {
+            match self.byte() {
+                Err(stop) => break Err(stop),
+                Ok(b'\n' | b'\r') => break Ok(()),
+                // A key that is turned off is 0.
+                Ok(byte) if byte != 0 && byte == end => {
+                    break if secret.0.is_empty() {
+                        Err(Stop::End)
+                    } else {
+                        Ok(())
+                    };
+                }
+                Ok(byte) if byte != 0 && byte == erase => take(&mut secret, 1),
+                Ok(byte) if byte != 0 && byte == kill => take(&mut secret, MAX_PASSWORD),
+                Ok(byte) if secret.0.len() < MAX_PASSWORD => {
+                    secret.0.push(byte);
+                    self.print(b"*");
+                }
+                Ok(_) => break Err(Stop::Failed("input is too long".into())),
+            }
+        };
+        for _ in 0..secret.0.len() {
+            self.print(BACK);
+        }
         drop(modes);
         self.print(b"\n");
         read.map(|()| secret)
