@@ -30,6 +30,11 @@ Each command follows the conventions checklist:
 Versions are raised by the maintainers' bump (`scripts/bump-versions.py`), not by
 hand.
 
+After a capture, run `python3 scripts/reference-versions.py`. It rewrites
+[docs/compatibility.md](docs/compatibility.md) and `docs/compatibility.tsv`, which name the
+version of the original that each command is compared with. What the captures cannot say is
+in `scripts/reference-projects.tsv`.
+
 ## Commit messages
 
 Each commit message says what a running Breenix system needs, in two lines above the
