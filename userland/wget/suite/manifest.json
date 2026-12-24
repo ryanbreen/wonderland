@@ -3407,6 +3407,23 @@
       }
     },
     {
+      "id": "site-list-encoded",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "--local-encoding=ISO-8859-1",
+        "-i",
+        {
+          "hex": "687474703a2f2f3132372e302e302e313a32393431372f6563686f2fe9"
+        }
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-letters",
       "argv": [
         "-q",

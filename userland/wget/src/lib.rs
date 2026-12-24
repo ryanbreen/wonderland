@@ -442,14 +442,15 @@ impl<'a> Job<'a> {
         let mut start = base.and_then(|base| web::address(&base, opt).ok());
         let known = [&b"http://"[..], b"https://", b"ftp://", b"ftps://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
+        let whole = letters.text(name.as_bytes());
         // A server that gives the list does not get to say who hears of a login.
-        let from = remote.then(|| web::address(name.as_bytes(), opt).ok());
+        let from = remote.then(|| web::address(&whole, opt).ok());
         let from = from.flatten();
         let text = if name == "-" {
             let mut text = Vec::new();
             io::stdin().lock().read_to_end(&mut text).map(|_| text)
         } else if remote {
-            let got = self.remote(name.as_bytes());
+            let got = self.remote(&whole);
             got.map_or(Ok(Vec::new()), |got| {
                 html |= got.html;
                 letters = got.letters;

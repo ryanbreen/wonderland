@@ -41,6 +41,15 @@ impl Letters {
             settled: true,
         }
     }
+    /// The encoding of where a redirect leads. Its Content-Type field does not
+    /// count, as in the original.
+    pub fn moved(opt: &Options) -> Self {
+        let charset = opt.remote_letters.or(opt.names.letters);
+        Self {
+            charset: charset.filter(|_| !opt.no_iri),
+            settled: true,
+        }
+    }
     /// Read the content of a meta that stands for a Content-Type field.
     pub fn meta(&mut self, content: &[u8]) {
         if !self.settled {
@@ -183,7 +192,12 @@ fn encodings_of_pages() {
     let mut letters = Letters::remote(&opt, field("text/html"));
     letters.meta(b"text/html; charset=KOI8-R");
     assert_eq!(*letters.text(b"\xc1"), *"\u{430}".as_bytes());
+    // A redirect goes by the options alone.
+    assert_eq!(*Letters::moved(&opt).text(b"\xe9"), *b"\xe9");
+    opt.names.letters = named(b"latin1");
+    assert_eq!(*Letters::moved(&opt).text(b"\xe9"), *"\u{e9}".as_bytes());
     opt.remote_letters = named(b"windows-1252");
+    assert_eq!(*Letters::moved(&opt).text(b"\x80"), *b"\xe2\x82\xac");
     assert_eq!(
         *Letters::remote(&opt, latin).text(b"\x80\x81"),
         *b"\xe2\x82\xac\x81"

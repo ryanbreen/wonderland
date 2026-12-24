@@ -549,7 +549,7 @@ watch	procps	4.0.4	procps 2:4.0.4-9	11	https://gitlab.com/procps-ng/procps/-/tag
 watchdog	watchdog	5.16	watchdog 5.16-1.1	4	https://sourceforge.net/projects/watchdog/files/watchdog/	unknown	2	none	5.16	watchdog 5.16-1.1	same
 wc	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 wdctl	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	17	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-wget	GNU Wget	1.25.0	wget 1.25.0-2	196	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same
+wget	GNU Wget	1.25.0	wget 1.25.0-2	197	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same
 whatis	man-db	2.13.1	man-db 2.13.1-1	32	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 whereis	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 which	GNU which	2.21	gnu-which 2.21+dfsg-5+b1	8	https://ftp.gnu.org/gnu/which/	unknown	0	none	2.21	gnu-which 2.21+dfsg-5+b1	same

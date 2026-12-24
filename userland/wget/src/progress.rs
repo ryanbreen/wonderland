@@ -192,6 +192,10 @@ impl<'a> Meter<'a> {
         meter.open();
         meter
     }
+    /// Count the time from an earlier moment on.
+    pub fn since(self, start: Instant) -> Self {
+        Self { start, ..self }
+    }
     fn show(&self, text: &str) {
         self.opt.draw(text);
     }

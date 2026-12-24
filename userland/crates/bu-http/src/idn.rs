@@ -14,6 +14,11 @@ pub fn ascii(name: &[u8]) -> Option<Vec<u8>> {
         if label.is_ascii() {
             return Some(label.to_owned());
         }
+        // Each character takes a letter or more, and to spell a long label takes
+        // the square of its length.
+        if label.chars().nth(63).is_some() {
+            return None;
+        }
         let label = format!("xn--{}", punycode(label)?);
         (label.len() < 64).then_some(label)
     });
@@ -102,4 +107,7 @@ fn published_names() {
     }
     assert!(ascii(b"\xff.test").is_none());
     assert!(ascii("\u{e9}".repeat(200).as_bytes()).is_none());
+    // The time does not grow with the square of the length.
+    let long: String = ('\u{4e00}'..'\u{9e00}').cycle().take(1 << 20).collect();
+    assert!(ascii(long.as_bytes()).is_none());
 }

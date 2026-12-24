@@ -45,6 +45,8 @@ list get the login of the options, and an Authorization or Cookie field of
 .BR \-\-header .
 GNU wget sends these to all of them.
 Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
+A proxy that ftps_proxy names fetches an ftps:// URL itself, so the login and the
+file go to it and come from it in clear text.
 A server without a login here gets that of ~/.netrc, unless
 .B \-\-no\-netrc
 is given.
@@ -95,8 +97,9 @@ Move a file that exists to FILE.1 before writing it again, and FILE.1 to
 FILE.2, up to N. A file that
 .B \-c
 continues stays where it is, where GNU wget moves it and saves only the rest.
-A directory never moves. When one has the name of FILE, the download fails, and
-so it does when one has the name of FILE.1. GNU wget loses the older FILE then.
+A directory never moves. When one has the name of FILE, or is in the way of a
+file that has to move, the download fails and nothing moves. GNU wget loses the
+older FILE when a directory has the name of FILE.1.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, as
@@ -123,7 +126,9 @@ vms. LIST can add ascii, to escape all other bytes, nocontrol, to leave control
 characters alone, and lowercase or uppercase.
 .TP
 .BI "\-\-local\-encoding=" NAME
-Take the arguments, the lines of a local list, and the URL of
+Take the arguments, the lines of a local list, and the URLs of
+.B \-i
+and
 .B \-\-base
 to be in this encoding, not UTF-8, and give files names in it. A name with a
 character that it lacks stays in UTF-8.
@@ -131,7 +136,9 @@ character that it lacks stays in UTF-8.
 .BI "\-\-remote\-encoding=" NAME
 Take pages, style sheets, and lists from a server to be in this encoding. Without
 it a Content-Type field tells the encoding, and then a meta element that stands
-for such a field. Links become UTF-8 before they are followed, except for what a
+for such a field. Where a redirect leads is in this encoding too, or in that of
+.B \-\-local\-encoding
+without this option. Links become UTF-8 before they are followed, except for what a
 page has percent-encoded.
 .IP
 Both options know UTF-8 and the encodings with one byte for each character, such
@@ -569,7 +576,10 @@ Keep the listing of each FTP directory as .listing.
 .TP
 .B \-\-preserve\-permissions
 Give files the permissions that they have on the FTP server. A single file takes
-a listing of its directory for this, and gets its time from there too.
+a listing of its directory for this, and gets its time from there too. Without the
+listing it is not retrieved. A file that
+.B \-nc
+keeps takes none, where GNU wget asks for it first.
 .TP
 .B \-\-retr\-symlinks
 Get the files that links on an FTP server lead to. A recursive run otherwise
@@ -625,11 +635,12 @@ and no others. If there is none at all, as in an empty or a missing DIR, no serv
 passes, and the run ends with status 5.
 .TP
 .BI "\-\-crl\-file=" FILE
-Refuse a certificate that one of the revocation lists in FILE has, in PEM or DER.
+Refuse a certificate that one of the revocation lists in FILE has. They have to
+be in PEM.
 This goes for the certificates of authorities in the chain too. As in GNU wget, an
 old list still counts, a certificate whose issuer has no list there passes, and
 the signature of a list is not checked, so get FILE from a source you trust. A FILE
-without a list ends the run with status 1.
+without a list, or with one in DER, ends the run with status 1.
 .TP
 .BI "\-\-certificate=" FILE ", \-\-private\-key=" FILE
 Show the certificate in the first file to a server that asks for one, and prove

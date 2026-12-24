@@ -640,9 +640,15 @@ impl Target {
         Ok(())
     }
     /// Move the file with this name, and those with a number after it, one
-    /// number up. A directory in its place stays, and so do they.
+    /// number up. When a directory would have to move or to make room, nothing
+    /// does.
     fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
-        if folder(&self.parent, name) {
+        let there = |index| {
+            let name = numbered(name, index);
+            entry(&self.parent, &name).status().is_ok()
+        };
+        let folder = |index| folder(&self.parent, &numbered(name, index));
+        if (0..count).any(|index| there(index) && (folder(index) || folder(index + 1))) {
             return Err(io::Error::from_raw_os_error(EISDIR));
         }
         for index in (0..count).rev() {

@@ -518,8 +518,9 @@ impl<'a> Fetch<'_, '_, 'a> {
                 if opt.checks() && self.want.list {
                     // Nothing comes, so there is no file for the time being.
                     self.target.suffix.clear();
-                } else if !opt.checks() {
-                    // What -A and -R say about the name counts afterwards.
+                } else if !opt.checks() && (opt.delete || !self.target.exists()) {
+                    // What -A and -R say about the name counts afterwards. The file
+                    // goes then, so it must not take the place of one that is here.
                     self.target.suffix = ftp::suffix(opt).into();
                 }
                 // The first URL is that of a list. Links have their own way.
@@ -654,7 +655,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             return Err(told(8));
         }
         self.hops += 1;
-        let next = resolve(&self.url, &place, self.opt).map_err(|_| {
+        let next = Letters::moved(opt).text(&place);
+        let next = resolve(&self.url, &next, opt).map_err(|_| {
             // Tell a scheme apart that this program does not speak.
             let at = place.windows(3).position(|w| w == b"://");
             let error = if at.is_some_and(|at| !spoken(&place[..at])) {

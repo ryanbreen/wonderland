@@ -209,9 +209,11 @@ fn landed(opt: &Options, url: &Url) -> Url {
     url
 }
 /// The sessions that a server lets others take up. The last one stays, as a
-/// server need not give another.
+/// server need not give another. Each has the certificates of the server, which
+/// can take a megabyte, so only the newest few count.
 #[derive(Default)]
 struct Tickets(Mutex<Vec<bu_tls::Session>>);
+const TICKETS: usize = 8;
 impl Tickets {
     fn take(&self) -> Option<bu_tls::Session> {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -224,6 +226,9 @@ impl Tickets {
 impl Watch for Tickets {
     fn session(&self, session: bu_tls::Session) {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.len() == TICKETS {
+            all.remove(0);
+        }
         all.push(session)
     }
 }
@@ -626,6 +631,44 @@ impl Data {
     }
 }
 
+/// What comes over a data connection, with the first part of it at hand.
+struct Feed {
+    data: Talk,
+    begun: Instant,
+    buffer: Vec<u8>,
+    first: Option<Result<usize>>,
+}
+impl Feed {
+    fn new(data: Talk) -> Self {
+        let mut own = Self {
+            data,
+            begun: Instant::now(),
+            buffer: vec![0; 64 * 1024],
+            first: None,
+        };
+        own.first = Some(own.read());
+        own
+    }
+    fn read(&mut self) -> Result<usize> {
+        loop {
+            match self.data.read(&mut self.buffer) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                came => return came,
+            }
+        }
+    }
+    /// The next part, which is empty at the end.
+    fn next(&mut self) -> Result<&[u8]> {
+        let size = self.first.take().unwrap_or_else(|| self.read())?;
+        Ok(&self.buffer[..size])
+    }
+    /// Whether anything came. A server can refuse a connection of TLS 1.3 once
+    /// the handshake is over on this side.
+    fn brings(&self) -> bool {
+        matches!(self.first, Some(Ok(1..)))
+    }
+}
+
 /// The files of one operand, over one control connection.
 struct Visit<'j, 'a> {
     job: &'j mut Job<'a>,
@@ -764,10 +807,20 @@ impl<'a> Visit<'_, 'a> {
         self.opt
             .say(format_args!("--{}--  {shown}\n{turn} => {name}\n", clock()));
     }
+    /// Take the data connection, with TLS if there is to be any, and wait for
+    /// what it brings first.
+    fn feed(&self, data: Data) -> Result<Feed> {
+        let data = data.stream(self.opt).map_err(|error| {
+            self.opt.note(format_args!("accept: {}\n", reason(&error)));
+            retry(4)
+        })?;
+        let session = self.session.as_ref().expect("the caller has one");
+        Ok(Feed::new(session.begin(data)?))
+    }
     /// Copy a data connection to its end, and return the size and the time.
     fn copy(
         &mut self,
-        data: Data,
+        mut feed: Feed,
         out: &mut dyn Write,
         name: &str,
         had: u64,
@@ -775,28 +828,21 @@ impl<'a> Visit<'_, 'a> {
         failed: &mut Option<io::Error>,
     ) -> Result<(u64, Duration)> {
         let opt = self.opt;
-        let data = data.stream(opt).map_err(|error| {
-            opt.note(format_args!("accept: {}\n", reason(&error)));
-            retry(4)
-        })?;
         let session = self.session.as_mut().expect("the caller has one");
-        let mut data = session.begin(data)?;
-        let mut meter = Meter::new(opt, name, had, whole);
-        let mut buffer = vec![0; 64 * 1024];
+        let mut meter = Meter::new(opt, name, had, whole).since(feed.begun);
         let mut count = 0;
         let mut trouble = None;
         loop {
-            match data.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(error) = out.write_all(&buffer[..n]) {
+            match feed.next() {
+                Ok([]) => break,
+                Ok(part) => {
+                    if let Err(error) = out.write_all(part) {
                         *failed = Some(error);
                         break;
                     }
-                    count += n as u64;
-                    meter.add(n as u64);
+                    count += part.len() as u64;
+                    meter.add(part.len() as u64);
                 }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     trouble = Some(e);
                     break;
@@ -810,7 +856,7 @@ impl<'a> Visit<'_, 'a> {
         self.job.spent += spent;
         if let Some(error) = trouble {
             let cut = error.kind() == io::ErrorKind::UnexpectedEof;
-            let text = match &data {
+            let text = match &feed.data {
                 Talk::Secure(_) if cut => "The TLS connection was non-properly terminated.".into(),
                 _ => reason(&error),
             };
@@ -890,7 +936,8 @@ impl<'a> Visit<'_, 'a> {
         session.step(format_args!("done.\n"));
         let mut text = Bounded(Vec::new());
         let mut failed = None;
-        let (size, spent) = self.copy(data, &mut text, name, 0, None, &mut failed)?;
+        let feed = self.feed(data)?;
+        let (size, spent) = self.copy(feed, &mut text, name, 0, None, &mut failed)?;
         if failed.is_some() {
             opt.note(format_args!("wget: the listing is too long\n"));
             return Err(told(4));
@@ -1028,10 +1075,15 @@ impl<'a> Visit<'_, 'a> {
         Ok(())
     }
 
+    /// Whether -nc keeps the local file.
+    fn keeps(&self, target: &Target) -> bool {
+        let opt = self.opt;
+        opt.no_clobber && !opt.checks() && opt.output.is_none() && target.exists()
+    }
     /// Get the file of a URL that names it. Only a listing has its permissions.
     fn single(&mut self, url: &Url, shown: &Url, target: &mut Target) -> Result<()> {
         let mut item = None;
-        if self.opt.keep_mode && !self.opt.checks() {
+        if self.opt.keep_mode && !self.opt.checks() && !self.keeps(target) {
             let name = url::decode(&url.path()[url.dir().len()..]);
             let text = self.list(url, shown)?;
             let mut items = text.split(|b| *b == b'\n').filter_map(self::item);
@@ -1050,7 +1102,7 @@ impl<'a> Visit<'_, 'a> {
     ) -> Result<()> {
         let opt = self.opt;
         let quoted = bu_quote::locale(target.shown(opt));
-        if opt.no_clobber && !opt.checks() && opt.output.is_none() && target.exists() {
+        if self.keeps(target) {
             opt.say(format_args!(
                 "File {quoted} already there; not retrieving.\n"
             ));
@@ -1083,10 +1135,11 @@ impl<'a> Visit<'_, 'a> {
         }
         self.job.pause();
         let mut tries = 0;
+        let mut spool = None;
         loop {
             tries += 1;
             self.head(shown, &target.planned(opt), tries);
-            let result = self.transfer(url, shown, target, size, tries);
+            let result = self.transfer(url, shown, target, size, tries, &mut spool);
             let Err(error) = result else {
                 break;
             };
@@ -1131,6 +1184,16 @@ impl<'a> Visit<'_, 'a> {
             self.job.saved.add(self.job.opt, (url, url), place, None);
         }
     }
+    /// Record what all tries together got of a file.
+    fn archive(&self, url: &Url, spool: &mut Option<warc::Spool>) {
+        if let (Some(archive), Some(spool)) = (&self.opt.archive, spool.take()) {
+            let mut bare = self.place(url);
+            bare.login = None;
+            archive.resource(self.opt, &show(&bare), spool);
+        }
+    }
+    /// Ask for the file once. `spool` has what earlier tries got of it, for the
+    /// archive.
     fn transfer(
         &mut self,
         url: &Url,
@@ -1138,6 +1201,7 @@ impl<'a> Visit<'_, 'a> {
         target: &mut Target,
         listed: Option<u64>,
         tries: u64,
+        spool: &mut Option<warc::Spool>,
     ) -> Result<()> {
         let opt = self.opt;
         let name = url::decode(&url.path()[url.dir().len()..]);
@@ -1190,6 +1254,7 @@ impl<'a> Visit<'_, 'a> {
             opt.say(format_args!("File has already been retrieved.\n"));
             let shown = self.show(shown);
             self.finish(&shown, &target.shown(opt), had, 0, Duration::ZERO, tries);
+            self.archive(url, spool);
             return Ok(());
         }
         let data = session.data()?;
@@ -1214,9 +1279,10 @@ impl<'a> Visit<'_, 'a> {
             return Err(missing());
         }
         session.step(format_args!("done.\n"));
+        let private = session.private;
         let start = if append { had } else { 0 };
-        target.begin(self.job, url, append).map_err(|_| told(3))?;
-        if let Some(size) = size {
+        let length = || {
+            let Some(size) = size else { return };
             let sized = |n: u64| match n {
                 0..1024 => n.to_string(),
                 _ => format!("{n} ({})", human(n)),
@@ -1231,17 +1297,35 @@ impl<'a> Visit<'_, 'a> {
                 ""
             };
             opt.say(format_args!("Length: {}{rest}{end}\n", sized(size)));
+        };
+        // The log has the length before what it says about TLS.
+        if private {
+            length();
+        }
+        let feed = self.feed(data)?;
+        // An older file stays as it is until there is something in its place.
+        let brings = feed.brings();
+        if brings {
+            target.begin(self.job, url, append).map_err(|_| told(3))?;
+        }
+        if !private {
+            length();
         }
         let place = target.shown(opt);
         let mut failed = None;
-        let mut spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+        if brings && !append || spool.is_none() {
+            *spool = opt.archive.as_ref().and_then(|own| own.spool(opt));
+        }
         let result = {
             // The output borrows the job, which the count of time needs too.
             let output = self.job.output.take();
-            let mut out = target.writer_to(output.as_ref(), append);
+            let mut out = match brings {
+                true => target.writer_to(output.as_ref(), append),
+                false => Box::new(io::sink()),
+            };
             let mut paced = Paced::new(&mut out, Some(opt.rate), None);
-            let mut tee = warc::Tee(&mut paced, &mut spool);
-            let result = self.copy(data, &mut tee, &place, start, size, &mut failed);
+            let mut tee = warc::Tee(&mut paced, spool);
+            let result = self.copy(feed, &mut tee, &place, start, size, &mut failed);
             drop(paced);
             drop(out);
             self.job.output = output;
@@ -1265,13 +1349,16 @@ impl<'a> Visit<'_, 'a> {
             self.steady = true;
             return Err(retry(4));
         }
+        if !brings {
+            // The rest of the file, or all of it, is empty.
+            target.begin(self.job, url, append).map_err(|_| told(3))?;
+            let output = self.job.output.as_ref();
+            let done = target.writer_to(output, append).flush();
+            done.map_err(|error| target.unwritable(opt, &error))?;
+        }
         self.job.files += 1;
         self.finish(&self.show(shown), &place, whole, count, spent, tries);
-        if let (Some(archive), Some(spool)) = (&opt.archive, spool) {
-            let mut bare = self.place(url);
-            bare.login = None;
-            archive.resource(opt, &show(&bare), spool);
-        }
+        self.archive(url, spool);
         Ok(())
     }
 }
