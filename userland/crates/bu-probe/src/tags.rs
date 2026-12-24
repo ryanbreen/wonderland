@@ -16,14 +16,15 @@ fn directory(tag: &str) -> PathBuf {
 /// The tag and the value of a source such as LABEL=home.
 pub fn split(source: &OsStr) -> Option<(&'static str, &[u8])> {
     let source = source.as_bytes();
-    ["LABEL", "UUID", "PARTLABEL", "PARTUUID"]
-        .into_iter()
-        .find_map(|tag| {
-            Some((
-                tag,
-                source.strip_prefix(tag.as_bytes())?.strip_prefix(b"=")?,
-            ))
-        })
+    let tags = ["LABEL", "UUID", "PARTLABEL", "PARTUUID", "ID"];
+    tags.into_iter().find_map(|tag| {
+        let value = source.strip_prefix(tag.as_bytes())?.strip_prefix(b"=")?;
+        // fstab(5) lets quotes stand around the value.
+        let bare = value
+            .strip_prefix(b"\"")
+            .and_then(|v| v.strip_suffix(b"\""));
+        Some((tag, bare.unwrap_or(value)))
+    })
 }
 
 /// The device that a tag names.
@@ -36,7 +37,8 @@ pub fn device(source: &OsStr) -> Option<PathBuf> {
     if let Ok(device) = link.canonicalize() {
         return Some(device);
     }
-    crate::devices::resolve(Path::new("/"), source)
+    let plain = [tag.as_bytes(), b"=", value].concat();
+    crate::devices::resolve(Path::new("/"), OsStr::from_bytes(&plain))
         .ok()
         .flatten()
 }
@@ -117,5 +119,7 @@ mod tests {
         let tag = split(OsStr::new("PARTUUID=12-3"));
         assert_eq!(tag, Some(("PARTUUID", &b"12-3"[..])));
         assert_eq!(split(OsStr::new("label=x")), None);
+        let tag = split(OsStr::new("LABEL=\"home\""));
+        assert_eq!(tag, Some(("LABEL", &b"home"[..])));
     }
 }

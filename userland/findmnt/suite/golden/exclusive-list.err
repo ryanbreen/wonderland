@@ -1,0 +1,1 @@
+{prog}: mutually exclusive arguments: --pairs --list --raw --verify
