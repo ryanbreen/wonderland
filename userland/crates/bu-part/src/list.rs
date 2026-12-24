@@ -88,6 +88,9 @@ pub fn read(
         }
         f.seek(SeekFrom::Start(0))?;
         let table = crate::Table::load(f)?.ok_or_else(invalid)?;
+        if table.hidden {
+            return Err(io::Error::other("the first header of the GPT is damaged"));
+        }
         // The protective entry of a GPT that is gone stands for no partition.
         if !table.gpt {
             return Ok(Some(Listing {

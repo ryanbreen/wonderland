@@ -49,6 +49,16 @@ pub fn random() -> Result<Uuid> {
     }
     Ok(Uuid::v4(b))
 }
+/// Whether sector AT has a GPT header that belongs there and is undamaged.
+fn intact(f: &mut File, at: usize) -> Result<bool> {
+    let mut h = read(f, at * 512, 512)?;
+    let (size, check) = (long(&h, 12), long(&h, 16));
+    put32(&mut h, 16, 0);
+    Ok(&h[..8] == b"EFI PART"
+        && (92..=512).contains(&size)
+        && crc32(0, &h[..size]) as usize == check
+        && quad(&h, 24) == at)
+}
 fn invalid() -> Error {
     Error::other("invalid or unsupported partition table")
 }
@@ -87,6 +97,13 @@ pub struct Table {
     pub records: Vec<usize>,
     /// What is odd about the table that was read.
     pub notes: Vec<String>,
+    /// The table is one that `load` read.
+    loaded: bool,
+    /// A boot record of an extended partition holds something, even if no
+    /// logical partition can be made out.
+    chained: bool,
+    /// The disk has a GPT that its MBR hides.
+    hidden: bool,
 }
 impl Table {
     pub fn new(sectors: usize, gpt: bool) -> Result<Self> {
@@ -120,6 +137,9 @@ impl Table {
             slots: vec![None; if gpt { 128 } else { 4 }],
             records: Vec::new(),
             notes: Vec::new(),
+            loaded: false,
+            chained: false,
+            hidden: false,
         })
     }
     /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
@@ -159,9 +179,15 @@ impl Table {
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
     }
-    /// Refuse to change a table with logical partitions.
+    /// Refuse to change a table with logical partitions, or one that stands in
+    /// the way of a GPT.
     pub fn changeable(&self) -> Result<()> {
-        if self.records.is_empty() {
+        if self.hidden {
+            return Err(Error::other(
+                "the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed",
+            ));
+        }
+        if !self.chained {
             return Ok(());
         }
         Err(Error::other(
@@ -172,6 +198,7 @@ impl Table {
     pub fn clear(&mut self) {
         self.slots = vec![None; if self.gpt { 128 } else { 4 }];
         self.records.clear();
+        self.chained = false;
     }
     /// What `save` requires of a table.
     pub fn validate(&self) -> Result<()> {
@@ -228,8 +255,18 @@ impl Table {
             return if gpt { Err(invalid()) } else { Ok(None) };
         }
         let mut t = Self::empty(sectors, gpt)?;
+        t.loaded = true;
         if !gpt {
             dos::load(f, &m, &mut t)?;
+            // The protective entry with a damaged type, without its entry, or
+            // before a damaged header. A DOS table that took the place of a
+            // GPT has partitions elsewhere.
+            t.hidden = (protective || t.parts().all(|(_, p)| p.start == 1))
+                && (intact(f, 1)? || intact(f, sectors - 1)?);
+            if t.hidden {
+                let note = "The disk has a GPT that its MBR does not show, or whose first header is damaged.";
+                t.notes.push(note.into());
+            }
             return Ok(Some(t));
         } else {
             // Replacing a hybrid MBR would silently discard its other slots.
@@ -372,15 +409,16 @@ impl Table {
                 put32(e, 8, p.start);
                 put32(e, 12, p.size)
             }
-            for (_, p) in self.parts().filter(|(_, p)| p.extended()) {
+            for (_, p) in self.parts().filter(|(_, p)| p.extended() && !p.kept()) {
                 // An empty boot record, whatever the disk had there before.
                 let mut record = [0; 72];
                 record[70..].copy_from_slice(&[85, 170]);
                 write(f, p.start * 512 + 440, &record)?;
             }
-            if read(f, 512, 8)? == b"EFI PART" {
-                write(f, (n - 1) * 512, &[0; 8])?;
-                write(f, 512, &[0; 8])?
+            for at in [n - 1, 1] {
+                if !self.loaded && read(f, at * 512, 8)? == b"EFI PART" {
+                    write(f, at * 512, &[0; 8])?
+                }
             }
         }
         write(f, 0, &m)?;

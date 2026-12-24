@@ -771,3 +771,19 @@ fn a_size_of_plus_never_shrinks_a_partition() {
     let t = run(Some(make(16384)), Plan::One(2), ",+\n");
     assert_eq!(t.slots[1].as_ref().unwrap().size, 110592);
 }
+
+/// Where sfdisk 2.41.5 puts a primary partition beside an unused extended one.
+#[test]
+fn a_primary_partition_stays_out_of_an_extended_one() {
+    let mut out = io::sink();
+    let talk = Talk {
+        out: &mut out,
+        quiet: true,
+        terminal: false,
+    };
+    let text = "label: dos\nstart=2048,size=40960,type=5\n,10M\n";
+    let plan = Plan::Replace(None);
+    let done = script(131072, None, plan, b"d", &mut text.as_bytes(), talk);
+    let t = done.unwrap().unwrap().table.unwrap();
+    assert_eq!(t.slots[1].as_ref().unwrap().start, 43008);
+}

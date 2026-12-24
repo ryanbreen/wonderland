@@ -18,6 +18,7 @@ type Packed = [[u8; 3]; 2];
 pub struct Entry {
     start: usize,
     size: usize,
+    extended: bool,
     packed: Packed,
 }
 
@@ -37,6 +38,7 @@ fn partition(e: &[u8], base: usize) -> Option<Partition> {
         entry: Some(Entry {
             start,
             size,
+            extended: matches!(e[4], 5 | 15 | 0x85),
             packed: [[e[1], e[2], e[3]], [e[5], e[6], e[7]]],
         }),
     })
@@ -54,6 +56,10 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
         if outer.is_some() {
             let note = format!("Ignoring extra extended partition {}", i + 1);
             t.notes.push(note);
+            let at = p.start;
+            if at < t.sectors {
+                t.chained |= read(f, at * 512 + 446, 64)?.iter().any(|&b| b != 0);
+            }
         } else {
             outer = Some((i, p.start));
         }
@@ -70,9 +76,11 @@ pub(super) fn load(f: &mut File, m: &[u8], t: &mut Table) -> Result<()> {
         }
         let record = read(f, at * 512, 512)?;
         let number = t.slots.len() + 1;
+        let used = record[446..510].iter().any(|&b| b != 0);
+        t.chained |= used;
         if record[510..] != [85, 170] {
             // The first record of an extended partition that nobody used.
-            if at == base {
+            if at == base && !used {
                 return Ok(());
             }
             let note = format!("The boot record of partition {number} has no signature.");
@@ -161,6 +169,12 @@ pub(super) fn positions(p: &Partition) -> Packed {
 }
 
 impl Partition {
+    /// Whether this is an extended partition that the disk has already, with
+    /// its boot record in the same place.
+    pub(super) fn kept(&self) -> bool {
+        self.entry
+            .is_some_and(|e| e.extended && e.start == self.start)
+    }
     /// The first and the last sector as cylinder, head, and sector.
     pub fn positions(&self) -> [String; 2] {
         positions(self).map(|[head, sector, cylinder]| {
@@ -178,6 +192,27 @@ impl Table {
         for (i, p) in used() {
             for (j, q) in used().filter(|&(j, _)| j > i) {
                 if p.start <= q.last() && q.start <= p.last() {
+                    found.push(format!("Partition {i}: overlaps partition {j}."));
+                }
+            }
+        }
+        // An overlap with an extended partition, unless one with a logical
+        // partition in it tells the same.
+        let overlap = |p: &Partition, q: &Partition| p.start <= q.last() && q.start <= p.last();
+        let told = |p| {
+            self.parts()
+                .any(|(k, q)| k > 4 && q.size != 0 && overlap(p, q))
+        };
+        let primary = || self.parts().filter(|(i, p)| *i <= 4 && p.size != 0);
+        for (i, p) in primary() {
+            for (j, q) in primary().filter(|&(j, _)| j > i) {
+                let other = match (p.extended(), q.extended()) {
+                    (false, false) => continue,
+                    (true, false) => Some(q),
+                    (false, true) => Some(p),
+                    (true, true) => None,
+                };
+                if overlap(p, q) && !other.is_some_and(told) {
                     found.push(format!("Partition {i}: overlaps partition {j}."));
                 }
             }
@@ -323,7 +358,10 @@ mod tests {
         put(&mut f, 2048, 0, b"XFSB");
         let mut t = Table::load(&mut f).unwrap().unwrap();
         t.clear();
-        let part = |start, size, kind| partition(&slot(0, kind, start, size), 0);
+        let part = |start, size, kind| {
+            let new = |p| Partition { entry: None, ..p };
+            partition(&slot(0, kind, start, size), 0).map(new)
+        };
         t.slots[0] = part(2048, 20480, 5);
         let refused = t.save(&mut f).unwrap_err().to_string();
         assert!(refused.starts_with("partition 1 has data"), "{refused}");
@@ -333,6 +371,124 @@ mod tests {
         t.save(&mut f).unwrap();
         let t = Table::load(&mut f).unwrap().unwrap();
         assert_eq!(numbers(&t), [(1, 2048, 20480), (2, 22528, 1000)]);
+    }
+
+    /// Every byte of a disk image.
+    fn bytes(f: &mut File) -> Vec<u8> {
+        read(f, 0, 131072 * 512).unwrap()
+    }
+
+    #[test]
+    fn a_damaged_record_is_not_an_unused_one() {
+        let chain: &[(u64, &[Vec<u8>])] = &[
+            (
+                22528,
+                &[slot(0, 0x83, 2048, 10240), slot(0, 5, 12288, 22528)],
+            ),
+            (34816, &[slot(0, 0x82, 2048, 20480)]),
+        ];
+        let mut f = disk("unsigned", chain);
+        put(&mut f, 22528, 510, &[0x55, 0]);
+        let before = bytes(&mut f);
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        assert_eq!(numbers(&t)[2..], [(5, 24576, 10240), (6, 36864, 20480)]);
+        assert_eq!(t.notes.len(), 1);
+        t.slots[0].as_mut().unwrap().boot = false;
+        assert!(t.changeable().is_err() && t.save(&mut f).is_err());
+        assert!(bytes(&mut f) == before);
+        // What a record has that is no partition counts too, and so does the
+        // record of a second extended partition.
+        let only_link = [slot(0, 0, 0, 0), slot(0, 5, 12288, 22528)];
+        let mut f = disk("link", &[(22528, &only_link)]);
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
+        let mut f = disk("second", &[(2048, &[slot(0, 0x83, 8, 8)])]);
+        put(&mut f, 0, 450, &[5]);
+        put(&mut f, 0, 466, &[0x83]);
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
+        put(&mut f, 0, 466, &[5]);
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_err());
+        put(&mut f, 0, 466, &[15]);
+        put(&mut f, 0, 450, &[0x83]);
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_ok());
+    }
+
+    #[test]
+    fn a_kept_extended_partition_keeps_its_first_sector() {
+        let mut f = disk("kept", &[]);
+        put(&mut f, 22528, 0, &[7; 446]);
+        let record = read(&mut f, 22528 * 512, 512).unwrap();
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        t.slots[0] = None;
+        t.save(&mut f).unwrap();
+        assert_eq!(read(&mut f, 22528 * 512, 512).unwrap(), record);
+        t.slots[1].as_mut().unwrap().start += 2048;
+        t.slots[1].as_mut().unwrap().size -= 2048;
+        t.save(&mut f).unwrap();
+        let moved = read(&mut f, 24576 * 512, 512).unwrap();
+        assert_eq!(moved[446..], [&[0; 64][..], &[85, 170]].concat());
+    }
+
+    #[test]
+    fn a_gpt_behind_a_damaged_mbr_is_not_a_dos_table() {
+        let mut f = image("hidden", 131072, |_| ());
+        let mut t = Table::new(131072, true).unwrap();
+        t.slots[0] = Some(Partition {
+            start: 2048,
+            size: 2048,
+            kind: "0FC63DAF-8483-4772-8E79-3D69D8477DE4".into(),
+            boot: false,
+            uuid: crate::random().unwrap(),
+            name: String::new(),
+            attributes: 0,
+            entry: None,
+        });
+        t.save(&mut f).unwrap();
+        let (mbr, header) = (
+            read(&mut f, 0, 512).unwrap(),
+            read(&mut f, 512, 512).unwrap(),
+        );
+        for (kind, first) in [
+            (Some(0xef), &header[..]),
+            (None, &header),
+            (Some(0xef), &[0; 512]),
+            (Some(0xee), &[0; 512]),
+        ] {
+            put(&mut f, 0, 0, &mbr);
+            put(&mut f, 1, 0, first);
+            match kind {
+                Some(kind) => put(&mut f, 0, 450, &[kind]),
+                None => put(&mut f, 0, 446, &[0; 16]),
+            }
+            let before = bytes(&mut f);
+            let mut t = Table::load(&mut f).unwrap().unwrap();
+            assert!(!t.gpt && t.notes.len() == 1);
+            assert!(t.set_id("0x1").is_ok() && t.changeable().is_err());
+            assert!(t.save(&mut f).is_err());
+            t.clear();
+            assert!(t.save(&mut f).is_err());
+            assert!(bytes(&mut f) == before, "{kind:?}");
+        }
+        // Partitions of their own make a DOS table of it, which still leaves
+        // the old GPT alone. A new table does not.
+        put(&mut f, 1, 0, &header);
+        put(&mut f, 0, 446, &slot(0, 0x83, 2048, 4096));
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        t.set_id("0x1").unwrap();
+        t.save(&mut f).unwrap();
+        assert_eq!(read(&mut f, 512, 512).unwrap(), header);
+        Table::new(131072, false).unwrap().save(&mut f).unwrap();
+        for at in [1, 131071] {
+            assert_eq!(read(&mut f, at * 512, 8).unwrap(), [0; 8]);
+        }
+        assert!(Table::load(&mut f).unwrap().unwrap().changeable().is_ok());
+    }
+
+    #[test]
+    fn a_primary_partition_in_an_extended_one_is_told() {
+        let mut f = disk("inside", &[]);
+        put(&mut f, 0, 478, &slot(0, 0x83, 40960, 2048));
+        let t = Table::load(&mut f).unwrap().unwrap();
+        assert_eq!(t.problems(), ["Partition 2: overlaps partition 3."]);
     }
 
     #[test]

@@ -142,11 +142,18 @@ are shown, dumped, and checked, but not made or changed. On a disk that has them
 \-\-append, \-\-partno, and the commands that change one field are refused. So is a
 script that asks for them, such as the dump of such a disk, before anything is
 written. A script without them replaces the whole table, and \-\-delete without a
-number deletes every partition. A GPT has 128 entries.
+number deletes every partition. This holds too when the boot record of an extended
+partition is damaged, or has nothing but a link.
+A GPT has 128 entries. When its protective DOS table is damaged so that it looks like
+another one, or the first header is damaged, the disk is shown as a DOS disk with a
+warning. Such a table can't be changed, not even with \-\-delete; the reference
+changes it. A script for a new table still replaces it.
 A partition with data in its first sector does not become an extended one, whose
 boot record goes there. Delete it first.
 \-\-list\-free counts the boot record of a logical partition as used, where the
-reference counts it, and one more sector, as free.
+reference counts it, and one more sector, as free. \-\-verify also reports a primary
+partition that overlaps an extended one without logical partitions, which the
+reference passes. A new DOS table removes the headers of an old GPT.
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A script with an unknown type word, a size larger than the disk, or a line that
 is not understood is refused before anything is written, where the reference may

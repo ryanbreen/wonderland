@@ -1046,15 +1046,21 @@ fn process(
     Ok(0)
 }
 /// The free areas, as (start, sectors), from their first aligned sector. One at
-/// the end of the disk that is no larger than the alignment is left out. Those
-/// in an extended partition leave room for the boot record of a new logical
-/// one, and end before the next boot record.
+/// the end of the disk that is no larger than the alignment is left out.
+/// An extended partition takes all of its sectors here, so a primary one can
+/// go into each area.
 pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
+    let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
+    let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
+    between(taken, t.first.max(grain), t.last + 1, grain, |end| end)
+}
+/// The same, and the areas in an extended partition. Those leave room for the
+/// boot record of a new logical one, and end before the next boot record.
+fn all_gaps(t: &Table) -> Vec<(usize, usize)> {
+    let grain = t.grain();
+    let mut found = gaps(t);
     let used = || t.parts().filter(|(_, p)| p.size > 0);
-    let primary = used().filter(|(i, _)| t.gpt || *i <= 4);
-    let taken = primary.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let mut found = between(taken, t.first.max(grain), t.last + 1, grain, |end| end);
     let outer = used().find(|(_, p)| !t.gpt && p.extended());
     if let Some((_, outer)) = outer {
         let end = (outer.start + outer.size).min(t.last + 1);
@@ -1106,7 +1112,7 @@ fn width(data: usize, title: &str) -> usize {
 }
 /// The table of free areas, as `sfdisk --list-free` and fdisk's F show it.
 pub fn free(out: &mut impl Write, t: &Table, path: &[u8], bytes: bool) -> Result<()> {
-    let gaps = gaps(t);
+    let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
     write!(out, "Unpartitioned space ")?;
     out.write_all(path)?;

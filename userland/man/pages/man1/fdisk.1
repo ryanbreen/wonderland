@@ -121,8 +121,12 @@ Disks must have sectors of 512 bytes. A DOS table has four primary partitions, o
 which one may be extended. The logical partitions in it are shown, but not made or
 changed: while a disk has any, the commands a, d, e, n, t, and w, and f and i of
 the expert menu, are refused, and the disk stays as it was. The commands g, o, and
-I replace the whole table, and w then writes the new one.
-A GPT has 128 entries, and both of its copies must be sound. SGI, Sun, and BSD
+I replace the whole table, and w then writes the new one. A boot record of an
+extended partition that is damaged, or has nothing but a link, counts as one with
+logical partitions.
+A GPT has 128 entries, and both of its copies must be sound. When its protective DOS
+table is damaged so that it looks like another one, the same commands are refused,
+where the reference makes the changes. SGI, Sun, and BSD
 labels, hybrid tables, the editing of positions in cylinders, and the discarding
 of sectors are not supported, and neither are \-\-wipe, \-\-wipe\-partitions, and
 \-\-noauto\-pt.
@@ -132,6 +136,8 @@ set type 0, which stands for no partition. A UUID that another partition has is
 refused. fdisk does not look for old signatures inside a new partition.
 \-\-list without a DISK leaves out RAM disks. The free areas that F shows inside an
 extended partition end before the boot record of the next logical partition,
-where the reference counts it, and one more sector, as free. A line of input may have 4096 bytes.
+where the reference counts it, and one more sector, as free. The check of v also
+reports a primary partition that overlaps an extended one without logical
+partitions, which the reference passes. A line of input may have 4096 bytes.
 .SH SEE ALSO
 blkid(8), cfdisk(1), lsblk(1), partx(8), sfdisk(1), wipefs(8)
