@@ -1,0 +1,28 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+
+Old situation:
+
+Device Start End Sectors Size Type
+disk1     34  49      16   8K EFI System
+disk2     50  57       8   4K Linux filesystem
+
+disk3: Created a new partition 3 of type 'Linux filesystem' and of size 2 KiB.
+disk4: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 12345678-1234-1234-1234-123456789ABC
+
+Device Start End Sectors Size Type
+disk1     34  49      16   8K EFI System
+disk2     50  57       8   4K Linux filesystem
+disk3     58  61       4   2K Linux filesystem
+
+The partition table has been altered.

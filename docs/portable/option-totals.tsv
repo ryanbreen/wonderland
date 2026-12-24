@@ -9,6 +9,7 @@ basename	3	3	4	3	Full roster -a -s -z
 basenc	2	6	14	12	Distinct daily forms --base64 --base64url --base16 --z85 -d -w. Full roster -d -i -w --base64 --base64url --base32 --base32hex --base16 --base2msbf --base2lsbf --z85 --base58
 bc	2	2	2	5	Full roster -l -q -i -s -w
 beep	3	3	3	10	Full roster -e --verbose -f -l -d -D -r -n -s -c
+blkid	4	4	15	18	Added -i -k -D of the reference's own list
 bracket	9	9	9	36	Added -L -ne -lt -le -gt -ge ! -a -o = != < > -b -c -g -G -k -O -p -r -s -S -t -u -w -x
 bunzip2	5	6	15	21	Distinct daily forms -d -k -c -1 -t -9. Full roster -d -z -k -f -c -t -v -q -s -L -1 -2 -3 -4 -5 -6 -7 -8 -9 --repetitive-fast --repetitive-best
 bzcat	5	6	15	21	Distinct daily forms -d -k -c -1 -t -9. Full roster -d -z -k -f -c -t -v -q -s -L -1 -2 -3 -4 -5 -6 -7 -8 -9 --repetitive-fast --repetitive-best
@@ -25,6 +26,7 @@ column	5	5	10	16	Aliases --separator=-s. 17 prior named groups
 comm	3	4	8	8	Distinct daily forms -1 -2 -3 --check-order
 cp	8	12	24	28	Distinct daily forms -a -r -p -v -i -u -n --parents -t --backup --sparse --reflink. Aliases --context=-Z --update=-u -R=-r --preserve=-p -b=--backup. 33 prior named groups
 cpio	8	9	8	24	Distinct daily forms -o -i -t -d -m -v -H -0 --no-absolute-filenames. Added --no-preserve-owner --only-verify-crc --quiet --reproducible -R. 19 prior named groups
+cron	3	3	10	12	Daily forms -f -l -L of Debian's cron in place of cronie's. Full roster -f -l -L -n -N -x -h -i -P --spool --once -V
 crond	2	2	2	4	Full roster -f -L -c --once. Names from our crond(8)
 crontab	4	4	4	7	Full roster -u -e -l -r -i -n -c. Names from our crontab(1), and -i from the reference
 csplit	4	4	9	7	Full roster -b -f -k --suppress-matched -n -s -z
@@ -78,6 +80,7 @@ ln	7	7	12	13	Aliases -F=-d -b=--backup. 15 prior named groups
 locate	5	5	20	19	Full roster -d -e -E -i -w -b -l -S -0 -c -P -L -m -s -A -p -r --regextype --max-database-age
 logger	4	5	15	23	Daily forms -t -p -i -s --rfc5424. Full roster -i --id -f -e --no-act -p --octet-count --prio-prefix -s -S -t -n -P -T -d --rfc3164 --rfc5424 --sd-id --sd-param --msgid -u --socket-errors --journald
 ls	11	14	58	58	Distinct daily forms -l -a -h -t -r -R -1 -d -F -S --color --group-directories-first --time-style -v. Aliases --classify=-F
+lsblk	4	4	25	30	Added -A -E -H -v -y of the reference's own list
 lsipc	3	3	12	23	Full roster -m -M -q -Q -s -S -g -i -N --noheadings --notruncate --time-format -b -c -e -J -n -l -o -P -r -t -y. Names from util-linux 2.41.5 lsipc --help
 lzcat	7	17	40	51	Distinct daily forms -d -k -c -T -0 -e -l -F -1 -2 -3 -4 -5 -6 -7 -8 -9. Full roster -d -k -c -T -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -e -l -F -C -S -M -z -f -t -q -v -Q --single-stream --ignore-check --no-sparse --no-adjust --robot --info-memory --files --files0 --lzma1 --lzma2 --delta --memlimit-compress --memlimit-decompress --memlimit-mt-decompress --block-size --block-list --flush-timeout --x86 --powerpc --ia64 --arm --armthumb --sparc --arm64 --riscv
 lzma	7	17	40	51	Distinct daily forms -d -k -c -T -0 -e -l -F -1 -2 -3 -4 -5 -6 -7 -8 -9. Full roster -d -k -c -T -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -e -l -F -C -S -M -z -f -t -q -v -Q --single-stream --ignore-check --no-sparse --no-adjust --robot --info-memory --files --files0 --lzma1 --lzma2 --delta --memlimit-compress --memlimit-decompress --memlimit-mt-decompress --block-size --block-list --flush-timeout --x86 --powerpc --ia64 --arm --armthumb --sparc --arm64 --riscv
@@ -115,6 +118,7 @@ script	4	4	10	14	Full roster -a -c -E -e -f --force -B -I -O -T -t -m -o -q
 scriptreplay	2	2	4	10	Aliases -T=-t. 11 prior named groups
 sed	9	10	25	17	Daily forms -i -E -n -e -f -s -z @script @addresses @script-commands. Full roster -n -e -f -E -i --follow-symlinks -s -z -u -l -b --posix --sandbox --debug @script @addresses @script-commands
 seq	3	3	4	3	Full roster -f -s -w
+sfdisk	2	2	20	27	Added --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel of the reference's own list
 sha1sum	2	2	6	10	Daily forms -c --tag. Full roster -c --tag -z --ignore-missing --quiet --status --strict -w -b -t
 sha224sum	2	2	6	10	Daily forms -c --tag. Full roster -c --tag -z --ignore-missing --quiet --status --strict -w -b -t
 sha256sum	2	2	6	10	Daily forms -c --tag. Full roster -c --tag -z --ignore-missing --quiet --status --strict -w -b -t
@@ -164,6 +168,7 @@ watch	6	6	12	13	Full roster -n -p -d -g -q -b -e -c -C -t -w -r -x
 wc	5	6	7	8	Distinct daily forms -l -w -c -m -L --files0-from. Full roster -l -w -m -c -L --files0-from --total --debug
 whereis	3	3	12	10	Full roster -b -B -m -M -s -S -f -u -g -l
 which	1	3	3	10	Distinct daily forms -a --skip-dot --show-tilde. Full roster -a --skip-dot --show-dot --skip-tilde --show-tilde --tty-only -i --skip-alias --read-functions --skip-functions
+wipefs	2	2	8	11	Added -J -O -p of the reference's own list
 xargs	8	8	30	16	Aliases -E=-e -i=-I -L=-l. 19 prior named groups
 xxd	6	6	6	13	Aliases -P=-p. 14 prior named groups
 xz	7	17	40	51	Distinct daily forms -d -k -c -T -0 -e -l -F -1 -2 -3 -4 -5 -6 -7 -8 -9. Full roster -d -k -c -T -0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -e -l -F -C -S -M -z -f -t -q -v -Q --single-stream --ignore-check --no-sparse --no-adjust --robot --info-memory --files --files0 --lzma1 --lzma2 --delta --memlimit-compress --memlimit-decompress --memlimit-mt-decompress --block-size --block-list --flush-timeout --x86 --powerpc --ia64 --arm --armthumb --sparc --arm64 --riscv

@@ -42,6 +42,19 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "whole",
+      "argv": [
+        "-I",
+        "-i",
+        "12345678",
+        "-n",
+        "SCRATCH",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
     }
   ]
 }
