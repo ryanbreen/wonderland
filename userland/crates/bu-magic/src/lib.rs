@@ -4,8 +4,10 @@
 #![forbid(unsafe_code)]
 mod archive;
 mod compound;
+mod database;
 mod disk;
 mod elf;
+mod font;
 mod image;
 mod macho;
 mod office;
@@ -14,6 +16,7 @@ pub mod patterns;
 mod pdf;
 mod pe;
 mod picture;
+mod program;
 mod script;
 mod sound;
 mod text;
@@ -250,6 +253,9 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
                 .or_else(|| video::identify(head))
                 .or_else(|| sound::identify(head))
                 .or_else(|| archive::identify(head))
+                .or_else(|| database::identify(head))
+                .or_else(|| program::identify(head))
+                .or_else(|| font::identify(head))
                 .or_else(|| disk::identify(head))
                 .or_else(|| pe::object(start))
                 .or_else(|| picture::guess(head))
