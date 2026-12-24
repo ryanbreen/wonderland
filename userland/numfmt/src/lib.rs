@@ -234,7 +234,8 @@ fn options<'a>(parsed: bu_opt::Parsed<'a>) -> Result<(Options<'a>, Vec<&'a OsStr
                 }
             }
             "from-unit" | "to-unit" => {
-                let (value, _) = parse(arg.as_bytes(), "auto", &opts.numbers.point).map_err(|_| bad())?;
+                let (value, _) =
+                    parse(arg.as_bytes(), "auto", &opts.numbers.point).map_err(|_| bad())?;
                 if value.is_negative() || value.is_zero() || value.scale() != 0 {
                     return Err(bad());
                 }

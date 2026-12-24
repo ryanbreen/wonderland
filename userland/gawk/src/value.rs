@@ -509,7 +509,9 @@ pub(super) fn set_point(point: u8) {
 pub(super) fn localize(text: &mut [u8]) {
     let point = point();
     if point != b'.' {
-        text.iter_mut().filter(|b| **b == b'.').for_each(|b| *b = point);
+        text.iter_mut()
+            .filter(|b| **b == b'.')
+            .for_each(|b| *b = point);
     }
 }
 

@@ -103,9 +103,7 @@ fn number(s: &str, mark: char) -> Option<f64> {
         value
     } else {
         let (_, tail) = digits(text);
-        let tail = tail
-            .strip_prefix(mark)
-            .map_or(tail, |rest| digits(rest).1);
+        let tail = tail.strip_prefix(mark).map_or(tail, |rest| digits(rest).1);
         let (_, rest) = exponent(tail, ['e', 'E']);
         let text = &text[..text.len() - rest.len()];
         if mark != '.' && text.contains(mark) {

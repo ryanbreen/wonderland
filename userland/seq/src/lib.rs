@@ -169,10 +169,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         parse(step)?
     };
     if by.is_zero() {
-        return Err(format!(
-            "invalid Zero increment value: {}",
-            given(step)
-        ));
+        return Err(format!("invalid Zero increment value: {}", given(step)));
     }
     let end = if infinite(last) {
         if last.starts_with('-') != by.is_negative() {
@@ -186,10 +183,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         if first.starts_with('-') == by.is_negative() && end.is_some() {
             return Ok(ExitCode::SUCCESS);
         }
-        return Err(format!(
-            "invalid floating point argument: {}",
-            given(first)
-        ));
+        return Err(format!("invalid floating point argument: {}", given(first)));
     }
     let mut x = parse(first)?;
     if fmt.is_none()

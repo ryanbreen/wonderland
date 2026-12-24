@@ -274,14 +274,15 @@ impl<'a> Decimal<'a> {
     /// The size in thousandths, or `most` for a number with more digits
     /// before the point than `digits`, and whether that is all of it.
     pub fn thousandths(&self, digits: usize, most: u64) -> (u64, bool) {
-        let length = self.length();
-        if length > digits {
+        if self.length() > digits {
             return (most, false);
         }
-        let all = self.whole().chain(self.fraction).chain(b"000");
-        let size = all
-            .take(length + 3)
-            .fold(0, |n, &b| n * 10 + u64::from(b - b'0'));
+        let add = |n, &b: &u8| n * 10 + u64::from(b - b'0');
+        let whole = match self.separator {
+            None => self.whole.iter().fold(0, add),
+            Some(_) => self.whole().fold(0, add),
+        };
+        let size = (0..3).fold(whole, |n, i| add(n, self.fraction.get(i).unwrap_or(&b'0')));
         (size, self.fraction.len() <= 3)
     }
     /// Compare the sizes, without the signs.
