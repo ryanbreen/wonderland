@@ -89,7 +89,7 @@ date	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unk
 dc	GNU bc	1.07.1	dc 1.07.1-4+b1	39	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	dc 1.07.1-4+b1	same
 dd	GNU Coreutils	9.7	coreutils 9.7-3	19	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 deallocvt	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	4	none	2.7.1	kbd 2.7.1-2	same
-debugfs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	4	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+debugfs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	16	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 delgroup	adduser	3.152	adduser 3.152	4	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same
 delpart	util-linux	2.41.6	util-linux 2.41.6-1.fc43	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 deluser	adduser	3.152	adduser 3.152	10	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same

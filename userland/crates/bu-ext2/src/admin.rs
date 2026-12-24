@@ -4,6 +4,7 @@ use super::*;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_time::{Timestamp, Zone};
 use std::{
+    collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
     fs, io,
@@ -119,7 +120,7 @@ fn open_failure(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Err
         }
         return reported(text, code);
     }
-    if !magic {
+    if !magic && name != "debugfs" {
         text.extend_from_slice(b"Couldn't find valid filesystem superblock.\n");
     }
     reported(text, 1)
@@ -439,6 +440,9 @@ struct Disk {
     ipg: usize,
     table: usize,
     count: usize,
+    /// Blocks an edit changed and has not written yet, by number. `block` and
+    /// `inode` read them in place of the image.
+    staged: BTreeMap<usize, Vec<u8>>,
 }
 impl Disk {
     /// Check the signature before the layout, so a file that holds no ext2
@@ -504,6 +508,7 @@ impl Disk {
             ipg,
             table,
             count,
+            staged: BTreeMap::new(),
         })
     }
     fn base(&self, g: usize) -> usize {

@@ -62,6 +62,204 @@
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
       }
+    },
+    {
+      "id": "listing",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "lookup",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "kinds",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "walk",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "edit",
+      "argv": [
+        "-w",
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wrong",
+      "argv": [
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "values",
+      "argv": [
+        "-w",
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "stats",
+      "argv": [
+        "-R",
+        "stats",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "unknown",
+      "argv": [
+        "-R",
+        "xyzzy",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "holes",
+      "argv": [
+        "-R",
+        "cat holes",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "gnu"
+    },
+    {
+      "id": "dump",
+      "argv": [
+        "-R",
+        "dump holes out",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "out"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "nothing",
+      "argv": [
+        "-w",
+        "-R",
+        "pwd",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "requests",
+      "argv": [
+        "-w",
+        "-f",
+        "-",
+        "disk"
+      ],
+      "fixture": "files",
+      "env": {
+        "E2FSPROGS_FAKE_TIME": "1700000000",
+        "TZ": "UTC"
+      },
+      "source": "manual"
     }
   ]
 }

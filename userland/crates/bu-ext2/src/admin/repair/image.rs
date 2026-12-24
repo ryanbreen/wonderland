@@ -139,7 +139,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
         {
             return Err(Error::other("raw mode required"));
         }
-        let mut to = destination(f, dest)?;
+        let mut to = destination(f, dest, 0o600)?;
         return compact(d, f, p.operands[0], &mut to);
     }
     let selected = selected(d, f, flag(p, "a"))?;
@@ -152,7 +152,7 @@ pub(super) fn run(d: &Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) 
         }
         None
     } else {
-        let to = destination(f, dest)?;
+        let to = destination(f, dest, 0o600)?;
         if !compare && !dry {
             to.set_len(0)?;
         }
