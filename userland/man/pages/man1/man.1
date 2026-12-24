@@ -25,7 +25,9 @@ Letter case does not matter.
 .TP
 .B MANPATH
 Search these colon-separated directories in order. An empty component
-inserts /usr/share/man. A directory holds pages such as man5/passwd.5
+inserts /usr/share/man, which is also what an unset or empty MANPATH means. The
+pages that come with Wonderland are in userland/man/pages of its source tree. A
+directory holds pages such as man5/passwd.5
 and an index of their NAME lines: the one that mandb(8) makes, or a
 whatis file.
 .TP
@@ -41,8 +43,17 @@ man 5 passwd
 man -k 'keyboard|console'
 man -f ed ex
 .EE
+.SH EXIT STATUS
+0 when each page was shown, 16 when no page or summary matched, and 1 for any other
+failure, including a page that man cannot format.
 .SH LIMITS
-Only terminal output is available. The device options -t, -H, -X and -Z
+Only terminal output is available. The device options -t, -H, -X, and -Z
 produce an error.
+.PP
+Pages that use the mdoc(7) macros, as most pages of macOS and FreeBSD do, are not
+supported. man names the page, prints none of it, and exits with status 1. The
+system's own man, such as /usr/bin/man, formats them.
+.PP
+Compressed pages are not read.
 .SH SEE ALSO
 apropos(1), manpath(1), nroff(1), whatis(1), mandb(8)

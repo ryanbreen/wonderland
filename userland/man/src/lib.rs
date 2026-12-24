@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 mod pager;
 
-use bu_diag::Diagnostics;
+use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Arg, Spec};
 use std::{
     env,
@@ -11,7 +11,7 @@ use std::{
     fs,
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -35,6 +35,43 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
+
+/// mdoc(7) pages open with .Dd, and man(7) pages with .TH. The macro sets share
+/// no names, so an mdoc page formatted as man(7) loses most of its text.
+fn is_mdoc(page: &[u8]) -> bool {
+    page.split(|&b| b == b'\n')
+        .filter_map(|line| line.strip_prefix(b"."))
+        .find_map(|line| {
+            let mut words = line.split(u8::is_ascii_whitespace);
+            match words.find(|word| !word.is_empty())? {
+                b"TH" | b"SH" => Some(false),
+                b"Dd" | b"Dt" | b"Sh" => Some(true),
+                _ => None,
+            }
+        })
+        .unwrap_or(false)
+}
+
+/// Put the pages that `.so` names in place of it. A page that is another name
+/// for one, such as umask(1) for builtin(1), holds nothing else.
+fn include(root: &Path, file: &Path, page: Vec<u8>) -> io::Result<Vec<u8>> {
+    if !page.starts_with(b".so ") && !page.windows(5).any(|line| line == b"\n.so ") {
+        return Ok(page);
+    }
+    let expander = bu_man::soelim::Expander {
+        command: "man",
+        root: root.to_owned(),
+    };
+    let mut out = Vec::new();
+    match expander.expand(file.as_os_str(), &page, &mut out) {
+        Ok(()) => Ok(out),
+        Err(bu_man::soelim::TooDeep) => Err(io::Error::other(format!(
+            "{}: too many nested .so requests",
+            file.display()
+        ))),
+    }
+}
+
 // man(1) exit status and section search order for the numbered sections.
 const NO_MATCH: u8 = 16;
 const SECTIONS: &[&str] = &["1", "8", "2", "3", "5", "4", "9", "6", "7"];
@@ -113,17 +150,30 @@ fn pages(roots: &[PathBuf], mut names: &[&OsStr], all: bool) -> io::Result<u8> {
                 let mut file = OsString::from(name);
                 file.push(".");
                 file.push(s);
-                let page = match fs::read(root.join(format!("man{s}")).join(file)) {
+                let file = root.join(format!("man{s}")).join(file);
+                let page = match fs::read(&file) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    other => other?,
+                    other => include(root, &file, other?)?,
                 };
+                found = true;
+                if is_mdoc(&page) {
+                    Diagnostics("man").plain_operand(
+                        &file,
+                        "this page uses the mdoc(7) macros, which Wonderland's man cannot \
+                         format; the system's own man, such as /usr/bin/man, can",
+                    );
+                    result = FAILURE;
+                    if all {
+                        continue;
+                    }
+                    break 'lookup;
+                }
                 let data = bu_roff::render(&page, width.into(), ascii);
                 if tty {
                     pager::display(&data)?;
                 } else {
                     io::stdout().write_all(&data)?;
                 }
-                found = true;
                 if !all {
                     break 'lookup;
                 }
@@ -187,6 +237,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     match result {
         Ok(code) => code.into(),
+        // The reader, such as head(1), has enough.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => FAILURE.into(),
         Err(e) => diag.error(e, 1),
     }
 }
