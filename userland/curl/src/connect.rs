@@ -2084,6 +2084,11 @@ impl Line {
             trace::info(&format!("shutting down connection #{id}"));
         }
     }
+    /// Whether another transfer had this connection of HTTP/3 before, though this
+    /// one may have made it.
+    pub(crate) fn later(&self) -> bool {
+        matches!(&self.talk, Talk::Many(streams) if streams.three() && streams.later())
+    }
     /// Take no more transfers on a connection of HTTP/2 or HTTP/3.
     pub(crate) fn retire(&self) {
         if let Talk::Many(streams) = &self.talk {

@@ -718,6 +718,10 @@ impl Handle {
     pub(crate) fn fed(&mut self) -> u64 {
         std::mem::take(&mut self.news)
     }
+    /// Whether the request is not the first one of the connection.
+    pub(crate) fn later(&self) -> bool {
+        self.id.is_some_and(|id| id > 1)
+    }
     /// Whether any part of the reply arrived.
     pub(crate) fn begun(&self) -> bool {
         let state = held(&self.hub.state);

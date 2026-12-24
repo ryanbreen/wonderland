@@ -1234,7 +1234,7 @@ impl Try<'_, '_> {
                 // As the reference does it, whatever the request asks for: once
                 // when a kept connection ends, and up to five times when an
                 // HTTP/2 server did not take the request.
-                Err((Again::Silent, error)) if reused && error != TIME => {
+                Err((Again::Silent, error)) if (reused || line.later()) && error != TIME => {
                     if deaths == 5 {
                         return Err((55, "Connection died, tried 5 times before giving up"));
                     }
