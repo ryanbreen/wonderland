@@ -706,8 +706,12 @@ impl Call<'_> {
         };
         let ran = work.run(&editor, &drafts, &start, &|| self.close());
         let wait::Outcome { end, told, late } = ran.map_err(|e| {
-            drafts.iter().for_each(|draft| work.discard(&draft.copy));
-            fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()])
+            let status = fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()]);
+            // The editor may have saved something before that.
+            for draft in &drafts {
+                work.install(draft, false);
+            }
+            status
         })?;
         // An editor that a signal ended, maybe one of its own as at the limit
         // for the size of a file, can have written half of a copy. A shell

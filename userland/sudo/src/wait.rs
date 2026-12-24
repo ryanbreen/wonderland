@@ -66,6 +66,11 @@ pub fn stand_by(work: impl FnOnce() -> u8, timeout: Option<Duration>) -> io::Res
         ring(timeout)?;
     }
     let outcome = supervise(child, counts, late, || mask.suspend_without(watched));
+    if outcome.is_err() {
+        // The child does not go on without its sudo.
+        let _ = kill(child, SIGKILL);
+        let _ = shell::wait(child, true, false);
+    }
     if timeout.is_some() {
         let _ = ring(Duration::ZERO);
     }

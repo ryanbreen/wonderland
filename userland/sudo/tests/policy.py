@@ -15,6 +15,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "crates/bu-login/tests"))
@@ -1006,6 +1007,41 @@ def test_sudoedit_and_the_terminal():
     copies()[0].unlink()
     assert sudoedit("edit/a", env=editor("trap : TERM; kill -TERM $PPID; echo own >> $1\n"))[0] == 0
     assert A.read_text().endswith("word\nown\n")
+
+
+def test_a_wait_that_fails_ends_the_command():
+    editing("Defaults !use_pty, command_timeout=1m\nua ALL=(root) NOPASSWD: ALL\n")
+    put("/srv/loop", "echo ready $$. > /dev/tty\nwhile :; do sleep 0.1; done\n")
+    env = editor("echo mine >> $1; echo ready $$.; exec sleep 100\n")
+    for command, says in (("sudo sh /srv/loop", b"sudo: run the command: "), ("sudoedit /srv/edit/a", b"sudoedit: run the editor: ")):
+        t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> ", **env})
+        t.send(command.encode() + b"\n").expect(b"ready ").expect(b".")
+        pid = int(t.seen.split(b"ready ")[1].split(b".")[0])
+        done = threading.Event()
+        crowd = []
+        try:
+            # The container has a limit, and nothing new starts at it.
+            while True:
+                crowd.append(threading.Thread(target=done.wait))
+                crowd[-1].start()
+        except RuntimeError:
+            crowd.pop()
+        try:
+            t.send(b"\x1a").expect(says + b"Resource temporarily unavailable\r\n")
+        finally:
+            done.set()
+            for thread in crowd:
+                thread.join()
+        end = time.monotonic() + 10
+        while runs(pid):
+            assert time.monotonic() < end, t.seen
+            time.sleep(0.05)
+        if says.startswith(b"sudoedit"):
+            t.expect(b"sudoedit: contents of edit session left in /var/tmp/a.")
+            kept, = copies()
+            assert kept.read_text() == "one\nmine\n" and A.read_text() == "one\n"
+            kept.unlink()
+        t.send(b"exit 4\n").end(4)
 
 
 def test_noexec():
