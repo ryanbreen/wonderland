@@ -4,6 +4,7 @@ use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::OsString,
     io::{self, Write},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -38,7 +39,7 @@ fn mac(s: &[u8]) -> Option<[u8; 6]> {
     }
     parts.next().is_none().then_some(addr)
 }
-fn network(s: &[u8]) -> Option<std::net::Ipv4Addr> {
+fn network(s: &[u8]) -> Option<Ipv4Addr> {
     let mut bytes = [0; 4];
     for (i, p) in s.split(|b| *b == b'.').enumerate() {
         *bytes.get_mut(i)? = number(p)?.try_into().ok()?;
@@ -90,18 +91,6 @@ fn print_record(
         let mut second = b.to_vec();
         let matches_name = |k: &[u8]| a == k || aliases.contains(&k);
         let found = match db {
-            "hosts" => {
-                let Some(ip) = bu_inet::parse_ip(a) else {
-                    return Ok(false);
-                };
-                first = ip.to_string().into_bytes();
-                key.is_none_or(|k| {
-                    bu_inet::parse_ip(k).map_or_else(
-                        || fields[1..].iter().any(|s| s.eq_ignore_ascii_case(k)),
-                        |v| v == ip,
-                    )
-                })
-            }
             "ethers" => {
                 let Some(addr) = mac(a) else { return Ok(false) };
                 first = addr.map(|v| format!("{v:x}")).join(":").into_bytes();
@@ -138,7 +127,6 @@ fn print_record(
             return Ok(false);
         }
         let width: usize = match db {
-            "hosts" => 16,
             "ethers" => 0,
             _ => 22,
         };
@@ -153,6 +141,89 @@ fn print_record(
     out.write_all(b"\n")?;
     Ok(true)
 }
+/// One line of the hosts file: an address, a name, and its aliases.
+struct Host<'a> {
+    ip: IpAddr,
+    names: Vec<&'a [u8]>,
+}
+impl<'a> Host<'a> {
+    fn read(line: &'a [u8]) -> Option<Self> {
+        let mut fields = bu_inet::fields(line);
+        let ip = bu_inet::parse_ip(fields.next()?)?;
+        let names: Vec<_> = fields.collect();
+        (!names.is_empty()).then_some(Self { ip, names })
+    }
+    /// The IPv4 address that the line gives. The original takes ::1 for
+    /// 127.0.0.1 where only an IPv4 address will do.
+    fn v4(&self) -> Option<Ipv4Addr> {
+        match self.ip {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(Ipv6Addr::LOCALHOST) => Some(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(ip) => ip.to_ipv4_mapped(),
+        }
+    }
+    fn is(&self, key: IpAddr) -> bool {
+        match (key, self.ip) {
+            (IpAddr::V4(key), _) => self.v4() == Some(key),
+            (IpAddr::V6(key), IpAddr::V4(ip)) => key == ip.to_ipv6_mapped(),
+            (key, ip) => key == ip,
+        }
+    }
+}
+
+fn print_host(ip: IpAddr, names: &[&[u8]], out: &mut impl Write) -> io::Result<()> {
+    write!(out, "{:<15}", ip.to_string())?;
+    for name in names {
+        out.write_all(b" ")?;
+        out.write_all(name)?;
+    }
+    out.write_all(b"\n")
+}
+
+/// Every host that has an IPv4 address. The original lists no other.
+fn all_hosts(data: &[u8], out: &mut impl Write) -> io::Result<()> {
+    for host in data.split(|b| *b == b'\n').filter_map(Host::read) {
+        if let Some(ip) = host.v4() {
+            print_host(ip.into(), &host.names, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> {
+    let mut hosts = data.split(|b| *b == b'\n').filter_map(Host::read);
+    if let Some(ip) = bu_inet::parse_ip(key) {
+        let Some(host) = hosts.find(|h| h.is(ip)) else {
+            return Ok(false);
+        };
+        print_host(ip, &host.names, out)?;
+        return Ok(true);
+    }
+    // A name answers with its IPv6 addresses, or else with its IPv4 ones.
+    let (mut found, v4): (Vec<_>, Vec<_>) = hosts
+        .filter(|h| h.names.iter().any(|name| name.eq_ignore_ascii_case(key)))
+        .partition(|h| h.ip.is_ipv6());
+    if found.is_empty() {
+        found = v4;
+    }
+    let Some((first, rest)) = found.split_first() else {
+        return Ok(false);
+    };
+    // Each address gets the names of all the lines: the first line's, and
+    // then the aliases of each later one with its own name behind them.
+    let mut names = first.names.clone();
+    for host in rest {
+        names.extend(&host.names[1..]);
+        if host.names[0] != names[0] {
+            names.push(host.names[0]);
+        }
+    }
+    for host in &found {
+        print_host(host.ip, &names, out)?;
+    }
+    Ok(true)
+}
+
 fn lookup(db: &str, data: &[u8], keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
     lookup_with_dns(db, data, keys, out, &[])
 }
@@ -195,13 +266,14 @@ fn dns_host(
             if record.ty == 5 {
                 owner = value;
             } else if record.ty == ty {
-                let address = ip.map(|v| v.to_string());
-                let (addr, host) = match &address {
-                    Some(a) => (a.as_bytes(), value),
-                    None => (value, owner),
+                let (address, host) = match ip {
+                    Some(ip) => (Some(ip), value),
+                    None => (bu_inet::parse_ip(value), owner),
                 };
-                let row = [addr, b" ", host].concat();
-                found |= print_record("hosts", &row, None, out)?;
+                if let Some(address) = address {
+                    print_host(address, &[host], out)?;
+                    found = true;
+                }
             }
         }
         if found {
@@ -220,6 +292,10 @@ fn lookup_with_dns(
 ) -> io::Result<u8> {
     let lines = data.split(|b| *b == 10);
     if keys.is_empty() {
+        if db == "hosts" {
+            all_hosts(data, out)?;
+            return Ok(0);
+        }
         for line in lines {
             print_record(db, line, None, out)?;
         }
@@ -228,19 +304,15 @@ fn lookup_with_dns(
     let mut status = 0;
     for &key in keys {
         let mut found = false;
-        // A hosts name keeps scanning after a match; a hosts address and the
-        // keys of the other databases stop at the first matching line.
-        let every = db == "hosts" && bu_inet::parse_ip(key).is_none();
-        for line in lines.clone() {
-            if print_record(db, line, Some(key), out)? {
-                found = true;
-                if !every {
+        if db == "hosts" {
+            found = file_host(data, key, out)? || dns_host(key, servers, out)?;
+        } else {
+            for line in lines.clone() {
+                if print_record(db, line, Some(key), out)? {
+                    found = true;
                     break;
                 }
             }
-        }
-        if !found && db == "hosts" {
-            found = dns_host(key, servers, out)?;
         }
         if !found {
             status = 2
@@ -437,6 +509,53 @@ mod tests {
         out.clear();
         assert_eq!(lookup("hosts", data, &[b"a"], &mut out).unwrap(), 0);
         assert_eq!(out, b"127.0.0.2       a\n127.0.0.3       a\n");
+    }
+    /// The original's answers for these files in the Debian 13 image.
+    #[test]
+    fn host_names_prefer_ipv6_and_join_the_names_of_their_lines() {
+        for (data, key, expected) in [
+            (
+                "127.0.0.1 localhost\n::1 localhost ip6-localhost\n",
+                "localhost",
+                "::1             localhost ip6-localhost\n",
+            ),
+            (
+                "127.0.0.1 a b\n::1 a c\n10.0.0.1 a d\nfe80::2 a e\n",
+                "a",
+                "::1             a c e\nfe80::2         a c e\n",
+            ),
+            (
+                "10.0.0.1 A.b x X\n10.0.0.2 x A.b\n10.0.0.2 z x\n",
+                "X",
+                "10.0.0.1        A.b x X A.b x x z\n\
+                 10.0.0.2        A.b x X A.b x x z\n\
+                 10.0.0.2        A.b x X A.b x x z\n",
+            ),
+            (
+                "10.0.0.1 a\n::1 c\n127.0.0.1 d\n",
+                "127.0.0.1",
+                "127.0.0.1       c\n",
+            ),
+            (
+                "10.0.0.1 a\n::1 c\n127.0.0.1 d\n",
+                "::ffff:127.0.0.1",
+                "::ffff:127.0.0.1 d\n",
+            ),
+        ] {
+            let mut out = Vec::new();
+            let status = lookup("hosts", data.as_bytes(), &[key.as_bytes()], &mut out).unwrap();
+            assert_eq!(
+                (status, String::from_utf8(out).unwrap()),
+                (0, expected.into())
+            );
+        }
+        let mut out = Vec::new();
+        let data = b"10.0.0.1 a\nfe80::2 b\n::1 c d\n::ffff:1.2.3.4 e\n";
+        lookup("hosts", data, &[], &mut out).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "10.0.0.1        a\n127.0.0.1       c d\n1.2.3.4         e\n"
+        );
     }
     #[test]
     fn keys_in_order_including_misses_and_raw_bytes() {

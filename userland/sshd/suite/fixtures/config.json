@@ -91,6 +91,48 @@
       "text": "Port # 22\n"
     },
     {
+      "path": "debian",
+      "kind": "file",
+      "mode": "0644",
+      "text": "KbdInteractiveAuthentication no\nUsePAM yes\nX11Forwarding yes\nPrintMotd no\nAcceptEnv LANG LC_* COLORTERM NO_COLOR\nSubsystem\tsftp\t/usr/lib/openssh/sftp-server\n"
+    },
+    {
+      "path": "settings",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# What the server can do, beside the lines of the file \"every\".\nMaxAuthTries 3\nClientAliveInterval 5m\nClientAliveCountMax 2\nRequiredRSASize 2048\nUnusedConnectionTimeout 1h\nPrintMotd no\nPrintLastLog no\nTCPKeepAlive no\nPerSourceMaxStartups 4\nPerSourceNetBlockSize 24\nAuthorizedKeysFile .ssh/authorized_keys /etc/ssh/keys/%u\nAllowGroups staff \"family,!guests\"\nDenyUsers root eve@10.0.0.0/8\nSetEnv EDITOR=vi \"TITLE=two words\" EDITOR=ex\nPubkeyAcceptedAlgorithms ssh-ed25519\nCASignatureAlgorithms ^rsa*\nAuthenticationMethods publickey\nSubsystem sftp internal-sftp\nMatch User backup,b?b Address 10.0.0.0/8,!10.0.0.9\nPermitTTY no\nMaxAuthTries 1\nForceCommand /usr/bin/backup \"$SSH_ORIGINAL_COMMAND\" # as it is\nDenyUsers mallory\nMatch Group sftponly\nChrootDirectory /srv/%u\nForceCommand internal-sftp\nMatch Host=10.* LocalAddress 10.0.0.1 LocalPort 22\nRefuseConnection yes\nMatch all\nRevokedKeys /etc/ssh/revoked\n"
+    },
+    {
+      "path": "ciphers",
+      "kind": "file",
+      "mode": "0644",
+      "text": "Ciphers aes128-ctr,aes256-ctr\n"
+    },
+    {
+      "path": "attribute",
+      "kind": "file",
+      "mode": "0644",
+      "text": "Match Color blue\nPermitTTY no\n"
+    },
+    {
+      "path": "directive",
+      "kind": "file",
+      "mode": "0644",
+      "text": "Match User bob\nPort 23\n"
+    },
+    {
+      "path": "network",
+      "kind": "file",
+      "mode": "0644",
+      "text": "AllowUsers bob@10.0.0.1/8\n"
+    },
+    {
+      "path": "old",
+      "kind": "file",
+      "mode": "0644",
+      "text": "UsePrivilegeSeparation sandbox\nProtocol 2\nKeyRegenerationInterval 1h\nSkeyAuthentication no\n"
+    },
+    {
       "path": "key",
       "kind": "file",
       "mode": "0600",
