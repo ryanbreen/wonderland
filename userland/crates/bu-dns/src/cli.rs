@@ -458,7 +458,7 @@ pub fn lookup(tool: Tool, version: &str, argv: impl Iterator<Item = OsString>) -
                 let _ = io::stderr().write_all(&d.text);
                 return ExitCode::from(d.status);
             }
-            eprintln!("{e}");
+            eprintln!("{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

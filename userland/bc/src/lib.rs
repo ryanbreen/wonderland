@@ -398,9 +398,8 @@ impl Machine {
             ("read", []) => {
                 let _ = io::stdout().flush();
                 let mut line = Vec::new();
-                io::stdin()
-                    .lock()
-                    .read_until(b'\n', &mut line)
+                bu_sys::stdin()
+                    .and_then(|mut input| input.read_until(b'\n', &mut line))
                     .map_err(|e| bu_diag::file_error(&e))?;
                 let line = line.trim_ascii();
                 let (sign, body) = if let Some(rest) = line.strip_prefix(b"-") {
@@ -470,10 +469,13 @@ impl Machine {
     }
     /// A failed write ends the run.
     fn output(&mut self, bytes: &[u8]) -> Result<()> {
-        io::stdout().write_all(bytes).map_err(|e| {
-            self.write_failed(&e);
-            String::new()
-        })
+        // Std's handle hides that the descriptor is closed.
+        bu_sys::stdout_ready()
+            .and_then(|()| io::stdout().write_all(bytes))
+            .map_err(|e| {
+                self.write_failed(&e);
+                String::new()
+            })
     }
     fn write_failed(&mut self, error: &io::Error) {
         // The reference names dc, which shares its output code.
@@ -587,7 +589,15 @@ Number of vars  = 32767\n"
     /// program, so that statements may begin in one and end in the next. True
     /// means that the run is over.
     fn file(&mut self, path: &OsStr) -> Result<bool> {
+        let unreadable = |machine: &mut Self, row| {
+            Self::report(path, row, "read() in flex scanner failed");
+            machine.unavailable = true;
+            Ok(true)
+        };
         let Ok(mut f) = bu_io::input(path) else {
+            if path == "-" {
+                return unreadable(self, 1);
+            }
             let mut err = io::stderr().lock();
             let _ = err.write_all(b"File ");
             let _ = err.write_all(path.as_bytes());
@@ -599,7 +609,10 @@ Number of vars  = 32767\n"
         let mut number = 0;
         loop {
             line.clear();
-            if f.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
+            let Ok(count) = f.read_until(b'\n', &mut line) else {
+                return unreadable(self, number + 1);
+            };
+            if count == 0 {
                 // A quote that nothing closes is no token. Read what follows
                 // it again.
                 let Some((row, rest)) = self.lexer.string.take() else {

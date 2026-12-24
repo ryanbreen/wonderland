@@ -212,7 +212,7 @@ fn host() -> Vec<u8> {
 /// Standard input, up to the size of any other policy file.
 fn standard_input() -> Result<Vec<u8>, String> {
     let file = io::stdin().as_fd().try_clone_to_owned();
-    bu_sudoers::bounded(file.map_err(|e| format!(": {e}"))?.into())
+    bu_sudoers::bounded(file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?.into())
 }
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |e: io::Error| format!(": {}", bu_diag::file_error(&e));
@@ -327,7 +327,7 @@ impl Options {
         if self.quiet {
             return Ok(());
         }
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             files.iter().try_for_each(|file| {
                 out.write_all(file.path.as_os_str().as_bytes())?;
                 out.write_all(b": parsed OK\n")
@@ -382,7 +382,7 @@ impl Options {
                 // A setting for a network can say which editors are allowed.
                 policy
                     .find_networks()
-                    .map_err(|e| fail(&[b"network interfaces: ", e.to_string().as_bytes()]))?;
+                    .map_err(|e| fail(&[b"network interfaces: ", bu_diag::file_error(&e).as_bytes()]))?;
                 (policy.defaults(None), policy.files, Vec::new())
             }
             Err((files, errors)) => (Defaults::default(), files, errors),

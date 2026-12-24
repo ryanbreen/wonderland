@@ -369,7 +369,7 @@ mod tests;
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("pstree: {e}");
+        eprintln!("pstree: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::FAILURE;
     }
     let args: Vec<_> = argv.skip(1).collect();

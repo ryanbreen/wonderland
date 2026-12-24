@@ -500,7 +500,7 @@ impl Job<'_> {
         let db = mb.as_ref().is_some_and(fs::Metadata::is_dir);
         let emit = |out: &mut dyn Write, parts: &[&[u8]]| {
             out.write_all(&parts.concat())
-                .map_err(|e| e.to_string().into_bytes())
+                .map_err(|e| bu_diag::file_error(&e).into_bytes())
         };
         let brief = self.has("brief");
         let merged =
@@ -577,7 +577,7 @@ impl Job<'_> {
                         Box::new(io::Cursor::new(v.as_os_str().as_encoded_bytes().to_vec()))
                             as Box<dyn BufRead>
                     })
-                    .map_err(|e| e.to_string().into_bytes());
+                    .map_err(|e| bu_diag::file_error(&e).into_bytes());
             }
             if m.is_none() && name != Path::new("-") {
                 return Ok(Box::new(io::empty()));
@@ -636,7 +636,7 @@ impl Job<'_> {
             }
         }
         let mut first = first?;
-        let err = |e: io::Error| e.to_string().into_bytes();
+        let err = |e: io::Error| bu_diag::file_error(&e).into_bytes();
         let mut x = vec![];
         let mut y = vec![];
         if let Some(other) = second.as_mut() {
@@ -790,7 +790,7 @@ impl Job<'_> {
         }
         for (i, list) in lists {
             for item in list {
-                let name = item.map_err(|e| e.to_string())?.file_name();
+                let name = item.map_err(|e| bu_diag::file_error(&e))?.file_name();
                 if self.exclude.iter().any(|p| bu_walk::matches(p, &name))
                     || root
                         && self
@@ -841,7 +841,7 @@ impl Job<'_> {
                     ]
                     .concat(),
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| bu_diag::file_error(&e))?;
                 status = status.max(1);
                 continue;
             }

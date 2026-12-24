@@ -418,6 +418,11 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         },
         link_target: enabled && colors.link_target(),
     };
-    let result = bu_io::stdout(|out| listing.list(paths, out));
+    let result = bu_diag::stdout(|out| listing.list(paths, out));
+    if let Err(e) = &result {
+        if bu_diag::is_write_error(e) {
+            return listing.diag.error(e, bu_diag::TROUBLE);
+        }
+    }
     listing.diag.finish(result, listing.status)
 }

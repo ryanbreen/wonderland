@@ -13,6 +13,24 @@ pub type Result<T = ()> = io::Result<T>;
 pub fn bad(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+/// The status of a failure that has been reported.
+#[derive(Debug)]
+struct Reported(u8);
+impl std::fmt::Display for Reported {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Ok(())
+    }
+}
+impl std::error::Error for Reported {}
+/// What the reference's nm and size exit with for a file of another format.
+const UNRECOGNIZED: u8 = 3;
+fn reported(status: u8) -> io::Error {
+    io::Error::other(Reported(status))
+}
+fn status(e: &io::Error) -> u8 {
+    let reported = e.get_ref().and_then(|e| e.downcast_ref::<Reported>());
+    reported.map_or(bu_diag::FAILURE, |e| e.0)
+}
 /// The parsed options, and the name of the command.
 pub struct Args<'a>(pub bu_opt::Parsed<'a>, pub &'a str);
 impl<'a> Args<'a> {
@@ -35,6 +53,13 @@ impl<'a> Args<'a> {
             .rev()
             .find(|o| keys.contains(&o.name))
             .map(|o| o.name)
+    }
+    fn status(&self, reason: &str) -> u8 {
+        if matches!(self.1, "nm" | "size") && reason == crate::FORMAT {
+            UNRECOGNIZED
+        } else {
+            bu_diag::FAILURE
+        }
     }
     pub fn files(&self) -> Vec<&'a OsStr> {
         if self.0.operands.is_empty() {
@@ -82,11 +107,10 @@ pub fn expand(arg: Vec<u8>, depth: u8, out: &mut Vec<Vec<u8>>) -> Result<()> {
 
 /// What went wrong with one operand, in the reference's words.
 pub fn complain(tool: &str, file: &OsStr, e: &io::Error) {
-    let text = e.to_string();
+    let text = bu_diag::file_error(e);
     if text.is_empty() {
         return;
     }
-    let text = text.split(" (os error").next().unwrap_or_default();
     let (head, name, tail) = match e.kind() {
         io::ErrorKind::NotFound => ("'", file, "': No such file"),
         io::ErrorKind::IsADirectory if tool == "readelf" => {
@@ -128,7 +152,7 @@ pub fn run(
     let mut words = Vec::new();
     for word in argv.skip(1) {
         if let Err(e) = expand(word.into_vec(), 0, &mut words) {
-            eprintln!("{name}: {e}");
+            eprintln!("{name}: {}", bu_diag::file_error(&e));
             return ExitCode::FAILURE;
         }
     }
@@ -153,13 +177,12 @@ pub fn run(
     match result.and_then(|_| out.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if !e.to_string().is_empty() {
-                eprintln!(
-                    "{name}: {}{e}",
-                    if name == "readelf" { "Error: " } else { "" }
-                )
+            let text = bu_diag::file_error(&e);
+            if !text.is_empty() {
+                let error = if name == "readelf" { "Error: " } else { "" };
+                eprintln!("{name}: {error}{text}")
             }
-            ExitCode::FAILURE
+            status(&e).into()
         }
     }
 }
@@ -177,7 +200,8 @@ pub fn each(
 
 /// The names of the ELF formats that the reference reads. Any of them finds the
 /// file's own format, so only an unknown name matters.
-pub const TARGETS: [&[u8]; 9] = [
+pub const TARGETS: [&[u8]; 10] = [
+    b"default",
     b"elf64-littleaarch64",
     b"elf64-bigaarch64",
     b"elf32-littleaarch64",
@@ -243,11 +267,13 @@ pub fn objects(
                         }
                     }
                 }
-                let mut failed = false;
+                let mut failed = None;
                 archive.visit(|name, bytes, header| match Elf::parse(bytes) {
                     Ok(elf) => show(&elf, name, Some((file.as_bytes(), header)), w),
                     Err(msg) => {
-                        failed |= a.1 != "nm";
+                        if a.1 != "nm" {
+                            failed = Some(a.status(msg));
+                        }
                         if a.1 == "readelf" {
                             w.write_all(b"\nFile: ")?;
                             w.write_all(&[file.as_bytes(), b"(", name, b")\n"].concat())?;
@@ -258,11 +284,7 @@ pub fn objects(
                         Ok(())
                     }
                 })?;
-                if failed {
-                    Err(bad(""))
-                } else {
-                    Ok(())
-                }
+                failed.map_or(Ok(()), |status| Err(reported(status)))
             }
         }
     })
@@ -285,19 +307,19 @@ fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
     }
 }
 fn files(a: &Args, mut visit: impl FnMut(&OsStr) -> Result) -> Result {
-    let mut failed = false;
+    let mut failed = None;
     for file in a.files() {
-        let result = visit(file);
-        if let Err(e) = result {
-            failed = true;
+        if let Err(e) = visit(file) {
             complain(a.1, file, &e);
+            let code = match bu_diag::file_error(&e) {
+                text if text.is_empty() => status(&e),
+                text => a.status(&text),
+            };
+            // size exits as its last failure does, and nm as its worst.
+            failed = failed.filter(|&old| a.1 == "nm" && old > code).or(Some(code));
         }
     }
-    if failed {
-        Err(bad(""))
-    } else {
-        Ok(())
-    }
+    failed.map_or(Ok(()), |status| Err(reported(status)))
 }
 pub fn field(w: &mut dyn Write, s: &[u8], width: usize) -> Result {
     w.write_all(s)?;

@@ -355,7 +355,7 @@ fn run(p: Parsed) -> io::Result<u8> {
     if script {
         changes.reverse()
     }
-    let mut out = io::stdout().lock();
+    let mut out = io::BufWriter::new(bu_diag::Labeled::new("standard output", bu_sys::Stdout));
     let mut status = 0;
     let mut cursor = 0;
     for h in changes {
@@ -440,5 +440,6 @@ fn run(p: Parsed) -> io::Result<u8> {
     if script && quit {
         out.write_all(b"w\nq\n")?;
     }
+    out.flush()?;
     Ok(status)
 }

@@ -329,7 +329,7 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
         }
         Ok(())
     })
-    .map_err(|e| e.to_string().into_bytes())?;
+    .map_err(|e| failure(OsStr::new("standard output"), &bu_diag::file_error(&e)))?;
     match unread {
         Some((name, e)) => Err(failure(name, &bu_diag::file_error(&e))),
         None => Ok(status),

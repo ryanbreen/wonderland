@@ -78,7 +78,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("bad usage", 1);
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             let mut input = bu_io::stdin()?;
             let mut data = Vec::new();
             let (mut y, mut x, mut top) = (0i64, 0usize, 0i64);

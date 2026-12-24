@@ -112,13 +112,13 @@ fn decode(bytes: &[u8], regexp: bool) -> Vec<u8> {
 }
 
 fn compile(pattern: &[u8]) -> Result<Regex, ExitCode> {
-    Regex::new_bytes(pattern, Default::default()).map_err(|e| DIAG.error(e, 1))
+    Regex::new_bytes(pattern, Default::default()).map_err(|e| DIAG.error(e.to_string(), 1))
 }
 fn next_match(re: &Regex, text: &[u8], mut start: usize) -> Result<Option<Range<usize>>, ExitCode> {
     while start < text.len() {
         let Some(hit) = re
             .find_at_bytes(text, start)
-            .map_err(|e| DIAG.error(e, 1))?
+            .map_err(|e| DIAG.error(e.to_string(), 1))?
         else {
             break;
         };
@@ -457,7 +457,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
             std::fs::File::create(path).map_err(|e| DIAG.operand(path, bu_diag::file_error(&e)))?;
         bu_io::buffered(file, |out| style.write(&index, out))
     } else {
-        bu_io::stdout(|out| style.write(&index, out))
+        bu_diag::stdout(|out| style.write(&index, out))
     };
     Ok(DIAG.finish(result, 0))
 }

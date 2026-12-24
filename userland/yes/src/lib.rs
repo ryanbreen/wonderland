@@ -77,7 +77,8 @@ fn write_output(
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    match bu_sys::default_sigpipe().and_then(|()| write_output(argv, bu_sys::Stdout)) {
+    let out = bu_diag::Labeled::new("standard output", bu_sys::Stdout);
+    match bu_sys::default_sigpipe().and_then(|()| write_output(argv, out)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         // Keep the command's descriptor diagnostic independent of host strerror.

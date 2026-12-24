@@ -270,7 +270,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let reason = if e.kind() == io::ErrorKind::NotFound {
                 "No such file or directory".to_owned()
             } else {
-                e.to_string()
+                bu_diag::file_error(&e)
             };
             let _ = io::stderr().write_all(
                 &[

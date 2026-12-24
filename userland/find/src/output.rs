@@ -189,7 +189,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                     }
                 }
                 if !escape::one(&mut text, &mut input, escape::Mode::Format)
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| bu_diag::file_error(&e))?
                 {
                     fields.push(Field::Bytes(text));
                     fields.push(Field::Flush);

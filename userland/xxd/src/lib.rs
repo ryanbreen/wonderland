@@ -704,7 +704,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         if let Some(mut out) = file.take_if(|out| out.stream_position().is_err()) {
             return bu_io::buffered(&mut out, |out| cfg.reverse(input, out, None));
         }
-        return bu_io::stdout(|out| cfg.reverse(input, out, file.as_mut()));
+        return bu_diag::stdout(|out| cfg.reverse(input, out, file.as_mut()));
     }
     let sink: Box<dyn Write> = if let Some(f) = file {
         Box::new(f)

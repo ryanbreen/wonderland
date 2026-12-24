@@ -108,7 +108,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                 };
                 if let Err(e) = change() {
                     failed = true;
-                    eprintln!("renice: {id}: {e}")
+                    eprintln!("renice: {id}: {}", bu_diag::file_error(&e))
                 }
                 continue;
             }

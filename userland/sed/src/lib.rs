@@ -70,7 +70,7 @@ struct Config {
 fn process(config: &Config, program: &script::Program, files: &[ByteString]) -> io::Result<u8> {
     let mut side = SideFiles::prepare(program, config)?;
     let mut status = 0;
-    bu_io::stdout(|stdout| {
+    bu_diag::stdout(|stdout| {
         if config.debug {
             writeln!(stdout, "SED PROGRAM:")?;
             for cmd in &program.code {
@@ -221,9 +221,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         files.push(ByteString(b"-".to_vec()));
     }
-    match process(&config, &program, &files) {
+    // Every name is resolved before the first file is read.
+    let result = files
+        .iter()
+        .filter(|name| config.follow && name.as_slice() != b"-")
+        .try_for_each(|name| streams::target(name, true).map(drop))
+        .and_then(|()| process(&config, &program, &files));
+    if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
+        let action = match bu_sys::stdout_ready() {
+            Ok(()) => "flush",
+            Err(_) => "close",
+        };
+        return diag.error(format!("couldn't {action} stdout: {reason}"), 4);
+    }
+    match result {
         Ok(code) => code.into(),
-        Err(e) if e.get_ref().is_some_and(|e| e.is::<streams::FileFailure>()) => {
+        Err(e) if streams::is_failure(&e) => {
             let failure = e
                 .get_ref()
                 .unwrap()

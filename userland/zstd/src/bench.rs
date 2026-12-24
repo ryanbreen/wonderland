@@ -109,7 +109,7 @@ fn measure(
 ) -> Result<(), Refusal> {
     let restore = o.mode == Mode::Decompress;
     let least = Duration::from_secs(b.seconds);
-    let failed = |e: io::Error| refuse(1, format!("zstd: {e}\n"));
+    let failed = |e: io::Error| refuse(1, format!("zstd: {}\n", bu_diag::file_error(&e)));
     if o.display == 1 {
         let (n, block) = (input.data.len(), o.job >> 10);
         let line = format!(
@@ -208,5 +208,5 @@ fn print(text: &[u8]) -> Result<(), Refusal> {
     let mut out = io::stdout().lock();
     out.write_all(text)
         .and_then(|()| out.flush())
-        .map_err(|e| refuse(1, format!("zstd: {e}\n")))
+        .map_err(|e| refuse(1, format!("zstd: {}\n", bu_diag::file_error(&e))))
 }

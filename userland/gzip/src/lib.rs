@@ -42,6 +42,29 @@ impl<W: Write> Write for Count<W> {
         self.inner.flush()
     }
 }
+/// The output, whose failures a message tells from those of the input.
+struct Destination<W>(W);
+impl<W: Write> Write for Destination<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf).map_err(Unwritten::wrap)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush().map_err(Unwritten::wrap)
+    }
+}
+#[derive(Debug)]
+struct Unwritten(io::Error);
+impl Unwritten {
+    fn wrap(e: io::Error) -> io::Error {
+        io::Error::new(e.kind(), Self(e))
+    }
+}
+impl std::fmt::Display for Unwritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&bu_diag::file_error(&self.0))
+    }
+}
+impl std::error::Error for Unwritten {}
 #[derive(Default)]
 struct Totals {
     files: u64,
@@ -201,7 +224,15 @@ impl Run {
     }
     fn error(&mut self, name: &OsStr, e: io::Error) {
         self.status = 1;
-        Self::report_error(name, e);
+        match e.downcast::<Unwritten>() {
+            // The output is at fault, and with -c that is no file.
+            Ok(Unwritten(e)) => {
+                let _ = bu_sys::stderr().and_then(|mut err| writeln!(err));
+                let target = self.opts.target(Path::new(name)).filter(|_| !self.opts.stdout);
+                Self::report_error(target.as_deref().map_or("stdout".as_ref(), Path::as_os_str), e)
+            }
+            Err(e) => Self::report_error(name, e),
+        }
     }
     fn report_error(name: &OsStr, e: io::Error) {
         if let Ok(mut err) = bu_sys::stderr() {
@@ -214,10 +245,12 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        if matches!(
-            e.kind(),
-            io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
-        ) {
+        if name == "stdin"
+            || matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
+            )
+        {
             writeln!(out)?;
         }
         out.write_all(b"gzip: ")?;
@@ -233,7 +266,7 @@ impl Run {
         meta: Option<&Metadata>,
     ) -> io::Result<Conversion> {
         let out = &mut Count {
-            inner: output,
+            inner: Destination(output),
             size: 0,
         };
         if !self.opts.decode {

@@ -258,7 +258,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(format!("unknown terminal \"{name}\""), 3);
     }
     let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         let mut run = |words: &[&[u8]]| -> io::Result<bool> {
             let code = terminal.request(words, out)?;
             if code == 1 && has("verbose") {

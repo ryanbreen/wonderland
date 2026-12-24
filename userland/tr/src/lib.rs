@@ -292,12 +292,13 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         }
     }
     let mut input = io::stdin().lock();
-    bu_io::stdout(|w| {
+    bu_diag::stdout(|w| {
         let mut buf = vec![0; 64 * 1024];
         // The byte before, once there is one.
         let mut last = 256;
         loop {
-            let n = input.read(&mut buf)?;
+            let n = input.read(&mut buf);
+            let n = n.map_err(|e| bu_diag::labeled("read error", e))?;
             if n == 0 {
                 return Ok(());
             }

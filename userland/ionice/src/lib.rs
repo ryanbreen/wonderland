@@ -106,7 +106,7 @@ fn run<'a>(
                         )
                     }
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| bu_diag::file_error(&e))?;
                 return Ok(Vec::new());
             }
             "ignore" => ignore = true,

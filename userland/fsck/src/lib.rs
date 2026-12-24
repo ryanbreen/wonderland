@@ -163,7 +163,7 @@ fn run(p: &Parsed<'_>, extra: &[OsString], out: &mut impl Write) -> io::Result<u
                             b"fsck: " as &[u8],
                             path.as_bytes(),
                             b": ",
-                            e.to_string().as_bytes(),
+                            bu_diag::file_error(&e).as_bytes(),
                             b"\n",
                         ]
                         .concat(),

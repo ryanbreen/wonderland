@@ -84,7 +84,7 @@ pub fn run(o: &Options, t: &Training) -> Result<u8, Refusal> {
         return Err(failed("Parameter is out of bound"));
     }
     let samples: Vec<&[u8]> = samples.iter().map(|s| &s[..]).collect();
-    let made = train(&samples, t).map_err(|e| failed(&e.to_string()))?;
+    let made = train(&samples, t).map_err(|e| failed(&bu_diag::file_error(&e)))?;
     let made = made.ok_or_else(|| failed("the segments are larger than the dictionary"))?;
     if t.k.is_none() || t.d.is_none() {
         say(&format!(

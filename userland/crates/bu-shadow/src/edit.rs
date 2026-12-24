@@ -950,7 +950,7 @@ impl Removal {
         };
         let mail = match &self.mailbox {
             Some(Ok(place)) => {
-                fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {e}"))
+                fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
             }
             Some(Err(why)) => Err(why.clone()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),

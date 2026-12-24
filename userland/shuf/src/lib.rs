@@ -56,15 +56,15 @@ struct LazySource(std::ffi::OsString, Option<File>);
 impl Read for LazySource {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.1.is_none() {
-            self.1 = Some(File::open(&self.0).map_err(|e| {
-                io::Error::other(format!(
-                    "{}: {}",
-                    bu_quote::diagnostic(&self.0),
-                    bu_diag::file_error(&e)
-                ))
-            })?);
+            let file = File::open(&self.0);
+            let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(&self.0), e))?;
+            self.1 = Some(file);
         }
-        self.1.as_mut().unwrap().read(buf)
+        let name = bu_quote::locale(&self.0);
+        match self.1.as_mut().unwrap().read(buf) {
+            Ok(0) => Err(io::Error::other(format!("{name}: end of file"))),
+            read => read.map_err(|e| bu_diag::labeled(format!("{name}: read error"), e)),
+        }
     }
 }
 struct Pool;
@@ -169,15 +169,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         lines.extend(p.operands.iter().map(|s| s.as_bytes().to_vec()))
     } else if range.is_none() && limit != Some(0) {
         let mut capacity = limit.unwrap_or(usize::MAX);
+        let reading = |e| bu_diag::labeled("read error", e);
         let input: Box<dyn BufRead> = match p.operands.first() {
             Some(&path) if path != "-" => {
-                let file = File::open(path).map_err(|e| {
-                    io::Error::other(format!(
-                        "{}: {}",
-                        bu_quote::diagnostic(path),
-                        bu_diag::file_error(&e)
-                    ))
-                })?;
+                let file = File::open(path);
+                let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
                 // Small files can use the partial shuffle below. A short seed
                 // then pays for K draws instead of one per remaining record.
                 if file
@@ -188,10 +184,10 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 }
                 Box::new(BufReader::new(file))
             }
-            _ => Box::new(io::stdin().lock()),
+            _ => bu_io::stdin().map_err(reading)?,
         };
         for record in input.split(end) {
-            let record = record?;
+            let record = record.map_err(reading)?;
             population += 1;
             if lines.len() < capacity {
                 lines.push(record);
@@ -251,16 +247,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         Ok(())
     };
     if let Some(path) = output {
+        let named = |e| bu_diag::labeled(bu_diag::input_name(path), e);
         if repeat && limit.is_none() {
-            bu_io::buffered(File::create(path)?, |w| emit(w))?
+            bu_io::buffered(File::create(path).map_err(named)?, |w| emit(w))?
         } else {
             // A failed draw must leave an existing output (possibly the input) intact.
             let mut data = Vec::new();
             emit(&mut data)?;
-            std::fs::write(path, data)?
+            std::fs::write(path, data).map_err(named)?
         }
     } else {
-        bu_io::stdout(|w| emit(w))?
+        bu_diag::stdout(|w| emit(w))?
     }
     Ok(0)
 }

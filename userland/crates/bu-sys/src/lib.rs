@@ -93,7 +93,7 @@ pub mod xattr;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
-pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdout_ready};
+pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdin_file, stdout_ready};
 
 mod pipe;
 pub use pipe::{descriptor_path, inherit_pipe, PipeOperand};
@@ -184,7 +184,7 @@ pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> Exit
             if let Ok(mut out) = stderr() {
                 let _ = out
                     .write_all(name.as_ref().as_encoded_bytes())
-                    .and_then(|()| writeln!(out, ": {error}"));
+                    .and_then(|()| writeln!(out, ": {}", errno::reason(&error)));
             }
             ExitCode::FAILURE
         }

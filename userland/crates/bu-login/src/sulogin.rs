@@ -81,7 +81,7 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
     if (session::real_uid(), bu_sys::user_ids().1) != (0, 0) {
         return Err("only superuser can run this program".into());
     }
-    let text = |e: std::io::Error| e.to_string();
+    let text = |e: std::io::Error| bu_diag::file_error(&e);
     if let Some(tty) = parsed.operands.first() {
         attach(tty)?;
     }

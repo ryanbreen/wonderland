@@ -41,19 +41,19 @@ pub fn read_policy(path: &Path) -> Result<Vec<Rule>, String> {
         let trusted = |meta: &fs::Metadata| {
             trusted_policy(meta.uid(), meta.gid(), meta.mode(), meta.nlink())
         };
-        let before = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        let before = fs::symlink_metadata(path).map_err(|e| bu_sys::errno::reason(&e))?;
         if !trusted(&before) {
             return Err("expected a regular root:root file at mode 0440 with one link".into());
         }
-        let file = File::open(path).map_err(|e| e.to_string())?;
-        let opened = file.metadata().map_err(|e| e.to_string())?;
+        let file = File::open(path).map_err(|e| bu_sys::errno::reason(&e))?;
+        let opened = file.metadata().map_err(|e| bu_sys::errno::reason(&e))?;
         if !trusted(&opened) || (before.dev(), before.ino()) != (opened.dev(), opened.ino()) {
             return Err("policy changed during open".into());
         }
         let mut text = String::new();
         file.take(MAX_POLICY_BYTES + 1)
             .read_to_string(&mut text)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| bu_sys::errno::reason(&e))?;
         if text.len() as u64 > MAX_POLICY_BYTES {
             return Err("policy is too large".into());
         }
@@ -203,7 +203,7 @@ pub fn migrate(root: &Path) -> Result<(), String> {
         let text = translate(&rules?);
         crate::replace(root, "sudoers", text.as_bytes(), 0o440, &mut || Ok(()))?;
     }
-    let io = |e: std::io::Error| format!("{}: {e}", done.display());
+    let io = |e: std::io::Error| format!("{}: {}", done.display(), bu_sys::errno::reason(&e));
     File::create(&done).and_then(|f| f.sync_all()).map_err(io)?;
     File::open(&etc).and_then(|f| f.sync_all()).map_err(io)
 }

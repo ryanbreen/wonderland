@@ -105,7 +105,14 @@ fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
 }
 
 fn output(bytes: &[u8]) -> Result<()> {
-    io::stdout().write_all(bytes).map_err(|e| write_error(&e))
+    // Std's handle hides that the descriptor is closed.
+    bu_sys::stdout_ready()
+        .and_then(|()| io::stdout().write_all(bytes))
+        .map_err(|e| write_error(&e))
+}
+
+fn read_error(error: &io::Error) -> String {
+    format!("error reading input: {}", file_error(error))
 }
 
 fn write_error(error: &io::Error) -> String {
@@ -244,6 +251,7 @@ impl Machine {
         }
         match bu_io::input(path) {
             Ok(file) => self.file(path, file),
+            Err(e) if path == "-" => Err(read_error(&e)),
             Err(_) => {
                 open_error(path);
                 Ok(false)
@@ -257,10 +265,10 @@ impl Machine {
         loop {
             if terminal {
                 output(prompt.as_bytes())?;
-                io::stdout().flush().map_err(|e| e.to_string())?;
+                io::stdout().flush().map_err(|e| bu_diag::file_error(&e))?;
             }
             line.clear();
-            if f.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
+            if f.read_until(b'\n', &mut line).map_err(|e| read_error(&e))? == 0 {
                 return Ok(false);
             }
             let mut depth = 0usize;
@@ -275,7 +283,7 @@ impl Machine {
                     }
                 }
                 start = line.len();
-                if depth == 0 || f.read_until(b'\n', &mut line).map_err(|e| e.to_string())? == 0 {
+                if depth == 0 || f.read_until(b'\n', &mut line).map_err(|e| read_error(&e))? == 0 {
                     break;
                 }
             }
@@ -345,12 +353,12 @@ impl Machine {
                             .take_while(|&x| x != '\n')
                             .map(|x| x as u8)
                             .collect();
-                        io::stdout().flush().map_err(|e| e.to_string())?;
+                        io::stdout().flush().map_err(|e| bu_diag::file_error(&e))?;
                         std::process::Command::new("/bin/sh")
                             .arg("-c")
                             .arg(std::ffi::OsStr::from_bytes(&cmd))
                             .status()
-                            .map_err(|e| e.to_string())?;
+                            .map_err(|e| bu_diag::file_error(&e))?;
                     }
                     '0'..='9' | 'A'..='F' | '_' | '.' => {
                         let mut token = if c == '_' { "-".into() } else { c.to_string() };
@@ -583,9 +591,9 @@ impl Machine {
                                 Ok(0)
                             }
                         } else {
-                            io::stdin().lock().read_until(b'\n', &mut line)
+                            bu_sys::stdin().and_then(|mut input| input.read_until(b'\n', &mut line))
                         }
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| read_error(&e))?;
                         call = Some(line.into())
                     }
                     'q' | 'Q' => {
@@ -726,6 +734,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     run(argv)
         .and_then(|status| {
+            bu_sys::stdout_ready()
+                .map_err(|e| format!("error closing stdout: {}", file_error(&e)))?;
             io::stdout()
                 .flush()
                 .map(|_| status)

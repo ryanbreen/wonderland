@@ -382,7 +382,7 @@ pub fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
             {
                 return f.print();
             }
-            eprintln!("{name}: {e}");
+            eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(if e.kind() == io::ErrorKind::NotFound {
                 2
             } else {

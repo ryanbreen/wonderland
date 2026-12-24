@@ -64,7 +64,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return complain(&[b"'", term.as_bytes(), b"': unknown terminal type.\n"].concat())
         }
-        Err(e) => return complain(format!("clear: {e}\n").as_bytes()),
+        Err(e) => return complain(format!("clear: {}\n", bu_diag::file_error(&e)).as_bytes()),
     }
     let mut stdout = io::stdout().lock();
     report(

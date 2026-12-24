@@ -175,8 +175,10 @@ fn run(p: Parsed) -> io::Result<u8> {
             Pattern::Text(units(s, fold))
         })
     }
-    let mut out = io::stdout().lock();
+    let mut out = io::BufWriter::new(bu_diag::FilterOutput);
     let mut hits = 0;
+    let mut failed = false;
+    let diag = bu_diag::Diagnostics("locate");
     let all = has("all");
     let print = !has("count") || has("print");
     let end = if has("null") { 0 } else { b'\n' };
@@ -184,16 +186,29 @@ fn run(p: Parsed) -> io::Result<u8> {
         if hits == limit {
             break;
         }
-        let stream: Box<dyn Read> = if file == Path::new("-") {
-            Box::new(bu_sys::stdin()?)
+        // One database that cannot be used leaves the others.
+        let shown = bu_quote::locale(file.as_os_str());
+        let stream: io::Result<Box<dyn Read>> = if file == Path::new("-") {
+            bu_sys::stdin().map(|input| Box::new(input) as _)
         } else {
-            Box::new(File::open(file)?)
+            File::open(&file).map(|input| Box::new(input) as _)
         };
-        let mut input = BufReader::new(stream);
-        let mut header = [0; 10];
-        input.read_exact(&mut header)?;
-        if &header != b"\0LOCATE02\0" {
-            return Err(corrupt());
+        let mut input = match stream {
+            Ok(stream) => BufReader::new(bu_diag::Labeled::new(&shown, stream)),
+            Err(e) => {
+                diag.error(bu_diag::labeled(&shown, e), 1);
+                failed = true;
+                continue;
+            }
+        };
+        let mut header = Vec::new();
+        input.by_ref().take(10).read_to_end(&mut header)?;
+        if header.len() < 10 {
+            let text = format!("Old-format locate database {shown} is too short to be valid");
+            return Err(io::Error::other(text));
+        }
+        if header != b"\0LOCATE02\0" {
+            return Err(bu_diag::labeled(shown, corrupt()));
         }
         let mut name = Vec::new();
         let mut prefix = 0;
@@ -224,5 +239,6 @@ fn run(p: Parsed) -> io::Result<u8> {
     if has("count") {
         writeln!(out, "{hits}")?
     }
-    Ok(u8::from(hits == 0))
+    out.flush()?;
+    Ok(u8::from(hits == 0 || failed))
 }

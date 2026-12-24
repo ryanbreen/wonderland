@@ -91,7 +91,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     diag.finish(
-        bu_io::stdout(|out| writeln!(out, "{}", count.saturating_sub(ignore).max(1))),
+        bu_diag::stdout(|out| writeln!(out, "{}", count.saturating_sub(ignore).max(1))),
         0,
     )
 }

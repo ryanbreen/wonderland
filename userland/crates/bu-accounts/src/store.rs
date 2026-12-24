@@ -13,7 +13,7 @@ pub type Result<T> = std::result::Result<T, String>;
 pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|e| e.to_string())
+    r.map_err(|e| bu_sys::errno::reason(&e))
 }
 pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
@@ -453,7 +453,7 @@ pub fn user_has_process(root: &Path, uid: u32) -> Result<bool> {
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("cannot check processes: {e}")),
+            Err(e) => return Err(format!("cannot check processes: {}", bu_sys::errno::reason(&e))),
         };
         let ids = status
             .split(|&b| b == b'\n')
@@ -731,7 +731,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
             Ok(_) if name == "passwd" => Some(read_bytes(root, name, mode)?),
             Ok(_) => Some(read_file(root, name, mode)?.into_bytes()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(bu_sys::errno::reason(&e)),
         };
         let mut merged = present.clone().unwrap_or_default();
         for line in incoming.lines() {

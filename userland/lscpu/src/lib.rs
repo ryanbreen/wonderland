@@ -138,7 +138,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let mut cpus = read(root, &mut summary)?;
     #[cfg(all(target_arch = "x86_64", target_os = "breenix"))]
     if !has("sysroot") {
-        intel::probe(&mut cpus).map_err(|e| e.to_string())?
+        intel::probe(&mut cpus).map_err(|e| bu_diag::file_error(&e))?
     }
     if cpus.is_empty() {
         return Err("no CPUs found".into());

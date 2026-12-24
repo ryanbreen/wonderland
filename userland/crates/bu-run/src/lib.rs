@@ -56,7 +56,7 @@ pub fn options<'a, const N: usize>(
             }
             _ => continue,
         };
-        result.unwrap_or_else(|e| fail(name, e.to_string(), 1));
+        result.unwrap_or_else(|e| fail(name, bu_diag::file_error(&e), 1));
         exit(0)
     }
     parsed

@@ -42,7 +42,7 @@ pub(super) fn run(opts: Options) -> io::Result<()> {
         let _ = bu_syslog::local(
             91,
             b"ftpd",
-            format!("cannot listen on port {port}: {e}").as_bytes(),
+            format!("cannot listen on port {port}: {}", bu_diag::file_error(&e)).as_bytes(),
         );
     })?;
     signal::sigaction(SIGCHLD, Some(&Sigaction::default_action()), None)?;

@@ -287,7 +287,7 @@ pub fn entry(argv: impl Iterator<Item = OsString>, restricted: bool, version: &s
         Some(c) => err
             .write_all(&[c.before.as_bytes(), &c.value, c.after.as_bytes()].concat())
             .and_then(|_| writeln!(err)),
-        None => writeln!(err, "nano: {e}"),
+        None => writeln!(err, "nano: {}", bu_diag::file_error(&e)),
     };
     ExitCode::FAILURE
 }

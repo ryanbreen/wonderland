@@ -125,12 +125,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         for file in files {
             // Unbuffered, since whoever shares this descriptor reads the rest.
             let opened = if file == "-" {
-                io::stdin().as_fd().try_clone_to_owned().map(File::from)
+                bu_sys::stdin_file()
             } else {
                 File::open(file)
             };
             let mut input = match opened {
-                Ok(f) => f,
+                Ok(f) => Ok(f),
+                Err(e) if file == "-" => Err(e),
                 Err(e) => {
                     diag.error(
                         format!(
@@ -157,6 +158,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 })?;
                 out.write_all(b" <==\n")?
             }
+            let unreadable = |e: &io::Error| {
+                let reason = bu_diag::file_error(e);
+                diag.error(format!("error reading {}: {reason}", label(file)), 1);
+            };
+            let input = match &mut input {
+                Ok(input) => input,
+                Err(e) => {
+                    unreadable(e);
+                    failed = true;
+                    continue;
+                }
+            };
             let mut buf = [0; 32768];
             let mut held = VecDeque::new();
             let mut records = 0usize;
@@ -173,10 +186,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Ok(n) => &buf[..n],
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => {
-                        diag.error(
-                            format!("error reading {}: {}", label(file), bu_diag::file_error(&e)),
-                            1,
-                        );
+                        unreadable(&e);
                         failed = true;
                         break;
                     }
@@ -231,11 +241,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read, Seek, Write},
-    os::fd::AsFd,
 };
 fn label(file: &OsStr) -> String {
     if file == "-" {
-        "standard input".into()
+        "'standard input'".into()
     } else {
         bu_quote::diagnostic(file)
     }

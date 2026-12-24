@@ -64,8 +64,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else {
         b"not a tty".to_vec()
     };
-    match bu_io::stdout(|out| out.write_all(&line).and_then(|()| writeln!(out))) {
+    match bu_diag::stdout(|out| out.write_all(&line).and_then(|()| writeln!(out))) {
         Ok(()) => status.into(),
-        Err(e) => diag.error(format!("write error: {e}"), 3),
+        Err(e) => diag.error(bu_diag::write_error(&e), 3),
     }
 }

@@ -139,7 +139,7 @@ pub fn run_with_args(
         Err(e) => return diag.error(bu_diag::file_error(&e), 1),
     };
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             match if raw {
                 fs::read_link(file)

@@ -39,7 +39,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&args) {
         Ok(code) => code,
         Err(e) => {
-            let _ = writeln!(io::stderr(), "cfdisk: {e}");
+            let _ = writeln!(io::stderr(), "cfdisk: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

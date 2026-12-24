@@ -145,7 +145,7 @@ pub fn tset_with_args(version: &str, argv: impl Iterator<Item = std::ffi::OsStri
         return diag.error(format!("unknown terminal type {term}"), 1);
     };
     if query {
-        return diag.finish(bu_io::stdout(|out| writeln!(out, "{term}")), 0);
+        return diag.finish(bu_diag::stdout(|out| writeln!(out, "{term}")), 0);
     }
     if !keys.is_empty() && (has("modes") || !has("window")) {
         for (index, value, name) in keys {
@@ -207,7 +207,7 @@ pub fn tset_with_args(version: &str, argv: impl Iterator<Item = std::ffi::OsStri
         eprintln!("Terminal type is {term}.")
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             if has("shell") {
                 if env::var_os("SHELL").is_some_and(|s| s.as_encoded_bytes().ends_with(b"csh")) {
                     writeln!(out, "set noglob;\nsetenv TERM {term};\nunset noglob;")?

@@ -247,7 +247,19 @@ impl Options {
                 Status::Success
             }
             Err(DecodeError::Io(e)) => {
-                self.message(&[name, b": ", file_error(&e).as_bytes()]);
+                let target = target.unwrap_or(b"(stdout)");
+                eprintln!();
+                self.message(&[
+                    b"I/O or other error, bailing out.  Possible reason follows.\nbzip2: ",
+                    file_error(&e).as_bytes(),
+                    b"\n\tInput file = ",
+                    name,
+                    b", output file = ",
+                    target,
+                ]);
+                if target != b"(stdout)" {
+                    self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                }
                 Status::FileError
             }
             Err(DecodeError::Randomised) => {
@@ -324,7 +336,7 @@ impl Options {
             Err(e) => return self.open_error(name, e),
         };
         if !replace {
-            return self.stream(Some(name), None, input, io::stdout().lock());
+            return self.stream(Some(name), None, input, bu_sys::Stdout);
         }
         let Some(dest) = self.output(path) else {
             return Status::FileError;
@@ -514,7 +526,7 @@ impl Options {
                 return 1;
             }
             return self
-                .stream(None, None, io::stdin().lock(), io::stdout().lock())
+                .stream(None, None, io::stdin().lock(), bu_sys::Stdout)
                 .code();
         }
         let mut status = Status::Success;

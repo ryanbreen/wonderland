@@ -245,12 +245,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 return Err(io::Error::other("cannot follow '-' by name"));
             }
             let mut file = if stdin {
-                if follow || !special {
-                    use std::os::fd::AsFd;
-                    let f = File::from(io::stdin().as_fd().try_clone_to_owned()?);
-                    f.metadata()?.is_file().then_some(f)
-                } else {
-                    None
+                let own = bu_sys::stdin_file().and_then(|f| Ok((f.metadata()?.is_file(), f)));
+                match own {
+                    Ok((regular, f)) => (regular && (follow || !special)).then_some(f),
+                    Err(e) => {
+                        if headers {
+                            header(out, path, last.is_some())?;
+                            last = Some(index)
+                        }
+                        let reason = bu_diag::file_error(&e);
+                        diag.error(format!("cannot fstat {}: {reason}", label(path)), 1);
+                        failed = true;
+                        continue;
+                    }
                 }
             } else {
                 match File::open(path) {
@@ -511,7 +518,7 @@ struct Watch<'a> {
 }
 fn label(path: &OsStr) -> String {
     if path == "-" {
-        "standard input".into()
+        "'standard input'".into()
     } else {
         bu_quote::diagnostic(path)
     }

@@ -143,7 +143,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 eprintln!("Process with pid {id} does not exist.")
             }
             Err(e) => {
-                eprintln!("prtstat: {id}: {e}");
+                eprintln!("prtstat: {id}: {}", bu_diag::file_error(&e));
                 return ExitCode::FAILURE;
             }
         }

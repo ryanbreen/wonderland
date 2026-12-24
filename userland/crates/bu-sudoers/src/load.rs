@@ -116,7 +116,7 @@ impl Loader<'_> {
                 return Ok(());
             }
             let found = (self.read)(&target, true)
-                .and_then(|_| directory_files(&target).map_err(|e| format!(": {e}")));
+                .and_then(|_| directory_files(&target).map_err(|e| format!(": {}", bu_sys::errno::reason(&e))));
             let files = match found {
                 Ok(files) => files,
                 Err(why) => {
@@ -174,7 +174,7 @@ fn directory_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Read a file, or check a directory, that only root can have written.
 pub fn trusted(path: &Path, directory: bool) -> Result<Vec<u8>, String> {
-    let failed = |e: io::Error| format!(": {e}");
+    let failed = |e: io::Error| format!(": {}", bu_sys::errno::reason(&e));
     let check = |meta: &fs::Metadata| {
         let (uid, gid, mode) = (meta.uid(), meta.gid(), meta.mode());
         if directory && !meta.is_dir() {
@@ -208,7 +208,7 @@ pub fn bounded(file: fs::File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(LIMIT + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!(": {e}"))?;
+        .map_err(|e| format!(": {}", bu_sys::errno::reason(&e)))?;
     if bytes.len() as u64 > LIMIT {
         return Err(" is larger than 1 MiB".into());
     }

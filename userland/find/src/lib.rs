@@ -84,7 +84,7 @@ impl State<'_> {
         self.origin.as_ref().map_err(|err| {
             err.raw_os_error()
                 .map(io::Error::from_raw_os_error)
-                .unwrap_or_else(|| io::Error::new(err.kind(), err.to_string()))
+                .unwrap_or_else(|| io::Error::new(err.kind(), bu_diag::file_error(&err)))
         })
     }
 
@@ -664,25 +664,28 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     let mut record = 0;
     loop {
         let path = if let Some(input) = &mut stream {
+            let label = match plan.files.as_deref().unwrap() {
+                file if file == "-" => OsStr::new("(standard input)"),
+                file => file,
+            };
+            let label = label.as_bytes().diagnostic();
             let mut bytes = Vec::new();
-            if input.read_until(0, &mut bytes)? == 0 {
-                break;
+            match input.read_until(0, &mut bytes) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) => {
+                    let reason = bu_diag::file_error(&e);
+                    DIAG.error(format!("‘{label}’: read error: {reason}"), 1);
+                    s.failed = true;
+                    break;
+                }
             }
             record += 1;
             if bytes.last() == Some(&0) {
                 bytes.pop();
             }
             if bytes.is_empty() {
-                let file = plan.files.as_deref().unwrap();
-                let label = if file == "-" {
-                    OsStr::new("(standard input)")
-                } else {
-                    file
-                };
-                eprintln!(
-                    "find: ‘{}’:{record}: invalid zero-length file name",
-                    label.as_bytes().diagnostic()
-                );
+                eprintln!("find: ‘{label}’:{record}: invalid zero-length file name");
                 s.failed = true;
                 continue;
             }
@@ -890,9 +893,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(e) => return DIAG.error(e, 1),
     };
     let mut success = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         success = search(&plan, &mut expr, out)?;
         Ok(())
     });
+    if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
+        DIAG.error(format!("‘standard output’: {reason}"), 1);
+    }
     DIAG.finish(result, u8::from(!success))
 }

@@ -281,7 +281,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         }
     }
     let [a_data, b_data] = data;
-    let mut out = io::stdout().lock();
+    let mut out = io::BufWriter::new(bu_diag::Labeled::new("standard output", bu_sys::Stdout));
     if !text && (a_data.contains(&0) || b_data.contains(&0)) {
         if a_data == b_data {
             return Ok(0);
@@ -292,6 +292,7 @@ fn run(p: Parsed) -> io::Result<u8> {
         out.write_all(b" and ")?;
         out.write_all(b.as_bytes())?;
         writeln!(out, " differ")?;
+        out.flush()?;
         return Ok(1);
     }
     let ignored = |line: &[u8]| {
@@ -305,6 +306,7 @@ fn run(p: Parsed) -> io::Result<u8> {
     let code = u8::from(diff.different());
     let Some(path) = dest else {
         out.write_all(&diff.display_columns(width, left, hide, tab, expand))?;
+        out.flush()?;
         return Ok(code);
     };
     if let Ok(target) = fs::metadata(path) {
@@ -314,7 +316,10 @@ fn run(p: Parsed) -> io::Result<u8> {
             }
         }
     }
-    let mut dest = File::create(path)?;
+    let mut dest = File::create(path).map_err(|e| {
+        let name = bu_diag::option_value(path);
+        bu_diag::labeled(name, e)
+    })?;
     let (l, r) = (diff.lines(true), diff.lines(false));
     let mut prior = 0;
     for (x, y) in diff
@@ -341,5 +346,6 @@ fn run(p: Parsed) -> io::Result<u8> {
             return Ok(2);
         }
     }
+    out.flush()?;
     Ok(code)
 }

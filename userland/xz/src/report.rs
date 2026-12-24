@@ -130,7 +130,7 @@ impl Totals {
         if c.verbose > 0 {
             self.details(&mut out, &s, c, &mut file)?
         }
-        let print = io::stdout().lock().write_all(&out);
+        let print = bu_sys::Stdout.write_all(&out);
         print.map_err(|e| io::Error::new(e.kind(), Unprinted::from(&e)))?;
         self.files += 1;
         let t = &mut self.info;
@@ -243,7 +243,7 @@ impl Totals {
         Ok(())
     }
     pub(super) fn finish(&self, c: &Command) -> io::Result<()> {
-        let mut out = io::stdout().lock();
+        let mut out = io::BufWriter::new(bu_sys::Stdout);
         if c.robot && c.mode == Mode::List {
             write!(out, "totals\t{}\t{}", fields(&self.info), self.files)?;
             if c.verbose >= 2 {
@@ -363,7 +363,7 @@ Read a dash or no files from standard input.
             }
         }
     }
-    match io::stdout().lock().write_all(out.0.as_bytes()) {
+    match bu_sys::Stdout.write_all(out.0.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             unprinted(name, &e);

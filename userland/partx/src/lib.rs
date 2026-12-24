@@ -455,7 +455,7 @@ struct Request {
     range: Option<(i64, i64)>,
 }
 
-fn fail(diag: &Diagnostics, disk: &OsStr, why: impl std::fmt::Display) -> ExitCode {
+fn fail(diag: &Diagnostics, disk: &OsStr, why: impl bu_diag::Reason) -> ExitCode {
     diag.plain_operand(disk, why)
 }
 

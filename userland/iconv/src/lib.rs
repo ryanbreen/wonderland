@@ -266,8 +266,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             if has("verbose") {
                 let _ = io::stderr().write_all(&[path.as_bytes(), b":\n"].concat());
             }
-            let Some(input) = diag.input_result(path, bu_io::input(path), &mut failed) else {
-                continue;
+            let input = match bu_io::input(path) {
+                Ok(input) => bu_diag::Labeled::new("error while reading the input", input),
+                Err(e) => {
+                    let name = bu_diag::option_value(path);
+                    diag.error(
+                        bu_diag::labeled(format!("cannot open input file `{name}'"), e),
+                        1,
+                    );
+                    failed = true;
+                    continue;
+                }
             };
             cv.convert(input, out)?;
         }

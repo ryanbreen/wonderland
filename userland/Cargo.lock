@@ -181,7 +181,6 @@ name = "basename"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -192,7 +191,6 @@ name = "basenc"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -910,6 +908,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-quote",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2295,7 +2294,6 @@ name = "cal"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
  "bu-time",
@@ -2444,7 +2442,6 @@ name = "chown"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2613,7 +2610,6 @@ dependencies = [
  "bu-choice",
  "bu-copy",
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2730,7 +2726,6 @@ version = "0.1.5"
 dependencies = [
  "bu-choice",
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -2805,7 +2800,6 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-human",
- "bu-io",
  "bu-locale",
  "bu-opt",
  "bu-quote",
@@ -2863,7 +2857,6 @@ name = "dircolors"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
  "bu-walk",
@@ -2874,7 +2867,6 @@ name = "dirname"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -2936,7 +2928,6 @@ dependencies = [
  "bu-choice",
  "bu-diag",
  "bu-human",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3025,7 +3016,6 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-fmt",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -3068,7 +3058,6 @@ name = "env"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3125,7 +3114,6 @@ version = "0.1.5"
 dependencies = [
  "bu-bytes",
  "bu-diag",
- "bu-io",
  "bu-num",
  "bu-opt",
  "bu-quote",
@@ -3482,7 +3470,6 @@ name = "getconf"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -3539,7 +3526,6 @@ name = "getopt"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -3724,7 +3710,6 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-fmt",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -3751,7 +3736,6 @@ name = "hostid"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3805,7 +3789,6 @@ name = "id"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4217,6 +4200,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-regex",
  "bu-sys",
  "bu-walk",
@@ -4278,7 +4262,6 @@ version = "0.1.1"
 dependencies = [
  "bu-bytes",
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -4304,7 +4287,6 @@ dependencies = [
  "bu-color",
  "bu-diag",
  "bu-human",
- "bu-io",
  "bu-locale",
  "bu-opt",
  "bu-quote",
@@ -4779,7 +4761,6 @@ name = "mktemp"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -4980,7 +4961,6 @@ name = "nproc"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5064,7 +5044,6 @@ name = "od"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -5269,7 +5248,6 @@ name = "printenv"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -5280,7 +5258,6 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-fmt",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5416,7 +5393,6 @@ name = "pwd"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -5485,7 +5461,6 @@ name = "realpath"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -5531,7 +5506,6 @@ name = "reset"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-screen",
  "bu-sys",
@@ -5577,7 +5551,6 @@ name = "rev"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -6185,7 +6158,6 @@ version = "0.1.1"
 dependencies = [
  "bu-accounts",
  "bu-diag",
- "bu-io",
  "bu-login",
  "bu-opt",
  "bu-proc",
@@ -6350,6 +6322,7 @@ name = "tee"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -6485,7 +6458,6 @@ name = "tput"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-screen",
  "bu-sys",
@@ -6499,7 +6471,6 @@ version = "0.1.5"
 dependencies = [
  "bu-bytes",
  "bu-diag",
- "bu-io",
  "bu-locale",
  "bu-opt",
  "bu-sys",
@@ -6592,7 +6563,6 @@ name = "tty"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6653,7 +6623,6 @@ name = "uname"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6853,7 +6822,6 @@ name = "uuidgen"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
  "bu-uuid",
@@ -6917,7 +6885,6 @@ version = "0.1.1"
 dependencies = [
  "bu-accounts",
  "bu-diag",
- "bu-io",
  "bu-login",
  "bu-opt",
  "bu-sudoers",
@@ -7061,7 +7028,6 @@ name = "which"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]
@@ -7275,7 +7241,6 @@ name = "zforce"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-io",
  "bu-opt",
  "bu-sys",
 ]

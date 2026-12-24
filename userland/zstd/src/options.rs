@@ -845,7 +845,7 @@ fn limits(list: &[u8]) -> Option<(i32, i32)> {
 fn print(text: &str) -> Result<bool> {
     match io::stdout().write_all(text.as_bytes()) {
         Ok(()) => Ok(false),
-        Err(e) => Err(refuse(1, format!("zstd: {e}\n"))),
+        Err(e) => Err(refuse(1, format!("zstd: {}\n", bu_diag::file_error(&e)))),
     }
 }
 fn help(name: &str) -> Result<bool> {

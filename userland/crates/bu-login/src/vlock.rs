@@ -155,14 +155,14 @@ fn run(parsed: &bu_opt::Parsed) -> Result<(), Vec<u8>> {
         std::io::stdin()
             .as_fd()
             .try_clone_to_owned()
-            .map_err(|e| e.to_string())?,
+            .map_err(|e| bu_diag::file_error(&e))?,
     );
     let mut console = None;
     if all {
         let number =
             session::stdin_terminal().and_then(|name| name.strip_prefix("tty")?.parse().ok());
         let locked = Console::lock(&terminal, number, new)?;
-        terminal = locked.terminal.try_clone().map_err(|e| e.to_string())?;
+        terminal = locked.terminal.try_clone().map_err(|e| bu_diag::file_error(&e))?;
         console = Some(locked);
     }
     let own = if all {
@@ -238,7 +238,7 @@ fn wait(
     user: &str,
     entries: &[Entry],
 ) -> Result<Option<i32>, String> {
-    let text = |e: std::io::Error| e.to_string();
+    let text = |e: std::io::Error| bu_diag::file_error(&e);
     let signals = [SIGHUP, SIGTERM];
     let mut input = Input::new(terminal.as_fd(), None, &signals);
     let _ignored = Held::set(&[SIGINT, SIGQUIT, SIGTSTP], Sigaction::ignore()).map_err(text)?;
@@ -298,7 +298,7 @@ fn wait(
 
 /// su asks for the password, checks it, records a refusal, and waits.
 fn wait_su(terminal: &File, message: &[u8], user: &str) -> Result<(), String> {
-    let text = |e: std::io::Error| e.to_string();
+    let text = |e: std::io::Error| bu_diag::file_error(&e);
     let input = Input::new(terminal.as_fd(), None, &[]);
     let _ignored = Held::set(&[SIGINT, SIGQUIT, SIGTSTP], Sigaction::ignore()).map_err(text)?;
     loop {

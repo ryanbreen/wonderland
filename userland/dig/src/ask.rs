@@ -378,7 +378,7 @@ impl Session {
                 if l.transfer() {
                     if let Some(s) = &mut stream {
                         s.0.set_read_timeout(Some(self.timeout))
-                            .map_err(|e| Stop::new(10, e.to_string()))?;
+                            .map_err(|e| Stop::new(10, bu_diag::file_error(&e)))?;
                     }
                     return Ok(self.transfer(&l, reply, stream, check));
                 }

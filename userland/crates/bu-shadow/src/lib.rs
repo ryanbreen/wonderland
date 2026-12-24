@@ -22,7 +22,7 @@ use std::{
 use store::*;
 
 fn ioerr(e: std::io::Error) -> String {
-    e.to_string()
+    bu_diag::file_error(&e)
 }
 fn path(v: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(v))

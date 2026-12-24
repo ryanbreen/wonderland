@@ -50,7 +50,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             if e.kind() == io::ErrorKind::NotFound {
                 eprintln!("opendir: No such file or directory")
             } else {
-                eprintln!("opendir: {e}")
+                eprintln!("opendir: {}", bu_diag::file_error(&e))
             }
             return ExitCode::FAILURE;
         }

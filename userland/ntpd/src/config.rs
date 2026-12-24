@@ -329,7 +329,7 @@ impl Reader<'_> {
                         .join(OsStr::from_bytes(name));
                     let place = self.place.clone();
                     self.include(&name, depth + 1)
-                        .map_err(|e| io::Error::new(e.kind(), format!("{place}: {e}")))?;
+                        .map_err(|e| io::Error::new(e.kind(), format!("{place}: {}", bu_diag::file_error(&e))))?;
                 }
                 b"nts" | b"crypto" => return Err(self.unauthenticated(kind)),
                 _ => match find(IGNORED, kind) {

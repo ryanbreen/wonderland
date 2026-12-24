@@ -59,7 +59,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         diag.error("ignoring non-option arguments", 0);
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             let path = match logical.then(logical_path).flatten() {
                 Some(path) => path,
                 None => std::env::current_dir()?.canonicalize()?,

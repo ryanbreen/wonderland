@@ -265,7 +265,7 @@ fn denied(call: &str, e: io::Error) -> io::Error {
     if e.raw_os_error() == Some(bu_sys::errno::EPERM) {
         io::Error::other(format!("{call}: operation not permitted"))
     } else {
-        io::Error::other(format!("{call}: {e}"))
+        io::Error::other(format!("{call}: {}", bu_diag::file_error(&e)))
     }
 }
 
@@ -280,7 +280,7 @@ fn correct(c: Correction, saved: &mut Option<Instant>) -> io::Result<()> {
     // Each step reaches the RTC; while slewing, it is written once in eleven minutes.
     if step || saved.is_none_or(|at| at.elapsed() >= RTC_INTERVAL) {
         if let Err(e) = rtc::write(std::path::Path::new(RTC)) {
-            let _ = writeln!(io::stderr(), "ntpd: {RTC}: {e}");
+            let _ = writeln!(io::stderr(), "ntpd: {RTC}: {}", bu_diag::file_error(&e));
         }
         *saved = Some(Instant::now());
     }
@@ -321,7 +321,7 @@ fn synchronize(config: Config, quit: bool, gate: bool) -> io::Result<()> {
                 if dhcp && peers.iter().all(|p| p.disabled) {
                     peers.clear();
                 }
-                let _ = bu_syslog::local(100, b"ntpd", e.to_string().as_bytes());
+                let _ = bu_syslog::local(100, b"ntpd", bu_diag::file_error(&e).as_bytes());
             }
         }
         // An iburst goes to the first servers polled.

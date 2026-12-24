@@ -40,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         files.push(OsStr::new("-"));
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let result = bu_io::input(file).and_then(|mut input| {
                 let mut sum = 0u32;

@@ -33,14 +33,7 @@ pub(super) fn allowed(path: &Path, o: &Config, read: bool) -> io::Result<()> {
 pub(super) fn directory(path: &Path) -> io::Error {
     options::complain("\"", path.as_os_str().as_bytes(), "\" is a directory")
 }
-/// An error without the number that std adds to it.
-pub(super) fn plain(e: &io::Error) -> String {
-    let text = e.to_string();
-    match text.find(" (os error") {
-        Some(i) => text[..i].into(),
-        None => text,
-    }
-}
+pub(super) use bu_diag::file_error as plain;
 pub(super) fn reading(path: &Path, e: &io::Error) -> io::Error {
     options::complain(
         "Error reading ",

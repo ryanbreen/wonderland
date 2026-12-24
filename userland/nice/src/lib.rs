@@ -85,13 +85,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             return 125.into();
         }
         return match getpriority(Process, 0) {
-            Ok(n) => {
-                let mut out = bu_diag::Reports::default();
-                out.line(format_args!("{n}"));
-                out.finish(&bu_diag::Diagnostics("nice"), ExitCode::SUCCESS)
-            }
+            Ok(n) => match bu_diag::stdout(|out| writeln!(out, "{n}")) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => bu_diag::Diagnostics("nice").error(e, 125),
+            },
             Err(e) => {
-                eprintln!("nice: {e}");
+                eprintln!("nice: {}", bu_diag::file_error(&e));
                 125.into()
             }
         };
@@ -99,12 +98,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let old = match getpriority(Process, 0) {
         Ok(n) => n,
         Err(e) => {
-            eprintln!("nice: {e}");
+            eprintln!("nice: {}", bu_diag::file_error(&e));
             return 125.into();
         }
     };
     if let Err(e) = setpriority(Process, 0, old + adjustment.unwrap_or(10)) {
-        eprintln!("nice: cannot set niceness: {e}");
+        eprintln!("nice: cannot set niceness: {}", bu_diag::file_error(&e));
         if e.kind() != io::ErrorKind::PermissionDenied {
             return 125.into();
         }
@@ -112,7 +111,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let e = bu_sys::preserve_sigpipe(&mut Command::new(&cmd))
         .args(args)
         .exec();
-    error("cannot run ", cmd.as_encoded_bytes(), &format!(": {e}"));
+    error("cannot run ", cmd.as_encoded_bytes(), &format!(": {}", bu_diag::file_error(&e)));
     if e.kind() == io::ErrorKind::NotFound {
         127.into()
     } else {

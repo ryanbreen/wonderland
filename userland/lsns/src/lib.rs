@@ -512,7 +512,7 @@ fn list(given: &Options<'_>, root: &Path, kernel: &mut dyn Kernel, out: &mut dyn
     let table = Table { name: "namespaces", columns, rows, tree };
     table
         .print(out, given.format, !given.no_headings)
-        .map_err(|e| Some(format!("write error: {}", bu_diag::file_error(&e))))
+        .map_err(|e| Some(bu_diag::write_error(&e)))
 }
 
 fn filter(text: &[u8]) -> Result<bu_filter::Filter, Failure> {
@@ -524,7 +524,7 @@ fn filter(text: &[u8]) -> Result<bu_filter::Filter, Failure> {
             .ok_or_else(|| io::Error::other(format!("{unknown}{}", String::from_utf8_lossy(word))))
     };
     bu_filter::parse(text, &column).map_err(|e| {
-        let reason = e.to_string();
+        let reason = bu_diag::file_error(&e);
         Some(if reason.starts_with(unknown) {
             format!("{reason}\n{NAME}: failed to initialize filter")
         } else {

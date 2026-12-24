@@ -436,7 +436,7 @@ pub fn run(args: &[OsString], zone: &Zone, now: i64, out: &mut dyn Write, err: &
             let _ = out.flush();
             fail(err, "Possible overflow of time_t!  Can't continue.")
         }
-        Err(Stop::Write(e)) => fail(err, format_args!("write error: {}", bu_diag::file_error(&e))),
+        Err(Stop::Write(e)) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

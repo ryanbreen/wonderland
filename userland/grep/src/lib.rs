@@ -4,7 +4,7 @@ mod options;
 mod output;
 mod search;
 
-use bu_diag::{file_error, Diagnostics, TROUBLE};
+use bu_diag::{file_error, write_error, Diagnostics, TROUBLE};
 use bu_walk::{Disk, Event, FileSystem, Follow, Node};
 pub use options::TABLE as OPTIONS;
 use options::{Binary, Dirs, Options};
@@ -208,7 +208,7 @@ impl<W: Write> Run<'_, W> {
         // description back just after the last selected record, even with -A.
         let o = self.opts;
         let input_file = if file == "-" {
-            io::stdin().as_fd().try_clone_to_owned().map(fs::File::from)
+            bu_sys::stdin_file()
         } else {
             fs::File::open(file)
         };
@@ -474,7 +474,7 @@ Try 'grep --help' for more information."
         Err(e) => return diag.error(e, TROUBLE),
     };
     let mut status = 1;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         let mut state = Run {
             opts: &o,
             search,
@@ -506,6 +506,6 @@ Try 'grep --help' for more information."
     });
     match result {
         Ok(()) => status.into(),
-        Err(e) => diag.error(format!("write error: {}", file_error(&e)), TROUBLE),
+        Err(e) => diag.error(write_error(&e), TROUBLE),
     }
 }

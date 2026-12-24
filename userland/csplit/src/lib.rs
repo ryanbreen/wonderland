@@ -177,11 +177,7 @@ impl Outputs<'_> {
         }
         let path = self.path(self.created);
         let mut f = BufWriter::new(File::create(&path).map_err(|e| {
-            io::Error::other(format!(
-                "{}: {}",
-                bu_quote::diagnostic(&path),
-                bu_diag::file_error(&e)
-            ))
+            bu_diag::labeled(bu_diag::input_name(&path), e)
         })?);
         self.created += 1;
         let result = action(&mut f);
@@ -201,7 +197,7 @@ impl Outputs<'_> {
 // Retain only the lookbehind required by a negative offset. The next
 // search may start beyond the first line still waiting to be written.
 struct Input {
-    reader: Box<dyn BufRead>,
+    reader: bu_diag::Labeled<Box<dyn BufRead>>,
     pending: VecDeque<Vec<u8>>,
     first: usize,
     search: usize,
@@ -378,15 +374,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let reader = match bu_io::input(file) {
         Ok(r) => r,
-        Err(e) => return diag.operand(file, bu_diag::file_error(&e)),
+        Err(e) if *file == "-" => return diag.error(bu_diag::labeled("read error", e), 1),
+        Err(e) => {
+            let name = bu_quote::diagnostic(file);
+            return diag.error(
+                bu_diag::labeled(format!("cannot open {name} for reading"), e),
+                1,
+            );
+        }
     };
     let mut input = Input {
-        reader,
+        reader: bu_diag::Labeled::new("read error", reader),
         pending: VecDeque::new(),
         first: 1,
         search: 1,
     };
-    let result = bu_io::stdout(|counts| {
+    let result = bu_diag::stdout(|counts| {
         for pattern in cuts {
             for rep in 0..=pattern.repeats.unwrap_or(usize::MAX) {
                 let mut more = true;

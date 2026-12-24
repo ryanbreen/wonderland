@@ -283,7 +283,7 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
         style.clip |= multi;
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for group in files.chunks(if style.merge { files.len() } else { 1 }) {
             let mut inputs = Vec::new();
             // Repeated dashes take their lines from the same standard input.
@@ -296,11 +296,13 @@ fn run(args: &[OsString]) -> Result<ExitCode, ExitCode> {
                 }
                 match bu_io::input(path) {
                     Ok(input) => {
+                        let mut name = bu_diag::input_name(path);
                         if path == "-" {
                             stdin = Some(inputs.len());
+                            name = "'standard input'".into();
                         }
                         columns.push(inputs.len());
-                        inputs.push(input);
+                        inputs.push(Box::new(bu_diag::Labeled::new(name, input)) as Input);
                     }
                     Err(e) => {
                         failed = true;

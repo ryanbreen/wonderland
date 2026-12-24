@@ -114,7 +114,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .filter(|p| p.is_absolute());
     let abbreviate = has("show-tilde") && bu_sys::user_ids().0 != 0;
     let mut failures = 0u8;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for arg in parsed.operands {
             let direct = arg.as_bytes().contains(&b'/');
             let mut found = false;

@@ -564,7 +564,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return DIAG.usage("missing operand", 1);
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for operand in parsed.operands {
             let path = Path::new(operand);
             if volume && path == Path::new("-") {

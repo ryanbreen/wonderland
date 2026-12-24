@@ -67,7 +67,7 @@ impl Front {
     /// The console to act on (see [`keyboard`]).
     pub fn console(&self, device: Option<&OsStr>) -> Result<Console, ExitCode> {
         keyboard(device).map_err(|e| {
-            let _ = writeln!(io::stderr(), "{e}");
+            let _ = writeln!(io::stderr(), "{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         })
     }

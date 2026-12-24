@@ -316,7 +316,7 @@ fn run(args: &[OsString], kernel: &mut dyn Kernel, out: &mut dyn Write, err: &mu
             return 1;
         }
         Err(Failure::Follow(e)) => format!("cannot follow the children of {pid}: {}", bu_diag::file_error(&e)),
-        Err(Failure::Output(e)) => format!("write error: {}", bu_diag::file_error(&e)),
+        Err(Failure::Output(e)) => bu_diag::write_error(&e),
     };
     fail(OsStr::new(&message), "")
 }

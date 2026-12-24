@@ -54,12 +54,12 @@ pub fn restore() -> Result<(), String> {
                 bu_sys::errno::ENXIO
             )
         } else {
-            format!("/dev/tty: {error}")
+            format!("/dev/tty: {}", bu_diag::file_error(&error))
         }
     })?;
     apply(tty.as_fd(), true)?;
     tty.write_all(RIS)
-        .map_err(|error| format!("write: {error}"))
+        .map_err(|error| format!("write: {}", bu_diag::file_error(&error)))
 }
 
 fn terminal_error(e: std::io::Error) -> (u8, String) {
@@ -68,7 +68,7 @@ fn terminal_error(e: std::io::Error) -> (u8, String) {
             10,
             "terminal attributes: No such device or address\n".into(),
         ),
-        _ => (1, format!("terminal attributes: {e}")),
+        _ => (1, format!("terminal attributes: {}", bu_diag::file_error(&e))),
     }
 }
 
@@ -114,7 +114,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         if let Err((status, reason)) = initialize(true) {
             return bu_diag::Diagnostics("reset").error(reason, status);
         }
-        return bu_diag::Diagnostics("reset").finish(bu_io::stdout(|out| out.write_all(RIS)), 0);
+        return bu_diag::Diagnostics("reset").finish(bu_diag::stdout(|out| out.write_all(RIS)), 0);
     }
     if let Err(error) = restore() {
         return bu_diag::Diagnostics("reset").error(error, 1);

@@ -61,7 +61,7 @@ impl Row {
     }
 }
 struct Source<'a> {
-    lines: Split<Box<dyn BufRead>>,
+    lines: Split<bu_diag::Labeled<Box<dyn BufRead>>>,
     name: &'a std::ffi::OsStr,
     key: usize,
     sep: Option<&'a [u8]>,
@@ -330,7 +330,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut sources = Vec::new();
     for (i, f) in [left, right].into_iter().enumerate() {
         let input = match bu_io::input(f) {
-            Ok(r) => r,
+            Ok(r) => bu_diag::Labeled::new("read error", r),
+            Err(e) if *f == "-" => return diag.error(bu_diag::labeled("read error", e), 1),
             Err(e) => {
                 return diag.error(
                     format!("{}: {}", bu_diag::input_name(f), bu_diag::file_error(&e)),
@@ -349,7 +350,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             current: None,
         })
     }
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for (i, src) in sources.iter_mut().enumerate() {
             src.advance()?;
             cfg.widths[i] = src.current.as_ref().map_or(0, |row| row.fields.len())

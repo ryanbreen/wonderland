@@ -527,6 +527,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else if paths.is_empty() {
         paths.push(".".into());
     }
-    let result = bu_io::stdout(|out| walk(&settings, &paths, out, &mut status));
+    let result = bu_diag::stdout(|out| walk(&settings, &paths, out, &mut status));
     DIAG.finish(result, status)
 }

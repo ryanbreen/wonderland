@@ -112,7 +112,7 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
         let status = match watch(start, slave, &theirs, (keyboard, wants), mask) {
             Ok(()) => 0,
             Err(e) => {
-                super::complain(start.name, &[e.to_string().as_bytes()]);
+                super::complain(start.name, &[bu_diag::file_error(&e).as_bytes()]);
                 1
             }
         };

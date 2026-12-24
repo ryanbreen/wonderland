@@ -417,7 +417,7 @@ pub fn run_with_args(
         return d.usage("missing file operand", 1);
     }
     let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for file in files {
             let root = Path::new(file);
             let mut visit = |path: &Path, event: io::Result<Event>| {

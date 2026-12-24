@@ -546,13 +546,10 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             File::create(path).map_err(|e| failure("open", path, e))?,
             |w| send(w),
         )?
-    } else if let Err(e) = bu_io::stdout(|w| send(w)) {
-        if e.raw_os_error() == Some(bu_sys::errno::EBADF) {
+    } else if let Err(e) = bu_diag::stdout(|w| send(w)) {
+        if let Some(reason) = bu_diag::write_reason(&e) {
             Diagnostics("sort").error(
-                format_args!(
-                    "fflush failed: 'standard output': {}",
-                    bu_diag::file_error(&e)
-                ),
+                format_args!("fflush failed: 'standard output': {reason}"),
                 2,
             );
             return Err(io::Error::other("write error"));

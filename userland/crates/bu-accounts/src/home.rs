@@ -194,7 +194,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
         (user, group)
     };
     let mut failed = Vec::new();
-    let mut note = |path: &Path, why| failed.push(format!("{}: {why}", path.display()));
+    let mut note = |path: &Path, why| failed.push(format!("{}: {}", path.display(), bu_sys::errno::reason(&why)));
     let mut open = Vec::new();
     match top.try_clone().and_then(|dir| Frozen::new(dir, path.clone())) {
         Ok(dir) => open.push(dir),

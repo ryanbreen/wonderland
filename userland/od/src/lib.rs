@@ -540,7 +540,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let status = std::cell::Cell::new(0);
     d.finish(
-        bu_sys::default_sigpipe().and_then(|()| bu_io::stdout(|out| dump(&status, p, out))),
+        bu_sys::default_sigpipe().and_then(|()| bu_diag::stdout(|out| dump(&status, p, out))),
         status.get(),
     )
 }
