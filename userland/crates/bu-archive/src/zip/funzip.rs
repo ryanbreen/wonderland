@@ -15,6 +15,8 @@ a password. The terminal asks for it if it is not there.";
 const PIECE: usize = 1 << 16;
 
 const FORMAT: &str = "invalid compressed data--format violated";
+const CRC: &str = "invalid compressed data--crc error";
+const LENGTH: &str = "invalid compressed data--length error";
 
 fn stop(reason: &str, status: u8) -> io::Error {
     let line = format!("funzip error: {reason}\n");
@@ -36,8 +38,6 @@ struct Clear<R> {
     /// The next bytes of the input as plain text.
     plain: Vec<u8>,
     used: usize,
-    /// How many bytes were used in all.
-    total: u64,
 }
 impl<R: BufRead> Read for Clear<R> {
     fn read(&mut self, data: &mut [u8]) -> Result<usize> {
@@ -60,7 +60,6 @@ impl<R: BufRead> BufRead for Clear<R> {
     }
     fn consume(&mut self, n: usize) {
         self.used += if self.keys.is_some() { n } else { 0 };
-        self.total += n as u64;
         self.input.consume(n);
     }
 }
@@ -182,18 +181,20 @@ impl Header {
             return Err(stop("gzip file not deflated", 3));
         }
         let flags = h[1];
+        let mut all = [&[31, 139], &h[..]].concat();
         if flags & 4 != 0 {
             let len = some(r, 2, FORMAT, 4)?;
-            some(r, short(&len, 0).into(), FORMAT, 4)?;
+            all.extend_from_slice(&len);
+            all.extend(some(r, short(&len, 0).into(), FORMAT, 4)?);
         }
         for bit in [8, 16] {
             if flags & bit != 0 {
-                let mut text = Vec::new();
-                r.read_until(0, &mut text)?;
+                r.read_until(0, &mut all)?;
             }
         }
-        if flags & 2 != 0 {
-            some(r, 2, FORMAT, 4)?;
+        // The low half of the CRC of all that is in front of it.
+        if flags & 2 != 0 && short(&some(r, 2, FORMAT, 4)?, 0) != bu_crc::crc32(0, &all) as u16 {
+            return Err(stop(CRC, 4));
         }
         Ok(Self {
             gzip: true,
@@ -227,9 +228,13 @@ impl Header {
                     self.crc = number(r)?;
                 }
                 // The packed size counts for nothing.
-                let sizes = if self.big { 4 } else { 2 };
-                let sizes = (0..sizes).map(|_| number(r)).collect::<Result<Vec<_>>>()?;
-                self.size = sizes[sizes.len() / 2].into();
+                let mut size = || -> Result<u64> {
+                    let low = number(r)?;
+                    let high = if self.big { number(r)? } else { 0 };
+                    Ok(u64::from(high) << 32 | u64::from(low))
+                };
+                size()?;
+                self.size = size()?;
                 Ok(())
             };
             read().map_err(|err| cut(err, "zipfile ended prematurely"))?;
@@ -272,7 +277,6 @@ fn first(input: impl Read, out: impl Write, password: Option<Vec<u8>>) -> Result
         keys,
         plain: Vec::new(),
         used: 0,
-        total: 0,
     };
     let mut out = Pieces {
         out,
@@ -317,14 +321,30 @@ fn first(input: impl Read, out: impl Write, password: Option<Vec<u8>>) -> Result
     out.out.flush()?;
     header.trailer(&mut r)?;
     if out.crc != header.crc {
-        return Err(stop("invalid compressed data--crc error", 4));
+        return Err(stop(CRC, 4));
     }
-    if out.size as u32 != header.size as u32 {
-        return Err(stop("invalid compressed data--length error", 4));
+    // A size of 32 bits is the low half.
+    let all = if header.big {
+        u64::MAX
+    } else {
+        u32::MAX.into()
+    };
+    if out.size & all != header.size {
+        return Err(stop(LENGTH, 4));
+    }
+    if header.gzip {
+        // Its writer can keep the pipe open, so don't wait for more.
+        return Ok(());
     }
     let mut next = Vec::new();
     r.take(4).read_to_end(&mut next)?;
-    if !header.gzip && next == b"PK\x03\x04" {
+    // In front of a stored member that went to a pipe, 0 stands for a size that
+    // was not known. Only if the member is empty is its descriptor right here,
+    // with a header behind it. Zeros in the data look like a descriptor too.
+    if header.method == 0 && header.described && out.size == 0 && !next.starts_with(b"PK") {
+        return Err(stop(LENGTH, 4));
+    }
+    if next == b"PK\x03\x04" {
         eprintln!("funzip warning: zipfile has more than one entry--rest ignored");
     }
     Ok(())
@@ -362,4 +382,91 @@ fn a_streamed_member_is_read_whole() {
         out,
         include_bytes!("../../../../zip/suite/inputs/stream.in")
     );
+}
+
+/// A local header with these flags, method, and sizes, for a member without a name.
+#[cfg(test)]
+fn local(flags: u8, method: u8, big: bool) -> Vec<u8> {
+    let mut h = [b"PK\x03\x04\x2d\0", &[flags, 0, method][..], &[0; 21]].concat();
+    if big {
+        h[18..26].fill(255);
+        h[28] = 20;
+        h.extend([1, 0, 16, 0]);
+        h.extend([0; 16]);
+    }
+    h
+}
+
+/// Its header has no size, and the zeros in it are no descriptor.
+#[test]
+fn a_streamed_stored_member_is_not_taken_for_an_empty_one() {
+    for big in [false, true] {
+        let head = local(8, 0, big);
+        let size = if big { 16 } else { 8 };
+        let empty = [
+            &head[..],
+            b"PK\x07\x08",
+            &[0; 4],
+            &vec![0; size],
+            b"PK\x01\x02",
+        ]
+        .concat();
+        let mut out = Vec::new();
+        first(&empty[..], &mut out, None).unwrap();
+        for zeros in [16, 24, 100_000] {
+            let zeros = [&head[..], &vec![0; zeros], b"PK\x07\x08 and so on"].concat();
+            assert!(first(&zeros[..], &mut out, None).is_err());
+        }
+        assert!(out.is_empty());
+    }
+}
+
+/// `text` as one block of deflate that is stored.
+#[cfg(test)]
+fn block(text: &[u8]) -> Vec<u8> {
+    let n = text.len() as u16;
+    [&[1], &n.to_le_bytes()[..], &(!n).to_le_bytes(), text].concat()
+}
+
+#[test]
+fn both_halves_of_a_size_count() {
+    let text = b"hello";
+    let end = |high: u32| {
+        let crc = bu_crc::crc32(0, text);
+        let parts = [0x0807_4b50, crc, 10, 0, 5, high].map(u32::to_le_bytes);
+        [&local(8, 8, true), &block(text), parts.as_flattened()].concat()
+    };
+    first(&end(0)[..], io::sink(), None).unwrap();
+    assert!(first(&end(1)[..], io::sink(), None).is_err());
+}
+
+/// A pipe that stays open after the member would block.
+#[cfg(test)]
+struct Open;
+#[cfg(test)]
+impl Read for Open {
+    fn read(&mut self, _: &mut [u8]) -> Result<usize> {
+        panic!("nothing is behind the member");
+    }
+}
+
+#[test]
+fn a_gzip_member_ends_with_its_trailer_and_its_header_is_checked() {
+    let text = b"hello";
+    let head = [31, 139, 8, 2, 0, 0, 0, 0, 0, 3];
+    let member = |sum: u16| {
+        let end = [bu_crc::crc32(0, text), 5].map(u32::to_le_bytes);
+        [
+            &head,
+            &sum.to_le_bytes()[..],
+            &block(text),
+            end.as_flattened(),
+        ]
+        .concat()
+    };
+    let sum = bu_crc::crc32(0, &head) as u16;
+    let mut out = Vec::new();
+    first(member(sum).chain(Open), &mut out, None).unwrap();
+    assert_eq!(out, text);
+    assert!(first(&member(!sum)[..], io::sink(), None).is_err());
 }

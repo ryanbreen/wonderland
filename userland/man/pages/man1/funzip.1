@@ -26,11 +26,14 @@ this is an option only if it is alone, and otherwise a password.
 .SH LIMITS
 A member with AES, or packed with another method, is refused. Use
 .BR unzip (1).
-A stored member needs its size in front of the data, so one that was itself written to a pipe gives an error.
+A stored member needs its size in front of the data, so one that was itself written to a pipe gives an error
+unless it is empty.
 .PP
 The original accepts some damaged input that this one refuses: data that end one byte too early, and a stored
-member that is cut. This one reads a checksum of the header in a gzip file, and a descriptor without a
-signature, which the original refuses. It also reports a failure to write to standard output.
+member that is cut. For a stored member that was written to a pipe, the original can end with success and no
+output, or write without an end. This one verifies the checksum of the header in a gzip file, and reads a descriptor
+without a signature or with sizes of 64 bits, all of which the original refuses. It also reports a failure to
+write to standard output.
 .SH EXAMPLES
 .EX
 curl \-s https://www.example.com/data.zip | funzip | head
