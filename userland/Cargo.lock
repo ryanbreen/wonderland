@@ -4669,6 +4669,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+ "chown",
 ]
 
 [[package]]

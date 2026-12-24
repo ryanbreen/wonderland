@@ -163,6 +163,8 @@ struct Install {
     directory: bool,
     leading: bool,
     mode: Option<u32>,
+    /// What the same option asks of a directory.
+    made: Option<chown::Made>,
     owner: Option<u32>,
     group: Option<u32>,
 }
@@ -174,6 +176,7 @@ impl Install {
         if path.as_os_str().is_empty() {
             return Ok(());
         }
+        let old = path.is_dir();
         let mut missing = Vec::new();
         for p in path.ancestors() {
             if p.as_os_str().is_empty() || p.is_dir() {
@@ -189,7 +192,8 @@ impl Install {
                 })
             }
             if p != path || !self.directory {
-                fs::set_permissions(p, fs::Permissions::from_mode(0o755))?
+                let inherited = unix::MetadataExt::mode(&fs::metadata(p)?) & 0o2000;
+                fs::set_permissions(p, fs::Permissions::from_mode(0o755 | inherited))?
             }
         }
         if self.directory {
@@ -197,7 +201,13 @@ impl Install {
                 unix::chown(path, self.owner, self.group)
                     .map_err(|e| io::Error::new(e.kind(), OwnershipError(e)))?
             }
-            fs::set_permissions(path, fs::Permissions::from_mode(self.bits()))?;
+            let now = unix::MetadataExt::mode(&fs::metadata(path)?) & 0o7777;
+            let bits = match self.made {
+                Some(made) if old => made.again(now),
+                Some(made) => made.full(now),
+                None => 0o755,
+            };
+            fs::set_permissions(path, fs::Permissions::from_mode(bits))?;
         }
         Ok(())
     }
@@ -449,7 +459,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "one-file-system" => opts.one_file_system = true,
             "no-copy" => opts.rename_only = true,
             "mode" => match chown::mode(s, 0, false, 0) {
-                Some(n) => install.mode = Some(n),
+                Some(n) => {
+                    install.mode = Some(n);
+                    install.made = chown::Made::new(s, 0, 0)
+                }
                 None => return d.error(format!("invalid mode {}", bu_quote::locale(s)), 1),
             },
             "owner" => match chown::user(o.value.unwrap()) {

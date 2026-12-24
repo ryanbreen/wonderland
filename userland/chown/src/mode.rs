@@ -1,16 +1,23 @@
-//! Evaluate each operation against the result of the preceding operation.
-pub fn mode(text: &str, mut current: u32, directory: bool, mask: u32) -> Option<u32> {
+/// The mode that `text` makes of `current`.
+pub fn mode(text: &str, current: u32, directory: bool, mask: u32) -> Option<u32> {
+    change(text, current, directory, mask).map(|(mode, _)| mode)
+}
+
+/// The mode that `text` makes of `current`, and the bits that the text decides. Each
+/// operation starts from the result of the one before.
+fn change(text: &str, mut current: u32, directory: bool, mask: u32) -> Option<(u32, u32)> {
+    let mut named = 0;
     let digits = text.strip_prefix(['+', '-', '=']).unwrap_or(text);
     if digits.starts_with(|c: char| c.is_ascii_digit()) {
         let bits = u32::from_str_radix(digits, 8)
             .ok()
             .filter(|n| *n <= 0o7777)?;
         return Some(match text.as_bytes()[0] {
-            b'+' => current | bits,
-            b'-' => current & !bits,
-            b'=' => bits,
-            _ if directory && digits.len() < 5 => bits | (current & 0o6000),
-            _ => bits,
+            b'+' => (current | bits, bits),
+            b'-' => (current & !bits, bits),
+            b'=' => (bits, 0o7777),
+            _ if directory && digits.len() < 5 => (bits | (current & 0o6000), bits | 0o1777),
+            _ => (bits, 0o7777),
         });
     }
     for clause in text.split(',') {
@@ -72,6 +79,7 @@ pub fn mode(text: &str, mut current: u32, directory: bool, mask: u32) -> Option<
             if who == 0 {
                 bits &= !mask
             }
+            named |= if op == b'=' { affected } else { bits };
             current = match op {
                 b'+' => current | bits,
                 b'-' => current & !bits,
@@ -79,5 +87,52 @@ pub fn mode(text: &str, mut current: u32, directory: bool, mask: u32) -> Option<
             };
         }
     }
-    Some(current)
+    Some((current, named))
+}
+
+/// What `text` asks of a directory that a command makes.
+#[derive(Clone, Copy)]
+pub struct Made {
+    /// The mode asked for.
+    mode: u32,
+    /// The bits of it that the text decides.
+    named: u32,
+}
+impl Made {
+    /// `current` is the mode that symbolic operations start from.
+    pub fn new(text: &str, current: u32, mask: u32) -> Option<Self> {
+        change(text, current, true, mask).map(|(mode, named)| Self { mode, named })
+    }
+    /// A mode without a text.
+    pub fn plain(mode: u32) -> Self {
+        Self { mode, named: 0o777 }
+    }
+    /// Whether the text needs a second step, for a bit that mkdir(2) does not take.
+    pub fn special(self) -> bool {
+        (self.mode | self.named & 0o6000) & 0o7000 != 0
+    }
+    /// The mode to make the directory with. Before a second step, nobody else may
+    /// write to it.
+    pub fn first(self) -> u32 {
+        self.mode & if self.special() { 0o755 } else { 0o777 }
+    }
+    /// The mode to give a directory that was there before and has `now`.
+    pub fn again(self, now: u32) -> u32 {
+        now & !self.named | self.mode & self.named
+    }
+    /// The asked mode, and the special bits of `made` that the text does not name, such
+    /// as a set-group-ID bit from the parent.
+    pub fn full(self, made: u32) -> u32 {
+        self.mode | made & 0o6000 & !self.named
+    }
+    /// The mode to give a directory that was made with `first` and has `made`. The
+    /// reference sets every bit when one that the text names is missing, other than a
+    /// sticky bit alone: after `+t` it leaves the group and the others without `w`.
+    pub fn rest(self, made: u32) -> Option<u32> {
+        match (made ^ self.mode) & self.named & 0o7777 {
+            0 => None,
+            0o1000 => Some(self.again(made)),
+            _ => Some(self.full(made)),
+        }
+    }
 }
