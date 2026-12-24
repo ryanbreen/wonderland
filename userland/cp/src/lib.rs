@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_choice::{choose, Choices};
 use bu_copy::{
-    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse,
+    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse, Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
@@ -119,25 +119,40 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
         ));
     })
 }
-fn preserve(opts: &mut Options, list: &str, enable: bool) -> Result<(), String> {
+fn preserve(
+    opts: &mut Options,
+    context: &mut bool,
+    list: &str,
+    enable: bool,
+) -> Result<(), String> {
     let p = &mut opts.preserve;
-    let option = if enable { "--preserve" } else { "--no-preserve" };
+    let option = if enable {
+        "--preserve"
+    } else {
+        "--no-preserve"
+    };
     for part in list.split(',') {
         match choose(option, part, PRESERVE)? {
             "mode" => (p.mode, opts.default_mode) = (enable, !enable),
             "ownership" => p.ownership = enable,
             "timestamps" => p.timestamps = enable,
             "links" => p.links = enable,
-            "all" => {
+            "xattr" if enable => p.xattr = Xattr::Require,
+            "xattr" => p.xattr = Xattr::No,
+            "context" => *context = enable,
+            _ => {
+                let xattr = p.xattr;
                 *p = if enable {
                     Preserve::ALL
                 } else {
                     Preserve::default()
                 };
+                // -a stays quiet, and an explicit "xattr" still fails.
+                if enable && xattr != Xattr::No {
+                    p.xattr = xattr;
+                }
                 opts.default_mode = !enable;
             }
-            _ if !enable => (),
-            name => return Err(format!("cannot preserve {name}")),
         }
     }
     Ok(())
@@ -308,6 +323,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     let mut install = Install::default();
     let (mut verbose, mut parents, mut literal, mut backup, mut strip, mut fail_skip) =
         (false, false, false, false, false, false);
+    let mut context = false;
     let (mut control, mut suffix, mut target, mut follow) = (None, None, None, None);
     for o in parsed.options {
         let val = match o.name {
@@ -336,7 +352,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "archive" => {
                 opts.recursive = true;
                 follow = Some(Follow::Physical);
+                let required = opts.preserve.xattr == Xattr::Require;
                 opts.preserve = Preserve::ALL;
+                opts.preserve.xattr = if required {
+                    Xattr::Require
+                } else {
+                    Xattr::Quiet
+                };
                 opts.default_mode = false;
             }
             "recursive" | "r" => opts.recursive = true,
@@ -350,6 +372,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "p" | "preserve" | "no-preserve" => {
                 if let Err(e) = preserve(
                     &mut opts,
+                    &mut context,
                     val.unwrap_or("mode,ownership,timestamps"),
                     o.name != "no-preserve",
                 ) {
@@ -465,6 +488,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     if opts.clone && opts.sparse != Sparse::Auto {
         return d.usage("--reflink can be used only with --sparse=auto", 1);
     }
+    if context {
+        let text = "cannot preserve security context without an SELinux-enabled kernel";
+        return d.error(text, 1);
+    }
     let mut files = parsed.operands;
     if files.is_empty() {
         return d.usage("missing file operand", 1);
@@ -568,6 +595,12 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         return d.usage("with --parents, the destination must be a directory", 1);
     }
     opts.parents = parents;
+    opts.named = !directory;
+    opts.warn = Some(if moving {
+        |text| _ = Diagnostics("mv").error(text, 0)
+    } else {
+        |text| _ = Diagnostics("cp").error(text, 0)
+    });
     let default_move = moving && opts.overwrite == Overwrite::Replace;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;

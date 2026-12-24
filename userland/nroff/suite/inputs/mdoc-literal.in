@@ -1,0 +1,29 @@
+.Dd January 1, 2020
+.Dt FOO 3
+.Os
+.Sh A
+.Bd -literal
+    ab	c
+  a	b
+	a	b
+    abcdef	c
+  	a	b
+.Ed
+.Bd -unfilled
+    ab	c
+  a	b
+	a	b
+    abcdef	c
+  	a	b
+.Ed
+    ab	c
+  a	b
+	a	b
+    abcdef	c
+  	a	b
+.nf
+    ab	c
+  a	b
+	a	b
+    abcdef	c
+  	a	b

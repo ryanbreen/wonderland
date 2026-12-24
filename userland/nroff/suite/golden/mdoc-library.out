@@ -1,0 +1,53 @@
+_F_O_O(3)                      Library Functions Manual                    _F_O_O(3)
+
+NNAAMMEE
+       foo, bar — do things
+
+LLIIBBRRAARRYY
+       Standard C Library (libc, -lc)
+
+SSYYNNOOPPSSIISS
+       ##iinncclluuddee <<ssttddiioo..hh>>
+       ##iinncclluuddee <<ssttddlliibb..hh>>
+       ##ddeeffiinnee XX
+
+       _e_x_t_e_r_n _i_n_t _x;
+       _i_n_t _y
+
+       _i_n_t
+       ffoooo(_i_n_t _a, _c_h_a_r _*_b);
+
+       _s_t_r_u_c_t _v_e_r_y___l_o_n_g___n_a_m_e _*
+       bbaarr(_i_n_t         _a_a_a_a_a_a_a_a_a_a_a_a_a_a_a,        _c_h_a_r        _*_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b,
+           _s_t_r_u_c_t _f_o_o _*_c_c_c_c_c_c_c_c_c_c_c_c_c_c_c, _i_n_t _d);
+
+       bbaazz(_v_o_i_d);
+
+       _v_o_i_d
+       qquuxx(_i_n_t _a, _i_n_t _b);
+       ddeevviiccee ffoooo
+       ffoooo --aa
+       bbaarr [--aabbcc _d_e_f] [--aabbcc _d_e_f] [--aabbcc _d_e_f] [--aabbcc _d_e_f] [--aabbcc _d_e_f] [--aabbcc _d_e_f]
+
+       xx text
+
+DDEESSCCRRIIPPTTIIOONN
+       ‘’.  ‘’.  (), .  .  --.  _f_i_l_e _._._..  [].
+       _a:_b_ctext here more --dd_e _f _u_s_e_r @_h_o_s_t next
+       X, _T_i_t_l_e.  after _i_n_t ffoooo(_i_n_t _a, _b), c qquuxx(_i_n_t _a, _i_n_t _b).  ##ddeeffiinnee XX
+       <_s_t_d_i_o_._h> _i_n_t _y foo Standard C Library (libc, -lc) foo Joe <_a_@_b>
+       Joe <_a_@_b>
+       Bob <_a_@_b> Joe Bob ffoooo is and ffoooo, ffoooox ffoooo, bbaarr(1)
+       |≠≥<±_N_a_N>≤∞π&"“”´`↑
+       --aa||bb --aa|--bb --aa | --bb --aa | --bb --aa bb --cc _a _b _c _d aa bb  cc
+
+AAUUTTHHOORRSS
+       Joe <_a_@_b>
+       Bob <_a_@_b> and
+       Bob
+
+AA _bb --cc
+   AA _bb --cc
+       x
+
+Debian                          January 1, 2020                         _F_O_O(3)

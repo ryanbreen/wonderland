@@ -3,8 +3,9 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Parsed, Spec};
 use std::{
+    borrow::Cow,
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -19,9 +20,17 @@ pub struct Command {
     pub options: &'static [Spec],
 }
 
-/// `NAME: message`, with the message's bytes as given.
+/// Text for standard error with its bytes as given, except that a terminal gets
+/// no control characters: a page or an archive that someone else made can put
+/// them into the names that it uses.
+pub fn shown(text: &[u8]) -> Cow<'_, [u8]> {
+    bu_quote::shown(text, io::stderr().is_terminal())
+}
+
+/// `NAME: message`, with the message as `shown` has it.
 pub fn report(name: &str, message: &[u8]) {
-    let _ = io::stderr().write_all(&[name.as_bytes(), b": ", message, b"\n"].concat());
+    let line = [name.as_bytes(), b": ", &shown(message), b"\n"].concat();
+    let _ = io::stderr().write_all(&line);
 }
 
 /// A message built from text and names that need not be UTF-8.

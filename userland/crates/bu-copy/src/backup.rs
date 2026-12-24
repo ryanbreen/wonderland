@@ -15,6 +15,13 @@ pub enum Backup {
     Numbered,
 }
 
+const CONTROLS: bu_choice::Choices = &[
+    &["none", "off"],
+    &["simple", "never"],
+    &["existing", "nil"],
+    &["numbered", "t"],
+];
+
 impl Backup {
     /// Call only when backups were requested. Explicit arguments win over the environment.
     pub fn from_env(method: Option<&OsStr>, suffix: Option<&OsStr>) -> io::Result<Self> {
@@ -25,25 +32,21 @@ impl Backup {
             .or_else(|| env::var_os("SIMPLE_BACKUP_SUFFIX"))
             .filter(|s| !s.is_empty() && !s.as_bytes().contains(&b'/'))
             .unwrap_or_else(|| "~".into());
+        let kind = if explicit {
+            "backup type"
+        } else {
+            "$VERSION_CONTROL"
+        };
         let method = method
             .or(control.as_deref())
+            .filter(|method| !method.is_empty())
             .unwrap_or(OsStr::new("existing"));
-        Ok(match method.as_bytes() {
-            b"off" | b"none" => Self::None,
-            b"t" | b"numbered" => Self::Numbered,
-            b"nil" | b"existing" | b"" => Self::Existing(suffix),
-            b"never" | b"simple" => Self::Simple(suffix),
-            _ => {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, {
-                    let q = |name: &str| bu_quote::locale(name);
-                    let kind = if !explicit {
-                        "$VERSION_CONTROL"
-                    } else {
-                        "backup type"
-                    };
-                    format!("invalid argument {} for {}\nValid arguments are:\n  - {}, {}\n  - {}, {}\n  - {}, {}\n  - {}, {}",bu_quote::locale(method),q(kind),q("none"),q("off"),q("simple"),q("never"),q("existing"),q("nil"),q("numbered"),q("t"))
-                }))
-            }
+        Ok(match bu_choice::choose(kind, method, CONTROLS) {
+            Ok("none") => Self::None,
+            Ok("simple") => Self::Simple(suffix),
+            Ok("existing") => Self::Existing(suffix),
+            Ok(_) => Self::Numbered,
+            Err(text) => return Err(io::Error::new(io::ErrorKind::InvalidInput, text)),
         })
     }
 

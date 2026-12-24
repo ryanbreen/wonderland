@@ -1,0 +1,33 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH c1
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_poke_enter=foo_foooooooo
+body
+.SH c2
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_poke_enter=foo_foooooooo
+body
+.SH c3
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR_poke_enter=foo_foooooooo
+body
+.SH c4
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo_poke_enter=\,\fIfoo\fR_foooooooo
+body
+.SH c5
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo_poke_enter=\,\fIfoo\fR_foooooooo
+body
+.SH c6
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo\:poke_enter=\,\fIfoo\fR_foooooooo
+body
+.SH c7
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR\:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo\:poke_enter=foo_foooooooo
+body
+.SH c8
+.ad l
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=\,\fIfoo\fR=representationxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=foo\:poke_enter=foo_foooooooo
+body

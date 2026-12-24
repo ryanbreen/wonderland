@@ -1,0 +1,41 @@
+.Dd $Mdocdate: December 2 2026 $
+.Dt LAMP_LIGHT 3
+.Os
+.Sh NAME
+.Nm lamp_light ,
+.Nm lamp_quench
+.Nd light a lamp, or put it out
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In sys/types.h
+.In lamp.h
+.Vt extern int lamp_count ;
+.Ft int
+.Fn lamp_light "struct lamp *l" "int power"
+.Ft ssize_t
+.Fo lamp_quench
+.Fa "struct lamp *restrict l"
+.Fa "const char *restrict reason"
+.Fa "size_t length_of_the_reason"
+.Fc
+.Fd #define LAMP_MAX 16
+.Sh DESCRIPTION
+.Fn lamp_light
+lights
+.Fa l
+with
+.Fa power ,
+which is at most
+.Dv LAMP_MAX .
+.Sh RETURN VALUES
+.Rv -std lamp_light
+.Sh ERRORS
+.Bl -tag -width Er
+.It Bq Er EINVAL
+.Fa power
+is above
+.Dv LAMP_MAX .
+.It Bq Er EIO
+There is no oil.
+.El

@@ -1,0 +1,176 @@
+//! Extended attributes and access control lists go with a copy. Suites have no
+//! fixtures with either.
+use bu_acl::{Acl, GROUP_OBJ, UNDEFINED, USER};
+use bu_copy::{Engine, Options, Preserve, Xattr};
+use bu_sys::acl;
+use bu_xattr::native::{get, set};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+fn attribute(path: &Path, name: &[u8]) -> Option<Vec<u8>> {
+    let mut buffer = vec![0; 100_000];
+    let length = get(path, false, name, &mut buffer).ok()?;
+    buffer.truncate(length);
+    Some(buffer)
+}
+
+fn copy(source: &Path, dest: &Path, preserve: Preserve) {
+    let options = Options {
+        preserve,
+        ..Options::recursive()
+    };
+    let _ = fs::remove_file(dest);
+    Engine::new(options)
+        .run(source, dest, |_| Ok(true))
+        .unwrap();
+}
+
+#[test]
+fn attributes_go_with_a_copy() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-attributes-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest, tree, copied] = ["source", "dest", "tree", "copied"].map(|n| dir.join(n));
+    fs::write(&source, "text").unwrap();
+    // A file system without them, such as an old tmpfs, has nothing to test.
+    if set(&source, false, b"user.test", b"1\0\xff").is_err() {
+        return fs::remove_dir_all(&dir).unwrap();
+    }
+    // Longer than the first buffer, but within what ext4 keeps in a block.
+    let long = vec![b'v'; 3000];
+    set(&source, false, b"user.long", &long).unwrap();
+    set(&source, false, b"user.Beagle.x", b"left out").unwrap();
+    // The owner cannot write the copy when its attributes are due.
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o444)).unwrap();
+    let xattr = Preserve {
+        xattr: Xattr::Require,
+        ..Preserve::default()
+    };
+    for preserve in [Preserve::ALL, xattr] {
+        copy(&source, &dest, preserve);
+        assert_eq!(attribute(&dest, b"user.test").unwrap(), b"1\0\xff");
+        assert_eq!(attribute(&dest, b"user.long").unwrap(), long);
+        // xattr.conf(5) of Linux leaves it out. Elsewhere it is a user's.
+        let left_out = cfg!(any(target_os = "linux", target_os = "breenix"));
+        assert_eq!(attribute(&dest, b"user.Beagle.x").is_none(), left_out);
+        let mode = fs::metadata(&dest).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o444);
+    }
+    copy(&source, &dest, Preserve::BASIC);
+    assert_eq!(attribute(&dest, b"user.test"), None);
+    fs::create_dir(&tree).unwrap();
+    set(&tree, false, b"user.tree", b"2").unwrap();
+    copy(&tree, &copied, Preserve::ALL);
+    assert_eq!(attribute(&copied, b"user.tree").unwrap(), b"2");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_access_control_list_is_part_of_the_mode() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-acl-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest] = ["source", "dest"].map(|n| dir.join(n));
+    fs::write(&source, "text").unwrap();
+    let mut list = Acl::from_mode(0o640);
+    list.put(USER, 1000, 7);
+    list.put(bu_acl::MASK, UNDEFINED, 7);
+    // macOS, FreeBSD, and some file systems keep no such lists.
+    if acl::set(&source, false, true, &list.encode()).is_ok() {
+        copy(&source, &dest, Preserve::BASIC);
+        let value = acl::get(&dest, false, true).unwrap().unwrap();
+        let copied = Acl::decode(&value).unwrap();
+        assert_eq!(copied, list);
+        assert_eq!(copied.get(GROUP_OBJ, UNDEFINED).unwrap().perm, 4);
+        copy(&source, &dest, Preserve::default());
+        assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        // A list that the source lacks does not stay on an old destination, or
+        // come from its directory, for the users that it names could read on.
+        acl::remove(&source, false, true).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o640)).unwrap();
+        acl::set(&dest, false, true, &list.encode()).unwrap();
+        let options = Options {
+            preserve: Preserve {
+                mode: true,
+                xattr: Xattr::Require,
+                ..Preserve::default()
+            },
+            ..Options::recursive()
+        };
+        let mut engine = Engine::new(options);
+        engine.run(&source, &dest, |_| Ok(true)).unwrap();
+        assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        acl::set(&dir, true, true, &list.encode()).unwrap();
+        copy(&source, &dest, Preserve::BASIC);
+        assert_eq!(acl::get(&dest, false, true).unwrap(), None);
+        let mode = fs::metadata(&dest).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The source of a move has the only copy of its attributes. The reference
+/// gives a message and removes it.
+#[test]
+fn a_move_that_loses_an_attribute_keeps_the_source() {
+    // tmpfs takes a value that ext4 and overlayfs over it have no room for.
+    let from = Path::new("/dev/shm").join(format!("bu-copy-room-{}", std::process::id()));
+    let to = std::env::temp_dir().join(format!("bu-copy-room-{}", std::process::id()));
+    let long = vec![b'v'; 20_000];
+    if fs::create_dir(&from).is_err() {
+        return;
+    }
+    fs::create_dir(&to).unwrap();
+    let [source, dest, probe] = [from.join("tree"), to.join("tree"), to.join("probe")];
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("file"), "text").unwrap();
+    fs::write(&probe, "").unwrap();
+    let kept = set(&source.join("file"), false, b"user.long", &long).is_ok();
+    if kept && set(&probe, false, b"user.long", &long).is_err() {
+        for name in ["file", ""] {
+            let (source, dest) = (source.join(name), dest.with_file_name("moved"));
+            let source = source.components().as_path().to_owned();
+            let mut engine = Engine::new(Options::moving());
+            let error = engine.cross_device(&source, &dest, |_| Ok(true));
+            let error = error.unwrap_err().to_string();
+            assert!(error.contains("setting attribute 'user.long'"), "{error}");
+            assert!(source.exists() && !dest.exists());
+        }
+        assert_eq!(attribute(&source.join("file"), b"user.long").unwrap(), long);
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
+    }
+    fs::remove_dir_all(&from).unwrap();
+    fs::remove_dir_all(&to).unwrap();
+}
+
+/// A directory can let a user make files and still refuse their attributes. On
+/// macOS the names of a program's attributes have no prefix that says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_refused_attribute_of_a_program_keeps_the_source() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-refused-{}", std::process::id()));
+    let to = dir.join("to");
+    fs::create_dir_all(&to).unwrap();
+    let rule = "everyone deny writeextattr,file_inherit,directory_inherit";
+    let chmod = std::process::Command::new("/bin/chmod")
+        .args(["+a", rule])
+        .arg(&to)
+        .status();
+    assert!(chmod.unwrap().success());
+    let (source, dest) = (dir.join("source"), to.join("moved"));
+    for name in ["com.example.note", "com.apple.metadata:kMDItemComment"] {
+        fs::write(&source, "text").unwrap();
+        set(&source, false, name.as_bytes(), b"the only copy").unwrap();
+        let mut engine = Engine::new(Options::moving());
+        let error = engine.cross_device(&source, &dest, |_| Ok(true));
+        let error = error.unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("setting attribute '{name}'")),
+            "{error}"
+        );
+        assert_eq!(
+            attribute(&source, name.as_bytes()).unwrap(),
+            b"the only copy"
+        );
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
+        fs::remove_file(&source).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

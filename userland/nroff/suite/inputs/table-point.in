@@ -1,0 +1,11 @@
+Before
+.TS
+decimalpoint(,) tab(;);
+l n n.
+name;1,25;x
+longer;12,34;1.234,5
+z;123,4;12
+q;1.5;7
+r;17;1,2,3
+.TE
+After

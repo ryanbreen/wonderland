@@ -12,6 +12,7 @@ bu-flate = { path = "../bu-flate" }
 bu-locale = { path = "../bu-locale" }
 bu-lzw = { path = "../bu-lzw" }
 bu-opt = { path = "../bu-opt" }
+bu-quote = { path = "../bu-quote" }
 bu-regex = { path = "../bu-regex" }
 bu-roff = { path = "../bu-roff" }
 bu-sys = { path = "../bu-sys" }

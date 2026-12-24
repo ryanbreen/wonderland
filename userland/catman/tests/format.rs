@@ -55,6 +55,20 @@ fn formatted_pages_keep_their_source_time() {
 }
 
 #[test]
+fn tables_and_mdoc_pages_are_formatted() {
+    let host = sample("catman-tables");
+    let table = ".TH A 1\n.SH NAME\na \\- one\n.PP\n.TS\ntab(@);\nl l.\nleft@right\n.TE\n";
+    host.file("m/man1/a.1", table).file(
+        "m/man5/b.5",
+        ".Dd May 1, 2026\n.Dt B 5\n.Os\n.Sh NAME\n.Nm b\n.Nd two\n",
+    );
+    assert_eq!(host.run(BIN, &["-M", "m"]).0, 0);
+    let formatted = text(&host, "m/cat1/a.1.gz");
+    assert!(formatted.contains("\n       left   right\n"), "{formatted}");
+    assert!(text(&host, "m/cat5/b.5.gz").contains(" \u{2014} two\n"));
+}
+
+#[test]
 fn variables_choose_what_to_format() {
     let host = sample("catman-variables");
     let variables = [("MANPATH", "m"), ("MANSECT", "7:5")];
