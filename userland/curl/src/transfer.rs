@@ -1276,7 +1276,9 @@ impl Try<'_, '_> {
             }
             let empty = body.is_some_and(|body| body.bytes.is_empty());
             let again = again || refused || unsent && (opens || !empty);
-            self.tell(&headers, next.is_some() || again, body.is_some());
+            let over = next.is_some() || again;
+            let passes = over && (reply.lasts() || !line.old());
+            self.tell(&headers, (over, passes), body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
                 // A file keeps what it holds until the last reply is there and
@@ -1561,8 +1563,9 @@ impl Try<'_, '_> {
         let failing = info.status >= 400 && self.opts.has("fail");
         meter::expect(known.or(info.expected).filter(|_| !failing));
     }
-    /// Show the header of a reply. `over` tells that its body does not matter.
-    pub(crate) fn tell(&self, headers: &[u8], over: bool, sends: bool) {
+    /// Show the header of a reply. `over` tells that its body does not matter,
+    /// and `passes` that it goes by, as the connection stays.
+    pub(crate) fn tell(&self, headers: &[u8], (over, passes): (bool, bool), sends: bool) {
         if !trace::on() {
             return;
         }
@@ -1577,7 +1580,7 @@ impl Try<'_, '_> {
                 trace::info("HTTP error before end of send, stop sending");
                 trace::info(&format!("abort upload after having sent {bytes} bytes"));
             }
-            if over && line == b"\r\n" {
+            if passes && line == b"\r\n" {
                 trace::info("Ignoring the response-body");
                 if self.info.expected.is_some() {
                     trace::info("setting size while ignoring");
