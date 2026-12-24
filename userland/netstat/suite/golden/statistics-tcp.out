@@ -1,0 +1,225 @@
+IcmpMsg:
+    InType0: 150
+    InType1: 151
+    InType2: 152
+    InType3: 153
+    InType4: 154
+    InType5: 155
+    InType6: 156
+    InType7: 157
+    InType8: 158
+    InType9: 159
+    InType10: 160
+    InType11: 161
+    InType12: 162
+    InType13: 163
+    InType14: 164
+    InType15: 165
+    InType16: 166
+    InType17: 167
+    InType18: 168
+    InType19: 169
+    InType99: 170
+    OutType0: 171
+    OutType1: 172
+    OutType2: 173
+    OutType3: 174
+    OutType4: 175
+    OutType5: 176
+    OutType6: 177
+    OutType7: 178
+    OutType8: 179
+    OutType9: 180
+    OutType10: 181
+    OutType11: 182
+    OutType12: 183
+    OutType13: 184
+    OutType14: 185
+    OutType15: 186
+    OutType16: 187
+    OutType17: 188
+    OutType18: 189
+    OutType19: 190
+    OutType99: 191
+Tcp:
+    196 active connection openings
+    197 passive connection openings
+    198 failed connection attempts
+    199 connection resets received
+    18446744073709551611 connections established
+    201 segments received
+    202 segments sent out
+    203 segments retransmitted
+    204 bad segments received
+    205 resets sent
+    InCsumErrors: 206
+UdpLite:
+    InDatagrams: 216
+    NoPorts: 217
+    InErrors: 218
+    OutDatagrams: 219
+    RcvbufErrors: 220
+    SndbufErrors: 221
+    InCsumErrors: 222
+    IgnoredMulti: 223
+    MemErrors: 224
+TcpExt:
+    225 SYN cookies sent
+    226 SYN cookies received
+    227 invalid SYN cookies received
+    228 resets received for embryonic SYN_RECV sockets
+    229 packets pruned from receive queue because of socket buffer overrun
+    230 packets pruned from receive queue
+    231 packets dropped from out-of-order queue because of socket buffer overrun
+    232 ICMP packets dropped because they were out-of-window
+    233 ICMP packets dropped because socket was locked
+    ArpFilter: 234
+    235 TCP sockets finished time wait in fast timer
+    236 time wait sockets recycled by time stamp
+    TWKilled: 237
+    238 active connections rejected because of time stamp
+    239 packets rejected in established connections because of timestamp
+    BeyondWindow: 240
+    TSEcrRejected: 241
+    PAWSOldAck: 242
+    PAWSTimewait: 243
+    244 delayed acks sent
+    245 delayed acks further delayed because of locked socket
+    Quick ack mode was activated 246 times
+    247 times the listen queue of a socket overflowed
+    248 SYNs to LISTEN sockets dropped
+    249 packet headers predicted
+    250 acknowledgments not containing data payload received
+    251 predicted acknowledgments
+    252 times recovered from packet loss due to fast retransmit
+    TCPSackRecovery: 253
+    TCPSACKReneging: 254
+    Detected reordering 255 times using SACK
+    Detected reordering 256 times using reno fast retransmit
+    Detected reordering 257 times using time stamp
+    258 congestion windows fully recovered without slow start
+    259 congestion windows partially recovered using Hoe heuristic
+    TCPDSACKUndo: 260
+    261 congestion windows recovered without slow start after partial ack
+    TCPLostRetransmit: 262
+    263 timeouts after reno fast retransmit
+    TCPSackFailures: 264
+    265 timeouts in loss state
+    266 fast retransmits
+    267 retransmits in slow start
+    TCPTimeouts: 268
+    TCPLossProbes: 269
+    TCPLossProbeRecovery: 270
+    TCPRenoRecoveryFail: 271
+    TCPSackRecoveryFail: 272
+    273 packets collapsed in receive queue due to low socket buffer
+    TCPBacklogCoalesce: 274
+    TCPDSACKOldSent: 275
+    TCPDSACKOfoSent: 276
+    TCPDSACKRecv: 277
+    TCPDSACKOfoRecv: 278
+    279 connections reset due to unexpected data
+    280 connections reset due to early user close
+    281 connections aborted due to memory pressure
+    282 connections aborted due to timeout
+    283 connections aborted after user close in linger timeout
+    284 times unable to send RST due to no memory
+    TCP ran low on memory 285 times
+    TCPMemoryPressuresChrono: 286
+    TCPSACKDiscard: 287
+    TCPDSACKIgnoredOld: 288
+    TCPDSACKIgnoredNoUndo: 289
+    TCPSpuriousRTOs: 290
+    TCPMD5NotFound: 291
+    TCPMD5Unexpected: 292
+    TCPMD5Failure: 293
+    TCPSackShifted: 294
+    TCPSackMerged: 295
+    TCPSackShiftFallback: 296
+    TCPBacklogDrop: 297
+    PFMemallocDrop: 298
+    TCPMinTTLDrop: 299
+    TCPDeferAcceptDrop: 300
+    IPReversePathFilter: 301
+    TCPTimeWaitOverflow: 302
+    TCPReqQFullDoCookies: 303
+    TCPReqQFullDrop: 304
+    TCPRetransFail: 305
+    TCPRcvCoalesce: 306
+    TCPOFOQueue: 307
+    TCPOFODrop: 308
+    TCPOFOMerge: 309
+    TCPChallengeACK: 310
+    TCPSYNChallenge: 311
+    TCPFastOpenActive: 312
+    TCPFastOpenActiveFail: 313
+    TCPFastOpenPassive: 314
+    TCPFastOpenPassiveFail: 315
+    TCPFastOpenListenOverflow: 316
+    TCPFastOpenCookieReqd: 317
+    TCPFastOpenBlackhole: 318
+    TCPSpuriousRtxHostQueues: 319
+    BusyPollRxPackets: 320
+    TCPAutoCorking: 321
+    TCPFromZeroWindowAdv: 322
+    TCPToZeroWindowAdv: 323
+    TCPWantZeroWindowAdv: 324
+    TCPSynRetrans: 325
+    TCPOrigDataSent: 326
+    TCPHystartTrainDetect: 327
+    TCPHystartTrainCwnd: 328
+    TCPHystartDelayDetect: 329
+    TCPHystartDelayCwnd: 330
+    TCPACKSkippedSynRecv: 331
+    TCPACKSkippedPAWS: 332
+    TCPACKSkippedSeq: 333
+    TCPACKSkippedFinWait2: 334
+    TCPACKSkippedTimeWait: 335
+    TCPACKSkippedChallenge: 336
+    TCPWinProbe: 337
+    TCPKeepAlive: 338
+    TCPMTUPFail: 339
+    TCPMTUPSuccess: 340
+    TCPDelivered: 341
+    TCPDeliveredCE: 342
+    TCPAckCompressed: 343
+    TCPZeroWindowDrop: 344
+    TCPRcvQDrop: 345
+    TCPWqueueTooBig: 346
+    TCPFastOpenPassiveAltKey: 347
+    TcpTimeoutRehash: 348
+    TcpDuplicateDataRehash: 349
+    TCPDSACKRecvSegs: 350
+    TCPDSACKIgnoredDubious: 351
+    TCPMigrateReqSuccess: 352
+    TCPMigrateReqFailure: 353
+    TCPPLBRehash: 354
+    TCPAORequired: 355
+    TCPAOBad: 356
+    TCPAOKeyNotFound: 357
+    TCPAOGood: 358
+    TCPAODroppedIcmps: 359
+IpExt:
+    InNoRoutes: 360
+    InTruncatedPkts: 361
+    InMcastPkts: 362
+    OutMcastPkts: 363
+    InBcastPkts: 364
+    OutBcastPkts: 365
+    InOctets: 366
+    OutOctets: 367
+    InMcastOctets: 368
+    OutMcastOctets: 369
+    InBcastOctets: 370
+    OutBcastOctets: 371
+    InCsumErrors: 372
+    InNoECTPkts: 373
+    InECT1Pkts: 374
+    InECT0Pkts: 375
+    InCEPkts: 376
+    ReasmOverlaps: 377
+Odd:
+    Aa: 1
+    InDestUnreachs: 3
+MPTcpExt:
+    MPCapableSYNRX: 7

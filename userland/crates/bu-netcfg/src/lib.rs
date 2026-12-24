@@ -1,13 +1,15 @@
 //! IPv4 configuration through the kernel's requests and /proc tables. A fixture
 //! root replaces all kernel I/O. No failed replay ever falls through to a
-//! socket operation. Each file is limited to 1 MiB and each table to 4096 rows.
+//! socket operation.
 #![forbid(unsafe_code)]
 mod control;
+mod interfaces;
 pub mod kernel;
 mod routes;
+pub use interfaces::Listing;
 pub use routes::*;
 mod wire;
-use bu_inet::Cidr;
+pub use bu_inet::Cidr;
 pub use control::*;
 use std::{
     io::{self, Read, Write},
@@ -15,7 +17,7 @@ use std::{
     path::Path,
     str::FromStr,
 };
-pub use wire::ack;
+pub use wire::{ack, route_entry};
 
 pub type Result<T> = io::Result<T>;
 pub type Args<'a> = &'a [&'a [u8]];
@@ -47,33 +49,29 @@ pub fn refuse(text: impl Into<Vec<u8>>, status: u8) -> io::Error {
         status,
     })
 }
-/// The address families route(8) and netstat(8) name after -A. Only inet
-/// is implemented; the others are refused as unsupported.
-pub fn family(word: &[u8]) -> Result<()> {
-    const KNOWN: [&[u8]; 8] = [
-        b"inet6", b"ax25", b"netrom", b"rose", b"ipx", b"ddp", b"x25", b"unix",
-    ];
-    match word {
-        b"inet" => Ok(()),
-        _ if KNOWN.contains(&word) => Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "only the inet address family is supported",
-        )),
-        _ => Err(refuse(
-            [b"Unknown address family `", word, b"'.\n"].concat(),
-            1,
-        )),
-    }
+/// The address families that route(8) and netstat(8) take after -A, in the
+/// order that they show them.
+const FAMILIES: [&str; 9] = [
+    "unix", "inet", "inet6", "ax25", "netrom", "rose", "ipx", "ddp", "x25",
+];
+/// Read a list of families with commas between them.
+pub fn families(list: &[u8]) -> Result<Vec<&'static str>> {
+    list.split(|&b| b == b',')
+        .map(|word| {
+            let name = if matches!(word, b"ip" | b"tcpip") {
+                b"inet"
+            } else {
+                word
+            };
+            FAMILIES
+                .into_iter()
+                .find(|f| f.as_bytes() == name)
+                .ok_or_else(|| refuse([b"Unknown address family `", word, b"'.\n"].concat(), 1))
+        })
+        .collect()
 }
 pub fn read(p: impl AsRef<Path>) -> Result<Vec<u8>> {
-    let mut v = vec![];
-    std::fs::File::open(p)?
-        .take(1_048_577)
-        .read_to_end(&mut v)?;
-    if v.len() > 1_048_576 {
-        return Err(io::Error::other("network input exceeds 1 MiB"));
-    }
-    Ok(v)
+    std::fs::read(p)
 }
 pub fn optional(p: impl AsRef<Path>) -> Result<Vec<u8>> {
     match read(p) {
@@ -265,35 +263,6 @@ impl<'a> Neighbor<'a> {
             dev: name(next()?)?,
         })
     }
-}
-pub fn flag_names(flags: u32, ip: bool) -> Vec<&'static str> {
-    let mut v = vec![];
-    if !ip && flags & 1 != 0 {
-        v.push("UP")
-    }
-    for (bit, s) in [
-        (8, "LOOPBACK"),
-        (2, "BROADCAST"),
-        (16, "POINTOPOINT"),
-        (64, "RUNNING"),
-        (128, "NOARP"),
-        (256, "PROMISC"),
-        (512, "ALLMULTI"),
-        (4096, "MULTICAST"),
-    ] {
-        if flags & bit != 0 && !(ip && bit == 64) {
-            v.push(s)
-        }
-    }
-    if ip {
-        if flags & 1 != 0 {
-            v.push("UP")
-        }
-        if flags & 0x10040 != 0 {
-            v.push("LOWER_UP")
-        }
-    }
-    v
 }
 /// Match a shell pattern: `*`, `?`, and `[...]`. ip-address(8) and ss(8).
 pub fn glob(pattern: &[u8], text: &[u8]) -> bool {

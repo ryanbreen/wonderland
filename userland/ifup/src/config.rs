@@ -453,6 +453,37 @@ fn expand(
     Ok(words)
 }
 
+/// A pattern for `glob`, which knows no backslash, of one that `expand` made.
+/// A quoted byte becomes a set of its own. In a set it is one of the bytes.
+fn unquoted(part: &[u8]) -> Vec<u8> {
+    let mut set = Vec::new();
+    // Where the set starts that the next byte is in.
+    let mut open = None;
+    let mut bytes = part.iter();
+    while let Some(byte) = bytes.next() {
+        let quoted = *byte == b'\\';
+        let byte = if quoted {
+            bytes.next().unwrap_or(byte)
+        } else {
+            byte
+        };
+        match (byte, open) {
+            (b'*' | b'?' | b'[', None) if quoted => set.extend([b'[', *byte, b']']),
+            (b'[', None) => {
+                set.push(b'[');
+                open = Some(set.len());
+            }
+            // A set has one byte at least, so it does not end at once.
+            (b']', Some(start)) if set.len() > start => {
+                set.push(b']');
+                open = None;
+            }
+            _ => set.push(*byte),
+        }
+    }
+    set
+}
+
 /// The files that match a pattern, in order. A name without pattern bytes
 /// stands for itself.
 fn paths(base: &Path, pattern: &[u8]) -> Vec<PathBuf> {
@@ -481,18 +512,7 @@ fn paths(base: &Path, pattern: &[u8]) -> Vec<PathBuf> {
             }
             continue;
         }
-        // A quoted byte becomes a set of its own.
-        let mut set = Vec::new();
-        let mut bytes = part.iter();
-        while let Some(byte) = bytes.next() {
-            match (byte, byte == &b'\\') {
-                (_, true) => match bytes.next() {
-                    Some(byte @ (b'*' | b'?' | b'[')) => set.extend([b'[', *byte, b']']),
-                    byte => set.extend(byte),
-                },
-                (byte, _) => set.push(*byte),
-            }
-        }
+        let set = unquoted(part);
         found = found
             .iter()
             .flat_map(|dir| {
@@ -551,6 +571,9 @@ mod tests {
             (format!("\"{full}/\"b*"), &["b*", "bb"]),
             (format!("\"{full}/\"b'*'"), &["b*"]),
             (format!("{full}/[b]'*'"), &["b*"]),
+            (format!("{full}/b['*'x]"), &["b*"]),
+            (format!("{full}/b[\\*b]"), &["b*", "bb"]),
+            (format!("{full}/[a'?[']"), &["a"]),
         ] {
             let words = expand(line.as_bytes(), |_| None).unwrap();
             assert_eq!(words.len(), 1, "{line}");

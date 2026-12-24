@@ -1,4 +1,43 @@
-numbers	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 route	net-tools 2.10-1.3
-family	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 route	net-tools 2.10-1.3
-gateway	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 route add default gw GATEWAY	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) holding ADDR/24; it printed nothing and exited 0, as the golden does
+numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
 kernel-gateway	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 route -n add default gw GATEWAY	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) holding ADDR/24; it printed nothing and exited 0, as the golden does
+family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+list-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+sizes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+all-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+inet6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+inet6-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+families	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+cache	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+cache-columns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+cache-both	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+unix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-default	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-net	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-host	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-words	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-reject	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-zeros	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-bits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-again	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add-nosuch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+delete	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+delete-nosuch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add6-default	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+add6-host	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+delete6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+delete6-nosuch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route	net-tools 2.10-1.3
+refuse-option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route -t	net-tools 2.10-1.3; manual: the reference prints its usage and exits with 0
+refuse-metric	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add default metric 40000 test0	net-tools 2.10-1.3; manual: the reference makes a route with the metric 4294941760
+refuse-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add default gw 127.5.0.2 mss 1400x	net-tools 2.10-1.3; manual: the reference uses the digits before the x
+refuse-prefix6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route -6 add ::7:0/x dev test0	net-tools 2.10-1.3; manual: the reference makes a default route
+refuse-host-mask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add 127.6.0.0/16 dev test0	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-net-mask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add -net 127.6.0.1/16 dev test0	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-gateway	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add default gw lab	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route add default nosuch test0	net-tools 2.10-1.3; manual: the reference prints its usage alone
+refuse-flush	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route flush	net-tools 2.10-1.3; manual: the reference prints the same line, and then its usage
+refuse-family	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route -A ax25	net-tools 2.10-1.3; manual: the reference says that the kernel's table is missing
+no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route -46	net-tools 2.10-1.3; manual: the kernel's own tables cannot be taken away in a capture; the reference printed this with an empty directory bound over /proc/net
+delete-net-32	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route del -net 0.0.0.0/32 dev test0	net-tools 2.10-1.3; manual: the reference drops the length and deletes the default route
+refuse-host-zero	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 route del 127.6.0.1/0	net-tools 2.10-1.3; manual: the reference drops the length and deletes the route to the host

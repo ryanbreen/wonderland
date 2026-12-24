@@ -787,7 +787,8 @@ Ask the server of an ftp:// URL for TLS before the login. With the first, the
 transfer goes on without TLS when the server refuses, so anyone in between can
 read the password. The second ends with status 64 then. Both protect the data as
 well, and the third only the commands and the login. An ftps:// URL has TLS from the start,
-on port 990 unless it names one, for the commands and for the data.
+on port 990 unless it names one, for the commands and for the data. None of this counts for an ftp:// URL
+that an HTTP proxy reads, as in the original: the login goes to that proxy, and what follows is up to it.
 .sp
 The connections for data take up the TLS session of the commands, as many servers
 demand, so \-\-no\-sessionid can keep a transfer from working.
@@ -1049,8 +1050,9 @@ takes that for the default and lets everyone read it. The files of \-o and \-O h
 .B \-\-libcurl FILE
 Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
 output for a dash. It has a setting for each option, and the text of the original curl for the
-same command line, with three differences: the user agent names this curl, the lists of protocols
-hold those of this one, and a character that is not ASCII stands as %XX in a URL that the command adds something to. FILE also holds
+same command line, except that the user agent names this curl, the lists of protocols
+hold those of this one, a character that is not ASCII stands as %XX in a URL that the command adds something to, and
+its transfers come out right in the cases that LIMITS names. FILE also holds
 the passwords of the command line. With
 .B \-\-next
 there is one program for all, and the last of several such options counts. The program transfers one
@@ -1258,7 +1260,11 @@ does not end gives status 18, where the original curl reports success. With
 .B \-\-crlf
 an IMAP server gets the length of what it will read, where the original
 names the length of the file and leaves the server waiting or with a cut message.
-A mailbox connection serves another transfer only with the same options about the login.
+A mailbox connection serves another transfer only with the same options about the login, such as
+.B \-\-digest
+or
+.BR \-\-login\-options ,
+and so does one for SMTP, where the original also takes one that another kind of login opened.
 After a command of
 .B \-X
 that can open or close a mailbox, the next transfer opens its own again, where the original

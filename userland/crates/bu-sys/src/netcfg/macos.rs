@@ -2,7 +2,7 @@
 //! have other numbers and records, so every request is refused.
 use std::io::{ErrorKind, Result};
 
-pub fn ioctl(_: u32, _: &mut [u8]) -> Result<()> {
+pub fn ioctl(_: super::Family, _: u32, _: &mut [u8]) -> Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
 

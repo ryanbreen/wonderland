@@ -6,7 +6,7 @@
 
 int main(int argc, char *argv[])
 {
-  CURLcode ret;
+  CURLcode ret = CURLE_OK;
   CURL *hnd;
 
   hnd = curl_easy_init();

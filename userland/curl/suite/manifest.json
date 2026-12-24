@@ -10451,7 +10451,7 @@
         "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -12477,7 +12477,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -12508,7 +12508,7 @@
         "-"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -12531,7 +12531,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }

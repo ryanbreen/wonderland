@@ -1,0 +1,4 @@
+test0:1: flags=195<UP,BROADCAST,RUNNING,NOARP>  mtu 1500
+        inet 127.5.1.1  netmask 255.255.0.0  broadcast 127.5.255.255
+        ether 02:00:00:00:00:03  txqueuelen 1000  (Ethernet)
+

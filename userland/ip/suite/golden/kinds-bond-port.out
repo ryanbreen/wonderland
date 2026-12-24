@@ -1,0 +1,41 @@
+[ {
+        "ifindex": 102,
+        "ifname": "test1",
+        "flags": [ "BROADCAST","NOARP","SLAVE","UP","LOWER_UP" ],
+        "mtu": 1500,
+        "qdisc": "noqueue",
+        "master": "bo0",
+        "operstate": "UNKNOWN",
+        "linkmode": "DEFAULT",
+        "group": "default",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:11",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "promiscuity": 0,
+        "allmulti": 0,
+        "min_mtu": 0,
+        "max_mtu": 0,
+        "linkinfo": {
+            "info_kind": "dummy",
+            "info_slave_kind": "bond",
+            "info_slave_data": {
+                "state": "BACKUP",
+                "mii_status": "GOING_DOWN",
+                "link_failure_count": 0,
+                "perm_hwaddr": "02:00:00:00:00:04",
+                "queue_id": 3,
+                "prio": 0
+            }
+        },
+        "inet6_addr_gen_mode": "eui64",
+        "num_tx_queues": 1,
+        "num_rx_queues": 1,
+        "gso_max_size": 65536,
+        "gso_max_segs": 65535,
+        "tso_max_size": 65536,
+        "tso_max_segs": 65535,
+        "gro_max_size": 65536,
+        "gso_ipv4_max_size": 65536,
+        "gro_ipv4_max_size": 65536
+    } ]

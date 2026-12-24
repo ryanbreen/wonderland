@@ -596,6 +596,7 @@ smtp-tls-early	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2
 smtp-tls-control	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 smtp-tls-control-absent	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 smtp-tls-control-try	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+smtp-digest-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl --no-progress-meter smtp://127.0.0.1:29470/PLAIN.DIGEST-MD5 -u ann:pw --mail-from ann@a.test --mail-rcpt bob@b.test -T m --next --no-progress-meter --digest smtp://127.0.0.1:29470/PLAIN.DIGEST-MD5 -u ann:pw --mail-from ann@a.test --mail-rcpt bob@b.test -T m --next --no-progress-meter smtp://127.0.0.1:29470/log; the reference sends the second mail over the first connection, whatever its login was	curl 8.14.1-2+deb13u7
 smtp-tls-control-next	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 smtp-tls-kept	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
 smtps-mail	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
@@ -686,14 +687,15 @@ refused-libcurl-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e
 refused-libcurl-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 refused-libcurl-protocols	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 refused-libcurl-head	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d a http://127.0.0.1:29380/a --next -sS -A u -H X:1 http://127.0.0.1:29380/b; the output is the reference's, but for curl_easy_reset(), without which the program sends the data of the first transfer again	curl 8.14.1-2+deb13u7
+refused-libcurl-parallel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t -Z --libcurl - -d a http://127.0.0.1:29380/a http://127.0.0.1:29380/b; the reference writes the settings of both transfers and no transfer, so that its program returns a value that it never set	curl 8.14.1-2+deb13u7
 refused-libcurl-retry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 refused-libcurl-store	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-unread	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d X http://127.0.0.1:29380/, where X is 2,100 letters; the output is the reference's, but for the last 100 letters, which the reference replaces with three dots, so that its program reads beyond the text	curl 8.14.1-2+deb13u7
+refused-libcurl-unread	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -F a=@none http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
 refused-libcurl-bad-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-no-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-no-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl -; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
+refused-libcurl-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --skip-existing -o up.txt -w '%{filename_effective}|%{http_code}' -C - http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
 site-libcurl-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-libcurl-body	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-libcurl-unwritable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -740,6 +742,7 @@ site-ftp-proxy-put	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 ftp-pasv-named	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-active-one	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-list-part	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+ftp-list-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-kerberos	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-size-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 ftp-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

@@ -70,18 +70,20 @@ if ($mode eq 'look') {
             my ($inode) = (readlink($file) // '') =~ /^socket:\[(\d+)\]/ or next;
             push @sockets, $file =~ s{.*/}{}r . "=$inode";
         }
-        $holders .= join(' ', @sockets) . "\0" . slurp("/proc/$pid/stat") if @sockets;
+        next if !@sockets;
+        $holders .= join(' ', @sockets) . "\0" . unpack('H*', slurp("/proc/$pid/cmdline"));
+        $holders .= "\0" . slurp("/proc/$pid/stat");
     }
     spill('/capture/holders', $holders);
 } else {
     run('/capture/0', $mode, $mode eq 'ours' ? '/ours' : $reference);
-    # The reference shows what the case left behind. The hardware addresses
+    # ip(8) shows what the case left behind. The hardware addresses
     # of the kernel's own tunnels are random, neighbours have no order, and
     # lifetimes run down.
     my $state = '';
     for my $command ('-d -o link', '-d -o addr', '-d -4 route show table all', '-d -6 route show table all',
         '-d neigh', '-d neigh show proxy', '-d rule', '-d -6 rule') {
-        my $text = join '', sort { $a cmp $b } `$reference $command 2>&1`;
+        my $text = join '', sort { $a cmp $b } `ip $command 2>&1`;
         $text =~ s/permaddr \S+//g;
         $text =~ s/(_lft|expires) (\d+)sec/"$1 " . 10 * int(($2 + 9) \/ 10) . 'sec'/ge;
         $state .= "$command\n$text";

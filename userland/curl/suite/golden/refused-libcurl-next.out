@@ -43,6 +43,7 @@ int main(int argc, char *argv[])
 
   ret = curl_easy_perform(hnd);
 
+  curl_easy_reset(hnd);
   curl_easy_setopt(hnd, CURLOPT_BUFFERSIZE, 102400L);
   curl_easy_setopt(hnd, CURLOPT_URL, "http://{loopback}:29380/b");
   curl_easy_setopt(hnd, CURLOPT_NOPROGRESS, 1L);
