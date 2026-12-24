@@ -1,0 +1,5 @@
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/page?n=1&m=2 [22/22] -> "page?n=1&m=2.html" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/site/sub/needs.html [126/126] -> "needs.html" [1]
+FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
+Total wall clock time: {time}s
+Downloaded: 2 files, 148 in {time}s ({rate})

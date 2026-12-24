@@ -19,6 +19,7 @@ bu-ftp = { path = "../crates/bu-ftp" }
 bu-flate = { path = "../crates/bu-flate" }
 bu-hash = { path = "../crates/bu-hash" }
 bu-locale = { path = "../crates/bu-locale" }
+bu-ntlm = { path = "../crates/bu-ntlm" }
 bu-pcre = { path = "../crates/bu-pcre" }
 bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
