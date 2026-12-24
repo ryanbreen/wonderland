@@ -4,7 +4,7 @@ gpasswd \- Maintain group access and protected group records
 .SH SYNOPSIS
 .B gpasswd [OPTIONS] GROUP
 .SH DESCRIPTION
-Only root replaces lists. A group administrator may edit individual memberships or set a password of 8 to 1024 bytes.
+Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes. Without a terminal on standard input, the password is read from there, twice, one line each.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

@@ -184,11 +184,11 @@ fn run(tool: &str, a: &Args) -> Done {
     let word = names[0].as_bytes();
     // adduser 3.152's deluser ignores --group: it removes the user NAME.
     let group = tool == "delgroup";
-    let mut home = None;
+    let mut files = None;
     let edited = match names {
         [_] if tool == "addgroup" => add_group(&mut db, a, word),
         [_] if group => delete_group(&mut db, a, word),
-        [_] => delete_user(&mut db, a, &root, word, live).map(|found| home = found),
+        [_] => delete_user(&mut db, a, &root, word, live).map(|found| files = found),
         [_, from] => leave(&mut db, a, word, from.as_bytes()),
         _ => return refuse(USAGE, "expected one name"),
     };
@@ -200,15 +200,14 @@ fn run(tool: &str, a: &Args) -> Done {
     });
     if live {
         let label = std::str::from_utf8(word).unwrap_or("-");
-        let label = if parse::valid_name(word) { label } else { "-" };
+        let label = if parse::known_name(word) { label } else { "-" };
         ac::audit(&root, tool, label, result.is_ok());
     }
     result?;
-    // The account is gone first, so its user cannot add files meanwhile.
-    if let Some((path, uid)) = home {
-        edit::remove_files(tool, &root, word, &path, uid)?;
+    match files {
+        Some(files) => Ok(files.run(tool, &root)?),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
@@ -309,8 +308,14 @@ fn delete_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
     Ok(())
 }
 
-type Home = Option<(Vec<u8>, u32)>;
-fn delete_user(db: &mut Db, a: &Args, root: &Path, user: &[u8], live: bool) -> Done<Home> {
+/// The answer is the files to remove once the account is gone.
+fn delete_user(
+    db: &mut Db,
+    a: &Args,
+    root: &Path,
+    user: &[u8],
+    live: bool,
+) -> Done<Option<edit::Removal>> {
     if a.has("only-if-empty") && !a.has("group") {
         return refuse(CONFLICT, "--only-if-empty needs --group");
     }
@@ -333,10 +338,10 @@ fn delete_user(db: &mut Db, a: &Args, root: &Path, user: &[u8], live: bool) -> D
     if !a.has("remove-home") {
         return Ok(None);
     }
-    if db.users.iter().any(|u| u[5] == home) {
-        return refuse(FAILED, "another user has the same home directory");
+    if edit::home_in_use(db, root, &home)? {
+        return refuse(FAILED, "another user has a home in the same directory");
     }
-    Ok(Some((home, uid)))
+    Ok(Some(edit::Removal::find("deluser", root, user, &home, uid)?))
 }
 
 fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {

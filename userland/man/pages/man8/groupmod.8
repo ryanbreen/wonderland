@@ -10,13 +10,25 @@ The live database requires root. Database and configuration files are limited to
 Set the new group name.
 .TP
 .B \-g, \-\-gid ID
-Select an unused group ID.
+Change the group ID to one that no other group has, unless -o is given. The primary group of the group's users changes with it, and the group of their files does not.
 .TP
 .B \-R, \-\-root DIR
 Resolve account paths under DIR.
 .TP
 .B \-P, \-\-prefix DIR
 Edit a caller-owned offline database.
+.TP
+.B \-o, \-\-non\-unique
+Accept a group ID that another group has. This needs -g.
+.TP
+.B \-p, \-\-password HASH
+Set the group password in /etc/gshadow, which must exist, to a hash as crypt(3) makes one.
+.TP
+.B \-U, \-\-users LIST
+Make the users of the comma-separated LIST the members of the group. Each must exist.
+.TP
+.B \-a, \-\-append
+Add the users of -U, and keep the present members. Without -U this does nothing, as in the original.
 .SH FILES
 .TP
 .I /var/log/auth.log

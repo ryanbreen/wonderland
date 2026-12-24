@@ -12,7 +12,7 @@ sudo \- run a command as another user
 .SH DESCRIPTION
 sudo runs COMMAND with the IDs of another user, root by default, when a rule in /etc/sudoers allows it. sudoers(5) describes the rules.
 .PP
-Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
+Unless the rule says otherwise, sudo asks for the caller's own password, not the target's. The settings rootpw, runaspw, and targetpw of sudoers(5) change that. The answer is remembered for five minutes for the same user on the same terminal and in the same session. Without a terminal it is remembered for the same parent process. root, and a caller who asks to stay the same user, are not asked.
 .PP
 The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. A name without a slash is searched for in the secure_path of the policy, or else in PATH, with the current directory last.
 .PP
@@ -44,22 +44,22 @@ Set HOME to the target's home directory even where the policy or \-E would keep 
 Keep the caller's supplementary groups.
 .TP
 .B \-b, \-\-background
-Run COMMAND in the background. The password is read first.
+Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
 .TP
 .B \-l, \-\-list
 List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. \-ll gives each rule in a longer form.
 .TP
 .B \-U, \-\-other\-user=USER
-With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER.
+With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of sudoers(5), runas_default among them, are those for you and not for USER, as in the original. So if USER has a runas_default of their own, name that user with \-u.
 .TP
 .B \-h, \-\-host=HOST
-With \-l, name HOST in the listing. Every rule applies to every host.
+With \-l, list the rules for HOST. The policy is that of this machine.
 .TP
 .B \-v, \-\-validate
-Authenticate if necessary, and remember it for another five minutes. No command runs.
+Authenticate if necessary, and remember it for another five minutes. No command runs. If no password was necessary, there is nothing to remember, and a command that needs one asks for it.
 .TP
 .B \-k, \-\-reset\-timestamp
-Forget the authentication of this session. This needs no password. With a COMMAND, or with \-l or \-v, ask for the password whatever is remembered, and do not remember the answer.
+Forget the authentication of this session, and one that timestamp_type=global in sudoers(5) made for all sessions. This needs no password. With a COMMAND, or with \-l or \-v, ask for the password whatever is remembered, and do not remember the answer.
 .TP
 .B \-K, \-\-remove\-timestamp
 Forget all of the caller's authentications. No other option or command goes with it.
@@ -91,6 +91,14 @@ End the options. A word behind it that has an equals sign is a command.
 \-b, \-E, \-\-preserve\-env=LIST, \-H, and \-P are errors with \-l or \-v, and with \-k when no command follows.
 .PP
 sudo refuses \-A (askpass), \-C (close\-from), \-D (chdir), \-R (chroot), \-T (command\-timeout), and \-e (edit), because no policy can allow them here.
+.SH TERMINALS
+With the policy's use_pty setting, and when the caller has a terminal, the command runs on a new pseudo\-terminal that belongs to the target user. It starts with the size and the modes of the caller's terminal, and follows a change of the size. Its standard streams that were terminals are the new one. A pipe or a file goes to the command as it is.
+.PP
+sudo stays behind and copies what is typed and what is shown. When the command stops, for example at Control\-Z, sudo stops with the caller's whole job, and the shell can continue it in the foreground or in the background. In a pipeline, or behind \(dqsudo COMMAND &\(dq, the command gets the keyboard when it first asks for it. With \-b its standard input is empty if it was the terminal.
+.PP
+sudo passes the signals HUP, INT, QUIT, TERM, TSTP, USR1, USR2, and ALRM on to the command, except those that the caller ignores, and including one that the command itself sent. If the command ends by a signal, sudo ends by the same one. If sudo is killed, the command gets HUP, then TERM, and then KILL.
+.PP
+Without a terminal, or with use_pty off, the command takes the place of sudo. sudo adds no utmp(5) record for the new terminal.
 .SH ENVIRONMENT
 The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's secure_path. The variables that env_keep names come from the caller. VAR=VALUE words add variables, with the permission that \-\-preserve\-env=LIST needs.
 .PP
@@ -109,7 +117,7 @@ PS1 for the command, if the rule lets the caller choose variables.
 .I /etc/sudoers
 The policy.
 .TP
-.I /run/sudo/ts
+.I /run/sudo/sessions
 The remembered authentications. They do not survive a restart.
 .TP
 .I /var/log/auth.log

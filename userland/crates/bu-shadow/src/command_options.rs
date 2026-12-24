@@ -32,7 +32,7 @@ Change a password or inspect its status.
   -x, --maxdays DAYS  Set the maximum age.
   -i, --inactive DAYS  Set the grace period.
   -w, --warndays DAYS  Set the warning interval.
-  -q, --quiet  Omit the success message.
+  -q, --quiet  Omit the message after a change of the other fields.
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
   -h, --help  Show usage.
@@ -55,7 +55,7 @@ Change a password or inspect its status.
                 r#"Usage: chpasswd [OPTIONS]
 Read login:password pairs from standard input and commit them together.
   -e, --encrypted  Import stored password fields.
-  -c, --crypt-method METHOD  Choose SHA256 or SHA512 (default).
+  -c, --crypt-method METHOD  Choose SHA512, the default and the only one.
   -s, --sha-rounds N  Set the SHA iteration count (default 500000).
   -P, --prefix DIR  Read and update account files below DIR.
       --version  Print the program version.
@@ -226,8 +226,15 @@ Edit the group database under the password lock.
                 Spec::new("home", None, Arg::Required),
                 Spec::new("shell", None, Arg::Required),
                 Spec::new("disabled-password", None, Arg::Flag),
+                Spec::new("disabled-login", None, Arg::Flag),
                 Spec::new("no-create-home", None, Arg::Flag),
                 Spec::new("comment", None, Arg::Required),
+                Spec::new("gecos", None, Arg::Required),
+                Spec::new("quiet", None, Arg::Flag),
+                Spec::new("allow-bad-names", None, Arg::Flag),
+                Spec::new("force-badname", None, Arg::Flag),
+                Spec::new("firstuid", None, Arg::Required),
+                Spec::new("lastuid", None, Arg::Required),
                 Spec::new("ingroup", None, Arg::Required),
                 Spec::new("uid", None, Arg::Required),
                 Spec::new("gid", None, Arg::Required),
@@ -243,11 +250,15 @@ Create a local user or group, or enroll an existing user.
   --home DIR  Choose a home path.
   --shell PATH  Choose the login shell.
   --disabled-password  Leave password authentication locked.
+  --disabled-login  The same, with the login shell /usr/sbin/nologin.
   --no-create-home  Skip directory creation.
-  --comment TEXT  Set the public profile.
+  --comment, --gecos TEXT  Set the public profile.
+  --quiet  Print warnings and errors only, as is always done.
   --ingroup GROUP  Select an existing primary group.
   --uid ID  Choose a user ID.
-  --gid ID  Choose a group ID.
+  --gid ID  Choose the primary group by its ID.
+  --firstuid ID, --lastuid ID  Choose the user ID in this range.
+  --allow-bad-names  Permit a period, and a digit or an underscore in front.
       --version  Print the program version.
   -h, --help  Show usage.
   -R, --root DIR  Use an offline account tree owned by the caller.

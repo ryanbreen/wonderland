@@ -4,7 +4,7 @@ chsh \- Select a login shell
 .SH SYNOPSIS
 .B chsh [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must authenticate and both shells must appear in /etc/shells.
+Ordinary callers must authenticate and both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
 Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP

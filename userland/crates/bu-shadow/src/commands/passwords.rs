@@ -1,5 +1,19 @@
 use super::*;
-use std::{io::Read, os::fd::AsFd};
+use std::{
+    io::{IsTerminal, Read},
+    os::fd::AsFd,
+};
+
+/// The shortest password that a user who is not root may choose.
+pub(super) const LEAST: usize = 8;
+/// What passwd says after the reason, when it changes nothing.
+pub(crate) const UNCHANGED: &str =
+    "Authentication token manipulation error\npasswd: password unchanged";
+
+/// Why passwd -u refuses a lock without a password behind it.
+pub(crate) const PASSWORDLESS: &str =
+    "unlocking the password would result in a passwordless account.\n\
+     You should set a password with usermod -p to unlock the password of this account.";
 
 pub(super) fn prompt(message: &str) -> Result<Secret> {
     let tty = fs::OpenOptions::new()
@@ -8,6 +22,33 @@ pub(super) fn prompt(message: &str) -> Result<Secret> {
         .open("/dev/tty")
         .map_err(ioerr)?;
     session::read_password(tty.as_fd(), message)
+}
+
+/// Like `prompt`, but without a terminal on standard input the answer is the
+/// next line there. Reading by bytes leaves the lines behind it.
+fn answer(message: &str) -> Result<Secret> {
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return prompt(message);
+    }
+    let _ = io::stderr().write_all(message.as_bytes());
+    // A growing buffer would leave copies of the password.
+    let mut secret = Secret(Vec::with_capacity(session::MAX_PASSWORD));
+    let mut file = fs::File::from(stdin.as_fd().try_clone_to_owned().map_err(ioerr)?);
+    loop {
+        let mut byte = [0];
+        match file.read(&mut byte) {
+            Ok(0) if secret.0.is_empty() => return Err("password input ended".into()),
+            Ok(0) => return Ok(secret),
+            Ok(_) if byte[0] == b'\n' => return Ok(secret),
+            Ok(_) if byte[0] == 0 || secret.0.len() == session::MAX_PASSWORD => {
+                return Err("password input invalid".into())
+            }
+            Ok(_) => secret.0.push(byte[0]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(ioerr(e)),
+        }
+    }
 }
 
 pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
@@ -30,20 +71,54 @@ pub(super) fn verify(stored: &[u8], input: &Secret) -> Result<()> {
     Ok(())
 }
 pub(super) fn hash(pw: &[u8], rounds: u32) -> Result<Vec<u8>> {
-    if !(8..=1024).contains(&pw.len()) {
-        return Err("password must contain 8 to 1024 bytes".into());
+    if !(1..=session::MAX_PASSWORD).contains(&pw.len()) {
+        return Err("password must contain 1 to 1024 bytes".into());
     }
     Ok(bu_crypt::crypt(pw, &format!("$6$rounds={rounds}${}", bu_crypt::salt()?))?.into_bytes())
 }
-pub(super) fn new_password() -> Result<Vec<u8>> {
-    let first = prompt("New password: ")?;
-    confirmed(&first, &prompt("Retype new password: ")?)
-}
-pub(super) fn confirmed(first: &Secret, second: &Secret) -> Result<Vec<u8>> {
-    if first.0 != second.0 {
-        return Err("the passwords do not match".into());
+/// The hash of a password that a user chooses.
+pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
+    if pw.0.len() < LEAST {
+        return Err(format!("password must contain {LEAST} to 1024 bytes"));
     }
-    hash(&first.0, bu_crypt::DEFAULT_ROUNDS)
+    hash(&pw.0, bu_crypt::DEFAULT_ROUNDS)
+}
+/// Ask for a new password of at least `least` bytes twice, up to three times.
+pub(super) fn new_password(least: usize) -> Result<Vec<u8>> {
+    new_password_from(least, &mut answer)
+}
+pub(super) fn new_password_from(
+    least: usize,
+    ask: &mut dyn FnMut(&str) -> Result<Secret>,
+) -> Result<Vec<u8>> {
+    let refuse = |why: &str| {
+        eprintln!("{why}");
+        UNCHANGED.to_string()
+    };
+    for _ in 0..3 {
+        let mut next = |message| {
+            ask(message).map_err(|why| {
+                refuse(if why == "password input ended" {
+                    "Password change has been aborted."
+                } else {
+                    &why
+                })
+            })
+        };
+        let first = next("New password: ")?;
+        let second = next("Retype new password: ")?;
+        if first.0 != second.0 {
+            return Err(refuse("Sorry, passwords do not match."));
+        }
+        if first.0.is_empty() {
+            eprintln!("No password has been supplied.");
+        } else if first.0.len() < least {
+            eprintln!("You must choose a longer password.");
+        } else {
+            return hash(&first.0, bu_crypt::DEFAULT_ROUNDS);
+        }
+    }
+    Err(UNCHANGED.into())
 }
 fn report(row: &Row) -> Result<()> {
     let state = match row[1].first() {
@@ -80,6 +155,10 @@ fn updates(a: &Args) -> bool {
     .iter()
     .any(|k| a.has(k))
 }
+/// Whether passwd asks for a new password.
+pub(super) fn asks(a: &Args) -> bool {
+    !a.has("status") && !updates(a)
+}
 pub(super) fn all(db: &Db, a: &Args, uid: u32) -> Result<()> {
     if uid != 0 || !a.has("status") || updates(a) || !a.0.operands.is_empty() {
         return Err("incompatible options".into());
@@ -101,7 +180,9 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
     }
     if !updates(a) {
         if uid != 0 {
-            verify(&row[1], &prompt("Current password: ")?)?;
+            println!("Changing password for {}.", shown(user));
+            verify(&row[1], &answer("Current password: ").map_err(|_| UNCHANGED)?)
+                .map_err(|_| UNCHANGED)?;
             let today = ac::today();
             if parse::id(&row[7]).is_some_and(|day| day < today)
                 || parse::id(&row[2])
@@ -111,7 +192,7 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
                 return Err("password change not permitted".into());
             }
         }
-        row[1] = new_password()?;
+        row[1] = new_password(if uid == 0 { 1 } else { LEAST })?;
         row[2] = change_day().to_string().into_bytes();
         return Ok(());
     }
@@ -131,7 +212,7 @@ pub(super) fn change(db: &mut Db, a: &Args, uid: u32, user: &[u8]) -> Result<()>
     }
     if a.has("unlock") && row[1].starts_with(b"!") {
         if row[1].len() == 1 {
-            return Err("unlock would leave a passwordless account".into());
+            return Err(PASSWORDLESS.into());
         }
         row[1].remove(0);
     }
@@ -174,8 +255,11 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         return Err("incompatible options".into());
     }
     let method = a.get("crypt-method").unwrap_or(b"SHA512");
-    if !matches!(method, b"SHA512" | b"SHA256") {
-        return Err("unsupported password method".into());
+    let unsupported = || format!("unsupported crypt method: {}", shown(method));
+    // The original has SHA256, so a wrong line comes first there.
+    let known = method == b"SHA256";
+    if method != b"SHA512" && !known {
+        return Err(unsupported());
     }
     let rounds = a
         .get("sha-rounds")
@@ -195,9 +279,6 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
             return Err("batch exceeds 1 MiB".into());
         }
     }
-    // Check the whole input for malformed records even when the requested
-    // method is unusable. Never stage a hash that session login will discard.
-    let mut unsupported = method == b"SHA256";
     for (line_no, line) in (1..).zip(input.0[..used].split_inclusive(|b| *b == b'\n')) {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let i = line.iter().position(|b| *b == b':').ok_or_else(|| {
@@ -206,18 +287,12 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
             )
         })?;
         let user = name(&line[..i])?;
-        lookup(&db.users, user)?;
-        let n = lookup(&db.passwords, user)?;
+        let refuse =
+            |e| format!("line {line_no}: {e}\nchpasswd: error detected, changes ignored");
+        user_row(&db.users, user).map_err(refuse)?;
+        let n = user_row(&db.passwords, user).map_err(refuse)?;
         let value = &line[i + 1..];
-        if a.has("encrypted")
-            && value
-                .strip_prefix(b"!")
-                .unwrap_or(value)
-                .starts_with(b"$5$")
-        {
-            unsupported = true;
-        }
-        if unsupported {
+        if known {
             continue;
         }
         db.passwords[n][1] = if a.has("encrypted") {
@@ -230,8 +305,5 @@ pub(super) fn batch_from(db: &mut Db, a: &Args, mut stdin: impl Read) -> Result<
         };
         db.passwords[n][2] = change_day().to_string().into_bytes();
     }
-    if unsupported {
-        return Err("SHA256 is unsupported by login, use SHA512".into());
-    }
-    Ok(())
+    if known { Err(unsupported()) } else { Ok(()) }
 }

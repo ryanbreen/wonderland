@@ -3,7 +3,7 @@
 use super::*;
 use bu_sys::accounts::session::{self, Secret};
 use std::io::{self, Write};
-mod adduser;
+pub(super) mod adduser;
 mod batch;
 mod convert;
 pub(super) mod deluser;
@@ -12,7 +12,7 @@ mod faillog;
 mod groups;
 mod locks;
 mod logins;
-mod passwords;
+pub(crate) mod passwords;
 mod porttime;
 mod profile;
 #[cfg(test)]
@@ -161,6 +161,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = Vec::new();
+        let mut files = edit::Files::default();
         match tool {
             "passwd" => passwords::change(&mut db, a, uid, label)?,
             "chpasswd" => passwords::batch(&mut db, a)?,
@@ -170,27 +171,29 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "expiry" => batch::expiry(&mut db, a, uid, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
             "gpasswd" => groups::manage(&mut db, a, uid, label)?,
-            "adduser" => adduser::prepare(&mut db, a, label)?,
+            "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
         if old == db && homes.is_empty() {
             return Ok(());
         }
         guarded(&root, &old, |_| {
-            if tool == "adduser" {
-                adduser::create(&root, &db, a, label)?;
-            }
+            let made = match tool {
+                "adduser" => adduser::create(&root, &db, a, label, &files)?,
+                _ => ac::Made::default(),
+            };
             if old != db {
                 publish(&root, &old, &db)?;
             }
+            made.keep();
             for i in homes {
                 batch::home(&root, &db.users[i]);
             }
-            Ok(())
+            files.after(&root, tool)
         })
     };
     let result = action();
-    let login = std::str::from_utf8(label).map_err(|_| "invalid name")?;
+    let login = std::str::from_utf8(label).unwrap_or("-");
     if live && !a.has("status") {
         ac::audit(&root, tool, login, result.is_ok());
     }
@@ -203,11 +206,11 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             println!("Removing user {} from group {group}", shown(user));
         }
     }
-    if tool == "passwd" && !a.has("quiet") && !a.has("status") {
-        if ["lock", "unlock", "delete"].iter().any(|k| a.has(k)) {
+    if tool == "passwd" && !a.has("status") {
+        if passwords::asks(a) {
+            eprintln!("passwd: password updated successfully");
+        } else if !a.has("quiet") {
             println!("passwd: password changed.");
-        } else {
-            println!("passwd: password updated for {login}");
         }
     }
     Ok(())
@@ -237,7 +240,7 @@ pub fn renew(login: &str, old: &Secret, new: &Secret) -> Result<()> {
 fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()> {
     let row = lookup(&db.passwords, name(login.as_bytes())?)?;
     passwords::verify(&db.passwords[row][1], old)?;
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }
@@ -268,7 +271,7 @@ fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }
-    db.passwords[row][1] = passwords::hash(&new.0, bu_crypt::DEFAULT_ROUNDS)?;
+    db.passwords[row][1] = passwords::chosen(new)?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }
