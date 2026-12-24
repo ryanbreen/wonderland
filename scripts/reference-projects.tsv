@@ -1,0 +1,141 @@
+# What the ORACLE records cannot say, kept by hand for scripts/reference-versions.py. Tab-separated:
+# project, its name, where its new versions are announced, and its packages as the records name them
+#   ("login+really" is Debian 13's login, which util-linux builds; Homebrew records name a command)
+# image, the image and commands of records that hold only a version line, and the package that the
+#   image's own package database gives for them
+# program, a program with no captured case, and its project ("none": it has no original)
+# options, a program, and the version of the manual that its option list in tools/breplay/options.tsv
+#   came from, where the repository says so without a manpages.debian.org link in its suite's notes
+#   ("own": the list is our own manual's; "none": no manual's)
+# note, a program, and what its records leave out
+project	GNU Coreutils	https://ftp.gnu.org/gnu/coreutils/	coreutils
+project	GNU Grep	https://ftp.gnu.org/gnu/grep/	grep ggrep
+project	GNU sed	https://ftp.gnu.org/gnu/sed/	sed
+project	GNU Awk	https://ftp.gnu.org/gnu/gawk/	gawk
+project	GNU Findutils	https://ftp.gnu.org/gnu/findutils/	findutils locate
+project	GNU Diffutils	https://ftp.gnu.org/gnu/diffutils/	diffutils gdiff
+project	GNU patch	https://ftp.gnu.org/gnu/patch/	patch gpatch
+project	GNU bc	https://ftp.gnu.org/gnu/bc/	bc dc
+project	GNU M4	https://ftp.gnu.org/gnu/m4/	m4
+project	GNU which	https://ftp.gnu.org/gnu/which/	gwhich
+project	GNU Time	https://ftp.gnu.org/gnu/time/	time
+project	file	https://astron.com/pub/file/	file
+project	tree	https://gitlab.com/OldManProgrammer/unix-tree/-/tags	tree
+project	pv	https://www.ivarch.com/programs/pv.shtml	pv
+project	moreutils	https://tracker.debian.org/pkg/moreutils	moreutils
+project	dos2unix	https://dos2unix.sourceforge.io/	dos2unix
+project	GNU tar	https://ftp.gnu.org/gnu/tar/	tar
+project	GNU Gzip	https://ftp.gnu.org/gnu/gzip/	gzip
+project	bzip2	https://sourceware.org/bzip2/	bzip2
+project	XZ Utils	https://github.com/tukaani-project/xz/releases	xz-utils xzdec
+project	Zstandard	https://github.com/meta/zstd/releases	zstd
+project	Zip	https://infozip.sourceforge.net/Zip.html	zip
+project	UnZip	https://infozip.sourceforge.net/UnZip.html	unzip
+project	GNU cpio	https://ftp.gnu.org/gnu/cpio/	cpio
+project	lzop	https://www.lzop.org/	lzop
+project	GNU Sharutils	https://ftp.gnu.org/gnu/sharutils/	sharutils
+project	GNU Bash	https://ftp.gnu.org/gnu/bash/	bash
+project	dash	https://tracker.debian.org/pkg/dash	dash
+project	Vim	https://github.com/vim/vim/tags	vim xxd
+project	GNU nano	https://ftp.gnu.org/gnu/nano/	nano
+project	GNU ed	https://ftp.gnu.org/gnu/ed/	ed
+project	hexedit	https://github.com/pixel/hexedit/tags	hexedit
+project	GNU less	https://www.greenwoodsoftware.com/less/	less
+project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
+project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
+project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
+project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
+project	procps	https://gitlab.com/procps-ng/procps/-/tags	procps
+project	psmisc	https://gitlab.com/psmisc/psmisc/-/tags	psmisc
+project	lsof	https://github.com/lsof-org/lsof/releases	lsof
+project	sysstat	https://github.com/sysstat/sysstat/tags	sysstat
+project	shadow-utils	https://github.com/shadow-maint/shadow/releases	passwd login uidmap
+project	adduser	https://tracker.debian.org/pkg/adduser	adduser
+project	sudo	https://www.sudo.ws/releases/stable/	sudo
+project	cron	https://tracker.debian.org/pkg/cron	cron
+project	cronie	https://github.com/cronie-crond/cronie/releases
+project	anacron	https://tracker.debian.org/pkg/anacron	anacron
+project	logrotate	https://github.com/logrotate/logrotate/releases	logrotate
+project	sysvinit	https://github.com/slicer69/sysvinit/releases	sysvinit-core sysvinit-utils
+project	GNU Accounting Utilities	https://ftp.gnu.org/gnu/acct/	acct
+project	sysklogd	https://github.com/troglobit/sysklogd/releases	sysklogd
+project	dpkg	https://tracker.debian.org/pkg/dpkg	dpkg
+project	debianutils	https://tracker.debian.org/pkg/debianutils	debianutils
+project	watchdog	https://sourceforge.net/projects/watchdog/files/watchdog/	watchdog
+project	adjtimex	https://tracker.debian.org/pkg/adjtimex	adjtimex
+project	GNU C Library	https://ftp.gnu.org/gnu/glibc/	libc-bin
+project	GNU gettext	https://ftp.gnu.org/gnu/gettext/	gettext-base
+project	curl	https://curl.se/changes.html	curl
+project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
+project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-server
+project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
+project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
+project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-ping iputils-tracepath
+project	GNU Inetutils	https://ftp.gnu.org/gnu/inetutils/	inetutils-ftp inetutils-ftpd inetutils-inetd inetutils-ping inetutils-syslogd inetutils-telnet inetutils-telnetd inetutils-traceroute
+project	BIND 9	https://downloads.isc.org/isc/bind9/	bind9-dnsutils bind9-host
+project	whois	https://tracker.debian.org/pkg/whois	whois
+project	OpenBSD netcat	https://tracker.debian.org/pkg/netcat-openbsd	netcat-openbsd
+project	socat	http://www.dest-unreach.org/socat/	socat
+project	tftp-hpa	https://www.kernel.org/pub/software/network/tftp/	tftp-hpa tftpd-hpa
+project	hostname	https://tracker.debian.org/pkg/hostname	hostname
+project	ifupdown	https://tracker.debian.org/pkg/ifupdown	ifupdown
+project	ipcalc-ng	https://gitlab.com/ipcalc/ipcalc/-/tags	ipcalc-ng
+project	NTPsec	https://ftp.ntpsec.org/pub/releases/	ntpsec
+project	rdate	https://github.com/resurrecting-open-source-projects/openrdate/tags	rdate
+project	Sendmail	https://ftp.sendmail.org/	sendmail-bin
+project	GNU Binutils	https://ftp.gnu.org/gnu/binutils/	binutils
+project	e2fsprogs	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	e2fsprogs logsave
+project	dosfstools	https://github.com/dosfstools/dosfstools/releases	dosfstools
+project	GNU Parted	https://ftp.gnu.org/gnu/parted/	parted
+project	acl	https://download.savannah.nongnu.org/releases/acl/	acl
+project	attr	https://download.savannah.nongnu.org/releases/attr/	attr
+project	pciutils	https://www.kernel.org/pub/software/utils/pciutils/	pciutils
+project	usbutils	https://www.kernel.org/pub/linux/utils/usb/usbutils/	usbutils
+project	GNU ncurses	https://ftp.gnu.org/gnu/ncurses/	ncurses-bin clear tput
+project	kbd	https://www.kernel.org/pub/linux/utils/kbd/	kbd
+project	vlock	https://tracker.debian.org/pkg/vlock
+project	fbset	https://tracker.debian.org/pkg/fbset	fbset
+project	beep	https://github.com/spkr-beep/beep/releases
+project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
+image	debian@sha256:e67eeead736f	sed	sed 4.9-1+deb12u1
+image	debian@sha256:e67eeead736f	cmp diff	diffutils 1:3.8-4
+image	debian@sha256:e67eeead736f	grep egrep fgrep	grep 3.8-5
+image	debian@sha256:e67eeead736f	find xargs	findutils 4.9.0-4
+image	debian@sha256:e67eeead736f	getconf	libc-bin 2.36-9+deb12u14
+image	debian@sha256:e67eeead736f	tput reset tset	ncurses-bin 6.4-4
+image	debian@sha256:e67eeead736f	rev	util-linux 2.38.1-5+deb12u3
+image	sha256:9d9c6971feee	column	bsdextrautils 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	getopt	util-linux 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	hd hexdump	bsdextrautils 2.38.1-5+deb12u4
+image	breenix-p2c-oracle	strings	binutils 2.40-2
+image	breenix-p2c-oracle	dos2unix unix2dos	dos2unix 7.4.3-1
+image	breenix-p2c-oracle	xxd	xxd 2:9.0.1378-2+deb12u2
+image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
+image	breenix-w2f-patch	patch	patch 2.7.6-7+deb12u1
+image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
+program	beep	beep
+program	chroot	GNU Coreutils
+program	clockdiff	iputils
+program	cron	cron
+program	cronnext	cronie
+program	domainname	hostname
+program	findfs	util-linux
+program	logoutd	shadow-utils
+program	nisdomainname	hostname
+program	psh	none
+program	setpgid	util-linux
+program	telinit	sysvinit
+program	vigr	shadow-utils
+program	vipw	shadow-utils
+program	visudo	sudo
+program	vlock	vlock
+program	ypdomainname	hostname
+options	bzip2	1.0.8
+options	crond	own
+options	klogd	own
+options	psh	none
+options	tar	1.35
+note	chroot	The other commands of GNU Coreutils are compared with the release that `userland/COREUTILS-REFERENCE` pins.
+note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
+note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
+note	crond	The record is of Debian's cron. README.md lists `crond` with cronie, which no case has run.
