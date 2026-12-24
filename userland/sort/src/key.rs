@@ -706,6 +706,14 @@ impl Order {
                 let (rank, all) = front(&keys[at..]);
                 (rank, whole && all)
             }
+            // The key itself is not kept, as `room` says.
+            Some('R') if weights.is_some() => {
+                let weigh = |weights| match lead.cleans() {
+                    true => self.weigh(weights, lead.clean(text, &self.letters)),
+                    false => self.weigh(weights, text.iter().copied()),
+                };
+                (weights.map_or(0, weigh), false)
+            }
             mode => {
                 let mut text = text;
                 if lead.cleans() {
@@ -721,9 +729,7 @@ impl Order {
                     span = at..keys.len();
                     text = &keys[at..];
                 }
-                if let Some(weights) = weights {
-                    (self.weigh(weights, text.iter().copied()), false)
-                } else if mode == Some('R') {
+                if mode == Some('R') {
                     (self.hash(text.iter().copied()), false)
                 } else {
                     front(text)

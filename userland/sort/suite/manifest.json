@@ -243,6 +243,7 @@
     {"id": "order-reverse", "argv": ["-r"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-unique", "argv": ["-u"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-fold", "argv": ["-f"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "order-random", "argv": ["-Rfd"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-dictionary", "argv": ["-d"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-printable", "argv": ["-i"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
     {"id": "order-keys", "argv": ["-k2,2", "-k1,1r"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},

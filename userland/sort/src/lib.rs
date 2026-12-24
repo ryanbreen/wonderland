@@ -623,10 +623,11 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         result
     };
     let result = match output {
-        Some(path) => bu_io::buffered(
-            File::create(path).map_err(|e| failure("open", path, e))?,
-            |w| send(w),
-        ),
+        // What sends the lines has its buffer. One more could find no memory.
+        Some(path) => {
+            let mut file = File::create(path).map_err(|e| failure("open", path, e))?;
+            send(&mut file)
+        }
         None => bu_io::stdout(|w| send(w)),
     };
     match result {

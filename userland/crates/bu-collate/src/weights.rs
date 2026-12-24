@@ -176,7 +176,7 @@ impl Weights {
             }
             let own = ahead[..length].get(..len);
             let (found, size) = if index >> 31 == 0 {
-                (own.is_some_and(|own| own == &keys[..len]).then_some(0), len)
+                ((own == Some(keys.get(..len)?)).then_some(0), len)
             } else {
                 // The keys from this one to that one, which only their last
                 // bytes tell apart.
@@ -371,9 +371,12 @@ impl Weights {
     }
 }
 
-/// How many elements of a run are held at a time, or a share of a long run,
-/// which is then read no more often than this.
+/// How many elements of a run are held at a time.
 const HELD: usize = 32;
+/// The places in a long run that are kept, so that it is not read from its
+/// start each time. They take no memory from the heap: `sort` compares while
+/// its output replaces an input, and could not go on without that memory.
+const KEPT: usize = 8;
 
 /// The weights of a text at one level, a byte at a time.
 struct Level<'a, I> {
@@ -395,8 +398,9 @@ struct Level<'a, I> {
     empty: usize,
     follows: bool,
     held: [u32; HELD],
-    long: Vec<u32>,
     ready: usize,
+    /// In a long run, places before the elements that are held.
+    kept: Option<[I; KEPT]>,
 }
 
 /// The next element of a text, up to a NUL.
@@ -420,8 +424,8 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
             empty: 0,
             follows: false,
             held: [0; HELD],
-            long: Vec::new(),
             ready: 0,
+            kept: None,
         }
     }
 
@@ -467,32 +471,52 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
             self.follows = true;
             self.run = Some(start);
             self.left = (count - 1_usize).saturating_sub(skipped);
-            let share = self.left / HELD;
-            self.long.resize(if share > HELD { share } else { 0 }, 0);
+            self.kept = None;
             return Some(last);
         }
         if self.ready == 0 {
             // Read the run again up to its last elements that are to come.
-            let mut text = self.run.clone()?;
-            let held = match self.long.is_empty() {
-                true => &mut self.held[..],
-                false => &mut self.long[..],
-            };
-            let from = self.left.saturating_sub(held.len());
-            for _ in 0..from {
-                read(self.of, &mut text)?;
-            }
+            let from = (self.left - 1) / HELD * HELD;
+            let mut text = self.place(from)?;
             for _ in from..self.left {
-                held[self.ready] = read(self.of, &mut text)?;
+                self.held[self.ready] = read(self.of, &mut text)?;
                 self.ready += 1;
             }
             self.left = from;
         }
         self.ready -= 1;
-        Some(match self.long.is_empty() {
-            true => self.held[self.ready],
-            false => self.long[self.ready],
-        })
+        Some(self.held[self.ready])
+    }
+
+    /// The text from an element of the run on. In a long run, this is asked
+    /// for each multiple of `HELD`, the last first.
+    fn place(&mut self, from: usize) -> Option<I> {
+        let mut text = self.run.clone()?;
+        if from == 0 {
+            return Some(text);
+        }
+        let is_first = self.kept.is_none();
+        let start = || std::array::from_fn(|_| text.clone());
+        let kept = self.kept.get_or_insert_with(start);
+        let mut at = 0;
+        // Each is at a multiple of four times the step of the one before.
+        for (n, kept) in kept.iter_mut().enumerate().rev() {
+            let step = HELD << (2 * n + 2);
+            let to = from / step * step;
+            if is_first || (from + HELD) / step != from / step {
+                for _ in at..to {
+                    read(self.of, &mut text)?;
+                }
+                *kept = text.clone();
+            } else {
+                text = kept.clone();
+            }
+            at = to;
+        }
+        for _ in at..from {
+            read(self.of, &mut text)?;
+        }
+        Some(text)
     }
 
     /// The next byte of the weights, or nothing at the end of the text.
@@ -670,6 +694,16 @@ mod tests {
             assert_eq!(compare(&run(acute, grave), &run(grave, acute)), Greater);
             assert_eq!(compare(&run(acute, acute), &run(grave, acute)), Less);
         }
+        // Of two places that differ, the last one decides.
+        for last in (3..5000).step_by(71) {
+            let run = |first: &str, second: &str| {
+                let mut marks = vec!["\u{308}"; 5000];
+                (marks[last / 2], marks[last]) = (first, second);
+                format!("a{}", marks.concat()).into_bytes()
+            };
+            let (a, b) = (run("\u{301}", "\u{300}"), run("\u{300}", "\u{301}"));
+            assert_eq!(collation.compare(&a, &b), Greater, "{last}");
+        }
     }
 
     /// A damaged file can give any order, but it ends no program.
@@ -697,6 +731,21 @@ mod tests {
         };
         for len in (0..whole.len()).step_by(97) {
             try_all(&whole[..len]);
+        }
+        // Every byte starts a list whose sequence goes on after the end of what
+        // is read: the first six parts, and the last one.
+        let word = |at: usize| u32::from_le_bytes(whole[at..at + 4].try_into().unwrap());
+        let part = |n: usize| word(8 + 4 * n) as usize;
+        for len in [1, 2, 3, 32, 255] {
+            let mut data = whole.clone();
+            let list = part(6) - part(super::LISTS) + data.len() - part(18);
+            let list = list as u32;
+            data.extend([0, 0, 0, 0, len]);
+            for b in 1..256 {
+                let at = part(super::TABLE) + 4 * b;
+                data[at..at + 4].copy_from_slice(&list.wrapping_neg().to_le_bytes());
+            }
+            try_all(&data);
         }
         let mut state = 1_u32;
         let mut next = |below: usize| {

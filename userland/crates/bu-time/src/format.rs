@@ -86,9 +86,21 @@ struct Moment<'a> {
     /// The formats of the locale that this one is a part of, as bits.
     within: u8,
 }
-/// The conversions that stand for a format of the locale. Within its own
-/// format one stays as it is, or a date would have no end.
-const FORMATS: &[u8] = b"cxXrY";
+/// The bit of a conversion that stands for a format of the locale, or none.
+/// Within its own format one stays as it is, or a date would have no end.
+fn format_bit(c: u8, is_era: bool) -> u8 {
+    match (c, is_era) {
+        (b'c', false) => 1,
+        (b'x', false) => 1 << 1,
+        (b'X', false) => 1 << 2,
+        (b'r', _) => 1 << 3,
+        (b'c', true) => 1 << 4,
+        (b'x', true) => 1 << 5,
+        (b'X', true) => 1 << 6,
+        (b'Y', true) => 1 << 7,
+        _ => 0,
+    }
+}
 
 /// What stands between the percent sign and the letter.
 #[derive(Clone, Copy, Default)]
@@ -138,14 +150,13 @@ impl<'a> Moment<'a> {
             Some(b'E') => !b"aAbBhdDeFgGHIjklmMNSUVwW".contains(&c),
             Some(_) => !b"aAcDFqxXY".contains(&c),
         };
-        let is_open = FORMATS.iter().position(|&own| own == c);
-        let is_open = is_open.is_some_and(|bit| self.within & 1 << bit != 0);
+        let is_era = o.modifier == Some(b'E');
+        let is_open = self.within & format_bit(c, is_era) != 0;
         let takes = takes && !is_open && (o.colons == 0 || c == b'z' && o.colons <= 3);
         if !takes {
             return Field::Unknown;
         }
         let times = self.times;
-        let is_era = o.modifier == Some(b'E');
         let (y, m, d) = self.date;
         let (h, min, s) = self.clock;
         let (day, w) = (self.day, weekday(self.day));
@@ -357,11 +368,9 @@ impl<'a> Moment<'a> {
                     true => Kind::Library,
                     false => self.kind,
                 };
-                let own = FORMATS.iter().position(|&own| own == c);
-                let within = self.within | own.map_or(0, |bit| 1 << bit);
                 let moment = Moment {
                     kind,
-                    within,
+                    within: self.within | format_bit(c, o.modifier == Some(b'E')),
                     ..*self
                 };
                 if o.width.is_none() {
@@ -572,4 +581,39 @@ fn a_format_of_the_locale_ends() {
     };
     assert_eq!(text(b"%c"), "01 (%c) and 00 [%X]");
     assert_eq!(text(b"%x"), "01 (%x and 00 [%X])");
+}
+
+/// The format of an era can have the one without an era in it.
+#[test]
+fn a_format_of_an_era_has_the_usual_one() {
+    use bu_nls::format::{Builder, Category};
+    let mut file = Builder::new(Category::named(b"LC_TIME").unwrap(), false);
+    for element in 0..159 {
+        match element {
+            40 => file.string(b"%d %X"),
+            41 => file.string(b"%d/%m"),
+            42 => file.string(b"%H"),
+            44 => file.string(b"+:2:1970/01/01:+*:AD:%Y %EC (%EY)"),
+            46 => file.string(b"%x %EY"),
+            48 => file.string(b"%c, %Ex"),
+            50 => file.words([1]),
+            _ => file.string(b""),
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("bu-time-era-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("xx_YY")).unwrap();
+    std::fs::write(dir.join("xx_YY/LC_TIME"), file.finish()).unwrap();
+    let get = |key: &str| match key {
+        "LOCPATH" => Some(dir.clone().into()),
+        "LC_TIME" => Some("xx_YY".into()),
+        _ => None,
+    };
+    let times = Times::of(&get, bu_nls::Reader::Program);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let time = Timestamp::new(0, 0).unwrap();
+    let text = Zone::utc().strftime(time, b"%EY|%Ex|%Ec", &times).unwrap();
+    assert_eq!(
+        String::from_utf8(text).unwrap(),
+        "1970 AD (%EY)|01/01 1970 AD (%EY)|01 00, 01/01 1970 AD (%EY)"
+    );
 }

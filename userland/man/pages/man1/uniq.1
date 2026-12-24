@@ -25,15 +25,17 @@ Use zero bytes as record boundaries.
 .SH LIMITS
 Two lines are equal when their bytes are, in every locale. \-i also takes small
 letters as capital ones: those of ASCII, and in a locale with one byte for each
-character the others that LC_CTYPE has. Equal lines must be adjacent:
+character the others that LC_CTYPE has. Equal lines must be adjacent, and
 .BR sort (1)
-puts them together.
+puts them together when the bytes decide its order, as with LC_ALL=C. In the order of
+a language, lines with other bytes that are equal there can stand between them, and
+uniq then has more than one run of the same line, as in the original.
 .PP
 \-s and \-w count bytes, and \-f knows spaces and tabs. In a locale with UTF\-8 the GNU
 program counts characters, and has other blanks too, such as an em space.
 .SH EXAMPLE
 .EX
-sort names | uniq -c
+LC_ALL=C sort names | uniq -c
 .EE
 .SH SEE ALSO
 sort(1)
