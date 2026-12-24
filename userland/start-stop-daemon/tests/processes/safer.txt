@@ -51,3 +51,8 @@ $ -T -x nap
 $ -S -r root -n none -c games:daemon -a /usr/bin/id -- -G
 1
 = 0
+== a root directory where no socket can be made
+$ -S -b -m -p pid --notify-await -r root -x /usr/bin/id
+start-stop-daemon: cannot create notification socket (No such file or directory)
+= 2
+no PID file is left

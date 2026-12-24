@@ -295,7 +295,7 @@ md5sum	GNU Coreutils	9.7	coreutils 9.7-3	22	https://ftp.gnu.org/gnu/coreutils/	u
 mesg	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 mkdir	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mkdosfs	dosfstools	4.2	dosfstools 4.2-1.2	2	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
-mke2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	15	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
+mke2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	17	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfifo	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mkfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 mkfs-ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same

@@ -10,6 +10,7 @@ use bu_privilege::{Accounts, System};
 use bu_sys::{
     launch, process,
     shell::{fork, Environment, Fork},
+    Entry,
 };
 use std::{
     ffi::{OsStr, OsString},
@@ -20,6 +21,7 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
     },
+    path::Path,
     process::exit,
 };
 
@@ -197,7 +199,7 @@ impl Start<'_> {
             return Err(Failure::Fatal(why.into()));
         }
         let listener = match options.notify {
-            true => Some(Listener::new(options)?),
+            true => Some(self.listen()?),
             false => None,
         };
         let path = listener
@@ -207,6 +209,34 @@ impl Start<'_> {
             .and_then(|()| to.write_all(&[b"+", path].concat()))
             .map_err(|e| fatal("unable to start ", self.program, Some(&e)))?;
         Ok(listener)
+    }
+}
+
+impl Start<'_> {
+    /// Make the socket of --notify-await. When that fails the program does not
+    /// start, and its number may soon belong to another process, so the PID file
+    /// goes. `Listener::new` can put it out of reach by changing the root directory.
+    fn listen(&self) -> Result<Listener, Failure> {
+        let options = self.options;
+        let pidfile = options.pidfile.as_ref().filter(|_| options.make_pidfile);
+        let place = pidfile.map(Path::new).and_then(|path| {
+            let directory = path.parent().filter(|p| !p.as_os_str().is_empty());
+            let directory = File::open(directory.unwrap_or(Path::new("."))).ok()?;
+            Some((directory, path.file_name()?))
+        });
+        Listener::new(options).inspect_err(|_| {
+            let Some((directory, name)) = &place else {
+                return;
+            };
+            let entry = Entry {
+                parent: Some(directory),
+                name: Path::new(name),
+            };
+            // It may be /dev/null.
+            if entry.status().is_ok_and(|status| status.is_file()) {
+                let _ = entry.remove(false);
+            }
+        })
     }
 }
 

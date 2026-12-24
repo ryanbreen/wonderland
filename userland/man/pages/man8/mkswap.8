@@ -17,6 +17,8 @@ holds a partition table or a Sun or BSD disk label and \-f is not given.
 Old swap signatures, and the
 signatures of other file systems that the probe finds, are cleared first.
 The rest of the device is left as it is.
+A device that is mounted or in use is refused, and so is an image file behind a
+mounted loop device, with \-f too.
 .PP
 The area covers the whole device, or the first
 .I size

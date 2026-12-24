@@ -71,3 +71,7 @@ for file in /usr/bin/id $(ldd /usr/bin/id | grep -o '/[^ ]*'); do
     cp "$file" "root$file"
 done
 say -S -r "$here/root" -n none -c games:daemon -a /usr/bin/id -- -G
+
+echo "== a root directory where no socket can be made"
+say -S -b -m -p "$here/pid" --notify-await -r "$here/root" -x /usr/bin/id
+test -e pid || echo "no PID file is left"
