@@ -1,7 +1,9 @@
 //! ZIP archives: the members, their data, and the programs that use them.
 mod crypt;
 mod decode;
+mod deflate64;
 mod directory;
+mod funzip;
 pub mod tools;
 mod unzip;
 
@@ -62,6 +64,8 @@ struct Member {
     comment: Vec<u8>,
     flags: u16,
     method: u16,
+    /// Of a member with AES.
+    aes: Option<crypt::Strength>,
     // Local record start during indexing, then first byte of compressed data.
     offset: u64,
     compressed: u64,

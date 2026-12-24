@@ -1,14 +1,58 @@
 .TH FUNZIP 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-funzip \- write the first compressed member to standard output
+funzip \- write the first member of a ZIP archive to standard output
 .SH SYNOPSIS
 .B funzip
-[ input ]
+.RB [ \- \fIpassword ]
+.RI [ file ]
 .SH DESCRIPTION
-Read a ZIP or gzip stream from the named file or standard input.
-Only the first member is decoded. Its name is never used as a destination.
-A following ZIP member causes a warning.
-Check the exit status before using the output, since a checksum failure can follow data.
-Encrypted members are unsupported.
+Read a ZIP archive or a gzip file from
+.IR file ,
+or from standard input, and write its first member to standard output. The rest is not looked at, so this works
+at the end of a pipe. A warning says that the archive has more members. The name of the member is never used.
+.PP
+The member can be stored, or packed with deflate or Deflate64. If it is encrypted in the traditional way, the
+word behind a dash in front of the file is its password. Without one, funzip asks once on the terminal. Other
+users can see a password on the command line in the list of processes.
+.PP
+The checksum and the size are behind the data, so look at the exit status before using the output. If the
+data themselves are damaged, funzip writes only the whole pieces of 64 KiB in front of the damage.
+.SH OPTIONS
+.TP
+.B \-\-help
+Show a summary. Like
+.BR \-\-version ,
+this is an option only if it is alone, and otherwise a password.
+.SH LIMITS
+A member with AES, or packed with another method, is refused. Use
+.BR unzip (1).
+A stored member needs its size in front of the data, so one that was itself written to a pipe gives an error.
+.PP
+The original accepts some damaged input that this one refuses: data that end one byte too early, and a stored
+member that is cut. This one reads a checksum of the header in a gzip file, and a descriptor without a
+signature, which the original refuses. It also reports a failure to write to standard output.
+.SH EXAMPLES
+.EX
+curl \-s https://www.example.com/data.zip | funzip | head
+funzip \-secret backup.zip > backup.tar
+.EE
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+There is no terminal to ask for the password on, or a file could not be read or written.
+.TP
+.B 2
+There is no such file.
+.TP
+.B 3
+The input is no ZIP archive or gzip file, or it is cut. The password is wrong, or the method is not supported.
+.TP
+.B 4
+The data are damaged.
 .SH SEE ALSO
-unzip(1), gunzip(1)
+.BR gzip (1),
+.BR unzip (1),
+.BR zip (1)

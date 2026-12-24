@@ -30,6 +30,12 @@ most of what they test:
 | --- | --- |
 | tree, present | files and directories, and beside them older and newer files that are in the way |
 | text-members | members marked as text or not, with MS-DOS, Unix, and Macintosh line ends |
+| deflate64, deflate64-damaged | what `7z a -tzip -mm=Deflate64` made of a file with matches from over 48 KiB away and over 258 bytes long, and the same with one bit changed |
+| dos-names, dos-names-kept | names and comments in code page 850 from MS-DOS, OS/2, and Windows NT 5.0, and names that stay as they are |
+| locked-ask, locked-dos, locked-empty | members with two passwords, with one in code page 850, and with an empty one |
+| held | members for a directory where nothing can be made |
+| split, split-missing, split-last | an archive in three volumes of 400 bytes, whole, without the second one, and with the last one alone |
+| aes, aes-128, aes-changed | what 7z (AE-2, 256 bits) and bsdtar (AE-1, 128 bits) wrote, and the first with one bit changed in an authentication code |
 | damaged, unsupported, locked | bad data, checksums, methods, and passwords, each before a good member |
 | methods | every method number and its flags |
 | systems, cases, set-id | permissions, owners, and names as other systems write them |
@@ -40,13 +46,16 @@ The `manual` rows cover behavior the reference cannot supply. Method 95
 wraps the output of `xz -c`. Method 14 uses `xz --format=lzma -c`,
 replacing the standalone size with APPNOTE's version and property length
 and setting the end-marker bit. Both must recover the stored golden.
-`deflate64`, `encrypted`, and `method` set the method or encryption bit in both headers.
+`encrypted` and `method` set the method or encryption bit in both headers.
 These and the seeded cases read the archive from standard input, which the reference can not.
 The seeded cases mutate a stored member on stdin. The flip seed selects
 payload bytes, and the length mutation changes the local unpacked size, which is
 a warning, since the one in the directory counts.
 The native case selects and extracts the two-byte name 61 ff verbatim.
 The pinned unzip returned success but left that byte path missing.
+The `aes` and `split` rows go further than the reference, which opens neither. Those that ask for a password
+ran in the pinned image on a terminal, and the reference shows the same lines there. `dos-names-kept` has names
+that the reference makes unreadable.
 The `cve-` rows among them are the ones where ours is stricter on purpose, as the LIMITS of
 [unzip(1)](../../man/pages/man1/unzip.1) say. The `option-` and `help` rows have our own words,
 because the reference answers with its usage text.

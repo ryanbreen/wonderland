@@ -1,0 +1,6 @@
+checkdir error:  cannot create ro/p
+                 Permission denied
+                 unable to process p/.
+checkdir error:  cannot create ro/q
+                 Permission denied
+                 unable to process q/x.
