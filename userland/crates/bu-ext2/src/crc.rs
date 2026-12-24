@@ -35,6 +35,31 @@ pub fn crc16(state: u32, data: &[u8]) -> u32 {
     run(&ANSI, state, data)
 }
 
+/// The checksum of an inode, whose own field counts as zero. The state is that
+/// of the whole filesystem. A small inode keeps the lower half.
+pub fn inode_sum(state: u32, number: usize, inode: &[u8]) -> usize {
+    let mut blank = inode.to_vec();
+    blank[0x7c..0x7e].fill(0);
+    let long = inode.len() > 128 && inode[128] >= 4;
+    if long {
+        blank[0x82..0x84].fill(0);
+    }
+    let state = crc32c(state, &(number as u32).to_le_bytes());
+    let sum = crc32c(crc32c(state, &inode[100..104]), &blank);
+    (sum & if long { u32::MAX } else { 0xffff }) as usize
+}
+/// The checksum of a group descriptor, whose own field counts as zero.
+pub fn group_sum(state: u32, group: usize, d: &[u8]) -> usize {
+    let state = crc32c(state, &(group as u32).to_le_bytes());
+    let state = crc32c(crc32c(state, &d[..30]), &[0, 0]);
+    crc32c(state, &d[32..]) as usize & 0xffff
+}
+/// The older checksum of a group descriptor, which passes over its own field.
+pub fn group_sum_16(uuid: &[u8], group: usize, d: &[u8]) -> usize {
+    let state = crc16(crc16(0xffff, uuid), &(group as u32).to_le_bytes());
+    crc16(crc16(state, &d[..30]), &d[32..]) as usize
+}
+
 #[test]
 fn the_published_check_values() {
     // "crc32c" and "arc" with their usual input, in the catalogue of

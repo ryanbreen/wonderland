@@ -132,7 +132,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **GNU Binutils**<br>object files and archives | 12 | `addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| **e2fsprogs**<br>ext2 file systems, and a look inside ext3 and ext4 | 18 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mklost+found resize2fs tune2fs` |
+| **e2fsprogs**<br>Making and tuning ext2, ext3, and ext4, and repairing ext2 | 20 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 logsave lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs` |
 | **dosfstools**<br>FAT file systems | 10 | `dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat` |
 | **GNU Parted** | 1 | `partprobe` |
 | **acl** | 3 | `chacl getfacl setfacl` |

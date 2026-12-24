@@ -1,0 +1,4 @@
+ext4	golden	x86_64
+conf	golden	x86_64
+conf-type	golden	x86_64
+conf-device	golden	x86_64

@@ -244,7 +244,7 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `set` | `unsupported` | `privileged` | The case needs root on macOS, Linux, and FreeBSD. |
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
-| `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status. |
+| `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status and its output tree. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
 
 An unsupported case takes one of the five reasons listed below. The test

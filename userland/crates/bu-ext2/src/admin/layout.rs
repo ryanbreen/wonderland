@@ -2,7 +2,7 @@
 //! documentation: the superblock, the group descriptors, the bitmaps, and
 //! the checksums over them.
 use super::*;
-use crate::crc::{crc16, crc32c};
+use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
 
 /// What stops the reading of an image, in the words of the original, with the
 /// status that dumpe2fs leaves with.
@@ -388,15 +388,11 @@ impl Disk {
         })
     }
     /// The checksum that a descriptor should have, when descriptors have one.
-    pub(super) fn group_sum(&self, g: usize, d: &[u8]) -> Option<usize> {
-        let own = (g as u32).to_le_bytes();
+    fn group_sum(&self, g: usize, d: &[u8]) -> Option<usize> {
         if self.has_sums() {
-            let state = crc32c(crc32c(self.seed, &own), &d[..30]);
-            let state = crc32c(crc32c(state, &[0, 0]), &d[32..]);
-            Some(state as usize & 0xffff)
+            Some(group_sum(self.seed, g, d))
         } else if self.restrict() & GROUP_SUMS != 0 {
-            let state = crc16(crc16(0xffff, &self.sb[104..120]), &own);
-            Some(crc16(crc16(state, &d[..30]), &d[32..]) as usize)
+            Some(group_sum_16(&self.sb[104..120], g, d))
         } else {
             None
         }
@@ -519,22 +515,11 @@ impl Disk {
         if !self.verifies() || inode.iter().all(|&b| b == 0) {
             return Ok(());
         }
-        if self.expected_sum(n, inode) == inode_sum(inode) {
+        if inode_sum(self.seed, n, inode) == stored_sum(inode) {
             Ok(())
         } else {
             Err(INODE.into())
         }
-    }
-    /// The checksum that an inode should carry.
-    pub(super) fn expected_sum(&self, n: usize, inode: &[u8]) -> usize {
-        let mut blank = inode.to_vec();
-        put(&mut blank, 0x7c, 0);
-        let long = inode.len() > 128 && word(inode, 128) >= 4;
-        if long {
-            put(&mut blank, 0x82, 0);
-        }
-        let mask = if long { u32::MAX } else { 0xffff };
-        (crc32c(self.inode_seed(n, inode), &blank) & mask) as usize
     }
 }
 /// How many blocks a file or a device really has, whatever its superblock says,
@@ -550,7 +535,7 @@ pub(super) fn superblock_sum(sb: &[u8]) -> usize {
     crc32c(u32::MAX, &sb[..1020]) as usize
 }
 /// The checksum that an inode carries. A small one has room for half of it.
-pub(super) fn inode_sum(inode: &[u8]) -> usize {
+pub(super) fn stored_sum(inode: &[u8]) -> usize {
     let high = if inode.len() > 128 && word(inode, 128) >= 4 {
         word(inode, 0x82)
     } else {

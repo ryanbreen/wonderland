@@ -25,7 +25,9 @@ mod layout;
 mod repair;
 mod report;
 mod tune;
+pub use header::{feature, history};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
+pub use tune::mount_options;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut out = io::stdout().lock();
     // The version line names the command as invoked (mklost-found);
@@ -435,7 +437,8 @@ fn number(arg: &OsStr) -> Result<usize> {
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| Error::other("invalid number"))
 }
-fn now() -> Result<usize> {
+/// The time, or the one that E2FSPROGS_FAKE_TIME sets.
+pub fn now() -> Result<usize> {
     if let Some(t) = env::var_os("E2FSPROGS_FAKE_TIME") {
         return number(&t);
     }

@@ -324,17 +324,17 @@ fn moment(value: &OsStr) -> Result<Timestamp> {
         .ok_or_else(wrong)
 }
 
+/// The bits of a default mount option.
+fn mount_option(name: &str) -> Option<usize> {
+    MOUNT
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, bit)| *bit)
+}
+
 /// Default mount options to add, or to remove after a caret.
-fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
-    let wrong = || {
-        let shown = spelled(options.as_bytes());
-        reported(
-            format!("Invalid mount option set: {shown}\n").into_bytes(),
-            1,
-        )
-    };
-    let mut bits = long(&disk.sb, 0x100);
-    for word in options.to_str().ok_or_else(wrong)?.split([',', ' ']) {
+pub fn mount_options(mut bits: usize, options: &str) -> Option<usize> {
+    for word in options.split([',', ' ']) {
         let (clear, name) = match word.strip_prefix('^') {
             Some(name) => (true, name),
             None => (false, word),
@@ -342,10 +342,21 @@ fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
         if name.is_empty() && !clear {
             continue;
         }
-        let known = MOUNT.iter().find(|(known, _)| *known == name);
-        let bit = known.ok_or_else(wrong)?.1;
+        let bit = mount_option(name)?;
         bits = if clear { bits & !bit } else { bits | bit };
     }
+    Some(bits)
+}
+fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
+    let bits = long(&disk.sb, 0x100);
+    let changed = options.to_str().and_then(|text| mount_options(bits, text));
+    let bits = changed.ok_or_else(|| {
+        let shown = spelled(options.as_bytes());
+        reported(
+            format!("Invalid mount option set: {shown}\n").into_bytes(),
+            1,
+        )
+    })?;
     put32(&mut disk.sb, 0x100, bits);
     Ok(())
 }
