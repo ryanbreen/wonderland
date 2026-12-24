@@ -92,6 +92,41 @@ fn unrelated_rows() {
     f.cmd("groupdel", &[b"staff"]).unwrap();
 }
 
+/// An edit writes back every other line as it was: hashes of methods that
+/// nothing here can check, and lines that are no records.
+#[test]
+fn other_lines_keep_their_bytes() {
+    let f = Fixture::new("bytes");
+    let others = "y:$y$j9T$salt$hash:20000:0:99999:7:::\nweird line\n\
+                  b:$2b$05$abcdefghij:1:0:99999:7::20000:9\nBig.Name:*:::::::\n";
+    let users = "y:x:1001:1000::/home/y:/bin/bsh\n+::::::\n\
+                 b:x:1001:1000:,,,::\nBig.Name:x:1003:1000::/:/bin/bsh\n";
+    let own = "a:!:1:0:99999:7:::\n";
+    f.put("shadow", &format!("{own}{others}"));
+    f.put(
+        "passwd",
+        &format!("a:x:1000:1000::/home/a:/bin/bsh\n{users}"),
+    );
+    let shadow = f.0.join("etc/shadow");
+    fs::set_permissions(&shadow, fs::Permissions::from_mode(0o640)).unwrap();
+    f.cmd("usermod", &[b"-e", b"20001", b"-c", b"A", b"a"])
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&shadow).unwrap(),
+        format!("a:!:1:0:99999:7::20001:\n{others}")
+    );
+    assert_eq!(
+        fs::read_to_string(f.0.join("etc/passwd")).unwrap(),
+        format!("a:x:1000:1000:A:/home/a:/bin/bsh\n{users}")
+    );
+    let mode = fs::metadata(&shadow).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    // The line behind a removed record stays too.
+    f.cmd("userdel", &[b"y"]).unwrap();
+    let left = fs::read_to_string(&shadow).unwrap();
+    assert!(left.contains("weird line\n") && !left.contains("$y$"));
+}
+
 #[test]
 fn pwck_reports_all() {
     let f = Fixture::new("check");
@@ -113,8 +148,15 @@ fn unset_aging_keys_stay_empty() {
     f.cmd("useradd", &[b"c"]).unwrap();
     let shadow = fs::read(f.0.join("etc/shadow")).unwrap();
     let aging = |user: &[u8]| {
-        let row = shadow.split(|b| *b == b'\n').find(|r| r.starts_with(user)).unwrap();
-        row.split(|b| *b == b':').skip(3).take(3).map(<[u8]>::to_vec).collect::<Vec<_>>()
+        let row = shadow
+            .split(|b| *b == b'\n')
+            .find(|r| r.starts_with(user))
+            .unwrap();
+        row.split(|b| *b == b':')
+            .skip(3)
+            .take(3)
+            .map(<[u8]>::to_vec)
+            .collect::<Vec<_>>()
     };
     assert_eq!(aging(b"b:"), [&b""[..], b"", b""]);
     assert_eq!(aging(b"c:"), [&b""[..], b"90", b""]);

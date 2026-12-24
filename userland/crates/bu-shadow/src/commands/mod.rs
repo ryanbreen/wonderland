@@ -190,7 +190,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         })
     };
     let result = action();
-    let login = std::str::from_utf8(label).map_err(|_| "invalid name")?;
+    let login = std::str::from_utf8(label).unwrap_or("-");
     if live && !a.has("status") {
         ac::audit(&root, tool, login, result.is_ok());
     }

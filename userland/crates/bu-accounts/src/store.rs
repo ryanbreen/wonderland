@@ -34,7 +34,13 @@ fn group_owner() -> u32 {
     }
     #[cfg(not(target_os = "breenix"))]
     {
-        bu_sys::effective_gid()
+        // The files are root's also for a set-user-ID program, which keeps the
+        // group of its caller.
+        if owner() == 0 {
+            0
+        } else {
+            bu_sys::effective_gid()
+        }
     }
 }
 
@@ -72,8 +78,30 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
     }
     Ok(m)
 }
-fn owned_mode(file: &File, mode: u32) -> Result<()> {
-    io(std::os::unix::fs::fchown(file, Some(owner()), Some(group_owner())))?;
+/// The group and the mode for a new copy of an account file. Shadow and gshadow
+/// keep those they have, which are usually the group `shadow` and 0640. A new
+/// one of the two takes them from the other.
+fn placement(etc: &Path, name: &str, mode: u32) -> (u32, u32) {
+    [name, "shadow", "gshadow"]
+        .iter()
+        .filter_map(|file| fs::symlink_metadata(etc.join(file)).ok())
+        .find(|m| readable_secret(name, mode, m, owner()))
+        .map_or((group_owner(), mode), |m| (m.gid(), m.mode() & 0o777))
+}
+fn place(file: &File, (group, mode): (u32, u32)) -> Result<()> {
+    if bu_sys::user_ids().1 == 0 {
+        io(std::os::unix::fs::fchown(file, Some(owner()), Some(group)))?;
+    } else if io(file.metadata())?.gid() != group
+        && std::os::unix::fs::fchown(file, None, Some(group)).is_err()
+    {
+        // The owner of an offline tree is not in that group, so no group reads it.
+        let mode = if mode & 0o004 == 0 {
+            mode & 0o600
+        } else {
+            mode
+        };
+        return io(file.set_permissions(fs::Permissions::from_mode(mode)));
+    }
     io(file.set_permissions(fs::Permissions::from_mode(mode)))
 }
 fn sync_dir(path: &Path) -> Result<()> {
@@ -229,7 +257,7 @@ fn unique_line<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
-    if !parse::valid_name(name.as_bytes()) {
+    if !parse::known_name(name.as_bytes()) {
         return None;
     }
     let p = parse::Passwd::parse(unique_line(passwd, name)?.as_bytes())?;
@@ -263,9 +291,9 @@ fn read_file(root: &Path, name: &str, mode: u32) -> Result<String> {
 /// Whether a password file may be read as it stands. Distributions give
 /// shadow(5) and gshadow(5) to a `shadow` group with mode 0640, so for these
 /// two a read accepts any group that can only read, beside the 0600 that
-/// Breenix writes. The owner, the type, the single link, and the absence of
-/// any write, execute, or other-user bit stay required. Writers, passwd,
-/// and group keep the exact check.
+/// Breenix writes, and a writer keeps what it finds. The owner, the type, the
+/// single link, and the absence of any write, execute, or other-user bit stay
+/// required. Passwd and group keep the exact check.
 pub(crate) fn readable_secret(name: &str, mode: u32, m: &fs::Metadata, owner: u32) -> bool {
     matches!(name, "shadow" | "gshadow")
         && mode == 0o600
@@ -395,13 +423,7 @@ fn stage(
         .open(&scratch))?;
     let cleanup = Scratch(scratch);
     checkpoint()?;
-    step(checkpoint, &mut || {
-        if bu_sys::user_ids().1 == 0 {
-            owned_mode(&f, mode)
-        } else {
-            io(f.set_permissions(fs::Permissions::from_mode(mode)))
-        }
-    })?;
+    step(checkpoint, &mut || place(&f, placement(&etc, name, mode)))?;
     step(checkpoint, &mut || io(f.write_all(bytes)))?;
     step(checkpoint, &mut || io(f.sync_all()))?;
     drop(f);

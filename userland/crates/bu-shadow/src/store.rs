@@ -1,19 +1,26 @@
 //! Byte records described by passwd(5), shadow(5), group(5), and gshadow(5).
 use super::*;
 pub use ac::journal::read;
-use std::{collections::BTreeSet, os::unix::fs::MetadataExt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    os::unix::fs::MetadataExt,
+};
 
 const LIMIT: usize = 1 << 20;
 pub type Row = Vec<Vec<u8>>;
 pub type Table = Vec<Row>;
 /// A database, its mode, its new bytes, and its present bytes.
 pub type Change = (&'static str, u32, Vec<u8>, Vec<u8>);
-#[derive(Clone, PartialEq, Eq)]
+/// The lines of a database that are no records, each behind the name of the
+/// record before it. They are written back as they are.
+pub type Kept = Vec<(Vec<u8>, Vec<u8>)>;
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Db {
     pub users: Table,
     pub passwords: Table,
     pub groups: Table,
     pub secrets: Option<Table>,
+    pub kept: BTreeMap<&'static str, Kept>,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -38,46 +45,55 @@ pub fn trusted(root: &Path) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn decode(bytes: &[u8], name: &str) -> Result<Table> {
-    let mut rows = Table::new();
+/// The records of a database, and its other lines. A line whose fields have
+/// another number or shape is a record for no program, so it does not stop an
+/// edit of the others. A record that this version cannot edit safely is an error.
+pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
+    let (mut rows, mut kept) = (Table::new(), Kept::new());
     let mut names = BTreeSet::new();
-    let mut ids = BTreeSet::new();
-    for line in bytes.split_inclusive(|b| *b == b'\n') {
+    let list = |f: &Vec<u8>| f.is_empty() || f.split(|b| *b == b',').all(parse::known_name);
+    let numbers = |f: &[Vec<u8>]| f.iter().all(|f| f.is_empty() || parse::id(f).is_some());
+    for (i, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
-        let mut fields = line.split(|b| *b == b':').take(10);
-        let row: Row = fields.by_ref().map(<[u8]>::to_vec).collect();
-        let valid = match name {
-            "passwd" => {
-                row.len() == 7
-                    && row[1] == b"x"
-                    && ids.insert(number(&row[2])?)
-                    && parse::id(&row[3]).is_some()
-                    && parse::absolute(&row[5])
-                    && parse::absolute(&row[6])
+        let row: Row = line
+            .split(|b| *b == b':')
+            .take(10)
+            .map(<[u8]>::to_vec)
+            .collect();
+        let (shaped, valid) = match (name, row.len()) {
+            ("passwd", 7) => {
+                let ids = [&row[2], &row[3]].iter().all(|f| parse::id(f).is_some());
+                (ids, matches!(&row[1][..], b"x" | b"*" | b"!"))
             }
-            "shadow" => parse::Shadow::record(line).is_some(),
-            "group" => parse::Group::parse(line).is_some_and(|g| ids.insert(g.gid)),
-            "gshadow" => {
-                row.len() == 4
-                    && row[2..]
-                        .iter()
-                        .all(|f| f.is_empty() || f.split(|b| *b == b',').all(parse::valid_name))
+            ("shadow", 9) => (numbers(&row[2..]), true),
+            ("group", 4) => {
+                let marked = matches!(&row[1][..], b"x" | b"*" | b"!");
+                (parse::id(&row[2]).is_some(), marked && list(&row[3]))
             }
-            _ => false,
+            ("gshadow", 4) => (true, list(&row[2]) && list(&row[3])),
+            _ => (false, false),
         };
-        if !valid
-            || line.iter().any(u8::is_ascii_control)
-            || !parse::valid_name(&row[0])
-            || !names.insert(row[0].clone())
-        {
+        if !shaped || !parse::known_name(&row[0]) {
+            let before = rows.last().map(|row: &Row| row[0].clone());
+            kept.push((before.unwrap_or_default(), line.to_vec()));
+            continue;
+        }
+        if !valid || line.iter().any(u8::is_ascii_control) || !names.insert(row[0].clone()) {
             return Err(format!(
                 "invalid or duplicate {name} entry on line {}",
-                rows.len() + 1
+                i + 1
             ));
         }
         rows.push(row);
     }
-    Ok(rows)
+    Ok((rows, kept))
+}
+/// The records of a database that has nothing else.
+pub(super) fn decode(bytes: &[u8], name: &str) -> Result<Table> {
+    match split(bytes, name)? {
+        (rows, kept) if kept.is_empty() => Ok(rows),
+        (_, kept) => Err(format!("invalid {name} entry '{}'", shown(&kept[0].1))),
+    }
 }
 pub(super) fn encode(rows: &Table, name: &str) -> Result<Vec<u8>> {
     let mut data = Vec::new();
@@ -126,6 +142,35 @@ pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
     value.split(|b| *b == b',').filter(|v| !v.is_empty())
 }
 impl Db {
+    /// A database's new bytes: its records, and the other lines in their places.
+    /// Those behind a record that is gone go to the end.
+    pub(super) fn bytes(&self, rows: &Table, name: &str) -> Result<Vec<u8>> {
+        let data = encode(rows, name)?;
+        let Some(kept) = self.kept.get(name).filter(|kept| !kept.is_empty()) else {
+            return Ok(data);
+        };
+        let behind = |name: &[u8]| {
+            let own = kept.iter().filter(|(before, _)| before == name);
+            own.flat_map(|(_, line)| [&line[..], b"\n"])
+                .collect::<Vec<_>>()
+        };
+        let mut out = behind(b"").concat();
+        for row in rows {
+            out.extend(row.join(&b':'));
+            out.push(b'\n');
+            out.extend(behind(&row[0]).concat());
+        }
+        for (before, line) in kept {
+            if !before.is_empty() && index(rows, before).is_none() {
+                out.extend(line);
+                out.push(b'\n');
+            }
+        }
+        if out.len() > LIMIT {
+            return Err("database exceeds 1 MiB".into());
+        }
+        Ok(out)
+    }
     pub fn preflight(&self) -> Result<()> {
         self.validate_edit()?;
         encode(&self.users, "passwd")?;
@@ -137,20 +182,33 @@ impl Db {
         Ok(())
     }
     pub fn load(root: &Path) -> Result<Self> {
-        let required = |name, mode| {
-            decode(
-                &read(root, name, mode)?.ok_or_else(|| format!("missing {name}"))?,
-                name,
-            )
+        let mut all = BTreeMap::new();
+        let mut table = |name, bytes: &[u8]| {
+            let (rows, kept) = split(bytes, name)?;
+            if !kept.is_empty() {
+                all.insert(name, kept);
+            }
+            Ok::<_, String>(rows)
         };
-        Ok(Self {
+        let mut required = |name, mode| {
+            let bytes = read(root, name, mode)?.ok_or_else(|| format!("missing {name}"))?;
+            table(name, &bytes)
+        };
+        let (passwords, users, groups) = (
             // Diagnose an unconverted tree before rejecting public password fields.
-            passwords: required("shadow", 0o600)?,
-            users: required("passwd", 0o644)?,
-            groups: required("group", 0o644)?,
-            secrets: read(root, "gshadow", 0o600)?
-                .map(|s| decode(&s, "gshadow"))
-                .transpose()?,
+            required("shadow", 0o600)?,
+            required("passwd", 0o644)?,
+            required("group", 0o644)?,
+        );
+        let secrets = read(root, "gshadow", 0o600)?
+            .map(|bytes| table("gshadow", &bytes))
+            .transpose()?;
+        Ok(Self {
+            users,
+            passwords,
+            groups,
+            secrets,
+            kept: all,
         })
     }
     pub fn validate(&self) -> Result<()> {
@@ -215,9 +273,9 @@ impl Db {
         self.validate_edit()?;
         let mut writes = Vec::new();
         let mut queue = |name, mode, before: &Table, after: &Table| -> Result<()> {
-            if before != after {
+            if before != after || old.kept.get(name) != self.kept.get(name) {
                 let original = read(root, name, mode)?.ok_or("missing original database")?;
-                writes.push((name, mode, encode(after, name)?, original))
+                writes.push((name, mode, self.bytes(after, name)?, original))
             }
             Ok(())
         };

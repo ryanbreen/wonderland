@@ -23,7 +23,7 @@ fn password_db() -> Db {
         users: decode(b"ann:x:1:10::/:/bin/sh\n", "passwd").unwrap(),
         passwords: decode(b"ann:!:0::::::\n", "shadow").unwrap(),
         groups: decode(b"staff:x:10:\n", "group").unwrap(),
-        secrets: None,
+        ..Db::default()
     }
 }
 
@@ -76,6 +76,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         passwords: decode(b"ann:!:1::::::\nbob:!:1::::::\n", "shadow").unwrap(),
         groups: decode(b"staff:x:10:\n", "group").unwrap(),
         secrets: Some(decode(b"staff:!:ann:\n", "gshadow").unwrap()),
+        ..Db::default()
     };
     let add = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {

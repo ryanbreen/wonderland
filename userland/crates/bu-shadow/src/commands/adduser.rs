@@ -34,6 +34,9 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<()> {
     if a.has("gid") && a.has("ingroup") || a.has("group") && a.has("ingroup") {
         return Err("incompatible options".into());
     }
+    if index(&db.users, user).is_none() {
+        new_user(user)?;
+    }
     if a.has("group") && !system {
         if a.0
             .options

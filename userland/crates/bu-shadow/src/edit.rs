@@ -49,6 +49,11 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
         }
     } else {
         let mut errors = Vec::new();
+        for (name, kept) in &db.kept {
+            for (_, line) in kept.iter().filter(|_| matches!(*name, "passwd" | "shadow")) {
+                errors.push(format!("{name}: invalid entry '{}'", shown(line)));
+            }
+        }
         let names = |rows: &Table| rows.iter().map(|r| r[0].clone()).collect::<BTreeSet<_>>();
         let users = names(&db.users);
         let passwords = names(&db.passwords);
@@ -73,12 +78,12 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
                     (
                         &row[5],
                         "home directory",
-                        root.join(path(&row[5][1..])).is_dir(),
+                        root.join(path(relative(&row[5]))).is_dir(),
                     ),
                     (
                         &row[6],
                         "login shell",
-                        root.join(path(&row[6][1..])).is_file(),
+                        row[6].is_empty() || root.join(path(relative(&row[6]))).is_file(),
                     ),
                 ] {
                     if !exists {
@@ -108,6 +113,12 @@ pub fn check(db: &mut Db, tool: &str, a: &Args, root: &Path) -> Result<()> {
         }
     }
     db.validate()
+}
+
+/// A path of the tree without its leading slashes.
+fn relative(path: &[u8]) -> &[u8] {
+    let from = path.iter().position(|b| *b != b'/');
+    from.map_or(&[], |i| &path[i..])
 }
 
 #[derive(Default)]
@@ -228,6 +239,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
         let id = id
             .filter(|v| !a.has("force") || !db.groups.iter().any(|g| parse::id(&g[2]) == Some(*v)));
+        new_group(old).map_err(|_| format!("'{}' is not a valid group name", shown(old)))?;
         let gid = Defaults::load(root)?.id(&db.groups, "GID", a.has("system"), id)?;
         add_group(db, old, gid);
         return Ok(());
@@ -251,7 +263,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         return Err("supply a name or ID".into());
     }
     if let Some(new) = a.get("new-name").filter(|v| *v != old) {
-        name(new)?;
+        new_group(new)?;
         if index(&db.groups, new).is_some() {
             return Err("group already exists".into());
         }
@@ -294,6 +306,9 @@ fn group_index(db: &Db, value: &[u8]) -> Result<usize> {
         .ok_or_else(|| "unknown group".into())
 }
 fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
+    if include != Some(true) && !members(list).any(|m| m == old) {
+        return;
+    }
     let mut items = Vec::new();
     for item in members(list) {
         if item == old {
@@ -346,6 +361,7 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
     if index(&db.users, user).is_some() {
         return Err(present("user", user));
     }
+    new_user(user)?;
     db.reserve_login(user)?;
     if a.has("create-home") && a.has("no-create-home") || a.has("user-group") && a.has("gid") {
         return Err("incompatible options".into());
@@ -379,10 +395,13 @@ fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
         gid
     };
     let default = [c.value("HOME", b"/home"), b"/", user].concat();
-    let home = a.get("home-dir").unwrap_or(&default);
+    let home = absolute("home directory", a.get("home-dir").unwrap_or(&default))?;
     let shell = a
         .get("shell")
         .unwrap_or_else(|| c.value("SHELL", b"/bin/bsh"));
+    if !shell.is_empty() {
+        absolute("shell", shell)?;
+    }
     db.users.push(vec![
         user.to_vec(),
         b"x".to_vec(),
@@ -466,7 +485,12 @@ pub(super) fn remove_files(
             &[user, b" mail spool (", base, b"/", &mail, b") not found"],
         )
     }
-    if root.join(path(&home[1..])).try_exists().map_err(ioerr)? {
+    if !relative(home).is_empty()
+        && root
+            .join(path(relative(home)))
+            .try_exists()
+            .map_err(ioerr)?
+    {
         ac::remove_home(root, path(home), uid)?;
     } else {
         warning(
@@ -530,7 +554,10 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
     if (a.has("lock") && a.has("unlock")) || (a.has("move-home") && !a.has("home")) {
         return Err("incompatible options".into());
     }
-    let new = name(a.get("login").unwrap_or(user))?;
+    let new = a.get("login").unwrap_or(user);
+    if new != user {
+        new_user(new)?;
+    }
     if new != user && index(&db.users, new).is_some() {
         return Err("login already in use".into());
     }
@@ -547,10 +574,7 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
         db.users[i][4] = v.to_vec()
     }
     if let Some(v) = a.get("shell") {
-        if !root
-            .join(path(v).strip_prefix("/").map_err(|_| "invalid shell")?)
-            .is_file()
-        {
+        if !v.is_empty() && !root.join(path(relative(absolute("shell", v)?))).is_file() {
             warning(
                 "usermod",
                 &[b"Warning: missing or non-executable shell '", v, b"'"],
@@ -572,6 +596,9 @@ pub fn user(db: &mut Db, tool: &str, a: &Args, root: &Path, user: &[u8], live: b
         hash.remove(0);
     }
     if let Some(v) = a.get("home") {
+        if !v.is_empty() && !parse::absolute(v) {
+            return Err("homedir must be an absolute path".into());
+        }
         db.users[i][5] = v.to_vec();
         if a.has("move-home") && v != home {
             db.preflight()?;

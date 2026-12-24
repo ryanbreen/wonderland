@@ -48,11 +48,36 @@ fn source_day() -> u32 {
 fn number(v: &[u8]) -> Result<u32> {
     parse::id(v).ok_or_else(|| "invalid number".into())
 }
+/// A name that a record may have.
 fn name(v: &[u8]) -> Result<&[u8]> {
-    if parse::valid_name(v) {
+    if parse::known_name(v) {
         Ok(v)
     } else {
         Err("invalid name".into())
+    }
+}
+/// A name for a new account.
+fn new_user(v: &[u8]) -> Result<&[u8]> {
+    if parse::valid_name(v) {
+        Ok(v)
+    } else {
+        Err(format!("invalid user name '{}'", shown(v)))
+    }
+}
+/// A name for a new group.
+fn new_group(v: &[u8]) -> Result<&[u8]> {
+    if parse::valid_name(v) && v.len() <= 32 {
+        Ok(v)
+    } else {
+        Err(format!("invalid group name '{}'", shown(v)))
+    }
+}
+/// A home directory or a shell for a new or changed account.
+fn absolute<'a>(what: &str, v: &'a [u8]) -> Result<&'a [u8]> {
+    if parse::absolute(v) {
+        Ok(v)
+    } else {
+        Err(format!("invalid {what} '{}'", shown(v)))
     }
 }
 struct Args<'a>(bu_opt::Parsed<'a>);
@@ -118,7 +143,7 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
         edit::check(&mut db, tool, args, root)?;
     } else {
         old.validate_edit()?;
-        let user = name(target)?;
+        let user = target;
         match tool {
             "chage" => age::change(&mut db, args, user)?,
             "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, user)?,
@@ -205,8 +230,8 @@ fn execute(tool: &str, version: &str, argv: &[OsString]) -> Result<()> {
         cleanup::guarded(&root, operation)
     };
     if live {
-        let label = if parse::valid_name(target) {
-            std::str::from_utf8(target).map_err(|_| "invalid name")?
+        let label = if parse::known_name(target) {
+            std::str::from_utf8(target).unwrap_or("-")
         } else {
             "-"
         };
@@ -277,6 +302,9 @@ fn exit_status(tool: &str, error: &str) -> u8 {
         }
         _ if named("user", "' already exists") || named("group", "' already exists") => 9,
         _ if error.starts_with("cannot remove the primary group of user '") => 8,
+        _ if tool == "useradd" && named("invalid user name", "'") => 19,
+        _ if error.starts_with("invalid ") && error.ends_with('\'') => 3,
+        _ if error.ends_with("' is not a valid group name") => 3,
         "invalid number" | "invalid name" | "invalid date" => 3,
         "ID reserved or already in use" | "group ID in use" => 4,
         "unknown account or group" | "unknown group" => 6,
