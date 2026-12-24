@@ -4,7 +4,7 @@ use bu_acl::{Acl, GROUP_OBJ, UNDEFINED, USER};
 use bu_copy::{Engine, Options, Preserve, Xattr};
 use bu_sys::acl;
 use bu_xattr::native::{get, set};
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path};
 
 fn attribute(path: &Path, name: &[u8]) -> Option<Vec<u8>> {
     let mut buffer = vec![0; 100_000];
@@ -102,6 +102,56 @@ fn an_access_control_list_is_part_of_the_mode() {
         assert_eq!(acl::get(&dest, false, true).unwrap(), None);
         let mode = fs::metadata(&dest).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The reference leaves an old file as open as it was until the end, and people
+/// who may not read the source can read it there.
+#[test]
+fn a_copy_is_closed_until_it_is_finished() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-closed-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [pipe, dest] = ["pipe", "dest"].map(|n| dir.join(n));
+    bu_sys::make_node(&pipe, 0o010600, 0).unwrap();
+    fs::set_permissions(&pipe, fs::Permissions::from_mode(0o640)).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    let ownership = Preserve {
+        ownership: true,
+        ..Preserve::default()
+    };
+    for (preserve, old, after) in [
+        (Preserve::BASIC, true, 0o640),
+        (Preserve::BASIC, false, 0o640),
+        (ownership, false, 0o640),
+        (Preserve::default(), true, 0o666),
+    ] {
+        let _ = fs::remove_file(&dest);
+        if old {
+            fs::write(&dest, "old").unwrap();
+            fs::set_permissions(&dest, fs::Permissions::from_mode(0o666)).unwrap();
+        }
+        std::thread::scope(|scope| {
+            let copying = scope.spawn(|| {
+                let options = Options {
+                    preserve,
+                    ..Options::default()
+                };
+                Engine::new(options)
+                    .run(&pipe, &dest, |_| Ok(true))
+                    .unwrap()
+            });
+            let mut input = fs::OpenOptions::new().write(true).open(&pipe).unwrap();
+            input.write_all(b"secret").unwrap();
+            while fs::read(&dest).unwrap_or_default() != b"secret" {
+                assert!(!copying.is_finished());
+                std::thread::yield_now();
+            }
+            let closed = preserve.mode || preserve.ownership;
+            assert_eq!(mode(&dest), if closed { 0o600 } else { 0o666 });
+            drop(input);
+        });
+        assert_eq!(mode(&dest), after);
     }
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -207,7 +257,9 @@ fn a_list_of_macos_goes_with_the_mode() {
     let copy = |options: Options, moving: bool| {
         let mut engine = Engine::new(options);
         if moving {
-            return engine.cross_device(&source, &dest, |_| Ok(true)).map(|_| ());
+            return engine
+                .cross_device(&source, &dest, |_| Ok(true))
+                .map(|_| ());
         }
         engine.run(&source, &dest, |_| Ok(true)).map(|_| ())
     };
@@ -228,7 +280,11 @@ fn a_list_of_macos_goes_with_the_mode() {
     copy(options(Preserve::BASIC), false).unwrap();
     assert_eq!(list(&dest).len(), 0);
     fs::remove_dir_all(&dest).unwrap();
-    run("/bin/chmod", &["+a", "everyone allow read,file_inherit"], &source);
+    run(
+        "/bin/chmod",
+        &["+a", "everyone allow read,file_inherit"],
+        &source,
+    );
     copy(Options::moving(), true).unwrap();
     assert_eq!(list(&dest).len(), 1);
     assert!(!source.exists());

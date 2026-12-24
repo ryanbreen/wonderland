@@ -611,6 +611,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     opts.named = !directory;
     opts.warn = Some(if moving {
         |text| _ = Diagnostics("mv").error(text, 0)
+    } else if installing {
+        |text| _ = Diagnostics("install").error(text, 0)
     } else {
         |text| _ = Diagnostics("cp").error(text, 0)
     });

@@ -125,7 +125,7 @@ impl Engine {
                             {
                                 return Err(just_created(path, &out));
                             }
-                            self.check_backup(path, &out, &m, old, &saved)?;
+                            self.check_backup(path, &out, &m, old, &saved, true)?;
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
                             fs::read_dir(path).map_err(cannot("access", path))?;
@@ -147,11 +147,14 @@ impl Engine {
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
                             let mode = self.create_directory(&out, &m).or_else(|e| {
-                                if let Some(saved) = backup {
+                                if let Some(saved) = &backup {
                                     fs::rename(saved, &out)?
                                 }
                                 Err(self.cannot_create(path, &out, &m, e))
                             })?;
+                            if let Some(saved) = backup {
+                                self.backups.insert(entry(&saved)?);
+                            }
                             created.insert(id(&fs::metadata(&out)?));
                             Some(mode)
                         }
@@ -163,12 +166,7 @@ impl Engine {
                 }
                 Event::Leave => {
                     let (m, restore) = stack.pop().expect("unpaired walk event");
-                    if !self.options.preserve.mode {
-                        if let Some(mode) = restore {
-                            fs::set_permissions(&out, fs::Permissions::from_mode(mode))?
-                        }
-                    }
-                    self.attributes(path, &out, &m)?;
+                    self.finish(path, &out, &m, restore)?;
                 }
                 Event::Leaf(node) => {
                     let m = if node.symlink {
@@ -181,8 +179,9 @@ impl Engine {
                 Event::Boundary => {
                     if lookup(&out)?.is_none() {
                         let m = fs::metadata(path)?;
-                        fs::create_dir(&out).map_err(|e| self.cannot_create(path, &out, &m, e))?;
-                        self.attributes(path, &out, &m)?;
+                        let made = self.create_directory(&out, &m);
+                        let made = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.finish(path, &out, &m, Some(made))?;
                     }
                 }
                 _ => return Err(invalid("cycle or traversal boundary")),
