@@ -3,44 +3,55 @@ use super::*;
 use bu_utmp as ut;
 use std::collections::BTreeMap;
 
-const ALL:&str="USER UID GECOS HOMEDIR SHELL NOLOGIN PWD-LOCK PWD-EMPTY PWD-DENY PWD-METHOD GROUP GID SUPP-GROUPS SUPP-GIDS LAST-LOGIN LAST-TTY LAST-HOSTNAME FAILED-LOGIN FAILED-TTY HUSHED PWD-WARN PWD-CHANGE PWD-MIN PWD-MAX PWD-EXPIR CONTEXT PROC";
-const LABELS: &[&str] = &[
-    "Username",
-    "UID",
-    "Gecos field",
-    "Home directory",
-    "Shell",
-    "No login",
-    "Password is locked",
-    "Password not required (empty)",
-    "Login by password disabled",
-    "Password encryption method",
-    "Group",
-    "GID",
-    "Supplementary groups",
-    "Supplementary group IDs",
-    "Last login",
-    "Last terminal",
-    "Last hostname",
-    "Last failed login",
-    "Failed terminal",
-    "Hushed",
-    "Password expiration warn interval",
-    "Password changed",
-    "Minimum change time",
-    "Maximum change time",
-    "Password expiration",
-    "Security context",
-    "Running processes",
+/// The columns, and what the report on one account calls them.
+const COLUMNS: &[(&str, &str)] = &[
+    ("USER", "Username"),
+    ("UID", "UID"),
+    ("GECOS", "Gecos field"),
+    ("HOMEDIR", "Home directory"),
+    ("SHELL", "Shell"),
+    ("NOLOGIN", "No login"),
+    ("PWD-LOCK", "Password is locked"),
+    ("PWD-EMPTY", "Password not required (empty)"),
+    ("PWD-DENY", "Login by password disabled"),
+    ("PWD-METHOD", "Password encryption method"),
+    ("GROUP", "Primary group"),
+    ("GID", "GID"),
+    ("SUPP-GROUPS", "Supplementary groups"),
+    ("SUPP-GIDS", "Supplementary group IDs"),
+    ("LAST-LOGIN", "Last login"),
+    ("LAST-TTY", "Last terminal"),
+    ("LAST-HOSTNAME", "Last hostname"),
+    ("FAILED-LOGIN", "Failed login"),
+    ("FAILED-TTY", "Failed login terminal"),
+    ("HUSHED", "Hushed"),
+    ("PWD-WARN", "Password expiration warn interval"),
+    ("PWD-CHANGE", "Password changed"),
+    ("PWD-MIN", "Minimum change time"),
+    ("PWD-MAX", "Maximum change time"),
+    ("PWD-EXPIR", "Password expiration"),
+    ("CONTEXT", "Security context"),
+    ("PROC", "Running processes"),
 ];
 
+/// The columns that hold numbers, answers, and dates end at one edge.
+fn right(column: &str) -> bool {
+    matches!(
+        column,
+        "UID" | "GID" | "PROC" | "NOLOGIN" | "HUSHED" | "LAST-LOGIN"
+    ) || column.starts_with("PWD-") && column != "PWD-METHOD"
+}
+
 fn columns(a: &Args, detail: bool) -> Result<Vec<&'static str>> {
-    let all = || ALL.split_whitespace().collect::<Vec<_>>();
-    if detail || a.has("output-all") {
-        return Ok(all());
-    }
     let mut cols = vec!["UID", "USER"];
-    for opt in &a.0.options {
+    if detail || a.has("output-all") {
+        let all = COLUMNS.iter().map(|&(name, _)| name);
+        // The original has no name for the primary group.
+        cols = all.filter(|&name| !detail || name != "GROUP").collect();
+    }
+    let groups = a.0.options.iter().filter(|_| cols.len() == 2);
+    let mut chosen = Vec::new();
+    for opt in groups {
         let extra = match opt.name {
             "acc-expiration" => "PWD-WARN PWD-MIN PWD-MAX PWD-CHANGE PWD-EXPIR",
             "failed" => "FAILED-LOGIN FAILED-TTY",
@@ -50,8 +61,9 @@ fn columns(a: &Args, detail: bool) -> Result<Vec<&'static str>> {
             "context" => "CONTEXT",
             _ => continue,
         };
-        cols.extend(extra.split_whitespace());
+        chosen.extend(extra.split_whitespace());
     }
+    cols.extend(chosen);
     if cols.len() == 2 {
         cols.extend(["PROC", "PWD-LOCK", "PWD-DENY", "LAST-LOGIN", "GECOS"])
     }
@@ -63,10 +75,13 @@ fn columns(a: &Args, detail: bool) -> Result<Vec<&'static str>> {
             list
         };
         for key in list.split(|b| *b == b',') {
+            let found = COLUMNS
+                .iter()
+                .find(|(name, _)| name.as_bytes().eq_ignore_ascii_case(key));
             cols.push(
-                ALL.split_whitespace()
-                    .find(|v| v.as_bytes().eq_ignore_ascii_case(key))
-                    .ok_or_else(|| format!("unknown column: {}", shown(key)))?,
+                found
+                    .ok_or_else(|| format!("unknown column: {}", shown(key)))?
+                    .0,
             )
         }
     }
@@ -83,7 +98,7 @@ fn table(root: &Path, file: &str, fields: usize) -> Result<Table> {
                     io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
                 ) =>
         {
-            return Ok(vec![])
+            return Ok(vec![]);
         }
         Err(e) => return Err(ioerr(e).into()),
     };
@@ -169,6 +184,129 @@ fn process_counts(root: &Path) -> BTreeMap<u32, usize> {
     }
     counts
 }
+
+/// What lslogins says of a password field. Found by giving the original fields
+/// of some hundred forms.
+struct Password {
+    empty: bool,
+    locked: bool,
+    denied: bool,
+    method: &'static str,
+}
+impl Password {
+    fn new(field: &[u8]) -> Self {
+        let mark = |b: &u8| matches!(b, b'!' | b'*');
+        let hash = &field[field.iter().take_while(|b| mark(b)).count()..];
+        let own = &field[field.iter().take_while(|&&b| b == b'!').count()..];
+        let mut parts = hash.splitn(3, |&b| b == b'$').skip(1);
+        let method = match (parts.next(), parts.next()) {
+            (Some(name), Some(_)) => method(name),
+            _ => "",
+        };
+        // crypt(5): the bytes that no hash has.
+        let odd = |b: &u8| !b.is_ascii_graphic() || b"*!:;\\".contains(b);
+        // Behind the method come at least a salt, which can be empty, and a hash.
+        let rest = hash.splitn(4, |&b| b == b'$').nth(3).unwrap_or_default();
+        let valid = !method.is_empty() && !rest.is_empty() && !hash.iter().any(odd);
+        let marked = field.first().is_some_and(mark);
+        Self {
+            empty: hash.is_empty(),
+            locked: field.starts_with(b"!") && (own.is_empty() || own == hash && valid),
+            denied: marked && !hash.is_empty() && !valid,
+            method,
+        }
+    }
+}
+/// The name for the letters between the first two dollar signs of a hash.
+fn method(letters: &[u8]) -> &'static str {
+    match letters {
+        b"1" => "MD5",
+        b"2a" | b"2y" => "Blowfish",
+        b"2b" => "bcrypt",
+        b"3" => "NT",
+        b"5" => "SHA-256",
+        b"6" => "SHA-512",
+        b"7" => "scrypt",
+        b"_" => "bsdicrypt",
+        b"gy" => "gost-yescrypt",
+        b"y" => "yescrypt",
+        [_] => "unknown",
+        _ => "",
+    }
+}
+#[test]
+fn password_fields() {
+    let long = "$6$ab$cd";
+    for (field, flags, method) in [
+        ("", "100", ""),
+        ("!!", "110", ""),
+        ("*", "100", ""),
+        ("!*", "100", ""),
+        ("x", "000", ""),
+        ("!x", "001", ""),
+        (long, "000", "SHA-512"),
+        ("!!$6$ab$cd", "010", "SHA-512"),
+        ("!*$6$ab$cd", "000", "SHA-512"),
+        ("!$6$$cd", "010", "SHA-512"),
+        ("!$6$ab$", "001", "SHA-512"),
+        ("!$6$ab$c d", "001", "SHA-512"),
+        ("!$y$j9T$ab$cd", "010", "yescrypt"),
+        ("!$zz$ab$cd", "001", ""),
+        ("!$9$ab$cd", "010", "unknown"),
+        ("$6", "000", ""),
+        ("$", "000", ""),
+    ] {
+        let found = Password::new(field.as_bytes());
+        let all = [found.empty, found.locked, found.denied].map(u8::from);
+        assert_eq!(
+            (
+                format!("{}{}{}", all[0], all[1], all[2]).as_str(),
+                found.method
+            ),
+            (flags, method),
+            "{field}"
+        );
+    }
+}
+
+/// A user or a group by its number, as strtoul(3) reads one: with a blank or a
+/// sign in front, in octal behind 0, and in hexadecimal behind 0x.
+fn numeric(text: &[u8]) -> Option<u32> {
+    let text = std::str::from_utf8(text).ok()?.trim_ascii_start();
+    let (minus, digits) = match text.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (digits, radix) = match digits.strip_prefix("0x").or(digits.strip_prefix("0X")) {
+        Some(digits) => (digits, 16),
+        None if digits.len() > 1 && digits.starts_with('0') => (digits, 8),
+        None => (digits, 10),
+    };
+    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let number = u64::from_str_radix(digits, radix).ok()? as u32;
+    Some(if minus { number.wrapping_neg() } else { number })
+}
+#[test]
+fn numbers_of_users() {
+    for (text, number) in [
+        ("0", Some(0)),
+        ("0644", Some(420)),
+        ("0xbb9", Some(3001)),
+        (" +3009", Some(3009)),
+        ("4294970297", Some(3001)),
+        ("-1", Some(u32::MAX)),
+        ("08", None),
+        ("3009 ", None),
+        ("99999999999999999999", None),
+        ("+-1", None),
+        ("", None),
+    ] {
+        assert_eq!(numeric(text.as_bytes()), number, "{text:?}");
+    }
+}
+
 fn escaped(value: &[u8], quoted: bool) -> Vec<u8> {
     let mut out = Vec::new();
     for &b in value {
@@ -185,6 +323,13 @@ fn escaped(value: &[u8], quoted: bool) -> Vec<u8> {
         }
     }
     out
+}
+
+/// The end of the report on one account.
+const LOGS: &[u8] = b"\nLast logs:\n\n";
+
+fn wrote(e: io::Error) -> String {
+    format!("write error: {}", ioerr(e))
 }
 
 fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
@@ -209,16 +354,22 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
         })
         .collect();
     let assignments = a.has("export") || a.has("newline");
-    let show_head = !a.has("noheadings") && !assignments && !detail;
+    let show_head = !rows.is_empty() && !a.has("noheadings") && !assignments && !detail;
     let aligned = !assignments && !a.has("raw") && !a.has("colon-separate");
     for row in show_head.then_some(&heading).into_iter().chain(rows) {
         let mut line = vec![];
         for (i, v) in row.iter().enumerate() {
             if detail {
-                if v.is_empty() && !matches!(cols[i], "LAST-TTY" | "LAST-HOSTNAME") {
+                if v.is_empty()
+                    && !matches!(
+                        cols[i],
+                        "GECOS" | "HOMEDIR" | "SHELL" | "LAST-TTY" | "LAST-HOSTNAME"
+                    )
+                {
                     continue;
                 }
-                let label = format!("{}:", LABELS[i]);
+                let label = COLUMNS.iter().find(|(name, _)| *name == cols[i]);
+                let label = format!("{}:", label.map(|(_, label)| label).unwrap_or(&""));
                 bu_utmp::column(&mut line, label.as_bytes(), 36);
                 let value = match (cols[i], v.as_slice()) {
                     ("PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" | "NOLOGIN" | "HUSHED", b"0") => {
@@ -249,7 +400,7 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
                 line.push(b'"');
             } else if a.has("raw") {
                 line.extend(escaped(v, false))
-            } else if aligned && matches!(cols[i], "UID" | "GID" | "PROC") {
+            } else if aligned && right(cols[i]) {
                 line.resize(line.len() + widths[i] - v.len(), b' ');
                 line.extend(v)
             } else if aligned && i + 1 < cols.len() {
@@ -259,10 +410,11 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
             }
         }
         if detail {
-            line.extend_from_slice(b"\nLast logs:")
+            line.extend_from_slice(LOGS)
+        } else {
+            line.push(if a.has("print0") { 0 } else { b'\n' });
         }
-        line.push(if a.has("print0") { 0 } else { b'\n' });
-        out.write_all(&line).map_err(ioerr)?;
+        out.write_all(&line).map_err(wrote)?;
     }
     Ok(())
 }
@@ -285,19 +437,39 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
             "mutually exclusive arguments: --colon-separate --newline --raw --print0".into(),
         );
     }
+    let picks = ["acc-expiration", "context", "last", "pwd", "supp-groups"];
+    if let Some(pick) = picks.iter().find(|k| a.has("output") && a.has(k)) {
+        let mut pair = [*pick, "output"];
+        pair.sort();
+        let [one, two] = pair;
+        return Err(format!("mutually exclusive arguments: --{one} --{two}").into());
+    }
     if a.has("root") {
         trusted(root)?;
     }
     let cols = columns(a, detail.is_some())?;
-    let fmt = match a.get("time-format").unwrap_or(b"short") {
-        b"iso" => "%Y-%m-%dT%H:%M:%S%z",
-        b"full" => "%a %b %e %H:%M:%S %Y",
-        b"short" => "%Y-%b%d",
-        other => return Err(format!("unknown time format: {}", shown(other)).into()),
+    let format = a.get("time-format").unwrap_or(b"short");
+    if !matches!(format, b"iso" | b"full" | b"short") {
+        return Err(format!("unknown time format: {}", shown(format)).into());
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.map(|now| now.as_secs() as i64).unwrap_or_default();
+    // A short date says no more than it has to: the time of today, no year for
+    // this one, and no time for the others.
+    let written = |zone: &bu_time::Zone, seconds, iso| {
+        let part = |fmt| ut::date(zone, seconds, fmt);
+        let same = |fmt| part(fmt) == ut::date(zone, now, fmt);
+        part(match format {
+            b"iso" => iso,
+            b"full" => "%a %b %e %H:%M:%S %Y",
+            _ if same("%F") => "%H:%M",
+            _ if same("%Y") => "%b%d/%H:%M",
+            _ => "%Y-%b%d",
+        })
+        .into_bytes()
     };
     let zone = zone(root);
-    let date = |s| ut::date(&zone, s, fmt).into_bytes();
-    let day_format = if fmt.starts_with("%Y-%m") { "%F" } else { fmt };
+    let date = |s| written(&zone, s, "%Y-%m-%dT%H:%M:%S%:z");
     let groups = table(root, "group", 4)?;
     let shadow = table(root, "shadow", 9)?;
     let history_ok = |names: &[&str]| cols.iter().any(|s| names.contains(s));
@@ -328,8 +500,28 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     } else {
         BTreeMap::new()
     };
-    let mut users = table(root, "passwd", 7)?;
-    users.sort_by_key(|r| parse::id(&r[2]));
+    // A number is an ID, and not a name of digits. The first account that has it
+    // counts.
+    let users = table(root, "passwd", 7)?;
+    let chosen = |key: &[u8]| match numeric(key) {
+        Some(id) => users.iter().position(|u| parse::id(&u[2]) == Some(id)),
+        None => index(&users, key),
+    };
+    let chosen: Option<Vec<_>> = match (detail, a.get("logins")) {
+        (Some(user), _) => Some(chosen(user).into_iter().collect()),
+        (None, Some(list)) => Some(list.split(|b| *b == b',').filter_map(chosen).collect()),
+        (None, None) => None,
+    };
+    let wanted_group = |g: &Row| {
+        let list = a.get("groups").unwrap_or_default();
+        let same = |key: &[u8]| match numeric(key) {
+            Some(id) => parse::id(&g[2]) == Some(id),
+            None => key == g[0],
+        };
+        list.split(|b| *b == b',').any(same)
+    };
+    let mut users: Vec<_> = users.into_iter().enumerate().collect();
+    users.sort_by_key(|(_, r)| parse::id(&r[2]));
     let mut rows = Vec::new();
     let flag = |yes| if yes { b"1".to_vec() } else { b"0".to_vec() };
     let defs = if a.has("system-accs") || a.has("user-accs") {
@@ -343,7 +535,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     } else {
         Default::default()
     };
-    for u in users {
+    for (at, u) in users {
         let login = &u[0];
         let uid = number(&u[2])?;
         if a.has("user-accs") || a.has("system-accs") {
@@ -355,41 +547,28 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                 continue;
             }
         }
-        if detail.is_some_and(|d| d != login)
-            || a.get("logins")
-                .is_some_and(|v| !members(v).any(|s| s == login || s == u[2]))
-        {
+        if chosen.as_ref().is_some_and(|chosen| !chosen.contains(&at)) {
             continue;
         }
         let explicit = |g: &Row| members(&g[3]).any(|v| v == login);
-        if a.get("groups").is_some_and(|v| {
-            !groups
-                .iter()
-                .any(|g| explicit(g) && members(v).any(|s| s == g[0] || s == g[2]))
-        }) {
+        if a.has("groups") && !groups.iter().any(|g| explicit(g) && wanted_group(g)) {
             continue;
         }
         let supp = |field: usize| {
-            groups
-                .iter()
-                .filter(|g| explicit(g) && g[2] != u[3])
-                .map(|g| g[field].as_slice())
-                .collect::<Vec<_>>()
-                .join(&b',')
+            let own = groups.iter().filter(|g| explicit(g) && g[2] != u[3]);
+            let mut own: Vec<_> = own.map(|g| g[field].as_slice()).collect();
+            // The original lists the last one first.
+            if !own.is_empty() {
+                own.rotate_right(1);
+            }
+            own.join(&b',')
         };
         let age = |i: usize| {
             index(&shadow, login)
                 .map(|n| shadow[n][i].as_slice())
                 .unwrap_or_default()
         };
-        let password = age(1);
-        let hash = password.strip_prefix(b"!").unwrap_or(password);
-        let method = match hash.split(|b| *b == b'$').nth(1) {
-            Some(b"6") => "SHA512",
-            Some(b"5") => "SHA256",
-            Some(b"y") => "YESCRYPT",
-            _ => "",
-        };
+        let password = Password::new(age(1));
         let hist = success.get(login);
         let fail = failed.get(login);
         let entry = if let Some(file) = &mut indexed {
@@ -419,19 +598,19 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                         && root.join(path(&u[5][1..])).join(".hushlogin").is_file(),
                 ),
                 "PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" if index(&shadow, login).is_none() => vec![],
-                "PWD-LOCK" => flag(password.starts_with(b"!")),
-                "PWD-EMPTY" => flag(hash.is_empty() || hash == b"*"),
-                "PWD-DENY" => flag(!hash.is_empty() && method.is_empty()),
-                "PWD-METHOD" => method.as_bytes().to_vec(),
-                "PWD-MIN" => age(3).to_vec(),
-                "PWD-MAX" => age(4).to_vec(),
+                "PWD-LOCK" => flag(password.locked),
+                "PWD-EMPTY" => flag(password.empty),
+                "PWD-DENY" => flag(password.denied),
+                "PWD-METHOD" => password.method.as_bytes().to_vec(),
+                // No limit, as the original has it.
+                "PWD-MIN" | "PWD-MAX" => match age(if col == "PWD-MIN" { 3 } else { 4 }) {
+                    b"0" => vec![],
+                    days => days.to_vec(),
+                },
                 "PWD-WARN" => age(5).to_vec(),
                 "PWD-CHANGE" | "PWD-EXPIR" => {
                     parse::id(age(if col == "PWD-CHANGE" { 2 } else { 7 }))
-                        .map(|n| {
-                            ut::date(&bu_time::Zone::utc(), i64::from(n) * 86400, day_format)
-                                .into_bytes()
-                        })
+                        .map(|n| written(&bu_time::Zone::utc(), i64::from(n) * 86400, "%F"))
                         .unwrap_or_default()
                 }
                 "PROC" => counts
@@ -456,6 +635,10 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         rows.push(row)
     }
     if let Some(user) = detail.filter(|_| rows.is_empty()) {
+        // An ID that no account has is no error to the original.
+        if user.is_empty() || numeric(user).is_some() {
+            return Ok(io::stdout().write_all(LOGS).map_err(wrote)?);
+        }
         // The original's words.
         return Err(format!("cannot found '{}'", shown(user)).into());
     }

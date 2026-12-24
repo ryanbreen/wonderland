@@ -31,18 +31,39 @@ pub(super) fn list(root: &Path, a: &Args) -> Result<()> {
     Ok(())
 }
 
-fn ask(label: &str) -> Result<Vec<u8>> {
-    eprint!("{label}: ");
+fn say(text: &[u8]) -> Result<()> {
+    let mut out = io::stdout().lock();
+    Ok(out
+        .write_all(text)
+        .and_then(|_| out.flush())
+        .map_err(ioerr)?)
+}
+
+fn greet(what: &str, user: &[u8]) -> Result<()> {
+    say(format!(
+        "Changing the {what} for {}\nEnter the new value, or press ENTER for the default\n",
+        shown(user)
+    )
+    .as_bytes())
+}
+
+/// Ask for a value. An empty line, and the end of the input, keep the old one,
+/// and a line of blanks clears it.
+fn ask(label: &str, old: &[u8]) -> Result<Vec<u8>> {
+    say(&[b"\t", label.as_bytes(), b" [", old, b"]: "].concat())?;
     let mut line = Vec::new();
-    io::stdin()
-        .lock()
-        .take(1026)
-        .read_until(b'\n', &mut line)
-        .map_err(ioerr)?;
-    if line.pop() != Some(b'\n') || line.len() > 1024 {
-        return Err("missing or oversized input".into());
+    editor::interruptible(|| {
+        let mut input = io::stdin().lock().take(1026);
+        input.read_until(b'\n', &mut line).map_err(ioerr)?;
+        Ok(())
+    })?;
+    if line.len() > 1025 {
+        return Err("oversized input".into());
     }
-    Ok(line)
+    Ok(match line.strip_suffix(b"\n") {
+        None | Some([]) => old.to_vec(),
+        Some(line) => line.trim_ascii().to_vec(),
+    })
 }
 fn allowed(root: &Path, uid: u32) -> Result<Vec<u8>> {
     if uid == 0 {
@@ -99,6 +120,8 @@ fn check_fields(profile: &[Vec<u8>]) -> Result<()> {
     Ok(())
 }
 
+const LABELS: [&str; 4] = ["Full Name", "Room Number", "Work Phone", "Home Phone"];
+
 pub(super) fn change(
     root: &Path,
     db: &mut Db,
@@ -116,14 +139,29 @@ pub(super) fn change(
     if tool == "chsh" {
         let shell = match a.get("shell") {
             Some(s) => s.to_vec(),
-            None => ask("Login shell")?,
+            None => {
+                greet("login shell", user)?;
+                ask("Login Shell", &row[6])?
+            }
         };
+        if shell.iter().any(|b| *b == b':' || b.is_ascii_control()) {
+            return Err(format!("Invalid entry: {}", shown(&shell)).into());
+        }
+        // A record without a shell means /bin/sh.
+        if uid == 0 && shell.is_empty() {
+            row[6] = shell;
+            return Ok(());
+        }
         if !parse::absolute(&shell) {
             return Err("expected an absolute shell path".into());
         }
         let list = shells(root)?;
-        if uid != 0 && (!list.contains(&row[6]) || !list.contains(&shell)) {
-            return Err("restricted shell".into());
+        if uid != 0 && !list.contains(&row[6]) {
+            let user = shown(user);
+            return Err(format!("You may not change the shell for '{user}'.").into());
+        }
+        if uid != 0 && !list.contains(&shell) {
+            return Err(format!("{} is an invalid shell", shown(&shell)).into());
         }
         let warn = |why: &str| eprintln!("chsh: Warning: {} {why}", shown(&shell));
         if !list.contains(&shell) {
@@ -149,44 +187,39 @@ pub(super) fn change(
     let interactive = other.is_none() && fields.iter().all(Option::is_none);
     let valid = allowed(root, uid)?;
     if valid.is_empty() || uid != 0 && other.is_some() {
-        return Err("field change restricted".into());
+        return Err("Permission denied.".into());
+    }
+    if interactive {
+        greet("user information", user)?;
     }
     let mut profile: Vec<_> = row[4]
         .splitn(5, |b| *b == b',')
         .map(<[u8]>::to_vec)
         .collect();
-    while profile.len() < 4 {
-        profile.push(vec![])
-    }
+    profile.resize(5, vec![]);
     for (i, value) in fields.into_iter().enumerate() {
         if !valid.contains(&b"frwh"[i]) {
             if value.is_some() {
-                return Err("field change restricted".into());
+                return Err("Permission denied.".into());
             }
-            continue;
-        }
-        let data = if interactive {
-            let v = ask(["Full name", "Office", "Work phone", "Home phone"][i])?;
-            if v.is_empty() {
-                continue;
+            if interactive {
+                say(&[b"\t", LABELS[i].as_bytes(), b": ", &profile[i], b"\n"].concat())?;
             }
-            if v == b"none" {
-                vec![]
-            } else {
-                v
-            }
+        } else if interactive {
+            profile[i] = ask(LABELS[i], &profile[i])?;
         } else if let Some(v) = value {
-            v.to_vec()
-        } else {
-            continue;
-        };
-        profile[i] = data
+            profile[i] = v.to_vec();
+        }
     }
-    if let Some(other) = other {
-        profile.truncate(4);
-        profile.push(other.to_vec());
+    if interactive && uid == 0 {
+        profile[4] = ask("Other", &profile[4])?;
+    } else if let Some(other) = other {
+        profile[4] = other.to_vec();
     }
     check_fields(&profile)?;
+    if profile[4].is_empty() {
+        profile.pop();
+    }
     row[4] = profile.join(&b',');
     // getpwent packs these five strings, each with a trailing NUL.
     let packed: usize = [0, 1, 4, 5, 6].iter().map(|&i| row[i].len() + 1).sum();
