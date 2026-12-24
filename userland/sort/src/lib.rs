@@ -302,7 +302,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     &["version"],
                 ]
             };
-            match bu_choice::choose(&option, s, choices) {
+            match bu_choice::choose(&option, o.value.unwrap_or_default(), choices) {
                 Ok(word) => word,
                 Err(message) => {
                     Diagnostics("sort").usage(message, 1);
