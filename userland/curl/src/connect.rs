@@ -901,6 +901,11 @@ pub(crate) struct Reached {
     pub(crate) bound: bool,
 }
 
+/// How long a connection can take, until the server is ready for the transfer.
+pub(crate) fn patience(opts: &Options) -> Result<Duration> {
+    Ok(duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300)))
+}
+
 /// Connect to a server, and give its name too. The headers of a proxy that
 /// opens a tunnel go to `headers`. The report counts a connection that opened,
 /// even if what comes next fails. The time limit for connecting stays until
@@ -916,7 +921,7 @@ pub(crate) fn reach(
     headers: &mut Vec<u8>,
     info: &mut Report,
 ) -> Result<Reached> {
-    let timeout = duration(opts.get("connect-timeout"))?.unwrap_or(Duration::from_secs(300));
+    let timeout = patience(opts)?;
     let end = Instant::now().checked_add(timeout).ok_or(BAD)?;
     let end = deadline.map_or(end, |total| total.min(end));
     if let Some(connection) = local(opts, end, info) {
@@ -1423,10 +1428,10 @@ impl Line {
                 let full = |load: &Load| !load.bytes.is_empty() || load.chunked;
                 let along = load.filter(|load| load.patience.is_none() && full(load));
                 let mut lead = Some((ahead, request));
+                info.asked += request.len() as u64;
                 if ahead.is_none() || along.is_none() {
                     show(stream, &mut lead).map_err(sent)?;
                 }
-                info.asked += request.len() as u64;
                 let mut agreed = true;
                 // The start of the reply, as far as it came with an answer to
                 // the question whether to send the body.
@@ -1459,6 +1464,10 @@ impl Line {
                     Some(load) if !load.bytes.is_empty() || load.chunked => {
                         let before = info.uploaded;
                         let mut pace = Pace::new(rate, deadline);
+                        // The handshake does not wait for the rate.
+                        if let Some(ahead) = ahead {
+                            ahead.limit(&mut pace);
+                        }
                         let whole = upload(
                             input,
                             &self.connection,
@@ -1532,7 +1541,11 @@ impl Line {
                     trace::asked(shown.as_bytes());
                 }
                 if let Some(body) = body {
-                    sends = sends.and_then(|()| two.send(body, Pace::new(rate, deadline)));
+                    let mut pace = Pace::new(rate, deadline);
+                    if let Some(ahead) = ahead {
+                        ahead.limit(&mut pace);
+                    }
+                    sends = sends.and_then(|()| two.send(body, pace));
                     match ahead.filter(|ahead| ahead.waits()) {
                         // The next read lets it go.
                         Some(ahead) => {

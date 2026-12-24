@@ -23,23 +23,69 @@ pub(crate) struct Shared {
     data: TcpListener,
     cover: Cover,
     keep: Keep,
+    /// Whether names of `Odd` files count.
+    odd: bool,
 }
 impl Shared {
     pub(crate) fn new(tree: Tree, data: TcpListener) -> Self {
-        Self::covered(tree, data, Cover::Never)
-    }
-    pub(crate) fn covered(tree: Tree, data: TcpListener, cover: Cover) -> Self {
         Self {
             tree: Mutex::new(tree),
             data,
-            cover,
+            cover: Cover::Never,
             keep: Keep::default(),
+            odd: false,
         }
+    }
+    /// The server of curl's and wget's cases.
+    pub(crate) fn covered(data: TcpListener, cover: Cover) -> Self {
+        Self {
+            cover,
+            odd: true,
+            ..Self::new(files(), data)
+        }
+    }
+    fn odd(&self, path: &str) -> Option<Odd> {
+        Odd::named(path).filter(|_| self.odd)
     }
     fn secure(&self, stream: TcpStream) -> io::Result<Server> {
         let mut site = Site::default();
         site.keep = Some(&self.keep);
         accept(stream, &site)
+    }
+}
+
+/// A file that no listing shows, because its transfer goes wrong.
+#[derive(Clone, Copy, PartialEq)]
+enum Odd {
+    /// It is never there yet.
+    Busy,
+    /// The server gives up after a part of it.
+    Cut,
+    /// The server sends it only as fast as the client reads.
+    Long,
+    /// The server never answers on the data connection.
+    Stall,
+}
+impl Odd {
+    fn named(path: &str) -> Option<Self> {
+        Some(match path {
+            "busy" => Self::Busy,
+            "cut" => Self::Cut,
+            "long" => Self::Long,
+            "stall" => Self::Stall,
+            _ => return None,
+        })
+    }
+    /// The size that the server tells.
+    fn size(self) -> usize {
+        match self {
+            Self::Long => 16 << 20,
+            _ => 9,
+        }
+    }
+    fn bytes(self) -> Vec<u8> {
+        let count = if self == Self::Cut { 4 } else { self.size() };
+        b"01234567".iter().copied().cycle().take(count).collect()
     }
 }
 
@@ -228,7 +274,7 @@ pub(crate) fn files() -> Tree {
 }
 
 /// Talk with one client. The result tells whether it said anything. The user
-/// "wrong" cannot log in, and "billed" needs an account.
+/// "wrong" cannot log in, "billed" needs an account, and "slow" gets no answer.
 pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
     let peer = stream.peer_addr()?.ip().to_canonical();
     let mut input = Flow::Clear(stream.try_clone()?);
@@ -268,6 +314,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 b"331 Password required.\r\n".to_vec()
             }
             "PASS" if user == "billed" => b"332 Account required.\r\n".to_vec(),
+            "PASS" if user == "slow" => continue,
             "ACCT" if user == "billed" => format!("230 Welcome, {arg}.\r\n").into_bytes(),
             "PASS" => b"230 Login successful.\r\n".to_vec(),
             // Clients try the older name first, so refuse it here.
@@ -360,10 +407,10 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
             },
             "SIZE" | "MDTM" => {
                 let path = resolve(&cwd, arg);
-                match shared.tree.lock().unwrap().files.get(&path) {
-                    Some(bytes) if verb == "SIZE" => {
-                        format!("213 {}\r\n", bytes.len()).into_bytes()
-                    }
+                let tree = shared.tree.lock().unwrap();
+                let size = tree.files.get(&path).map(Vec::len);
+                match size.or_else(|| shared.odd(&path).map(Odd::size)) {
+                    Some(size) if verb == "SIZE" => format!("213 {size}\r\n").into_bytes(),
                     Some(_) => b"213 20260101000000\r\n".to_vec(),
                     None => b"550 No such file.\r\n".to_vec(),
                 }
@@ -378,6 +425,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 }
             }
             "LIST" | "NLST" | "RETR" | "STOR" | "APPE" => {
+                let odd = shared.odd(&resolve(&cwd, arg)).filter(|_| verb == "RETR");
                 let payload = match transfer(&verb, arg, &cwd, binary, shared) {
                     Ok(payload) => payload,
                     Err(reply) => {
@@ -394,7 +442,13 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                     }
                 };
                 connection.set_read_timeout(Some(crate::fixture::IDLE))?;
+                connection.set_write_timeout(Some(crate::fixture::IDLE))?;
                 put(&mut input, b"150 Opening data connection.\r\n")?;
+                if odd == Some(Odd::Stall) {
+                    // The client gives up first.
+                    let _ = io::copy(&mut &connection, &mut io::sink());
+                    continue;
+                }
                 let mut connection = if private {
                     let server = shared.secure(connection)?;
                     if !server.resumed {
@@ -410,11 +464,16 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
                 if let Some(bytes) = payload {
                     let from = std::mem::take(&mut rest).min(bytes.len());
                     // A client that wants only a part closes early.
-                    let _ = connection.write_all(&bytes[from..]);
-                    match connection {
-                        Flow::Clear(stream) => stream.shutdown(Shutdown::Write)?,
-                        Flow::Secure(server) => server.close()?,
+                    let sent = connection.write_all(&bytes[from..]);
+                    let closed = match connection {
+                        Flow::Clear(stream) => stream.shutdown(Shutdown::Write),
+                        Flow::Secure(server) => server.close(),
+                    };
+                    if sent.is_err() || odd == Some(Odd::Cut) {
+                        put(&mut input, b"426 Transfer aborted.\r\n")?;
+                        continue;
                     }
+                    closed?;
                 } else {
                     let mut bytes = Vec::new();
                     (&mut connection).take(16 << 20).read_to_end(&mut bytes)?;
@@ -462,10 +521,13 @@ fn transfer(
     let arg = arg.join(" ");
     match verb {
         "RETR" => {
-            let bytes = tree
-                .files
-                .get(&resolve(cwd, &arg))
-                .ok_or(&b"550 No such file.\r\n"[..])?;
+            let path = resolve(cwd, &arg);
+            let odd = match shared.odd(&path) {
+                Some(Odd::Busy) => return Err(b"450 Not yet.\r\n"),
+                odd => odd.map(Odd::bytes),
+            };
+            let bytes = tree.files.get(&path).or(odd.as_ref());
+            let bytes = bytes.ok_or(&b"550 No such file.\r\n"[..])?;
             Ok(Some(if binary {
                 bytes.clone()
             } else {

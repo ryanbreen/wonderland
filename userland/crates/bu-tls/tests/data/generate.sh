@@ -84,3 +84,25 @@ mv keys.pem "$here"
 own -newkey rsa:2048 -sha256 -subj /CN=T \
     -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' >site.pem
 mv site.pem "$here"
+
+# Make chain.pem for src/fixture.rs and for the fixture chain of curl's suite: a
+# server, its authority, and the authority of that one, and then an empty list of
+# each authority. The key of the server is the number one, as in `key`, and its
+# certificate has it only for key agreement.
+{
+    printf '\060\061\002\001\001\004\040'
+    head -c 31 /dev/zero
+    printf '\001\240\012\006\010\052\206\110\316\075\003\001\007'
+} | openssl ec -inform DER -out one.key 2>>log
+sign chain-root chain-root 'basicConstraints=critical,CA:TRUE\n' 1
+sign chain-middle chain-root 'basicConstraints=critical,CA:TRUE\n' 2
+openssl req -new -key one.key -subj /CN=chain.test -out chain.csr
+printf 'subjectAltName=DNS:chain.test\nkeyUsage=critical,keyAgreement\n' >chain.ext
+openssl x509 -req -sha256 -days 36500 -in chain.csr -CA chain-middle.pem -CAkey chain-middle.key \
+    -set_serial 3 -extfile chain.ext -out chain-server.pem 2>>log
+{
+    cat chain-server.pem chain-middle.pem chain-root.pem
+    list chain-root '' $late ''
+    list chain-middle '' $late ''
+} >chain.pem
+mv chain.pem "$here"

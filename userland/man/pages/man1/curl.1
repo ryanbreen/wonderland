@@ -342,8 +342,13 @@ such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. Thi
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively. For a mail,
-the setup lasts until the server knows the user.
+Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
+mail, the setup lasts until the server knows the user. With FTP over TLS, the
+handshake on each data connection then has as much time once more. A handshake
+that waits for data to send ahead with
+.B \-\-tls\-earlydata
+has only the limit of
+.BR \-m .
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
 Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
@@ -351,7 +356,9 @@ for SECONDS (default 30).
 .TP
 .B \-\-limit-rate SPEED
 Keep the average at or below SPEED bytes a second. The suffixes k, m, and g
-stand for powers of 1024. TFTP has no limit.
+stand for powers of 1024. TFTP has no limit. With
+.BR \-\-tls\-earlydata ,
+the bytes of the first second go out at once.
 .TP
 .B \-\-rate N/UNIT
 Start at most N transfers for each s, m, h, or d. A number can stand before the
@@ -470,7 +477,8 @@ that this machine trusts. These are the authorities in /etc/ssl/certs. On macOS
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply, except that signatures with SHA\-224 count, and that a certificate whose
+apply, except that signatures with SHA\-224 count, that key encipherment or key
+agreement is always enough as the use of a key, and that a certificate whose
 subjectAltName has no DNS name or address can name the host in the last common name
 of its subject. The system on macOS takes no such name, so there it needs
 .B \-\-cacert
@@ -507,8 +515,9 @@ redirect leads to does.
 .B \-\-pass PASSWORD
 The password for the private key, unless a later
 .B \-\-cert
-has one. Without either, ask for it on the terminal, or read it from standard
-input when there is none. A key in PEM can be locked in the way of PKCS #8, with
+has one. Without either, ask for it on the terminal, or on standard error and
+read it from standard input when there is none. Transfers at the same time ask
+one after another. A key in PEM can be locked in the way of PKCS #8, with
 PBKDF2 or scrypt, or in the older way, with fields that start with DEK-Info. The
 cipher is AES or Triple DES in CBC mode. A key in DER can have no password.
 .TP
@@ -516,7 +525,8 @@ cipher is AES or Triple DES in CBC mode. A key in DER can have no password.
 PEM (the default) or DER. A certificate can also be in a file of type P12, which
 is PKCS #12, with its key and perhaps a password, and then
 .B \-\-key
-does not count. As with the original curl in Debian, files locked with RC2 or RC4 do not open. The types
+does not count. Its other certificates go along, each issuer after the
+certificate that it signed. As with the original curl in Debian, files locked with RC2 or RC4 do not open. The types
 ENG and PROV, and names that start with pkcs11:, end with status 58, as there are
 no engines, providers, or tokens.
 .TP
@@ -601,7 +611,9 @@ no proof is good enough. It does not reach a proxy.
 .B \-\-crlfile FILE
 Refuse the certificates that a list in FILE revokes. FILE holds lists in PEM, one
 from each authority between the server and the root, which must be there and be
-current. If two lists from one authority differ, a certificate that either
+current. It takes the whole way there, even when
+.B \-\-cacert
+names a certificate on it. If two lists from one authority differ, a certificate that either
 revokes does not count. Lists of changes and lists for some reasons only have no
 support. A file without a list ends the transfer with status 82.
 On macOS, name the authorities with
@@ -638,7 +650,7 @@ Send the start of a request along with the first message of TLS, which saves a
 round trip. This takes a session of TLS 1.3 from an earlier transfer with this
 option, a server that allows it, and an agreement on HTTP by ALPN, and it is not for
 connections through a proxy. The request and its body go ahead, up to 16384 bytes
-or what the server allows. If the server refuses them, they go out again after the
+over HTTP/2, 65536 over HTTP/1.1, or what the server allows. If the server refuses them, they go out again after the
 handshake.
 .sp
 Someone on the way can send such a request to the server once more. So use this only

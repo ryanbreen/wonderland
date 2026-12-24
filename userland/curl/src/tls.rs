@@ -264,15 +264,18 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
         let text = std::fs::read(OsStr::from_bytes(name)).ok();
         text.and_then(|text| Authorities::read(&text))
     };
-    let bundle = format!("{STORE}/ca-certificates.crt");
     let store = !cfg!(target_os = "macos");
+    let (bundle, hashes) = match store {
+        true => (format!("{STORE}/ca-certificates.crt"), STORE),
+        false => ("none".to_string(), "none"),
+    };
     let shown = |name: &Option<Vec<u8>>, own: &str| {
         let name = name.as_ref().map(|name| String::from_utf8_lossy(name));
         name.map_or_else(|| own.to_string(), Into::into)
     };
     let tell = || {
         trace::info(&format!(" CAfile: {}", shown(&file, &bundle)));
-        trace::info(&format!(" CApath: {}", shown(&directory, STORE)));
+        trace::info(&format!(" CApath: {}", shown(&directory, hashes)));
     };
     let mut roots = match (&file, &directory) {
         (None, None) if store => {
@@ -290,8 +293,9 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
         }
     };
     tell();
-    let directory = directory.as_deref().unwrap_or(STORE.as_bytes());
-    for name in directory.split(|b| *b == b':') {
+    let usual = store.then_some(STORE.as_bytes());
+    let directory = directory.as_deref().or(usual).into_iter();
+    for name in directory.flat_map(|names| names.split(|b| *b == b':')) {
         let name = std::path::Path::new(OsStr::from_bytes(name));
         roots.join(Authorities::hashed(name));
     }
@@ -480,6 +484,8 @@ impl Sessions {
             Version::Tls12 => Some(list[at].1.clone()),
         }
     }
+    /// Each connection that has sessions of its own can count on them for as long
+    /// as it is there, however many others there are.
     fn keep(&self, key: &Key, session: Session) {
         const MOST: usize = 25;
         let mut list = held(&self.0);
@@ -487,7 +493,15 @@ impl Sessions {
             list.retain(|(own, _)| own != key);
         }
         list.insert(0, (key.clone(), session));
-        list.truncate(MOST);
+        let mut count = 0;
+        list.retain(|(own, _)| {
+            count += usize::from(own.only == key.only);
+            own.only != key.only || count <= MOST
+        });
+    }
+    /// Forget the sessions of one connection.
+    pub(crate) fn forget(&self, id: u64) {
+        held(&self.0).retain(|(own, _)| own.only != Some(id));
     }
 }
 /// Puts the sessions of a connection where the next one finds them, if that may
@@ -866,4 +880,30 @@ fn a_proxy_has_options_of_its_own() {
     for (own, proxy) in PAIRS {
         assert!(crate::table::long(own).is_some() && crate::table::long(proxy).is_some());
     }
+}
+
+/// Connections that each have a session leave each other's alone, and the others
+/// share the room that there is.
+#[test]
+fn sessions_of_many_connections() {
+    let sessions = Sessions::default();
+    let key = |only, port| Key {
+        proxy: false,
+        own: false,
+        host: b"h.test".to_vec(),
+        port,
+        only,
+        options: Vec::new(),
+    };
+    for id in 0..60 {
+        sessions.keep(&key(Some(id), 21), bu_tls::fixture::session());
+        sessions.keep(&key(None, id as u16), bu_tls::fixture::session());
+    }
+    let own = (0..60).filter(|id| sessions.take(&key(Some(*id), 21)).is_some());
+    assert_eq!(own.count(), 60);
+    let others = (0..60).filter(|port| sessions.take(&key(None, *port)).is_some());
+    assert_eq!(others.collect::<Vec<_>>(), (35..60).collect::<Vec<_>>());
+    sessions.forget(3);
+    assert!(sessions.take(&key(Some(3), 21)).is_none());
+    assert!(sessions.take(&key(Some(4), 21)).is_some());
 }

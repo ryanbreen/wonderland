@@ -7,6 +7,7 @@ use crate::connect::{Stream, Wire};
 use crate::report::Report;
 use crate::tls::{self, Early, Peer, Sessions, Side, Terms};
 use crate::trace;
+use bu_http::Pace;
 use bu_tls::{Client, Session, Version};
 use std::cell::{Cell, RefCell};
 use std::io::{ErrorKind, Read, Write};
@@ -16,6 +17,8 @@ use std::{rc::Rc, sync::Arc, time::Instant};
 pub(crate) struct Ahead {
     /// The request is not complete, so only a full load starts the handshake.
     gathers: Cell<bool>,
+    /// How many more bytes the handshake waits for at most.
+    room: Cell<usize>,
     /// What -v shows of the request once it is out.
     said: RefCell<Option<Said>>,
     done: RefCell<Option<Done>>,
@@ -48,6 +51,12 @@ impl Ahead {
     /// The next flush or read starts the handshake.
     pub(crate) fn go(&self) {
         self.gathers.set(false);
+    }
+    /// Wait for no more of the body than its rate allows at once.
+    pub(crate) fn limit(&self, pace: &mut Pace) {
+        if let Some(count) = pace.ahead().filter(|_| self.waits()) {
+            self.room.set(self.room.get().min(count));
+        }
     }
     /// Show this header right after the bytes that go ahead.
     pub(crate) fn say(&self, header: Vec<u8>) {
@@ -135,6 +144,9 @@ pub(crate) fn wait(
     let protocol = session.protocol().unwrap_or_default().to_vec();
     let name = String::from_utf8_lossy(&protocol);
     let most = session.early();
+    // As much as the reference sends in one go. Over HTTP/2 that is far below the
+    // window that the server gives a client before it says anything.
+    let load = if protocol == b"h2" { 1 << 14 } else { 1 << 16 };
     trace::info(&format!("SSL reusing session with ALPN '{name}'"));
     trace::info(&format!(
         "SSL session allows {most} bytes of early data, reusing ALPN '{name}'"
@@ -144,6 +156,7 @@ pub(crate) fn wait(
     ));
     let ahead = Rc::new(Ahead {
         gathers: Cell::new(true),
+        room: Cell::new(most.min(load)),
         said: RefCell::default(),
         done: RefCell::default(),
     });
@@ -189,6 +202,13 @@ impl Later {
             sent: &|| ahead.show(),
         };
         let mut info = Report::new(b"");
+        // Until there is an answer, no one vouches for the server.
+        info.verdicts.0 = 1;
+        // A session that got too old on the way lets nothing go ahead.
+        let offered = match start.session.fresh() {
+            true => start.data.len() as i64,
+            false => 0,
+        };
         let (opts, session) = (&start.opts, Some(start.session));
         let (early, wire) = (Some(early), start.wire);
         let client = tls::begin(opts, &peer, start.terms, session, early, wire, &mut info);
@@ -198,7 +218,7 @@ impl Later {
                 .as_ref()
                 .map_err(|error| *error)
                 .map(|_| match taken {
-                    0 => -(start.data.len() as i64),
+                    0 => -offered,
                     _ => taken as i64,
                 }),
             verdict: info.verdicts.0,
@@ -236,10 +256,11 @@ impl Write for Later {
         let State::Waits(start) = &mut self.state else {
             return self.open()?.write(buf);
         };
-        let most = start.session.early();
-        let n = buf.len().min(most - start.data.len());
+        let room = self.ahead.room.get();
+        let n = buf.len().min(room);
         start.data.extend(&buf[..n]);
-        if start.data.len() == most {
+        self.ahead.room.set(room - n);
+        if n == room {
             self.start()?;
         }
         Ok(n)

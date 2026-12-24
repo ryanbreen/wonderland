@@ -306,7 +306,8 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
         Version::Tls13
     };
     let keep = fixture::Keep::default();
-    let keep = Some(&keep).filter(|_| port == 29439);
+    let keep = Some(&keep).filter(|_| matches!(port, 29439 | 29440));
+    let early = if port == 29440 { 1 << 17 } else { 2000 };
     thread::scope(|scope| {
         let mut next = Some(first);
         for connection in 1.. {
@@ -340,7 +341,7 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
             site.asks = true;
             let staple = staples.get(connection - 1).copied();
             site.staple = staple.unwrap_or(Some(Staple::Good));
-            (site.keep, site.early) = (keep, 2000);
+            (site.keep, site.early) = (keep, early);
             // The fourth connection does not take what comes ahead.
             site.takes = connection != 4;
             // A client that has what it needs can leave at any time.
@@ -536,6 +537,8 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             (reply.status, reply.location) = (302, "/end");
             reply.body = "moved\n".into();
         }
+        // Nothing listens there.
+        "/gone" => (reply.status, reply.location) = (302, "https://127.0.0.1:29380/"),
         "/hsts" => reply.asks = Some(("Strict-Transport-Security", "max-age=1000".into())),
         "/hsts-end" => reply.asks = Some(("Strict-Transport-Security", "max-age=0".into())),
         "/tag" => {
@@ -685,8 +688,11 @@ fn two_requests(
         let mut out = Vec::new();
         h2::headers(&mut out, id, &block, bare);
         if !bare {
-            let end = if reply.cut { 0 } else { h2::END };
-            h2::frame(&mut out, h2::DATA, end, id, reply.body.as_bytes());
+            let mut parts = reply.body.as_bytes().chunks(16384).peekable();
+            while let Some(part) = parts.next() {
+                let last = parts.peek().is_none() && !reply.cut;
+                h2::frame(&mut out, h2::DATA, u8::from(last) * h2::END, id, part);
+            }
         }
         if reply.cut {
             // INTERNAL_ERROR (RFC 9113 section 7).
@@ -754,6 +760,15 @@ fn two_requests(
             h2::DATA => {
                 let (_, _, body) = open.as_mut().ok_or(io::ErrorKind::InvalidData)?;
                 body.extend(next.content()?);
+                if !ended {
+                    // Let the client send as much again (RFC 9113 section 6.9).
+                    let mut out = Vec::new();
+                    let size = (next.payload.len() as u32).to_be_bytes();
+                    for stream in [0, next.stream] {
+                        h2::frame(&mut out, h2::WINDOW_UPDATE, 0, stream, &size);
+                    }
+                    stream.write_all(&out)?;
+                }
             }
             _ => ended = false,
         }

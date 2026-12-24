@@ -9,7 +9,7 @@ use super::{
     output::{How, FULL},
     report::Report,
     route, split, tls, trace,
-    transfer::{duration, held, sending, transport, Counted, Shared, Try, LARGE},
+    transfer::{duration, held, sending, transport, Counted, Shared, Try, LARGE, TIME},
     Error, Result, BAD,
 };
 use bu_http::url::{decode, Url};
@@ -77,6 +77,11 @@ struct Control<'a> {
     /// Whether only a part of a file came, which ends the session.
     cut: bool,
 }
+impl Drop for Control<'_> {
+    fn drop(&mut self) {
+        self.shared.sessions.forget(self.id);
+    }
+}
 /// The data connection, or the place where the server opens it.
 enum Data {
     /// With the session to take up again, once the server is ready for TLS.
@@ -98,10 +103,12 @@ impl Control<'_> {
             only: Some(self.id),
         }
     }
-    /// Start TLS on the connection of the session.
-    fn cover(&mut self, info: &mut Report) -> Result<()> {
+    /// Start TLS on the connection of the session, `late` once the server has
+    /// said something.
+    fn cover(&mut self, late: bool, info: &mut Report) -> Result<()> {
         let wire = Box::new(self.line.clone());
-        let client = tls::secure(self.opts, &self.peer(), wire, info)?;
+        let client = tls::secure(self.opts, &self.peer(), wire, info);
+        let client = client.map_err(|error| if late { slow(error) } else { error })?;
         self.input = BufReader::new(Talk::Secure(Box::new(client)));
         info.secure += info.hop.elapsed();
         self.greet();
@@ -287,7 +294,8 @@ impl Control<'_> {
     }
     /// Start TLS on a data connection, if the session has agreed on that. It
     /// takes up the session of this connection, which shows the server that
-    /// both have the same client.
+    /// both have the same client. The time for connecting counts from here once
+    /// more.
     fn start(
         &self,
         (data, session): (Connection, Option<Box<Session>>),
@@ -297,7 +305,12 @@ impl Control<'_> {
             return Ok(Talk::Clear(data));
         }
         let wire = Box::new(data.clone());
-        let client = tls::resume(self.opts, &self.peer(), session, wire, info)?;
+        let end = self.line.deadline.get();
+        let soon = Instant::now().checked_add(connect::patience(self.opts)?);
+        self.line.until(soon.into_iter().chain(end).min());
+        let client = tls::resume(self.opts, &self.peer(), session, wire, info);
+        self.line.until(end);
+        let client = client.map_err(slow)?;
         second(&data);
         Ok(Talk::Secure(Box::new(client)))
     }
@@ -351,6 +364,13 @@ impl Control<'_> {
     }
 }
 
+/// A handshake in the middle of the session took too long.
+fn slow(error: Error) -> Error {
+    match error {
+        TIME => (28, "connect timeout"),
+        error => error,
+    }
+}
 /// Tell that a data connection is there.
 fn second(data: &Connection) {
     let (ip, port) = &data.remote;
@@ -434,7 +454,6 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         ..
     } = reached?;
     this.info.reached = true;
-    connection.settle(opts, this.deadline);
     (this.info.remote, this.info.local) = connection.ends();
     let shown = String::from_utf8_lossy(&host).into_owned();
     let plan = this.job.plan.clone();
@@ -486,7 +505,7 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
 fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Result<()> {
     let implicit = info.scheme == Some("ftps");
     if implicit {
-        c.cover(info)?;
+        c.cover(false, info)?;
     } else {
         c.greet();
     }
@@ -502,7 +521,7 @@ fn enter(opts: &Options, url: &Url, c: &mut Control, info: &mut Report) -> Resul
                 if !c.input.buffer().is_empty() {
                     return Err(WEIRD);
                 }
-                c.cover(info)?;
+                c.cover(true, info)?;
                 break;
             }
         }
@@ -616,6 +635,8 @@ fn joined(names: &[Vec<u8>]) -> Vec<u8> {
 fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
     let opts = this.opts;
     enter(opts, url, c, this.info)?;
+    // The time for connecting covers all of that.
+    c.line.settle(opts, this.deadline);
     let (path, kind) = kind(url);
     let (dirs, file) = route(opts, &path);
     if dirs.is_empty() {
@@ -873,8 +894,10 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
         None => io::copy(&mut input, &mut paced),
     };
-    if limit.is_none() {
-        c.finish(input.data);
+    // A server that still sends hears nothing until its connection ends.
+    match limit {
+        None => c.finish(input.data),
+        Some(_) => drop(input),
     }
     let count = this.sink.count;
     this.info.size = count;

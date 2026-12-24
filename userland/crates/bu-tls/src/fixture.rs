@@ -81,6 +81,17 @@ fn forged() -> Vec<u8> {
         &[&der(0x81, &[b"c\nSubject:CN = forger.test"])],
     )
 }
+/// The host whose certificate has an issuer, and a key only for key agreement, and
+/// both certificates. tests/data/generate.sh made them.
+const CHAIN: &[u8] = b"chain.test";
+fn chain() -> Vec<u8> {
+    let text = include_bytes!("../tests/data/chain.pem");
+    let end = b"-----END CERTIFICATE-----\n";
+    let ends = text.windows(end.len()).enumerate();
+    let mut ends = ends.filter(|(_, part)| part == end);
+    let second = ends.nth(1).map_or(0, |(at, _)| at + end.len());
+    text[..second].to_vec()
+}
 /// A certificate with one name for subject and issuer, and more names, signed
 /// with its own key.
 fn made(name: &[u8], names: &[&[u8]]) -> Vec<u8> {
@@ -361,10 +372,10 @@ pub struct Server<S = TcpStream> {
     pub ahead: usize,
 }
 impl<S: Read + Write> Server<S> {
-    /// Write a record for each part, all at once.
+    /// Write a record for each part, or more for a long one, all at once.
     pub fn write_records(&mut self, parts: &[&[u8]]) -> io::Result<()> {
         let mut out = Vec::new();
-        for part in parts {
+        for part in parts.iter().flat_map(|part| part.chunks(16384)) {
             self.tx.send(&mut out, 23, part)?;
         }
         self.stream.write_all(&out)
@@ -398,8 +409,12 @@ impl<S: Read + Write> Write for Server<S> {
     }
 }
 
-/// Read the client's proof that it has the key of its certificate.
+/// Read the client's proof that it has the key of its certificate. The issuers
+/// that it shows stand in the order of RFC 5246 section 7.4.2.
 fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Result<()> {
+    let mut line = chain.to_vec();
+    cert::line_up(&mut line);
+    ensure(line == chain)?;
     let mut body = body;
     let scheme = number(&mut body, 2)? as u16;
     let proof = cert::Proof {
@@ -418,9 +433,10 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     let mut hs = Handshake::default();
     hs.log = hs.next(&mut stream, None, 1)?;
     let mut client = offer(&hs.log[4..])?;
-    let own = match client.host.ends_with(FORGER) {
-        true => forged(),
-        false => identity(),
+    let own = match &client.host[..] {
+        host if host.ends_with(FORGER) => forged(),
+        host if host.ends_with(CHAIN) => chain(),
+        _ => identity(),
     };
     let own = Identity::read(&own, &key()).map_err(io::Error::other)?;
     let own = site.identity.unwrap_or(&own);
@@ -598,6 +614,10 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     })
 }
 
+/// A session that a server lets a client keep.
+pub fn session() -> Session {
+    blank(Version::Tls12, OLDER[0])
+}
 pub(crate) fn blank(version: Version, suite: Suite) -> Session {
     Session {
         version,

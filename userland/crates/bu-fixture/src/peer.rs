@@ -143,6 +143,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         // handshake.
         ("curl", "web-status-again") => 29439,
         ("curl", id) if id.starts_with("web-ahead") => 29439,
+        // Here they can send more than one record ahead.
+        ("curl", id) if id.starts_with("web-room") => 29440,
         // The first word of these names the server.
         ("curl", id) if id.starts_with("site-") => 29416,
         ("wget", id) if id.starts_with("site-") => 29417,
@@ -187,7 +189,7 @@ impl Peer {
             let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
             p.listener = Some(listener.try_clone()?);
             p.worker = Some(thread::spawn(move || {
-                let shared = crate::ftp::Shared::covered(crate::ftp::files(), data, cover);
+                let shared = crate::ftp::Shared::covered(data, cover);
                 use io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof};
                 let left = [BrokenPipe, ConnectionReset, NotConnected, UnexpectedEof];
                 loop {
@@ -212,7 +214,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29451 | 29453 | 29454 | 29470..=29471)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29451 | 29453 | 29454 | 29470..=29471)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -238,7 +240,7 @@ impl Peer {
                     }
                     29421..=29430 => advisory::serve(stream, listener, port),
                     29416 | 29417 => site::serve(stream, listener, port),
-                    29433 | 29434 | 29439 => web::serve(stream, listener, port),
+                    29433 | 29434 | 29439 | 29440 => web::serve(stream, listener, port),
                     29386 => clients::spider(stream, listener),
                     29387 => clients::probe(stream),
                     29405 => bu_tls::fixture::serve(stream),

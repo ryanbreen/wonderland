@@ -461,7 +461,10 @@ fn timed(error: Error, info: &Report) -> Error {
     }
     let spent = info.start.elapsed().as_millis();
     let connects = !matches!(info.scheme, Some("tftp" | "file"));
-    if connects && info.connects == 0 && info.asked == 0 {
+    // The first connection is not there before its TLS is.
+    let secure = matches!(info.scheme, Some("https" | "ftps" | "smtps")) && !info.proxied;
+    let half = info.connects == 1 && secure && info.secure.is_zero();
+    if connects && (info.connects == 0 || half) && info.asked == 0 {
         return message(
             28,
             format!("Connection timed out after {spent} milliseconds"),
@@ -479,7 +482,7 @@ fn timed(error: Error, info: &Report) -> Error {
 
 /// Why another try could go better, or None when it could not.
 fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
-    let ftp = info.scheme == Some("ftp");
+    let ftp = matches!(info.scheme, Some("ftp" | "ftps"));
     let http = matches!(info.scheme, Some("http" | "https"));
     let code = info.failure.map(|(code, _)| code);
     match (code, info.status) {

@@ -1056,6 +1056,55 @@
       }
     },
     {
+      "id": "web-key-chain",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--cert-type",
+        "P12",
+        "--cert",
+        "chain.p12:secret",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "identity",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-key-asks",
+      "argv": [
+        "-sSkZ",
+        "--parallel-immediate",
+        "--http1.1",
+        "--cert",
+        "cert.pem",
+        "--key",
+        "locked.pem",
+        "-o",
+        "/dev/null",
+        "-o",
+        "/dev/null",
+        "https://127.0.0.1:29433/a",
+        "https://127.0.0.1:29433/b"
+      ],
+      "source": "gnu",
+      "fixture": "identity",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "steps": [
+        {"wait":"Enter PEM pass phrase:","row":1,"any_col":true},
+        {"send":"secret\r"},
+        {"wait":"Enter PEM pass phrase:","row":2,"any_col":true},
+        {"send":"secret\r"},
+        {"screen":true},
+        {"exit":true}
+      ]
+    },
+    {
       "id": "web-key-older",
       "argv": [
         "-sS",
@@ -4301,6 +4350,116 @@
       }
     },
     {
+      "id": "ftp-cut",
+      "argv": [
+        "-sS",
+        "--retry",
+        "1",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://127.0.0.1:29435/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-part-long",
+      "argv": [
+        "-sS",
+        "-r",
+        "0-9",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://127.0.0.1:29435/long"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-slow",
+      "argv": [
+        "-s",
+        "--connect-timeout",
+        "1",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://slow:x@127.0.0.1:29435/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-cut",
+      "argv": [
+        "-sSk",
+        "--ssl-reqd",
+        "--retry",
+        "1",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://127.0.0.1:29437/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-part-long",
+      "argv": [
+        "-sSk",
+        "--ssl-reqd",
+        "-r",
+        "0-9",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://127.0.0.1:29437/long"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-over-tls-stall",
+      "argv": [
+        "-sSk",
+        "--ssl-reqd",
+        "--connect-timeout",
+        "1",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftp://127.0.0.1:29437/stall"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ftp-implicit-retry",
+      "argv": [
+        "-sSk",
+        "--retry",
+        "1",
+        "--retry-delay",
+        "1",
+        "-w",
+        "\\n%{http_code} %{num_retries}\\n",
+        "ftps://127.0.0.1:29445/busy"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-ftp-tls",
       "argv": [
         "--no-progress-meter",
@@ -5280,6 +5439,122 @@
       }
     },
     {
+      "id": "web-room",
+      "argv": [
+        "-sSk",
+        "--tls-earlydata",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{tls_earlydata} %{http_code}\\n",
+        "--http1.1",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "https://127.0.0.1:29440/last",
+        "-o",
+        "/dev/null",
+        "https://127.0.0.1:29440/last"
+      ],
+      "source": "gnu",
+      "fixture": "block",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-room-two",
+      "argv": [
+        "-sSk",
+        "--tls-earlydata",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{tls_earlydata} %{http_code}\\n",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "-d",
+        "@block",
+        "https://127.0.0.1:29440/last",
+        "-o",
+        "/dev/null",
+        "https://127.0.0.1:29440/last"
+      ],
+      "source": "gnu",
+      "fixture": "block",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-room-rate",
+      "argv": [
+        "-sSk",
+        "--tls-earlydata",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{tls_earlydata} %{http_code}\\n",
+        "--http1.1",
+        "https://127.0.0.1:29440/last",
+        "--next",
+        "-sSk",
+        "--tls-earlydata",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{tls_earlydata} %{http_code}\\n",
+        "--http1.1",
+        "--limit-rate",
+        "8000",
+        "-d",
+        "@block",
+        "https://127.0.0.1:29440/last"
+      ],
+      "source": "gnu",
+      "fixture": "block",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-certificates",
       "argv": [
         "-s",
@@ -5293,6 +5568,58 @@
         "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-certificates-gone",
+      "argv": [
+        "-skL",
+        "-A",
+        "t",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{num_certs} %{http_code} %{num_redirects}\\n",
+        "https://127.0.0.1:29433/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-chain",
+      "argv": [
+        "-sS",
+        "--cacert",
+        "two.pem",
+        "--crlfile",
+        "lists.pem",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{ssl_verify_result}\\n",
+        "--resolve",
+        "chain.test:29433:127.0.0.1",
+        "https://chain.test:29433/a",
+        "--next",
+        "-sS",
+        "--cacert",
+        "all.pem",
+        "--crlfile",
+        "lists.pem",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code} %{ssl_verify_result}\\n",
+        "--resolve",
+        "chain.test:29433:127.0.0.1",
+        "https://chain.test:29433/a"
+      ],
+      "source": "gnu",
+      "fixture": "chain",
       "env": {
         "LOOPBACK_PEER": "1"
       }
