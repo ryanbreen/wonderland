@@ -6,9 +6,9 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **462,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **484,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 10,200 test cases.** For more than 9,200 of them, the expected output was
+- **More than 11,100 test cases.** For more than 10,100 of them, the expected output was
   recorded by running the real tool.
 
 It is pre-release: there is no release yet, and [plenty is unfinished](#status).
@@ -160,7 +160,8 @@ Some of these names are large programs in their own right:
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
   certificate checks included. `curl` also speaks HTTP/2 and FTP over TLS, goes through
-  HTTPS and SOCKS proxies, sends forms and mail, runs transfers in parallel, and keeps
+  HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and POP3 mailboxes, prints what
+  a WebSocket sends, unpacks brotli and zstd replies, runs transfers in parallel, and keeps
   cookies. `wget` downloads recursively, goes through proxies, and writes WARC archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
@@ -168,10 +169,12 @@ Some of these names are large programs in their own right:
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
-  TSIG keys.
+  TSIG keys. `host` can list a zone, too, and `nslookup` takes questions at a prompt.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, on disks and in image files.
+  On Linux, `mount` mounts a disk image through a loop device that it sets up itself.
+- **`sort`** works in several threads, and gives the same output however many it uses.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. `man` also reads compressed pages. 587 manual pages come with the
   commands.
@@ -194,8 +197,8 @@ And some facts about the whole:
   `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
   existing symbolic link.
 - **The commands are tested together, too.** Eight
-  [shell batteries](userland/batteries/README.md) run 1,127 steps that pass data between
-  112 commands. After each step, the output, the exit status, and the changed files are
+  [shell batteries](userland/batteries/README.md) run 1,141 steps that pass data between
+  116 commands. After each step, the output, the exit status, and the changed files are
   compared with what the real tools did.
 - **Other people's scripts are a test, too.** The
   [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
@@ -214,23 +217,26 @@ Wonderland is pre-release, and being on the list does not mean that every option
 - **Versions.** The goal is for every command to match the version in the current Debian
   stable, which is Debian 13 (trixie) today, and to follow it as it updates.
   [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 596 names, second spellings included, 568 were compared with Debian stable's
-  version in every recorded case, 19 with another in some cases or all, and 8 with no original
+  with. Of the 596 names, second spellings included, 569 were compared with Debian stable's
+  version in every recorded case, 19 with another in some cases or all, and 7 with no original
   yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,429 options
-  and modes for these commands. 4,746 of them, or 56.3%, are used by at least one test case.
+- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,451 options
+  and modes for these commands. 4,862 of them, or 57.5%, are used by at least one test case.
   Of the 2,196 marked as being in daily use, 1,999 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `cp`, and `dig` have a case for every option listed, `curl` has one for 245
-  of 258, and `wget` for 147 of 150. But `e2fsck` has one for only 4 of 22, and `fdisk` for
-  8 of 20. An option without a case may work, may be missing, or may be wrong.
+  `sed`, `sort`, `ls`, `cp`, `dd`, and `dig` have a case for every option listed, `curl` has
+  one for 246 of 259, and `wget` for 147 of 150. But `e2fsck` has one for only 4 of 22, and
+  `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no HTTP/3, DNS
-  over HTTPS, or Kerberos logins, and does not speak SFTP, IMAP, POP3, or WebSocket. `wget`
-  cannot read certificate revocation lists. `sudo`, `su`, and `login` check SHA-512 password
-  hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
-  systems of up to 4 GiB, and `fdisk` shows logical partitions, but does not change them.
-  `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or pictures.
-  `sshd` and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its
-  configuration and keys, and `ftpd` its command line. The manual pages in
+  over HTTPS, or Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or
+  RTMP. `wget` has no FTP over TLS, and cannot read certificate revocation lists. `sudo`,
+  `su`, and `login` check SHA-512 password hashes, but not the yescrypt ones that Debian
+  makes. `e2fsck` checks only classic ext2 file systems of up to 4 GiB, and refuses damage
+  with more than one possible repair, such as a block claimed twice. `fdisk` and `sfdisk`
+  show logical partitions, but do not change them. `objdump` disassembles AArch64 only.
+  `man` and `nroff` do not format equations or pictures. `sshd` and `ftpd` accept
+  connections only on Breenix; elsewhere `sshd` checks its configuration and keys, and
+  `ftpd` its command line. `shutdown`, `reboot`, `halt`, and `poweroff` can stop
+  or restart only Breenix, and refuse to on other systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -292,7 +298,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 673 workspace members.
+one, and `--workspace` builds the 675 workspace members.
 
 ### A static Linux binary
 
