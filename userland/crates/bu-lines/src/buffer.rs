@@ -366,6 +366,10 @@ impl Buffer {
     pub(crate) fn forget_changes(&mut self) {
         (self.undo, self.redo, self.made) = (vec![], vec![], 0);
     }
+    /// How many changes were ever made.
+    pub fn made(&self) -> usize {
+        self.made
+    }
     /// How many changes can be undone, and how many can be redone.
     pub fn changes(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())

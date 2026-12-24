@@ -25,10 +25,13 @@ impl Visual {
     }
 
     /// Clear the message line where the screen would lose it: when the mode that it shows
-    /// is another, and when lines come or go.
+    /// is another, when lines come or go, and when the text moves up or down.
     fn settle_message(&mut self, before: (String, usize, Option<u8>)) {
         let now = (self.mode(), self.editor.buffer.len(), self.asking);
-        if !self.said && before != now {
+        let top = self.top;
+        self.follow(self.pos);
+        let scrolled = (1..self.height).contains(&top.abs_diff(self.top));
+        if !self.said && (before != now || scrolled) {
             self.message.clear();
         }
     }

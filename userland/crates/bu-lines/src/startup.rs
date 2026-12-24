@@ -201,7 +201,7 @@ impl Editor {
         }
         if !found {
             // Vim starts a user who has no file of his own with these.
-            let defaults = b"set incsearch nrformats=bin,hex scrolloff=5 showcmd\nnnoremap Q gq";
+            let defaults = b"set incsearch nrformats=bin,hex scrolloff=5 showcmd\nnoremap Q gq";
             self.run_file(b"", defaults, wrong, out)?;
         }
         if !self.done() && self.flag("exrc") {

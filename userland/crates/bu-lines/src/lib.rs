@@ -147,6 +147,8 @@ pub struct Editor {
     substituted: (usize, usize),
     last_shell: Vec<u8>,
     last_command: Vec<u8>,
+    /// What a screen editor inserted last, for the list of the registers.
+    pub last_insertion: Vec<u8>,
     /// What the last error was about.
     detail: Vec<u8>,
     /// What the last command did, when it did it to more lines than the option report says.

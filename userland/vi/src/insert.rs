@@ -53,6 +53,8 @@ struct Quote {
     radix: u32,
     digits: usize,
     value: u32,
+    /// Whether a digit came, and not only the letter before them.
+    given: bool,
 }
 
 impl Quote {
@@ -85,6 +87,7 @@ impl Quote {
             return false;
         }
         self.value = value;
+        self.given = true;
         self.digits += 1;
         true
     }
@@ -103,6 +106,11 @@ impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
     pub(crate) fn quoting(&self) -> bool {
         self.quote.is_some() || self.register.is_some()
+    }
+    /// The key that waits for the next one: Ctrl-V, or Ctrl-R.
+    pub(crate) fn waiting(&self) -> Option<u8> {
+        let register = self.register.map(|_| 18);
+        self.quote.as_ref().map(|_| 22).or(register)
     }
     pub(crate) fn replacing(&self) -> bool {
         self.replace
@@ -461,7 +469,7 @@ impl Visual {
                 return Ok(());
             }
         }
-        let number = quote.radix > 0;
+        let number = quote.given;
         if number {
             let text = quote.text()?;
             self.wrap(&text)?;

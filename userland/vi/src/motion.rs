@@ -533,6 +533,24 @@ impl Visual {
         Ok((p, Exclusive))
     }
 
+    /// How many lines scrolloff keeps in view above and below the cursor.
+    fn around(&self) -> usize {
+        let most = self.height.saturating_sub(1) / 2;
+        self.editor.num("scrolloff").min(most)
+    }
+
+    /// The nearest line that the cursor can be on where the screen is now. The first line
+    /// and the last one need no others around them.
+    fn within(&self, row: usize) -> usize {
+        let (around, bottom) = (self.around(), self.bottom());
+        let low = if self.top == 1 { 1 } else { self.top + around };
+        let high = match bottom == self.end() {
+            true => bottom,
+            false => bottom.saturating_sub(around),
+        };
+        row.min(high).max(low).min(bottom)
+    }
+
     fn bottom(&self) -> usize {
         (self.top + self.height.saturating_sub(1)).min(self.end())
     }
@@ -542,12 +560,12 @@ impl Visual {
     pub(crate) fn follow(&mut self, here: Pos) {
         let height = self.height.max(1);
         let end = self.end();
-        // scrolloff keeps lines in view above and below the cursor.
-        let around = self.editor.num("scrolloff").min((height - 1) / 2);
+        let around = self.around();
         let above = here.row.saturating_sub(around).max(1);
         let below = (here.row + around).min(end);
         let bottom = self.top + height - 1;
-        if above < self.top {
+        // The last line can be alone on the screen.
+        if above < self.top && self.top.min(here.row) < end {
             self.top = if self.top - above > (height / 2).saturating_sub(2).max(1) {
                 here.row.saturating_sub((height - 1) / 2).max(1)
             } else {
@@ -639,7 +657,7 @@ impl Visual {
                     .unwrap_or_else(|| columns.column(self.line(row), self.pos.col));
                 self.goal = Some(goal);
                 self.top = top;
-                let there = row.clamp(top, self.bottom());
+                let there = self.within(row);
                 if there == row {
                     return Ok(self.pos);
                 }
@@ -669,6 +687,7 @@ impl Visual {
                     row = row.saturating_sub(distance).max(1);
                     self.top = self.top.saturating_sub(distance).max(1);
                 }
+                row = self.within(row);
             }
             _ => {
                 // Two lines of the last page stay in view.
@@ -688,6 +707,7 @@ impl Visual {
                     self.top = self.top.saturating_sub(page.saturating_mul(n)).max(1);
                     row = self.bottom();
                 }
+                row = self.within(row);
             }
         }
         Ok(Pos::new(row, first(self.line(row))))
@@ -876,8 +896,14 @@ impl Visual {
                     b'g' | b'G' => n,
                     b'-' => p.row.saturating_sub(n),
                     b'_' => p.row.saturating_add(n - 1),
-                    b'H' => self.top.saturating_add(n - 1).min(self.bottom()),
-                    b'L' => self.bottom().saturating_sub(n - 1).max(self.top),
+                    b'H' => {
+                        let row = self.top.saturating_add(n - 1).min(self.bottom());
+                        op.map_or_else(|| self.within(row), |_| row)
+                    }
+                    b'L' => {
+                        let row = self.bottom().saturating_sub(n - 1).max(self.top);
+                        op.map_or_else(|| self.within(row), |_| row)
+                    }
                     b'M' => self.top + self.bottom().saturating_sub(self.top) / 2,
                     _ => p.row.saturating_add(n),
                 }

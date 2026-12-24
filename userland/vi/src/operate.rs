@@ -263,7 +263,9 @@ impl Visual {
             self.say("--No lines in buffer--");
         } else if rows > self.editor.num("report") {
             self.say(match what {
+                "deleted" if rows == 1 => "1 line less".to_owned(),
                 "deleted" => format!("{rows} fewer lines"),
+                _ if rows == 1 => format!("1 line {what}"),
                 _ => format!("{rows} lines {what}"),
             });
         }

@@ -619,6 +619,7 @@ impl Editor {
             text.push(b'\n');
         }
         let others = [
+            (b'.', &self.last_insertion),
             (b':', &self.last_command),
             (b'%', &self.name),
             (b'#', &self.alternate),
@@ -644,7 +645,13 @@ impl Editor {
             if !names.is_empty() && !names.contains(&name) {
                 continue;
             }
-            let Ok((row, col)) = self.buffer.marked(name) else {
+            // These are there from the start.
+            let fresh = match name {
+                b'\'' | b'"' | b'[' => Ok((1, 0)),
+                b']' => Ok((self.buffer.len(), 0)),
+                _ => Err("Unset mark"),
+            };
+            let Ok((row, col)) = self.buffer.marked(name).or(fresh) else {
                 continue;
             };
             let line = self.buffer.line(row).unwrap_or_default().trim_ascii_start();
@@ -715,7 +722,15 @@ impl Editor {
             if !s.is_empty() || to > done + self.buffer.changes().1 {
                 return Err(self.blame(args, "Undo number not found"));
             }
-            return self.travel(to as isize - done as isize);
+            let place = self.travel(to as isize - done as isize)?;
+            if to > 0 {
+                // The number is that of the last change that stays.
+                if let Some((what, rest)) = self.note.split_once("; before #") {
+                    let ago = rest.split_once(' ').map_or("", |(_, ago)| ago);
+                    self.note = format!("{what}; after #{to} {ago}");
+                }
+            }
+            return Ok(place);
         }
         let back = matches!(what, More::Earlier);
         let n = count.unwrap_or(1);

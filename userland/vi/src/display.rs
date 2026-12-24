@@ -4,9 +4,10 @@ use crate::edit::Visual;
 use crate::motion::{next, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{coded, Columns, ListChars, Pattern};
+use bu_screen::Key;
 use std::io::Write;
 
-const PLAIN: Columns = Columns {
+pub(crate) const PLAIN: Columns = Columns {
     tabstop: 8,
     list: false,
 };
@@ -181,7 +182,11 @@ impl Visual {
         }
         let Some((anchor, shape)) = self.anchor.filter(|_| self.is_between_keys()) else {
             let mut bytes = Vec::new();
-            let keys = if self.inserting { &[] } else { &self.keys[..] };
+            let quote = self.insertion.waiting().map(Key::Byte);
+            let keys = match self.inserting {
+                true => quote.as_slice(),
+                false => &self.keys[..],
+            };
             for key in keys.iter().chain(&self.waiting) {
                 crate::typing::encode(key, &mut bytes);
             }
@@ -200,14 +205,22 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match (shape, self.block()) {
             (Shape::Block, Some(block)) => {
-                format!("{rows}x{}", block.right.saturating_add(1) - block.left)
+                let width = match block.right {
+                    usize::MAX => (self.columns().width(self.line(self.pos.row)) + 1)
+                        .saturating_sub(block.left),
+                    right => right + 1 - block.left,
+                };
+                format!("{rows}x{width}")
             }
             (Shape::Lines, _) => rows.to_string(),
             _ if rows > 1 => rows.to_string(),
             _ => {
                 let line = self.line(from.row);
                 let end = next(line, to.col).min(line.len());
-                let (count, bytes) = (line[from.col..end].units().count(), end - from.col);
+                // The end of the line counts when the selection goes up to it.
+                let past = usize::from(self.goal == Some(usize::MAX) || to.col >= line.len());
+                let count = line[from.col..end].units().count() + past;
+                let bytes = end - from.col + past;
                 match count == bytes {
                     true => count.max(1).to_string(),
                     false => format!("{count}-{bytes}"),
@@ -307,6 +320,7 @@ impl Visual {
         let relative = self.editor.flag("relativenumber");
         let numbered = self.editor.numbered();
         let found = self.found_on_screen(height, here);
+        let typing = self.typed_search().is_some();
         let number = if numbered || relative {
             let least = self.editor.num("numberwidth");
             (self.end().to_string().len() + 1).max(least).min(cols - 1)
@@ -378,7 +392,11 @@ impl Visual {
                     if selected(i, col, cells) {
                         Mark::Selected
                     } else if matched.iter().any(|&(from, to)| (from..to).contains(&i)) {
-                        Mark::Match
+                        // Where a search that is typed goes stands out from the others.
+                        match typing && row == here.row && i >= here.col {
+                            true => Mark::Selected,
+                            false => Mark::Match,
+                        }
                     } else {
                         Mark::None
                     }

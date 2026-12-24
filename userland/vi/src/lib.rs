@@ -466,6 +466,7 @@ fn screen(
                     vi.print(&text, tty.size().0);
                 }
                 let left = std::mem::take(&mut out.text);
+                vi.fold_message(tty.size());
                 let changed = revision.1 != vi.editor.buffer.revision();
                 if !revision.0 && changed && !vi.said && vi.editor.readonly() {
                     vi.say("W10: Warning: Changing a readonly file");

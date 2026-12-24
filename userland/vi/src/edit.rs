@@ -111,6 +111,8 @@ pub struct Visual {
     pub(crate) jumped: usize,
     /// Where changes were, and how many of them g; went back.
     changes: Vec<(u64, usize)>,
+    /// How many changes the buffer had when the list was last up to date.
+    made: usize,
     change: Option<usize>,
     pub(crate) selected: Option<Selection>,
     pub(crate) expansion: usize,
@@ -310,15 +312,10 @@ impl Visual {
         if let Some(p) = changed.filter(|_| finished) {
             let p = self.clamp(p, false);
             let _ = self.editor.buffer.mark(b'.', p.row, p.col);
-            if let Some(id) = self.editor.buffer.line_id(p.row) {
-                // Changes near each other in one line are one place.
-                if let Some(last) = self.changes.last_mut().filter(|last| last.0 == id) {
-                    last.1 = p.col;
-                } else {
-                    self.changes.push((id, p.col));
-                }
-                self.change = None;
-            }
+        }
+        let made = self.editor.buffer.made();
+        if std::mem::replace(&mut self.made, made) != made {
+            self.leave_change();
         }
         if finished && !self.keys.is_empty() && !self.repeating {
             self.last = Change {
@@ -326,6 +323,25 @@ impl Visual {
                 size: self.size.take(),
             };
         }
+    }
+
+    /// Put the place of the last change at the end of the change list. Changes near each
+    /// other in one line are one place.
+    fn leave_change(&mut self) {
+        let Ok((row, col)) = self.editor.buffer.marked(b'.') else {
+            return;
+        };
+        let Some(id) = self.editor.buffer.line_id(row) else {
+            return;
+        };
+        self.change = None;
+        match self.changes.last_mut().filter(|last| last.0 == id) {
+            Some(last) => last.1 = col,
+            None => self.changes.push((id, col)),
+        }
+        // Vim's reference manual, changelist: it keeps 100.
+        let extra = self.changes.len().saturating_sub(100);
+        self.changes.drain(..extra);
     }
 
     /// Whether the next key is a character or a name, and not a command.
@@ -960,7 +976,7 @@ impl Visual {
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
         let line = line.trim_ascii_start();
         let line = &line[line.iter().take_while(|&&b| b == b':').count()..];
-        self.editor.remember_command(line);
+        self.editor.last_insertion.clone_from(&self.insertion.last);
         let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
         let name = &line[line.iter().take_while(|b| range(b)).count()..];
         let substitute = name.first() == Some(&b'&')
@@ -981,7 +997,12 @@ impl Visual {
             // The command stays on the message line, unless something else is said.
             self.say(echo.clone());
         }
-        let result = self.run_command(line, out);
+        let result = match name.trim_ascii() {
+            b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
+            b"changes" => self.list_changes(out),
+            _ => self.run_command(line, out),
+        };
+        self.editor.remember_command(line);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.say(note);
@@ -1063,6 +1084,42 @@ impl Visual {
         Ok(self.clamp(Pos::new(row, col), false))
     }
 
+    fn list_jumps(&self, out: &mut dyn io::Write) -> Result<()> {
+        let at = self.jumps.len() - self.jumped;
+        self.list_places(" jump line  col file/text", 2, &self.jumps, at, out)
+    }
+
+    fn list_changes(&self, out: &mut dyn io::Write) -> Result<()> {
+        let at = self.change.unwrap_or(self.changes.len());
+        self.list_places("change line  col text", 3, &self.changes, at, out)
+    }
+
+    /// List places, each with how far it is from the one that the next step starts from.
+    fn list_places(
+        &self,
+        title: &str,
+        width: usize,
+        places: &[(u64, usize)],
+        at: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let mut text = format!("{title}\n").into_bytes();
+        for (i, &(id, col)) in places.iter().enumerate() {
+            let Some(row) = self.editor.buffer.position(id) else {
+                continue;
+            };
+            let sign = if i == at { '>' } else { ' ' };
+            let far = i.abs_diff(at);
+            text.extend(format!("{sign} {far:>width$} {row:5} {col:4} ").bytes());
+            text.extend_from_slice(self.line(row).trim_ascii_start());
+            text.push(b'\n');
+        }
+        if at >= places.len() {
+            text.extend(b">\n");
+        }
+        out.write_all(&text).map_err(|_| "Cannot write the list")
+    }
+
     /// Go to an older change, or with a negative count to a newer one.
     pub(crate) fn go_to_change(&mut self, by: isize) -> Result<Pos> {
         const NONE: &str = "E664: Changelist is empty";
@@ -1070,7 +1127,7 @@ impl Visual {
         let to = match self.change {
             // The first step goes to the last change.
             None if by > 0 => (last + 1).saturating_sub(by.unsigned_abs()),
-            None => return Err("E663: At end of changelist"),
+            None => return Err("No more lines"),
             Some(0) if by > 0 => return Err("E662: At start of changelist"),
             Some(at) if by < 0 && at >= last => return Err("E663: At end of changelist"),
             Some(at) => at.saturating_add_signed(-by).min(last),

@@ -1,6 +1,8 @@
 //! Output that has more than one line covers the text until a key is typed. Vim's reference
 //! manual, message.txt: more-prompt and hit-enter.
+use crate::display::PLAIN;
 use crate::edit::Visual;
+use bu_bytes::ByteSlice;
 use bu_screen::Key;
 
 /// What a command printed, and the last line of it that shows.
@@ -84,11 +86,34 @@ impl Pager {
 }
 
 impl Visual {
+    /// Show a message that is too long for its line on several.
+    pub(crate) fn fold_message(&mut self, (rows, cols): (usize, usize)) {
+        if !self.said || self.pager.is_some() || self.message.len() < cols {
+            return;
+        }
+        let (mut lines, mut line, mut column) = (Vec::new(), Vec::new(), 0);
+        for (at, unit) in self.message.unit_indices() {
+            let cells = PLAIN.cells(unit, column);
+            if column + cells > cols {
+                lines.push(std::mem::take(&mut line));
+                column = 0;
+            }
+            line.extend_from_slice(&self.message[at..at + unit.width()]);
+            column += cells;
+        }
+        if lines.is_empty() {
+            return;
+        }
+        lines.push(line);
+        self.pager = Some(Pager::new(lines, rows));
+    }
+
     /// Take what a command printed: one line is a message, and more cover the text.
     pub(crate) fn print(&mut self, text: &[u8], rows: usize) {
         let text = text.strip_suffix(b"\n").unwrap_or(text);
         let mut lines: Vec<_> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
-        if [&b"Type Name"[..], b"mark line"].contains(&&text[..text.len().min(9)]) {
+        const TABLES: [&[u8]; 4] = [b"Type Name", b"mark line", b" jump line", b"change line"];
+        if TABLES.iter().any(|title| text.starts_with(title)) {
             // A table comes under its command.
             lines.insert(0, self.message.clone());
         }
