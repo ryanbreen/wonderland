@@ -392,8 +392,7 @@ impl Visual {
 
     /// How many rows scrolloff keeps in view above and below the cursor.
     fn around(&self) -> usize {
-        let most = self.height.saturating_sub(1) / 2;
-        self.editor.num("scrolloff").min(most)
+        self.editor.num("scrolloff").min(self.height / 2)
     }
 
     /// The nearest line that the cursor can be on where the screen is now. The first line
@@ -402,7 +401,8 @@ impl Visual {
         let (around, bottom) = (self.around(), self.bottom());
         let (mut low, mut high) = (self.top, bottom);
         let mut used = 0;
-        while self.top > 1 && low < self.end() && used < around {
+        let above = around.min(self.height.saturating_sub(1) / 2);
+        while self.top > 1 && low < self.end() && used < above {
             used += self.tall(low);
             low += 1;
         }
@@ -411,7 +411,16 @@ impl Visual {
             used += self.tall(high);
             high -= 1;
         }
-        row.min(high).max(low).min(bottom)
+        if low <= high {
+            return row.clamp(low, high);
+        }
+        // Not both fit: the first line that has the most rows on its shorter side.
+        let shorter = |row: usize| {
+            let below = self.between(row + 1, bottom + 1);
+            self.between(self.top, row).min(below)
+        };
+        let lines = (high..=low.min(bottom)).rev();
+        lines.max_by_key(|&row| shorter(row)).unwrap_or(bottom)
     }
 
     /// The line in the middle of those on the screen, by their rows.
@@ -433,7 +442,7 @@ impl Visual {
 
     /// The line at the top of the screen that puts another in the middle. Lines go around it
     /// as long as they fit, on the side that has fewer rows.
-    fn centered(&self, row: usize, above_first: bool, end: usize) -> usize {
+    fn centered(&self, row: usize, above_first: bool, end: usize, most: bool) -> usize {
         let (mut low, mut high) = (row, row);
         let (mut above, mut below) = (0, 0);
         let mut used = self.tall(row);
@@ -454,7 +463,8 @@ impl Visual {
                 self.tall(next)
             };
             used += more;
-            if used > self.height {
+            // Measured: after a long way, a last line that would fit on either side goes below.
+            if used + usize::from(most && !down && above == below) > self.height {
                 return low;
             }
             if down {
@@ -480,8 +490,9 @@ impl Visual {
             if used > self.height {
                 return (low, false);
             }
+            low -= 1;
             if above > around {
-                return (low - 1, true);
+                break;
             }
             if high < self.end() {
                 high += 1;
@@ -490,7 +501,6 @@ impl Visual {
             if used > self.height {
                 return (low, false);
             }
-            low -= 1;
         }
         (low, true)
     }
@@ -513,6 +523,57 @@ impl Visual {
             high += 1;
         }
         (high, true)
+    }
+
+    /// Lines around one in pairs, below it first, until that side has its rows. Returns the
+    /// first line, the last one, and whether they fit.
+    fn paired(&self, row: usize, around: usize) -> (usize, usize, bool) {
+        let (mut low, mut high) = (row, row);
+        let (mut below, mut used) = (0, self.tall(row));
+        while below < around && high < self.end() {
+            let more = self.tall(high + 1);
+            used += more;
+            below += more;
+            if used > self.height {
+                return (low, high, false);
+            }
+            if below >= around {
+                return (low, high + 1, true);
+            }
+            if low > 1 {
+                used += self.tall(low - 1);
+                if used > self.height {
+                    return (low, high, false);
+                }
+                low -= 1;
+            }
+            high += 1;
+        }
+        (low, high, true)
+    }
+
+    /// The first line of those around one in pairs, above it first.
+    fn raised(&self, row: usize) -> usize {
+        let around = self.around();
+        let (mut low, mut high) = (row, row);
+        let (mut above, mut used) = (0, self.tall(row));
+        while above < around && low > 1 {
+            let more = self.tall(low - 1);
+            used += more;
+            above += more;
+            if used > self.height {
+                break;
+            }
+            if above < around && high < self.end() {
+                high += 1;
+                used += self.tall(high);
+                if used > self.height {
+                    break;
+                }
+            }
+            low -= 1;
+        }
+        low
     }
 
     /// The rows from one line up to another, or a height that is too much.
@@ -548,40 +609,75 @@ impl Visual {
             return;
         }
         self.skip = 0;
-        if self.scrolled == Some((self.top, here.row)) {
+        if self.scrolled == Some((self.top, here.row)) || self.settled == Some(self.view(here.row))
+        {
             return;
         }
+        self.uncover(here);
+        self.settled = Some(self.view(here.row));
+    }
+
+    /// What decides which line is at the top of the screen.
+    fn view(&self, row: usize) -> [usize; 7] {
+        let rows = self.rows();
+        let revision = self.editor.buffer.revision() as usize;
+        let wrap = usize::from(rows.wrap);
+        let around = self.around();
+        [
+            self.top,
+            row,
+            revision,
+            self.height,
+            rows.width,
+            wrap,
+            around,
+        ]
+    }
+
+    /// Scroll to a line that does not have what scrolloff wants around it.
+    fn uncover(&mut self, here: Pos) {
+        let (height, end, around) = (self.height.max(1), self.end(), self.around());
         let above = self.top > 1 && self.between(self.top, here.row) < around;
         if here.row < self.top || above {
             let (low, fits) = self.upward(here.row);
             let far = (self.top + around).saturating_sub(here.row)
                 > (height / 2).saturating_sub(2).max(1);
             self.top = match far || !fits {
-                true => self.centered(here.row, false, end),
+                true => self.centered(here.row, false, end, false),
                 false => low,
             };
             return;
         }
+        // Measured: a scrolloff of more than half the window keeps the cursor in the middle.
+        let wanted = self.editor.num("scrolloff");
+        let middle = wanted > height / 2;
+        let around = match middle {
+            true => wanted,
+            false => around,
+        };
         let below = self.between(here.row + 1, end + 1).min(around);
         if self.between(self.top, here.row + 1) + below <= height {
             return;
         }
-        let (high, fits) = self.downward(here.row);
+        let (low, high, fits) = match middle {
+            true => self.paired(here.row, around),
+            false => {
+                let (high, fits) = self.downward(here.row);
+                (here.row, high, fits)
+            }
+        };
         let bottom = self.over(self.top, height) - 1;
-        let seen = here.row <= bottom;
-        self.top = if !seen && self.between(bottom + 1, here.row) >= height.div_ceil(2) {
-            self.centered(here.row, true, end)
+        let hidden = self.between(bottom + 1, here.row);
+        self.top = if middle && !fits {
+            low
+        } else if hidden >= height.div_ceil(2) {
+            self.centered(here.row, true, end, hidden + around > height)
         } else if fits {
             self.under(high + 1, height).max(self.top).min(here.row)
-        } else if !seen {
-            match self.upward(here.row) {
-                (low, true) => low,
-                _ => self.centered(here.row, false, end),
-            }
         } else if high <= bottom {
             self.top
         } else {
-            self.centered(here.row, true, end)
+            self.raised(here.row)
         };
     }
 
@@ -601,7 +697,7 @@ impl Visual {
         match key {
             10 | 13 | b't' => self.top = row,
             // The rows after the last line count as lines too.
-            b'.' | b'z' => self.top = self.centered(row, false, usize::MAX),
+            b'.' | b'z' => self.top = self.centered(row, false, usize::MAX, false),
             b'-' | b'b' => self.top = self.under(self.downward(row).0 + 1, height),
             b'+' => {
                 if count == 0 {
@@ -787,7 +883,7 @@ impl Visual {
             _ => {
                 // Two lines of the last page stay in view.
                 let page = self.editor.num("window").min(height);
-                let page = page.saturating_sub(2).max(1);
+                let page = page.saturating_sub(2).max(page.min(3));
                 if self.top == if key == 6 { end } else { 1 } {
                     return Err("No more lines");
                 }

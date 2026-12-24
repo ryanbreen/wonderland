@@ -102,6 +102,8 @@ pub struct Visual {
     pub(crate) skip: usize,
     /// The top line and the cursor's after a command that scrolled, which scrolloff leaves.
     pub(crate) scrolled: Option<(usize, usize)>,
+    /// What the top line was settled for, which a second look does not settle again.
+    pub(crate) settled: Option<[usize; 7]>,
     /// The first column that shows where lines are not folded.
     pub(crate) left: usize,
     pub height: usize,
