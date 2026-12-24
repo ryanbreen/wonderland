@@ -1,0 +1,3 @@
+debian line 2: Unsupported option UsePAM: there is no PAM, and sshd makes its own account checks
+debian line 3: Unsupported option X11Forwarding: this server has no X11 forwarding
+debian line 5: Unsupported option AcceptEnv: this server does not keep the client's variables

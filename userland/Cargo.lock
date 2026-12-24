@@ -6143,7 +6143,9 @@ dependencies = [
 name = "sshd"
 version = "0.1.2"
 dependencies = [
+ "bu-accounts",
  "bu-diag",
+ "bu-netcfg",
  "bu-sys",
  "bu-utmp",
  "libbreenix",
