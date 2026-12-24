@@ -253,12 +253,43 @@ lacks-tlspassword	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7
 lacks-proxy-tlsauthtype	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlsauthtype SRP http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-proxy-tlsuser	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlsuser u http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
 lacks-proxy-tlspassword	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-tlspassword p http://h.test/; the curl 8.14.1 of macOS, built without TLS-SRP, says this, since this image has the feature	curl 8.14.1-2+deb13u7
-lacks-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --ntlm http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
-lacks-proxy-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-ntlm http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-alt-svc	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --alt-svc f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
-lacks-aws-sigv4	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --aws-sigv4 aws:amz http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-crlfile	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --crlfile f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-proxy-crlfile	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --proxy-crlfile f http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-doh-url	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --doh-url https://d.test/ http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-interface	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --interface lo http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
 lacks-libcurl	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl manual: curl --libcurl c http://h.test/; this build lacks the feature, which every packaged reference has, so it says what the reference says of a feature it lacks	curl 8.14.1-2+deb13u7
+web-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-old	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-upload	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-any	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-any-tls	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-wrong	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-wrong-fail	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-bare	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-bad	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-facts	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-last	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-long	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-next	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-proxy	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-tunnel	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-ntlm-tunnel-wrong	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-post	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-json	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-s3	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-s3-file	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-host	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-hash	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-tls	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-own	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-anyone	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-redirect	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-over-ntlm	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-no-region	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-no-service	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-no-maker	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-sign-as-is	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-colon-user	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7
+web-port-80	sha256:510323b23d78a905de6373766af81b5519f84acc4ecb45d57f98cb7be2dacafc curl	curl 8.14.1-2+deb13u7

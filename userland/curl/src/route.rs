@@ -1,8 +1,9 @@
 //! Where a request connects: the server, a stand-in for it, or proxies on the
 //! way. Also which protocols a transfer may use.
+use super::door::{self, Door, Ways};
 use super::*;
 use bu_http::{
-    auth::{basic_field, Gate, Login},
+    auth::basic_field,
     url::{Scheme, Url},
 };
 use std::{net::IpAddr, os::unix::ffi::OsStrExt};
@@ -35,13 +36,9 @@ impl Proxy {
         login.map(basic_field)
     }
     /// The login that waits.
-    pub(crate) fn gate(&self) -> Option<Gate> {
+    pub(crate) fn door(&self, opts: &Options) -> Option<Door> {
         let login = self.login.as_deref().filter(|_| self.waits)?;
-        let (user, password) = split(login, b':');
-        Some(Gate::new(Login {
-            user: user.to_vec(),
-            password: password.to_vec(),
-        }))
+        Some(Door::proxy(opts, door::read(login)))
     }
 }
 
@@ -125,7 +122,7 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         let login = opts.get("proxy-user").map(<[u8]>::to_vec);
         let mut last = proxy(&raw, way, login)?;
         last.old = opts.last(&PROXIES.map(|(name, _)| name)) == Some("proxy1.0");
-        last.waits = opts.has("proxy-digest") || opts.has("proxy-anyauth");
+        last.waits = Ways::proxy(opts).only() != Some(door::Way::Basic);
         proxies.push(last);
     }
     Ok(Path {

@@ -3,7 +3,11 @@
 //! proxies too, one after another on the same connection, and serves until a
 //! connection brings nothing.
 use super::{check, TIME};
-use bu_http::h2::{self, hpack, Frame};
+use bu_http::{
+    auth,
+    h2::{self, hpack, Frame},
+};
+use bu_ntlm::{flags, Challenge, Login};
 use bu_tls::{
     fixture::{self, Local},
     Version,
@@ -128,9 +132,14 @@ fn settle(stream: &mut impl Write) -> io::Result<()> {
 }
 
 /// How a connection got here, and the requests that it brought.
+#[derive(Default)]
 struct Way {
     text: String,
     requests: usize,
+    /// Whether NTLM logged the connection in, at the server and at the proxy.
+    known: [bool; 2],
+    /// The requests that brought no login yet.
+    before: String,
 }
 struct Request {
     verb: String,
@@ -139,6 +148,8 @@ struct Request {
     text: String,
     length: usize,
     upgrade: bool,
+    /// The messages of NTLM for the server and for the proxy.
+    ntlm: [Vec<u8>; 2],
 }
 impl Request {
     fn new(first: String, fields: impl Iterator<Item = (String, String)>) -> io::Result<Self> {
@@ -151,6 +162,7 @@ impl Request {
             text: first + "\n",
             length: 0,
             upgrade: false,
+            ntlm: Default::default(),
         };
         for (name, value) in fields {
             let value = match &name.to_ascii_lowercase()[..] {
@@ -163,6 +175,14 @@ impl Request {
                     request.upgrade = true;
                     value
                 }
+                name @ ("authorization" | "proxy-authorization") => {
+                    let place = usize::from(name.starts_with("proxy"));
+                    let token = value.strip_prefix("NTLM ").map(str::as_bytes);
+                    let message = token.and_then(auth::unbase64).unwrap_or_default();
+                    let shown = answer(&message).map_or(value, |answer| answer.1);
+                    request.ntlm[place] = message;
+                    shown
+                }
                 // Each client has its own limits.
                 "http2-settings" => "SETTINGS".into(),
                 _ => value,
@@ -171,6 +191,92 @@ impl Request {
         }
         Ok(request)
     }
+}
+
+/// The number and the facts in the server's challenge.
+const NONCE: [u8; 8] = [1, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef];
+const FACTS: &[u8] = &[2, 0, 4, 0, b'L', 0, b'B', 0, 0, 0, 0, 0];
+/// Whether the third message of NTLM knows the password p, and what to show of
+/// it. An answer of version 2 has a random part, so words stand for it.
+fn answer(message: &[u8]) -> Option<(bool, String)> {
+    let part = |at: usize| {
+        let size = u16::from_le_bytes(message.get(at..at + 2)?.try_into().ok()?);
+        let start = u32::from_le_bytes(message.get(at + 4..at + 8)?.try_into().ok()?) as usize;
+        message.get(start..start + usize::from(size))
+    };
+    if message.get(8) != Some(&3) {
+        return None;
+    }
+    let wide = message.get(60)? & 1 != 0;
+    let name = |at| Some(part(at)?.iter().copied().step_by(1 + usize::from(wide)));
+    let (domain, user): (Vec<u8>, Vec<u8>) = (name(28)?.collect(), name(36)?.collect());
+    let nt = part(20)?;
+    let login = Login {
+        domain: &domain,
+        user: &user,
+        password: b"p",
+    };
+    if nt.len() < 32 {
+        let challenge = Challenge {
+            flags: 0,
+            nonce: NONCE,
+            info: Vec::new(),
+        };
+        let proof = bu_ntlm::prove(&challenge, &login, [0; 8], 0);
+        let known = proof.nt == nt;
+        let shown = format!("NTLM {}", String::from_utf8_lossy(&auth::base64(message)));
+        return Some((known, shown));
+    }
+    let key = bu_ntlm::login_key(&login);
+    let proof = bu_mac::hmac("md5", &key, &[&NONCE, &nt[16..]]);
+    let known = proof == nt[..16] && nt.len() == 16 + 28 + FACTS.len() + 4;
+    let who = [&domain[..], &user].map(String::from_utf8_lossy).join("\\");
+    let known = known && nt[44..].starts_with(FACTS);
+    let shown = format!(
+        "NTLM answer of {who}, {}",
+        if known { "proved" } else { "wrong" }
+    );
+    Some((known, shown))
+}
+/// What a server or a proxy with NTLM says to a client that it does not know.
+/// The word that names it chooses the challenge.
+fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
+    let mut words = request.target.split(['/', '.', ':']);
+    let kind = words.find(|word| word.starts_with("ntlm"))?;
+    let place = usize::from(front);
+    let message = &request.ntlm[place];
+    way.known[place] |= kind != "ntlm-no" && answer(message).is_some_and(|answer| answer.0);
+    if way.known[place] {
+        return None;
+    }
+    way.before += &format!("{}\n", request.text);
+    if message.get(8) != Some(&1) {
+        return Some(if kind == "ntlm-any" {
+            "NTLM, Basic realm=\"r\"".into()
+        } else {
+            "NTLM".into()
+        });
+    }
+    let mut told = flags::UNICODE | flags::NTLM;
+    if kind != "ntlm1" {
+        told |= flags::EXTENDED | flags::TARGET_INFO;
+    }
+    let mut text = b"NTLMSSP\0\x02\0\0\0\0\0\0\0\x38\0\0\0".to_vec();
+    text.extend(told.to_le_bytes());
+    text.extend(NONCE);
+    text.extend([0; 8]);
+    let size = FACTS.len() as u8;
+    let start = if kind == "ntlm-facts" { 200 } else { 56 };
+    text.extend([size, 0, size, 0, start, 0, 0, 0]);
+    text.extend([0; 8]);
+    text.extend(FACTS);
+    if kind == "ntlm-bad" {
+        text.truncate(31);
+    }
+    Some(format!(
+        "NTLM {}",
+        String::from_utf8_lossy(&auth::base64(&text))
+    ))
 }
 
 pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
@@ -193,7 +299,7 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
             }
             let way = Way {
                 text: format!("connection {connection}"),
-                requests: 0,
+                ..Way::default()
             };
             // A client that has what it needs can leave at any time.
             scope.spawn(move || drop(talk(Start::new(stream), way, newest)));
@@ -333,6 +439,8 @@ fn five(stream: &mut Start, way: &mut Way) -> io::Result<()> {
 
 struct Reply {
     status: u16,
+    /// The field that asks for a login.
+    asks: Option<(&'static str, String)>,
     location: &'static str,
     body: String,
     /// End the connection after the reply.
@@ -343,16 +451,34 @@ struct Reply {
 /// None ends the connection without a reply.
 fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<Reply>> {
     way.requests += 1;
+    let front = request.target.starts_with("http:");
+    if let Some(ask) = ntlm(request, way, front) {
+        let (status, name) = if front {
+            (407, "Proxy-Authenticate")
+        } else {
+            (401, "WWW-Authenticate")
+        };
+        return Ok(Some(Reply {
+            status,
+            last: ask.len() > 32 && request.target.ends_with("-last"),
+            asks: Some((name, ask)),
+            location: "",
+            body: format!("refused {}\n", way.requests),
+            cut: false,
+        }));
+    }
     let mut reply = Reply {
         status: 200,
+        asks: None,
         location: "",
-        body: format!(
-            "{}, request {}\n{}\n{}",
-            way.text,
-            way.requests,
-            request.text,
-            text(body)?
-        ),
+        body: std::mem::take(&mut way.before)
+            + &format!(
+                "{}, request {}\n{}\n{}",
+                way.text,
+                way.requests,
+                request.text,
+                text(body)?
+            ),
         last: request.target == "/last",
         cut: request.target == "/cut",
     };
@@ -389,6 +515,13 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
     let request = Request::new(first, pairs)?;
     let body = bytes(stream, request.length)?;
     if request.verb == "CONNECT" {
+        if let Some(ask) = ntlm(&request, way, true) {
+            let reply = format!(
+                "HTTP/1.1 407 Reply\r\nProxy-Authenticate: {ask}\r\nContent-Length: 4\r\n\r\nnot\n"
+            );
+            stream.write_all(reply.as_bytes())?;
+            return Ok(Next::Request);
+        }
         let mut fields = request.text.trim_end().replace('\n', ", ");
         // The digest has a random part, so only its kind stands in a golden.
         let login = fields.find("Proxy-Authorization: Digest ");
@@ -418,6 +551,9 @@ fn one<S: Stream>(stream: &mut S, way: &mut Way) -> io::Result<Next> {
     let mut out = format!("HTTP/1.1 {} Reply\r\n", reply.status);
     if !reply.location.is_empty() {
         out += &format!("Location: {}\r\n", reply.location);
+    }
+    if let Some((name, value)) = &reply.asks {
+        out += &format!("{name}: {value}\r\n");
     }
     if reply.last {
         out += "Connection: close\r\n";
@@ -450,6 +586,9 @@ fn two_requests(
         hpack::encode(&mut block, b":status", reply.status.to_string().as_bytes());
         if !reply.location.is_empty() {
             hpack::encode(&mut block, b"location", reply.location.as_bytes());
+        }
+        if let Some((name, value)) = &reply.asks {
+            hpack::encode(&mut block, name.to_lowercase().as_bytes(), value.as_bytes());
         }
         let length = reply.body.len().to_string();
         hpack::encode(&mut block, b"content-length", length.as_bytes());

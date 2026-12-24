@@ -1102,6 +1102,8 @@ version = "0.1.0"
 dependencies = [
  "bu-hash",
  "bu-http",
+ "bu-mac",
+ "bu-ntlm",
  "bu-sys",
  "bu-tls",
 ]
@@ -1254,6 +1256,13 @@ name = "bu-lzw"
 version = "0.1.0"
 
 [[package]]
+name = "bu-mac"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+]
+
+[[package]]
 name = "bu-machine"
 version = "0.1.0"
 dependencies = [
@@ -1305,6 +1314,14 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-sys",
+]
+
+[[package]]
+name = "bu-ntlm"
+version = "0.1.0"
+dependencies = [
+ "bu-hash",
+ "bu-mac",
 ]
 
 [[package]]
@@ -2660,6 +2677,8 @@ dependencies = [
  "bu-ftp",
  "bu-http",
  "bu-inet",
+ "bu-mac",
+ "bu-ntlm",
  "bu-roff",
  "bu-sys",
  "bu-tftp",

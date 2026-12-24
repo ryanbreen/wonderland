@@ -2,7 +2,9 @@
 //! reply.
 use super::{
     address::{self, Parts},
-    connect, console, file, ftp, login, message,
+    connect, console,
+    door::{Door, Pass},
+    file, ftp, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
     output::{How, Sink, FULL},
@@ -10,7 +12,7 @@ use super::{
     reason,
     report::Report,
     request::{self, Ask},
-    route, split,
+    route, sign, split,
     store::{self, Strict},
     trace, Error, Payload, Result, BAD,
 };
@@ -705,10 +707,12 @@ impl Try<'_, '_> {
             Some(_) => opts.number("max-redirs").unwrap_or(0),
         };
         let login = login::login(opts, &origin)?;
-        let mut auth = login::auth(opts, &origin, login.clone())?;
-        let mut answered = false;
-        // The login of a proxy that has to ask, and whether it did.
-        let (mut gate, mut opened) = (None, false);
+        let bearer = opts.has("oauth2-bearer");
+        // The login for the server of this request.
+        let mut known = login.clone();
+        let mut door = Door::server(opts, &origin, known.clone().filter(|_| !bearer));
+        // The login of a proxy that has to ask.
+        let mut gate: Option<Door> = None;
         let mut speech = Speech::read(opts);
         let mut refusals = 0;
         let mut asks = true;
@@ -762,7 +766,24 @@ impl Try<'_, '_> {
             let place = Place::new(opts, &url, path, origin.allows(&url, false))?;
             let proxied = place.path.reader().is_some();
             let mut early = Vec::new();
-            let kept = self.pool.take(&place);
+            let kept = self.pool.take(&place, door.owner(&url).as_ref());
+            if let Some(line) = &kept {
+                gate = gate.or_else(|| line.place.path.reader()?.door(opts));
+            } else {
+                gate = gate.or_else(|| place.path.reader()?.door(opts));
+            }
+            let binds = door.binds(&url) || gate.as_ref().is_some_and(|gate| gate.binds(&url));
+            if let Some(line) = kept.as_ref().filter(|line| binds && !line.old()) {
+                trace::connection(line.id);
+                trace::info("Forcing HTTP/1.1 for NTLM");
+                self.pool.0.clear();
+                kept.into_iter()
+                    .for_each(|line| line.leave(false, self.pool));
+                continue;
+            }
+            if binds {
+                speech = Speech::One;
+            }
             let reused = kept.is_some();
             let mut line = match kept {
                 Some(line) => {
@@ -798,14 +819,48 @@ impl Try<'_, '_> {
                 let jar = jar.as_ref().filter(|_| store::keeps_cookies(opts));
                 jar.and_then(|jar| jar.field(&url, now()))
             };
+            let bytes = body.map(|body| &body.bytes[..]).unwrap_or_default();
+            // The digest covers the path alone, as the reference makes it.
+            let what = (verb, &url.target[..], bytes);
+            let entry = match gate.as_mut().filter(|_| proxied) {
+                Some(gate) => gate.pass(&mut line.entry, &url, what)?,
+                None => Pass::default(),
+            };
+            // A signature takes the place of every login.
+            let signs = opts.has("aws-sigv4");
+            let pass = match known.as_ref().filter(|_| signs) {
+                Some(login) if !bearer => {
+                    let login = (&login.user[..], &login.password[..]);
+                    sign::pass(opts, &url, login, verb, body, tag.as_deref(), now())?
+                }
+                _ if signs && bearer && trusted => {
+                    sign::pass(opts, &url, (b"", b""), verb, body, tag.as_deref(), now())?
+                }
+                _ if signs => Pass::default(),
+                _ => door.pass(&mut line.login, &url, what)?,
+            };
+            if door.binds(&url) {
+                line.owner = door.owner(&url);
+            }
+            // A request that only opens a handshake has an empty body.
+            let nothing = body.filter(|_| pass.empty || entry.empty);
+            let nothing = nothing.map(|body| Payload {
+                bytes: Vec::new(),
+                kind: body.kind.clone().filter(|k| !k.starts_with(b"multipart/")),
+                sized: true,
+                asks: false,
+            });
+            let sends = nothing.as_ref().or(body);
             let ask = Ask {
+                login: pass,
+                entry,
                 url: &url,
                 trusted,
                 proxy: line.place.path.reader(),
                 tunneled: line.place.path.tunneled && !line.place.path.proxies.is_empty(),
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
-                body,
+                body: sends,
                 asks,
                 offset,
                 all: all.len() as u64,
@@ -814,17 +869,16 @@ impl Try<'_, '_> {
                 tag: tag.as_deref(),
                 referer: referer.as_deref().filter(|text| !text.is_empty()),
             };
-            gate = gate.or_else(|| line.place.path.reader()?.gate());
-            let (req, chunked) = request::build(opts, &ask, &mut auth, gate.as_mut())?;
+            let (req, chunked) = request::build(opts, &ask)?;
             if trace::on() {
-                self.identify(&req, login.as_ref().map(|_| ()).is_some());
+                self.identify(&req, known.is_some());
             }
-            let load = body.map(|body| Load {
+            let load = sends.map(|body| Load {
                 bytes: &body.bytes,
                 chunked,
                 patience: request::expects(&req).then(|| request::patience(opts)),
             });
-            if let Some(body) = body.filter(|_| !chunked) {
+            if let Some(body) = sends.filter(|_| !chunked) {
                 meter::upload(Some(body.bytes.len() as u64));
             }
             let limits = (opts.size("limit-rate"), self.deadline);
@@ -884,20 +938,17 @@ impl Try<'_, '_> {
                 self.info.elsewhere = Some(shown(next));
             }
             let next = next.filter(|_| follows);
-            let digest = status == 401
-                && !answered
-                && !opts.has("oauth2-bearer")
-                && (opts.has("digest") || opts.has("anyauth"))
-                && auth.challenge(&url, &reply, 0, opts.has("anyauth")).is_ok();
+            let mut again = false;
+            match status {
+                401 if !signs => again = door.refused(&mut line.login, &url, &reply),
+                _ => line.login.passed(),
+            }
+            match (status, gate.as_mut().filter(|_| proxied)) {
+                (407, Some(gate)) => again = gate.refused(&mut line.entry, &url, &reply),
+                _ => line.entry.passed(),
+            }
             let refused = status == 417 && asks && request::expects(&req);
-            let any = opts.has("proxy-anyauth");
-            let gated = status == 407
-                && !opened
-                && gate
-                    .as_mut()
-                    .is_some_and(|g| g.challenge(&reply, any).is_ok());
-            opened |= gated;
-            let again = digest || refused || gated;
+            let again = again || refused;
             self.tell(&headers, next.is_some() || again, body.is_some());
             if include {
                 let text = [&early[..], &self.styled(&headers)].concat();
@@ -913,7 +964,7 @@ impl Try<'_, '_> {
                 }
             }
             if again {
-                (asks, answered) = (asks && !refused, answered || digest);
+                asks = asks && !refused;
                 self.over(line, reply)?;
                 continue;
             }
@@ -929,12 +980,12 @@ impl Try<'_, '_> {
                 }
                 self.secured(&mut next);
                 if !url.allows(&next, false) {
-                    let known = if origin.allows(&next, false) {
+                    known = if origin.allows(&next, false) {
                         login.clone()
                     } else {
                         login::beyond(opts, &next)?
                     };
-                    auth = login::auth(opts, &next, known)?;
+                    door = Door::server(opts, &next, known.clone().filter(|_| !bearer));
                 }
                 if auto {
                     let own = Parts {
@@ -963,7 +1014,7 @@ impl Try<'_, '_> {
                     put = false;
                 }
                 self.info.hops += 1;
-                answered = false;
+                door.turn();
                 self.over(line, reply)?;
                 let shown = String::from_utf8_lossy(&self.info.effective);
                 trace::info(&format!("Issue another request to this URL: '{shown}'"));
@@ -1073,7 +1124,7 @@ impl Try<'_, '_> {
             let kind = String::from_utf8_lossy(split(value, b' ').0);
             let user = match (whose, &*kind) {
                 ("Proxy", "Basic") | ("Server", "Basic") => {
-                    let login = super::variable::decode(split(value, b' ').1).unwrap_or_default();
+                    let login = bu_http::auth::unbase64(split(value, b' ').1).unwrap_or_default();
                     split(&login, b':').0.to_vec()
                 }
                 ("Server", "Digest") if known => {

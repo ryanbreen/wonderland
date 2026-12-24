@@ -1,7 +1,7 @@
 //! The header of an HTTP request.
+use super::door::Pass;
 use super::{route, split, store, Error, Options, Payload, Result, BAD};
 use bu_http::{
-    auth::{Auth, Gate},
     date, h2,
     url::{Scheme, Url},
 };
@@ -100,19 +100,26 @@ pub(crate) struct Ask<'a> {
     /// What --etag-compare sends.
     pub(crate) tag: Option<&'a [u8]>,
     pub(crate) referer: Option<&'a [u8]>,
+    /// The logins for the server and for the proxy that gets the request.
+    pub(crate) login: Pass,
+    pub(crate) entry: Pass,
 }
 
 /// The size of a body from which on the server is asked first, as the
 /// reference does it.
 const LARGE: usize = 1 << 20;
 
+/// The host of a URL, with its port unless the scheme says it already.
+pub(crate) fn host(url: &Url) -> &[u8] {
+    let port: &[u8] = match url.scheme {
+        Scheme::Https => b":443",
+        _ => b":80",
+    };
+    url.authority.strip_suffix(port).unwrap_or(&url.authority)
+}
+
 /// The header, and whether the body goes out in chunks.
-pub(crate) fn build(
-    opts: &Options,
-    ask: &Ask,
-    auth: &mut Auth,
-    gate: Option<&mut Gate>,
-) -> Result<(Vec<u8>, bool)> {
+pub(crate) fn build(opts: &Options, ask: &Ask) -> Result<(Vec<u8>, bool)> {
     let Ask {
         url, verb, body, ..
     } = *ask;
@@ -128,13 +135,8 @@ pub(crate) fn build(
         Some(target) => buf.extend(target),
         None => {
             if ask.proxy.is_some() {
-                let port: &[u8] = if url.scheme == Scheme::Https {
-                    b":443"
-                } else {
-                    b":80"
-                };
                 buf.extend([super::address::word(url.scheme).as_bytes(), b"://"].concat());
-                buf.extend(url.authority.strip_suffix(port).unwrap_or(&url.authority));
+                buf.extend(host(url));
             }
             buf.extend(&url.target);
         }
@@ -178,7 +180,8 @@ pub(crate) fn build(
             given.extend(key);
             given.extend(b":\r\n");
         } else if !value.trim_ascii().is_empty() {
-            let mut value = value.trim_ascii_start().to_vec();
+            // The value goes out as the user gives it, blanks included.
+            let mut value = value.to_vec();
             if let Some(kind) = body
                 .and_then(|b| b.kind.as_deref())
                 .filter(|k| name == b"content-type" && k.starts_with(b"multipart/"))
@@ -186,9 +189,11 @@ pub(crate) fn build(
                 // A form's own type needs the boundary to make sense.
                 value.extend([b";", split(kind, b';').1].concat());
             }
-            wants |= name == b"transfer-encoding" && value.eq_ignore_ascii_case(b"chunked");
+            wants |=
+                name == b"transfer-encoding" && value.trim_ascii().eq_ignore_ascii_case(b"chunked");
             let host = name == b"host";
-            field(if host { &mut buf } else { &mut given }, key, &value)?
+            let to = if host { &mut buf } else { &mut given };
+            to.extend([if host { b"Host" } else { key }, b":", &value, b"\r\n"].concat());
         }
         custom.push(name);
     }
@@ -201,21 +206,29 @@ pub(crate) fn build(
         }
         Ok::<(), Error>(())
     };
-    own(&mut buf, b"Host", &url.authority)?;
-    let bytes = body.map(|b| &b.bytes[..]).unwrap_or_default();
+    own(&mut buf, b"Host", host(url))?;
+    let given_too = |buf: &mut Vec<u8>, name: &[u8], pass: &Pass| match &pass.field {
+        Some(login) if pass.firm => field(buf, name, login),
+        Some(login) => own(buf, name, login),
+        None => Ok(()),
+    };
     if let Some(proxy) = ask.proxy {
-        // The digest covers the path alone, as the reference makes it.
-        let asked = || gate?.field(verb, &url.target, bytes);
-        if let Some(login) = proxy.field().or_else(asked) {
-            own(&mut buf, b"Proxy-Authorization", &login)?
+        match proxy.field() {
+            Some(login) => own(&mut buf, b"Proxy-Authorization", &login)?,
+            None => given_too(&mut buf, b"Proxy-Authorization", &ask.entry)?,
         }
     }
-    if let Some(token) = opts.get("oauth2-bearer") {
+    if opts.has("aws-sigv4") {
+        given_too(&mut buf, b"Authorization", &ask.login)?;
+        for (name, value) in &ask.login.more {
+            field(&mut buf, name, value)?
+        }
+    } else if let Some(token) = opts.get("oauth2-bearer") {
         if ask.trusted {
             own(&mut buf, b"Authorization", &[b"Bearer ", token].concat())?
         }
-    } else if let Some(login) = auth.request_field(url, verb, bytes) {
-        own(&mut buf, b"Authorization", &login)?
+    } else {
+        given_too(&mut buf, b"Authorization", &ask.login)?
     }
     let sends = body.is_some_and(|body| body.kind.is_none());
     if sends {
@@ -361,8 +374,10 @@ fn a_tunnel_keeps_the_secret_of_the_proxy() {
             since: None,
             tag: None,
             referer: None,
+            login: Pass::default(),
+            entry: Pass::default(),
         };
-        let (text, _) = build(&opts, &ask, &mut Auth::new(url.clone(), None), None).unwrap();
+        let (text, _) = build(&opts, &ask).unwrap();
         let text = String::from_utf8(text).unwrap();
         assert_eq!(text.contains("Proxy-Authorization"), sent);
         assert!(text.contains("X-Plain: yes"));

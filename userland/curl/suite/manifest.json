@@ -2516,6 +2516,698 @@
       }
     },
     {
+      "id": "web-ntlm",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "D\\u:p",
+        "http://127.0.0.1:49433/ntlm",
+        "http://127.0.0.1:49433/ntlm/2"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-old",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "D/u:p",
+        "-d",
+        "a=b",
+        "http://127.0.0.1:49433/ntlm1/a",
+        "-w",
+        "%{num_connects} %{http_code} %{size_upload}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-upload",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:p",
+        "-T",
+        "up.txt",
+        "http://127.0.0.1:49433/ntlm1/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-any",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "-d",
+        "a=b",
+        "http://127.0.0.1:49433/ntlm-any"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-any-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--anyauth",
+        "-u",
+        "u:p",
+        "https://127.0.0.1:49433/ntlm-any"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:no",
+        "http://127.0.0.1:49433/ntlm",
+        "-w",
+        "%{http_code} %{num_connects}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-wrong-fail",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-f",
+        "--ntlm",
+        "-u",
+        "u:no",
+        "http://127.0.0.1:49433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-bare",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "http://127.0.0.1:49433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-bad",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:p",
+        "http://127.0.0.1:49433/ntlm-bad"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-facts",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:p",
+        "http://127.0.0.1:49433/ntlm-facts"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-last",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:p",
+        "http://127.0.0.1:49433/ntlm-last"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-long",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu:p",
+        "http://127.0.0.1:49433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-next",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "u:p",
+        "http://127.0.0.1:49433/ntlm/a",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--ntlm",
+        "-u",
+        "v:p",
+        "http://127.0.0.1:49433/ntlm/b",
+        "--next",
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "http://127.0.0.1:49433/c"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-proxy",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "127.0.0.1:49433",
+        "--proxy-ntlm",
+        "-U",
+        "u:p",
+        "http://h.test/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-tunnel",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:49433",
+        "--proxy-ntlm",
+        "-U",
+        "u:p",
+        "--ntlm",
+        "-u",
+        "D\\v:p",
+        "http://ntlm1.test/ntlm",
+        "-w",
+        "%{http_connect} %{num_connects}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-ntlm-tunnel-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "127.0.0.1:49433",
+        "--proxy-ntlm",
+        "-U",
+        "u:no",
+        "http://ntlm.test/a",
+        "-w",
+        "%{http_connect} %{num_connects}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "http://127.0.0.1:49433/a%20b/c+d?b=2&a=1&c&d=%2f",
+        "http://127.0.0.1:49433/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-post",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-H",
+        "x-two:  a   b ",
+        "-H",
+        "X-One;",
+        "-H",
+        "X-Two: c",
+        "-d",
+        "a=b",
+        "http://127.0.0.1:49433/q"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-json",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--json",
+        "{}",
+        "http://127.0.0.1:49433/q"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-s3",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:s3",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "http://127.0.0.1:49433/a%20b/c+d",
+        "-d",
+        "a=b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-s3-file",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:s3",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-T",
+        "up.txt",
+        "http://127.0.0.1:49433/a%20b/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-host",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "goog",
+        "-H",
+        "X-Goog-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--connect-to",
+        "::127.0.0.1:49433",
+        "http://svc.reg.example.test:80/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-hash",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-H",
+        "X-Amz-Content-Sha256: UNSIGNED-PAYLOAD",
+        "-d",
+        "a=b",
+        "http://127.0.0.1:49433/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-k",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-I",
+        "https://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-own",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-H",
+        "Authorization: mine",
+        "http://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-anyone",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:r:s",
+        "http://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "-L",
+        "http://127.0.0.1:49433/hop"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-over-ntlm",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--ntlm",
+        "http://127.0.0.1:49433/ntlm"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-no-region",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--connect-to",
+        "::127.0.0.1:49433",
+        "http://svc.test/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-no-service",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--connect-to",
+        "::127.0.0.1:49433",
+        "http://svc/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-no-maker",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        ":amz",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "http://127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-sign-as-is",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--aws-sigv4",
+        "aws:amz:us-east-1:es",
+        "-H",
+        "X-Amz-Date: 20250102T030405Z",
+        "-u",
+        "key:secret",
+        "--path-as-is",
+        "http://127.0.0.1:49433/a/../b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-colon-user",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "http://a%3Ab:c@127.0.0.1:49433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
+      "id": "web-port-80",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "--connect-to",
+        "::127.0.0.1:49433",
+        "http://h.test:80/a",
+        "-k",
+        "https://h.test:443/a",
+        "--http1.1"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "fixture": "options"
+    },
+    {
       "id": "site-local-port",
       "argv": [
         "--no-progress-meter",
@@ -4120,35 +4812,10 @@
       "source": "manual"
     },
     {
-      "id": "lacks-ntlm",
-      "argv": [
-        "--ntlm",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-proxy-ntlm",
-      "argv": [
-        "--proxy-ntlm",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "lacks-alt-svc",
       "argv": [
         "--alt-svc",
         "f",
-        "http://h.test/"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "lacks-aws-sigv4",
-      "argv": [
-        "--aws-sigv4",
-        "aws:amz",
         "http://h.test/"
       ],
       "source": "manual"
