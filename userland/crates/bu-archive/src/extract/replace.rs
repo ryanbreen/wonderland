@@ -88,7 +88,9 @@ impl Root {
                 _ => Ok(Action::Create),
             };
         }
+        let target = self.is_target(o, e, dir, leaf);
         if !is_dir
+            && !target
             && !self.symlinks.contains_key(&e.name)
             && o.backup.save(o, dir, leaf, &e.name)?
         {
@@ -120,6 +122,9 @@ impl Root {
                 }
             }
             _ => {}
+        }
+        if target {
+            return Ok(Action::Skip);
         }
         let mut prefix = e.name.clone();
         prefix.push(b'/');

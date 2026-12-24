@@ -525,6 +525,22 @@ impl Root {
         let (id, _) = identity(&dir, &name)?;
         Ok(identity(parent, leaf).is_ok_and(|(old, _)| old == id))
     }
+    /// Whether a hard link would take the place of the file that it needs: both names stand
+    /// for one entry, as when their directories are stripped, or differ in case only on a
+    /// file system that takes no account of it. The file would be lost. Names that are
+    /// links of one file already need nothing either, except a backup.
+    fn is_target(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> bool {
+        if !e.hard || e.name == e.link {
+            return e.hard;
+        }
+        let target = self.parent(&e.link, false);
+        let target = target.and_then(|(dir, name)| identity(&dir, &name));
+        let (Ok((target, _)), Ok((old, links))) = (target, identity(parent, leaf)) else {
+            return false;
+        };
+        let alike = e.name.eq_ignore_ascii_case(&e.link);
+        target == old && (links == 1 || alike || !o.backup.on())
+    }
     /// Warn of a time that a file can hardly have, just before the member gets it.
     fn doubt(&self, name: &[u8], attr: &Attr) -> Result<()> {
         let (Some(zone), Some((seconds, nanos))) = (&self.clock, attr.time) else {
@@ -537,20 +553,21 @@ impl Root {
         if seconds >= 0 && (seconds, nanos) <= now {
             return Ok(());
         }
-        let fraction = |nanos: i64| {
+        let fraction = |nanos: i128| {
             let digits = format!(".{nanos:09}");
             digits.trim_end_matches(['0', '.']).to_owned()
         };
         let time = bu_time::Timestamp::new(seconds, 0)
             .and_then(|t| zone.format(t, "%Y-%m-%d %H:%M:%S"))
             .unwrap_or_else(|_| seconds.to_string());
-        let time = time + &fraction(nanos);
+        let time = time + &fraction(nanos.into());
         if seconds < 0 {
             self.speaker(name)
                 .say(&format!("implausibly old time stamp {time}"));
             return Ok(());
         }
-        let ahead = (seconds - now.0) * 1_000_000_000 + nanos - now.1;
+        // An archive can give any number of seconds.
+        let ahead = i128::from(seconds - now.0) * 1_000_000_000 + i128::from(nanos - now.1);
         let ahead = format!(
             "{}{}",
             ahead / 1_000_000_000,
@@ -800,6 +817,10 @@ impl Root {
         if e.hard {
             let (source, old) = self.parent(&e.link, false)?;
             if !self.tar {
+                if self.is_target(o, e, &parent, &leaf) {
+                    self.files.insert(e.name.clone());
+                    return Ok(());
+                }
                 unlink(&parent, &leaf, true)?;
             }
             hard_link(&source, &old, &parent, &leaf)?;

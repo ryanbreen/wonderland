@@ -101,6 +101,20 @@ pub(crate) enum Move {
     Rename,
     Copy,
 }
+/// The length of the data of a binary patch: up to two blocks, each with a line that says
+/// its kind, and a blank line at its end.
+fn binary_data(text: &[u8]) -> usize {
+    let mut length = 0;
+    let mut block = false;
+    for row in text.split_inclusive(|&c| c == b'\n') {
+        if !block && !row.starts_with(b"literal ") && !row.starts_with(b"delta ") {
+            break;
+        }
+        block = row != b"\n";
+        length += row.len();
+    }
+    length
+}
 /// The two names after `diff --git`. Blanks in them make them ambiguous.
 fn two_names(mut text: &[u8]) -> Option<[PathBuf; 2]> {
     let mut take = || {
@@ -150,6 +164,13 @@ pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
         pos += row.len();
         if row.starts_with(b"GIT binary patch") {
             git.binary = true;
+            git.known = pos + binary_data(&chunk[pos..]);
+            break;
+        }
+        // What Git writes for a binary change without --binary.
+        if row.starts_with(b"Binary files ") {
+            git.binary = true;
+            git.known = pos;
             break;
         }
         for (words, kind, new) in [
@@ -176,7 +197,7 @@ pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
                 git.change = Some(reverse);
             }
         }
-        const WORDS: [&[u8]; 12] = [
+        const WORDS: [&[u8]; 11] = [
             b"index ",
             b"old mode ",
             b"new mode ",
@@ -188,7 +209,6 @@ pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
             b"rename to ",
             b"copy from ",
             b"copy to ",
-            b"Binary files ",
         ];
         if WORDS.iter().any(|w| row.starts_with(w)) {
             git.known = pos;
@@ -243,9 +263,14 @@ pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     let mut offsets = vec![];
     let mut pos = 0;
     for line in data.split_inclusive(|&c| c == b'\n') {
+        // The dots that an ed script takes off again.
+        let dots = [b"s/.//\n".as_slice(), b"s/^\\.//\n"];
+        let numbers = dots.iter().find_map(|end| line.strip_suffix(*end));
+        let numbers = numbers.unwrap_or(line);
         if line.starts_with(b"@@ ")
             || line.starts_with(b"***************")
-            || line[0].is_ascii_digit() && line.iter().all(|b| b"0123456789,acdi\n\r".contains(b))
+            || line[0].is_ascii_digit()
+                && numbers.iter().all(|b| b"0123456789,acdi\n\r".contains(b))
         {
             offsets.push(pos)
         }
@@ -283,6 +308,8 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
     let mut unified = false;
     // Whether the line is text that an ed script adds.
     let mut added = false;
+    // Whether an ed script has begun, whose next commands need no line number.
+    let mut script = false;
     while let Some(line) = rows.next() {
         if added {
             added = line != b".\n";
@@ -310,13 +337,14 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             });
             old = counts.next().unwrap_or(0);
             new = counts.next().unwrap_or(0);
-        } else if line[0].is_ascii_digit()
+        } else if (line[0].is_ascii_digit() || script)
             && line.strip_suffix(b"\n").is_some_and(|l| {
-                let text = l.last().is_some_and(|c| b"aci".contains(c));
-                text && l[..l.len() - 1].iter().all(|c| b"0123456789,".contains(c))
+                let command = l.last().is_some_and(|c| b"acdi".contains(c));
+                command && l[..l.len() - 1].iter().all(|c| b"0123456789,".contains(c))
             })
         {
-            added = true;
+            script = true;
+            added = !line.ends_with(b"d\n");
         } else if line.starts_with(b"diff ")
             || line.starts_with(b"Index: ")
             || unified
@@ -330,6 +358,7 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
         {
             git_header = line.starts_with(b"diff --git ");
             unified = false;
+            script = false;
             if let Some(begin) = start.take() {
                 parts.push(&data[begin..pos]);
             }

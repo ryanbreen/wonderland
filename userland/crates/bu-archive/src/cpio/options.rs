@@ -129,11 +129,13 @@ fn format(value: &[u8]) -> Result<Format> {
 /// One line, unless it is empty.
 fn answer(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
-    input
-        .take(PATH_LIMIT as u64 + 1)
-        .read_until(b'\n', &mut line)?;
+    let limit = PATH_LIMIT as u64 + 1;
+    let count = input.take(limit).read_until(b'\n', &mut line)?;
     if line.last() == Some(&b'\n') {
         line.pop();
+    } else if count as u64 == limit {
+        // The rest of a line that is too long is not the next name.
+        input.skip_until(b'\n')?;
     }
     Ok((!line.is_empty()).then_some(line))
 }

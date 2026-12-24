@@ -54,10 +54,11 @@ pub fn page(name: &str, version: &str, mut args: Vec<OsString>) -> io::Result<u8
         },
         terminal: io::stdout().is_terminal(),
     };
-    match browser.all(&args) {
+    let mut status = 0;
+    match browser.all(&args, &mut status) {
         // Nobody reads the output any more, which is no failure.
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(0),
-        result => result,
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e),
+        _ => Ok(status),
     }
 }
 
@@ -94,7 +95,8 @@ enum Next {
 }
 
 impl Browser<'_> {
-    fn all(&self, files: &[OsString]) -> io::Result<u8> {
+    /// Show the files. A damaged one sets the status to 1.
+    fn all(&self, files: &[OsString], status: &mut u8) -> io::Result<()> {
         if self.terminal {
             // The interrupt key is for the pager, which starts with the
             // default action. This command waits for it either way.
@@ -114,16 +116,16 @@ impl Browser<'_> {
                     self.name
                 )));
             }
-            return Ok(match Input::open(self.own(), dash) {
+            *status = match Input::open(self.own(), dash) {
                 Ok(input) => u8::from(!self.show(input)?),
                 Err(failure) => {
                     failure.report();
                     1
                 }
-            });
+            };
+            return Ok(());
         }
         let bzip2 = self.family == Family::Bzip2;
-        let mut status = 0;
         let mut shown = false;
         for file in files {
             let mut input = Input::open(self.own(), &self.find(file));
@@ -150,13 +152,13 @@ impl Browser<'_> {
             match input {
                 Ok(input) => {
                     if !self.show(input)? {
-                        status = 1;
+                        *status = 1;
                     }
                 }
                 Err(failure) => failure.report(),
             }
         }
-        Ok(status)
+        Ok(())
     }
 
     /// The format of xz -cdf or bzip2 -cdf, which also copy plain data.

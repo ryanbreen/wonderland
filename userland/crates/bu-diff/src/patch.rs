@@ -261,8 +261,12 @@ fn rows<'a>(input: &mut Input<'a>, side: &mut Side<'a>, mark: &'static str) -> R
     for left in (1..=side.range.len()).rev() {
         let missing = PatchError::Malformed(input.at, Mark(mark));
         let rest = input.next().and_then(|s| s.strip_prefix(mark.as_bytes()));
-        let rest = rest.filter(|s| s.starts_with(b" ") || s.starts_with(b"\t"));
-        let line = &rest.ok_or(missing)?[1..];
+        let line = match rest.ok_or(missing)? {
+            // diff --suppress-blank-empty leaves the blank out.
+            b"\n" => b"\n",
+            [b' ' | b'\t', line @ ..] => line,
+            _ => return Err(missing),
+        };
         side.rows.push((false, text(line, input.bare(left == 1)?)));
     }
     Ok(())
@@ -292,24 +296,30 @@ fn normal<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
 
 fn context_side<'a>(input: &mut Input<'a>, old: bool) -> Result<Side<'a>> {
     let (head, tail, mark) = if old {
-        (b"*** ", b" ****", b"- ")
+        (b"*** ", b" ****", b'-')
     } else {
-        (b"--- ", b" ----", b"+ ")
+        (b"--- ", b" ----", b'+')
     };
     let addr = input.take()?.strip_prefix(head);
     let addr = addr.and_then(|s| s.strip_suffix(tail));
     let range = addr.and_then(|s| inclusive(s, s == b"0"));
     let mut side = Side::new(range.ok_or(input.odd(Line))?);
     while let Some(row) = input.peek().filter(|_| side.rows.len() < side.range.len()) {
-        let kept = row.starts_with(b"  ") || matches!(row[0], b'\n' | b'\t');
-        if !kept && !row.starts_with(b"! ") && !row.starts_with(mark) || input.next().is_none() {
+        // diff -T has a tab after a mark, and --suppress-blank-empty leaves out the blank
+        // before an empty line.
+        let (kept, line) = match row {
+            [b'\n' | b'\t', ..] => (true, row),
+            [b' ', b' ' | b'\t', line @ ..] => (true, line),
+            [c, rest @ ..] if *c == b'!' || *c == mark => match rest {
+                b"\n" => (false, rest),
+                [b' ' | b'\t', line @ ..] => (false, line),
+                _ => break,
+            },
+            _ => break,
+        };
+        if input.next().is_none() {
             break;
         }
-        let line = if matches!(row[0], b'\n' | b'\t') {
-            row
-        } else {
-            &row[2..]
-        };
         let last = side.rows.len() + 1 == side.range.len();
         side.rows.push((kept, text(line, input.bare(last)?)));
     }
@@ -661,43 +671,73 @@ fn directive(out: &mut Vec<u8>, words: &[&[u8]]) {
     out.push(b'\n');
 }
 
-/// Interpret only diff -e's edit vocabulary. No external editor or shell.
-/// Scripts lack deleted text and hence cannot be reversed. Other lines are
-/// text around the script, such as the header of a mail.
+/// Interpret only the edit vocabulary of diff -e and diff3 -e. No external editor or shell.
+/// Scripts lack deleted text and hence cannot be reversed. Other lines are text around the
+/// script, such as the header of a mail, unless ed would change the text for them.
 pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
     let mut text = split(source);
     let mut input = Input::new(script);
-    let mut current = 0;
+    // The current line, counted from one.
+    let mut current = 0_usize;
     let (mut found, mut known) = (false, true);
     while input.peek().is_some_and(|s| s.ends_with(b"\n")) {
         let cmd = input.take()?;
-        if cmd == b"s/.//" && current > 0 && text.get(current - 1) == Some(&b"..\n".as_slice()) {
-            text[current - 1] = b".\n";
-            continue;
-        }
-        let Some((&op, addr)) = cmd.split_last().filter(|(op, addr)| {
-            let address = addr.first().is_some_and(u8::is_ascii_digit)
-                && addr.iter().all(|c| c.is_ascii_digit() || *c == b',');
-            b"acdi".contains(op) && address || cmd == b"a" && found
-        }) else {
+        let digits = |c: &u8| c.is_ascii_digit() || *c == b',';
+        let (addr, op) = cmd.split_at(cmd.iter().take_while(|c| digits(c)).count());
+        let shape = match op {
+            [b'a' | b'c' | b'd' | b'i'] => found || !addr.is_empty(),
+            b"s/.//" | b"s/^\\.//" => found || !addr.is_empty(),
+            _ => false,
+        };
+        if !shape {
+            if changes_text(cmd) {
+                return Err(input.odd(Line));
+            }
             known = false;
             continue;
-        };
-        if cmd == b"a" && !known {
-            // The line that it adds text to is not known.
+        }
+        if addr.is_empty() && !known {
+            // The line that it is about is not known.
             return Err(input.odd(Line));
         }
         (found, known) = (true, true);
-        let mut range = if cmd == b"a" {
-            current..current
-        } else {
-            inclusive(addr, op == b'a').ok_or(input.odd(Line))?
+        let op = op[0];
+        // Text can go before the first line, and after line 0.
+        let range = match (addr, op) {
+            (b"", b'a' | b'i') => Some(current..current),
+            (b"", _) => current.checked_sub(1).map(|start| start..current),
+            _ if op == b'a' => pair(addr).map(|(n, last)| last.unwrap_or(n)).map(|n| n..n),
+            (b"0", b'i') => Some(0..0),
+            _ => inclusive(addr, false),
         };
-        if op == b'i' {
-            range.end = range.start;
-        }
+        let mut range = range.ok_or(input.odd(Line))?;
         if range.end > text.len() {
             return Err(input.odd(Line));
+        }
+        let asked = range.end;
+        if op == b'i' {
+            range.end = range.end.saturating_sub(1);
+            range.start = range.end;
+        }
+        if op == b's' {
+            let dots = cmd.ends_with(b"\\.//");
+            let mut last = None;
+            for (n, line) in text[range.clone()].iter_mut().enumerate() {
+                let bare = content(line);
+                if if dots {
+                    bare.starts_with(b".")
+                } else {
+                    !bare.is_empty()
+                } {
+                    let first = std::str::from_utf8(bare).ok();
+                    let first = first.and_then(|s| s.chars().next());
+                    *line = line.split_at(first.map_or(1, char::len_utf8)).1;
+                    last = Some(range.start + n + 1);
+                }
+            }
+            // ed ends a script here too.
+            current = last.ok_or(input.odd(Line))?;
+            continue;
         }
         let mut rows = Vec::new();
         if op != b'd' {
@@ -710,8 +750,15 @@ pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
                 rows.push(line);
             }
         }
-        current = range.start + rows.len();
+        let after = range.start + rows.len();
+        let none = rows.is_empty();
         text.splice(range, rows);
+        current = match op {
+            b'i' if none => asked,
+            // A line that goes leaves the next one current.
+            b'c' | b'd' if none => (after + 1).min(text.len()),
+            _ => after,
+        };
     }
     if !found {
         return Err(PatchError::Empty);
@@ -722,4 +769,36 @@ pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
         bytes.push(b'\n');
     }
     Ok(bytes)
+}
+/// Whether ed would change the text for a line that is none of the commands above. To pass
+/// over it would give other text than the script is for.
+fn changes_text(line: &[u8]) -> bool {
+    // A line that a pattern or a number finds.
+    let rest = match line {
+        [mark @ (b'/' | b'?'), rest @ ..] => match rest.iter().position(|c| c == mark) {
+            Some(end) => &rest[end + 1..],
+            None => return false,
+        },
+        _ => line,
+    };
+    let part = |c: &u8| c.is_ascii_digit() || b".$,;+-%".contains(c);
+    let (addr, op) = rest.split_at(rest.iter().take_while(|c| part(c)).count());
+    let given = rest.len() < line.len() || addr.iter().any(|c| !b"+-;".contains(c));
+    let Some((&letter, rest)) = op.split_first() else {
+        return false;
+    };
+    // The delimiter stands at least twice.
+    let twice = || {
+        let mark = rest.first().filter(|c| c.is_ascii_punctuation());
+        mark.is_some_and(|mark| rest[1..].contains(mark))
+    };
+    match letter {
+        b's' if rest.is_empty() => given,
+        b's' => (given || rest[0] == b'/') && twice(),
+        b'g' | b'v' | b'G' | b'V' => rest.first() == Some(&b'/') && twice() || given && twice(),
+        b'a' | b'c' | b'd' | b'i' | b'j' => given && rest.iter().all(|c| b"lnp".contains(c)),
+        b'm' | b't' => given && rest.iter().all(part),
+        b'r' => given && (rest.is_empty() || rest.starts_with(b" ")),
+        _ => false,
+    }
 }

@@ -527,7 +527,9 @@ path, above the directory, or through an existing link to a directory. Use it
 only with an archive you trust.
 The target of a hard link is a file that is already in place, from the archive or
 from before. When it is missing, tar reports the link, and with \-U it keeps the
-file that has the link's name.
+file that has the link's name. A link that would take the place of its own target, as
+\-\-strip\-components can make it, leaves the file as it is. GNU tar removes the file
+with \-U.
 Tar warns about a time stamp in the future or before 1970, except with \-m or
 \-\-warning=no\-timestamp.
 Of a member that the archive cuts short, tar keeps the part that came.
