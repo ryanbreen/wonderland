@@ -8,7 +8,8 @@ Read blocks and prefix rows with their offsets. Repeated rows normally
 collapse to an asterisk.
 The files are read as one input. Each opens when the one before it has ended,
 so a file past the end of -N is not opened. A file that cannot be read is
-reported and left out.
+reported and left out, and the files after it are shown in full, where the
+original can show zeros in their place.
 .SH OPTIONS
 .TP
 .B \-A RADIX, \-j N, \-N N

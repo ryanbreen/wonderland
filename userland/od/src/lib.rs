@@ -346,15 +346,20 @@ impl<'a> Files<'a> {
         count
     }
 }
-/// Move at most `count` bytes forward in one file. Only a regular file has a
-/// size that says where it ends.
+/// Move at most `count` bytes forward in one file, without reading them where
+/// that is sure to work. The kernel's own files give sizes that are not theirs,
+/// so the last byte must be there.
 fn pass(file: &mut File, count: u64) -> io::Result<u64> {
     let kind = file.metadata()?;
-    if kind.is_file() && kind.len() > 0 {
-        let left = kind.len().saturating_sub(file.stream_position()?);
-        let n = count.min(left);
-        file.seek(SeekFrom::Current(n as i64))?;
-        return Ok(n);
+    if kind.is_file() {
+        let at = file.stream_position()?;
+        if count > 0 && count <= kind.len().saturating_sub(at) {
+            file.seek(SeekFrom::Start(at + count - 1))?;
+            if read(file, &mut [0])? == 1 {
+                return Ok(count);
+            }
+            file.seek(SeekFrom::Start(at))?;
+        }
     }
     if let (false, false, Ok(n)) = (kind.is_file(), file.is_terminal(), i64::try_from(count)) {
         if file.seek(SeekFrom::Current(n)).is_ok() {
@@ -511,7 +516,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
         addr
     };
     let mut files = Files::new(operands, status);
-    if files.skip(skip) > 0 {
+    if files.skip(skip) > 0 && files.opened {
         return Err(io::Error::other("cannot skip past end of combined input"));
     }
     let mut input = BufReader::new(files.by_ref().take(limit));

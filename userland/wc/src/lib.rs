@@ -176,12 +176,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // that was closed counts as an empty one.
             let shown = dash || file.is_ok();
             let (values, error) = match file {
-                Ok(f) => match f.metadata() {
-                    Ok(m) if bytes_only && !dash && m.is_file() && m.len() != 0 => {
-                        ([0, 0, 0, u128::from(m.len()), 0], None)
-                    }
-                    _ => count(f, single_byte, show),
-                },
+                Ok(mut f) => {
+                    let passed = if bytes_only { pass(&mut f) } else { 0 };
+                    let (mut counts, error) = count(f, single_byte, show);
+                    counts[3] += u128::from(passed);
+                    (counts, error)
+                }
                 Err(e) => ([0; 5], Some(e)),
             };
             if shown {
@@ -217,6 +217,28 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     diag.finish(result, failed.into())
 }
 
+/// Go to the end that the size of a file gives, and return how many bytes that
+/// passed. The kernel's own files give sizes that are not theirs, so the last
+/// byte must be there.
+fn pass(file: &mut File) -> u64 {
+    let Ok(at) = file.stream_position() else {
+        return 0;
+    };
+    let size = file
+        .metadata()
+        .ok()
+        .filter(|m| m.is_file())
+        .map_or(0, |m| m.len());
+    if size <= at {
+        return 0;
+    }
+    if file.seek(SeekFrom::Start(size - 1)).is_ok() && matches!(file.read(&mut [0]), Ok(1)) {
+        return size - at;
+    }
+    let _ = file.seek(SeekFrom::Start(at));
+    0
+}
+
 /// Standard input itself. Std reports one that it cannot read as empty.
 fn stdin() -> io::Result<File> {
     Ok(bu_sys::stdin()?.as_fd().try_clone_to_owned()?.into())
@@ -224,7 +246,7 @@ fn stdin() -> io::Result<File> {
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     os::{
         fd::AsFd,
         unix::ffi::{OsStrExt, OsStringExt},
