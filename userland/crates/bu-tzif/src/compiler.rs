@@ -1,5 +1,6 @@
 //! zic(8) front end. Compile all zone data before publishing any files.
 use super::*;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 #[derive(Default)]
 struct Options {
@@ -248,7 +249,7 @@ impl Options {
             }
         }
         let mut outputs = Vec::new();
-        for name in db.zones.keys() {
+        for name in &db.names {
             let invalid = |s| fail("zic", OsStr::from_bytes(name), s);
             let mut zone = db.compile(name, through).map_err(invalid)?;
             self.adjust(&mut zone, &leaps, fat_until);
@@ -266,10 +267,25 @@ impl Options {
                 .and_then(|p| self.install(&p, Content::Data(&data)))
                 .map_err(|e| fail("zic", OsStr::from_bytes(name), e))?;
         }
-        for (link, target) in &db.links {
-            self.output(link)
-                .and_then(|p| self.link(&db, target, &p))
-                .map_err(|e| fail("zic", OsStr::from_bytes(link), e))?;
+        // Links by name. One that leads to a link still to come waits for the next
+        // round, unless no link in a round can be made.
+        let mut stuck = false;
+        let mut left: BTreeMap<_, _> = db.links.iter().collect();
+        while !left.is_empty() {
+            let round = std::mem::take(&mut left);
+            let count = round.len();
+            let mut pending: BTreeSet<_> = round.keys().copied().collect();
+            for (link, target) in round {
+                if pending.contains(target) && !stuck {
+                    left.insert(link, target);
+                    continue;
+                }
+                self.output(link)
+                    .and_then(|p| self.link(&db, target, &p))
+                    .map_err(|e| fail("zic", OsStr::from_bytes(link), e))?;
+                pending.remove(link);
+            }
+            stuck = left.len() == count;
         }
         if let Some(name) = &self.local {
             let path = self

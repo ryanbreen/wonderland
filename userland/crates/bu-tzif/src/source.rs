@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Database {
     pub zones: BTreeMap<Vec<u8>, Vec<Era>>,
+    /// The names of the zones as the source lists them.
+    pub names: Vec<Vec<u8>>,
     pub links: BTreeMap<Vec<u8>, Vec<u8>>,
     rules: BTreeMap<Vec<u8>, Vec<Rule>>,
 }
@@ -147,6 +149,7 @@ impl Database {
                         if self.zones.contains_key(&f[1]) {
                             return Err("duplicate zone");
                         }
+                        self.names.push(f[1].clone());
                         (f[1].clone(), &f[2..])
                     }
                     1 if f.len() == 10 && f[4] == b"-" => {
