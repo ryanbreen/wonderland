@@ -1,8 +1,127 @@
 .TH RDATE 8 "December 2026" "Wonderland"
 .SH NAME
-rdate \- read the remote clock
+rdate \- set the system clock from a network server
 .SH SYNOPSIS
 .B rdate
-[\-ps] [\-o PORT] HOST
+.RB [ \-46acnpsuv ]
+.RB [ \-b
+.IR sec ]
+.RB [ \-o
+.IR port ]
+.RB [ \-t
+.IR msec ]
+.I host
 .SH DESCRIPTION
-Read RFC 868 time over TCP and set the system clock. Use \-p to print without setting, \-s to suppress printing, or \-o to change the service port. Only use a time server you trust.
+Ask
+.I host
+for the time, set the system clock to it, and print it in the zone of
+.BR TZ .
+Without
+.B \-n
+the question goes over TCP with the time protocol of RFC 868, whose answers
+have whole seconds. Setting the clock needs the privilege to do so, and
+.B \-p
+does not. Only use a server and a network that you trust: neither protocol
+proves who answered.
+.SH OPTIONS
+.TP
+.B \-4
+Use IPv4 only.
+.TP
+.B \-6
+Use IPv6 only. The later of
+.B \-4
+and
+.B \-6
+counts.
+.TP
+.B \-a
+Move the clock gradually, with
+.BR adjtime (2)
+or its counterpart in
+.BR adjtimex (2),
+and print how far it has to move. The system does this slowly: a large change
+can take days.
+.TP
+.BI \-b " sec"
+Do as
+.B \-a
+does when the clocks are at most
+.I sec
+seconds apart, not counting a part of a second, and set the clock at once
+when they are further apart, even with
+.BR \-a .
+0 is the same as no
+.BR \-b .
+.TP
+.B \-c
+Add the leap seconds up to that time, which Unix time leaves out. They come from
+.IR /usr/share/zoneinfo/right/UTC .
+Without that file, print a warning and add none.
+.TP
+.B \-n
+Ask with SNTP, RFC 5905, over UDP. See below.
+.TP
+.BI \-o " port"
+Ask this port, not port 37, or 123 with
+.BR \-n .
+.TP
+.B \-p
+Print the time and leave the clock alone.
+.TP
+.B \-s
+Print nothing but errors, even with
+.BR \-v .
+.TP
+.BI \-t " msec"
+Leave the clock alone, and exit with status 2, when the whole exchange took
+more than this many milliseconds. 0 is no limit.
+.TP
+.B \-u
+Ask with RFC 868 over UDP.
+.TP
+.B \-v
+Also print how far the clock has to move, in seconds. With
+.BR \-b ,
+say in which of the two ways.
+.TP
+.B \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.SH SNTP
+Each reply has to carry the random number of its request, come from a
+synchronized server of stratum 1 to 14, and hold the times at which the
+server got the request and answered it. Another is rejected with a message.
+The first reply that took under a tenth of a second counts. When none does,
+the quickest of 25 counts. A reply has 0.6 seconds to arrive, all of them have
+15 seconds, and the 26th that is rejected or lost ends the attempt.
+.SH "EXIT STATUS"
+0 when the clock was set, or its time printed with
+.BR \-p ,
+2 when
+.B \-t
+stopped it, and 1 after another problem.
+.SH NOTES
+Both protocols count seconds in 32 bits, and the count starts again in
+February 2036. A count that stands for a time before 1970 is read as one after
+that date. Debian's rdate does this with RFC 868 only, and with
+.B \-n
+sets the clock to a time before 1970.
+.PP
+Debian's rdate waits without end for an RFC 868 server that does not answer,
+and this one stops after 5 seconds. Debian's reads a value of
+.BR \-b ,
+.BR \-o ,
+or
+.B \-t
+that is no number, or no port, as another number. This one refuses it.
+.PP
+A server that wants no more requests answers with stratum 0 and a code, such as
+RATE or DENY. This command shows the code and stops, and rejects a reply that
+does not say when the request arrived. Debian's rdate takes the time from both.
+.SH SEE ALSO
+.BR date (1),
+.BR adjtime (2),
+.BR ntpd (8)

@@ -339,7 +339,7 @@ dnsdomainname	-f -s -d -I	-s,--short -f,--fqdn,--long -d,--domain -a,--alias -i,
 host	-t	-a -A -C -d,-v -i -l -n -r -s -T -U -w -c: -N: -p: -R: -t: -W: -m: -4 -6 -V,--version --help
 nc	-l -p -z -v -w -u -k -n -N -U -4 -6 -q -s	-l -p: -z -v -w: -u -k -4 -6 -b -C -D -d -I: -i: -N -n -O: -q: -s: -T: -t -U -V: -X: -F -h -M: -m: -P: -r -S -W: -x: -Z
 nslookup	-type	-type:,-ty:,-querytype:,-query:,-qu:,-q: -class:,-cl: -domain:,-do: -ndots: -port:,-po: -retry:,-ret: -timeout:,-t: -search,-nosearch,-defname,-nodefname -recurse,-norecurse -vc,-novc -fail,-nofail -debug,-nodebug -all @commands -version,--version --help
-rdate	-p -s	-p -s
+rdate	-p -s -n -u	-4 -6 -a -b: -c -n -o: -p -s -t: -u -v
 ss	-tulpn -s -a @state	-tulpn -s,--summary -a,--all @state -t,--tcp -u,--udp -l,--listening -p,--processes -n,--numeric -H,--no-header -4,--ipv4 -6,--ipv6 -h,--help -V,--version -N:,--net: -O,--oneline -r,--resolve -o,--options -e,--extended -m,--memory -i,--info --inet-sockopt -K,--kill -w,--raw -x,--unix -S,--sctp --vsock --tipc --xdp -d,--dccp -0,--packet -f:,--family: -A:,--query: -D:,--diag: -F:,--filter: -E,--events -Z,--context -z,--contexts --cgroup --bpf
 telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -x,--encrypt
 tftp	-m	-m:
