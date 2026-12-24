@@ -11,6 +11,10 @@ By default, serve one TCP connection passed on standard input by
 .BR inetd (8).
 The service is disabled on installation.
 FTP sends passwords and file contents in clear text.
+.PP
+Serving needs Breenix, whose accounts and login records ftpd uses.
+On other systems ftpd only checks its command line. It then reports that it
+cannot serve, and exits with status 1.
 .SH OPTIONS
 .TP
 .BR \-D ", " \-\-daemon

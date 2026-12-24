@@ -114,7 +114,7 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | `ip ss` |
 | **net-tools** | 7 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | **iputils** | 4 | `arping clockdiff ping6 tracepath` |
-| **GNU Inetutils** | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
+| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
 | **BIND 9**<br>DNS lookups | 3 | `dig host nslookup` |
 | **whois** | 2 | `mkpasswd whois` |
 | **OpenBSD netcat** | 1 | `nc` |
@@ -227,8 +227,9 @@ Wonderland is pre-release, and being on the list does not mean that every option
   hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
   systems of up to 4 GiB, and `fdisk` does not handle logical partitions. `objdump`
   disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  accepts connections only on Breenix; elsewhere it checks its configuration and keys. The
-  manual pages in [`userland/man/pages`](userland/man/pages) state limits like these.
+  and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its configuration
+  and keys, and `ftpd` its command line. The manual pages in
+  [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
   not on macOS. The committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv),
