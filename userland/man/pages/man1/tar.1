@@ -26,7 +26,10 @@ Add files at the end of a named archive. Earlier copies remain in place.
 .TP
 .B \-u, \-\-update
 Append files missing from the archive and files newer than their archived
-copies. A directory operand also checks files below it.
+copies. A directory operand also checks files below it. A directory that the
+archive has is not added again for its own time. When the archive has only some
+of the files below an operand, the others are added too, where the original
+leaves them out.
 .TP
 .B \-A, \-\-catenate, \-\-concatenate
 Append archives in operand order. The destination loses its end marker.
@@ -672,8 +675,20 @@ tar -g history -cf changes.tar src
 tar -xGf base.tar -C restore
 tar -xGf changes.tar -C restore
 .EE
+.SH ENVIRONMENT
+.TP
+.B TAR_OPTIONS
+Options to read before those of the command line. Blanks and newlines separate
+them. Quotes hold them together, and outside single quotes a backslash escapes
+the next character, or gives a byte by name, such as \et, in octal, or in
+hexadecimal after x. Names and operands are errors here.
+.TP
+.B TAPE
+The archive when there is no \-f option. Standard input or output is the
+archive when neither is given.
 .SH EXIT STATUS
 Status 0 indicates success. Status 1 indicates a difference or a label
+
 mismatch. Status 2 indicates an error, including a requested member
 missing from the archive and an archive that ends inside a member.
 An archive that ends after a member or inside the next header is read up to there,

@@ -31,7 +31,9 @@ pub enum Format {
     /// Also LZMA and lzip, which xz(1) reads.
     Xz,
     Lzop,
+    /// Also gzip, xz, and LZMA, which zstd(1) reads.
     Zstd,
+
     /// Wonderland has no LZ4 decoder, so lz4(1) is run if it is installed.
     Lz4,
 }
@@ -173,6 +175,9 @@ impl Failure {
                 [b"lzop: ", name, b": can't open input file: ", reason, b"\n"].concat()
             }
             Lzop => [b"lzop: ", name, b": ", reason, b"\n"].concat(),
+            Zstd if self.opening && self.error.kind() == io::ErrorKind::IsADirectory => {
+                [b"zstd: ", name, b" is a directory -- ignored \n"].concat()
+            }
             Zstd if self.opening => {
                 bu_zstd::cannot_stat(&self.name, &bu_diag::file_error(&self.error))
             }
@@ -285,7 +290,7 @@ impl Input {
             Gzip => return Ok(matches!(&self.source, Source::Gzip(input) if input.is_plain())),
             Bzip2 => (4, bzip2::is_plain),
             Xz => (13, xz::filter::is_plain),
-            Zstd => (4, bu_zstd::is_plain),
+            Zstd => (4, |head| foreign(head).is_none() && bu_zstd::is_plain(head)),
             Lzop | Lz4 => return Ok(false),
         };
         match &self.source {
@@ -341,9 +346,49 @@ fn decode(format: Format, input: impl Read + Send + 'static, output: impl Write)
     match format {
         Xz => xz::filter::expand(input, output),
         Bzip2 => bzip2::filter(input, output),
-        Zstd => bu_zstd::cat(input, output),
+        Zstd => zstd(input, output),
         Lzop => lzop(input, output),
         Gzip | Lz4 => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+/// zstd -dcf reads the files of gzip and xz too, by how they start.
+fn foreign(head: &[u8]) -> Option<Format> {
+    match head {
+        [0x1f, 0x8b, ..] => Some(Gzip),
+        [0xfd, b'7', b'z', b'X', ..] | [0x5d, 0, 0, ..] => Some(Xz),
+        _ => None,
+    }
+}
+
+fn zstd(mut input: impl Read + Send + 'static, mut output: impl Write) -> io::Result<()> {
+    let mut head = Vec::new();
+    input.by_ref().take(4).read_to_end(&mut head)?;
+    let format = foreign(&head);
+    let mut whole = BufReader::new(io::Cursor::new(head).chain(input));
+    match format {
+        Some(Gzip) => {
+            let mut work = bu_flate::Work::default();
+            let gzip = bu_flate::Format::Gzip;
+            let stats = bu_flate::decode(&mut whole, &mut output, gzip, &mut work);
+            output.flush()?;
+            let stats = stats.map_err(|e| match e.kind() {
+                io::ErrorKind::UnexpectedEof => io::Error::new(e.kind(), "premature gz end"),
+                _ => e,
+            })?;
+
+            if stats.trailing {
+                let reason = "data after the end of the gzip file";
+                return Err(io::Error::new(io::ErrorKind::InvalidData, reason));
+            }
+            Ok(())
+        }
+        Some(_) => {
+            let mut meter = bu_xz::Meter::default();
+            bu_xz::decode(whole, &mut output, bu_xz::Options::default(), &mut meter)?;
+            output.flush()
+        }
+        None => bu_zstd::cat(whole, output),
     }
 }
 

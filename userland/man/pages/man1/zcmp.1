@@ -4,9 +4,12 @@ zcmp \- compare compressed files byte by byte
 .SH SYNOPSIS
 .B zcmp [OPTION]... FILE [FILE]
 .SH DESCRIPTION
-With two operands, expand each stream if compressed and run
+With two operands, expand each file whose name ends in .gz, \-gz, .z, \-z, .Z,
+\&.tgz, or .taz and run
 .B cmp
-on the results. Use a dash to read standard input.
+on the results. It reads any other file itself.
+Use a dash to read standard input, which is expanded if compressed.
+
 With one operand, strip the compression suffix to find the plain file.
 For example, a.z, a\-gz, a\-z, and a.tgz each select a.
 With a bare name, append .gz to find the compressed copy.

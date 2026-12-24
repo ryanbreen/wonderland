@@ -9,15 +9,17 @@ Resolve each name, allowing a missing last component by default.
 .TP
 .B \-e, \-m, \-E
 Require all components, permit absent directories or allow only the final
-name to be absent.
+name to be absent. Whatever stands before a slash must be a directory, except
+with -m.
 .TP
 .B \-L, \-P, \-s, \-\-no\-symlinks
 Handle .. before links, follow links first or keep symbolic link names
-without expansion.
+without expansion. The last one counts. With -s alone, only a name before a
+final slash, . or .. has to exist.
 .TP
 .B \-\-relative\-to=DIR, \-\-relative\-base=DIR
 Measure paths from the first directory. Restrict relative results to paths
-under the second.
+under the second. With -e both must be directories.
 .TP
 .B \-q, \-z
 Hide lookup errors or terminate each path with NUL.

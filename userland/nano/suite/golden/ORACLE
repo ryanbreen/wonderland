@@ -66,3 +66,4 @@ line-first	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa
 line-search	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano	nano 8.4-1+deb13u1
 help	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano --help	nano 8.4-1+deb13u1; manual: help text is written fresh, never copied, and bcapture refuses help cases
 version	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 nano --version	nano 8.4-1+deb13u1; manual: the version is our own
+piped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nano	nano 8.4-1+deb13u1

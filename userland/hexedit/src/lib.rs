@@ -95,12 +95,12 @@ fn advance(ed: &mut Editor, mut search: Search) -> (Option<Search>, Option<Dialo
     }
 }
 const DEVICE_END: &str = "end of device";
-/// Change the byte here and move past it.
+/// Change the byte here and move past it, to the same digit.
 fn enter(ed: &mut Editor, b: u8) -> io::Result<Option<Dialog>> {
     if !ed.put(b)? {
         return Ok(Some(Dialog::Notice(DEVICE_END)));
     }
-    ed.seek(ed.pos + 1);
+    ed.pos += 1;
     Ok(None)
 }
 fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
@@ -197,7 +197,9 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                     msg.extend(prompt.line().iter().filter(|c| !c.is_ascii_control()));
                     msg
                 }
-                Dialog::Failed(what, e) => format!("{what} failed: {}", bu_diag::file_error(&e)).into_bytes(),
+                Dialog::Failed(what, e) => {
+                    format!("{what} failed: {}", bu_diag::file_error(&e)).into_bytes()
+                }
                 Dialog::Notice(s) => s.as_bytes().to_vec(),
             };
             row = rows / 2;
@@ -307,10 +309,7 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                     continue;
                 }
             }
-            Key::Byte(9 | 20) => {
-                ed.ascii = !ed.ascii;
-                ed.low = false
-            }
+            Key::Byte(9 | 20) => ed.ascii = !ed.ascii,
             Key::Byte(19 | 18 | b'/') => {
                 dialog = Some(if !ed.modified() {
                     Dialog::Search(key == Key::Byte(18), ed.ascii, Prompt::default())
@@ -319,14 +318,14 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                 })
             }
             Key::Enter => dialog = Some(Dialog::Goto(Prompt::default())),
-            Key::Left | Key::Byte(2) => ed.seek(ed.pos.saturating_sub(1)),
-            Key::Right | Key::Byte(6) => ed.seek(ed.pos + 1),
-            Key::Up | Key::Byte(16) => ed.seek(ed.pos.saturating_sub(width as u64)),
-            Key::Down | Key::Byte(14) => ed.seek(ed.pos + width as u64),
+            Key::Left | Key::Byte(2) => ed.left(),
+            Key::Right | Key::Byte(6) => ed.right(),
+            Key::Up | Key::Byte(16) => ed.up(width as u64),
+            Key::Down | Key::Byte(14) => ed.down(width as u64),
             Key::Home | Key::Byte(1) => ed.seek(ed.pos - x as u64),
             Key::End | Key::Byte(5) => ed.seek(ed.pos - x as u64 + width as u64 - 1),
-            Key::PageDown => ed.seek(ed.pos + page),
-            Key::PageUp => ed.seek(ed.pos.saturating_sub(page)),
+            Key::PageDown => ed.down(page),
+            Key::PageUp => ed.up(page),
             Key::Byte(12) => screen.invalidate(),
             Key::Byte(21) => ed.undo_all(),
             Key::Backspace => ed.undo(),
@@ -338,6 +337,7 @@ fn session(file: File, path: &[u8], readonly: bool) -> io::Result<()> {
                 let byte = ed.bytes(ed.pos, 1)?.first().copied().unwrap_or(0);
                 if ed.low {
                     dialog = enter(&mut ed, (byte & 240) | n)?;
+                    ed.low = dialog.is_some()
                 } else if ed.put((byte & 15) | (n << 4))? {
                     ed.low = true
                 } else {
@@ -354,14 +354,15 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut file = args.next();
     match file.as_deref().map(|s| s.as_encoded_bytes()) {
         Some(b"--help" | b"-h") => {
-            println!("Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.");
+            writeln!(io::stdout(), "Usage: hexedit FILE\nUse arrows to move, Tab to switch columns, / to search, Enter to go to a position, F2 to write, and Ctrl-X to quit. Ctrl-C discards unsaved edits.")?;
             return Ok(());
         }
         Some(b"--version" | b"-V") => {
-            println!(
+            writeln!(
+                io::stdout(),
                 "{}",
                 bu_diag::version_line("hexedit", env!("CARGO_PKG_VERSION"))
-            );
+            )?;
             return Ok(());
         }
         Some(b"--") => file = args.next(),
@@ -415,6 +416,7 @@ impl Unopened {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

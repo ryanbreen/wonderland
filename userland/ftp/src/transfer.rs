@@ -19,10 +19,13 @@ fn copy(mut input: impl Read, mut out: impl Write, binary: bool, upload: bool) -
     Ok(bytes)
 }
 
-fn report(start: std::time::Instant, bytes: u64, direction: &str) {
+fn report(start: std::time::Instant, bytes: u64, direction: &str) -> io::Result<()> {
     let seconds = start.elapsed().as_secs_f64().max(0.000001);
     let rate = bytes as f64 / 1024.0 / seconds;
-    println!("{bytes} bytes {direction} in {seconds:.6} seconds ({rate:.4} kbytes/s)");
+    writeln!(
+        io::stdout(),
+        "{bytes} bytes {direction} in {seconds:.6} seconds ({rate:.4} kbytes/s)"
+    )
 }
 
 pub fn get(ftp: &mut Session, remote: &[u8], local: &[u8], multiple: bool) -> io::Result<()> {
@@ -53,7 +56,7 @@ pub fn get(ftp: &mut Session, remote: &[u8], local: &[u8], multiple: bool) -> io
         copy(socket, file, binary, false)
     })?;
     if ftp.verbose {
-        report(start, bytes, "received");
+        report(start, bytes, "received")?;
     }
     Ok(())
 }
@@ -74,7 +77,7 @@ pub fn put(ftp: &mut Session, local: &[u8], remote: &[u8]) -> io::Result<()> {
         None => copy(io::stdin().lock(), socket, binary, true),
     })?;
     if ftp.verbose {
-        report(start, bytes, "sent");
+        report(start, bytes, "sent")?;
     }
     Ok(())
 }

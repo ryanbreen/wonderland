@@ -304,6 +304,27 @@ fn central_entry(data: &mut &[u8], starts: &[u64]) -> Result<Member> {
     })
 }
 
+/// The CRC and the size behind data of a known length. The marker is optional.
+fn described(r: &mut (impl Read + Seek), end: u64, packed: u64, big: bool) -> Option<(u32, u64)> {
+    let mut data = Vec::new();
+    r.seek(SeekFrom::Start(end)).ok()?;
+    r.take(24).read_to_end(&mut data).ok()?;
+    for start in [4, 0] {
+        if start != 0 && !data.starts_with(b"PK\x07\x08") {
+            continue;
+        }
+        let d = data.get(start..start + if big { 20 } else { 12 })?;
+        let (found, size) = match big {
+            true => (wide(d, 4), wide(d, 12)),
+            false => (long(d, 4).into(), long(d, 8).into()),
+        };
+        if found == packed {
+            return Some((long(d, 0), size));
+        }
+    }
+    None
+}
+
 /// The CRC, compressed size, and size after data that start at `start`.
 fn descriptor(r: &mut (impl Read + Seek), start: u64, big: bool) -> Result<(u32, u64, u64)> {
     let mut at = start;
@@ -356,10 +377,20 @@ impl Member {
         let mut crc = long(&h, 14);
         let extra_at = at + 30 + name.len() as u64;
         let offset = extra_at + fields.len() as u64;
-        if flags & DESCRIPTOR != 0 && compressed == 0 {
-            // §4.3.9: the sizes follow the data. Take the first descriptor
-            // that agrees with its own position.
-            (crc, compressed, size) = descriptor(r, offset, extra.zip64.is_some())?;
+        if flags & DESCRIPTOR != 0 {
+            // §4.3.9: the CRC and the sizes follow the data. The header can
+            // have the length of the data all the same. Without it, take the
+            // first descriptor that agrees with its own position.
+            let big = extra.zip64.is_some();
+            let end = offset.saturating_add(compressed);
+            match described(r, end, compressed, big).filter(|_| compressed != 0) {
+                Some(found) => (crc, size) = found,
+                None => match descriptor(r, offset, big) {
+                    Ok(found) => (crc, compressed, size) = found,
+                    Err(e) if compressed == 0 => return Err(e),
+                    Err(_) => {}
+                },
+            }
         }
         if offset.checked_add(compressed).is_none_or(|end| end > len) {
             return Err(bad("the data are cut off"));

@@ -410,7 +410,9 @@ pub mod launch {
         }
         // SAFETY: dup2(2) takes a live descriptor and a standard stream, which
         // std keeps open. Std cannot replace an open descriptor.
-        checked(unsafe { dup2(from.as_fd().as_raw_fd(), to as i32) })
+        checked(unsafe { dup2(from.as_fd().as_raw_fd(), to as i32) })?;
+        crate::stdio::opened(to);
+        Ok(())
     }
     pub fn lock_number(number: i32, op: i32) -> io::Result<()> {
         let result = crate::lock_descriptor(number, op);

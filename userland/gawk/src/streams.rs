@@ -105,6 +105,9 @@ pub(super) struct Reader {
 
 impl Reader {
     pub(super) fn open(path: &[u8]) -> Res<Self> {
+        if network(path) {
+            return Err(NO_NETWORK.into());
+        }
         let file = if matches!(path, b"-" | b"/dev/stdin") {
             bu_sys::stdin_file().map(Some)
         } else {
@@ -438,6 +441,14 @@ struct Channel {
 pub(super) fn nameless(operator: &str) -> Flow {
     format!("expression for `{operator}' redirection has null string value").into()
 }
+/// Whether the name stands for a connection (GNU Awk User's Guide, "Using gawk
+/// for Network Programming"). It must never reach a shell as a command.
+fn network(path: &[u8]) -> bool {
+    [&b"/inet/"[..], b"/inet4/", b"/inet6/"]
+        .iter()
+        .any(|start| path.starts_with(start))
+}
+const NO_NETWORK: &str = "network files are not supported";
 fn shell(cmd: &[u8], environ: &Environment) -> Command {
     let mut sh = Command::new("/bin/sh");
     sh.arg0("sh").arg("-c").arg(OsStr::from_bytes(cmd));
@@ -466,6 +477,7 @@ impl Channel {
             child: None,
         };
         match kind {
+            Kind::Output | Kind::Coprocess if network(path) => return Err(NO_NETWORK.into()),
             Kind::Input => channel.input = Some(Reader::open(path)?),
             Kind::Output => {
                 channel.output = Some(match path {
@@ -547,6 +559,8 @@ impl Streams {
             Flow::Fail(e) if kind == Kind::Output => {
                 format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
             }
+
+
             e => e,
         })?;
         self.open.push(channel);
@@ -569,7 +583,15 @@ impl Streams {
             Dest::Coprocess => Kind::Coprocess,
             _ => Kind::Output,
         };
-        let c = self.channel(kind, path, dest == Dest::Append)?;
+        let c = match self.channel(kind, path, dest == Dest::Append) {
+            Err(Flow::Fail(e)) if kind == Kind::Coprocess => {
+                let (path, why) = (path.diagnostic(), e.text());
+                let text = "cannot open two way pipe";
+                return Err(format!("{text} `{path}' for input/output: {why}").into());
+            }
+            channel => channel?,
+        };
+
         if let Some(out) = &mut c.output {
             out.write_all(data).map_err(unwritten("print to", path))?;
             return Ok(());

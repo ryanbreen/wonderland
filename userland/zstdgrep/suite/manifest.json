@@ -77,6 +77,8 @@
     {"id": "null", "argv": ["-zc", "hit", "bin.zst"], "source": "gnu", "fixture": "log"},
     {"id": "null-name", "argv": ["-Zl", "cat", "log.zst"], "source": "gnu", "fixture": "log"},
     {"id": "recursive", "argv": ["-r", "--include=*.zst", "--exclude-dir=q", "cat", "log.zst"], "source": "gnu", "fixture": "log"},
-    {"id": "excluded", "argv": ["-R", "-dskip", "--exclude=*.txt", "--exclude-from=pat", "cat", "log.zst"], "source": "gnu", "fixture": "log"}
+    {"id": "excluded", "argv": ["-R", "-dskip", "--exclude=*.txt", "--exclude-from=pat", "cat", "log.zst"], "source": "gnu", "fixture": "log"},
+    {"id": "formats", "argv": ["two", "a.gz", "a.xz", "a.lzma", "a"], "source": "gnu", "fixture": "formats"},
+    {"id": "folder", "argv": ["two", "d", "a.gz"], "source": "gnu", "fixture": "formats"}
   ]
 }

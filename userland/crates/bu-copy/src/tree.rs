@@ -114,16 +114,44 @@ impl Engine {
                         };
                         return Err(said(io::ErrorKind::InvalidInput, text));
                     }
-                    let restore = match lookup(&out).map_err(cannot("stat", &out))? {
+                    let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
+                    let mut backup = None;
+                    if let Some(old) = existing.as_ref().filter(|old| !old.is_dir()) {
+                        // A backup makes room for a directory.
+                        if let Some(saved) = self.options.backup.name(&out)? {
+                            if path == src
+                                && !matches!(self.options.backup, Backup::Numbered)
+                                && self.destinations.contains(&entry(&out)?)
+                            {
+                                return Err(just_created(path, &out));
+                            }
+                            self.check_backup(path, &out, &m, old, &saved)?;
+                            // The backup of last time does not come back, so
+                            // find an unreadable source now.
+                            fs::read_dir(path).map_err(cannot("access", path))?;
+                            if self.options.overwrite == Overwrite::Interactive && !confirm(&out)? {
+                                // Leave the directory out, as a rejected one.
+                                traversal.failed.set(true);
+                                return Ok(());
+                            }
+                            fs::rename(&out, &saved).map_err(cannot("backup", &out))?;
+                            existing = None;
+                            backup = Some(saved);
+                        }
+                    }
+                    let restore = match existing {
                         Some(existing) if id(&existing) == id(&m) => {
                             return Err(same_file(path, &out))
                         }
                         Some(existing) if existing.is_dir() => None,
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let mode = self
-                                .create_directory(&out, &m)
-                                .map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                            let mode = self.create_directory(&out, &m).or_else(|e| {
+                                if let Some(saved) = backup {
+                                    fs::rename(saved, &out)?
+                                }
+                                Err(self.cannot_create(path, &out, &m, e))
+                            })?;
                             created.insert(id(&fs::metadata(&out)?));
                             Some(mode)
                         }

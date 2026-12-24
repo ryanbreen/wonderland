@@ -16,8 +16,9 @@ Include hidden names with -a or leave out . and .. with -A. Skip backup
 names with -B and matching names with -I.
 .TP
 .B \-l, \-n, \-g, \-o
-Show permissions, links, owner, group, size and time. Use -n for numeric
-IDs, -g to omit owners or -o to omit groups.
+Show permissions, links, owner, group, size and time. A + after the
+permissions marks a file with an access control list; see getfacl(1). Use -n
+for numeric IDs, -g to omit owners or -o to omit groups.
 .TP
 .B \-1, \-C, \-x, \-m
 Use lines, columns, rows or a comma list. Set width with -w and tab
