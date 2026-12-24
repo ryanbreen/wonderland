@@ -53,6 +53,899 @@
         }
       ],
       "source": "manual"
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "names-numbers",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-nn"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "codes",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-n"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "domains",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "domains"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "always-domain",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-D"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "machine",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-mm"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "machine-both",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-mm",
+        "-nn"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "machine-codes",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-mmn"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "machine-odd",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "rare",
+        "-mm"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "records",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vmm"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "records-old",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vm",
+        "-s",
+        "2:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "records-both",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vmmnn",
+        "-s",
+        "2:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-names",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-tv"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-codes",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-tvn"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-both",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-tvnn"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-domains",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "domains",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-roots",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "odd",
+        "-tv"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-gaps",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "more",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-gap-chosen",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "more",
+        "-t",
+        "-s",
+        "3:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-below-chosen",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-t",
+        "-s",
+        "1:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-leading",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "more",
+        "-t",
+        "-s",
+        "5:0.1"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "tree-domain-chosen",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "domains",
+        "-t",
+        "-s",
+        "1::"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "path",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-P"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "path-buses",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-PP"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "path-domain",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-PD",
+        "-s",
+        "2:0.1"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "path-records",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vmm",
+        "-PP",
+        "-s",
+        "2:0.0"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "hex",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-x",
+        "-s",
+        "0:2"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "hex-card",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "rare",
+        "-x",
+        "-s",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "hex-whole",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-xxx",
+        "-s",
+        "0:2.0"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "hex-extended",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "rare",
+        "-xxxx",
+        "-s",
+        "0:3"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "hex-records",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vmmx",
+        "-s",
+        "0:0"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-slot",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "1f"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-function",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        ".3"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-any-slot",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "*:*.1"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-bus-slot",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "1:3"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-prefix",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "0x1f.0x3"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-all",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        ""
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-bad-function",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "1f.8"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-bad-slot",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "20"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-bad-bus",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "100:0"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-bad-domain",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "x::"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-many-fields",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "0:0:0:0"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-twice",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-s",
+        "1:",
+        "-s",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "at-domain",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "domains",
+        "-s",
+        "10000:e1:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-vendor",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1111:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-device",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        ":10"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-class",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1111:3:c03"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-class-digits",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "::6xx"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-interface",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        ":::30"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-few-fields",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1111"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-bad-vendor",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "11111:"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-bad-device",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1111:x"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-bad-class",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "::0c*"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-bad-interface",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        ":::x"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-many-fields",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1:1:1:1:1"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "of-and-at",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-d",
+        "1111:",
+        "-s",
+        "1f"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "dump-missing",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "nowhere"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "dump-malformed",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "bad"
+      ],
+      "source": "gnu",
+      "fixture": "dumps"
+    },
+    {
+      "id": "subsystem",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-k"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "details",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "details-odd",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "odd",
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "details-rare",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "rare",
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "details-more",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "more",
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "details-hex",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "dump",
+        "-vnnx",
+        "-s",
+        "1f"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "registers",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "odd",
+        "-bv",
+        "-s",
+        "3"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "linux",
+      "argv": [],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "linux-details",
+      "argv": [
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "linux-records",
+      "argv": [
+        "-vmmk"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "linux-registers",
+      "argv": [
+        "-bv",
+        "-s",
+        "3"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
     }
   ]
 }

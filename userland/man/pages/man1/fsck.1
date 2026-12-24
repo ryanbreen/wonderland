@@ -43,6 +43,6 @@ Show this guide
 .B \-\-version
 Show the version
 .SH LIMITS
-MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Only regular files are accepted. Structural damage can require manual recovery.
+MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
 The MINIX backend is built in. Other formats require the corresponding helper on PATH.
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.

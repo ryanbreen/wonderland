@@ -1,0 +1,9 @@
+p/sub
+├── deep
+│   └── end.c
+├── keep.o
+├── main.c
+├── up -> ..
+└── x.o
+
+3 directories, 4 files

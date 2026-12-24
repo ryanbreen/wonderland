@@ -1,0 +1,14 @@
+Device:	02:00.0
+Class:	VGA compatible controller
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Graphics Part
+SVendor:	First Vendor
+SDevice:	Special Graphics Board
+ProgIf:	00
+
+Device:	02:00.1
+Class:	Odd thing [ff00]
+Vendor:	Second "Quoted" Vendor [short]
+Device:	Device 0012
+ProgIf:	00
+

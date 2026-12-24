@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"a\" {\n rotate 1\n mail x\n}\n\"b\" {\n rotate 0\n mail x\n mailfirst\n}\n\"c\" {\n rotate 2\n maxage 1\n mail x\n}\n"
+    },
+    {
+      "path": "a",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "a.1",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a1\n"
+    },
+    {
+      "path": "a.2",
+      "kind": "file",
+      "mode": "0600",
+      "text": "not mailed\n"
+    },
+    {
+      "path": "b",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    },
+    {
+      "path": "b.1",
+      "kind": "file",
+      "mode": "0600",
+      "text": "not mailed\n"
+    },
+    {
+      "path": "c",
+      "kind": "file",
+      "mode": "0600",
+      "text": "c\n"
+    },
+    {
+      "path": "c.1",
+      "kind": "file",
+      "mode": "0600",
+      "text": "old\n",
+      "mtime": 1577836800
+    }
+  ]
+}

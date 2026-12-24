@@ -1,0 +1,52 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "\"a.log\" {\n rotate 2\n start 5\n olddir old\n createolddir 0750\n}\n\"b.log\" {\n rotate -1\n extension .log\n}\n\"c\" {\n rotate 1\n addextension .txt\n copy\n}\n\"d\" {\n rotate 1\n renamecopy\n}\n\"e\" {\n rotate 0\n}\n"
+    },
+    {
+      "path": "a.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "b.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "b\n"
+    },
+    {
+      "path": "b.1.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "one\n"
+    },
+    {
+      "path": "b.2.log",
+      "kind": "file",
+      "mode": "0600",
+      "text": "two\n"
+    },
+    {
+      "path": "c",
+      "kind": "file",
+      "mode": "0600",
+      "text": "c\n"
+    },
+    {
+      "path": "d",
+      "kind": "file",
+      "mode": "0600",
+      "text": "d\n"
+    },
+    {
+      "path": "e",
+      "kind": "file",
+      "mode": "0600",
+      "text": "e\n"
+    }
+  ]
+}

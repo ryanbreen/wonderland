@@ -11,7 +11,8 @@ cfdisk \- inspect disk layouts and edit partition tables in images
 .SH DESCRIPTION
 Open the selected disk or image and list its partitions and free space
 in sector order. The default path is /dev/sda. Real devices are read only.
-Use a regular file to save changes.
+Changes can be saved to an image file, and to a block device that is not in use:
+one that is opens for reading alone.
 .PP
 Choose dos or gpt for a new table. Changes stay in memory until you
 request a write with uppercase W and confirm by typing yes and Enter.
@@ -20,7 +21,7 @@ Changing a partition boundary does not resize its file system.
 .SH OPTIONS
 .TP
 .BR \-r ", " \-\-read-only
-Open even regular files for reading alone.
+Open for reading alone.
 .TP
 .BR \-z ", " \-\-zero
 Begin with an empty layout. The old disk label remains intact until a

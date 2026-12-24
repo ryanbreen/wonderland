@@ -54,9 +54,10 @@ pattern arguments, use the bytes aa, 55, ff, and 00 in hexadecimal order.
 .B \-B
 Use buffered access, which is already the default.
 .SH SAFETY
-Use either write mode only on an offline regular image with a backup.
+FILE may be a block device or an image file. Use either write mode only with a
+backup. Both refuse a device that is mounted or in use.
 A crash or a failed restore can lose data even with \-n.
-The flags \-f and \-X cannot override the restriction to regular images.
+The flags \-f and \-X do not override that check.
 Nonzero read delays (\-d) are unavailable.
 .SH SEE ALSO
 e2fsck(8), mke2fs(8)

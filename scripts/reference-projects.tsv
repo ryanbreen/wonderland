@@ -176,7 +176,6 @@ own	pidof	separator
 own	pidstat	usage
 own	pkill	release
 own	poweroff	invalid
-own	ps	security groups namespace
 own	pstree	security namespace
 own	reboot	invalid
 own	sa1	usage
