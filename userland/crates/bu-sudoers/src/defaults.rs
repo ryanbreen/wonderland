@@ -1,6 +1,263 @@
-//! The Defaults settings. sudoers(5) has many more, and each of those is an
-//! error here.
-use super::rules::{Host, Item, What, Who};
+//! The Defaults settings: which ones sudoers(5) has, what form each takes, and
+//! what this carries out of them.
+use super::{
+    rules::{Host, Item, What, Who},
+    Kind,
+};
+use bu_sys::shell::Limit;
+
+/// The form of a setting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// On or off, without a value.
+    Flag,
+    /// With a value, alone, or off.
+    Choice,
+    /// With a value or off.
+    Value,
+    /// With a value.
+    Fixed,
+    /// Like `Value` and `Fixed`, for an absolute path.
+    Path,
+    FixedPath,
+    /// Words that can be added and taken away.
+    List,
+}
+use Shape::*;
+
+/// What this does with a setting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Care {
+    /// It is carried out. A value that is wrong could lift a restriction.
+    Done,
+    /// It is carried out, and nobody gets more when it is lost.
+    Comfort,
+    /// It says what is so in any case, it is a detail of something that is
+    /// refused itself, or it has no effect in the original on Linux either.
+    Same,
+    /// It is not carried out, and sudo says so and goes on.
+    Skip,
+    /// It is not carried out, and without it someone could do more, or a record
+    /// would be missing. When it is on, the policy is refused.
+    Stop,
+}
+
+/// Every setting of sudoers(5).
+const SETTINGS: &[(&str, Shape, Care)] = &[
+    ("admin_flag", Value, Care::Skip),
+    ("always_query_group_plugin", Flag, Care::Same),
+    ("always_set_home", Flag, Care::Done),
+    ("apparmor_profile", Fixed, Care::Stop),
+    ("authenticate", Flag, Care::Done),
+    ("authfail_message", Fixed, Care::Comfort),
+    ("badpass_message", Fixed, Care::Comfort),
+    ("case_insensitive_group", Flag, Care::Done),
+    ("case_insensitive_user", Flag, Care::Done),
+    ("closefrom", Fixed, Care::Done),
+    ("closefrom_override", Flag, Care::Done),
+    ("cmddenial_message", Fixed, Care::Comfort),
+    ("command_timeout", Value, Care::Done),
+    ("compress_io", Flag, Care::Same),
+    ("editor", FixedPath, Care::Done),
+    ("env_check", List, Care::Done),
+    ("env_delete", List, Care::Done),
+    ("env_editor", Flag, Care::Done),
+    ("env_file", Path, Care::Comfort),
+    ("env_keep", List, Care::Done),
+    ("env_reset", Flag, Care::Done),
+    ("exec_background", Flag, Care::Skip),
+    ("exempt_group", Value, Care::Done),
+    ("fast_glob", Flag, Care::Same),
+    ("fdexec", Choice, Care::Done),
+    ("fqdn", Flag, Care::Done),
+    ("group_plugin", Fixed, Care::Stop),
+    ("ignore_audit_errors", Flag, Care::Same),
+    ("ignore_dot", Flag, Care::Done),
+    ("ignore_iolog_errors", Flag, Care::Same),
+    ("ignore_local_sudoers", Flag, Care::Same),
+    ("ignore_logfile_errors", Flag, Care::Done),
+    ("ignore_unknown_defaults", Flag, Care::Comfort),
+    ("insults", Flag, Care::Comfort),
+    ("intercept", Flag, Care::Stop),
+    ("intercept_allow_setid", Flag, Care::Same),
+    ("intercept_authenticate", Flag, Care::Same),
+    ("intercept_type", Fixed, Care::Same),
+    ("intercept_verify", Flag, Care::Same),
+    ("iolog_dir", FixedPath, Care::Same),
+    ("iolog_file", Fixed, Care::Same),
+    ("iolog_flush", Flag, Care::Same),
+    ("iolog_group", Value, Care::Same),
+    ("iolog_mode", Fixed, Care::Same),
+    ("iolog_user", Value, Care::Same),
+    ("lecture", Choice, Care::Comfort),
+    ("lecture_file", Path, Care::Comfort),
+    ("lecture_status_dir", FixedPath, Care::Comfort),
+    ("limitprivs", Fixed, Care::Same),
+    ("listpw", Choice, Care::Done),
+    ("log_allowed", Flag, Care::Done),
+    ("log_denied", Flag, Care::Done),
+    ("log_exit_status", Flag, Care::Done),
+    ("log_format", Fixed, Care::Skip),
+    ("log_host", Flag, Care::Comfort),
+    ("log_input", Flag, Care::Stop),
+    ("log_output", Flag, Care::Stop),
+    ("log_passwords", Flag, Care::Same),
+    ("log_server_cabundle", Path, Care::Same),
+    ("log_server_keepalive", Flag, Care::Same),
+    ("log_server_peer_cert", Path, Care::Same),
+    ("log_server_peer_key", Path, Care::Same),
+    ("log_server_timeout", Value, Care::Same),
+    ("log_server_verify", Flag, Care::Same),
+    ("log_servers", List, Care::Stop),
+    ("log_stderr", Flag, Care::Stop),
+    ("log_stdin", Flag, Care::Stop),
+    ("log_stdout", Flag, Care::Stop),
+    ("log_subcmds", Flag, Care::Stop),
+    ("log_ttyin", Flag, Care::Stop),
+    ("log_ttyout", Flag, Care::Stop),
+    ("log_year", Flag, Care::Comfort),
+    ("logfile", Path, Care::Done),
+    ("loglinelen", Value, Care::Comfort),
+    ("long_otp_prompt", Flag, Care::Same),
+    ("mail_all_cmnds", Flag, Care::Done),
+    ("mail_always", Flag, Care::Done),
+    ("mail_badpass", Flag, Care::Done),
+    ("mail_no_host", Flag, Care::Done),
+    ("mail_no_perms", Flag, Care::Done),
+    ("mail_no_user", Flag, Care::Done),
+    ("mailerflags", Value, Care::Comfort),
+    ("mailerpath", Path, Care::Comfort),
+    ("mailfrom", Value, Care::Comfort),
+    ("mailsub", Fixed, Care::Comfort),
+    ("mailto", Value, Care::Comfort),
+    ("match_group_by_gid", Flag, Care::Same),
+    ("maxseq", Fixed, Care::Same),
+    ("netgroup_tuple", Flag, Care::Same),
+    ("noexec", Flag, Care::Done),
+    ("noninteractive_auth", Flag, Care::Same),
+    ("pam_acct_mgmt", Flag, Care::Same),
+    ("pam_askpass_service", Fixed, Care::Stop),
+    ("pam_login_service", Fixed, Care::Stop),
+    ("pam_rhost", Flag, Care::Same),
+    ("pam_ruser", Flag, Care::Same),
+    ("pam_service", Fixed, Care::Stop),
+    ("pam_session", Flag, Care::Same),
+    ("pam_setcred", Flag, Care::Same),
+    ("pam_silent", Flag, Care::Same),
+    ("passprompt", Fixed, Care::Comfort),
+    ("passprompt_override", Flag, Care::Same),
+    ("passprompt_regex", List, Care::Same),
+    ("passwd_timeout", Value, Care::Done),
+    ("passwd_tries", Fixed, Care::Done),
+    ("path_info", Flag, Care::Done),
+    ("preserve_groups", Flag, Care::Done),
+    ("privs", Fixed, Care::Same),
+    ("pwfeedback", Flag, Care::Comfort),
+    ("requiretty", Flag, Care::Done),
+    ("restricted_env_file", Path, Care::Comfort),
+    ("rlimit_as", Value, Care::Done),
+    ("rlimit_core", Value, Care::Done),
+    ("rlimit_cpu", Value, Care::Done),
+    ("rlimit_data", Value, Care::Done),
+    ("rlimit_fsize", Value, Care::Done),
+    ("rlimit_locks", Value, Care::Skip),
+    ("rlimit_memlock", Value, Care::Stop),
+    ("rlimit_nofile", Value, Care::Done),
+    ("rlimit_nproc", Value, Care::Done),
+    ("rlimit_rss", Value, Care::Skip),
+    ("rlimit_stack", Value, Care::Done),
+    ("role", Fixed, Care::Stop),
+    ("root_sudo", Flag, Care::Done),
+    ("rootpw", Flag, Care::Done),
+    ("runas_allow_unknown_id", Flag, Care::Skip),
+    ("runas_check_shell", Flag, Care::Done),
+    ("runas_default", Fixed, Care::Done),
+    ("runaspw", Flag, Care::Done),
+    ("runchroot", Value, Care::Stop),
+    ("runcwd", Value, Care::Done),
+    ("secure_path", Value, Care::Done),
+    ("selinux", Flag, Care::Same),
+    ("set_home", Flag, Care::Done),
+    ("set_logname", Flag, Care::Done),
+    ("set_utmp", Flag, Care::Skip),
+    ("setenv", Flag, Care::Done),
+    ("shell_noargs", Flag, Care::Comfort),
+    ("stay_setuid", Flag, Care::Stop),
+    ("sudoedit_checkdir", Flag, Care::Done),
+    ("sudoedit_follow", Flag, Care::Done),
+    ("sudoers_locale", Fixed, Care::Skip),
+    ("syslog", Choice, Care::Done),
+    ("syslog_badpri", Value, Care::Done),
+    ("syslog_goodpri", Value, Care::Done),
+    ("syslog_maxlen", Fixed, Care::Comfort),
+    ("syslog_pid", Flag, Care::Comfort),
+    ("targetpw", Flag, Care::Done),
+    ("timestamp_timeout", Value, Care::Done),
+    ("timestamp_type", Fixed, Care::Done),
+    ("timestampdir", FixedPath, Care::Skip),
+    ("timestampowner", Fixed, Care::Skip),
+    ("tty_tickets", Flag, Care::Done),
+    ("type", Fixed, Care::Stop),
+    ("umask", Value, Care::Done),
+    ("umask_override", Flag, Care::Done),
+    ("use_loginclass", Flag, Care::Same),
+    ("use_netgroups", Flag, Care::Same),
+    ("use_pty", Flag, Care::Done),
+    ("user_command_timeouts", Flag, Care::Done),
+    ("utmp_runas", Flag, Care::Skip),
+    ("verifypw", Choice, Care::Done),
+    ("visiblepw", Flag, Care::Done),
+];
+/// Values that say what is so in any case.
+const USUAL: &[(&str, &[u8])] = &[
+    ("log_format", b"sudo"),
+    ("pam_askpass_service", b"sudo"),
+    ("pam_login_service", b"sudo-i"),
+    ("pam_service", b"sudo"),
+    ("sudoers_locale", b"C.UTF-8"),
+    ("timestampowner", b"root"),
+];
+/// The settings whose loss leaves everyone with less, and the state in which
+/// that is so.
+const LOOSE: &[(&str, bool)] = &[
+    ("authenticate", false),
+    ("closefrom_override", true),
+    ("env_delete", false),
+    ("env_editor", true),
+    ("env_reset", false),
+    ("exempt_group", true),
+    ("noexec", false),
+    ("preserve_groups", true),
+    ("requiretty", false),
+    ("root_sudo", true),
+    ("runas_check_shell", false),
+    ("secure_path", false),
+    ("setenv", true),
+    ("sudoedit_checkdir", false),
+    ("sudoedit_follow", true),
+    ("tty_tickets", false),
+    ("use_pty", false),
+    ("user_command_timeouts", true),
+    ("visiblepw", true),
+];
+
+/// Whether a policy without this setting, on or off, could let someone do more,
+/// or leave a call without its record. That is unknown for the names that
+/// sudoers(5) does not have, and the original goes on without those.
+pub(super) fn restricts(name: &str, on: bool) -> bool {
+    let known = SETTINGS.iter().find(|own| own.0 == name);
+    known.is_some_and(|own| match own.2 {
+        Care::Done => !LOOSE.contains(&(name, on)),
+        Care::Stop => on,
+        _ => false,
+    })
+}
+
+/// Why a setting is not taken.
+pub(super) struct Fault {
+    pub kind: Kind,
+    pub why: String,
+}
 
 /// The variables that a reset environment keeps without an `env_keep`.
 const KEEP: &[&str] = &[
@@ -44,18 +301,16 @@ const DELETE: &[&str] = &[
     "PERL*",
     "PYTHON*",
     "RUBY*",
+    "JAVA_TOOL_OPTIONS",
     "ZDOTDIR",
+    "FPATH",
+    "NULLCMD",
+    "READNULLCMD",
+    "TMPPREFIX",
     "*=()*",
 ];
 /// Variables that programs use in formats and file names.
-const CHECK: &[&str] = &[
-    "COLORTERM",
-    "LANG",
-    "LANGUAGE",
-    "LC_*",
-    "LINGUAS",
-    "TERM",
-];
+const CHECK: &[&str] = &["COLORTERM", "LANG", "LANGUAGE", "LC_*", "LINGUAS", "TERM"];
 
 /// One parameter of a Defaults entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +367,16 @@ pub enum Lecture {
     /// Until the caller has given the right password after it.
     Once,
     Always,
+}
+
+/// Which commands run from an open file, so that nobody can put another file in
+/// the place of the one that was checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Descriptor {
+    /// Those with a digest.
+    Digest,
+    Always,
+    Never,
 }
 
 /// The facilities of syslog(3) that sudoers(5) lists, and their numbers.
@@ -230,7 +495,55 @@ pub struct Defaults {
     /// The caller, unless this names another sender.
     pub mailfrom: Option<Vec<u8>>,
     pub mailsub: Vec<u8>,
+    /// Whether a wrong password gets a random insult for an answer.
+    pub insults: bool,
+    /// Show a star for each byte of a password.
+    pub pwfeedback: bool,
+    /// Ask for a password where the echo cannot be turned off.
+    pub visiblepw: bool,
+    /// The last message after too many wrong passwords. `%d` is their number.
+    pub authfail_message: Option<Vec<u8>>,
+    /// What follows the refusal of a command.
+    pub cmddenial_message: Option<Vec<u8>>,
+    /// Files with variables for commands. Those of the restricted one have to
+    /// pass where the caller's do.
+    pub env_file: Option<Vec<u8>>,
+    pub restricted_env_file: Option<Vec<u8>>,
+    /// The seconds that a command may take. 0 has no end.
+    pub command_timeout: u32,
+    /// Whether callers may choose a lower limit with -T.
+    pub user_command_timeouts: bool,
+    /// Where commands run: a path, one that starts with `~`, or `*` for where
+    /// the caller is or says with -D.
+    pub runcwd: Option<Vec<u8>>,
+    pub fdexec: Descriptor,
+    /// Whether LOGNAME and USER name the target.
+    pub set_logname: bool,
+    /// Whether sudo without a command starts a shell.
+    pub shell_noargs: bool,
+    /// Whether a caller may learn that a command does not exist.
+    pub path_info: bool,
+    /// Whether the current directory in PATH does not count.
+    pub ignore_dot: bool,
+    /// Whether the target needs a shell of /etc/shells.
+    pub runas_check_shell: bool,
+    /// Whether calls that are allowed, and those that are refused, get into the
+    /// log file and to syslogd.
+    pub log_allowed: bool,
+    pub log_denied: bool,
+    /// Whether commands also run when the log file cannot be written.
+    pub ignore_logfile_errors: bool,
+    /// The resource limits for commands, soft and hard. Without any, the
+    /// caller's stay.
+    pub limits: Vec<(Limit, Option<Limits>)>,
+    /// Whether /etc/hosts says what this host's full name is.
+    pub fqdn: bool,
+    pub case_insensitive_user: bool,
+    pub case_insensitive_group: bool,
+    pub ignore_unknown_defaults: bool,
 }
+/// A soft and a hard limit. An absent one is no limit.
+pub type Limits = [Option<u64>; 2];
 
 fn names(list: &[&str]) -> Vec<Vec<u8>> {
     list.iter().map(|name| name.as_bytes().to_vec()).collect()
@@ -301,6 +614,30 @@ impl Default for Defaults {
             mailto: Some(b"root".to_vec()),
             mailfrom: None,
             mailsub: b"*** SECURITY information for %h ***".to_vec(),
+            insults: false,
+            pwfeedback: false,
+            visiblepw: false,
+            authfail_message: None,
+            cmddenial_message: None,
+            env_file: None,
+            restricted_env_file: None,
+            command_timeout: 0,
+            user_command_timeouts: false,
+            runcwd: None,
+            fdexec: Descriptor::Digest,
+            set_logname: true,
+            shell_noargs: false,
+            path_info: true,
+            ignore_dot: false,
+            runas_check_shell: false,
+            log_allowed: true,
+            log_denied: true,
+            ignore_logfile_errors: true,
+            limits: vec![(Limit::Core, Some([Some(0), Some(0)]))],
+            fqdn: true,
+            case_insensitive_user: true,
+            case_insensitive_group: true,
+            ignore_unknown_defaults: false,
         }
     }
 }
@@ -315,106 +652,216 @@ pub enum Operator {
 impl Setting {
     /// The parameter as a listing shows it.
     pub fn shown(&self) -> Vec<u8> {
-    let mut shown = if self.on { Vec::new() } else { b"!".to_vec() };
-    shown.extend(self.name.bytes());
-    if let Some((operator, value)) = &self.value {
-        shown.extend(match operator {
-            Operator::Set => &b"="[..],
-            Operator::Add => b"+=",
-            Operator::Remove => b"-=",
-        });
-        // Quotes are needed where the parser would end or misread the value.
-        let plain = |b: &u8| !b.is_ascii_whitespace() && !b",:=#\"\\".contains(b);
-        if !value.is_empty() && value.iter().all(|b| plain(b) || *b == b':') {
-            shown.extend(value);
-        } else {
-            shown.push(b'"');
-            for &byte in value {
-                if b"\"\\".contains(&byte) {
-                    shown.push(b'\\');
-                }
-                shown.push(byte);
-            }
-            shown.push(b'"');
+        let mut shown = if self.on { Vec::new() } else { b"!".to_vec() };
+        shown.extend(self.name.bytes());
+        if let Some((operator, value)) = &self.value {
+            shown.extend(match operator {
+                Operator::Set => &b"="[..],
+                Operator::Add => b"+=",
+                Operator::Remove => b"-=",
+            });
+            shown.extend(written(value));
         }
+        shown
     }
-    shown
 }
+/// A name or a value as the policy can have it: in quotes if it has blanks, and
+/// otherwise with a backslash in front of what would end it.
+pub fn written(text: &[u8]) -> Vec<u8> {
+    let quoted = text.iter().any(u8::is_ascii_whitespace);
+    let special: &[u8] = if quoted { b"\"" } else { b",:=#\"" };
+    let text = escaped(text, special);
+    if quoted {
+        return [b"\"", &text[..], b"\""].concat();
+    }
+    text
+}
+/// The text with a backslash in front of each of these characters.
+pub fn escaped(text: &[u8], special: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &byte in text {
+        if special.contains(&byte) {
+            out.push(b'\\');
+        }
+        out.push(byte);
+    }
+    out
 }
 
 impl Defaults {
-    /// Apply entries that the parser has checked.
-    pub(super) fn take<'a>(&mut self, entries: impl Iterator<Item = &'a Entry>) {
-        for setting in entries.flat_map(|entry| &entry.settings) {
-            let _ = self.apply(setting);
+    /// Apply an entry that the parser has checked, if it holds. Where that is in
+    /// doubt, only what it takes from the caller counts.
+    pub(super) fn take(&mut self, entry: &Entry, holds: Option<bool>) {
+        for setting in &entry.settings {
+            let name = &setting.name[..];
+            let takes = setting.value.is_none() && LOOSE.contains(&(name, !setting.on));
+            let time = name == "command_timeout";
+            if holds == Some(true) || holds.is_none() && (takes || time) {
+                let before = self.command_timeout;
+                let _ = self.apply(setting);
+                if holds.is_none() && before > 0 {
+                    let least = [before, self.command_timeout].into_iter();
+                    self.command_timeout = least.filter(|time| *time > 0).min().unwrap_or(0);
+                }
+            }
         }
     }
 
-    pub fn apply(&mut self, setting: &Setting) -> Result<(), String> {
-        let (name, on, value) = (&setting.name[..], setting.on, setting.value.clone());
-        let flag = match name {
-            "authenticate" => Some(&mut self.authenticate),
-            "requiretty" => Some(&mut self.requiretty),
-            "root_sudo" => Some(&mut self.root_sudo),
-            "preserve_groups" => Some(&mut self.preserve_groups),
-            "always_set_home" => Some(&mut self.always_set_home),
-            "set_home" => Some(&mut self.set_home),
-            "umask_override" => Some(&mut self.umask_override),
-            "env_reset" => Some(&mut self.env_reset),
-            "env_editor" => Some(&mut self.env_editor),
-            "setenv" => Some(&mut self.setenv),
-            "use_pty" => Some(&mut self.use_pty),
-            "noexec" => Some(&mut self.noexec),
-            "sudoedit_checkdir" => Some(&mut self.sudoedit_checkdir),
-            "sudoedit_follow" => Some(&mut self.sudoedit_follow),
-            "closefrom_override" => Some(&mut self.closefrom_override),
-            "mail_always" => Some(&mut self.mail_always),
-            "mail_all_cmnds" => Some(&mut self.mail_all_cmnds),
-            "mail_no_user" => Some(&mut self.mail_no_user),
-            "mail_no_host" => Some(&mut self.mail_no_host),
-            "mail_no_perms" => Some(&mut self.mail_no_perms),
-            "mail_badpass" => Some(&mut self.mail_badpass),
-            "syslog_pid" => Some(&mut self.syslog_pid),
-            "log_exit_status" => Some(&mut self.log_exit_status),
-            "rootpw" => Some(&mut self.rootpw),
-            "runaspw" => Some(&mut self.runaspw),
-            "targetpw" => Some(&mut self.targetpw),
-            "log_host" => Some(&mut self.log_host),
-            "log_year" => Some(&mut self.log_year),
-            _ => None,
+    /// Take one setting, or say why it is not taken. Nothing has changed then.
+    pub(super) fn apply(&mut self, setting: &Setting) -> Result<(), Fault> {
+        let (name, on) = (&setting.name[..], setting.on);
+        let Some(&(_, shape, care)) = SETTINGS.iter().find(|own| own.0 == name) else {
+            return Err(Fault {
+                kind: Kind::Unknown,
+                why: format!("unknown defaults entry \"{name}\""),
+            });
         };
-        if name == "tty_tickets" && value.is_none() {
-            // The older name for two of the types.
-            self.timestamp_type = if on {
-                Remember::Terminal
+        let bad = |why| Fault {
+            kind: if restricts(name, on) {
+                Kind::Stop
             } else {
-                Remember::Global
-            };
-            return Ok(());
-        }
-        if let Some(flag) = flag {
-            if value.is_some() {
-                return Err(format!("\"{name}\" takes no value"));
+                Kind::Broken
+            },
+            why,
+        };
+        let missing = || bad(format!("no value specified for \"{name}\""));
+        let value = match &setting.value {
+            Some((Operator::Add, _)) if shape != List => {
+                return Err(bad(format!("invalid operator \"+=\" for \"{name}\"")));
             }
-            *flag = on;
-            return Ok(());
+            Some((Operator::Remove, _)) if shape != List => {
+                return Err(bad(format!("invalid operator \"-=\" for \"{name}\"")));
+            }
+            Some(_) if shape == Flag => {
+                return Err(bad(format!("option \"{name}\" does not take a value")));
+            }
+            Some((_, value)) => Some(value),
+            None if on && !matches!(shape, Flag | Choice) => return Err(missing()),
+            None if !on && matches!(shape, Fixed | FixedPath) => return Err(missing()),
+            None => None,
+        };
+        if let Some(value) = value {
+            if matches!(shape, Path | FixedPath) && !value.starts_with(b"/") {
+                return Err(bad(format!("values for \"{name}\" must start with a '/'")));
+            }
+            if ["admin_flag", "runchroot", "runcwd"].contains(&name)
+                && !value.starts_with(b"/")
+                && !value.starts_with(b"~")
+                && value != b"*"
+            {
+                let why = format!("values for \"{name}\" must start with a '/', '~', or '*'");
+                return Err(bad(why));
+            }
         }
+        match care {
+            Care::Same => return Ok(()),
+            Care::Skip | Care::Stop => {
+                let usual = value.is_some_and(|value| USUAL.contains(&(name, &value[..])));
+                if !on || usual {
+                    return Ok(());
+                }
+                // With `*` it only gives the callers a choice.
+                let choice = name == "runchroot" && value.is_some_and(|value| value == b"*");
+                return Err(Fault {
+                    kind: if care == Care::Stop && !choice {
+                        Kind::Stop
+                    } else {
+                        Kind::Lacking
+                    },
+                    why: format!("the setting \"{name}\" is not supported"),
+                });
+            }
+            Care::Done | Care::Comfort => {}
+        }
+        match shape {
+            Flag => {
+                self.switch(name, on);
+                Ok(())
+            }
+            List => {
+                self.words(name, setting.value.as_ref());
+                Ok(())
+            }
+            _ => {
+                let done = self.scalar(name, on, value.map(Vec::as_slice));
+                done.ok_or_else(|| {
+                    let value = String::from_utf8_lossy(value.map_or(b"", Vec::as_slice));
+                    bad(format!(
+                        "value \"{value}\" is invalid for option \"{name}\""
+                    ))
+                })
+            }
+        }
+    }
+
+    fn switch(&mut self, name: &str, on: bool) {
+        *match name {
+            "tty_tickets" => {
+                // The older name for two of the types.
+                self.timestamp_type = if on {
+                    Remember::Terminal
+                } else {
+                    Remember::Global
+                };
+                return;
+            }
+            "always_set_home" => &mut self.always_set_home,
+            "authenticate" => &mut self.authenticate,
+            "case_insensitive_group" => &mut self.case_insensitive_group,
+            "case_insensitive_user" => &mut self.case_insensitive_user,
+            "closefrom_override" => &mut self.closefrom_override,
+            "env_editor" => &mut self.env_editor,
+            "env_reset" => &mut self.env_reset,
+            "fqdn" => &mut self.fqdn,
+            "ignore_dot" => &mut self.ignore_dot,
+            "ignore_logfile_errors" => &mut self.ignore_logfile_errors,
+            "ignore_unknown_defaults" => &mut self.ignore_unknown_defaults,
+            "insults" => &mut self.insults,
+            "log_allowed" => &mut self.log_allowed,
+            "log_denied" => &mut self.log_denied,
+            "log_exit_status" => &mut self.log_exit_status,
+            "log_host" => &mut self.log_host,
+            "log_year" => &mut self.log_year,
+            "mail_all_cmnds" => &mut self.mail_all_cmnds,
+            "mail_always" => &mut self.mail_always,
+            "mail_badpass" => &mut self.mail_badpass,
+            "mail_no_host" => &mut self.mail_no_host,
+            "mail_no_perms" => &mut self.mail_no_perms,
+            "mail_no_user" => &mut self.mail_no_user,
+            "noexec" => &mut self.noexec,
+            "path_info" => &mut self.path_info,
+            "preserve_groups" => &mut self.preserve_groups,
+            "pwfeedback" => &mut self.pwfeedback,
+            "requiretty" => &mut self.requiretty,
+            "root_sudo" => &mut self.root_sudo,
+            "rootpw" => &mut self.rootpw,
+            "runas_check_shell" => &mut self.runas_check_shell,
+            "runaspw" => &mut self.runaspw,
+            "set_home" => &mut self.set_home,
+            "set_logname" => &mut self.set_logname,
+            "setenv" => &mut self.setenv,
+            "shell_noargs" => &mut self.shell_noargs,
+            "sudoedit_checkdir" => &mut self.sudoedit_checkdir,
+            "sudoedit_follow" => &mut self.sudoedit_follow,
+            "syslog_pid" => &mut self.syslog_pid,
+            "targetpw" => &mut self.targetpw,
+            "umask_override" => &mut self.umask_override,
+            "use_pty" => &mut self.use_pty,
+            "user_command_timeouts" => &mut self.user_command_timeouts,
+            "visiblepw" => &mut self.visiblepw,
+            _ => unreachable!("a flag without a field: {name}"),
+        } = on;
+    }
+
+    fn words(&mut self, name: &str, value: Option<&(Operator, Vec<u8>)>) {
         let list = match name {
             "env_keep" => &mut self.env_keep,
             "env_check" => &mut self.env_check,
-            "env_delete" => &mut self.env_delete,
-            _ => return self.scalar(name, on, value),
+            _ => &mut self.env_delete,
         };
         let Some((operator, value)) = value else {
-            if on {
-                return Err(format!("\"{name}\" needs a value"));
-            }
-            list.clear();
-            return Ok(());
+            return list.clear();
         };
-        if !on {
-            return Err(format!("\"{name}\" with ! takes no value"));
-        }
         let names = value
             .split(|b| b.is_ascii_whitespace())
             .filter(|name| !name.is_empty())
@@ -427,258 +874,148 @@ impl Defaults {
                 list.retain(|name| !gone.contains(name));
             }
         }
-        Ok(())
     }
 
-    fn scalar(
-        &mut self,
-        name: &str,
-        on: bool,
-        value: Option<(Operator, Vec<u8>)>,
-    ) -> Result<(), String> {
-        if !matches!(
-            name,
-            "secure_path"
-                | "editor"
-                | "timestamp_timeout"
-                | "timestamp_type"
-                | "passwd_tries"
-                | "passwd_timeout"
-                | "runas_default"
-                | "exempt_group"
-                | "logfile"
-                | "loglinelen"
-                | "umask"
-                | "listpw"
-                | "verifypw"
-                | "lecture"
-                | "lecture_file"
-                | "lecture_status_dir"
-                | "closefrom"
-                | "syslog"
-                | "syslog_goodpri"
-                | "syslog_badpri"
-                | "syslog_maxlen"
-                | "mailerpath"
-                | "mailerflags"
-                | "mailto"
-                | "mailfrom"
-                | "mailsub"
-                | "passprompt"
-                | "badpass_message"
-        ) {
-            return Err(format!("unknown defaults entry \"{name}\""));
-        }
-        let value = match (on, value) {
-            (true, Some((Operator::Set, value))) => value,
-            (true, Some(_)) => return Err(format!("\"{name}\" is not a list")),
-            // These two have a value of their own to go back to.
-            (true, None) if name == "lecture" => b"once".to_vec(),
-            (true, None) if name == "syslog" => b"authpriv".to_vec(),
-            (true, None) => return Err(format!("\"{name}\" needs a value")),
-            (false, Some(_)) => return Err(format!("\"{name}\" with ! takes no value")),
-            (false, None) => match name {
-                "secure_path" => {
-                    self.secure_path = None;
-                    return Ok(());
-                }
-                "timestamp_timeout" => {
-                    self.timestamp_timeout = 0.0;
-                    return Ok(());
-                }
-                "umask" => {
-                    (self.umask, self.umask_set) = (None, true);
-                    return Ok(());
-                }
-                "passwd_timeout" => {
-                    self.passwd_timeout = 0.0;
-                    return Ok(());
-                }
-                "exempt_group" => {
-                    self.exempt_group = None;
-                    return Ok(());
-                }
-                "logfile" => {
-                    self.logfile = None;
-                    return Ok(());
-                }
-                "loglinelen" => {
-                    self.loglinelen = 0;
-                    return Ok(());
-                }
-                "listpw" => {
-                    self.listpw = Listing::Never;
-                    return Ok(());
-                }
-                "verifypw" => {
-                    self.verifypw = Listing::Never;
-                    return Ok(());
-                }
-                "lecture" => {
-                    self.lecture = Lecture::Never;
-                    return Ok(());
-                }
-                "lecture_file" => {
-                    self.lecture_file = None;
-                    return Ok(());
-                }
-                "syslog" => {
-                    self.syslog = None;
-                    return Ok(());
-                }
-                "syslog_goodpri" => {
-                    self.syslog_goodpri = None;
-                    return Ok(());
-                }
-                "syslog_badpri" => {
-                    self.syslog_badpri = None;
-                    return Ok(());
-                }
-                "mailerpath" => {
-                    self.mailerpath = None;
-                    return Ok(());
-                }
-                "mailerflags" => {
-                    self.mailerflags.clear();
-                    return Ok(());
-                }
-                "mailto" => {
-                    self.mailto = None;
-                    return Ok(());
-                }
-                "mailfrom" => {
-                    self.mailfrom = None;
-                    return Ok(());
-                }
-                _ => return Err(format!("\"{name}\" cannot be turned off")),
-            },
+    /// The answer is nothing for a value that is not right.
+    fn scalar(&mut self, name: &str, on: bool, value: Option<&[u8]>) -> Option<()> {
+        let text = std::str::from_utf8(value.unwrap_or_default()).ok();
+        let own = || value.map(<[u8]>::to_vec);
+        let whole = || {
+            let digits = |text: &&str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+            text.filter(digits)?.parse::<usize>().ok()
         };
-        let absolute = |value: &[u8]| value.split(|&b| b == b':').all(|d| d.starts_with(b"/"));
-        let text = std::str::from_utf8(&value).unwrap_or("");
         let minutes = || {
-            let number = text.strip_prefix('-').unwrap_or(text);
+            let number = text?.strip_prefix('-').or(text)?;
             let decimal = number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-            text.parse::<f64>().ok().filter(|_| decimal)
+            text?.parse::<f64>().ok().filter(|_| decimal)
         };
+        let listing = |alone| {
+            Some(match text? {
+                "" if on => alone,
+                "" => Listing::Never,
+                "all" => Listing::All,
+                "any" => Listing::Any,
+                "always" => Listing::Always,
+                "never" => Listing::Never,
+                _ => return None,
+            })
+        };
+        let absolute = |value: &&[u8]| value.split(|&b| b == b':').all(|d| d.starts_with(b"/"));
+        let header = |value: &&[u8]| !value.iter().any(u8::is_ascii_control);
+        let none = !on;
         match name {
-            "timestamp_type" => {
-                self.timestamp_type = match text {
-                    "tty" => Remember::Terminal,
-                    "ppid" => Remember::Parent,
-                    "global" => Remember::Global,
-                    _ => return Err("\"timestamp_type\" is tty, ppid, or global".into()),
+            "authfail_message" => self.authfail_message = own(),
+            "badpass_message" => self.badpass_message = own()?,
+            "closefrom" => self.closefrom = descriptor(text?)?,
+            "cmddenial_message" => self.cmddenial_message = own(),
+            "command_timeout" => {
+                self.command_timeout = if none { 0 } else { seconds(text?)? };
+            }
+            "editor" => self.editor = value.filter(absolute)?.to_vec(),
+            "env_file" => self.env_file = own(),
+            "exempt_group" => self.exempt_group = own(),
+            "fdexec" => {
+                self.fdexec = match text? {
+                    "" if on => Descriptor::Digest,
+                    "" | "never" => Descriptor::Never,
+                    "always" => Descriptor::Always,
+                    "digest_only" => Descriptor::Digest,
+                    _ => return None,
                 }
             }
+            "lecture" => {
+                self.lecture = match text? {
+                    "" | "never" if none => Lecture::Never,
+                    "never" => Lecture::Never,
+                    "" | "once" => Lecture::Once,
+                    "always" => Lecture::Always,
+                    _ => return None,
+                }
+            }
+            "lecture_file" => self.lecture_file = own(),
+            "lecture_status_dir" => self.lecture_status_dir = own()?,
+            "listpw" => self.listpw = listing(Listing::Any)?,
+            "logfile" => self.logfile = own(),
+            "loglinelen" => self.loglinelen = if none { 0 } else { whole()? },
+            "mailerflags" => self.mailerflags = own().unwrap_or_default(),
+            "mailerpath" => self.mailerpath = own(),
+            // Nothing in a header may start another one.
+            "mailfrom" | "mailsub" | "mailto" if !value.iter().all(header) => return None,
+            "mailfrom" => self.mailfrom = own(),
+            "mailsub" => self.mailsub = own()?,
+            "mailto" => self.mailto = own(),
+            "passprompt" => self.passprompt = own(),
             "passwd_timeout" => {
                 // A day is as good as no end, and more could not be added to a time.
-                self.passwd_timeout = minutes()
-                    .filter(|n| (0.0..=1440.0).contains(n))
-                    .ok_or("\"passwd_timeout\" needs a number of minutes from 0 to 1440")?;
+                let range = |n: &f64| (0.0..=1440.0).contains(n);
+                self.passwd_timeout = if none { 0.0 } else { minutes().filter(range)? };
             }
-            "runas_default" | "exempt_group" if value.is_empty() => {
-                return Err(format!("\"{name}\" needs a value"));
+            "passwd_tries" => {
+                let tries = whole().filter(|n| (1..=100).contains(n))?;
+                self.passwd_tries = tries as u32;
             }
-            "runas_default" => self.runas_default = value,
-            "exempt_group" => self.exempt_group = Some(value),
-            "logfile" if !value.starts_with(b"/") => {
-                return Err("\"logfile\" needs an absolute path".into());
-            }
-            "logfile" => self.logfile = Some(value),
-            "loglinelen" | "syslog_maxlen" => {
-                let digits = text.bytes().all(|b| b.is_ascii_digit());
-                let number = text.parse().ok().filter(|_| digits);
-                let number = number.ok_or_else(|| format!("\"{name}\" needs a number"))?;
-                if name == "loglinelen" {
-                    self.loglinelen = number
-                } else {
-                    self.syslog_maxlen = number
-                }
-            }
-            "closefrom" => {
-                self.closefrom =
-                    descriptor(text).ok_or("\"closefrom\" needs a number of at least 3")?;
-            }
+            "restricted_env_file" => self.restricted_env_file = own(),
+            "runas_default" => self.runas_default = own()?,
+            "runcwd" => self.runcwd = own(),
+            "secure_path" if on => self.secure_path = Some(value.filter(absolute)?.to_vec()),
+            "secure_path" => self.secure_path = None,
             "syslog" => {
-                let known = FACILITIES.iter().find(|(own, _)| *own == text);
-                let known = known.ok_or("\"syslog\" needs a facility that sudoers(5) lists")?;
-                self.syslog = Some(known.1);
+                self.syslog = match text? {
+                    "" if none => None,
+                    "" => Some(10),
+                    text => Some(FACILITIES.iter().find(|(own, _)| *own == text)?.1),
+                }
             }
             "syslog_goodpri" | "syslog_badpri" => {
-                let place = PRIORITIES.iter().position(|own| *own == text);
-                if place.is_none() && text != "none" {
-                    return Err(format!("\"{name}\" needs a priority of syslog(3), or none"));
-                }
-                let place = place.map(|place| place as u8);
+                let place = match text? {
+                    "" | "none" => None,
+                    text => Some(PRIORITIES.iter().position(|own| *own == text)? as u8),
+                };
                 if name == "syslog_goodpri" {
                     self.syslog_goodpri = place
                 } else {
                     self.syslog_badpri = place
                 }
             }
-            "lecture_file" | "lecture_status_dir" | "mailerpath" if !value.starts_with(b"/") => {
-                return Err(format!("\"{name}\" needs an absolute path"));
+            "syslog_maxlen" => self.syslog_maxlen = whole()?,
+            "timestamp_timeout" => {
+                self.timestamp_timeout = if none { 0.0 } else { minutes()? };
             }
-            "lecture_file" => self.lecture_file = Some(value),
-            "lecture_status_dir" => self.lecture_status_dir = value,
-            "mailerpath" => self.mailerpath = Some(value),
-            "mailerflags" => self.mailerflags = value,
-            // Nothing in a header may start another one.
-            "mailto" | "mailfrom" | "mailsub" if value.iter().any(u8::is_ascii_control) => {
-                return Err(format!("\"{name}\" takes no control characters"));
+            "timestamp_type" => {
+                self.timestamp_type = match text? {
+                    "tty" => Remember::Terminal,
+                    "ppid" => Remember::Parent,
+                    "global" => Remember::Global,
+                    _ => return None,
+                }
             }
-            "mailto" => self.mailto = Some(value),
-            "mailfrom" => self.mailfrom = Some(value),
-            "mailsub" => self.mailsub = value,
-            "secure_path" | "editor" if !absolute(&value) => {
-                return Err(format!("\"{name}\" needs absolute paths"));
-            }
-            "secure_path" => self.secure_path = Some(value),
-            "editor" => self.editor = value,
-            "passwd_tries" => {
-                self.passwd_tries = text
-                    .parse()
-                    .ok()
-                    .filter(|n| (1..=100).contains(n))
-                    .ok_or("\"passwd_tries\" needs a number from 1 to 100")?;
-            }
+            "umask" if none => (self.umask, self.umask_set) = (None, true),
             "umask" => {
-                let octal = u32::from_str_radix(text, 8).ok();
-                let octal = octal.filter(|n| *n <= 0o777 && !text.starts_with('+'));
-                let octal = octal.ok_or("\"umask\" needs an octal number up to 0777")?;
+                let octal = u32::from_str_radix(text?, 8).ok();
+                let octal =
+                    octal.filter(|n| *n <= 0o777 && !text.is_some_and(|t| t.starts_with('+')))?;
                 // As in the original, 0777 says the same as !umask.
                 self.umask = Some(octal).filter(|mask| *mask != 0o777);
                 self.umask_set = true;
             }
-            "listpw" | "verifypw" => {
-                let when = match text {
-                    "all" => Listing::All,
-                    "any" => Listing::Any,
-                    "always" => Listing::Always,
-                    "never" => Listing::Never,
-                    _ => return Err(format!("\"{name}\" is all, any, always, or never")),
-                };
-                if name == "listpw" {
-                    self.listpw = when
-                } else {
-                    self.verifypw = when
-                }
-            }
-            "lecture" => {
-                self.lecture = match text {
-                    "never" => Lecture::Never,
-                    "once" => Lecture::Once,
-                    "always" => Lecture::Always,
-                    _ => return Err("\"lecture\" is never, once, or always".into()),
-                }
-            }
-            "passprompt" => self.passprompt = Some(value),
-            "badpass_message" => self.badpass_message = value,
+            "verifypw" => self.verifypw = listing(Listing::All)?,
             _ => {
-                self.timestamp_timeout =
-                    minutes().ok_or("\"timestamp_timeout\" needs a number of minutes")?;
+                let which = match name.strip_prefix("rlimit_")? {
+                    "as" => Limit::AddressSpace,
+                    "core" => Limit::Core,
+                    "cpu" => Limit::Cpu,
+                    "data" => Limit::Data,
+                    "fsize" => Limit::FileSize,
+                    "nofile" => Limit::Files,
+                    "nproc" => Limit::Processes,
+                    _ => Limit::Stack,
+                };
+                let values = if none { None } else { ceilings(text?)? };
+                self.limits.retain(|own| own.0 != which);
+                self.limits.push((which, values));
             }
         }
-        Ok(())
+        Some(())
     }
 
     /// Whether `env_keep` selects this variable. A pattern with `=` also
@@ -693,6 +1030,56 @@ pub fn descriptor(text: &str) -> Option<u32> {
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     let number = text.parse().ok().filter(|_| digits);
     number.filter(|number| (3..=i32::MAX as u32).contains(number))
+}
+
+/// A resource limit: one number for both, or a soft and a hard one, where
+/// `infinity` is no limit. `default` and `user` leave the caller's, and that is
+/// `Some(None)`.
+fn ceilings(text: &str) -> Option<Option<Limits>> {
+    if ["default", "user"].contains(&text) {
+        return Some(None);
+    }
+    let one = |text: &str| match text {
+        "infinity" => Some(None),
+        _ if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) => None,
+        _ => text.parse().ok().map(Some),
+    };
+    let (soft, hard) = text.split_once(',').unwrap_or((text, text));
+    let (soft, hard) = (one(soft)?, one(hard)?);
+    // The system takes no soft limit above the hard one.
+    let fits = hard.is_none_or(|hard| soft.is_some_and(|soft| soft <= hard));
+    fits.then_some(Some([soft, hard]))
+}
+
+/// The seconds of a time limit: numbers with the units d, h, m, and s, the
+/// larger ones first, or a number of seconds alone.
+pub fn seconds(text: &str) -> Option<u32> {
+    let mut rest = text.trim_start();
+    let mut total = 0u32;
+    let mut last = 0;
+    if rest.is_empty() {
+        return None;
+    }
+    while !rest.is_empty() {
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let number: u32 = rest[..digits].parse().ok()?;
+        let unit = rest.as_bytes().get(digits).map(u8::to_ascii_lowercase);
+        let (place, size) = match unit {
+            Some(b'd') => (0, 86400),
+            Some(b'h') => (1, 3600),
+            Some(b'm') => (2, 60),
+            Some(b's') => (3, 1),
+            None => (3, 1),
+            _ => return None,
+        };
+        if place < last {
+            return None;
+        }
+        last = place;
+        total = total.checked_add(number.checked_mul(size)?)?;
+        rest = rest.get(digits + 1..).unwrap_or_default();
+    }
+    (total <= i32::MAX as u32).then_some(total)
 }
 
 /// Whether one of the patterns, whose only wildcard is `*`, matches the

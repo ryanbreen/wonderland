@@ -18,6 +18,10 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
   -b, --background             run COMMAND in the background
   -C, --close-from=NUM         close the descriptors from NUM up, if allowed, and
                                  not those from the policy's limit up
+  -D, --chdir=DIRECTORY        run COMMAND in DIRECTORY, if allowed
+  -T, --command-timeout=TIME   end COMMAND after TIME, if allowed: a number of
+                                 seconds, or numbers with the units d, h, m,
+                                 and s, as in 1h30m
   -e, --edit                   edit each FILE instead of running a command
   -l, --list                   list the caller's rules, or check COMMAND
                                  against them; -ll shows more

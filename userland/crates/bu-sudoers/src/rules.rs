@@ -1,16 +1,21 @@
 //! What the rules mean: whom a rule covers, which commands it names, and
 //! which of several rules decides.
 use super::{
+    alias::Place,
     defaults::{Defaults, Entry, Scope},
     Error, File,
 };
+use bu_bytes::Charset;
+use bu_regex::Regex;
 use std::{
     ffi::{OsStr, OsString},
-    fs, io,
+    fs,
+    io::{self, Read},
     net::IpAddr,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 /// A list member, which `!` turns into an exclusion.
@@ -64,6 +69,103 @@ pub enum Args {
     None,
     /// A pattern for the arguments, joined by single spaces.
     Like(Vec<u8>),
+    /// An expression for the same.
+    Match(Expression),
+}
+
+/// Match with the wildcards of the shell. What a rule covers does not depend on
+/// the locale, which the caller chooses: `?` is a character of UTF-8, and it is
+/// a byte as well. So a rule that forbids something holds in either reading.
+fn like(pattern: &[u8], text: &[u8]) -> bool {
+    bu_walk::matches_in(Charset::Utf8, pattern, text, false)
+}
+
+/// An extended regular expression of a rule, from its `^` to its `$`. It has the
+/// same two readings.
+#[derive(Clone)]
+pub struct Expression {
+    /// As the rule has it.
+    pub text: Vec<u8>,
+    place: Place,
+    readings: Rc<[Regex; 2]>,
+}
+impl Expression {
+    /// `(?i)` behind the `^` leaves the case of letters out of it.
+    pub(crate) fn new(text: Vec<u8>, place: Place) -> Result<Self, String> {
+        let folded = text
+            .strip_prefix(b"^(?i)")
+            .map(|rest| [b"^", rest].concat());
+        let read = |charset| {
+            let options = bu_regex::Options {
+                charset,
+                icase: folded.is_some(),
+                ..bu_regex::Options::default()
+            };
+            Regex::new_bytes(folded.as_deref().unwrap_or(&text), options)
+                .map_err(|e| format!("invalid regular expression: {e}"))
+        };
+        let readings = Rc::new([read(Charset::Utf8)?, read(Charset::Bytes)?]);
+        Ok(Self {
+            text,
+            place,
+            readings,
+        })
+    }
+    /// Whether it matches. The matcher gives up after a number of steps, and that
+    /// is no answer: as a "no" it would lift what the rule forbids.
+    fn covers(&self, text: &[u8]) -> Result<bool, Error> {
+        for regex in self.readings.iter() {
+            match regex.is_match_bytes(text) {
+                Ok(false) => {}
+                Ok(true) => return Ok(true),
+                Err(e) => return Err(self.place.error(e.to_string())),
+            }
+        }
+        Ok(false)
+    }
+}
+impl PartialEq for Expression {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+impl Eq for Expression {}
+impl std::fmt::Debug for Expression {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", String::from_utf8_lossy(&self.text))
+    }
+}
+
+/// The SHA-2 digest that a command's file has to have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Digest {
+    /// `sha224`, `sha256`, `sha384`, or `sha512`.
+    pub name: String,
+    /// The digest as the rule has it, in hexadecimal or base64.
+    pub text: String,
+    pub(crate) bytes: Vec<u8>,
+}
+impl Digest {
+    /// Whether an open file has this digest. It is read from its start.
+    fn covers(&self, file: &mut fs::File) -> io::Result<bool> {
+        io::Seek::rewind(file)?;
+        let mut hash = bu_hash::new(&self.name, None).ok_or(io::ErrorKind::Unsupported)?;
+        let mut buffer = vec![0; 65536];
+        loop {
+            match file.read(&mut buffer) {
+                Ok(0) => return Ok(hash.finish() == self.bytes),
+                Ok(n) => hash.update(&buffer[..n]),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    /// Whether an open file has one of the digests.
+    pub fn any(digests: &[Self], file: &mut fs::File) -> bool {
+        digests
+            .iter()
+            .any(|digest| digest.covers(file).unwrap_or(false))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,19 +174,31 @@ pub enum What {
     /// A path pattern. One that ends in a slash names each file directly in
     /// that directory.
     Path(Vec<u8>, Args),
+    /// An expression for the path.
+    Match(Expression, Args),
+    /// Listing the rules of the target with -l and -U.
+    List,
+    /// A command whose file has one of these digests.
+    Digest(Rc<Vec<Digest>>, Box<What>),
     /// `sudoedit` with one pattern for each file, or without any for every
     /// file.
     Edit(Option<Vec<Vec<u8>>>),
+    /// `sudoedit` with an expression for the files, joined by single spaces.
+    EditMatch(Expression),
     Alias(Alias<What>),
 }
 
 /// What the caller asks sudo to do.
 #[derive(Debug, Clone, Copy)]
 pub enum Task<'a> {
-    /// Run the file with these arguments.
-    Run(&'a Path, &'a [OsString]),
+    /// Run a file with these arguments. The first path has no symbolic links in
+    /// its directory. The second is the one that the caller typed, or that the
+    /// search path gave.
+    Run(&'a Path, &'a Path, &'a [OsString]),
     /// Edit these files. The names are absolute.
     Edit(&'a [OsString]),
+    /// List the target's rules.
+    List,
 }
 
 /// The tags, in the order in which a listing shows them.
@@ -140,12 +254,51 @@ impl Tags {
     pub(crate) fn set(&mut self, tag: Tag, on: bool) {
         self.0[tag as usize] = Some(on);
     }
+    /// The tags that give a caller more than no tag at all, on or off. Their
+    /// opposites give less.
+    const MORE: [(Tag, bool); 5] = [
+        (Tag::Setenv, true),
+        (Tag::Noexec, false),
+        (Tag::Passwd, false),
+        (Tag::Mail, false),
+        (Tag::Follow, true),
+    ];
+    /// Forget what gives a caller more.
+    pub(crate) fn tighten(&mut self) {
+        for (tag, more) in Self::MORE {
+            if self.get(tag) == Some(more) {
+                self.0[tag as usize] = None;
+            }
+        }
+    }
 }
 
-/// One command of a rule, with the runas list and the tags it inherits.
+/// What the options of a command say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Where the command runs, as `runcwd` has it.
+    pub cwd: Option<Vec<u8>>,
+    /// Seconds. 0 leaves it to the settings.
+    pub timeout: Option<u32>,
+    /// The seconds since 1970 from which, and until which, the rule holds.
+    pub not_before: Option<i64>,
+    pub not_after: Option<i64>,
+}
+impl Options {
+    fn now(&self) -> bool {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |now| now.as_secs() as i64);
+        self.not_before.is_none_or(|from| now >= from)
+            && self.not_after.is_none_or(|until| now <= until)
+    }
+}
+
+/// One command of a rule, with the runas list, the options, and the tags it
+/// inherits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub runas: Option<Rc<Runas>>,
+    pub options: Rc<Options>,
     pub tags: Tags,
     pub negated: bool,
     pub what: What,
@@ -158,6 +311,9 @@ pub struct Spec {
     pub hosts: Vec<Item<Host>>,
     pub commands: Vec<Command>,
     pub file: PathBuf,
+    /// The users of each broken rule behind this one, or None where that could
+    /// be anybody.
+    pub(crate) lost: Vec<Option<Rc<Vec<Item<Who>>>>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -167,15 +323,30 @@ pub struct Policy {
     pub specs: Vec<Spec>,
     /// The name of this host, which host lists are matched with.
     pub host: Vec<u8>,
+    /// Whether that is only the short name, because the full one is not known.
+    pub unnamed: bool,
     /// The addresses and the network masks of this host's interfaces, for
     /// host lists that have addresses. `find_networks` fills it in.
     pub networks: Vec<(IpAddr, IpAddr)>,
     /// Whether a host list has an address.
     pub addressed: bool,
+    pub fold: Fold,
     /// Each alias that nothing uses. It is no error.
     pub unused: Vec<Error>,
+    /// What the policy goes on without.
+    pub mistakes: Vec<Error>,
     /// The files read, in order.
     pub files: Vec<File>,
+}
+
+/// Whether the case of letters does not count in the names of users and groups.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fold {
+    pub users: bool,
+    pub groups: bool,
+}
+fn same(one: &[u8], other: &[u8], fold: bool) -> bool {
+    one == other || fold && one.eq_ignore_ascii_case(other)
 }
 
 /// An account, as rules see it.
@@ -202,19 +373,97 @@ pub struct Wish<'a> {
     pub group: Option<(&'a [u8], u32)>,
 }
 
-/// The rule that allows a call.
-#[derive(Debug, Clone, Copy)]
+/// The rule that allows a call. Where one of several can be the one, this holds
+/// the call to what each of them says.
+#[derive(Debug, Clone)]
 pub struct Grant<'a> {
     pub spec: &'a Spec,
     pub command: &'a Command,
+    pub tags: Tags,
+    /// The digests of the command that matched, one of which its file had, and
+    /// those of each other rule. They are kept from the match, because the file
+    /// can change behind it.
+    pub digests: Vec<&'a Rc<Vec<Digest>>>,
+    /// Whether the rule is for every command, which gives SETENV too.
+    whole: bool,
+    cwd: Option<&'a [u8]>,
+    /// The least TIMEOUT, and whether a rule leaves the time to the settings.
+    timeout: Option<u32>,
+    usual: bool,
+}
+/// The rule that decides a call, and whether it allows the call.
+type Answer<'a> = Option<(Grant<'a>, bool)>;
+
+/// The answer where each of two can be the right one.
+fn either<'a>(one: Answer<'a>, other: Answer<'a>) -> Answer<'a> {
+    match (one, other) {
+        (None, None) => None,
+        (Some((mut grant, _)), None) | (None, Some((mut grant, _))) => {
+            grant.tags.tighten();
+            Some((grant, false))
+        }
+        (Some((mut grant, yes)), Some((other, too))) => {
+            let fits = grant.narrow(&other);
+            Some((grant, yes && too && fits))
+        }
+    }
 }
 
-impl Grant<'_> {
+impl<'a> Grant<'a> {
+    fn new(
+        spec: &'a Spec,
+        command: &'a Command,
+        tags: Tags,
+        digests: Option<&'a Rc<Vec<Digest>>>,
+    ) -> Self {
+        let timeout = command.options.timeout.filter(|own| *own > 0);
+        Self {
+            spec,
+            command,
+            tags,
+            digests: digests.into_iter().collect(),
+            whole: command.what == What::All,
+            cwd: command.options.cwd.as_deref(),
+            timeout,
+            usual: timeout.is_none(),
+        }
+    }
+    /// Hold this to what another rule says as well. The answer is false where a
+    /// command cannot meet both.
+    fn narrow(&mut self, other: &Self) -> bool {
+        let said = |grant: &Self, tag| {
+            let whole = grant.whole && tag == Tag::Setenv;
+            grant.tag(tag).or(whole.then_some(true))
+        };
+        for (tag, more) in Tags::MORE {
+            let both = [said(self, tag), said(other, tag)];
+            if both[0] != both[1] {
+                self.tags.0[tag as usize] = both.contains(&Some(!more)).then_some(!more);
+                self.whole &= tag != Tag::Setenv;
+            }
+        }
+        for digests in &other.digests {
+            if !self.digests.contains(digests) {
+                self.digests.push(digests);
+            }
+        }
+        self.timeout = [self.timeout, other.timeout].into_iter().flatten().min();
+        self.usual |= other.usual;
+        // With `*` the caller chooses the directory.
+        match (self.cwd, other.cwd) {
+            (own, its) if own == its => true,
+            (Some(b"*"), its) => {
+                self.cwd = its;
+                true
+            }
+            (_, its) => its == Some(b"*"),
+        }
+    }
     pub fn needs_password(&self, defaults: &Defaults) -> bool {
         self.tag(Tag::Passwd).unwrap_or(defaults.authenticate)
     }
     fn tag(&self, tag: Tag) -> Option<bool> {
-        self.command.tags.get(tag)
+        self.tags.get(tag)
     }
     /// Whether the command may not run other commands.
     pub fn noexec(&self, defaults: &Defaults) -> bool {
@@ -240,7 +489,17 @@ impl Grant<'_> {
     /// unrestricted command allows it unless a tag says otherwise.
     pub fn setenv(&self, defaults: &Defaults) -> bool {
         self.tag(Tag::Setenv)
-            .unwrap_or(defaults.setenv || self.command.what == What::All)
+            .unwrap_or(defaults.setenv || self.whole)
+    }
+    /// Where the command runs, if the rule or the settings say it.
+    pub fn directory<'b>(&'b self, defaults: &'b Defaults) -> Option<&'b [u8]> {
+        self.cwd.or(defaults.runcwd.as_deref())
+    }
+    /// The seconds that the command may take, where 0 has no end.
+    pub fn timeout(&self, defaults: &Defaults) -> u32 {
+        let usual = self.usual.then_some(defaults.command_timeout);
+        let all = [self.timeout, usual.filter(|usual| *usual > 0)];
+        all.into_iter().flatten().min().unwrap_or(0)
     }
 }
 
@@ -257,23 +516,23 @@ fn hit(matches: bool) -> Option<bool> {
 }
 
 impl Who {
-    fn covers(&self, person: &Person) -> Option<bool> {
+    fn covers(&self, person: &Person, fold: Fold) -> Option<bool> {
         hit(match self {
             Self::All => true,
-            Self::Name(name) => *name == person.name,
+            Self::Name(name) => same(name, &person.name, fold.users),
             Self::Id(uid) => *uid == person.uid,
-            Self::Group(name) => person.groups.contains(name),
+            Self::Group(name) => person.groups.iter().any(|own| same(name, own, fold.groups)),
             Self::GroupId(gid) => person.gids.contains(gid),
-            Self::Alias(alias) => return last(&alias.members, &|who| who.covers(person)),
+            Self::Alias(alias) => return last(&alias.members, &|who| who.covers(person, fold)),
         })
     }
     /// In a runas group list a plain name or ID is a group.
-    fn is_group(&self, group: (&[u8], u32)) -> Option<bool> {
+    fn is_group(&self, group: (&[u8], u32), fold: Fold) -> Option<bool> {
         hit(match self {
             Self::All => true,
-            Self::Name(own) | Self::Group(own) => own == group.0,
+            Self::Name(own) | Self::Group(own) => same(own, group.0, fold.groups),
             Self::Id(own) | Self::GroupId(own) => *own == group.1,
-            Self::Alias(alias) => return last(&alias.members, &|who| who.is_group(group)),
+            Self::Alias(alias) => return last(&alias.members, &|who| who.is_group(group, fold)),
         })
     }
 }
@@ -288,9 +547,43 @@ fn masked(address: IpAddr, mask: IpAddr) -> Option<IpAddr> {
     }
 }
 
+/// What the full name of this host could be, where only the short one is known:
+/// the names of the host lists, in lower case, that would match it.
+type World = Vec<Vec<u8>>;
+/// How many of them are looked at. More are more than any real policy has.
+const WORLDS: usize = 4096;
+
+/// Whether some name that starts with `short`, a host name up to its first dot
+/// and with it, matches a pattern.
+fn could_be(pattern: &[u8], short: &[u8]) -> bool {
+    (0..=pattern.len()).any(|end| like(&pattern[..end], short))
+}
+/// The one such name that a pattern matches, if there is only one.
+fn only(pattern: &[u8], short: &[u8]) -> Option<Vec<u8>> {
+    let end = (0..=pattern.len()).find(|&end| like(&pattern[..end], short))?;
+    let (start, rest) = pattern.split_at(end);
+    let one = !start.contains(&b'*') && !rest.iter().any(|b| b"*?[\\".contains(b));
+    one.then(|| [short, rest].concat())
+}
+/// Whether each name that matches `one` matches `other` too, as far as the stars
+/// show it. A star in the text of `one` is then below a star of `other`.
+fn within(one: &[u8], other: &[u8]) -> bool {
+    let has = |pattern: &[u8], what: &[u8]| pattern.iter().any(|b| what.contains(b));
+    !has(one, b"[\\") && !has(other, b"?[\\") && like(other, one)
+}
+/// Whether a name can match both. It cannot when they end in different text.
+fn together(one: &[u8], other: &[u8]) -> bool {
+    let end = |pattern: &[u8]| {
+        let wild = pattern.iter().rposition(|b| b"*?[]\\".contains(b));
+        wild.map_or(0, |at| at + 1)
+    };
+    let (one, other) = (&one[end(one)..], &other[end(other)..]);
+    one.ends_with(other) || other.ends_with(one)
+}
+
 impl Host {
     /// A name without a dot is compared with the host name up to its first dot.
-    fn covers(&self, policy: &Policy) -> Option<bool> {
+    fn covers(&self, policy: &Policy, world: &World) -> Option<bool> {
         hit(match self {
             Self::All => true,
             Self::Address(wanted, None) => {
@@ -308,19 +601,18 @@ impl Host {
                 let host = &policy.host[..];
                 let short = host.split(|&b| b == b'.').next().unwrap_or_default();
                 let host = if pattern.contains(&b'.') { host } else { short };
-                bu_walk::matches_bytes(
-                    &pattern.to_ascii_lowercase(),
-                    &host.to_ascii_lowercase(),
-                    false,
-                )
+                let pattern = pattern.to_ascii_lowercase();
+                like(&pattern, &host.to_ascii_lowercase()) || world.contains(&pattern)
             }
-            Self::Alias(alias) => return last(&alias.members, &|own| own.covers(policy)),
+            Self::Alias(alias) => {
+                return last(&alias.members, &|host| host.covers(policy, world));
+            }
         })
     }
 }
 
 impl Command {
-    fn allows_target(&self, wish: &Wish) -> bool {
+    fn allows_target(&self, wish: &Wish, fold: Fold) -> bool {
         // A group the target is in anyway needs no mention in the list.
         let own = |person: &Person| wish.group.is_none_or(|(_, gid)| person.gids.contains(&gid));
         let Some(runas) = &self.runas else {
@@ -329,11 +621,11 @@ impl Command {
         let user = if runas.users.is_empty() {
             wish.target.uid == wish.caller.uid
         } else {
-            last(&runas.users, &|who| who.covers(wish.target)) == Some(true)
+            last(&runas.users, &|who| who.covers(wish.target, fold)) == Some(true)
         };
         let listed = wish
             .group
-            .and_then(|group| last(&runas.groups, &|who| who.is_group(group)));
+            .and_then(|group| last(&runas.groups, &|who| who.is_group(group, fold)));
         match listed {
             // An exclusion holds even for a group of the target's.
             Some(false) => false,
@@ -345,38 +637,72 @@ impl Command {
     }
 }
 
+/// Whether the last member of a command list that matches is no exclusion, and
+/// the digests of that member.
+type Said<'a> = Option<(bool, Option<&'a Rc<Vec<Digest>>>)>;
+
+fn say<'a>(list: &'a [Item<What>], task: Task, typed: bool) -> Result<Said<'a>, Error> {
+    for item in list.iter().rev() {
+        if let Some((yes, digests)) = item.value.matched(task, typed)? {
+            return Ok(Some((yes != item.negated, digests)));
+        }
+    }
+    Ok(None)
+}
+
 impl What {
-    fn covers(&self, task: Task) -> Option<bool> {
-        let (pattern, wanted, path, args) = match (self, task) {
-            (Self::All, _) => return Some(true),
-            (Self::Alias(alias), _) => return last(&alias.members, &|what| what.covers(task)),
-            (Self::Edit(None), Task::Edit(_)) => return Some(true),
-            (Self::Edit(Some(patterns)), Task::Edit(files)) => {
-                let mut pairs = patterns.iter().zip(files);
-                return hit(patterns.len() == files.len()
-                    && pairs.all(|(pattern, file)| file_like(pattern, file.as_bytes())));
+    /// What this says about a call. With `typed`, a pattern or an expression for
+    /// a path can also match the path that the caller typed.
+    fn matched(&self, task: Task, typed: bool) -> Result<Said<'_>, Error> {
+        match self {
+            Self::Digest(digests, what) => {
+                let (Some((yes, _)), Task::Run(path, ..)) = (what.matched(task, typed)?, task)
+                else {
+                    return Ok(None);
+                };
+                let file = fs::File::open(path);
+                let has = file.is_ok_and(|mut file| Digest::any(digests, &mut file));
+                Ok(has.then_some((yes, Some(digests))))
             }
-            (Self::Edit(_), Task::Run(..)) | (Self::Path(..), Task::Edit(_)) => return None,
-            (Self::Path(pattern, wanted), Task::Run(path, args)) => (pattern, wanted, path, args),
-        };
-        let joined = || {
-            let words: Vec<_> = args.iter().map(|arg| arg.as_bytes()).collect();
+            Self::Alias(alias) => say(&alias.members, task, typed),
+            _ => Ok(self.covers(task, typed)?.then_some((true, None))),
+        }
+    }
+    /// The same for a member that is neither an alias nor has a digest.
+    fn covers(&self, task: Task, typed: bool) -> Result<bool, Error> {
+        let joined = |words: &[OsString]| {
+            let words: Vec<_> = words.iter().map(|word| word.as_bytes()).collect();
             words.join(&b' ')
         };
-        hit(path_like(pattern, path.as_os_str().as_bytes())
+        let (named, wanted, args) = match (self, task) {
+            (Self::All, _) | (Self::List, Task::List) | (Self::Edit(None), Task::Edit(_)) => {
+                return Ok(true);
+            }
+            (Self::Edit(Some(patterns)), Task::Edit(files)) => {
+                let mut pairs = patterns.iter().zip(files);
+                return Ok(patterns.len() == files.len()
+                    && pairs.all(|(pattern, file)| file_like(pattern, file.as_bytes())));
+            }
+            (Self::EditMatch(own), Task::Edit(files)) => return own.covers(&joined(files)),
+            (Self::Path(pattern, wanted), Task::Run(path, other, args)) => {
+                let named = path_like(pattern, path.as_os_str().as_bytes())
+                    || typed && typed_like(pattern, other.as_os_str().as_bytes());
+                (named, wanted, args)
+            }
+            (Self::Match(own, wanted), Task::Run(path, other, args)) => {
+                let named = own.covers(path.as_os_str().as_bytes())?
+                    || typed && own.covers(other.as_os_str().as_bytes())?;
+                (named, wanted, args)
+            }
+            _ => return Ok(false),
+        };
+        Ok(named
             && match wanted {
                 Args::Any => true,
                 Args::None => args.is_empty(),
-                Args::Like(pattern) => bu_walk::matches_bytes(pattern, &joined(), false),
+                Args::Like(pattern) => like(pattern, &joined(args)),
+                Args::Match(own) => own.covers(&joined(args))?,
             })
-    }
-    /// What this says about every command at once, if anything.
-    fn everything(&self) -> Option<bool> {
-        match self {
-            Self::All => Some(true),
-            Self::Path(..) | Self::Edit(_) => None,
-            Self::Alias(alias) => last(&alias.members, &Self::everything),
-        }
     }
 }
 
@@ -403,9 +729,21 @@ fn path_like(pattern: &[u8], path: &[u8]) -> bool {
     let Some(rest) = path.strip_prefix(&prefix[..]) else {
         return false;
     };
-    let rest: Vec<&[u8]> = rest.split(|&b| b == b'/').collect();
     parts.drain(..fixed);
     parts.push(base);
+    parts_like(&parts, rest)
+}
+/// Match a path as the caller typed it, where the names of directories are only
+/// text.
+fn typed_like(pattern: &[u8], path: &[u8]) -> bool {
+    let (Some(pattern), Some(path)) = (pattern.strip_prefix(b"/"), path.strip_prefix(b"/")) else {
+        return false;
+    };
+    let parts: Vec<_> = pattern.split(|&b| b == b'/').collect();
+    parts_like(&parts, path)
+}
+fn parts_like(parts: &[&[u8]], path: &[u8]) -> bool {
+    let rest: Vec<&[u8]> = path.split(|&b| b == b'/').collect();
     parts.len() == rest.len()
         && parts
             .iter()
@@ -417,7 +755,7 @@ fn path_like(pattern: &[u8], path: &[u8]) -> bool {
                     return i + 1 == parts.len() && !have.is_empty();
                 }
                 let dotted = want.starts_with(b".") || want.starts_with(b"\\.");
-                (dotted || !have.starts_with(b".")) && bu_walk::matches_bytes(want, have, false)
+                (dotted || !have.starts_with(b".")) && like(want, have)
             })
 }
 
@@ -432,11 +770,109 @@ fn file_like(pattern: &[u8], file: &[u8]) -> bool {
     parts(pattern) == parts(file)
         && pairs.all(|(want, have)| match have {
             b"" | b"." | b".." => want == have,
-            _ => bu_walk::matches_bytes(want, have, false),
+            _ => like(want, have),
         })
 }
 
 impl Policy {
+    /// See how names are compared, which has to be known before any is, and once
+    /// more when more is known about this host.
+    pub fn fold_names(&mut self) {
+        let all = self.defaults(None);
+        self.fold = Fold {
+            users: all.case_insensitive_user,
+            groups: all.case_insensitive_group,
+        };
+    }
+
+    /// The names of a host list that could be the full name of this host, which is
+    /// not known.
+    fn doubtful<'a>(&self, hosts: &'a [Item<Host>], found: &mut Vec<&'a [u8]>) {
+        let short = [&self.host.to_ascii_lowercase()[..], b"."].concat();
+        for item in hosts {
+            match &item.value {
+                Host::Alias(alias) => self.doubtful(&alias.members, found),
+                Host::Name(name)
+                    if self.unnamed
+                        && name.contains(&b'.')
+                        && could_be(&name.to_ascii_lowercase(), &short) =>
+                {
+                    found.push(name);
+                }
+                _ => {}
+            }
+        }
+    }
+    /// What this host could be, as far as these host lists tell it apart: a host
+    /// that no name in doubt is for, one for each full name, and one for each
+    /// set of patterns that can match a name together. The answer is nothing
+    /// where that is too much to look at.
+    fn worlds<'a>(&self, lists: impl Iterator<Item = &'a [Item<Host>]>) -> Option<Vec<World>> {
+        let mut found = Vec::new();
+        lists.for_each(|hosts| self.doubtful(hosts, &mut found));
+        let mut names: Vec<_> = found.iter().map(|name| name.to_ascii_lowercase()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let short = [&self.host.to_ascii_lowercase()[..], b"."].concat();
+        let any = [&short[..], b"*"].concat();
+        let mut worlds = vec![World::new()];
+        let mut sets = vec![World::new()];
+        for name in &names {
+            if let Some(full) = only(name, &short) {
+                let own = names.iter().filter(|name| like(name, &full));
+                worlds.push(own.cloned().collect());
+                continue;
+            }
+            for at in 0..sets.len() {
+                if sets[at].iter().all(|other| together(other, name)) {
+                    sets.push([&sets[at][..], std::slice::from_ref(name)].concat());
+                }
+            }
+            if sets.len() > WORLDS {
+                return None;
+            }
+        }
+        worlds.extend(sets.iter().skip(1).map(|set| {
+            let follows = |name: &&Vec<u8>| {
+                let mut from = set.iter().chain([&any]);
+                set.contains(name) || from.any(|one| within(one, name))
+            };
+            names.iter().filter(follows).cloned().collect()
+        }));
+        Some(worlds)
+    }
+    fn fits(&self, hosts: &[Item<Host>], world: &World) -> bool {
+        last(hosts, &|host| host.covers(self, world)) == Some(true)
+    }
+    /// Whether a host list has this host, if that is not in doubt.
+    fn here(&self, hosts: &[Item<Host>]) -> Option<bool> {
+        let worlds = self.worlds([hosts].into_iter())?;
+        let mut answers = worlds.iter().map(|world| self.fits(hosts, world));
+        let first = answers.next()?;
+        answers.all(|other| other == first).then_some(first)
+    }
+    /// The full names in the rules for this caller, and in the settings, that
+    /// could be that of this host, which is not known.
+    pub fn doubts(&self, caller: &Person) -> Vec<&[u8]> {
+        let rules = self.specs.iter().filter(|spec| self.names(spec, caller));
+        let settings = self.settings.iter().filter_map(|entry| match &entry.scope {
+            Scope::Host(hosts) => Some(hosts),
+            _ => None,
+        });
+        let mut found = Vec::new();
+        for hosts in rules.map(|spec| &spec.hosts).chain(settings) {
+            if self.here(hosts).is_none() {
+                self.doubtful(hosts, &mut found);
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+    fn names(&self, spec: &Spec, caller: &Person) -> bool {
+        last(&spec.users, &|who| who.covers(caller, self.fold)) == Some(true)
+    }
+
     /// Find the networks of this host, if a host list has an address. Without
     /// them no address matches, so whoever acts on the policy needs this first.
     pub fn find_networks(&mut self) -> io::Result<()> {
@@ -446,77 +882,145 @@ impl Policy {
         Ok(())
     }
 
+    /// The tags of a command of a rule. A broken rule for the same caller behind
+    /// it could have said otherwise, so then only those that restrict count.
+    pub fn tags(&self, spec: &Spec, command: &Command, caller: &Person) -> Tags {
+        let covers = |users: &[Item<Who>]| last(users, &|who| who.covers(caller, self.fold));
+        let mut lost = spec.lost.iter();
+        let mut tags = command.tags;
+        if lost.any(|users| {
+            users
+                .as_ref()
+                .is_none_or(|users| covers(users) == Some(true))
+        }) {
+            tags.tighten();
+        }
+        tags
+    }
+
     /// The rules for this caller on this host, in order.
     pub fn entries<'a>(&'a self, caller: &'a Person) -> impl Iterator<Item = &'a Spec> {
-        self.specs.iter().filter(|spec| {
-            last(&spec.users, &|who| who.covers(caller)) == Some(true)
-                && last(&spec.hosts, &|host| host.covers(self)) == Some(true)
-        })
+        self.specs
+            .iter()
+            .filter(|spec| self.names(spec, caller) && self.here(&spec.hosts) == Some(true))
     }
     /// Whether a rule names this caller, on whatever host.
     pub fn knows(&self, caller: &Person) -> bool {
-        let mut users = self.specs.iter().map(|spec| &spec.users);
-        users.any(|users| last(users, &|who| who.covers(caller)) == Some(true))
+        self.specs.iter().any(|spec| self.names(spec, caller))
     }
 
     /// Whether an entry holds before the command is known. Those for one user
     /// or one target need both people.
     pub fn holds(&self, entry: &Entry, people: Option<(&Person, &Person)>) -> bool {
+        self.may_hold(entry, people) == Some(true)
+    }
+    /// The same, or nothing where that is in doubt.
+    fn may_hold(&self, entry: &Entry, people: Option<(&Person, &Person)>) -> Option<bool> {
         let covers = |list: &[Item<Who>], person: Option<&Person>| {
-            person.and_then(|person| last(list, &|who| who.covers(person)))
+            let person = person?;
+            last(list, &|who| who.covers(person, self.fold))
         };
         let answer = match &entry.scope {
             Scope::All => Some(true),
-            Scope::Host(hosts) => last(hosts, &|host| host.covers(self)),
+            Scope::Host(hosts) => return self.here(hosts),
             Scope::User(users) => covers(users, people.map(|people| people.0)),
             Scope::Runas(users) => covers(users, people.map(|people| people.1)),
             Scope::Command(_) => None,
         };
-        answer == Some(true)
+        Some(answer == Some(true))
     }
     /// The settings for a caller and a target, or those for everyone.
     pub fn defaults(&self, people: Option<(&Person, &Person)>) -> Defaults {
         let mut defaults = Defaults::default();
-        let entries = self.settings.iter();
-        defaults.take(entries.filter(|entry| self.holds(entry, people)));
+        for entry in &self.settings {
+            defaults.take(entry, self.may_hold(entry, people));
+        }
         defaults
     }
     /// Add the settings for one command, which come after all the others.
-    pub fn command_defaults(&self, defaults: &mut Defaults, task: Task) {
-        defaults.take(self.settings.iter().filter(|entry| match &entry.scope {
-            Scope::Command(list) => last(list, &|what| what.covers(task)) == Some(true),
-            _ => false,
-        }));
-    }
-
-    /// Whether the last unrestricted rule for this target allows its commands.
-    pub fn allows_everything(&self, wish: &Wish) -> bool {
-        self.entries(wish.caller)
-            .flat_map(|spec| &spec.commands)
-            .filter(|command| command.allows_target(wish))
-            .filter_map(|command| Some(command.what.everything()? != command.negated))
-            .last()
-            == Some(true)
+    pub fn command_defaults(&self, defaults: &mut Defaults, task: Task) -> Result<(), Error> {
+        for entry in &self.settings {
+            if let Scope::Command(list) = &entry.scope {
+                let holds = |typed| {
+                    let said = say(list, task, typed)?;
+                    Ok(said.is_some_and(|(yes, _)| yes))
+                };
+                let (one, other) = (holds(false)?, holds(true)?);
+                defaults.take(entry, (one == other).then_some(one));
+            }
+        }
+        Ok(())
     }
 
     /// Of the rules that match, the last one decides.
-    pub fn decide<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Option<Grant<'a>> {
-        let (grant, allowed) = self.last_match(wish, task)?;
-        Some(grant).filter(|_| allowed)
+    pub fn decide<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Result<Option<Grant<'a>>, Error> {
+        let answer = self.last_match(wish, task)?;
+        Ok(answer
+            .filter(|(_, allowed)| *allowed)
+            .map(|(grant, _)| grant))
     }
     /// The last rule that matches, and whether it allows the call.
-    pub fn last_match<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Option<(Grant<'a>, bool)> {
-        let mut found = None;
-        for spec in self.entries(wish.caller) {
-            for command in &spec.commands {
-                if !command.allows_target(wish) {
+    ///
+    /// Two things can leave open which rule that is: a full name of this host
+    /// that is not known, and a command whose typed path and real path differ.
+    /// So the policy is judged once for each host that this could be, and in each
+    /// of them once by the real path and once by both paths. The call goes on
+    /// only if all of them allow it, and under what each of them asks for.
+    ///
+    /// An error is an expression that gave no answer, and it refuses the call.
+    pub fn last_match<'a>(&'a self, wish: &Wish<'a>, task: Task) -> Result<Answer<'a>, Error> {
+        let linked = matches!(task, Task::Run(real, typed, _) if real != typed);
+        let mut answers = Vec::new();
+        for typed in [false, true].into_iter().take(1 + usize::from(linked)) {
+            let mut found = Vec::new();
+            for spec in self.specs.iter().rev() {
+                if !self.names(spec, wish.caller) {
                     continue;
                 }
-                if let Some(yes) = command.what.covers(task) {
-                    found = Some((Grant { spec, command }, yes != command.negated));
+                let here = self.here(&spec.hosts);
+                if here == Some(false) {
+                    continue;
+                }
+                let Some(own) = self.last_command(spec, wish, task, typed)? else {
+                    continue;
+                };
+                found.push((spec, own));
+                // Nothing in front of this one can decide.
+                if here == Some(true) {
+                    break;
                 }
             }
+            let lists = found.iter().map(|(spec, _)| &spec.hosts[..]);
+            let Some(worlds) = self.worlds(lists) else {
+                let grant = found.into_iter().next().map(|(_, (grant, _))| grant);
+                return Ok(either(grant.map(|grant| (grant, false)), None));
+            };
+            answers.extend(worlds.iter().map(|world| {
+                let mut found = found.iter();
+                let own = found.find(|(spec, _)| self.fits(&spec.hosts, world));
+                own.map(|(_, answer)| answer.clone())
+            }));
         }
-        found
+        Ok(answers.into_iter().reduce(either).flatten())
+    }
+    /// The last command of a rule that matches, and whether it allows the call.
+    fn last_command<'a>(
+        &self,
+        spec: &'a Spec,
+        wish: &Wish,
+        task: Task,
+        typed: bool,
+    ) -> Result<Answer<'a>, Error> {
+        for command in spec.commands.iter().rev() {
+            if !command.allows_target(wish, self.fold) || !command.options.now() {
+                continue;
+            }
+            if let Some((yes, digests)) = command.what.matched(task, typed)? {
+                let tags = self.tags(spec, command, wish.caller);
+                let grant = Grant::new(spec, command, tags, digests);
+                return Ok(Some((grant, yes != command.negated)));
+            }
+        }
+        Ok(None)
     }
 }

@@ -21,4 +21,4 @@ one-user-only	run	unprivileged
 refuses-askpass	run	unprivileged
 refuses-chdir	run	unprivileged
 refuses-chroot	run	unprivileged
-refuses-timeout	run	unprivileged
+refuses-timeout	unsupported	privileged

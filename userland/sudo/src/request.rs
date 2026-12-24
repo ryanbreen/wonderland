@@ -26,6 +26,10 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
   -b, --background             run COMMAND in the background
   -C, --close-from=NUM         close the descriptors from NUM up, if allowed, and
                                  not those from the policy's limit up
+  -D, --chdir=DIRECTORY        run COMMAND in DIRECTORY, if allowed
+  -T, --command-timeout=TIME   end COMMAND after TIME, if allowed: a number of
+                                 seconds, or numbers with the units d, h, m,
+                                 and s, as in 1h30m
   -e, --edit                   edit each FILE instead of running a command
   -l, --list                   list the caller's rules, or check COMMAND
                                  against them; -ll shows more
@@ -46,8 +50,8 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
       --                       end the options
 ";
 pub const USAGE: &str = "\
-usage: sudo [-BbEHnPS] [-kN] [-C num] [-g group] [-p prompt] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
-usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-u user] file ...
+usage: sudo [-BbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
 usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
 usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V
 ";
@@ -65,6 +69,8 @@ the policy's editor setting.
   -C, --close-from=NUM         close the descriptors from NUM up for the editor,
                                  if allowed, and not those from the policy's
                                  limit up
+  -T, --command-timeout=TIME   end the editor after TIME, if allowed, and leave
+                                 the files as they are
   -k, --reset-timestamp        ignore a remembered authentication
   -N, --no-update              do not remember this authentication
   -n, --non-interactive        fail instead of asking for a password
@@ -77,7 +83,7 @@ the policy's editor setting.
       --                       end the options
 ";
 pub const EDIT_USAGE: &str = "\
-usage: sudoedit [-BkNnS] [-C num] [-g group] [-p prompt] [-u user] file ...
+usage: sudoedit [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
 usage: sudoedit -h | -V
 ";
 /// The options of sudo that sudoedit has too.
@@ -154,7 +160,7 @@ pub enum Shell {
     Caller,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Request {
     pub mode: Mode,
     pub user: Option<OsString>,
@@ -173,6 +179,10 @@ pub struct Request {
     pub preserve_groups: bool,
     /// -C
     pub close_from: Option<u32>,
+    /// -D
+    pub directory: Option<OsString>,
+    /// -T, in seconds.
+    pub timeout: Option<u32>,
     pub background: bool,
     pub bell: bool,
     pub stdin: bool,
@@ -184,16 +194,21 @@ pub struct Request {
     pub long: bool,
     /// sudo was asked to run sudoedit, which needs no sudo in front of it.
     pub indirect: bool,
+    /// There is no command, which is a mistake unless the policy has
+    /// `shell_noargs`.
+    pub bare: bool,
     pub command: Vec<OsString>,
 }
+/// What is wrong with such a call.
+pub const BARE: &str = "a command is required";
 
 /// Why a command line is not used.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// Show the usage too.
     Usage(OsString),
-    /// The default policy of sudoers(5) refuses this option.
-    Policy(&'static str),
+    /// The option, or its value, is no use.
+    Option(String),
 }
 fn usage<T>(why: impl Into<OsString>) -> Result<T, Refusal> {
     Err(Refusal::Usage(why.into()))
@@ -317,12 +332,13 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
     if matches!(mode, Mode::List | Mode::Validate | Mode::Reset) || edits {
         for name in [
             "background",
+            "chdir",
             "close-from",
             "preserve-env",
             "preserve-groups",
             "set-home",
         ] {
-            if has(name) && !(edits && name == "close-from") {
+            if has(name) && !(edits && ["chdir", "close-from"].contains(&name)) {
                 return usage(format!(
                     "the --{name} option may be used only when running a command"
                 ));
@@ -365,6 +381,17 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
                 }
             },
         },
+        directory: value("chdir")?,
+        timeout: match value("command-timeout")? {
+            None => None,
+            Some(text) => match text.to_str().and_then(bu_sudoers::seconds) {
+                Some(seconds) => Some(seconds),
+                None => {
+                    let text = text.to_string_lossy();
+                    return Err(Refusal::Option(format!("{text}: invalid timeout value")));
+                }
+            },
+        },
         background: has("background"),
         bell: has("bell"),
         stdin: has("stdin"),
@@ -373,38 +400,24 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         fresh: has("reset-timestamp"),
         long: seen.iter().filter(|(name, _)| *name == "list").count() > 1,
         indirect,
+        bare: mode == Mode::Run && !runs,
         command,
     };
-    let edits = mode == Mode::Edit;
-    for (name, why) in [
-        ("askpass", "no askpass program is available"),
-        (
-            "chdir",
-            if edits {
-                "you are not permitted to use the -D option with sudoedit"
-            } else {
-                "you are not permitted to use the -D option"
-            },
-        ),
-        (
-            "chroot",
-            if edits {
-                "you are not permitted to use the -R option with sudoedit"
-            } else {
-                "you are not permitted to use the -R option"
-            },
-        ),
-        (
-            "command-timeout",
-            "you are not permitted to use the -T option",
-        ),
-    ] {
-        if has(name) {
-            return Err(Refusal::Policy(why));
+    let with = if mode == Mode::Edit {
+        " with sudoedit"
+    } else {
+        ""
+    };
+    if has("askpass") {
+        return Err(Refusal::Option("no askpass program is available".into()));
+    }
+    for (name, letter) in [("chdir", 'D'), ("chroot", 'R')] {
+        if has(name) && (name == "chroot" || mode == Mode::Edit) {
+            let why = format!("you are not permitted to use the -{letter} option{with}");
+            return Err(Refusal::Option(why));
         }
     }
     match mode {
-        Mode::Run if !runs => return usage("a command is required"),
         Mode::Edit if !runs => return usage("a file is required"),
         Mode::Help | Mode::Version | Mode::List => {}
         _ if request.other.is_some() => {
@@ -486,6 +499,9 @@ mod tests {
     #[test]
     fn modes_and_conflicts() {
         let mode = |args: &[&str]| parse(&words(args)).map(|request| request.mode);
+        assert!(parse(&words(&["-n"])).unwrap().bare && parse(&words(&[])).unwrap().bare);
+        assert_eq!(parse(&words(&["-T1m", "ls"])).unwrap().timeout, Some(60));
+        assert!(matches!(mode(&["-T", "x", "ls"]), Err(Refusal::Option(_))));
         assert_eq!(mode(&["-h"]), Ok(Mode::Help));
         assert_eq!(mode(&["-k"]), Ok(Mode::Reset));
         assert_eq!(mode(&["-k", "ls"]), Ok(Mode::Run));
@@ -501,8 +517,6 @@ mod tests {
             &["-U", "a", "ls"],
             &["-h", "box", "ls"],
             &["-iE"],
-            &["-n"],
-            &[],
             &["--preserve-env=A=1", "ls"],
         ] {
             assert!(matches!(mode(bad), Err(Refusal::Usage(_))), "{bad:?}");
@@ -550,14 +564,16 @@ mod tests {
     #[test]
     fn options_of_a_run_need_one() {
         let mode = |args: &[&str]| parse(&words(args)).map(|request| request.mode);
-        for option in ["-b", "-E", "--preserve-env=A", "-H", "-P"] {
+        for option in ["-b", "-D/", "-E", "--preserve-env=A", "-H", "-P"] {
             for other in ["-l", "-v", "-k"] {
                 let got = mode(&[other, option]);
                 assert!(matches!(got, Err(Refusal::Usage(_))), "{other} {option}");
             }
             assert_eq!(mode(&["-k", option, "ls"]), Ok(Mode::Run));
         }
-        let listing = ["-lkNnSB", "-g", "a", "-h", "b", "-p", "c", "-U", "d", "-u", "e"];
+        let listing = [
+            "-lkNnSB", "-g", "a", "-h", "b", "-p", "c", "-U", "d", "-u", "e",
+        ];
         assert_eq!(mode(&listing), Ok(Mode::List));
         assert_eq!(mode(&["-vkNnSB", "-p", "c"]), Ok(Mode::Validate));
     }

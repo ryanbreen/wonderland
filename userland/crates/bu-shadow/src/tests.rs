@@ -1,6 +1,18 @@
 use super::*;
 use std::os::unix::{ffi::OsStringExt, fs::PermissionsExt};
 
+/// A name for a folder of this run in the build's own `tmp`, where one that a
+/// killed run leaves is in nobody's way. The test program is two folders below.
+pub(crate) fn scratch(label: &str) -> PathBuf {
+    let program = std::env::current_exe().unwrap();
+    let base = match program.ancestors().nth(3) {
+        Some(build) => build.join("tmp"),
+        None => std::env::temp_dir(),
+    };
+    fs::create_dir_all(&base).unwrap();
+    base.join(format!("test-{label}-{}", std::process::id()))
+}
+
 struct Fixture(PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -9,9 +21,7 @@ impl Drop for Fixture {
 }
 impl Fixture {
     fn new(label: &str) -> Self {
-        let root = std::env::current_dir()
-            .unwrap()
-            .join(format!("test-{label}-{}", std::process::id()));
+        let root = scratch(label);
         fs::create_dir(&root).unwrap();
         let f = Self(root);
         for dir in ["etc", "home", "bin"] {

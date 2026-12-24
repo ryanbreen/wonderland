@@ -1,0 +1,5 @@
+policy:1:1: netgroups are not supported
+policy:2:18: the setting "set_utmp" is not supported
+policy:2:30: the setting "runchroot" is not supported
+policy:3:4: netgroups are not supported
+policy:4:1: groups of other databases are not supported
