@@ -49,6 +49,11 @@ const RANGE: Error = (
     33,
     "HTTP server does not seem to support byte ranges. Cannot resume.",
 );
+/// The original asks for the wrong part of the body then.
+const HEADED: Error = (
+    36,
+    "The file starts with the headers of -i, so its size does not tell where to resume",
+);
 pub(crate) const LARGE: Error = (63, "Maximum file size exceeded");
 const STOPPED: Error = (
     42,
@@ -435,6 +440,16 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     let mut sink = Sink::new(opts, name, guard, how);
     sink.waits = own;
     sink.exact = opts.get("continue-at") == Some(b"-") && upload.is_none();
+    let begins = |name: &OsString| {
+        let mut start = Vec::new();
+        let file = File::open(name).ok()?;
+        file.take(5).read_to_end(&mut start).ok()?;
+        Some(start == b"HTTP/")
+    };
+    sink.headed = resume > Some(0)
+        && sink.exact
+        && opts.has("include")
+        && sink.name.as_ref().and_then(begins) == Some(true);
     Ok(Some((upload, sink)))
 }
 /// Every end of a line as CR LF.
@@ -648,6 +663,9 @@ impl Try<'_, '_> {
         self.info.hop = self.info.start;
         let limit = duration(opts.get("max-time"))?;
         self.deadline = limit.and_then(|limit| self.info.start.checked_add(limit));
+        if self.sink.headed {
+            return Err(HEADED);
+        }
         let through = address::gateway(opts, &self.job.url)?;
         let text = through.as_deref().unwrap_or(&self.job.url);
         let parts = Parts::read(Some(opts), text);

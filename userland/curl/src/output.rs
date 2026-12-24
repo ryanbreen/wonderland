@@ -62,8 +62,11 @@ pub(crate) struct Sink<'a> {
     /// How many of the next bytes the output has already, for -C with a server
     /// that sends all of them.
     pub(crate) skip: u64,
-    /// Whether some of those came.
+    /// Whether the source is there, or some of those bytes.
     skipped: bool,
+    /// Whether the file starts with headers, so that its length does not tell
+    /// how much of the body it has.
+    pub(crate) headed: bool,
 }
 impl<'a> Sink<'a> {
     pub(crate) fn new(opts: &'a Options, name: Option<OsString>, guard: bool, how: How) -> Self {
@@ -81,6 +84,7 @@ impl<'a> Sink<'a> {
             before: Vec::new(),
             skip: 0,
             skipped: false,
+            headed: false,
         }
     }
     /// Whether this wrote all that a regular file holds. A device or a FIFO is
@@ -103,6 +107,10 @@ impl<'a> Sink<'a> {
             Ok(meta) if meta.len() == offset => Ok(()),
             _ => Err(CHANGED),
         }
+    }
+    /// The source is there, even if it holds nothing.
+    pub(crate) fn begins(&mut self) {
+        self.skipped = true;
     }
     /// Take the name that the server gives. No file gives way to it.
     pub(crate) fn rename(&mut self, name: OsString) {

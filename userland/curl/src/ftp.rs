@@ -734,7 +734,7 @@ fn pret(opts: &Options, c: &mut Control, verb: &[u8], file: Option<&[u8]>) -> Re
 fn header(this: &mut Try, file: &[u8], c: &mut Control) -> Result<()> {
     let opts = this.opts;
     if file.is_empty() {
-        return Ok(());
+        return this.sink.finish();
     }
     let mut headers = Vec::new();
     let modified = c.send(b"MDTM", Some(file))?;
@@ -788,7 +788,7 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
         false,
     );
     c.finish(input.data);
-    this.info.size = written.get();
+    this.info.size = *copied.as_ref().unwrap_or(&written.get());
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
     if c.reply()?[0] != b'2' {
@@ -1031,5 +1031,6 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     let result = bu_tftp::get(&addresses, &name, binary, counted, terms, patience);
     this.info.size = written.get();
     result.map_err(|e| this.sink.cause(quiet(tftp_error(e))))?;
+    this.sink.begins();
     this.sink.finish()
 }

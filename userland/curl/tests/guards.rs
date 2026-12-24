@@ -565,6 +565,46 @@ fn a_redirect_from_http_to_ftp_keeps_what_the_first_one_settled() {
     assert_eq!(head(&dir.read("f")), "0123456789");
 }
 
+#[test]
+fn a_file_with_headers_does_not_tell_where_to_resume() {
+    let dir = Dir::new("headed");
+    let to = ftp(b"0123456789", true) + "/f";
+    let (url, _) = site(move |_| reply("302 Found", &format!("Location: {to}\r\n"), ""));
+    let had = b"HTTP/1.1 302 Found\r\n\r\n0123";
+    dir.write("f", had);
+    let resume = ["-L", "-C", "-", "-o", "f", &url];
+    let out = dir.curl(&[&["-i"][..], &resume].concat());
+    assert_eq!(out.status.code(), Some(36), "{out:?}");
+    assert_eq!(dir.read("f"), had);
+    dir.write("f", "0123");
+    let out = dir.curl(&[&["-i"][..], &resume].concat());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(dir.read("f").ends_with(b"456789"));
+}
+
+#[test]
+fn a_resumed_file_gets_nothing_from_an_empty_source() {
+    let dir = Dir::new("empty");
+    let port = listen(|stream| drop(BufReader::new(&stream).read_line(&mut String::new())));
+    dir.write("f", "0123");
+    let url = format!("gopher://127.0.0.1:{port}/0x");
+    let out = dir.curl(&["-C", "-", "-o", "f", &url]);
+    assert_eq!(out.status.code(), Some(36), "{out:?}");
+    assert_eq!(dir.read("f"), b"0123");
+}
+
+#[test]
+fn a_telnet_server_writes_nothing_to_the_terminal_of_the_trace() {
+    let dir = Dir::new("tame");
+    let port = listen(|stream| {
+        let text = b"\xff\xfa\x18\x00\x1b]0;x\x07\xff\xf0";
+        (&stream).write_all(text).unwrap();
+    });
+    let out = dir.curl(&["-v", &format!("telnet://127.0.0.1:{port}")]);
+    let told = String::from_utf8_lossy(&out.stderr);
+    assert!(told.contains("\".]0;x.\""), "{told}");
+}
+
 /// An IMAP server with one message, and what it hears.
 fn imap() -> (String, Log) {
     let log = Log::default();

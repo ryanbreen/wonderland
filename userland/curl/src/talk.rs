@@ -520,6 +520,7 @@ impl Talk {
     }
     /// Take all that comes until the server ends the connection.
     pub(crate) fn rest(&mut self, this: &mut Try) -> Result<()> {
+        this.sink.begins();
         self.stream(this, &mut |bytes, out| {
             trace::got(bytes);
             out.extend(bytes);
@@ -534,6 +535,7 @@ impl Talk {
     pub(crate) fn body(&mut self, this: &mut Try, size: u64) -> Result<()> {
         meter::expect(Some(size));
         this.info.expected = Some(size);
+        this.sink.begins();
         let mut left = size;
         if left == 0 {
             return Ok(());

@@ -970,8 +970,12 @@ length as the local file succeeds without appending. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
 Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
 command leaves OFFSET bytes of that out, and ends with status 36 when there are not so
-many. The original curl appends all of it, so the file gets its start twice. The offset
+many, as with a source that is empty. The original curl appends all of it, so the file gets its start twice. The offset
 means nothing to telnet and to a WebSocket, whose output goes to the end of the file.
+A file that starts with the headers of
+.B \-i
+does not tell where to resume, so a dash with both ends with status 36 and leaves that file alone.
+The original counts the headers as a part of the source, and spoils the file.
 Combining this option with \-r is unsupported.
 .TP
 .B \-i, \-\-include
@@ -1151,7 +1155,9 @@ sends it, so a URL from somewhere else could give commands to a server of anothe
 your network. A telnet server that asks for a type of terminal or a display that no
 .B \-t
 names gets no answer, where the original curl crashes. A command right after a
-carriage return counts, and is not a part of the output.
+carriage return counts, and is not a part of the output. In the parameters of an option,
+.B \-v
+shows a dot for each control character.
 .PP
 The original has more protocols: ldap, ldaps, mqtt, rtmp, rtsp, scp, sftp, smb, and smbs. A URL
 with one of them ends with status 1.
