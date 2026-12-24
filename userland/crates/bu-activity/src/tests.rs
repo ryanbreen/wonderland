@@ -195,3 +195,29 @@ fn summary_reports_errors_other_than_a_missing_file() {
     assert!(run(&unreadable).is_err());
     fs::remove_dir_all(dir).unwrap();
 }
+#[test]
+fn a_partition_is_found_by_its_own_name() {
+    let dir = scratch("block");
+    for name in ["vda/vda1", "vda/vda2", "vda/queue", "vdb"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    for name in ["vda", "vda/vda1", "vda/vda2", "vdb"] {
+        let stat = "1 0 8 1 1 0 8 1 0 1 1\n";
+        fs::write(dir.join(name).join("stat"), stat).unwrap();
+    }
+    let names = |words: &[&str]| {
+        let words = words.iter().map(OsString::from).collect();
+        let options = disk::Options::parse(words).unwrap();
+        let mut names: Vec<_> = disk::block_devices(&dir, &options)
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| String::from_utf8(name).unwrap())
+            .collect();
+        names.sort();
+        names.join(" ")
+    };
+    assert_eq!(names(&["-d", "vda1"]), "vda vda1 vdb");
+    assert_eq!(names(&["-d", "-p", "vda"]), "vda vda1 vda2 vdb");
+    assert_eq!(names(&["-d", "vda"]), "vda vdb");
+    fs::remove_dir_all(dir).unwrap();
+}

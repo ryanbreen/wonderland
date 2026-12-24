@@ -6,7 +6,7 @@ use std::time::Instant;
 type Group = (Option<Vec<u8>>, Vec<Vec<u8>>);
 
 #[derive(Default)]
-struct Options {
+pub(super) struct Options {
     cpu: bool,
     disk: bool,
     extended: bool,
@@ -38,7 +38,7 @@ struct Options {
 }
 
 impl Options {
-    fn parse(args: Vec<OsString>) -> Result<Self> {
+    pub(super) fn parse(args: Vec<OsString>) -> Result<Self> {
         let mut o = Self {
             decimals: 2,
             groups: vec![(None, Vec::new())],
@@ -218,18 +218,29 @@ fn within(name: &[u8], disk: &[u8]) -> bool {
     })
 }
 /// sysfs(5): the whole devices under /sys/block, which has those that /proc/diskstats
-/// leaves out because they have never been used. A slash in a name is a ! there.
-fn block_devices(block: &Path, partitions: &[Vec<u8>]) -> Result<Table> {
+/// leaves out because they have never been used. A slash in a name is a ! there. A disk's
+/// partitions are below it, and come along when they or -p with the disk asks for them.
+pub(super) fn block_devices(block: &Path, o: &Options) -> Result<Table> {
+    let there = |names: &[Vec<u8>]| -> Vec<Vec<u8>> {
+        let mut names = names.to_vec();
+        for b in names.iter_mut().flatten().filter(|b| **b == b'/') {
+            *b = b'!';
+        }
+        names
+    };
+    let whole = there(o.partitions.as_deref().unwrap_or_default());
+    let named = [there(&o.named()), whole.clone()].concat();
     let mut table = Table::new();
     for item in fs::read_dir(block)?.flatten() {
         let disk = item.file_name().as_bytes().to_vec();
         let Ok(row) = stat_file(&item.path().join("stat")) else {
             continue;
         };
-        if partitions.contains(&disk) {
+        let every = whole.contains(&disk);
+        if every || named.iter().any(|n| *n != disk && n.starts_with(&disk)) {
             for part in fs::read_dir(item.path())?.flatten() {
                 let name = part.file_name().as_bytes().to_vec();
-                if name.starts_with(&disk) {
+                if name.starts_with(&disk) && (every || named.contains(&name)) {
                     if let Ok(row) = stat_file(&part.path().join("stat")) {
                         table.push((name, row));
                     }
@@ -266,7 +277,7 @@ fn read(o: &Options, p: &Proc) -> Result<Table> {
     };
     // Without a readable sysfs the counters are those of proc(5) alone.
     let devices = (o.directory.is_none() && !p.native() && !every)
-        .then(|| block_devices(&block, o.partitions.as_deref().unwrap_or_default()).ok())
+        .then(|| block_devices(&block, o).ok())
         .flatten();
     let mut table = match &o.directory {
         Some(dir) => whole(directory(dir)?),
@@ -459,13 +470,15 @@ fn rows(o: &Options, now: &Table, old: &BTreeMap<Vec<u8>, Disk>) -> Vec<(Vec<u8>
                 .filter(|(_, value)| listed || value.iter().any(|&n| n != 0))
                 .collect()
         } else {
-            names
-                .iter()
-                .filter_map(|name| now.iter().find(|(n, _)| n == name))
-                .chain(now.iter().filter(|(name, _)| {
-                    o.partitions.is_some() && !names.contains(name) && group.is_none()
-                }))
-                .collect()
+            // Only a group keeps the order of its operands.
+            let find = |name| now.iter().find(|(n, _)| n == name);
+            match group {
+                Some(_) => names.iter().filter_map(find).collect(),
+                None => now
+                    .iter()
+                    .filter(|(name, _)| o.partitions.is_some() || names.contains(name))
+                    .collect(),
+            }
         };
         let mut sum = [0u64; 17];
         let mut count = 0.;
