@@ -195,9 +195,16 @@ one in FILE. A file that is missing or empty asks for everything. These take a
 single URL. The tag goes to the file once the transfer has succeeded, and that of
 an HTTP error does not.
 .TP
-.B \-\-compressed, \-\-tr\-encoding
-Ask for a gzip or deflate body, and decompress it. The second asks for a
-transfer coding instead.
+.B \-\-compressed
+Ask for a body in deflate, gzip, br (brotli), or zstd, and decompress it. A server
+can apply up to four codings, one over another, and their names can stand in
+several fields. Anything else ends with status 61. A zstd frame or a brotli stream
+can ask for a window of 128 or 16 MiB, and that is the most memory it takes, twice
+over for brotli.
+.TP
+.B \-\-tr\-encoding
+Ask for a transfer coding, and undo it. Without this option, a reply that has
+one other than chunked ends with status 61.
 .TP
 .B \-\-raw
 Write the body as it arrives, with its chunks and its compression.
@@ -932,10 +939,16 @@ sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
 35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
-verification, 61 for an unknown compression, 63 for a file that is too large, 64
+verification, 61 for a compression that is unknown or broken, 63 for a file that is too large, 64
 for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
+Compressed data that end too early give status 18, though the body has the length
+that the server named. The original curl reports success, and what is missing
+goes unseen. A gzip body can have several members, as gzip(1) writes them, where the
+original stops after the first one with status 23. Decompressed gzip and deflate data go out in
+parts of 128 KiB, so a stream of events shows late, even with \-N.
+.PP
 Up to five connections stay open for later requests. One that holds bytes past
 the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, interim replies of
@@ -996,7 +1009,7 @@ Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
 4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
-RFC 7914, RFC 8018, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

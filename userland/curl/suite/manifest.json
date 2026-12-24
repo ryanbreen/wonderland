@@ -2324,6 +2324,184 @@
       }
     },
     {
+      "id": "site-packed-kinds",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/offers",
+        "http://127.0.0.1:29416/packed/br",
+        "http://127.0.0.1:29416/packed/zstd",
+        "http://127.0.0.1:29416/packed/br,gzip"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-names",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed/X-Gzip",
+        "http://127.0.0.1:29416/packed/identity,BR",
+        "http://127.0.0.1:29416/packed/br,none",
+        "http://127.0.0.1:29416/packed/identity,identity,none,br"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed/x-br"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-many",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed/none,none,none,none,br"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-wrong",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed/zstd,br"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-more",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/packed-more"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-coded-kinds",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--tr-encoding",
+        "http://127.0.0.1:29416/offers",
+        "http://127.0.0.1:29416/coded/br",
+        "http://127.0.0.1:29416/coded/closed",
+        "http://127.0.0.1:29416/coded"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-coded-unasked",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--compressed",
+        "http://127.0.0.1:29416/coded/br"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-coded-late",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "--tr-encoding",
+        "http://127.0.0.1:29416/coded/late"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-coded-late-unasked",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-w",
+        "%{http_code} %{size_download} %{errormsg}\\n",
+        "http://127.0.0.1:29416/coded/late"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-target",
       "argv": [
         "--no-progress-meter",

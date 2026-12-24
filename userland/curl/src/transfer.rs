@@ -23,7 +23,7 @@ use bu_http::{
     cookies::{Dialect, Jar},
     date, h2,
     url::{Scheme, Url},
-    Paced, Response,
+    Paced, Response, Undecoded,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -72,18 +72,24 @@ pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(broken) = super::shown::broken(&e) {
         return broken;
     }
+    if let Some(coded) = undecoded(&e) {
+        let status = match coded {
+            Undecoded::More => 23,
+            Undecoded::Cut => 18,
+            _ => 61,
+        };
+        return message(status, coded.to_string());
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
         io::ErrorKind::ConnectionReset => (56, "Recv failure: Connection reset by peer"),
-        _ if e
-            .get_ref()
-            .is_some_and(|e| e.is::<bu_http::UnknownCoding>()) =>
-        {
-            (61, "Unrecognized content encoding type")
-        }
         _ => (56, "failure receiving data"),
     }
+}
+/// What was wrong with the codings of a reply.
+fn undecoded(e: &io::Error) -> Option<&Undecoded> {
+    e.get_ref()?.downcast_ref()
 }
 pub(crate) fn sending(e: io::Error) -> Error {
     if let Some(broken) = super::shown::broken(&e) {
@@ -1321,14 +1327,13 @@ impl Try<'_, '_> {
                     break Ok(consumed.get());
                 }
             }
-        } else if decoded {
-            reply.copy_decoded(&mut tap, &mut paced)
         } else {
-            reply.copy_body(&mut tap, &mut paced)
+            reply.copy_decoded(&mut tap, &mut paced, decoded, opts.has("tr-encoding"))
         };
         let consumed = consumed.get();
         self.info.size = match &result {
             Ok(size) => *size,
+            Err(e) if undecoded(e).is_some_and(|e| *e != Undecoded::Cut) => 0,
             Err(_) => length.map_or(written.get(), |all| consumed.min(all)),
         };
         result.map(drop).map_err(|error| {
