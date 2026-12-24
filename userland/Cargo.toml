@@ -86,6 +86,9 @@ opt-level = 3
 [profile.release.package.unexpand]
 opt-level = 3
 
+[profile.release.package.uniq]
+opt-level = 3
+
 [profile.release.package.wc]
 opt-level = 3
 
