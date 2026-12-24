@@ -198,6 +198,9 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
         let mut env = launch::login_env(&account, &Config::default(), Some("breenix"), |_| true);
         env.insert("SHELL".into(), shell.clone());
         status = Start {
+            noexec: false,
+            shell_scripts: false,
+            ended: None,
             name: NAME,
             account: &account,
             umask: LoginDefs::read(root()).umask,

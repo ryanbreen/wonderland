@@ -1,0 +1,22 @@
+Usage: sudoedit [OPTION]... FILE...
+Edit each FILE as another user, root by default, if /etc/sudoers allows it. The
+editor runs with your own rights on copies, and what changed is written back. It
+is the one that SUDO_EDITOR, VISUAL, or EDITOR names, or else the first one in
+the policy's editor setting.
+
+  -u, --user=USER              open the files as USER, a name or #UID
+  -g, --group=GROUP            open them with the primary group GROUP, a name or
+                                 #GID
+  -C, --close-from=NUM         close the descriptors from NUM up for the editor,
+                                 if allowed, and not those from the policy's
+                                 limit up
+  -k, --reset-timestamp        ignore a remembered authentication
+  -N, --no-update              do not remember this authentication
+  -n, --non-interactive        fail instead of asking for a password
+  -p, --prompt=PROMPT          ask with PROMPT; %H, %h, %p, %U, %u, and %% are
+                                 replaced
+  -S, --stdin                  read the password from standard input
+  -B, --bell                   ring the bell with the prompt
+  -h, --help                   show this help and exit
+  -V, --version                show version information and exit
+      --                       end the options

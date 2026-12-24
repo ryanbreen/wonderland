@@ -1,7 +1,7 @@
 //! The policy language: what parses, which rule decides, and that the one
 //! migration of the old policy keeps its decisions.
-use bu_sudoers::{load, Error, Listing, Person, Policy, Wish};
 use bu_accounts::policy::{parse_policy, translate, Who};
+use bu_sudoers::{load, Error, Lecture, Listing, Person, Policy, Tag, Task, Wish};
 use std::{
     ffi::OsString,
     fs,
@@ -48,9 +48,11 @@ fn decide(
         group: None,
     };
     let mut defaults = policy.defaults(Some((caller, target)));
-    policy.command_defaults(&mut defaults, Path::new(command), &words(args));
+    let args = words(args);
+    let task = Task::Run(Path::new(command), &args);
+    policy.command_defaults(&mut defaults, task);
     policy
-        .decide(&wish, Path::new(command), &words(args))
+        .decide(&wish, task)
         .map(|grant| grant.needs_password(&defaults))
 }
 
@@ -58,23 +60,33 @@ fn decide(
 fn what_is_not_supported_or_not_correct_refuses_the_policy() {
     for (text, at, why) in [
         ("ua ALL=/nowhere/a\nua ALL", (2, 7), "'=' was expected"),
-        ("ua 10.0.0.1=ALL", (1, 4), "host addresses"),
-        ("ua ALL, !10.0.0.0/8=ALL", (1, 10), "host addresses"),
+        ("ua 10.0.0=ALL", (1, 4), "address is not correct"),
+        (
+            "ua ALL, !10.0.0.0/33=ALL",
+            (1, 10),
+            "address is not correct",
+        ),
+        ("ua 10.0.0.0/0=ALL", (1, 4), "address is not correct"),
+        ("ua ::1/129=ALL", (1, 4), "address is not correct"),
         ("ua +net=ALL", (1, 4), "netgroups"),
         ("ua ALL=relative", (1, 8), "absolute path"),
         ("ua ALL=/nowhere/a b=c", (1, 20), "needs a backslash"),
         ("ua ALL=(root ALL", (1, 14), "')' was expected"),
-        ("ua ALL=NOEXEC: ALL", (1, 8), "NOEXEC is not supported"),
+        (
+            "ua ALL=INTERCEPT: ALL",
+            (1, 8),
+            "INTERCEPT is not supported",
+        ),
+        (
+            "ua ALL=LOG_OUTPUT: ALL",
+            (1, 8),
+            "LOG_OUTPUT is not supported",
+        ),
         ("ua ALL=CWD=/ ALL", (1, 8), "CWD is not supported"),
         (
             "ua ALL=sha224:00 /nowhere/a",
             (1, 8),
             "sha224 is not supported",
-        ),
-        (
-            "ua ALL=sudoedit /nowhere/a",
-            (1, 8),
-            "sudoedit is not supported",
         ),
         ("ua ALL=/nowhere/a ^x$", (1, 19), "regular expressions"),
         (
@@ -85,11 +97,27 @@ fn what_is_not_supported_or_not_correct_refuses_the_policy() {
         ("User_Alias a = ua", (1, 12), "name of an alias"),
         ("User_Alias A = ua : ALL = ub", (1, 21), "reserved word ALL"),
         ("Cmnd_Alias A = NOPASSWD: /n/a", (1, 26), "name of an alias"),
-        ("Host_Alias A = x\nHost_Alias A = y", (2, 12), "defined at /nowhere/sudoers:1:12"),
+        (
+            "Host_Alias A = x\nHost_Alias A = y",
+            (2, 12),
+            "defined at /nowhere/sudoers:1:12",
+        ),
         // What an exclusion names has to exist.
-        ("ua ALL=ALL, !SHELLS", (1, 14), "Cmnd_Alias \"SHELLS\" referenced"),
-        ("User_Alias A = ua\nua ALL=(A) ALL", (2, 9), "Runas_Alias \"A\" referenced"),
-        ("User_Alias A = B : B = A\nA ALL=ALL", (1, 20), "cycle in User_Alias \"A\""),
+        (
+            "ua ALL=ALL, !SHELLS",
+            (1, 14),
+            "Cmnd_Alias \"SHELLS\" referenced",
+        ),
+        (
+            "User_Alias A = ua\nua ALL=(A) ALL",
+            (2, 9),
+            "Runas_Alias \"A\" referenced",
+        ),
+        (
+            "User_Alias A = B : B = A\nA ALL=ALL",
+            (1, 20),
+            "cycle in User_Alias \"A\"",
+        ),
         ("+net ALL=ALL", (1, 1), "netgroups"),
         ("#4294967295 ALL=ALL", (1, 1), "numeric ID"),
         ("\"ua ALL=ALL", (1, 1), "unclosed quote"),
@@ -107,6 +135,14 @@ fn what_is_not_supported_or_not_correct_refuses_the_policy() {
             "number of minutes",
         ),
         ("Defaults secure_path=bin", (1, 10), "absolute paths"),
+        ("Defaults closefrom=2", (1, 10), "at least 3"),
+        (
+            "Defaults lecture=sometimes",
+            (1, 10),
+            "never, once, or always",
+        ),
+        ("Defaults syslog=mail", (1, 10), "facility"),
+        ("Defaults mailerpath=sendmail", (1, 10), "absolute path"),
         ("Defaults env_reset=1", (1, 10), "takes no value"),
         ("@incldue /x", (1, 1), "unknown directive"),
     ] {
@@ -172,7 +208,9 @@ fn runas_lists_cover_users_and_groups() {
             target: target.unwrap_or(&ua),
             group: group.map(|(name, gid)| (name.as_bytes(), gid)),
         };
-        rules.decide(&wish, Path::new("/nowhere/a"), &[]).is_some()
+        rules
+            .decide(&wish, Task::Run(Path::new("/nowhere/a"), &[]))
+            .is_some()
     };
     let zero = root();
     assert!(ask("", Some(&zero), None) && ask("", Some(&zero), Some(("root", 0))));
@@ -255,7 +293,9 @@ fn commands_match_by_real_directory_pattern_and_arguments() {
     };
     let bytes = |b: &[u8]| OsString::from_vec(b.to_vec());
     let allowed = |path: &[u8], args: &[OsString]| {
-        rules.decide(&wish, Path::new(&bytes(path)), args).is_some()
+        rules
+            .decide(&wish, Task::Run(Path::new(&bytes(path)), args))
+            .is_some()
     };
     assert!(
         allowed(b"/n/\xff", &[])
@@ -358,7 +398,12 @@ fn aliases_stand_for_their_members() {
     assert_eq!(ask(text, &ua, "/n/c"), None);
     assert_eq!(ask(text, &ub, "/n/b"), None);
     // The last member that matches is the answer of the alias, and ! turns it.
-    for (users, allowed) in [("A", false), ("!A", true), ("ALL, A", false), ("ub, !A", true)] {
+    for (users, allowed) in [
+        ("A", false),
+        ("!A", true),
+        ("ALL, A", false),
+        ("ub, !A", true),
+    ] {
         let text = format!("User_Alias A = ALL, !ua\n{users} ALL=ALL");
         assert_eq!(ask(&text, &ua, "/n/a").is_some(), allowed, "{text}");
     }
@@ -401,6 +446,130 @@ fn host_lists_choose_the_rules() {
     }
 }
 
+/// Each answer is the reference's, on a machine with these interfaces.
+#[test]
+fn hosts_can_be_addresses_and_networks() {
+    let ua = person("ua", 2001, &[]);
+    let networks = [
+        ("10.77.1.130", "255.255.255.128"),
+        ("172.31.9.9", "255.255.255.255"),
+        ("2001:db8:1::5", "ffff:ffff:ffff:ffff::"),
+    ];
+    for (hosts, allowed) in [
+        ("10.77.1.130", true),
+        ("10.77.1.128", true),
+        ("10.77.1.0", false),
+        ("10.77.1.129", false),
+        ("10.77.1.0/24", true),
+        ("10.77.1.5/24", true),
+        ("10.77.1.130/255.255.255.255", true),
+        ("10.0.0.0/255.0.255.0", false),
+        ("11.0.0.0/8", false),
+        ("172.31.9.0/24", true),
+        ("\"10.77.1.130\"", false),
+        ("10.77.1.13?", false),
+        ("2001:db8:1::5", true),
+        ("2001:DB8:1:0::5", true),
+        ("2001:db8:1::", true),
+        ("2001:db8:1::9", false),
+        ("2001:db8:1::9/64", true),
+        ("2001:db8:1::/ffff:ffff:ffff:ffff::", true),
+        ("2001:db8:2::/48", false),
+        ("::1", false),
+        ("ALL, !10.0.0.0/8", false),
+        ("ALL, !11.0.0.0/8", true),
+    ] {
+        let mut rules = policy(&format!("ua {hosts}=ALL"));
+        assert_eq!(rules.addressed, !hosts.contains(['"', '?']), "{hosts}");
+        rules.networks = networks
+            .map(|(address, mask)| (address.parse().unwrap(), mask.parse().unwrap()))
+            .into();
+        let found = decide(&rules, &ua, &root(), "/n/a", &[]);
+        assert_eq!(found.is_some(), allowed, "{hosts}");
+        assert!(rules.knows(&ua) && !rules.knows(&root()));
+    }
+}
+
+/// Each decision is the reference's, but for wildcards, which do not match the
+/// names `.` and `..` here.
+#[test]
+fn sudoedit_has_rules_of_its_own() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    for (rule, files, allowed) in [
+        ("ALL", "/n/a", true),
+        ("/usr/bin/sudoedit", "/n/a", true),
+        ("sudoedit", "/n/a /n/b", true),
+        ("sudoedit /n/a", "/n/a", true),
+        ("sudoedit /n/a", "/n/b", false),
+        ("sudoedit /n/a", "/n/a /n/a", false),
+        ("sudoedit /n/a /n/b", "/n/a /n/b", true),
+        ("sudoedit /n/*", "/n/a", true),
+        ("sudoedit /n/*", "/n/a/b", false),
+        ("sudoedit /n/*", "/n/..", false),
+        ("sudoedit /n/*/b", "/n/../b", false),
+        ("sudoedit \"\"", "/n/a", false),
+        ("/n/*", "/n/a", false),
+        ("ALL, !sudoedit", "/n/a", false),
+    ] {
+        let rules = policy(&format!("ua ALL={rule}"));
+        let files: Vec<OsString> = files.split(' ').map(OsString::from).collect();
+        let found = rules.decide(&wish, Task::Edit(&files));
+        assert_eq!(found.is_some(), allowed, "{rule}");
+    }
+    // The files it may open are no arguments of a program.
+    let args = words(&["/n/a"]);
+    let program = Task::Run(Path::new("/usr/bin/sudoedit"), &args);
+    assert!(policy("ua ALL=sudoedit").decide(&wish, program).is_none());
+}
+
+#[test]
+fn tags_and_settings_say_how_a_command_runs() {
+    let (ua, zero) = (person("ua", 2001, &[]), root());
+    let wish = Wish {
+        usual: Some(0),
+        caller: &ua,
+        target: &zero,
+        group: None,
+    };
+    let rules = policy(
+        "Defaults noexec, sudoedit_follow, mail_always, mail_no_perms, lecture\n\
+         ua ALL=/n/a, EXEC: NOFOLLOW: NOMAIL: /n/b, NOEXEC: MAIL: /n/c, NOINTERCEPT: !/n/d\n",
+    );
+    let ask = |command: &str| {
+        let (grant, allowed) = rules
+            .last_match(&wish, Task::Run(Path::new(command), &[]))
+            .unwrap();
+        let mut defaults = rules.defaults(None);
+        assert_eq!(defaults.lecture, Lecture::Once);
+        grant.mail(&mut defaults);
+        (
+            allowed,
+            grant.noexec(&defaults),
+            grant.follow(&defaults),
+            [
+                defaults.mail_always,
+                defaults.mail_all_cmnds,
+                defaults.mail_no_perms,
+            ],
+        )
+    };
+    assert_eq!(ask("/n/a"), (true, true, true, [true, false, true]));
+    assert_eq!(ask("/n/b"), (true, false, false, [false; 3]));
+    assert_eq!(ask("/n/c"), (true, true, false, [true; 3]));
+    // A rule that forbids a command has tags too.
+    assert_eq!(ask("/n/d"), (false, true, false, [true; 3]));
+    assert_eq!(
+        rules.specs[0].commands[3].tags.get(Tag::Intercept),
+        Some(false)
+    );
+}
+
 /// Entries hold in their order, and those for a command after all others.
 #[test]
 fn defaults_can_be_for_some_calls_only() {
@@ -417,15 +586,23 @@ fn defaults_can_be_for_some_calls_only() {
         ("Defaults!/n/a !authenticate", false),
         ("Defaults!/n/b, C !authenticate", false),
         ("Defaults:ua !authenticate\nDefaults authenticate", true),
-        ("Defaults!/n/a !authenticate\nDefaults:ua authenticate", false),
+        (
+            "Defaults!/n/a !authenticate\nDefaults:ua authenticate",
+            false,
+        ),
     ] {
         let text = format!("Cmnd_Alias C = /n/a\n{text}\nua ALL=ALL, C");
-        assert_eq!(decide(&policy(&text), &ua, &root(), "/n/a", &[]), Some(asks), "{text}");
+        assert_eq!(
+            decide(&policy(&text), &ua, &root(), "/n/a", &[]),
+            Some(asks),
+            "{text}"
+        );
     }
     // A tag is stronger than the setting.
     let text = "Defaults !authenticate\nua ALL=PASSWD: ALL";
     assert_eq!(decide(&policy(text), &ua, &root(), "/n/a", &[]), Some(true));
-    let d = policy("Defaults umask=077, !listpw, verifypw=any, env_check+=X, !env_delete").defaults(None);
+    let d = policy("Defaults umask=077, !listpw, verifypw=any, env_check+=X, !env_delete")
+        .defaults(None);
     assert!(d.umask == Some(0o77) && d.listpw == Listing::Never && d.verifypw == Listing::Any);
     assert!(d.env_check.contains(&b"X".to_vec()) && d.env_delete.is_empty());
 }

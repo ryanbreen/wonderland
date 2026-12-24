@@ -1,0 +1,87 @@
+.TH SUDOEDIT 8 "December 2026" "Wonderland"
+.SH NAME
+sudoedit \- edit files as another user
+.SH SYNOPSIS
+.B sudoedit [\-BkNnS] [\-C NUM] [\-g GROUP] [\-p PROMPT] [\-u USER] FILE...
+.br
+.B sudoedit \-h | \-V
+.SH DESCRIPTION
+sudoedit edits files that another user, root by default, may read and write. It does the same as sudo \-e.
+.PP
+It copies each FILE to a temporary file that belongs to you, runs your editor on the copies with your own rights, and writes back each copy that changed. So the editor, and what you start from it, never has the rights of the other user. A FILE that does not exist is made when its copy has changed.
+.PP
+A rule in /etc/sudoers has to allow the command sudoedit for the files, by their absolute paths. sudoers(5) describes this. sudoedit asks for your password as sudo(8) does.
+.PP
+The file keeps its owner, its mode, and its other names, because sudoedit writes into the file itself. Before that it puts the old contents and the new ones next to the file, each in a hidden file with the same name and eight random characters behind it. Without room for both, it changes nothing. Where the other user cannot make files, the old contents go to /var/tmp or /tmp. If a write into the file fails all the same, sudoedit puts the old contents back. When there is no room for that, the saved file takes the place of the file, with the same owner and mode, but without access control lists and extended attributes, and other names of the file keep the damaged contents. If even that fails, sudoedit says that the file is damaged and where the old contents are. The original takes no such care, and can leave a file half written.
+.PP
+When you leave a copy empty, sudoedit asks before it empties the file. A new file has the mode 0644 without the bits of the umask that sudo(8) gives a command, and the editor has that umask too. With !umask in the policy that is your own umask, which the original ignores for the new file.
+.SH EDITOR
+The first of SUDO_EDITOR, VISUAL, and EDITOR that is set and not blank names the editor. It can have arguments, separated by blanks, and quotation marks or backslashes around those that have blanks. An argument \-\- is an error. Without one, the editor is the first of the policy's editor setting that exists, which is /usr/bin/editor or /bin/vi by default. The editor keeps your environment.
+.PP
+The copies are in /var/tmp, or in /tmp if you cannot write there. A copy has the name of its file and eight random characters before the extension. A name that would be too long is shortened.
+.SH WHAT IT REFUSES
+These rules keep you, or a program of yours, from leading the edit to another file.
+.IP \(bu 2
+Only a regular file can be edited.
+.IP \(bu 2
+A FILE that is a symbolic link needs the FOLLOW tag or the sudoedit_follow setting.
+.IP \(bu 2
+A file in a directory that you can write, or that belongs to you, is refused, unless the setting sudoedit_checkdir is off. The mode of your own directory does not matter, because you can change it. A link on the way in such a directory is refused too. Both also hold for each step that a link leads to, and with FOLLOW, where the original follows such a link. They do not hold for root.
+.IP \(bu 2
+A file that someone else changed while you edited it is not overwritten, and your copy stays. The original overwrites it. For the same reason a second change to a FILE that you named twice is refused.
+.PP
+If something cannot be written back, sudoedit names the copy that has your changes. If something else than the terminal's keys sends sudoedit the signal HUP, INT, QUIT, or TERM, it passes the signal to the editor, writes nothing back, and names the changed copies. Signals that the editor sends do not count. On macOS nothing tells a key from another process, so INT and QUIT do not count there when sudoedit has a terminal.
+.PP
+The same goes for an editor that ends by a signal, or with a status above 128, which is how a shell reports that. It can have written half a copy, as at a limit for the size of files. The original writes back what is there in all these cases.
+.SH OPTIONS
+.TP
+.B \-u, \-\-user=USER
+Open the files as USER, a name or # and a user ID.
+.TP
+.B \-g, \-\-group=GROUP
+Open them with the primary group GROUP, a name or # and a group ID.
+.TP
+.B \-C, \-\-close\-from=NUM
+Close the editor's descriptors from NUM up, and not those from the policy's closefrom setting up. NUM is at least 3. The policy has to have the closefrom_override setting.
+.TP
+.B \-k, \-\-reset\-timestamp
+Ask for the password whatever is remembered, and do not remember the answer.
+.TP
+.B \-N, \-\-no\-update
+Do not remember this authentication.
+.TP
+.B \-n, \-\-non\-interactive
+Fail with an error where sudoedit would ask for a password.
+.TP
+.B \-p, \-\-prompt=PROMPT
+Ask with PROMPT, as sudo(8) describes.
+.TP
+.B \-S, \-\-stdin
+Read the password from standard input.
+.TP
+.B \-B, \-\-bell
+Ring the bell with the prompt.
+.TP
+.B \-h, \-\-help
+Show help.
+.TP
+.B \-V, \-\-version
+Show the version.
+.TP
+.B \-\-
+End the options.
+.PP
+sudoedit refuses \-A (askpass), \-D (chdir), \-R (chroot), and \-T (command\-timeout), because no policy can allow them here. \-r (role) and \-t (type) are for SELinux, and are not options here.
+.SH EXIT STATUS
+The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
+.SH EXAMPLES
+.TP
+.B sudoedit /etc/hosts
+Edit the hosts file.
+.TP
+.B SUDO_EDITOR='ed \-s' sudoedit \-u www /srv/www/index.html
+Edit a file of the user www with ed.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+.SH SEE ALSO
+sudo(8), sudoers(5), visudo(8), vi(1)

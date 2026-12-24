@@ -137,7 +137,14 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     };
     let ended = relay.work();
     relay.cook();
-    match ended? {
+    let ended = ended?;
+    if let Some(tell) = start.ended {
+        tell(match ended {
+            (EXITED, code) => Ok(code),
+            (_, sig) => Err(sig.into()),
+        });
+    }
+    match ended {
         (EXITED, code) => Ok(code),
         (_, sig) => {
             drop(held);

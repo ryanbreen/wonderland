@@ -69,6 +69,8 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
                 settings: draft.settings,
                 specs: draft.specs,
                 host: host.to_vec(),
+                networks: Vec::new(),
+                addressed: draft.addressed,
                 unused,
                 files,
             })

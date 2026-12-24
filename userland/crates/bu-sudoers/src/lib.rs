@@ -9,14 +9,19 @@
 #![forbid(unsafe_code)]
 mod alias;
 mod defaults;
+pub mod editor;
 mod load;
 mod parse;
 mod rules;
 
-pub use defaults::{Defaults, Entry, Listing, Remember, Scope, Setting, listed};
+pub use defaults::{
+    descriptor, listed, Defaults, Entry, Lecture, Listing, Remember, Scope, Setting,
+};
+pub use editor::Editor;
 pub use load::{bounded, installed, load, trusted, File, POLICY};
 pub use rules::{
-    Alias, Args, Command, Grant, Host, Item, Person, Policy, Runas, Spec, What, Who, Wish,
+    Alias, Args, Command, Grant, Host, Item, Person, Policy, Runas, Spec, Tag, Tags, Task, What,
+    Who, Wish,
 };
 
 use std::{fmt, path::PathBuf};

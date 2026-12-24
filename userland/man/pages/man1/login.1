@@ -8,6 +8,8 @@ login asks for a password, checks the account, and replaces itself with the acco
 .PP
 A refusal prints the same line whatever the reason, after the delay that FAIL_DELAY sets. The reason goes to the authentication log. An account with an expired password must choose a new one. Root logs in on the console. ROOT_LOGIN in /etc/login.defs decides about other lines.
 .PP
+login checks passwords hashed with SHA512 ($6$) alone. It refuses the password of an account whose hash is of another method, such as the yescrypt ($y$) that Debian's passwd writes. passwd(5) says more.
+.PP
 A file named .hushlogin in the home directory leaves out the last login time and the message of the day.
 .SH OPTIONS
 .TP

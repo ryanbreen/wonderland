@@ -465,6 +465,7 @@ const COMMANDS: &[Command] = &[
     ("stty", "stty", Pipe::Ignore, stty::main),
     ("su", "su", Pipe::Ignore, su::main),
     ("sudo", "sudo", Pipe::Ignore, sudo::main),
+    ("sudoedit", "sudo", Pipe::Ignore, sudoedit::main),
     ("sulogin", "sulogin", Pipe::Ignore, sulogin::main),
     ("sum", "sum", Pipe::Default, sum::main),
     ("swaplabel", "swaplabel", Pipe::Inherit, swaplabel::main),

@@ -1,19 +1,19 @@
 //! ARM64 probes on macOS 27.0.1 and Linux 7.0.14 in the pinned image.
 #![cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 use bu_sys::{
-    handlers::{caught, time_limit::TimeLimit},
+    handlers::{caught, sender, time_limit::TimeLimit},
     launch,
     process::*,
-    signal::*,
+    signal::{self, *},
 };
 use std::{
     fs::File,
-    io,
+    io::{self, BufRead, BufReader, Read, Write},
     os::{
         fd::{AsFd, AsRawFd},
         unix::process::CommandExt,
     },
-    process::Command,
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -167,6 +167,51 @@ fn limit_and_alarm() -> io::Result<()> {
     alarm(0, 20_000)?;
     assert!(blocked(&limit(Duration::from_secs(60))?));
     assert_eq!(caught(SIGALRM), 1);
+    Ok(())
+}
+
+/// A signal from a process has a sender, and that of a terminal's key has none.
+#[test]
+fn signal_senders() -> io::Result<()> {
+    if std::env::var_os("PROCESS_STAGE").is_none() {
+        let (mut master, slave) = terminal_pair()?;
+        let mut cmd = child("signal_senders", "receive")?;
+        cmd.stdin(slave).stdout(Stdio::piped());
+        // The harness runs the test in a second thread. Only that one takes
+        // the signal.
+        // SAFETY: the callback has no captures and makes async-signal-safe calls.
+        // Std has no signal masks.
+        unsafe {
+            cmd.pre_exec(|| sigprocmask(SIG_BLOCK, Some(&sigmask(SIGINT)), None));
+        }
+        launch::new_session(&mut cmd, true);
+        let mut child = cmd.spawn()?;
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert!(lines.any(|line| line.is_ok_and(|line| line.ends_with("ready"))));
+        master.write_all(b"\x03")?;
+        assert!(lines.all(|line| line.is_ok()));
+        // On macOS the child cannot end before someone reads the echo.
+        assert_ne!(master.read(&mut [0; 8])?, 0);
+        assert!(child.wait()?.success());
+        return Ok(());
+    }
+    sigaction(SIGINT, Some(&Sigaction::counted_with_sender()), None)?;
+    sigprocmask(SIG_SETMASK, Some(&0), None)?;
+    let sender_of = |count| {
+        while caught(SIGINT) < count {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        sender(SIGINT)
+    };
+    let own = std::process::id() as i32;
+    signal::kill(own, SIGINT)?;
+    // macOS does not tell the two apart.
+    assert_eq!(
+        sender_of(1),
+        Some(own).filter(|_| cfg!(not(target_os = "macos")))
+    );
+    println!("ready");
+    assert_eq!(sender_of(2), None);
     Ok(())
 }
 

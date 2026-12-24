@@ -19,12 +19,20 @@ A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias name
 .TP
 .B HOSTS
 The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
+.IP
+An IPv4 or IPv6 address is this machine when one of its network interfaces has that address, or is in the network of that address, as in 192.0.2.0 with the interface's own mask. ADDRESS/BITS and ADDRESS/MASK, such as 192.0.2.0/24, 192.0.2.0/255.255.255.0, and 2001:db8::/32, are networks, and match when an interface that is up has an address there. The loopback interface does not count. An address that is not correct, and a mask without any bits, are errors. The original takes them and then never matches, or always. With sudo \-l \-h, the addresses are still those of this machine, as in the original.
 .TP
 .B RUNAS
 The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is that of runas_default, which is root unless a setting changes it. It applies to the commands behind it too, until the next one.
 .TP
 .B TAG
 NOPASSWD runs the command without a password, and PASSWD asks for one. SETENV lets the caller choose the environment, with sudo \-E, with \-\-preserve\-env, or with VAR=VALUE, and NOSETENV does not. A tag applies to the commands behind it too, until its opposite.
+.IP
+NOEXEC keeps the command from starting other programs, and EXEC does not. The system refuses each attempt, also one of a program that is linked statically, which the original's library cannot stop. Shells, and editors that start one, then cannot run anything but themselves. This works on Linux only. Elsewhere sudo refuses to run a command that has the tag.
+.IP
+FOLLOW lets sudoedit edit a file through a symbolic link, and NOFOLLOW does not. MAIL mails a record of each call that the rule decides, as mail_all_cmnds does, and NOMAIL mails none of them.
+.IP
+NOINTERCEPT, NOLOG_INPUT, and NOLOG_OUTPUT are accepted and change nothing, because sudo here neither intercepts nor records what a command does. INTERCEPT, LOG_INPUT, and LOG_OUTPUT are errors.
 .TP
 .B COMMAND
 One of the following:
@@ -44,6 +52,12 @@ This command without arguments.
 .TP
 .B /path/directory/
 Any command directly in this directory.
+.TP
+.B sudoedit
+Editing any file with sudoedit, or with sudo \-e. ALL allows this too. It does not allow a program of that name.
+.TP
+.B sudoedit /path/file ...
+Editing exactly these files, in this order. The same patterns work as in the path of a command, and *, ?, and [...] do not match a slash, nor the names . and .. here.
 .TP
 .B NAME
 The commands of this Cmnd_Alias.
@@ -118,7 +132,7 @@ The target where the caller names none, and that of a rule without RUNAS. The de
 Keep the caller's supplementary groups, as \-P does. Off by default.
 .TP
 .B umask
-The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask leaves the caller's umask as it is.
+The permission bits, in octal, that new files of the command lack, in addition to those of the caller's umask. The default is 0022. !umask and 0777 leave the caller's umask as it is.
 .TP
 .B umask_override
 Use the umask setting alone. Off by default.
@@ -133,10 +147,73 @@ The question for the password, with the escapes of sudo \-p. That option and SUD
 What sudo says after a wrong password. The default is Sorry, try again.
 .TP
 .B lecture
-Accepted off, and as never. This sudo has no lecture.
+When sudo shows a short lecture before it asks for a password: never, once, until the caller has given the right password after it, or always. The default is never. In the original it is once. lecture alone means once, and !lecture never.
+.TP
+.B lecture_file
+A file whose text takes the place of the lecture. If it is not there, the lecture is the usual one. None by default.
+.TP
+.B lecture_status_dir
+The directory in which sudo notes who has had the lecture. It, and every directory above it, must be root's alone to change. The default is /var/lib/sudo/lectured.
+.TP
+.B noexec
+Run every command as with the NOEXEC tag, unless a rule has EXEC. Off by default.
+.TP
+.B sudoedit_checkdir
+Let sudoedit refuse a file in a directory that the caller can write or owns. On by default. Turning it off lets callers make sudoedit write to any file that the target can write.
+.TP
+.B sudoedit_follow
+Let sudoedit follow symbolic links, as the FOLLOW tag does. Off by default.
+.TP
+.B closefrom
+The lowest descriptor that sudo closes before a command. It is at least 3, the default, because a command always keeps its standard streams. The original accepts less, and then closes them.
+.TP
+.B closefrom_override
+Let callers choose the lowest descriptor with \-C. Off by default.
+.TP
+.B syslog
+The facility of the messages to syslogd(8): auth, authpriv, daemon, user, or local0 to local7. The default is authpriv. !syslog sends none.
+.TP
+.B syslog_goodpri, syslog_badpri
+The priority of a message about a command that runs, and about one that is refused: emerg, alert, crit, err, warning, notice, info, debug, or none, which sends no such message. The defaults are notice and alert.
+.TP
+.B syslog_maxlen
+The length at which a message to syslogd is split into several. 0 does not split. The default is 960.
+.TP
+.B syslog_pid
+Put the process ID in these messages. Off by default.
+.TP
+.B log_exit_status
+Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT. Off by default.
+.TP
+.B mail_always
+Mail a record of every call. Off by default.
+.TP
+.B mail_all_cmnds
+Mail a record of every command that a caller runs, or tries to run. Off by default.
+.TP
+.B mail_no_user
+Mail a record when a caller without any rule uses sudo. On by default.
+.TP
+.B mail_no_host
+Mail a record when a caller has rules, but none for this machine. Off by default.
+.TP
+.B mail_no_perms
+Mail a record when no rule allows the command. Off by default.
 .TP
 .B mail_badpass
-Accepted, for the sudoers files that distributions ship. This sudo sends no mail; a wrong password goes to the authentication log either way.
+Mail a record when a caller does not give the right password. Off by default.
+.TP
+.B mailerpath
+The program that takes the mail, with a message on its standard input. The default is /usr/sbin/sendmail. If it does not exist, or with !mailerpath, nothing is mailed. It runs as the caller, as in the original, but with a fresh environment, in the directory /, and in a session of its own. sudo does not wait for it. A caller can stop it, so the mail is a notice and not evidence. The authentication log is.
+.TP
+.B mailerflags
+Its arguments. The default is \-t.
+.TP
+.B mailto, mailfrom
+Whom the mail is to, root by default, and whom it is from, the caller by default. !mailto mails nothing.
+.TP
+.B mailsub
+The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is *** SECURITY information for %h ***.
 .TP
 .B logfile
 A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so and goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, so nothing that a caller types looks like another field or record. None by default.
@@ -166,14 +243,16 @@ The tries that a caller has to give the password. The default is 3.
 The minutes that sudo waits for a password, up to 1440. 0 waits without end. The default is 5.
 .TP
 .B editor
-The editors that visudo may use, as absolute paths separated by colons. The default is /bin/vi.
+The editors that visudo may use, as absolute paths separated by colons. The first that exists is also the one of a caller of sudoedit who names none. The default is /usr/bin/editor:/bin/vi.
 .TP
 .B env_editor
 Let visudo use the editor that the environment names. On by default.
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error, and a missing file is.
 .SH LIMITS
-The following parts of the sudoers language are errors here: host addresses and networks, netgroups, digests, regular expressions, sudoedit, the list command, the options before a command, and every tag and setting that this page does not name.
+The following parts of the sudoers language are errors here: netgroups, digests, regular expressions, the list command, the options before a command such as TIMEOUT, CWD, and CHROOT, and every tag and setting that this page does not name.
+.PP
+An error anywhere makes sudo refuse everyone. The original reports some errors, such as a setting with a value that it does not know, by mail, and goes on without them.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -199,4 +278,4 @@ ua ALL=(root) NOPASSWD: /usr/sbin/svc restart web
 %ops ALL=(www) /srv/www/bin/
 .fi
 .SH SEE ALSO
-sudo(8), visudo(8)
+sudo(8), sudoedit(8), visudo(8)

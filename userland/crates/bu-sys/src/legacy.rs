@@ -13,7 +13,7 @@ pub use os::posix::{
 pub mod identity;
 #[cfg(target_os = "linux")]
 pub use os::posix::{
-    group_name, identity, interface_addresses, owner_name, resolve_host, set_hostname,
+    group_name, identity, interface_addresses, networks, owner_name, resolve_host, set_hostname,
     system_fields,
 };
 pub mod signal;
