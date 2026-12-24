@@ -32,15 +32,26 @@ pub fn split_name(name: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// How compressed files start: RFC 1952, bzip2(1), the .xz and lzip format
-/// specifications, RFC 8878, and compress(1).
+/// specifications, RFC 8878, and compress(1). Text can start with the letters
+/// of bzip2 and lzip, so what follows them counts too: the level and the mark of
+/// a block or of the end, and the version.
 const STARTS: &[(&str, &[u8])] = &[
     ("gz", b"\x1f\x8b"),
-    ("bz2", b"BZh"),
     ("xz", b"\xfd7zXZ\0"),
     ("zst", b"\x28\xb5\x2f\xfd"),
-    ("lz", b"LZIP"),
+    ("lz", b"LZIP\x01"),
     ("Z", b"\x1f\x9d"),
 ];
+
+fn compression(data: &[u8]) -> Option<&'static str> {
+    if let [b'B', b'Z', b'h', b'1'..=b'9', mark @ ..] = data {
+        if mark.starts_with(b"1AY&SY") || mark.starts_with(b"\x17rE8P\x90") {
+            return Some("bz2");
+        }
+    }
+    let start = STARTS.iter().find(|(_, start)| data.starts_with(start));
+    start.map(|(suffix, _)| *suffix)
+}
 
 /// The contents of a page, decompressed if need be. Its name can be that of a
 /// link, which says nothing about the file it leads to, so how the file starts
@@ -66,8 +77,8 @@ pub fn standard_input() -> io::Result<Vec<u8>> {
 }
 
 fn expand(data: Vec<u8>, suffix: Option<&str>) -> io::Result<Vec<u8>> {
-    let start = STARTS.iter().find(|(_, start)| data.starts_with(start));
-    match start.map(|(suffix, _)| *suffix).or(suffix) {
+    let start = compression(&data);
+    match start.or(suffix) {
         // gzip(1) and zlib leave text without their start as it is.
         None => Ok(data),
         Some("gz") if start.is_none() => Ok(data),

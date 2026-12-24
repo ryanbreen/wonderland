@@ -57,6 +57,15 @@ pub struct Part {
 pub fn assignment(op: &str) -> bool {
     matches!(op, "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=")
 }
+/// Whether a statement of this expression is an assignment, which prints
+/// nothing. One behind a sign or a negation is still one.
+fn assigns(e: &Expr) -> bool {
+    match e {
+        Expr::Binary(op, ..) => assignment(op),
+        Expr::Unary(op, e, false) if op == "-" || op == "!" => assigns(e),
+        _ => false,
+    }
+}
 fn relational(op: &str) -> bool {
     matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=")
 }
@@ -773,9 +782,12 @@ impl<'a> Parser<'a> {
         }
         self.voids.insert(name.into(), void);
         let first = self.at;
+        // The end of the automatic variables ends the header. Without them only
+        // the first word of the body does.
+        let start = first + usize::from(locals.is_empty());
         let header = Part {
             notes: notes..self.notes.len(),
-            broken: self.illegal.iter().any(|&(.., at)| at <= first),
+            broken: self.illegal.iter().any(|&(.., at)| at < start),
         };
         self.function = Some(void);
         let outer = std::mem::take(&mut self.code);
@@ -783,7 +795,7 @@ impl<'a> Parser<'a> {
         let ends = self.eat("}");
         self.code = outer;
         self.function = None;
-        let inside = first + 1..self.at;
+        let inside = start..self.at;
         let rest = Part {
             notes: header.notes.end..self.notes.len(),
             broken: !ends || self.illegal.iter().any(|(.., at)| inside.contains(at)),
@@ -828,7 +840,7 @@ impl<'a> Parser<'a> {
                 self.extension("comparison in expression");
             }
             self.code += size(&e) + 1;
-            let shown = !self.void(&e) && !matches!(&e, Expr::Binary(op, ..) if assignment(op));
+            let shown = !self.void(&e) && !assigns(&e);
             return Ok(Stmt::Eval(e, shown));
         }
         self.at += 1;

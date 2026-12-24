@@ -584,6 +584,11 @@
     {"id": "git-mode-turned", "argv": ["-t", "-p1"], "source": "gnu", "fixture": "half", "tree": ["f", "f.orig", "f.rej"]},
     {"id": "git-create-refused", "argv": ["-f", "-p1"], "source": "manual", "fixture": "private", "tree": ["f", "f.orig"]},
     {"id": "git-mode-named", "argv": ["absent"], "source": "gnu", "fixture": "linked", "tree": ["absent", "f"]},
+    {"id": "rejects-twice", "argv": [], "tree": ["f", "f.orig", "f.rej"], "fixture": "rejects-twice", "source": "gnu"},
+    {"id": "rejects-together", "argv": ["-r", "all"], "tree": ["all", "f"], "fixture": "rejects-together", "source": "gnu"},
+    {"id": "file-missing", "argv": ["f"], "tree": ["f.rej"], "source": "gnu"},
+    {"id": "posix-no-backup", "argv": ["--posix"], "tree": ["f", "f.rej"], "fixture": "posix-no-backup", "source": "gnu"},
+    {"id": "suffix-empty", "argv": ["-b", "-z", "", "f"], "tree": ["f"], "fixture": "suffix-empty", "source": "gnu"},
     {"id": "stripped-context", "argv": ["f"], "source": "gnu", "fixture": "stripped-context", "tree": ["f"]}
   ]
 }

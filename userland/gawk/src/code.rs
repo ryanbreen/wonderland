@@ -42,6 +42,21 @@ pub(super) const SPECIAL: [&str; 28] = [
     "ROUNDMODE",
     "TEXTDOMAIN",
 ];
+/// The special variables that the traditional language lacks.
+const ADDED: [&str; 12] = [
+    "FPAT",
+    "FIELDWIDTHS",
+    "IGNORECASE",
+    "LINT",
+    "RT",
+    "ARGIND",
+    "ERRNO",
+    "PROCINFO",
+    "PREC",
+    "BINMODE",
+    "ROUNDMODE",
+    "TEXTDOMAIN",
+];
 pub(super) const NF: u32 = 0;
 pub(super) const FS: u32 = 1;
 pub(super) const FPAT: u32 = 2;
@@ -484,7 +499,9 @@ impl<'a> Compiler<'a> {
             let at = at.unwrap_or(usize::MAX);
             self.line = self.line_of(at);
             for param in params {
-                if SPECIAL.contains(&param.as_str()) && !self.cfg.traditional {
+                let param = param.as_str();
+                let hidden = self.cfg.traditional && ADDED.contains(&param);
+                if SPECIAL.contains(&param) && !hidden {
                     return Err(syntax(format!(
                         "error: function `{name}': cannot use special variable `{param}' as a function parameter"
                     )));

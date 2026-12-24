@@ -78,7 +78,7 @@ fn record_refusal(peer: Ipv4Addr, user: &str) {
     let origin = ssh_origin("ssh:notty", peer, &host);
     if let Err(error) = Store(Path::new("/")).refused(&origin, std::process::id(), user.as_bytes())
     {
-        eprintln!("sshd: btmp: {error}");
+        eprintln!("sshd: btmp: {}", bu_diag::file_error(&error));
     }
 }
 
@@ -236,7 +236,10 @@ fn detach() -> Result<(), Exit> {
         .read(true)
         .write(true)
         .open("/dev/null")
-        .map_err(|error| report(&[format!("sshd: /dev/null: {error}").as_bytes()], 1))?;
+        .map_err(|error| {
+            let reason = bu_diag::file_error(&error);
+            report(&[format!("sshd: /dev/null: {reason}").as_bytes()], 1)
+        })?;
     match process::fork() {
         Ok(process::ForkResult::Child) => {
             process::setsid()
@@ -309,7 +312,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
                 continue;
             }
             Err(error) => {
-                eprintln!("sshd: accept: {error}");
+                eprintln!("sshd: accept: {}", bu_diag::file_error(&error));
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -331,7 +334,7 @@ pub fn run(settings: Settings, keys: Loaded) -> Result<(), Exit> {
         let (waiting, login) = match std::io::pipe() {
             Ok(ends) => ends,
             Err(error) => {
-                eprintln!("sshd: pipe: {error}");
+                eprintln!("sshd: pipe: {}", bu_diag::file_error(&error));
                 continue;
             }
         };
@@ -365,7 +368,10 @@ fn handle_connection(
     mut login: PipeWriter,
 ) {
     if let Err(error) = client.set_nodelay(true) {
-        eprintln!("sshd: connection setup failed: TCP_NODELAY: {error}");
+        eprintln!(
+            "sshd: connection setup failed: TCP_NODELAY: {}",
+            bu_diag::file_error(&error)
+        );
         return;
     }
     // The alarm's signal ends this process.
@@ -562,7 +568,7 @@ fn run_shell(
                     .started(&origin, std::process::id(), account.name.as_bytes())
                     .and_then(|()| records.last_login(&origin, account.uid))
                 {
-                    eprintln!("sshd: login records: {error}");
+                    eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
                 }
 
                 // Set PTY to translate \n → \r\n (ONLCR) for SSH terminals
@@ -637,7 +643,7 @@ fn run_shell(
                 let name = core::str::from_utf8(pty::slave_path_bytes(&slave_path)).unwrap();
                 let line = name.trim_start_matches("/dev/");
                 if let Err(error) = Store(Path::new("/")).ended(&Origin::local(line.as_bytes())) {
-                    eprintln!("sshd: logout record: {error}");
+                    eprintln!("sshd: logout record: {}", bu_diag::file_error(&error));
                 }
                 if let Ok(slave) =
                     libbreenix::fs::open(name, libbreenix::fs::O_RDWR | pty::O_NOCTTY as u32)

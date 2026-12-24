@@ -3,7 +3,11 @@
 //! driven through a pipe and on a terminal; the manual page lists what is left
 //! out.
 use bu_part::{types, units, Partition, Table};
-use bu_sys::terminal::{cc, iflag, lflag, TCSANOW};
+use bu_sys::{
+    handlers::caught,
+    signal::{sigaction, Sigaction, SIGINT},
+    terminal::{cc, iflag, lflag, TCSANOW},
+};
 use sfdisk::{change, View};
 use std::{
     ffi::OsStr,
@@ -33,14 +37,23 @@ impl Console {
         for i in [VDISCARD, cc::VLNEXT] {
             t.c_cc[i] = 0
         }
+        // Ctrl-C ends a question, as Ctrl-D does, and not the program: the
+        // terminal must get its modes back.
+        sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
         bu_sys::set_terminal_attributes(input.as_fd(), TCSANOW, &t)?;
         Ok(Self(Some(orig)))
     }
     fn line(&self, out: &mut impl Write) -> Result<String> {
         out.flush()?;
         let mut line = Vec::new();
-        for b in io::stdin().lock().bytes() {
-            let b = b?;
+        let mut input = io::stdin().lock();
+        let (mut b, before) = ([0], caught(SIGINT));
+        // The iterator over bytes would go on after a signal.
+        while match input.read(&mut b) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => caught(SIGINT) == before,
+            read => read? != 0,
+        } {
+            let [b] = b;
             if matches!(b, b'\n' | b'\r') {
                 if self.0.is_some() {
                     writeln!(out)?
@@ -100,6 +113,8 @@ pub struct Editor<'a, W: Write> {
     path: &'a [u8],
     file: &'a mut File,
     table: Table,
+    /// Whether the table has changes that are not on the disk.
+    changed: bool,
     bytes: usize,
     view: View<'a>,
     /// The label on the disk, which a new one of the other kind replaces.
@@ -306,6 +321,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 Some(t) => t,
                 None => Table::new(bytes / 512, false)?,
             },
+            changed: label.is_none(),
             asked: 0,
             out,
             path,
@@ -387,8 +403,13 @@ impl<'a, W: Write> Editor<'a, W> {
         let old = self.table.slots[i].replace(new);
         if let Err(e) = self.table.validate() {
             self.table.slots[i] = old;
-            return self.refuse(&format!("Partition {} cannot be so: {}.", i + 1, bu_diag::file_error(&e)));
+            return self.refuse(&format!(
+                "Partition {} cannot be so: {}.",
+                i + 1,
+                bu_diag::file_error(&e)
+            ));
         }
+        self.changed = true;
         Ok(())
     }
 
@@ -525,18 +546,22 @@ impl<'a, W: Write> Editor<'a, W> {
             "Hex code or alias (type L to list all): "
         };
         let answer = loop {
-            match self.ask(text)?.as_str() {
-                "" => {}
-                "L" | "l" => list_types(gpt, self.out)?,
-                other => break other.to_owned(),
+            let answer = match self.ask(text) {
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => None,
+                answer => Some(answer?),
+            };
+            match answer.as_deref() {
+                Some("") => {}
+                Some("L" | "l") => list_types(gpt, self.out)?,
+                _ => break answer,
             }
         };
         let mut new = self.part(i)?.clone();
         let was = sfdisk::description(gpt, &new.kind);
-        let Some(code) = type_code(gpt, &answer) else {
+        let Some(code) = answer.as_ref().and_then(|a| type_code(gpt, a)) else {
             // The reference takes a word it does not know for type 0 of a DOS
             // table, which loses the partition.
-            if !gpt {
+            if !gpt && answer.is_some() {
                 self.warn("Type 0 means free space to many systems. Use d to delete a partition.")?;
             }
             self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
@@ -560,10 +585,16 @@ impl<'a, W: Write> Editor<'a, W> {
             .min()
             .unwrap_or(self.table.last);
         let most = end - new.start + 1;
-        let answer = self.ask(&format!(
+        let answer = match self.ask(&format!(
             "\nNew <size>{{K,M,G,T,P}} in bytes or <size>S in sectors (default {}): ",
             sfdisk::human(most * 512, false)
-        ))?;
+        )) {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                let text = format!("Could not resize partition {}: Operation canceled", i + 1);
+                return self.refuse(&text);
+            }
+            answer => answer?,
+        };
         let text = answer.strip_prefix('+').unwrap_or(&answer);
         let size = match text.strip_suffix(['S', 's']) {
             _ if text.is_empty() => Some(most),
@@ -643,6 +674,7 @@ impl<'a, W: Write> Editor<'a, W> {
     /// A new, empty table.
     fn label(&mut self, gpt: bool) -> Step<()> {
         self.table = Table::new(self.bytes / 512, gpt)?;
+        self.changed = true;
         let text = change::created(&self.table);
         self.say(text.trim_end())?;
         self.warn_stale()?;
@@ -688,8 +720,14 @@ impl<'a, W: Write> Editor<'a, W> {
                 let text = format!("Failed to apply script {name}: it makes no partition table");
                 return self.refuse(&text);
             }
-            Err(e) => return self.refuse(&format!("Failed to apply script {name}: {}", bu_diag::file_error(&e))),
+            Err(e) => {
+                return self.refuse(&format!(
+                    "Failed to apply script {name}: {}",
+                    bu_diag::file_error(&e)
+                ))
+            }
         }
+        self.changed = true;
         let mut text = change::created(&self.table);
         for (i, p) in self.table.parts() {
             text += &change::added(self.table.gpt, i, p);
@@ -714,6 +752,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let p = self.part(i)?;
         p.attributes ^= 1 << bit;
         let on = p.attributes >> bit & 1 == 1;
+        self.changed = true;
         let flag = if bit < 48 { " flag" } else { "" };
         self.say(&switched(&format!("{name}{flag}"), i, on))?;
         Ok(())
@@ -743,6 +782,7 @@ impl<'a, W: Write> Editor<'a, W> {
                     self.table
                         .slots
                         .sort_by_key(|p| p.as_ref().map_or(usize::MAX, |p| p.start));
+                    self.changed = true;
                     self.say("Partitions order fixed.")?
                 }
             }
@@ -760,6 +800,7 @@ impl<'a, W: Write> Editor<'a, W> {
                         "Incorrect value."
                     });
                 }
+                self.changed = true;
                 let text = format!("Disk identifier changed from {old} to {}.", self.table.id);
                 self.say(&text)?
             }
@@ -834,6 +875,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "d" => {
                 let i = self.select()?;
                 self.table.slots[i] = None;
+                self.changed = true;
                 self.say(&format!("Partition {} has been deleted.", i + 1))?
             }
             "t" => self.retype()?,
@@ -843,6 +885,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 let p = self.part(i)?;
                 p.boot = !p.boot;
                 let on = p.boot;
+                self.changed = true;
                 self.say(&switched("bootable flag", i, on))?
             }
             "p" => self.print(false)?,
@@ -884,6 +927,21 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(0)
     }
 
+    /// Whether the end of the input ends the editor. A user at a terminal can
+    /// go back to the changes with n, or with one more Ctrl-C or Ctrl-D.
+    fn leave(&mut self) -> Result<bool> {
+        if !self.changed || self.tty.0.is_none() {
+            return Ok(true);
+        }
+        let text = "All unwritten changes will be lost, do you really want to quit? (y/n)";
+        match self.ask(text) {
+            Ok(answer) if answer.starts_with(['n', 'N']) => Ok(false),
+            Ok(_) => writeln!(self.out).map(|()| true),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn run(mut self) -> Result<u8> {
         if self.label.is_none() {
             writeln!(
@@ -905,7 +963,10 @@ impl<'a, W: Write> Editor<'a, W> {
                 Ok(line) => line,
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
                     writeln!(self.out)?;
-                    return Ok(0);
+                    if self.leave()? {
+                        return Ok(0);
+                    }
+                    continue;
                 }
                 Err(e) => return Err(e),
             };

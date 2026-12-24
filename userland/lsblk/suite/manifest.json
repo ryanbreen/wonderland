@@ -339,6 +339,7 @@
     {"id": "filter-every-place", "argv": ["--sysroot", "root", "-T", "-Q", "PKNAME==\"sdb2\"", "-o", "NAME,PKNAME"], "source": "gnu", "fixture": "server"},
     {"id": "counters-second-place", "argv": ["--sysroot", "root", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "-o", "NAME"], "source": "gnu", "fixture": "server"},
     {"id": "counters-list", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "gnu", "fixture": "server"},
-    {"id": "counters-list-first", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sda2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "manual", "fixture": "server"}
+    {"id": "counters-list-first", "argv": ["--sysroot", "root", "-l", "--ct-filter", "PKNAME==\"sda2\"", "--ct", "n", "--ct", "size:SIZE:sum", "-o", "NAME"], "source": "manual", "fixture": "server"},
+    {"id": "copy-without-proc", "argv": ["--sysroot", "root", "-o", "NAME,MAJ:MIN,SIZE,RO,TYPE,MOUNTPOINT"], "fixture": "copy-without-proc", "source": "gnu"}
   ]
 }

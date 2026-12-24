@@ -1,0 +1,12 @@
+define f(x) { return 1 }
+define f(x) {
+  auto a
+  @ return 2
+}
+f(1)
+define g(x) { return 1 }
+define g(x) {
+  auto a @
+  return 2
+}
+g(1)

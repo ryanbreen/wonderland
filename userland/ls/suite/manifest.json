@@ -183,6 +183,7 @@
     {"id": "block-size-too-large", "argv": ["--block-size=16E"], "source": "gnu"},
     {"id": "dangling-followed-long", "argv": ["-LsgG", "--time-style=+%Y", "d"], "fixture": "dangling-followed-long", "source": "gnu"},
     {"id": "dangling-followed-marks", "argv": ["-LF", "d"], "fixture": "dangling-followed-marks", "source": "gnu"},
-    {"id": "dangling-colors", "argv": ["--color=always", "d"], "env": {"LS_COLORS": "or=31:ln=36"}, "fixture": "dangling-colors", "source": "gnu"}
+    {"id": "dangling-colors", "argv": ["--color=always", "d"], "env": {"LS_COLORS": "or=31:ln=36"}, "fixture": "dangling-colors", "source": "gnu"},
+    {"id": "home-apostrophe", "argv": ["-1", "--quoting-style=shell-escape"], "fixture": "home-apostrophe", "source": "gnu"}
   ]
 }

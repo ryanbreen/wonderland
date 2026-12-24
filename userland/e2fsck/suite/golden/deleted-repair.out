@@ -1,0 +1,14 @@
+Pass 1: Checking inodes, blocks, and sizes
+Inode 12, i_blocks is 2, should be 6.  Fix? yes
+
+Deleted inode 24 has zero dtime.  Fix? yes
+
+Inode 19, i_blocks is 3, should be 28.  Fix? yes
+
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+
+disk: ***** FILE SYSTEM WAS MODIFIED *****
+disk: 21/24 files (0.0% non-contiguous), 41/60 blocks
