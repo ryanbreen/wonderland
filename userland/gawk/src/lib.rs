@@ -5,6 +5,7 @@ mod builtins;
 mod cli;
 mod code;
 mod format;
+mod inplace;
 mod input;
 mod modules;
 mod parser;
@@ -179,6 +180,7 @@ pub fn run_with_args(
     };
     let result = if listed { vm.assign() } else { vm.execute() };
     let ended = result.is_ok();
+    vm.drop_edit();
     let finish = vm.streams.finish();
     if let Err(f) = result.and(finish) {
         let mut message = vm.fatal(ended).into_bytes();

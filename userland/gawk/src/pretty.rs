@@ -72,22 +72,30 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         (Pattern::EndFile, "ENDFILE rule(s)"),
         (Pattern::End, "END rule(s)"),
     ];
-    for (kind, title) in &order {
-        let mut first = true;
-        for part in &mut parts {
-            let Item::Rule(i) = part.item else { continue };
-            let (pattern, body) = &program.rules[i];
-            let plain = order.iter().all(|(k, _)| k != pattern);
-            if pattern != kind && !(plain && *kind == Pattern::Always) {
-                continue;
+    // The rules in front of the library that edits in place stay there.
+    let library = cfg.inplace;
+    for behind in [false, true] {
+        if library.is_some() && behind {
+            p.out += &format!("{tab}@include \"inplace\"\n\n");
+        }
+        for (kind, title) in &order {
+            let mut first = true;
+            for part in &mut parts {
+                let Item::Rule(i) = part.item else { continue };
+                let (pattern, body) = &program.rules[i];
+                let plain = order.iter().all(|(k, _)| k != pattern);
+                let other = pattern != kind && !(plain && *kind == Pattern::Always);
+                if other || library.is_some_and(|at| at < part.at) != behind {
+                    continue;
+                }
+                if counts.is_some() && std::mem::take(&mut first) {
+                    p.out += &format!("\t# {title}\n\n");
+                }
+                p.enter(part.space.take());
+                p.out += &part.leads;
+                p.comments = std::mem::take(&mut part.comments).into_iter().peekable();
+                p.rule(pattern, body, part.at);
             }
-            if counts.is_some() && std::mem::take(&mut first) {
-                p.out += &format!("\t# {title}\n\n");
-            }
-            p.enter(part.space.take());
-            p.out += &part.leads;
-            p.comments = std::mem::take(&mut part.comments).into_iter().peekable();
-            p.rule(pattern, body, part.at);
         }
     }
     p.out += &end;

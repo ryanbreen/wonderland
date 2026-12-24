@@ -16,7 +16,16 @@ use Value::{Arr, Num};
 pub(super) struct InputFiles {
     index: usize,
     opened: bool,
+    /// The file last opened.
+    path: Vec<u8>,
     reader: Option<Reader>,
+}
+
+impl InputFiles {
+    /// The last file, and its place in ARGV.
+    pub(super) fn current(&self) -> (usize, &[u8]) {
+        (self.index, &self.path)
+    }
 }
 
 impl Vm {
@@ -59,6 +68,7 @@ impl Vm {
                         let what = if function { "function" } else { "gawk builtin" };
                         return Err(format!("cannot use {what} `{k}' as variable name").into());
                     }
+                    self.hold_suffix()?;
                     self.set(&k, Value::input(&v))?;
                     continue;
                 }
@@ -128,7 +138,12 @@ impl Vm {
             self.globals[FILENAME as usize] = Value::text(&path);
             self.globals[FNR as usize] = Num(0.);
             self.globals[ERRNO as usize] = Value::text(why.as_bytes());
-            match self.hook(self.code.begin_file, "BEGINFILE") {
+            self.input.path.clone_from(&path);
+            let begun = self.hook(self.code.begin_file, "BEGINFILE");
+            if matches!(begun, Err(Flow::NextFile | Flow::Exit)) {
+                self.skip_edit()?;
+            }
+            match begun {
                 Err(Flow::NextFile) => {
                     if !directory || list {
                         self.input.reader = reader.ok();

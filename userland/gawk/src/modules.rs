@@ -62,13 +62,14 @@ pub const BUILTINS: [&str; 42] = [
 ];
 
 /// Each module's functions, and the arguments each cannot do without.
-const MODULES: [(&str, &[(&str, usize)]); 6] = [
+const MODULES: [(&str, &[(&str, usize)]); 7] = [
     ("ordchr", &[("ord", 1), ("chr", 1)]),
     ("readfile", &[("readfile", 1)]),
     ("time", &[("gettimeofday", 0), ("sleep", 1)]),
     ("intdiv", &[("intdiv", 3)]),
     ("filefuncs", &[("chdir", 1), ("stat", 2)]),
     ("readdir", &[]),
+    ("inplace", &[("inplace::begin", 2), ("inplace::end", 2)]),
 ];
 
 pub fn known(module: &str) -> bool {
@@ -114,7 +115,7 @@ pub fn array(name: &str) -> Option<usize> {
     }
 }
 
-fn reason(e: &io::Error) -> String {
+pub(super) fn reason(e: &io::Error) -> String {
     bu_diag::file_error(e).to_string()
 }
 
@@ -183,6 +184,18 @@ impl Vm {
                     Num(0.)
                 });
                 self.answer(found, Num(-1.))
+            }
+            "inplace::begin" | "inplace::end" => {
+                if n > least {
+                    return Err(
+                        format!("{name}: expects {least} arguments but called with {n}").into(),
+                    );
+                }
+                let file = self.text(&values[0])?;
+                if name == "inplace::begin" {
+                    return self.begin_edit(&file);
+                }
+                self.end_edit(&file, &self.text(&values[1])?)
             }
             "intdiv" => self.divide(&values[0], &values[1], &array),
             _ => Err(format!("function `{name}' not defined").into()),

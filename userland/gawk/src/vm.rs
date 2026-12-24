@@ -6,6 +6,7 @@ use super::{
     code::{self, *},
     folded,
     format::Format,
+    inplace::Edits,
     input::InputFiles,
     modules, parser,
     pattern::{Pattern, Subject},
@@ -89,6 +90,7 @@ pub(super) struct Vm {
     pub(super) status: u8,
     pub(super) streams: Streams,
     pub(super) input: InputFiles,
+    pub(super) edits: Edits,
     /// Buffers for text on its way elsewhere, and for fields.
     pub(super) scratch: Vec<u8>,
     pub(super) spans: Vec<Span>,
@@ -245,6 +247,7 @@ impl Vm {
             status: 0,
             streams: Streams::default(),
             input: InputFiles::default(),
+            edits: Edits::default(),
             scratch: Vec::new(),
             spans: Vec::new(),
             spare: Vec::new(),
@@ -311,7 +314,6 @@ impl Vm {
         self.names.iter().position(|n| n == name)
     }
     /// The value of a global variable, if there is one of this name.
-    #[cfg(test)]
     pub(super) fn get(&self, name: &str) -> Value {
         self.slot(name)
             .map_or(Unset, |slot| self.globals[slot].clone())
@@ -997,6 +999,9 @@ impl Vm {
     /// Make the assignments of the command line. What each name is can be
     /// told then.
     pub(super) fn assign(&mut self) -> Res<()> {
+        if self.cfg.inplace.is_some() {
+            self.set("inplace::enable", Num(1.))?;
+        }
         for (name, v) in self.cfg.vars.clone() {
             self.set(&name, Value::input(&v))?;
         }
@@ -1547,6 +1552,8 @@ impl Vm {
                     array.borrow_mut().remove(look);
                 }
                 Op::DeleteAll => self.pop_array().borrow_mut().clear(),
+                Op::StartEdit => self.start_edit()?,
+                Op::FinishEdit => self.finish_edit()?,
                 Op::Next => return Err(Flow::Next),
                 Op::NextFile => return Err(Flow::NextFile),
                 Op::Exit(given) => {
