@@ -5,7 +5,6 @@ use crate::{
     keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
     patterns,
 };
-use bu_accounts::parse::Group;
 use std::{
     ffi::OsStr,
     fs, io,
@@ -32,20 +31,24 @@ pub struct Connection {
     pub port: Option<u16>,
 }
 
-/// The names of these groups in the text of a group(5) file.
-pub fn group_names(text: &str, ids: &[u32]) -> Vec<Vec<u8>> {
-    let groups = text
-        .lines()
-        .filter_map(|line| Group::parse(line.as_bytes()));
-    let here = groups.filter(|group| ids.contains(&group.gid));
-    here.map(|group| group.fields[0].to_vec()).collect()
+/// The names of these groups in the text of a group(5) file. A line with a
+/// fault behind its number still names the group, so that DenyGroups and Match
+/// Group hold for it.
+pub fn group_names(text: &[u8], ids: &[u32]) -> Vec<Vec<u8>> {
+    let name = |line: &[u8]| {
+        let mut fields = line.split(|b| *b == b':');
+        let (name, id) = (fields.next()?, fields.nth(1)?);
+        let id = std::str::from_utf8(id).ok()?.parse().ok()?;
+        (!name.is_empty() && ids.contains(&id)).then(|| name.to_vec())
+    };
+    text.split(|b| *b == b'\n').filter_map(name).collect()
 }
 /// The groups of a user that -C names, and none for one without an account.
 pub fn groups_of(user: &[u8]) -> Vec<Vec<u8>> {
     let passwd = bu_accounts::login_passwd(&fs::read("/etc/passwd").unwrap_or_default());
-    let group = fs::read_to_string("/etc/group").unwrap_or_default();
+    let group = fs::read("/etc/group").unwrap_or_default();
     let name = std::str::from_utf8(user).unwrap_or_default();
-    let account = bu_accounts::lookup(&passwd, &group, name);
+    let account = bu_accounts::lookup(&passwd, &String::from_utf8_lossy(&group), name);
     account.map_or_else(Vec::new, |account| group_names(&group, &account.groups))
 }
 
@@ -110,6 +113,12 @@ struct Line {
     keyword: &'static Keyword,
     values: Values,
     blocks: Blocks,
+    /// Whether the server does what the line asks.
+    able: bool,
+    /// What to say when the line counts, but no server can start with it.
+    stop: Option<Vec<u8>>,
+    /// Where `said` has a warning about the line.
+    warning: Option<usize>,
 }
 
 /// Where a line is, as the diagnostics name it.
@@ -129,11 +138,11 @@ impl Place<'_> {
 pub struct Config {
     lines: Vec<Line>,
     pub said: Vec<Vec<u8>>,
-    /// The lines that need something of the whole configuration: a client's
-    /// name, and an address to listen on.
-    names: Option<Vec<u8>>,
-    six: Option<Vec<u8>>,
-    dns: bool,
+    /// What to say about the lines that need a client's name, each with its
+    /// place in `lines`, or without one for a Match line.
+    names: Vec<(Option<usize>, Vec<u8>)>,
+    /// Whether a line has IPv6 addresses only.
+    six: bool,
     /// Whether a Match line asks for the local port.
     pub port_asked: bool,
 }
@@ -273,11 +282,12 @@ impl Config {
                 return if counted { Ok(false) } else { Err(255) };
             }
         };
-        self.keep(place, &typed, keyword, values, &scope.blocks)?;
+        self.keep(place, &typed, keyword, values, &scope.blocks);
         Ok(true)
     }
 
-    /// Keep a line, as far as the server can do what it asks.
+    /// Keep a line, with what there is to say about it if it counts: a later
+    /// one can take its place, and so can an earlier one.
     fn keep(
         &mut self,
         place: &Place,
@@ -285,47 +295,46 @@ impl Config {
         keyword: &'static Keyword,
         values: Values,
         blocks: &Blocks,
-    ) -> Step {
+    ) {
         let lacking = |why: &str| place.says(&format!("Unsupported option {typed}: {why}"));
-        match keyword.verdict(&values) {
-            Verdict::Done => {}
-            Verdict::Partly(why) => self.said.push(lacking(why)),
-            Verdict::Stop(why) => return self.stop(lacking(&why)),
-            Verdict::Lacking(why) => {
-                self.said.push(lacking(why));
-                self.dns |= keyword.name == "usedns" && values == [b"yes"];
-                return Ok(());
-            }
+        if keyword.name == "listenaddress" && values.is_empty() {
+            let line = lacking("this server listens on IPv4 addresses only");
+            self.said.push(line);
+            self.six = true;
+            return;
         }
-        match keyword.name {
-            "listenaddress" if values.is_empty() => {
-                let line = lacking("this server listens on IPv4 addresses only");
-                self.said.push(line.clone());
-                self.six = Some(line);
-                return Ok(());
+        let verdict = keyword.verdict(&values);
+        let able = matches!(verdict, Verdict::Done | Verdict::Partly(_));
+        let (warning, stop) = match verdict {
+            Verdict::Done => (None, None),
+            Verdict::Partly(why) | Verdict::Lacking(why) => {
+                self.said.push(lacking(why));
+                (Some(self.said.len() - 1), None)
             }
-            "allowusers" | "denyusers" => {
-                let hosts = values.iter().filter_map(|entry| patterns::split(entry).1);
-                for host in hosts {
-                    self.asks_a_name(place, typed, host);
-                }
+            Verdict::Stop(why) => (None, Some(lacking(&why))),
+        };
+        if ["allowusers", "denyusers"].contains(&keyword.name) {
+            let hosts = values.iter().filter_map(|entry| patterns::split(entry).1);
+            for host in hosts {
+                self.asks_a_name(place, typed, host, Some(self.lines.len()));
             }
-            _ => {}
         }
         self.lines.push(Line {
             keyword,
-            values,
+            values: keyword.done(values),
             blocks: blocks.clone(),
+            able,
+            stop,
+            warning,
         });
-        Ok(())
     }
 
-    fn asks_a_name(&mut self, place: &Place, typed: &str, list: &[u8]) {
-        if self.names.is_none() && patterns::names_a_host(list) {
-            let line = format!(
+    fn asks_a_name(&mut self, place: &Place, typed: &str, list: &[u8], line: Option<usize>) {
+        if patterns::names_a_host(list) {
+            let text = format!(
                 "{typed} names a client's host, and this server knows clients by address only"
             );
-            self.names = Some(place.says(&line));
+            self.names.push((line, place.says(&text)));
         }
     }
 
@@ -417,7 +426,7 @@ impl Config {
                 b"user" => Test::User(value),
                 b"group" => Test::Group(value),
                 b"host" => {
-                    self.asks_a_name(place, "Match Host", &value);
+                    self.asks_a_name(place, "Match Host", &value, None);
                     Test::Host(value)
                 }
                 b"address" | b"localaddress" => {
@@ -463,24 +472,97 @@ impl Config {
 
     /// Check what only the whole configuration shows.
     pub fn finish(&mut self) -> Step {
-        if let Some(line) = self.names.take().filter(|_| self.dns) {
+        let (mut stop, mut idle) = (None, Vec::new());
+        for (at, line) in self.lines.iter().enumerate() {
+            if line.stop.is_none() && line.warning.is_none() {
+                continue;
+            }
+            if self.counts(at) {
+                stop = stop.or_else(|| line.stop.clone());
+            } else {
+                idle.extend(line.warning);
+            }
+        }
+        for at in idle.into_iter().rev() {
+            self.said.remove(at);
+        }
+        if let Some(line) = stop {
             return self.stop(line);
         }
+        let mut dns = self
+            .lines
+            .iter()
+            .filter(|line| line.keyword.name == "usedns");
+        if dns.next().is_some_and(|line| line.values == [b"yes"]) {
+            let mut names = self.names.iter();
+            let line = names.find(|(at, _)| at.is_none_or(|at| self.counts(at)));
+            if let Some((_, line)) = line {
+                return self.stop(line.clone());
+            }
+        }
         let listens = |line: &Line| line.keyword.name == "listenaddress";
-        if self.six.is_some() && !self.lines.iter().any(listens) {
+        if self.six && !self.lines.iter().any(listens) {
             return self.stop(b"No IPv4 address to listen on.".to_vec());
         }
         Ok(())
     }
 
+    /// Whether there is a connection for which a line counts. The others have
+    /// another line for the same setting that comes before it, or that is in a
+    /// Match block for every connection which the line is in too.
+    fn counts(&self, at: usize) -> bool {
+        let line = &self.lines[at];
+        let name = line.keyword.name;
+        let adds = match name {
+            "port" | "listenaddress" | "hostkey" => return true,
+            "allowusers" | "denyusers" | "allowgroups" | "denygroups" => true,
+            // After any line but yes and no, the original has penalties.
+            "persourcepenalties" => !matches!(&line.values[..], [word] if word == b"yes"),
+            _ => false,
+        };
+        let same = |other: &Line| {
+            other.keyword.name == name
+                && match name {
+                    "subsystem" => other.values[0] == line.values[0],
+                    // A line without a time leaves it to the next one.
+                    "rekeylimit" => {
+                        other.values[1] != b"none"
+                            || [&b"0"[..], b"none"].contains(&&line.values[1][..])
+                    }
+                    _ => true,
+                }
+        };
+        // Whether the block of the other line holds whenever this one's does.
+        let within = |other: &Line| {
+            let mut blocks = other.blocks.iter();
+            blocks.all(|b| b.everyone() || line.blocks.iter().any(|own| Rc::ptr_eq(own, b)))
+        };
+        let outside = |line: &Line| line.blocks.is_empty() || !line.keyword.matched;
+        let mut others = self.lines.iter().enumerate();
+        !others.any(|(index, other)| {
+            let first = index < at && !adds;
+            same(other)
+                && within(other)
+                && match (outside(line), outside(other)) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    _ => first,
+                }
+        })
+    }
+
     /// The values of all lines for a keyword that count for a connection, or
     /// for the server without one. Lines in a Match block that holds count
-    /// instead of those outside.
+    /// instead of those outside, but for a keyword of the whole server: its
+    /// lines after `Match all` are lines like any other.
     pub fn every(&self, name: &str, to: Option<&Connection>) -> Vec<&Values> {
-        let lines = || self.lines.iter().filter(|line| line.keyword.name == name);
+        let named = |line: &&Line| line.keyword.name == name && line.able;
+        let lines = || self.lines.iter().filter(named);
         let holds = |line: &&Line| {
             let mut blocks = line.blocks.iter();
-            !line.blocks.is_empty() && blocks.all(|block| block.0.iter().all(|test| test.holds(to)))
+            !line.keyword.matched
+                || !line.blocks.is_empty()
+                    && blocks.all(|block| block.0.iter().all(|test| test.holds(to)))
         };
         let matched: Vec<_> = lines().filter(holds).map(|line| &line.values).collect();
         if !matched.is_empty() {

@@ -52,7 +52,8 @@ client's address and port and the server's, and with a terminal SSH_TTY.
 .SH OPTIONS
 .TP
 .B \-4
-Listen on IPv4 addresses. sshd listens on no others, so \-6 is refused.
+Listen on IPv4 addresses, whatever AddressFamily says. sshd listens on no others,
+so \-6 is refused.
 .TP
 .B \-C CONNECTION
 With \-T, print the configuration for a connection: parts with commas between

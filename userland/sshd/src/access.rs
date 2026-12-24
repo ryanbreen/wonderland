@@ -300,7 +300,8 @@ mod tests {
             let why = why.map(|w| format!("User bob from 10.1.1.1 not allowed because {w}"));
             assert_eq!(refusal(&config(text), &bob()), why, "{text}");
         }
-        let text = "staff:x:50:\ndev:x:60:bob\nwheel:x:10:\n";
+        // The original takes the name of a group from a line like dev's too.
+        let text = b"staff:x:50:\ndev:*:60:bob,\nwheel:x:10:\n";
         assert_eq!(crate::file::group_names(text, &[50, 60]), bob().groups);
     }
 

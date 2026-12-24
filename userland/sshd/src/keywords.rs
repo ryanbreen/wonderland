@@ -734,6 +734,26 @@ impl Keyword {
         Ok(values)
     }
 
+    /// What the server does with these values. Of names that a client can
+    /// choose from, those that the server has are left.
+    pub fn done(&self, mut values: Values) -> Values {
+        if matches!(self.form, Algorithms(_)) && !self.usual.is_empty() {
+            let ours = self.usual.split(',');
+            let left: Vec<&str> = ours
+                .filter(|name| patterns::list(&values[0], name.as_bytes()))
+                .collect();
+            let none = left.is_empty();
+            values[0] = if none {
+                "none".into()
+            } else {
+                left.join(",").into()
+            };
+        } else if self.name == "authenticationmethods" && values.iter().any(one_key) {
+            values.retain(one_key);
+        }
+        values
+    }
+
     pub fn verdict(&self, values: &[Vec<u8>]) -> Verdict {
         match self.able {
             Every => Verdict::Done,
@@ -1205,12 +1225,17 @@ fn subsystem(words: &Words) -> Result<Values, Fault> {
     values.insert(1, rest);
     Ok(values)
 }
-/// The SFTP server is built in, whatever command the line names.
+/// The SFTP server is built in, and does what the usual ones do.
 fn sftp(values: &[Vec<u8>]) -> Verdict {
-    if values[0].eq_ignore_ascii_case(b"sftp") {
-        sftp_options(&values[3..])
-    } else {
-        Verdict::Lacking("sftp is the only subsystem of this server")
+    if !values[0].eq_ignore_ascii_case(b"sftp") {
+        return Verdict::Lacking("sftp is the only subsystem of this server");
+    }
+    // Quotes can hold the command together, and a shell takes it apart.
+    let command = crate::config::words(&values[2..].join(&b' ')).unwrap_or_default();
+    let usual = |name: &[u8]| name == INTERNAL_SFTP || name.ends_with(b"sftp-server");
+    match command.split_first() {
+        Some((name, options)) if usual(name) => sftp_options(options),
+        _ => Verdict::Stop("this server has its own SFTP server, and runs no other".into()),
     }
 }
 
@@ -1366,11 +1391,11 @@ fn methods(words: &Words) -> Result<Values, Fault> {
     }
     Ok(words.all.to_vec())
 }
+fn one_key(list: &Vec<u8>) -> bool {
+    list == b"any" || list == b"publickey"
+}
 fn can_authenticate(values: &[Vec<u8>]) -> Verdict {
-    if values
-        .iter()
-        .any(|list| list == b"any" || list == b"publickey")
-    {
+    if values.iter().any(one_key) {
         Verdict::Done
     } else {
         Verdict::Stop("this server can ask for one public key, and for nothing else".into())
@@ -1399,6 +1424,8 @@ fn timeout(pair: &[u8]) -> Option<(&[u8], u32)> {
 /// Of the channels that can have a limit, the server has sessions.
 fn idle(values: &[Vec<u8>]) -> Verdict {
     let ours = |(kind, time): (&[u8], u32)| {
+        // session:shell and the like are kinds of a session.
+        let kind = kind.split(|b| *b == b':').next().unwrap_or(kind);
         time > 0 && (kind == b"global" || patterns::matches(kind, b"session"))
     };
     if values.iter().filter_map(|pair| timeout(pair)).any(ours) {
@@ -1493,7 +1520,7 @@ fn quality(words: &Words) -> Result<Values, Fault> {
     Ok(found)
 }
 
-/// An amount with K, M, G, or T, and a time.
+/// An amount with K, M, G, or T, and a time, or `none` for a line without one.
 fn rekey(words: &Words) -> Result<Values, Fault> {
     let first = words.first();
     let wrong = |why: &str| {
@@ -1531,9 +1558,9 @@ fn rekey(words: &Words) -> Result<Values, Fault> {
         number
     };
     let time = match words.all.get(1).map(Vec::as_slice) {
-        None | Some(b"none") => 0,
+        None | Some(b"none") => "none".into(),
         Some(time) => match seconds(time) {
-            Some(time) => time,
+            Some(time) => time.to_string(),
             None => return fatal("invalid time value."),
         },
     };
@@ -1543,13 +1570,10 @@ fn rekey(words: &Words) -> Result<Values, Fault> {
             words.typed
         ));
     }
-    Ok(vec![
-        amount.to_string().into_bytes(),
-        time.to_string().into_bytes(),
-    ])
+    Ok(vec![amount.to_string().into_bytes(), time.into_bytes()])
 }
 fn renews(values: &[Vec<u8>]) -> Verdict {
-    if values.iter().all(|value| value == b"0") {
+    if values.iter().all(|value| value == b"0" || value == b"none") {
         Verdict::Done
     } else {
         Verdict::Stop("only the client can renew the keys of a connection".into())

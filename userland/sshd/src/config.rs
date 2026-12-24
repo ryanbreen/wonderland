@@ -131,7 +131,8 @@ pub struct Settings {
     command_keys: Vec<PathBuf>,
     /// -p ports, which replace the Port lines.
     command_ports: Vec<u16>,
-    /// -o lines, which count before those of the file, and -g's before them.
+    /// -o lines, which count before those of the file, and the lines that -g
+    /// and -4 stand for before them.
     options: Vec<Vec<u8>>,
     /// -C: the connection to print the configuration for.
     pub connection: Option<Connection>,
@@ -264,6 +265,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         lease: None,
     };
     let mut grace = None;
+    let mut four = None;
     let mut shows = false;
     let mut words = args.into_iter();
     while let Some(word) = words.next() {
@@ -320,8 +322,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
             let flag = word[index];
             index += 1;
             match flag {
-                // The server listens on IPv4 addresses, and on no others.
-                b'4' => {}
+                b'4' => four = Some("AddressFamily inet".into()),
                 b'6' => {
                     let line = b"sshd: -6: this server listens on IPv4 addresses only";
                     return Err(report(&[line], 1));
@@ -379,7 +380,8 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         let line = b"Config test connection parameter (-C) provided without test mode (-T)";
         return Err(log(&[line], 255));
     }
-    settings.options.splice(..0, grace.map(String::into_bytes));
+    let first = [grace, four].into_iter().flatten();
+    settings.options.splice(..0, first.map(String::into_bytes));
     Ok(Request::Serve(Box::new(settings)))
 }
 
@@ -466,7 +468,7 @@ fn read_all(settings: &mut Settings) -> Result<(), u8> {
 mod tests {
     use super::*;
 
-    fn settings(args: &[&str], text: &str) -> Box<Settings> {
+    fn parsed(args: &[&str]) -> Box<Settings> {
         let Ok(Request::Serve(mut settings)) =
             command_line(args.iter().map(|arg| OsString::from(*arg)))
         else {
@@ -475,6 +477,10 @@ mod tests {
         for option in &settings.options {
             settings.config.option(option).unwrap();
         }
+        settings
+    }
+    fn settings(args: &[&str], text: &str) -> Box<Settings> {
+        let mut settings = parsed(args);
         let done = settings.config.file(b"c", text.as_bytes());
         done.and_then(|()| settings.config.finish()).unwrap();
         settings
@@ -499,6 +505,107 @@ mod tests {
         let both = settings(&["-oPort=7"], ports).listen();
         assert_eq!(both, at(&["0.0.0.0:7", "0.0.0.0:2201", "0.0.0.0:2202"]));
         assert_eq!(settings(&[], "").listen(), at(&["0.0.0.0:22"]));
+    }
+
+    // The original shows the same with -T.
+    #[test]
+    fn lines_of_the_server_after_match_all_are_like_the_others() {
+        let text = "LoginGraceTime 30\nMaxStartups 5\nPort 2201\nHostKey /a\n\
+            ListenAddress 127.0.0.1\nMaxAuthTries 3\nMatch User bob\nMatch all\n\
+            LoginGraceTime 0\nMaxStartups 6\nPort 2202\nHostKey /b\n\
+            ListenAddress 10.0.0.1\nMaxAuthTries 5\n";
+        let all = settings(&[], text);
+        let addresses = [
+            "127.0.0.1:2201",
+            "127.0.0.1:2202",
+            "10.0.0.1:2201",
+            "10.0.0.1:2202",
+        ];
+        assert_eq!(all.listen(), at(&addresses));
+        assert_eq!(all.key_files(), Some(vec!["/a".into(), "/b".into()]));
+        let word = |name| all.config.word(name, None).to_vec();
+        assert_eq!(word("logingracetime"), b"30");
+        assert_eq!(word("maxstartups"), b"6:30:6");
+        assert_eq!(word("maxauthtries"), b"5");
+    }
+
+    // A line that the server cannot carry out is a reason not to start where
+    // the original would have it in force, by its -T, and nowhere else.
+    #[test]
+    fn a_line_stops_the_start_only_when_it_counts() {
+        for (args, text, line) in [
+            (&["-oMaxSessions=1"][..], "MaxSessions 0", None),
+            (&[], "MaxSessions 10\nMaxSessions 0", None),
+            (&[], "MaxSessions 0\nMaxSessions 1", Some(1)),
+            (&[], "MaxSessions 0\nMatch all\nMaxSessions 1", None),
+            (&[], "MaxSessions 1\nMatch all\nMaxSessions 0", Some(3)),
+            (
+                &["-oMaxSessions=1"],
+                "Match User bob\nMaxSessions 0",
+                Some(2),
+            ),
+            (&[], "MaxSessions 0\nMatch User bob\nMaxSessions 1", Some(1)),
+            (
+                &[],
+                "Match User bob\nMaxSessions 1\nMaxSessions 0\nMatch User al\nMaxSessions 0",
+                Some(5),
+            ),
+            (&["-oCiphers=+aes256-ctr"], "Ciphers aes128-ctr", None),
+            (&["-4"], "AddressFamily inet6", None),
+            (
+                &["-oSubsystem=sftp internal-sftp"],
+                "Subsystem sftp internal-sftp -R",
+                None,
+            ),
+            (
+                &["-oSubsystem=foo x"],
+                "Subsystem sftp internal-sftp -R",
+                Some(1),
+            ),
+            (&[], "Subsystem sftp \"internal-sftp -R\"", Some(1)),
+            (&[], "Subsystem sftp /bin/false", Some(1)),
+            (&[], "ChannelTimeout session:shell=5m", Some(1)),
+            (&["-oPerSourcePenalties=no"], "PerSourcePenalties yes", None),
+            (
+                &["-oPerSourcePenalties=no"],
+                "PerSourcePenalties min:1",
+                Some(1),
+            ),
+            (&["-oRekeyLimit=0 0"], "RekeyLimit 1G 1h", None),
+            (&["-oRekeyLimit=0"], "RekeyLimit 1G", None),
+            (&["-oRekeyLimit=0"], "RekeyLimit 1G 1h", Some(1)),
+            (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
+            (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
+        ] {
+            let mut settings = parsed(args);
+            let done = settings.config.file(b"c", text.as_bytes());
+            let status = done.and_then(|()| settings.config.finish()).err();
+            assert_eq!(status, line.map(|_| 255), "{args:?} {text}");
+            if let Some(line) = line {
+                let last = String::from_utf8(settings.config.said.pop().unwrap()).unwrap();
+                assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
+            }
+        }
+        let quiet = settings(&["-oX11Forwarding=no"], "UsePAM yes\nX11Forwarding yes\n");
+        assert_eq!(quiet.config.said.len(), 1);
+    }
+
+    #[test]
+    fn the_settings_show_what_a_client_can_choose_from() {
+        let text = "Ciphers +aes256-ctr\nMACs ^hmac-sha1\nKexAlgorithms +ecdh-sha2-nistp256\n\
+            HostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedAlgorithms ssh-ed25519,ecdsa*\n\
+            AuthenticationMethods publickey,password publickey\n";
+        let shown =
+            |text| String::from_utf8(crate::show::text(&settings(&[], text), None)).unwrap();
+        let expected = shown("")
+            .replace("ssh-ed25519,rsa-sha2-256,rsa-sha2-512", "ssh-ed25519")
+            .replace(
+                "authenticationmethods any",
+                "authenticationmethods publickey",
+            );
+        assert_eq!(shown(text), expected);
+        let none = shown("PubkeyAcceptedAlgorithms ecdsa*");
+        assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
 
     #[test]

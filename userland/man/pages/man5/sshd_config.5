@@ -12,7 +12,10 @@ backslash keeps a quote, a space, or a backslash.
 .PP
 When a keyword is there more than once, its first line counts. Every line of
 Port, ListenAddress, HostKey, AllowUsers, DenyUsers, AllowGroups, and
-DenyGroups counts, and the last one of MaxStartups.
+DenyGroups counts, and the last one of MaxStartups. The lines of a Match block
+count in place of those outside. A keyword that may not be in a block for some
+connections is a setting of the whole server, and its lines after Match all
+count like the lines before.
 .PP
 sshd knows every keyword that OpenSSH 10.0 has, and reads their values as it
 does. This page says what each one does here:
@@ -25,7 +28,11 @@ unsupported and why, leaves the line out, and goes on.
 the lines that restrict or protect something in a way that sshd cannot. It says
 which line it is and why, and does not start.
 .PP
-sshd \-T prints what the server does, and so shows the effect of a file.
+A line that never counts, because of an earlier line, \-o, or a line after Match
+all, gets no warning and does not stop the start. Its value must still be valid.
+.PP
+sshd \-T prints what the server does, and so shows the effect of a file. Of a list
+of algorithms, it prints those that sshd has.
 .SS Patterns
 A list has entries with commas between them. In an entry, * stands for any
 text and ? for one character. An entry that starts with ! turns around: a list
@@ -138,7 +145,7 @@ yes). An account with a file ~/.hushlogin sees neither.
 The signatures that a client may log in with. + in front of LIST adds to
 OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. sshd takes
 ssh\-ed25519, rsa\-sha2\-256, and rsa\-sha2\-512, and the last two together or
-not at all.
+not at all. \-T prints none when no key can log in.
 .TP
 .B PubkeyAuthentication yes|no *
 With no, no login can succeed.
@@ -158,8 +165,9 @@ Variables for the sessions. They take the place of others with
 the same name, but for SSH_TTY and SSH_ORIGINAL_COMMAND.
 .TP
 .B Subsystem sftp COMMAND *
-The sftp subsystem is always the server's own, whatever COMMAND names, and
-it is offered with no Subsystem line as well.
+The sftp subsystem is always the server's own, and it is offered with no
+Subsystem line as well. COMMAND is internal\-sftp, or a program whose name ends
+in sftp\-server.
 .TP
 .B TCPKeepAlive yes|no
 Let the system find out that a client is gone (default yes).
@@ -242,10 +250,11 @@ Limits other than default and none. The client can renew the keys, and sshd
 follows.
 .TP
 .B ChannelTimeout
-A limit for session or global.
+A limit for session, a kind of it such as session:shell, or global.
 .TP
 .B PerSourcePenalties
-Every value but no.
+Every value but no. Without the line OpenSSH holds failed logins against an
+address, and sshd does not.
 .TP
 .B MaxSessions 0
 .TP
@@ -257,6 +266,9 @@ A key revocation list as ssh\-keygen \-k makes it.
 .B Match Version, Match RDomain
 .TP
 .BR \-R ", " \-P ", " \-p ", " \-u ", " \-d " after the command of Subsystem sftp or internal\-sftp"
+.TP
+.B Subsystem sftp COMMAND
+Every other COMMAND, such as /bin/false or a script around an SFTP server.
 .TP
 .BR UseDNS " yes with a host name in Match Host, AllowUsers, or DenyUsers"
 .PP

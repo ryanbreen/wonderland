@@ -428,6 +428,18 @@ fn debians_configuration_file_comes_first() {
     // With neither file, the error names the first.
     assert_eq!(default_file(|_| false), debian);
     let missing = std::env::temp_dir().join(format!("ntpd-none-{}", std::process::id()));
+    // A folder that is shut does not hide the file in it: the file counts as
+    // there, and the reading says what is wrong.
+    use std::os::unix::fs::PermissionsExt;
+    let file = missing.join("ntp.conf");
+    std::fs::create_dir(&missing).unwrap();
+    std::fs::write(&file, "").unwrap();
+    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0)).unwrap();
+    let there = present(file.to_str().unwrap());
+    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0o700)).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(there && !present(file.to_str().unwrap()));
+    std::fs::remove_dir(&missing).unwrap();
     let error = config::load(missing.as_os_str(), &mut |_| {})
         .err()
         .unwrap();

@@ -38,7 +38,8 @@ accepts the basic 48-byte NTPv4 packet without authentication.
 .TP
 .BR \-c ", " \-\-configfile " FILE"
 Read FILE instead of /etc/ntpsec/ntp.conf, or /etc/ntp.conf when the first
-does not exist. Without either, the client stops. The original goes on with no servers.
+does not exist. A first file that ntpd may not read is an error. Without either,
+the client stops. The original goes on with no servers.
 .TP
 .BR \-g ", " \-\-panicgate
 Permit a correction larger than 1000 seconds on the first clock update.

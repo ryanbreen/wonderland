@@ -362,6 +362,16 @@ fn default_file(exists: impl Fn(&str) -> bool) -> &'static OsStr {
     OsStr::new(found.unwrap_or(FILES[0]))
 }
 
+/// Whether a file is there, or could be: one that ntpd may not look at is an
+/// error when it is read, and no reason to take the next one.
+fn present(file: &str) -> bool {
+    use io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::symlink_metadata(file) {
+        Ok(_) => true,
+        Err(e) => !matches!(e.kind(), NotFound | NotADirectory),
+    }
+}
+
 fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
     let mut path = None;
     let mut gate = false;
@@ -381,10 +391,7 @@ fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
     if !options.operands.is_empty() {
         return Err(io::Error::other("unexpected operand"));
     }
-    let path = path.unwrap_or_else(|| {
-        // A file that is there and cannot be read is an error, not a miss.
-        default_file(|file| std::fs::symlink_metadata(file).is_ok())
-    });
+    let path = path.unwrap_or_else(|| default_file(present));
     let config = config::load(path, &mut |warning| {
         let _ = writeln!(io::stderr(), "ntpd: {warning}");
     })?;

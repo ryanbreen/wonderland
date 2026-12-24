@@ -57,6 +57,8 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                 None => line(&[usual]),
             },
             _ if usual.is_empty() => {}
+            // The server starts with no other limit.
+            "rekeylimit" => line(&[usual]),
             _ => match config.values(name, to) {
                 Some(values) => line(&values.iter().map(Vec::as_slice).collect::<Vec<_>>()),
                 None => line(&[usual]),

@@ -71,7 +71,7 @@ impl Ends {
     /// The connection as the Match lines see it, once it has a user.
     fn of(self, user: &str) -> Connection {
         let account = account::read_account(Path::new("/"), user);
-        let text = std::fs::read_to_string("/etc/group").unwrap_or_default();
+        let text = std::fs::read("/etc/group").unwrap_or_default();
         let address = IpAddr::V4(*self.peer.ip());
         Connection {
             user: Some(user.into()),
@@ -123,6 +123,7 @@ impl Authorizer for Gate<'_> {
         let peer = self.ends.peer;
         if self.config.says_yes("refuseconnection", Some(&to)) {
             eprintln!("sshd: administratively prohibited connection for {user:?} from {peer}");
+            record_refusal(*peer.ip(), user);
             process::exit(255);
         }
         let most = self.config.number("maxauthtries", Some(&to));
