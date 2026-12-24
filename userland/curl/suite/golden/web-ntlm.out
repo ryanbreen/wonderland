@@ -1,0 +1,16 @@
+GET /ntlm HTTP/1.1
+Host: {loopback}:49433
+Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Accept: */*
+
+connection 1, request 2
+GET /ntlm HTTP/1.1
+Host: {loopback}:49433
+Authorization: NTLM answer of D\u, proved
+Accept: */*
+
+connection 1, request 3
+GET /ntlm/2 HTTP/1.1
+Host: {loopback}:49433
+Accept: */*
+

@@ -70,6 +70,8 @@ impl Login {
 #[derive(Debug)]
 struct Challenge {
     scheme: Vec<u8>,
+    /// What Negotiate and NTLM carry in place of parameters.
+    token: Vec<u8>,
     params: Vec<(Vec<u8>, Vec<u8>)>,
 }
 impl Challenge {
@@ -139,6 +141,7 @@ fn parse(mut s: &[u8], out: &mut Vec<Challenge>) {
         }
         out.push(Challenge {
             scheme: name.to_vec(),
+            token: Vec::new(),
             params: Vec::new(),
         });
         // A scheme such as Negotiate carries one token68 in place of parameters.
@@ -151,8 +154,23 @@ fn parse(mut s: &[u8], out: &mut Vec<Challenge>) {
             .all(|b| b.is_ascii_alphanumeric() || b"-._~+/".contains(b))
         {
             s = &rest[end..];
+            if let Some(last) = out.last_mut() {
+                last.token = token.to_vec();
+            }
         }
     }
+}
+
+/// The token of a scheme in the challenges of a reply, which is empty for a
+/// bare one. None tells that the server does not offer the scheme.
+pub fn offered(reply: &Response, field: &'static [u8], scheme: &[u8]) -> Option<Vec<u8>> {
+    let mut challenges = Vec::new();
+    for field in reply.headers(field) {
+        parse(field, &mut challenges);
+    }
+    let mut own = challenges.into_iter();
+    let own = own.find(|c| c.scheme.eq_ignore_ascii_case(scheme));
+    own.map(|c| c.token)
 }
 
 struct Digest {
@@ -308,6 +326,35 @@ pub fn base64(input: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The bytes behind base64 (RFC 4648 section 4), or None for other text.
+pub fn unbase64(text: &[u8]) -> Option<Vec<u8>> {
+    if text.is_empty() || text.len() % 4 != 0 {
+        return None;
+    }
+    let digits = text.strip_suffix(b"=").unwrap_or(text);
+    let digits = digits.strip_suffix(b"=").unwrap_or(digits);
+    let mut out = Vec::new();
+    let (mut bits, mut held) = (0_u32, 0);
+    for &byte in digits {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | u32::from(value);
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held) as u8);
+            bits &= (1 << held) - 1;
+        }
+    }
+    Some(out)
+}
+
 /// The best way to answer the challenges in these fields, and whether only
 /// the nonce of the last answer was stale.
 fn choose<'a>(
@@ -363,6 +410,10 @@ impl Gate {
         self.method = Some(choose(&self.login, fields, allow_basic)?.0);
         Ok(())
     }
+    /// Answer with Basic, whatever else the proxy offers.
+    pub fn start_basic(&mut self) {
+        self.method = Some(Method::Basic);
+    }
     /// The Proxy-Authorization value, once the proxy has asked.
     pub fn field(&mut self, verb: &[u8], target: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         let login = &self.login;
@@ -401,8 +452,13 @@ impl Auth {
         if self.login.as_ref().is_some_and(|l| l.user.contains(&b':')) {
             return Err(denied("invalid Basic user name"));
         }
-        self.session = Some((b"/".to_vec(), Method::Basic));
+        self.send_basic();
         Ok(())
+    }
+    /// As [`Auth::start_basic`], with any user name. The server cannot tell a
+    /// colon in the name from the one after it.
+    pub fn send_basic(&mut self) {
+        self.session = Some((b"/".to_vec(), Method::Basic));
     }
     pub fn request_field(&mut self, url: &Url, verb: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         if !self.covers(url) {
@@ -452,6 +508,16 @@ impl Auth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_comes_back() {
+        for text in ["f", "fo", "foo", "foob", "fooba", "foobar"] {
+            assert_eq!(unbase64(&base64(text.as_bytes())).unwrap(), text.as_bytes());
+        }
+        for text in ["", "Zg", "====", "Z===", "Zg=a", "Zm9*"] {
+            assert!(unbase64(text.as_bytes()).is_none(), "{text}");
+        }
+    }
 
     fn login(user: &[u8], password: &[u8]) -> Login {
         Login {
@@ -522,6 +588,10 @@ mod tests {
         assert_eq!(list[1].get(b"title"), Some(b"Login to \"apps\"".as_slice()));
         let list = challenges(b"Negotiate a/b+c==, , NTLM, Digest nonce=\"a,b\", realm=r");
         assert_eq!(list.len(), 3);
+        assert_eq!(
+            (&list[0].token[..], &list[1].token[..]),
+            (&b"a/b+c=="[..], &b""[..])
+        );
         assert_eq!(list[2].get(b"nonce"), Some(b"a,b".as_slice()));
         assert_eq!(list[2].get(b"realm"), Some(b"r".as_slice()));
         assert_eq!(challenges(b"Basic realm=\"open").len(), 1);

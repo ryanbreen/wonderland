@@ -1,0 +1,7 @@
+connection 1, request 1
+GET /a HTTP/1.1
+Host: svc.reg.example.test
+Authorization: GOOG4-HMAC-SHA256 Credential=key/20250102/reg/svc/goog4_request, SignedHeaders=host;x-goog-date, Signature=0bff11632c6caeeac599bf96a71f3970dbc4d5f39c6b31b608941c719546485a
+Accept: */*
+X-Goog-Date: 20250102T030405Z
+
