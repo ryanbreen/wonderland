@@ -443,7 +443,10 @@ impl Job<'_> {
         self.p.options.iter().rev().find(|o| o.name == key)?.value
     }
     fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
-        if self.has("no-dereference") {
+        if path == Path::new("-") {
+            use std::os::fd::AsFd;
+            fs::File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
+        } else if self.has("no-dereference") {
             fs::symlink_metadata(path)
         } else {
             fs::metadata(path)
@@ -471,13 +474,13 @@ impl Job<'_> {
             }
             None => {
                 let found = info.each_ref().map(|m| matches!(m, Some(Ok(_))));
-                for (i, name) in [a, b].into_iter().enumerate() {
+                for i in 0..2 {
                     let empty =
                         self.has("new-file") || i == 0 && self.has("unidirectional-new-file");
                     info[i].take_if(|m| {
                         let gone = matches!(m, Err(e) if e.kind() == io::ErrorKind::NotFound);
                         let other = [a, b][1 - i] == b"-" || found[1 - i];
-                        name == b"-" || gone && empty && other
+                        gone && empty && other
                     });
                 }
             }

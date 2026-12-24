@@ -236,6 +236,7 @@
         "echo",
         "safe"
       ]
-    }
+    },
+    {"id": "test-joined", "argv": [], "source": "gnu"}
   ]
 }

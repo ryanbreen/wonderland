@@ -127,3 +127,31 @@ fn fifos_are_not_opened() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A link beside standard input is not followed. The words are the original's.
+#[test]
+fn link_and_standard_input() {
+    let root = std::env::temp_dir().join(format!("diff-link-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a"), "1\n").unwrap();
+    std::os::unix::fs::symlink("a", root.join("l")).unwrap();
+    let run = |args: &[&str], input: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_diff"))
+            .current_dir(&root)
+            .args(args)
+            .stdin(fs::File::open(root.join(input)).unwrap())
+            .output()
+            .unwrap();
+        String::from_utf8([output.stdout, output.stderr].concat()).unwrap()
+    };
+    assert_eq!(
+        run(&["--no-dereference", "l", "-"], "a"),
+        "File l is a symbolic link while file - is a regular file\n"
+    );
+    assert_eq!(run(&["l", "-"], "a"), "");
+    assert_eq!(
+        run(&["-", "a"], "."),
+        "diff: -/a: No such file or directory\n"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
