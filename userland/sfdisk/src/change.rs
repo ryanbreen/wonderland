@@ -104,7 +104,16 @@ pub fn reread_failed(e: &Error) -> Result<()> {
     )
 }
 
-fn created(t: &Table) -> String {
+/// The report of a new partition.
+pub fn added(gpt: bool, number: usize, p: &Partition) -> String {
+    format!(
+        "Created a new partition {number} of type '{}' and of size {}.",
+        description(gpt, &p.kind),
+        bu_part::units::long(p.size as u64 * 512)
+    )
+}
+
+pub fn created(t: &Table) -> String {
     if t.gpt {
         format!("Created a new GPT disklabel (GUID: {}).\n", t.id)
     } else {
@@ -130,7 +139,7 @@ pub fn from_script(
         if let Some(t) = &old {
             identity(out, t)?;
             writeln!(out, "\nOld situation:")?;
-            parts(out, path, t)?;
+            parts(out, path, t, View::default())?;
         }
         writeln!(out)?;
         out.flush()?;
@@ -148,7 +157,7 @@ pub fn from_script(
     if !mode.quiet {
         writeln!(out, "\nNew situation:")?;
         identity(out, &table)?;
-        parts(out, path, &table)?;
+        parts(out, path, &table, View::default())?;
     }
     write(&table, f, mode, out)?;
     Ok(0)
@@ -165,7 +174,7 @@ pub enum Plan {
     One(usize),
 }
 
-fn script(
+pub fn script(
     n: usize,
     old: Option<Table>,
     plan: Plan,
@@ -303,12 +312,7 @@ fn script(
             return t.validate().map(|_| t);
         }
         let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
-        writeln!(
-            log,
-            "Created a new partition {i} of type '{}' and of size {}.",
-            description(t.gpt, &p.kind),
-            human(p.size * 512, true)
-        )?;
+        writeln!(log, "{}", added(t.gpt, i, p))?;
         next = i + 1;
         if matches!(plan, Plan::One(_)) {
             return Ok(t);

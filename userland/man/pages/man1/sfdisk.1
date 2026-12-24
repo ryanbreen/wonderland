@@ -69,6 +69,9 @@ Print or change the UUID of a GPT partition
 .B \-a, \-\-append
 Keep the partitions that are there and add those of the script
 .TP
+.B \-\-bytes
+Show sizes in bytes with \-\-list and \-\-list\-free
+.TP
 .B \-f, \-\-force
 Write to a disk that is in use
 .TP
@@ -83,6 +86,10 @@ Do not check whether the disk is in use
 .TP
 .B \-\-no\-tell\-kernel
 Do not have the kernel read the new table
+.TP
+.B \-o, \-\-output LIST
+Show these columns with \-\-list, separated by commas; +LIST adds to the usual
+ones. fdisk(1) names them
 .TP
 .B \-q, \-\-quiet
 Omit progress messages

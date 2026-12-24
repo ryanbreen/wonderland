@@ -323,6 +323,37 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "list-bytes",
+      "argv": [
+        "-l",
+        "--bytes",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "list-columns",
+      "argv": [
+        "-l",
+        "-o",
+        "Device,Start,End,Name",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "free-bytes",
+      "argv": [
+        "-F",
+        "--bytes",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
     }
   ]
 }
