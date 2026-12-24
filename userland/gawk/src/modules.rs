@@ -1,6 +1,13 @@
 //! The functions that -l and @load add, and editing files in place. GNU Awk
 //! User's Guide, section 17.7.
-use super::*;
+use super::{
+    code::{ERRNO, FILENAME},
+    syntax,
+    table::Table,
+    value::{Array, Value},
+    vm::{subscripted, Vm},
+    ByteSlice, Flow, OsStr, OsStrExt, OsStringExt, Res,
+};
 use std::{
     fs,
     io::{self, Write},
@@ -8,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use Value::*;
 
 /// The functions of the language, as FUNCTAB lists them.
 pub const BUILTINS: [&str; 42] = [
@@ -83,6 +91,32 @@ pub fn functions(loaded: &[String]) -> impl Iterator<Item = String> + '_ {
     modules.flat_map(|m| m.1).map(|f| f.0.to_owned())
 }
 
+/// Every function there can be besides the program's own.
+fn all() -> impl Iterator<Item = &'static str> {
+    let own = BUILTINS.iter().copied();
+    own.chain(MODULES.iter().flat_map(|m| m.1).map(|f| f.0))
+}
+
+/// The number of a function that an indirect call can reach.
+pub fn callable(loaded: &[String], id: &str) -> Option<usize> {
+    let i = all().position(|name| name == id)?;
+    (i < BUILTINS.len() || function(loaded, id).is_some()).then_some(i)
+}
+
+/// The name of the function with this number.
+pub fn name(i: usize) -> &'static str {
+    all().nth(i).unwrap_or_default()
+}
+
+/// Which argument of a module's function is an array.
+pub fn array(name: &str) -> Option<usize> {
+    match name {
+        "intdiv" => Some(2),
+        "stat" => Some(1),
+        _ => None,
+    }
+}
+
 /// A file being replaced by what the program prints.
 pub(super) struct Edit {
     path: PathBuf,
@@ -94,57 +128,43 @@ fn reason(e: &io::Error) -> String {
     bu_diag::file_error(e).to_string()
 }
 
-impl Evaluator<'_> {
-    pub(super) async fn module_call(
-        &mut self,
-        name: &str,
-        args: &[Expr],
-        least: usize,
-    ) -> Res<Value> {
-        if args.len() < least {
-            return Err(format!(
-                "{name}: called with {} arguments, expecting at least {least}",
-                args.len()
-            )
-            .into());
+impl Vm {
+    /// Call a function of a module with the last N values.
+    pub(super) fn module_call(&mut self, name: &str, n: usize) -> Res<Value> {
+        let least = function(&self.cfg.modules, name).unwrap_or_default();
+        if n < least {
+            return Err(
+                format!("{name}: called with {n} arguments, expecting at least {least}").into(),
+            );
         }
+        let mut values = self.stack.split_off(self.stack.len() - n);
         // The array comes last, and is emptied before it is filled.
-        let array = match name {
-            "intdiv" => 2,
-            "stat" => 1,
-            _ => usize::MAX,
-        };
-        let mut values = Vec::new();
-        for (i, arg) in args.iter().enumerate() {
-            values.push(if i == array {
-                match self.array(arg).await {
-                    Ok(array) => Arr(array),
-                    Err(Flow::Error(_)) => {
-                        self.warn(match name {
-                            "stat" => "stat: second argument is not an array",
-                            _ => "intdiv: third argument must be an array",
-                        });
-                        return Ok(Num(-1.));
-                    }
-                    Err(flow) => return Err(flow),
+        let array = match array(name) {
+            None => Array::default(),
+            Some(i) => match subscripted(&mut values[i]) {
+                Some(array) => array.clone(),
+                None => {
+                    self.warn(match name {
+                        "stat" => "stat: second argument is not an array",
+                        _ => "intdiv: third argument must be an array",
+                    });
+                    return Ok(Num(-1.));
                 }
-            } else {
-                self.eval(arg).await?
-            });
-        }
+            },
+        };
         match name {
             "ord" => {
-                let text = self.as_string(&values[0])?;
+                let text = self.text(&values[0])?;
                 Ok(Num(text.first().copied().unwrap_or_default().into()))
             }
             "chr" => {
                 let n = values[0].num();
-                Ok(Str(vec![if n < 0. { 0 } else { n as u64 as u8 }]))
+                Ok(Value::text(&[if n < 0. { 0 } else { n as u64 as u8 }]))
             }
             "readfile" => {
-                let path = self.as_string(&values[0])?;
+                let path = self.text(&values[0])?;
                 let read = fs::read(OsStr::from_bytes(&path));
-                self.answer(read.map(Str), Str(Vec::new()))
+                self.answer(read.map(|s| Value::text(&s)), Value::text(b""))
             }
             "gettimeofday" => {
                 let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -153,23 +173,20 @@ impl Evaluator<'_> {
             "sleep" => {
                 let time = values[0].num();
                 if time < 0. {
-                    self.set("ERRNO", Str("sleep: argument is negative".into()));
+                    self.globals[ERRNO as usize] = Value::text(b"sleep: argument is negative");
                     return Ok(Num(-1.));
                 }
                 std::thread::sleep(Duration::try_from_secs_f64(time).unwrap_or(Duration::MAX));
                 Ok(Num(0.))
             }
             "chdir" => {
-                let path = self.as_string(&values[0])?;
+                let path = self.text(&values[0])?;
                 let moved = std::env::set_current_dir(OsStr::from_bytes(&path));
                 self.answer(moved.map(|()| Num(0.)), Num(-1.))
             }
             "stat" => {
-                let path = self.as_string(&values[0])?;
+                let path = self.text(&values[0])?;
                 let follow = values.get(2).is_some_and(Value::truth);
-                let Arr(array) = &values[1] else {
-                    unreachable!()
-                };
                 array.borrow_mut().clear();
                 let found = status(&path, follow).map(|items| {
                     *array.borrow_mut() = items;
@@ -177,15 +194,10 @@ impl Evaluator<'_> {
                 });
                 self.answer(found, Num(-1.))
             }
-            "intdiv" => {
-                let Arr(array) = &values[2] else {
-                    unreachable!()
-                };
-                self.divide(&values[0], &values[1], array)
-            }
+            "intdiv" => self.divide(&values[0], &values[1], &array),
             "inplace::begin" | "inplace::end" => {
-                let path = self.as_string(&values[0])?;
-                let suffix = self.as_string(&values[1])?;
+                let path = self.text(&values[0])?;
+                let suffix = self.text(&values[1])?;
                 if name == "inplace::begin" {
                     self.begin(&path)?;
                 } else {
@@ -193,13 +205,13 @@ impl Evaluator<'_> {
                 }
                 Ok(Num(0.))
             }
-            _ => unreachable!(),
+            _ => Err(format!("function `{name}' not defined").into()),
         }
     }
 }
 
 /// What stat() puts into its array.
-fn status(path: &[u8], follow: bool) -> io::Result<BTreeMap<Vec<u8>, Value>> {
+fn status(path: &[u8], follow: bool) -> io::Result<Table> {
     let file = Path::new(OsStr::from_bytes(path));
     let data = if follow {
         fs::metadata(file)?
@@ -207,10 +219,8 @@ fn status(path: &[u8], follow: bool) -> io::Result<BTreeMap<Vec<u8>, Value>> {
         fs::symlink_metadata(file)?
     };
     let kind = data.file_type();
-    let mut items = BTreeMap::new();
-    let mut add = |name: &str, value| {
-        items.insert(name.as_bytes().to_vec(), value);
-    };
+    let mut items = Table::default();
+    let mut add = |name: &str, value| items.set(name.as_bytes(), value);
     for (name, value) in [
         ("dev", data.dev() as f64),
         ("ino", data.ino() as f64),
@@ -228,10 +238,10 @@ fn status(path: &[u8], follow: bool) -> io::Result<BTreeMap<Vec<u8>, Value>> {
     ] {
         add(name, Num(value));
     }
-    add("name", Str(path.to_vec()));
+    add("name", Value::text(path));
     add(
         "pmode",
-        Str(bu_sys::mode_string(data.mode()).to_string().into_bytes()),
+        Value::text(bu_sys::mode_string(data.mode()).to_string().as_bytes()),
     );
     let word = match letter(kind) {
         'f' => "file",
@@ -243,11 +253,11 @@ fn status(path: &[u8], follow: bool) -> io::Result<BTreeMap<Vec<u8>, Value>> {
         'b' => "blockdev",
         _ => "unknown",
     };
-    add("type", Str(word.into()));
+    add("type", Value::text(word.as_bytes()));
     if kind.is_symlink() {
         add(
             "linkval",
-            Str(fs::read_link(file)?.into_os_string().into_vec()),
+            Value::text(&fs::read_link(file)?.into_os_string().into_vec()),
         );
     }
     if kind.is_char_device() || kind.is_block_device() {
@@ -293,16 +303,16 @@ impl Vm {
     /// Give the value, or set ERRNO and give the one for a failure.
     fn answer(&mut self, result: io::Result<Value>, failed: Value) -> Res<Value> {
         Ok(result.unwrap_or_else(|e| {
-            self.set("ERRNO", Str(reason(&e).into_bytes()));
+            self.globals[ERRNO as usize] = Value::text(reason(&e).as_bytes());
             failed
         }))
     }
     fn divide(&mut self, a: &Value, b: &Value, array: &Array) -> Res<Value> {
         let whole = |v: &Value| {
             let text = if let Big(s) = v {
-                s.clone()
+                s.to_string()
             } else {
-                syntax(&Num(v.num().trunc()).text())
+                syntax(&Num(v.num().trunc()).plain())
             };
             let text = text.split('.').next().unwrap_or_default().to_owned();
             text.parse::<bu_num::Number>()
@@ -314,15 +324,15 @@ impl Vm {
             self.warn("intdiv: division by zero attempted");
             return Ok(Num(-1.));
         }
-        let mut items = BTreeMap::new();
+        let mut items = Table::default();
         for (name, n) in [("quotient", a.div(&b, 0)), ("remainder", a.rem(&b, 0))] {
             let text = n.map_err(|_| "intdiv: division failed")?.to_string();
             let value = if self.cfg.big {
-                Big(text)
+                Big(text.into())
             } else {
                 Num(text.parse().unwrap_or(0.))
             };
-            items.insert(name.as_bytes().to_vec(), value);
+            items.set(name.as_bytes(), value);
         }
         *array.borrow_mut() = items;
         Ok(Num(0.))
@@ -428,12 +438,11 @@ impl Vm {
     /// What -i inplace does before each file.
     pub(super) fn begin_file(&mut self) -> Res<()> {
         self.end_edit("inplace:57: ")?;
-        if !self.global("inplace::enable").truth() {
+        if !self.get("inplace::enable").truth() {
             return Ok(());
         }
-        self.line = 0;
-        self.library = "inplace:59: ";
-        let path = self.global("FILENAME").text();
+        self.within("inplace:59: ");
+        let path = self.plain_global(FILENAME);
         self.edited = Some(path.clone());
         self.begin(&path)
     }
@@ -442,13 +451,12 @@ impl Vm {
         let Some(path) = self.edited.take() else {
             return Ok(());
         };
-        self.line = 0;
-        self.library = library;
-        let mut suffix = self.global("inplace::suffix");
-        if matches!(suffix, Unset) {
-            suffix = self.global("INPLACE_SUFFIX");
+        self.within(library);
+        let mut suffix = self.get("inplace::suffix");
+        if suffix.is_unset() {
+            suffix = self.get("INPLACE_SUFFIX");
         }
-        self.end(&path, &suffix.text())
+        self.end(&path, &suffix.plain())
     }
     /// Leave no half-written file after an error.
     pub(super) fn abandon(&mut self) {
