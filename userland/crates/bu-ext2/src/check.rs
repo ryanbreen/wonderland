@@ -728,6 +728,10 @@ pub fn check(
                 read(f, block * size, size)?
             };
             // The target ends where the size says.
+            // One that fits in the inode belongs there.
+            if !fast && stored < 60 {
+                return Err(bad());
+            }
             if stored == 0 || text.iter().position(|&b| b == 0) != Some(stored) {
                 return Err(bad());
             }
