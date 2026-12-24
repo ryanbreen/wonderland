@@ -268,7 +268,8 @@ impl Login<'_> {
     }
     fn proof(&self, action: i32) -> Result<(), String> {
         if self.console {
-            bu_sys::accounts::session::console_input_proof(io::stdin().as_fd(), action).map_err(|e| bu_diag::file_error(&e))?;
+            bu_sys::accounts::session::console_input_proof(io::stdin().as_fd(), action)
+                .map_err(|e| bu_diag::file_error(&e))?;
         }
         Ok(())
     }
@@ -295,7 +296,11 @@ impl Login<'_> {
             return fail(why);
         }
         let safe = self.config.value("LOGIN_ENV_SAFELIST").unwrap_or_default();
-        let term = if cfg!(target_os = "breenix") { "breenix" } else { "dumb" };
+        let term = if cfg!(target_os = "breenix") {
+            "breenix"
+        } else {
+            "dumb"
+        };
         let paths = launch::LOGIN_ROOT_PATH;
         let env = launch::login_env(account, &self.config, paths, Some(term), |key| {
             self.preserve
@@ -313,6 +318,8 @@ impl Login<'_> {
             noexec: false,
             shell_scripts: false,
             ended: None,
+            directory: None,
+            timeout: None,
             name: NAME,
             account,
             umask: self.defs.new_umask(),

@@ -6,6 +6,8 @@ The test replaces the account files and /etc/sudoers, so it runs only where
 /.dockerenv exists. The container needs the SYS_RESOURCE capability, and a tmpfs
 of 128 KiB at /small (docker run --tmpfs /small:size=128k,mode=755).
 """
+import base64
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -179,6 +181,283 @@ def test_who_may_not():
     assert plain("-n", "id", uid=4242, groups=())[::2] == (1, b"sudo: you do not exist in the passwd database\n")
 
 
+def test_a_mistake_costs_its_line():
+    rule = ROOT_RULE + "ub ALL=(ALL:ALL) NOPASSWD: ALL\nua ALL=(root) NOPASSWD: /usr/bin/id\n"
+    policy(rule + "Defaults nosuch, insults=1\nub ALL=(root) /bin/id :\n@includedir /etc/sudoers.d\n@include /etc/absent\n")
+    put("/etc/sudoers.d/10-more", "Nonsense\nua ALL=(root) NOPASSWD: /usr/bin/id\n", 0o440)
+    ids = {"uid": 2002, "groups": (2002,)}
+    status, out, err = plain("-n", "id", "-u", **ids)
+    for text in (b'/etc/sudoers:4:16: unknown defaults entry "nosuch"\n', b'/etc/sudoers:4:26: option "insults" does not take a value\n',
+                 b"/etc/sudoers:5:24: syntax error\n",
+                 b"/etc/sudoers.d/10-more:1:9: syntax error\nNonsense\n        ^\n",
+                 b"sudo: unable to open /etc/absent: No such file or directory\n"):
+        assert text in err, err
+    # The lost line could have asked ub for a password.
+    assert (status, out) == (1, b"") and err.endswith(b"sudo: a password is required\n"), err
+    # The lines behind it count.
+    assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
+    # A lost line that could restrict someone refuses the policy, and so does a
+    # setting that ours cannot carry out. A comfort does not.
+    for line in ("ub ALL=(root) !/bin/id :", "ub ALL=NOEXEC: bin/id", "Defaults log_output",
+                 "Defaults:ub env_reset=no", "ub ALL=(root) LOG_INPUT: ALL"):
+        policy(rule + line + "\n")
+        for who in (ids, {"uid": 0, "groups": ()}):
+            status, out, err = plain("-n", "id", **who)
+            assert (status, out) == (1, b"") and b"/etc/sudoers:4:" in err, (line, err)
+            assert err.endswith(b"sudo: no valid sudoers sources found, quitting\n"), err
+    policy(rule + "Defaults set_utmp, ignore_unknown_defaults, nosuch\n")
+    status, out, err = plain("-n", "id", "-u", **ids)
+    assert (status, out) == (0, b"0\n") and b"set_utmp" in err and b"nosuch" not in err, err
+
+
+def test_what_a_wrong_password_shows():
+    rule = "ua ALL=(root) ALL\n"
+    wrong = b"x\n" * 2
+    policy("Defaults insults, passwd_tries=3\n" + rule)
+    status, out, err = plain("-S", "id", "-u", input=wrong + GOOD + b"\n")
+    asked = err.split(b"[sudo] password for ua: ")
+    assert (status, out, len(asked)) == (0, b"0\n", 4) and b"Sorry" not in err, err
+    assert all(len(text) > 10 and text.endswith(b"\n") for text in asked[1:3]), err
+    policy('Defaults authfail_message="no %d of 100%%", passwd_tries=2\n' + rule)
+    status, _, err = plain("-S", "id", input=wrong)
+    assert status == 1 and err.endswith(b"sudo: no 2 of 100%\n"), err
+    # A star for each byte, which its keys take back.
+    policy("Defaults pwfeedback\n" + rule)
+    t = Terminal(SUDO, "id", "-u", uid=2001).expect(b"password for ua: ")
+    t.send(b"zz\x7f").expect(b"**\x08 \x08").send(b"\x15").expect(b"\x08 \x08").send(GOOD + b"\n")
+    seen = t.expect(b"*" * len(GOOD) + b"\x08 \x08" * len(GOOD) + b"\r\n0\r\n").end(0)
+    assert GOOD not in seen and t.seen.count(b"password for") == 1
+    # Without a terminal, the password can come from the input all the same.
+    policy(rule)
+    assert b"a terminal is required" in plain("id", input=GOOD + b"\n")[2]
+    policy("Defaults visiblepw\n" + rule)
+    assert plain("id", "-u", input=GOOD + b"\n")[:2] == (0, b"0\n")
+
+
+def test_time_limits():
+    stubborn = ("sh", "-c", "trap '' HUP TERM; while :; do sleep 0.1; done")
+    rule = "ua ALL=(root) NOPASSWD: ALL, TIMEOUT=1s /usr/bin/sleep, TIMEOUT=0 /usr/bin/echo\n"
+    policy("Defaults command_timeout=1\n" + rule)
+    start = time.monotonic()
+    # A second, then two more until SIGKILL.
+    done = plain("-n", *stubborn)
+    assert done[0] == -signal.SIGKILL and 2.5 < time.monotonic() - start < 9, (done, time.monotonic() - start)
+    Terminal(SUDO, *stubborn, uid=2001).end(-signal.SIGKILL)
+    policy(rule)
+    assert plain("-n", "sleep", "20")[0] == -signal.SIGHUP
+    Terminal(SUDO, "sleep", "20", uid=2001).end(-signal.SIGHUP)
+    status, _, err = plain("-n", "-T", "5", "true")
+    assert (status, err) == (1, b"sudo: sorry, you are not allowed set a command timeout\n"), err
+    policy("Defaults user_command_timeouts\n" + rule)
+    # The shorter limit counts.
+    for given in ("1", "9m"):
+        assert plain("-n", "-T", given, "sleep", "20")[0] == -signal.SIGHUP
+    assert plain("-n", "-T", "1", *stubborn[:2], "exec sleep 20")[0] == -signal.SIGHUP
+    assert plain("-n", "-T", "1", "echo", "done")[:2] == (0, b"done\n")
+    assert plain("-n", "-T", "x", "true")[2] == b"sudo: x: invalid timeout value\n"
+    # The caller cannot stop the sudo that keeps the time.
+    child = subprocess.Popen([SUDO, "-n", "-T", "2", "sleep", "20"], user=2001, group=2001, extra_groups=(),
+                             start_new_session=True, stdin=subprocess.DEVNULL, env={"PATH": "/bin"})
+    below = Path(f"/proc/{child.pid}/task/{child.pid}/children")
+    end = time.monotonic() + 20
+    while not below.read_text():
+        assert child.poll() is None and time.monotonic() < end
+        time.sleep(0.02)
+    kill = subprocess.run(["/bin/sh", "-c", f"kill -STOP {child.pid} || kill -KILL {child.pid}"], user=2001, group=2001,
+                          extra_groups=(), capture_output=True)
+    assert kill.returncode != 0 and child.wait(20) == -signal.SIGHUP, kill
+    # Nor can the terminal, where the command shares it: by a key, by a read of another program in a background job, or
+    # when the caller continues the command without its sudo.
+    policy("Defaults !use_pty, user_command_timeouts\n" + rule)
+    for ignored, after, key, seen in (("TSTP", "", b"\x1a", b"Hangup"), ("TTIN", " | (sleep 1; cat /dev/tty) &", b"", b""),
+                                      ("HUP TERM", "", b"\x1a", b"Stopped")):
+        put("/srv/loop", f"trap '' {ignored}\necho ready $$. > /dev/tty\nwhile :; do sleep 0.1; done\n")
+        t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
+        t.send(f"sudo -n -T 2 sh /srv/loop{after}\n".encode()).expect(b"ready ").expect(b".")
+        pid = int(t.seen.split(b"ready ")[1].split(b".")[0])
+        if key:
+            t.send(key).expect(seen)
+        if seen == b"Stopped":
+            t.send(f"kill -CONT {pid}\n".encode())
+        end = time.monotonic() + 10
+        while runs(pid):
+            assert time.monotonic() < end, (ignored, "goes on after its time", t.seen)
+            time.sleep(0.05)
+        t.child.kill()
+        t.end(-signal.SIGKILL)
+
+
+def test_working_directories():
+    policy("ua ALL=(root) NOPASSWD: /usr/bin/env, CWD=/tmp /usr/bin/pwd, CWD=* /usr/bin/ls, CWD=~ub/x /usr/bin/id, CWD=/n/a /bin/cat\n")
+    done = plain("-n", "pwd")
+    assert done == (0, b"/tmp\n", b""), done
+    os.makedirs("/srv/dir/inner", exist_ok=True)
+    assert plain("-n", "-D", "/srv/dir", "ls")[1] == b"inner\n"
+    for argv in (("-D", "/tmp", "env"), ("-D", "/srv", "pwd")):
+        status, out, err = plain("-n", *argv)
+        assert (status, out) == (1, b"") and b"not permitted to use the -D option with /usr/bin/" + argv[2].encode() in err, err
+    assert plain("-n", "-D", "tmp", "ls")[2] == b"sudo: invalid working directory: tmp\n"
+    for command, path in (("id", b"/home/ub/x"), ("cat", b"/n/a")):
+        status, _, err = plain("-n", command)
+        assert status == 1 and err == b"sudo: unable to change directory to " + path + b": No such file or directory\n", err
+    policy("Defaults runcwd=~\nua ALL=(ALL) NOPASSWD: ALL\n")
+    assert plain("-n", "-u", "ub", "pwd")[1] == b"/home/ub\n"
+    policy("Defaults runcwd=*\nua ALL=(ALL) NOPASSWD: ALL\n")
+    assert plain("-n", "pwd")[1] == b"/\n" and plain("-n", "-i", "pwd")[1] == b"/root\n"
+    assert plain("-n", "-i", "-D", "/tmp", "pwd")[1] == b"/tmp\n"
+
+
+def test_digests():
+    script = b"#!/bin/sh\necho \"$0 $*\"\n"
+    put("/srv/tool", script, 0o755)
+    digest = hashlib.sha256(script)
+    text = base64.b64encode(digest.digest()).decode()
+    for own in (digest.hexdigest(), text, "0" * 64 + ", sha256:" + digest.hexdigest()):
+        policy(f"ua ALL=(root) NOPASSWD: sha256:{own} /srv/tool\n")
+        status, out, err = plain("-n", "/srv/tool", "a")
+        # What runs is the file that was checked, whatever has its name.
+        assert status == 0 and out.startswith(b"/dev/fd/") and out.endswith(b" a\n"), (out, err)
+    put("/srv/tool", script + b"echo more\n", 0o755)
+    status, out, err = plain("-n", "/srv/tool")
+    assert (status, out) == (1, b""), (out, err)
+    put("/srv/tool", script, 0o755)
+    policy(f"Defaults fdexec=never\nua ALL=(root) NOPASSWD: sha256:{digest.hexdigest()} /srv/tool\n")
+    assert plain("-n", "/srv/tool", "a")[1] == b"/srv/tool a\n"
+    # Nor does another file run that takes its place at the question for the password.
+    for rule in ("TOOL", f"sha256:{digest.hexdigest()} /srv/tool"):
+        put("/srv/tool", script, 0o755)
+        policy(f"Cmnd_Alias TOOL = sha256:{digest.hexdigest()} /srv/tool\nua ALL=(root) {rule}\n")
+        t = Terminal(SUDO, "/srv/tool", uid=2001).expect(b"password for ua: ")
+        put("/srv/tool", script + b"echo more\n", 0o755)
+        seen = t.send(GOOD + b"\n").end(1)
+        assert b"/srv/tool: the file has changed" in seen and b"more" not in seen, seen
+
+
+def test_environment_files():
+    put("/srv/env", "# more\nexport ONE=1\nTWO=\"a b\"\nHOME=/n\nBAD\n")
+    put("/srv/env2", "THREE=3\nEDITOR=x\n")
+    rule = "ua ALL=(root) NOPASSWD: ALL\n"
+    policy("Defaults env_file=/srv/env, restricted_env_file=/srv/env2, !set_logname, env_keep+=THREE\n" + rule)
+    seen = plain("-n", "env")[1].splitlines()
+    assert {b"ONE=1", b"TWO=a b", b"THREE=3", b"HOME=/root", b"USER=ua", b"LOGNAME=ua"} <= set(seen), seen
+    assert b"EDITOR=x" not in seen and not any(line.startswith(b"BAD") for line in seen), seen
+    # Someone else's file has no say in what root's commands get.
+    os.chown("/srv/env", 2001, 2001)
+    status, out, err = plain("-n", "env")
+    assert status == 0 and b"ONE=1" not in out and b"/srv/env" in err, err
+
+
+def test_more_settings():
+    rule = "ua ALL=(ALL) NOPASSWD: /usr/bin/id, /usr/bin/ls\n"
+    policy('Defaults cmddenial_message="Ask %u."\n' + rule)
+    status, _, err = plain("-S", "env", input=GOOD + b"\n")
+    assert status == 1 and b" is not allowed to execute '/usr/bin/env' as root on " in err and err.endswith(b".\nAsk %u.\n"), err
+    policy("Defaults runas_check_shell\n" + rule)
+    assert plain("-n", "-u", "svc", "id")[2] == b"sudo: invalid shell for user svc: /sbin/nologin\n"
+    assert plain("-n", "-u", "ub", "id", "-u")[1] == b"2002\n"
+    # Who may not run it learns nothing about the file.
+    policy("Defaults !path_info\n" + rule)
+    assert b"is not allowed to execute 'absent' as root on " in plain("-S", "absent", input=GOOD + b"\n")[2]
+    put("/odd-tool", "#!/bin/sh\necho odd\n", 0o755)
+    allowed = "ua ALL=(root) NOPASSWD: ALL\n"
+    try:
+        for setting, status, text in (("", 0, b""), ("Defaults ignore_dot\n", 1, b"sudo: ignoring \"odd-tool\" found in '.'\n")):
+            policy(setting + allowed)
+            done = plain("-n", "odd-tool", env={"PATH": ".:/bin"})
+            assert done[0] == status and done[2].startswith(text), done
+    finally:
+        os.unlink("/odd-tool")
+    # What the caller wrote in LC_ALL does not lift what a rule forbids.
+    policy("ua ALL=(root) NOPASSWD: ALL, !/usr/bin/echo /srv/?\n")
+    for locale in ("C", "C.UTF-8"):
+        done = plain("-n", "echo", "/srv/\u00e9", env={"LC_ALL": locale})
+        assert done[:2] == (1, b""), (locale, done)
+        assert plain("-n", "echo", "/srv/ab", env={"LC_ALL": locale})[0] == 0
+    policy("Defaults rlimit_nofile=99, rlimit_core=default\n" + allowed)
+    assert plain("-n", "sh", "-c", "ulimit -n")[1] == b"99\n"
+    policy(allowed)
+    assert plain("-n", "sh", "-c", "ulimit -c")[1] == b"0\n"
+    # A bare sudo is a shell only for root, and only if the policy says so.
+    policy("Defaults shell_noargs\n" + ROOT_RULE)
+    assert plain(uid=0, groups=(), input=b"echo in $SUDO_USER\n")[:2] == (0, b"in root\n")
+    assert plain()[0] == 1
+    policy(ROOT_RULE)
+    assert plain(uid=0, groups=(), input=b"echo in\n")[:2] == (1, b"")
+    # The setting can be for a target, a shell, or a network. The one of the loopback has no part in it.
+    for scope, argv, status in ((">ub", ("-u", "ub"), 0), (">ub", (), 1), (">root", ("-u", "ub"), 1), ("!/bin/sh", (), 0),
+                                ("!/bin/id", (), 1), ("@127.0.0.0/8", (), 1)):
+        policy(f"Defaults{scope} shell_noargs\nua ALL=(ALL) NOPASSWD: ALL\n")
+        done = plain("-n", *argv, input=b"id -un\n", env={"SHELL": "/bin/sh"})
+        assert done[:2] == (status, b"" if status else b"ub\n" if argv else b"root\n"), (scope, argv, done)
+    assert plain("-u", "nobody-here")[2] == b"sudo: unknown user nobody-here\n"
+    # The full name of the host comes from /etc/hosts.
+    hosts = Path("/etc/hosts").read_text()
+    try:
+        Path("/etc/hosts").write_text(f"192.0.2.7 box.example {socket.gethostname()}\n")
+        policy("ua box.example=(root) NOPASSWD: ALL\n")
+        assert plain("-n", "id")[0] == 0
+        policy("Defaults !fqdn\nua box.example=(root) NOPASSWD: ALL\n")
+        assert plain("-n", "id")[0] == 1
+        # Without it, a rule that leaves out this host by that name allows nothing.
+        name = socket.gethostname() + ".example"
+        Path("/etc/hosts").write_text(f"192.0.2.7 {socket.gethostname()}\n")
+        policy(f"ua ALL, !{name}=(root) NOPASSWD: ALL\n")
+        status, out, err = plain("-n", "id")
+        assert (status, out) == (1, b"") and err.startswith(b"sudo: /etc/hosts has no full name for ") and name.encode() in err, err
+        # Two rules that both allow it do so together, and what each asks for counts.
+        policy(f"ua ALL=(root) NOPASSWD: ALL\nua {name}=(root) NOPASSWD: !ALL, NOEXEC: ALL\n")
+        assert plain("-n", "bash", "-c", "/bin/true || echo $?")[:2] == (0, b"126\n")
+        policy(f"ua ALL=(root) NOPASSWD: ALL\nua {name}=(root) !/usr/bin/id\n")
+        assert plain("-n", "id")[0] == 1 and plain("-n", "true")[0] == 0
+        policy(f"ua ALL, !x{name}=(root) NOPASSWD: ALL\n")
+        assert plain("-n", "id")[::2] == (0, b"")
+    finally:
+        Path("/etc/hosts").write_text(hosts)
+
+
+def test_the_path_as_typed():
+    # /bin is a link to /usr/bin. Each answer is Debian's, but for the last rule, which allows a command there.
+    assert os.path.realpath("/bin") == "/usr/bin"
+    free = "ua ALL=(root) NOPASSWD: ALL"
+    for rule, allowed in ((free + ", !^/bin/(ba)?sh$", False), (free + ", !^/usr/bin/sh$", False), (free + ", !/b*/sh", False),
+                          (free + ", !/*/sh", False), (free + ", !/b*/", False), (free + ", PASSWD: ^/bin/sh$", False),
+                          ("Defaults !authenticate\nDefaults!^/bin/sh$ authenticate\nua ALL=(root) ALL", False),
+                          (free + ", !^/bin/bash$", True), (free + ", !^/bin/sh$, ^/bin/.*$", True),
+                          ("ua ALL=(root) NOPASSWD: ^/bin/sh$", False)):
+        policy(rule + "\n")
+        for word in ("/bin/sh", "sh"):
+            done = plain("-n", word, "-c", "echo ran")
+            assert done[:2] == ((0, b"ran\n") if allowed else (1, b"")), (rule, word, done)
+    policy(free + ", !^/bin/(ba)?sh$\n")
+    assert plain("-n", "/usr/bin/sh", "-c", "echo ran")[:2] == (0, b"ran\n")
+    assert plain("-n", "-s", "echo", "ran", env={"SHELL": "/bin/sh"})[:2] == (1, b"")
+
+
+def test_an_expression_without_an_answer():
+    policy(ROOT_RULE + "ua ALL=(root) NOPASSWD: ALL, !/usr/bin/echo ^(a|aa)*(b*)\\2$\n")
+    assert plain("-n", "echo", "aac")[:2] == (0, b"aac\n") and plain("-n", "echo", "aabb")[0] == 1
+    for argv in (("-n",), ("-l",)):
+        status, out, err = plain(*argv, "echo", "a" * 4000 + "c")
+        assert (status, out) == (1, b"") and err.startswith(b"/etc/sudoers:2:") and b"no answer" in err, err
+    assert "refused:policy" in last()
+
+
+def test_what_is_logged():
+    rule = "ua ALL=(root) NOPASSWD: /usr/bin/id\n"
+    file = Path("/var/log/own.log")
+    for setting, count in (("!log_allowed", 1), ("!log_denied", 1), ("log_allowed", 2)):
+        file.unlink(missing_ok=True)
+        policy(f"Defaults logfile={file}, {setting}\n" + rule)
+        plain("-n", "id")
+        plain("-n", "env")
+        assert file.read_text().count("COMMAND=") == count, (setting, file.read_text())
+    policy("Defaults logfile=/absent/log\n" + rule)
+    assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
+    policy("Defaults logfile=/absent/log, !ignore_logfile_errors\n" + rule)
+    status, out, err = plain("-n", "id", "-u")
+    assert (status, out) == (1, b"") and b"/absent/log" in err, err
+
+
 def test_unsafe_policies_refuse_everyone():
     rule = ROOT_RULE + "ALL ALL=(ALL:ALL) NOPASSWD: ALL\n@includedir /etc/sudoers.d\n"
 
@@ -188,22 +467,21 @@ def test_unsafe_policies_refuse_everyone():
             assert (status, out) == (1, b"") and text in err, (uid, err)
             assert err.endswith(b"sudo: no valid sudoers sources found, quitting\n"), err
 
-    for mode, text in ((0o442, b"is world writable"), (0o460, b"is group writable")):
-        policy(rule, mode)
-        refused(text)
+    policy(rule, 0o442)
+    refused(b"is world writable")
+    policy(rule, 0o460)
+    assert plain("-n", "id")[0] == 0
+    os.chown("/etc/sudoers", 0, 2001)
+    refused(b"/etc/sudoers is ")
     policy(rule)
+    os.chown("/etc/sudoers", 0, 2001)
+    assert plain("-n", "id")[0] == 0
     os.chown("/etc/sudoers", 2001, 0)
     refused(b"is owned by uid 2001, should be 0")
-    os.chown("/etc/sudoers", 0, 2001)
-    refused(b"is owned by gid 2001, should be 0")
-    policy(rule + "ua ALL=(root) /bin/id :\n")
-    refused(b"/etc/sudoers:4:")
     policy("")
     Path("/etc/sudoers").unlink()
-    refused(b"/etc/sudoers: ")
+    refused(b"unable to open /etc/sudoers: ")
     policy(rule)
-    put("/etc/sudoers.d/10-more", "Nonsense\n", 0o440)
-    refused(b"/etc/sudoers.d/10-more:1:")
     put("/etc/sudoers.d/10-more", "ua ALL=(root) !ALL\n", 0o440)
     put("/etc/sudoers.d/ignored.bak", "Nonsense\n", 0o440)
     assert plain("-n", "id", "-u", uid=2002, groups=())[0] == 0
@@ -283,7 +561,7 @@ def test_listing():
     assert status == 0 or b"not allowed to list" in err, err
     policy("ua ALL=(root) NOPASSWD: /bin/true\nub ALL=(root) ALL\n")
     status, out, err = plain("-l", "-U", "ub")
-    assert (status, out) == (1, b"") and b"not allowed to list the rules of ub" in err, err
+    assert (status, out) == (1, b"") and b"ua is not allowed to execute 'list' as ub on " in err, err
 
 
 def test_aliases_and_settings_for_some():
@@ -409,6 +687,13 @@ def test_log_file():
     assert first.endswith("/echo 'a b#012COMMAND=c'") and "ua : a password is required ; PWD=/" in second, second
     stat = path.stat()
     assert (stat.st_uid, stat.st_gid, stat.st_mode & 0o7777) == (0, 0, 0o600)
+    # Nor does the reason of a refusal start another record.
+    policy(f"Defaults logfile={path}, loglinelen=0\nua ALL=NOPASSWD: /bin/id\n")
+    path.unlink()
+    forged = "\nDec 24 12:00:00 : ub : COMMAND=x"
+    assert plain("-D", "/x" + forged, "id")[0] == 1 and plain("A" + forged, "id")[0] == 1
+    lines = path.read_text().splitlines()
+    assert len(lines) == 2 and all(" : ua : " in line and "#012Dec 24" in line for line in lines), lines
     # The auth log has the record that counts, so a command runs without this one.
     policy("Defaults logfile=/var/log/absent/log\nua ALL=NOPASSWD: ALL\n")
     status, _, err = plain("true")
@@ -550,6 +835,13 @@ def test_sudoedit():
         assert kept.read_text() == "half" and str(kept).encode() in err
         kept.unlink()
     assert b"a unchanged\n" in sudoedit("edit/a", env=editor("kill -INT $$\n"))[2] and not copies()
+    # So can one that its time limit ends, whatever it makes of the signals. The original writes the half back.
+    policy("Defaults user_command_timeouts\nua ALL=(root) NOPASSWD: ALL\n")
+    for code in (0, 1):
+        catch = editor(f"trap 'printf half > $1; exit {code}' HUP TERM\nwhile :; do sleep 0.1; done\n")
+        status, out, err = sudoedit("-T", "1", "edit/a", env=catch)
+        assert status == 1 and b"/srv/edit/a left unmodified\n" in err and A.read_text() == "last\n", err
+        copies()[0].unlink()
     # The editor has the umask of a command, and so has a new file.
     for own, mask, mode in (("umask=0022", b"0077", 0o600), ("umask=0022, umask_override", b"0022", 0o644),
                             ("umask=0, umask_override", b"0000", 0o644), ("umask=0777", b"0077", 0o600)):
@@ -848,6 +1140,10 @@ def test_host_addresses():
                            ("192.0.2.0/24", False), (f"ALL, !{own}", False)):
         policy(f"ua {hosts} = (root) NOPASSWD: ALL\n")
         assert plain("-n", "true")[0] == (0 if allowed else 1), hosts
+    # The settings for a network hold for a call without a command too.
+    for network, status in ((own + "/24", 0), ("192.0.2.0/24", 1)):
+        policy(f"Defaults@{network} shell_noargs\nua ALL=(root) NOPASSWD: ALL\n")
+        assert plain("-n", input=b"id -un\n", env={"SHELL": "/bin/sh"})[0] == status, network
 
 
 def test_listing_sudoedit():
@@ -879,13 +1175,13 @@ def test_visudo():
     assert b"/etc/sudoers:3:" in err and b"What now? " in err, err
     assert Path("/etc/sudoers").read_text() == good and not Path("/etc/sudoers.tmp").exists()
     # An include that sudo would refuse is an error, not a lockout.
-    put("/etc/sudoers.extra", "", 0o664)
+    put("/etc/sudoers.extra", "", 0o666)
     os.makedirs("/etc/sudoers.more", exist_ok=True)
-    os.chmod("/etc/sudoers.more", 0o775)
+    os.chmod("/etc/sudoers.more", 0o777)
     for line, name in (("@include /etc/sudoers.extra\n", b"/etc/sudoers.extra"),
                        ("@includedir /etc/sudoers.more\n", b"/etc/sudoers.more")):
         status, err = visudo(good + line, b"x\n")
-        assert name + b" is group writable" in err and b"What now? " in err, err
+        assert name + b" is world writable" in err and b"What now? " in err, err
         assert Path("/etc/sudoers").read_text() == good
         assert plain("-n", "id", "-u")[1] == b"0\n"
     # The settings for this host's network hold for visudo too.

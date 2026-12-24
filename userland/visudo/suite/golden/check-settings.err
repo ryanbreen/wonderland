@@ -1,0 +1,14 @@
+policy:1:16: unknown defaults entry "nosuch"
+policy:2:11: unknown defaults entry "nosuch"
+policy:3:18: option "insults" does not take a value
+policy:4:16: value "9" is invalid for option "umask"
+policy:5:15: no value specified for "umask"
+policy:6:23: value "many" is invalid for option "passwd_tries"
+policy:7:25: value "never" is invalid for option "timestamp_type"
+policy:8:26: value "1w" is invalid for option "command_timeout"
+policy:9:17: values for "runcwd" must start with a '/', '~', or '*'
+policy:11:18: value "sometimes" is invalid for option "lecture"
+policy:13:17: value "nowhere" is invalid for option "syslog"
+policy:14:43: value "x" is invalid for option "rlimit_nofile"
+policy:15:18: no value specified for "env_keep"
+policy:17:18: values for "logfile" must start with a '/'

@@ -102,6 +102,11 @@ impl Failure {
         self.text = words(&self.text);
         self
     }
+    /// The same with a second line.
+    pub(crate) fn and(mut self, line: String) -> Self {
+        self.then = Some(line);
+        self
+    }
     /// Report the failure of `tool`. One without words has been reported.
     pub(crate) fn report(&self, tool: &str) {
         if self.whole {

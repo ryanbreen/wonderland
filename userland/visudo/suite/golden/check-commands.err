@@ -1,0 +1,30 @@
+policy:1:25: syntax error
+ua ALL=sha256:zz /bin/ls
+                        ^
+policy:3:8: expected a fully-qualified path name
+ua ALL=sha1:00 /bin/ls
+       ^~~~
+policy:5:16: invalid timeout value
+ua ALL=TIMEOUT=x ALL
+               ^
+policy:6:12: values for "CWD" must start with a '/', '~', or '*'
+ua ALL=CWD=tmp ALL
+           ^~~
+policy:7:18: invalid notbefore value
+ua ALL=NOTBEFORE=2030 ALL
+                 ^~~~
+policy:9:19: unterminated regular expression
+ua ALL=/bin/ls ^-l
+                  ^
+policy:10:16: syntax error
+ua ALL=/bin/ls \-l
+               ^
+policy:11:8: expected a fully-qualified path name
+ua ALL=/bin/\*ls
+       ^~~~~~~~~
+policy:12:14: syntax error
+ua ALL=/bin/ a
+             ^
+policy:13:20: syntax error
+ua ALL=NOPASWD: ALL
+                   ^
