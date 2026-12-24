@@ -551,6 +551,29 @@
       ],
       "source": "gnu",
       "fixture": "lists"
+    },
+    {
+      "id": "from-list-below-link",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-J",
+        "below"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
+    },
+    {
+      "id": "from-list-below-link-followed",
+      "argv": [
+        "--fromfile",
+        "--fflinks",
+        "-l",
+        "-X",
+        "below"
+      ],
+      "source": "gnu",
+      "fixture": "lists"
     }
   ]
 }

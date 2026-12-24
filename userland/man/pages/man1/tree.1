@@ -118,7 +118,8 @@ end of a path makes it a directory.
 .B \-\-fflinks
 Take "path \-> target" in such a file as a link. When other lines name something
 below the link, that shows with
-.BR \-l .
+.BR \-l ,
+and JSON and XML call the link a directory if such a line came after its own.
 .TP
 .B \-\-opt\-toggle
 Let an option without a value turn itself off when it is repeated.

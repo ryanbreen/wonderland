@@ -14,7 +14,7 @@ use std::{
     fs,
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -72,27 +72,13 @@ fn create(name: &Path) -> io::Result<fs::File> {
     how.write(true).create(true).truncate(false).open(name)
 }
 
-/// Whether the output is also a file that is still to be read.
-fn is_input(output: &fs::File, input: &Path) -> bool {
-    let input = if input == Path::new(".") {
-        bu_sys::stdin().and_then(|stdin| {
-            let fd = stdin.as_fd().try_clone_to_owned()?;
-            fs::File::from(fd).metadata()
-        })
-    } else {
-        fs::metadata(input)
-    };
-    let (Ok(input), Ok(output)) = (input, output.metadata()) else {
-        return false;
-    };
-    output.is_file() && (input.dev(), input.ino()) == (output.dev(), output.ino())
-}
-
-fn empty(output: &fs::File) -> io::Result<()> {
-    if output.metadata()?.is_file() {
-        output.set_len(0)?;
+/// What a file to read is, where a period stands for standard input.
+fn identity(input: &Path) -> io::Result<fs::Metadata> {
+    if input != Path::new(".") {
+        return fs::metadata(input);
     }
-    Ok(())
+    let fd = bu_sys::stdin()?.as_fd().try_clone_to_owned()?;
+    fs::File::from(fd).metadata()
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -121,27 +107,35 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let tty = options.output.is_none() && io::stdout().is_terminal();
     let mut tree = draw::Tree::new(&options, tty);
     let result = match &options.output {
-        Some(name) => match create(name) {
-            Ok(file) => {
-                let mut read = options.git_files.clone();
-                read.extend(options.intro.iter().chain(&options.outro).cloned());
-                if options.listed() {
-                    read.extend(roots.iter().map(|root| root.to_path_buf()));
-                }
-                if let Some(input) = read.iter().find(|input| is_input(&file, input)) {
-                    return diag.operand(input, "input file is output file");
-                }
-                if let Err(e) = empty(&file) {
-                    return diag.operand(name, bu_diag::file_error(&e));
-                }
-                let mut out = io::BufWriter::new(file);
-                tree.list(&mut out, &roots).and_then(|()| out.flush())
+        Some(name) => {
+            let mut read = options.git_files.clone();
+            read.extend(options.intro.iter().chain(&options.outro).cloned());
+            if options.listed() {
+                read.extend(roots.iter().map(|root| root.to_path_buf()));
             }
-            Err(_) => {
+            // Before the output is opened, which can take the last free descriptor.
+            let known = |path: PathBuf| identity(&path).ok().map(|meta| (path, meta));
+            let read: Vec<_> = read.into_iter().filter_map(known).collect();
+            let Ok(file) = create(name) else {
                 let name = name.display();
                 return diag.error(format!("invalid filename '{name}'"), 1);
+            };
+            let output = match file.metadata() {
+                Ok(output) => output,
+                Err(e) => return diag.operand(name, bu_diag::file_error(&e)),
+            };
+            if output.is_file() {
+                let same = |m: &fs::Metadata| (m.dev(), m.ino()) == (output.dev(), output.ino());
+                if let Some((input, _)) = read.iter().find(|(_, meta)| same(meta)) {
+                    return diag.operand(input, "input file is output file");
+                }
+                if let Err(e) = file.set_len(0) {
+                    return diag.operand(name, bu_diag::file_error(&e));
+                }
             }
-        },
+            let mut out = io::BufWriter::new(file);
+            tree.list(&mut out, &roots).and_then(|()| out.flush())
+        }
         None => bu_io::stdout(|out| tree.list(out, &roots)),
     };
     diag.finish(result, if tree.reader.errors == 0 { 0 } else { 2 })
