@@ -23,9 +23,14 @@ Skip fields, then skip bytes, limit comparison to N bytes or fold case.
 .B \-z
 Use zero bytes as record boundaries.
 .SH LIMITS
-Two lines are equal when their bytes are, in every locale, and \-i folds the
-letters A to Z alone. LC_COLLATE and LC_ALL change nothing. Equal lines must
-be adjacent: sort(1) puts them together, in the order of their bytes.
+Two lines are equal when their bytes are, in every locale. \-i also takes small
+letters as capital ones: those of ASCII, and in a locale with one byte for each
+character the others that LC_CTYPE has. Equal lines must be adjacent:
+.BR sort (1)
+puts them together.
+.PP
+\-s and \-w count bytes, and \-f knows spaces and tabs. In a locale with UTF\-8 the GNU
+program counts characters, and has other blanks too, such as an em space.
 .SH EXAMPLE
 .EX
 sort names | uniq -c

@@ -28,11 +28,25 @@ two files.
 .B \-\-header, \-\-check\-order, \-\-nocheck\-order
 Join the first rows as headings, require sorted input or disable order
 checks.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_COLLATE ", " LANG
+The first one that is not empty names the locale whose order the
+join fields must have, which is that of
+.BR sort (1)
+in the same locale. Fields that are equal there match, also with other bytes. With
+\-i, the fields must be in the order of their bytes in capital letters, and
+LC_CTYPE says which letters have one. In a locale with UTF\-8 only those of ASCII do.
 .SH LIMITS
-Join fields must be ordered by their bytes in every locale, as sort(1) orders them.
-In a language's locale, such as en_US.UTF\-8, the GNU program expects the order
-of that language. Files that another sort ordered that way are out of order
-here: sort them with this sort, or with LC_ALL=C.
+The order of a language comes from the file LC_COLLATE of the locale, in the
+format that
+.BR localedef (1)
+writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
+order of the bytes in every locale, as it does for
+.BR sort (1).
+.PP
+Without \-t, only spaces and tabs end a field. The GNU program also takes other
+blanks of the locale, such as an em space.
 .SH EXAMPLE
 .EX
 join -t, -1 2 -2 1 people cities
