@@ -60,6 +60,17 @@ pub fn classify(bytes: &[u8], cut: bool) -> Option<Text> {
     None
 }
 
+/// The same without the NUL bytes that fill up the last block of some files.
+pub fn padded(bytes: &[u8], cut: bool) -> Option<Text> {
+    let end = bytes.iter().rposition(|&b| b != 0)? + 1;
+    if end < 2 || end == bytes.len() {
+        return None;
+    }
+    // The last byte of UTF-16 can be zero, so an even length stays even.
+    let half = bytes.len() % 2 == 0 && end % 2 == 1;
+    classify(&bytes[..end + usize::from(half)], cut)
+}
+
 /// RFC 3629, with the signature of section 6. Text without a multibyte
 /// character is ASCII, so at least one has to come before a cut sequence.
 fn utf8(bytes: &[u8], cut: bool) -> Option<(&str, bool)> {

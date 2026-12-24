@@ -1,5 +1,5 @@
 //! Compressed streams and archives.
-use crate::{date, le16, le32, Input, Match};
+use crate::{date, le16, le32, office, Input, Match};
 
 /// RFC 1952 section 2.3. The size in section 2.3.1 is that of the last member.
 pub fn gzip(input: &Input) -> Option<Match> {
@@ -251,15 +251,28 @@ fn method(id: u16) -> String {
 /// 4.3.16 (end record). The directory describes the first member in full.
 pub fn zip(input: &Input) -> Option<Match> {
     const MIME: &str = "application/zip";
-    let describe = |text: String| Match::new(text, MIME).extensions("zip");
+    let describe = |text: String| Match::new(text, MIME);
     let version = |n: u16| format!("v{}.{}", (n & 0xff) / 10, (n & 0xff) % 10);
     if input.head.starts_with(b"PK\x05\x06") {
-        return Some(describe("Zip archive data (empty)".into()));
+        return Some(describe("Zip archive data (empty)".into()).extensions("zip/cbz"));
+    }
+    // Section 8.5.3 marks the first part of an archive in several parts, and
+    // 8.5.4 one that turned out to need only one part.
+    if matches!(input.head.first_chunk(), Some(b"PK\x07\x08" | b"PK00")) {
+        let text = "Zip multi-volume archive data, at least PKZIP v2.50 to extract";
+        return Some(describe(text.into()).extensions("zip/cbz"));
+    }
+    if let Some(answer) = office::zipped(input.head) {
+        return Some(answer);
     }
     let end = input
         .size
         .and_then(|size| input.slice(size.checked_sub(22)?, 22))
         .filter(|end| end.starts_with(b"PK\x05\x06"));
+    if end.is_some() && !input.head.starts_with(b"PK") {
+        // APPNOTE section 4.1.9 allows a program in front, which unpacks the rest.
+        return None;
+    }
     let entry = end
         .and_then(|end| input.slice(le32(&end, 16)?.into(), 46))
         .filter(|entry| entry.starts_with(b"PK\x01\x02"));
@@ -314,6 +327,15 @@ pub fn zip(input: &Input) -> Option<Match> {
         version(le16(header, 0)?),
         method(le16(header, 4)?),
     )))
+}
+
+/// A ZIP file that starts with something else, which no other test knows.
+pub fn zip_behind(input: &Input) -> Option<Match> {
+    let end = input.slice(input.size?.checked_sub(22)?, 22)?;
+    end.starts_with(b"PK\x05\x06").then(|| {
+        let text = "Zip archive, with extra data prepended";
+        Match::new(text, "application/zip").extensions("zip/cbz")
+    })
 }
 
 #[test]

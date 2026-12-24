@@ -2,18 +2,32 @@
 //! names its specification. They are listed in docs/file-formats.md. Other input
 //! is text or `data`. Pattern files of the caller can take the place of the list.
 #![forbid(unsafe_code)]
+mod compound;
 mod elf;
 mod image;
 mod macho;
+mod office;
 mod pack;
 pub mod patterns;
 mod pdf;
 mod pe;
+mod picture;
 mod script;
+mod sound;
 mod text;
+mod video;
 
 use patterns::{Options, Patterns};
 use std::{borrow::Cow, io};
+
+/// Writes formatted text at the end of a list of bytes.
+macro_rules! say {
+    ($text:expr, $($words:tt)+) => {{
+        use std::io::Write as _;
+        write!($text, $($words)+).expect("a list of bytes takes any text")
+    }};
+}
+pub(crate) use say;
 
 /// How much of an input the tests may look at.
 #[derive(Clone, Debug)]
@@ -124,7 +138,12 @@ impl Match {
     fn new(description: impl Into<Vec<u8>>, mime: &'static str) -> Self {
         Self {
             description: description.into(),
-            mime: mime.as_bytes().into(),
+            mime: match mime {
+                "" => DATA,
+                _ => mime,
+            }
+            .as_bytes()
+            .into(),
             extensions: Cow::default(),
             apple: Cow::default(),
         }
@@ -139,6 +158,27 @@ impl Match {
     }
 }
 
+/// The MIME type of what has none.
+const DATA: &str = "application/octet-stream";
+
+/// A format that is told by bytes at one place: the offset, the bytes, the
+/// description, the MIME type (or nothing), and the extensions.
+type Sign = (
+    usize,
+    &'static [u8],
+    &'static str,
+    &'static str,
+    &'static str,
+);
+fn signed(head: &[u8], signs: &[Sign]) -> Option<Match> {
+    let found = signs.iter().find(|(offset, bytes, ..)| {
+        head.get(*offset..)
+            .is_some_and(|rest| rest.starts_with(bytes))
+    });
+    let &(_, _, text, mime, extensions) = found?;
+    Some(Match::new(text, mime).extensions(extensions))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
     /// The best answer, then the others that also hold.
@@ -150,10 +190,9 @@ pub struct Report {
 
 pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
     let head = input.head;
-    let text = text::classify(
-        &head[..head.len().min(limits.encoding)],
-        head.len() >= limits.bytes.min(limits.encoding),
-    );
+    let sample = &head[..head.len().min(limits.encoding)];
+    let cut = head.len() >= limits.bytes.min(limits.encoding);
+    let text = text::classify(sample, cut);
     let mut report = Report {
         matches: Vec::new(),
         charset: text
@@ -203,7 +242,14 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
                 .or_else(|| pack::zstd(head))
                 .or_else(|| pack::cpio(head))
                 .or_else(|| pe::image(start))
-                .or_else(|| pe::object(start)),
+                .or_else(|| compound::identify(input))
+                .or_else(|| office::identify(head))
+                .or_else(|| picture::identify(head))
+                .or_else(|| video::identify(head))
+                .or_else(|| sound::identify(head))
+                .or_else(|| pe::object(start))
+                .or_else(|| picture::guess(head))
+                .or_else(|| pack::zip_behind(input)),
         );
     }
     if tests.text {
@@ -211,6 +257,7 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
             let text = text.as_ref().filter(|_| tests.encoding);
             report.matches.extend(script::identify(head, text));
         }
+        let text = text.or_else(|| text::padded(sample, cut));
         if let Some(text) = text.filter(|_| report.matches.is_empty()) {
             report.plain_text = true;
             report.matches = vec![Match::new(text.describe(false), "text/plain")];
@@ -315,11 +362,28 @@ fn le16(bytes: &[u8], offset: usize) -> Option<u16> {
 fn le32(bytes: &[u8], offset: usize) -> Option<u32> {
     field(bytes, offset).map(u32::from_le_bytes)
 }
+fn le64(bytes: &[u8], offset: usize) -> Option<u64> {
+    field(bytes, offset).map(u64::from_le_bytes)
+}
 fn be16(bytes: &[u8], offset: usize) -> Option<u16> {
     field(bytes, offset).map(u16::from_be_bytes)
 }
 fn be32(bytes: &[u8], offset: usize) -> Option<u32> {
     field(bytes, offset).map(u32::from_be_bytes)
+}
+
+/// The bytes up to a NUL or the end of the line, and at most `most` of them.
+fn string(bytes: &[u8], most: usize) -> &[u8] {
+    let end = bytes.iter().take(most).position(|&b| b == 0 || b == b'\n');
+    &bytes[..end.unwrap_or(most.min(bytes.len()))]
+}
+
+/// A number as printf's `%#x` writes it, which leaves 0 bare.
+fn hex(n: impl Into<u64>) -> String {
+    match n.into() {
+        0 => "0".into(),
+        n => format!("{n:#x}"),
+    }
 }
 
 /// Unix time in UTC, as in `Sun Sep 13 12:26:40 2020`.
