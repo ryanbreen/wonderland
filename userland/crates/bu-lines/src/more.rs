@@ -2,15 +2,16 @@
 use super::{
     address::number,
     buffer::Text,
+    files,
     maps::{self, MapCommand},
     pattern::Pattern,
-    Editor, RegisterShape, Result, MODIFIED, WRITE,
+    seen, Editor, RegisterShape, Result, MODIFIED, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
     cmp::Ordering,
     io::Write,
-    ops::Range,
+    os::unix::ffi::OsStrExt,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -208,10 +209,72 @@ enum Key {
     Text,
     /// Lines without a number come first.
     Integer(Option<i128>),
-    Float(Option<f64>),
+    Float(f64),
 }
 
-/// The first number in a text, as an option of :sort has it.
+/// The number that a text starts with, as strtod(3) reads it.
+fn float(text: &[u8]) -> Option<f64> {
+    let (negative, digits) = match text {
+        [sign @ (b'+' | b'-'), rest @ ..] => (*sign == b'-', rest),
+        _ => (false, text),
+    };
+    let starts = |word: &[u8]| {
+        let start = digits.get(..word.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    let value = if starts(b"inf") {
+        f64::INFINITY
+    } else if starts(b"nan") {
+        f64::NAN
+    } else if let Some(value) = hexadecimal(digits) {
+        value
+    } else {
+        let is_part = |b: &u8| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'-' | b'+');
+        let length = digits.iter().take_while(|b| is_part(b)).count();
+        let whole = std::str::from_utf8(&digits[..length]).ok()?;
+        if whole.starts_with(['+', '-']) {
+            return None;
+        }
+        (1..=length).rev().find_map(|n| whole[..n].parse().ok())?
+    };
+    Some(if negative { -value } else { value })
+}
+
+/// A hexadecimal floating constant, such as 0x1.8p3.
+fn hexadecimal(text: &[u8]) -> Option<f64> {
+    let digit = |b: u8| char::from(b).to_digit(16);
+    let [b'0', b'x' | b'X', rest @ ..] = text else {
+        return None;
+    };
+    if !matches!(rest, [d, ..] | [b'.', d, ..] if d.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (mut value, mut power, mut fraction, mut at) = (0f64, 0i32, false, 0);
+    while let Some(&b) = rest.get(at) {
+        match digit(b) {
+            Some(d) => {
+                value = value * 16.0 + f64::from(d);
+                power -= if fraction { 4 } else { 0 };
+            }
+            None if b == b'.' && !fraction => fraction = true,
+            None => break,
+        }
+        at += 1;
+    }
+    if let [b'p' | b'P', tail @ ..] = &rest[at..] {
+        let sign = usize::from(matches!(tail, [b'+' | b'-', ..]));
+        let digits = tail[sign..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let text = std::str::from_utf8(&tail[..sign + digits]).ok()?;
+        power = power.saturating_add(text.parse().unwrap_or(0));
+    }
+    Some(value * 2f64.powi(power))
+}
+
+/// The number in a text, as an option of :sort has it. A float is at the start, and other
+/// text is 0.
 fn key(text: &[u8], kind: u8) -> Key {
     let digit = |radix| move |b: &u8| char::from(*b).is_digit(radix);
     let radix = match kind {
@@ -219,25 +282,22 @@ fn key(text: &[u8], kind: u8) -> Key {
         b'x' => 16,
         b'o' => 8,
         b'b' => 2,
+        b'f' => {
+            // Measured: a plus sign and blanks can come before the number.
+            let text = text.trim_ascii_start();
+            let text = text.strip_prefix(b"+").unwrap_or(text).trim_ascii_start();
+            // Measured: only the infinite one is less than no number.
+            return Key::Float(match text {
+                b"" => f64::MIN,
+                _ => float(text).unwrap_or(0.0),
+            });
+        }
         _ => 10,
     };
     let Some(mut at) = text.iter().position(digit(radix)) else {
-        return if kind == b'f' {
-            Key::Float(None)
-        } else {
-            Key::Integer(None)
-        };
+        return Key::Integer(None);
     };
     let negative = at > 0 && text[at - 1] == b'-';
-    if kind == b'f' {
-        let is_float = |b: &u8| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'-' | b'+');
-        let length = text[at..].iter().take_while(|b| is_float(b)).count();
-        let whole = std::str::from_utf8(&text[at..at + length]).unwrap_or_default();
-        let value = (1..=whole.len())
-            .rev()
-            .find_map(|n| whole[..n].parse::<f64>().ok());
-        return Key::Float(value.map(|value| if negative { -value } else { value }));
-    }
     if radix == 16 && matches!(&text[at..], [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit()) {
         at += 2;
     }
@@ -252,13 +312,30 @@ fn key(text: &[u8], kind: u8) -> Key {
 }
 
 /// A line, the part of it that counts, and the number in that part.
-type Sorted = (Text, Range<usize>, Key);
+type Sorted = (Text, Vec<u8>, Key);
+
+/// Put lines in order. With `text` the parts count, and otherwise the numbers in them.
+fn order(lines: &mut [Sorted], text: bool, reverse: bool) {
+    lines.sort_by(|a, b| {
+        if text {
+            a.1.cmp(&b.1)
+        } else {
+            a.2.compare(&b.2)
+        }
+    });
+    if reverse {
+        lines.reverse();
+    }
+}
 
 impl Key {
     fn compare(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Key::Integer(a), Key::Integer(b)) => a.cmp(b),
-            (Key::Float(a), Key::Float(b)) => a.partial_cmp(b).unwrap_or(Ordering::Equal),
+            (Key::Float(a), Key::Float(b)) => {
+                // What is no number comes last.
+                a.partial_cmp(b).unwrap_or(a.is_nan().cmp(&b.is_nan()))
+            }
             _ => Ordering::Equal,
         }
     }
@@ -298,8 +375,9 @@ impl Editor {
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),
             More::Undo | More::Earlier | More::Later => {
-                let to = self.undo_by(what, args)?;
-                self.went = Some(to);
+                if let Some(to) = self.undo_by(what, args)? {
+                    self.went = Some(to);
+                }
                 return Ok(());
             }
             More::WriteAll => {
@@ -328,6 +406,9 @@ impl Editor {
                 self.file_command(b'w', None, args, bang, out)?;
                 if name != self.name {
                     self.alternate = std::mem::replace(&mut self.name, name);
+                    self.buffer.saved();
+                    self.renamed = false;
+                    self.disk = files::Disk::now(&self.name);
                 }
             }
             More::New => {
@@ -359,14 +440,16 @@ impl Editor {
             More::Let => return self.let_leader(args),
             More::Messages => {
                 for line in &self.messages {
-                    out.write_all(line)
+                    out.write_all(&seen(line))
                         .and_then(|()| out.write_all(b"\n"))
                         .map_err(|_| WRITE)?;
                 }
             }
             More::Directory => {
                 let here = std::env::current_dir().map_err(|_| "Unknown")?;
-                writeln!(out, "{}", here.display()).map_err(|_| WRITE)?;
+                out.write_all(&seen(here.as_os_str().as_bytes()))
+                    .and_then(|()| out.write_all(b"\n"))
+                    .map_err(|_| WRITE)?;
             }
             More::Nothing => {}
             // They are off already.
@@ -403,6 +486,11 @@ impl Editor {
             None => vec![],
         };
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
+        if let Some((row, col)) = self.went.take() {
+            // The command before this one has moved the cursor.
+            self.buffer.focus(row);
+            self.cursor = col.unwrap_or_else(|| self.first_text());
+        }
         let held = self.buffer.hold(true);
         let mut hint = 0;
         if range.is_none() {
@@ -415,14 +503,14 @@ impl Editor {
             hint = row;
             self.buffer.focus(row);
             typist.type_keys(self, keys, true, !plain, out);
-            if self.quit || self.interrupted() {
+            if self.quit || crate::interrupted() {
                 break;
             }
         }
         self.buffer.hold(held);
         self.typist = Some(typist);
         self.typed = true;
-        Ok(())
+        self.checkpoint()
     }
 
     fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {
@@ -456,39 +544,26 @@ impl Editor {
             let text = self.buffer.lines[row - 1].text.clone();
             let mut part = 0..text.len();
             if let Some(pattern) = &pattern {
-                let found = pattern.find(&self.buffer, row, 0)?;
-                let hit = found.map(|found| Pattern::span(&found, &text));
-                part = match hit {
+                part = match pattern.find_in(&text, row)? {
                     Some(hit) if on_match => hit,
                     Some(hit) => hit.end..text.len(),
-                    None if on_match => 0..0,
-                    None => part,
+                    // Such lines come first, in the order that they have.
+                    None => 0..0,
                 };
             }
-            let key = key(&text[part.clone()], kind);
+            let mut part = text[part].to_vec();
+            if icase {
+                // Measured: only the case of ASCII letters.
+                part.make_ascii_lowercase();
+            }
+            let key = key(&part, kind);
             lines.push((text, part, key));
         }
-        let fold =
-            |text: &[u8]| -> Vec<u8> { String::from_utf8_lossy(text).to_lowercase().into_bytes() };
-        let compare = |a: &Sorted, b: &Sorted| {
-            let (first, second) = (&a.0[a.1.clone()], &b.0[b.1.clone()]);
-            match kind {
-                0 if icase => fold(first).cmp(&fold(second)),
-                0 => first.cmp(second),
-                _ => a.2.compare(&b.2),
-            }
-        };
-        lines.sort_by(|a, b| {
-            if reverse {
-                compare(b, a)
-            } else {
-                compare(a, b)
-            }
-        });
+        order(&mut lines, kind == 0, reverse);
         if unique {
             lines.dedup_by(|b, a| {
                 if icase {
-                    fold(&a.0) == fold(&b.0)
+                    a.0.eq_ignore_ascii_case(&b.0)
                 } else {
                     a.0 == b.0
                 }
@@ -524,6 +599,7 @@ impl Editor {
             return Err("Column size too large");
         }
         for row in lo..=hi {
+            self.checkpoint()?;
             let line = self.buffer.line(row).unwrap_or_default();
             let text = line.trim_ascii_start();
             let columns = super::Columns {
@@ -680,6 +756,7 @@ impl Editor {
         while let Some((&from, rest)) = s.split_first() {
             let to = match rest {
                 [b'-', to, ..] => *to,
+                [b'-'] => return Err("Invalid argument"),
                 _ => from,
             };
             let kind = |b: u8| {
@@ -705,24 +782,29 @@ impl Editor {
         Ok(())
     }
 
-    /// :undo N, :earlier, and :later. Returns where the last of the changes was.
-    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<(usize, Option<usize>)> {
+    /// :undo N, :earlier, and :later. Returns where the last of the changes was, if there
+    /// was one to undo or to redo.
+    fn undo_by(&mut self, what: More, args: &[u8]) -> Result<Option<(usize, Option<usize>)>> {
         const INVALID: &str = "Invalid argument";
         let mut s = args;
         let count = number(&mut s)?;
+        self.buffer.settle();
         if matches!(what, More::Undo) {
             let Some(to) = count else {
                 return if args.is_empty() {
-                    self.travel(-1)
+                    self.travel(-1).map(Some)
                 } else {
                     Err(INVALID)
                 };
             };
-            let done = self.buffer.changes().0;
-            if !s.is_empty() || to > done + self.buffer.changes().1 {
-                return Err(self.blame(args, "Undo number not found"));
+            let steps = self.buffer.steps_to(to).filter(|_| s.is_empty());
+            let steps = steps.ok_or_else(|| self.blame(args, "Undo number not found"))?;
+            if steps == 0 {
+                let (number, ago) = self.buffer.last_change();
+                self.tell_travel("0 changes", "before", number, ago);
+                return Ok(None);
             }
-            let place = self.travel(to as isize - done as isize)?;
+            let place = self.travel(steps)?;
             if to > 0 {
                 // The number is that of the last change that stays.
                 if let Some((what, rest)) = self.note.split_once("; before #") {
@@ -730,13 +812,14 @@ impl Editor {
                     self.note = format!("{what}; after #{to} {ago}");
                 }
             }
-            return Ok(place);
+            return Ok(Some(place));
         }
         let back = matches!(what, More::Earlier);
         let n = count.unwrap_or(1);
         let seconds = match s {
             b"" => {
-                return self.travel(if back { -(n as isize) } else { n as isize });
+                let steps = if back { -(n as isize) } else { n as isize };
+                return self.travel(steps).map(Some);
             }
             b"s" => 1,
             b"m" => 60,
@@ -746,7 +829,7 @@ impl Editor {
         };
         let time = Duration::from_secs((n as u64).saturating_mul(seconds));
         let steps = self.buffer.changes_within(back, time, Instant::now());
-        self.travel(steps)
+        self.travel(steps).map(Some)
     }
 
     fn go_to_argument(&mut self, index: usize, force: bool, out: &mut dyn Write) -> Result<()> {
@@ -757,7 +840,11 @@ impl Editor {
         };
         let file = file.clone();
         self.leave(force)?;
-        self.open(&file, out)?;
+        if self.recovering {
+            self.recover(&file, true)?;
+        } else {
+            self.open(&file, out)?;
+        }
         self.index = index;
         self.buffer.focus(1);
         Ok(())

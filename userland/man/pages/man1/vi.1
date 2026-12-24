@@ -179,7 +179,8 @@ A command takes the lines that a range names: 5, 2,8, % for all lines, . for thi
 .TP
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
 Save, also over a read-only file, to another file, at its end, or as the input of a command, save under
-a new name, save if something changed, and save and leave.
+a new name, save if something changed, and save and leave. When another program changed the file since vi
+read or wrote it, only :w! writes it.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
@@ -193,8 +194,8 @@ Go to the next file, the one before, the first one, or the last one, and list th
 .TP
 .B :s/PATTERN/TEXT/FLAGS
 Replace the first match in each line, or all of them with g. c asks before each: y replaces it, n does not,
-a replaces it and the rest, l replaces it and stops, and q stops. i and I ignore or respect case, n only
-counts, and e does not mind when nothing matches. & and :& repeat it.
+a replaces it and the rest, l replaces it and stops, and q stops. What comes after | runs when that is done.
+i and I ignore or respect case, n only counts, and e does not mind when nothing matches. & and :& repeat it.
 .TP
 .B :g/PATTERN/COMMAND, :v/PATTERN/COMMAND
 Run COMMAND on each line that matches, or on each that does not.
@@ -227,7 +228,10 @@ Change or show an option. :set shows the ones that were changed, and :set all sh
 .B :pre, :rec, :sh, :so, :tag, :noh, :undo, :red, :ear, :lat
 Save the edits for \-r, recover them, start a shell, run commands from a file, go to a tag, end the
 highlighting, undo, and redo. :undo N goes to the state after change N, and :earlier and :later take a
-number of changes, or a time such as 10m.
+number of changes, or a time such as 10m. All that a command line did is one change, except that the answers
+to a :s that asks make one for each line.
+.PP
+Ctrl-C ends a search or a command that takes long. What it changed until then stays, and u takes it back.
 .PP
 Output that is longer than the screen stops at \-\- More \-\-. The space bar shows the next page, d half of
 one, Return a line, b, u, and k go back, G goes to the end, and q leaves it. After the last line, any key goes
@@ -279,10 +283,11 @@ warning with its file and line, and the rest still run. All lines of an if, a fu
 script language count as one. :messages lists the warnings. A comment starts with ", and a line that starts
 with \e continues the one before.
 .TP
-.TP
 .B /var/tmp
 Edits are kept here for \-r while a file has changes that are not saved. The option directory names
-another place, and noswapfile keeps none.
+other folders with commas between them, as in .,~/.vim/swap//,$HOME/tmp, where the dot is the folder of the
+file. The first one that exists and that no other user can change is used, and else /var/tmp or /tmp. When none
+takes a copy, vi says so and goes on. noswapfile keeps none.
 .SH LIMITS
 .IP \(bu 2
 A line longer than the screen is not folded, and wrap is refused. The screen moves sideways with the cursor.
@@ -296,6 +301,9 @@ the last two files, no folds, no mouse, and no status line.
 .IP \(bu 2
 The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, digraphs with Ctrl-K, and
 the completion of words with Ctrl-N, Ctrl-P, and Ctrl-X are missing. Each says so.
+.IP \(bu 2
+Nothing is said when a file is opened that another vi has open. The one that saves last is told that the file
+has changed.
 .IP \(bu 2
 Marks belong to one file, with capital letters too.
 .IP \(bu 2

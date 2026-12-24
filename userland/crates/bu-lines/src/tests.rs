@@ -136,6 +136,117 @@ fn copies_that_an_earlier_build_preserved_come_back() {
     assert_eq!(e.buffer.bytes(), b"Breenix\n");
 }
 
+/// An editor with a file of its own in a new folder, which is there while the test runs.
+fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, &std::path::Path)) {
+    let dir = std::env::temp_dir().join(format!("ex-{name}-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    fs::write(dir.join("doc"), text).unwrap();
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    let path = dir.join("doc");
+    e.open(path.as_os_str().as_bytes(), &mut io::sink())
+        .unwrap();
+    let test = std::panic::AssertUnwindSafe(|| test(&mut e, &dir));
+    let result = std::panic::catch_unwind(test);
+    fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+}
+fn run(e: &mut Editor, line: impl AsRef<[u8]>) -> Result<()> {
+    e.command(line.as_ref(), &mut io::empty(), &mut io::sink())
+}
+
+#[test]
+fn copies_go_to_the_first_folder_of_a_list_that_takes_them() {
+    with_file("folders", b"old\n", |e, dir| {
+        for name in ["home", "home/swap", "a,b"] {
+            fs::create_dir(dir.join(name)).unwrap();
+        }
+        let count = |name: &str| fs::read_dir(dir.join(name)).unwrap().count();
+        let set = |e: &mut Editor, list: &str| {
+            let list = list.replace('@', dir.to_str().unwrap());
+            run(e, format!("set directory={list}")).unwrap();
+        };
+        run(e, "s/old/new/").unwrap();
+        let mut preserve = |list: &str| {
+            set(e, list);
+            e.preserve().unwrap();
+        };
+        // Vim's reference manual, options.txt. Two slashes at the end are of no matter here.
+        preserve("@/none,@/home/swap//,@/home");
+        assert_eq!((count("home/swap"), count("home")), (1, 1));
+        preserve("@/none,@/a\\\\,b,@/home");
+        assert_eq!((count("a,b"), count("home")), (1, 1));
+        // The dot is the folder of the file.
+        preserve(".,@/home");
+        assert_eq!((count(""), count("home")), (4, 1));
+        set(e, "@/home/swap//,.");
+        run(e, "recover").unwrap();
+        assert_eq!(e.buffer.bytes(), b"new\n");
+    });
+}
+
+#[test]
+fn a_file_that_another_program_changed_is_not_written_without_force() {
+    with_file("changed", b"old\n", |e, dir| {
+        let doc = dir.join("doc");
+        run(e, "s/old/mine/").unwrap();
+        fs::write(&doc, b"theirs, longer\n").unwrap();
+        assert_eq!(run(e, "w"), Err(files::CHANGED));
+        assert_eq!(run(e, "x"), Err(files::CHANGED));
+        assert_eq!(fs::read(&doc).unwrap(), b"theirs, longer\n");
+        run(e, "w!").unwrap();
+        run(e, "s/mine/again/|w").unwrap();
+        assert_eq!(fs::read(&doc).unwrap(), b"again\n");
+        // Nothing is lost where the file is gone.
+        run(e, "s/again/more/").unwrap();
+        fs::remove_file(&doc).unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(&doc).unwrap(), b"more\n");
+    });
+}
+
+#[test]
+fn ed_explains_the_last_error() {
+    let mut e = Editor::new(Options::default());
+    let mut out = Vec::new();
+    e.diagnose(ADDRESS, &mut out).unwrap();
+    e.command(b"h", &mut io::empty(), &mut out).unwrap();
+    assert_eq!(out, b"?\nInvalid address\n");
+}
+
+#[test]
+fn saveas_leaves_nothing_to_save_and_names_the_new_file() {
+    with_file("saveas", b"old\n", |e, dir| {
+        run(e, "s/old/new/").unwrap();
+        run(e, format!("saveas {}/copy", dir.display())).unwrap();
+        assert!(!e.buffer.modified());
+        run(e, "s/new/next/").unwrap();
+        assert_eq!(run(e, "q"), Err(MODIFIED));
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(dir.join("copy")).unwrap(), b"next\n");
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"old\n");
+    });
+}
+
+#[test]
+fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
+    with_file("sort", b"\xff\nB\n\xfe\nb\n\xff\n", |e, _| {
+        run(e, "sort iu").unwrap();
+        assert_eq!(e.buffer.bytes(), b"B\n\xfe\n\xff\n");
+    });
+}
+
+#[test]
+fn a_sort_takes_what_is_no_number_last() {
+    with_file("nan", b"nan\n2\n-inf\nnan\n1\n", |e, _| {
+        run(e, "sort f").unwrap();
+        assert_eq!(e.buffer.bytes(), b"-inf\n1\n2\nnan\nnan\n");
+    });
+}
+
 #[test]
 fn history_groups_global_edits_and_preserves_registers() {
     let mut e = Editor::new(Options::default());

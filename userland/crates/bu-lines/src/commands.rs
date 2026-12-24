@@ -8,7 +8,7 @@ use super::{
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::ffi::OsStrExt,
 };
 
@@ -137,7 +137,111 @@ fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
     Ok(None)
 }
 
+/// A command with nothing before it but its address.
+fn bare(line: &[u8]) -> &[u8] {
+    let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
+    &line[line.iter().take_while(|b| range(b)).count()..]
+}
+
+/// Whether a command line starts with a substitution.
+pub fn is_substitution(line: &[u8]) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii();
+    let name = bare(line);
+    name.starts_with(b"&")
+        || name
+            .strip_prefix(b"s")
+            .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')))
+}
+
+/// Whether a command goes to a line though it changes nothing: one with an address does,
+/// and a substitution that only counts.
+fn moves(line: &[u8]) -> bool {
+    let line = line.trim_ascii_start();
+    let line = line.strip_prefix(b":").unwrap_or(line).trim_ascii_start();
+    if is_substitution(line) {
+        let flags = line.rsplit(|b| !b.is_ascii_alphanumeric()).next();
+        return flags.unwrap_or_default().contains(&b'n');
+    }
+    let address = |b: &u8| b.is_ascii_digit() || b".$'/?\\+-%,;".contains(b);
+    // Measured: a mark, a yank, and a write do not go to their lines.
+    let name = bare(line);
+    let name = &name[..name.iter().take_while(|b| b.is_ascii_alphabetic()).count()];
+    let stays = name.starts_with(b"k")
+        || name.starts_with(b"ma")
+        || name.starts_with(b"ret")
+        || matches!(
+            name,
+            b"y" | b"ya" | b"yan" | b"yank" | b"w" | b"wr" | b"wri" | b"writ" | b"write"
+        )
+        || line.ends_with(b"=");
+    line.first().is_some_and(address) && !stays
+}
+
+/// What comes after a substitution that asks. The lines of :g have its command, and the
+/// lines where it did not run yet by their identities.
+pub(crate) enum Later {
+    /// Commands, one on each line, and whether they are those of :g.
+    Lines(Vec<u8>, bool),
+    Global(Vec<u64>, Vec<u8>),
+}
+
 impl Editor {
+    /// Run commands with one on each line, until one asks something.
+    fn run_list(&mut self, list: &mut &[u8], out: &mut dyn Write) -> Result<()> {
+        while let Some(line) = command_line(list)? {
+            self.execute(&line, list, out)?;
+            if self.quit {
+                break;
+            }
+            if self.asking.is_some() {
+                self.defer(list);
+                break;
+            }
+        }
+        Ok(())
+    }
+    /// Keep commands for when a substitution has its answers.
+    pub fn defer(&mut self, list: &[u8]) {
+        if list.is_empty() {
+            return;
+        }
+        match self.later.back_mut() {
+            Some(Later::Lines(text, global)) if *global == self.in_global => {
+                text.push(b'\n');
+                text.extend_from_slice(list);
+            }
+            _ => {
+                let lines = Later::Lines(list.to_vec(), self.in_global);
+                self.later.push_back(lines);
+            }
+        }
+    }
+    /// Run some of the commands that a substitution kept waiting.
+    pub(crate) fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
+        match step {
+            Later::Lines(text, global) => {
+                let before = std::mem::replace(&mut self.in_global, global);
+                let result = self.run_list(&mut &text[..], out);
+                self.in_global = before;
+                result
+            }
+            Later::Global(ids, text) => self.over_lines(ids, b'g', &text, &mut io::empty(), out),
+        }
+    }
+    /// Undo or redo. On the screen the other commands of the line run when there is nothing.
+    fn undone(
+        &mut self,
+        run: fn(&mut crate::Buffer) -> Result<(usize, Option<usize>)>,
+    ) -> Result<()> {
+        match run(&mut self.buffer) {
+            Ok(place) if self.ask => self.went = Some(place),
+            Err(e) if self.ask => self.note = String::from_utf8_lossy(&self.explain(e)).into(),
+            result => {
+                result?;
+            }
+        }
+        Ok(())
+    }
     /// The print suffix after a command: ed's strict form, or ex's.
     fn print_suffix(&self, s: &[u8]) -> Result<Option<u8>> {
         if self.options.ex {
@@ -235,11 +339,23 @@ impl Editor {
                 false => format!("Pattern found in every line: {pattern}"),
             };
         }
+        self.over_lines(ids, kind, s, input, out)
+    }
+    /// Run the commands of :g on some lines.
+    fn over_lines(
+        &mut self,
+        ids: Vec<u64>,
+        kind: u8,
+        s: &[u8],
+        input: &mut dyn BufRead,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         self.in_global = true;
         let result = (|| {
             let mut previous = Vec::new();
-            let mut hint = lo;
-            for id in ids {
+            let mut hint = 1;
+            let mut ids = ids.into_iter();
+            while let Some(id) = ids.next() {
                 self.checkpoint()?;
                 let Some(row) = self.buffer.position_near(id, hint) else {
                     continue;
@@ -262,11 +378,11 @@ impl Editor {
                     }
                     list = &previous;
                 }
-                while let Some(cmd) = command_line(&mut list)? {
-                    self.execute(&cmd, &mut list, out)?;
-                    if self.quit {
-                        break;
-                    }
+                self.run_list(&mut list, out)?;
+                if self.asking.is_some() {
+                    self.later
+                        .push_back(Later::Global(ids.collect(), s.to_vec()));
+                    break;
                 }
                 if self.quit {
                     break;
@@ -275,11 +391,8 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
-        if self.options.ex {
+        if self.options.ex && self.asking.is_none() {
             self.tell_substitutions();
-            if result.is_ok() && self.ask_next()? {
-                return Ok(());
-            }
         }
         result
     }
@@ -298,6 +411,12 @@ impl Editor {
                 if self.quit {
                     break;
                 }
+                if self.asking.is_some() {
+                    let mut rest = Vec::new();
+                    reader.read_to_end(&mut rest).map_err(|_| "Read error")?;
+                    self.defer(&rest);
+                    break;
+                }
             }
             Ok(())
         })();
@@ -313,15 +432,57 @@ impl Editor {
         let mut next = Some(line);
         while let Some(part) = next.take() {
             self.checkpoint()?;
-            self.single(part, &mut next, input, out)?;
+            let before = (self.buffer.dot, self.buffer.revision(), self.went);
+            let typed = std::mem::take(&mut self.typed);
+            let result = self.single(part, &mut next, input, out);
+            if self.options.ex {
+                let own = part.len() - next.map_or(0, |rest| rest.len() + 1);
+                self.land(&part[..own], before, typed, result.is_ok());
+            }
+            result?;
             if self.quit {
                 break;
             }
-            if next.is_some() && !self.in_global && self.buffer.finish() {
+            if self.asking.is_some() {
+                // A newline inside a command had a backslash.
+                let rest = next.unwrap_or_default().split(|&b| b == b'\n');
+                self.defer(&rest.collect::<Vec<_>>().join(&b"\\\n"[..]));
+                break;
+            }
+            // Measured: on the screen the commands of a line are undone together.
+            if next.is_some() && !self.in_global && !self.ask && self.buffer.finish() {
                 self.toggle = false
             }
         }
         Ok(())
+    }
+    /// Keep where a command of a line left the cursor, for the ones after it.
+    fn land(
+        &mut self,
+        part: &[u8],
+        (dot, revision, went): (usize, u64, Option<(usize, Option<usize>)>),
+        typed: bool,
+        done: bool,
+    ) {
+        if self.typed {
+            return;
+        }
+        let changed = (dot, revision) != (self.buffer.dot, self.buffer.revision());
+        if !changed && !(done && moves(part)) {
+            self.typed = typed;
+            return;
+        }
+        self.moved = true;
+        if self.went == went {
+            self.went = None;
+        }
+        self.cursor = self.first_text();
+    }
+    /// The column of the first text in the current line, or of its last blank.
+    pub(crate) fn first_text(&self) -> usize {
+        let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
+        let blanks = line.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        blanks.count().min(line.len().saturating_sub(1))
     }
     fn single<'a>(
         &mut self,
@@ -355,7 +516,8 @@ impl Editor {
             }
             return self.print(n, n, b'p', out);
         }
-        if let Some((what, bang)) = more::command(&mut s).filter(|_| ex) {
+        // ed has none of these, and its own commands start with the same letters.
+        if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
             let end = what.end(self, s);
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
@@ -502,7 +664,7 @@ impl Editor {
                         Err(err) => {
                             // POSIX ex Asynchronous Events requires keeping
                             // completed lines and discarding the partial line.
-                            if self.interrupted() && !data.is_empty() {
+                            if crate::interrupted() && !data.is_empty() {
                                 self.buffer.replace(at, remove, data);
                             }
                             return Err(err);
@@ -602,13 +764,15 @@ impl Editor {
                 print = self.print_suffix(s)?;
                 // GNU ed and compatible ex toggle a change on consecutive u.
                 // The engine's undo and redo operations remain independent.
+                // The screen has the whole history.
+                let ex = ex && !self.ask;
                 if cmd == b'R' || (self.options.ed_compat || ex) && self.toggle {
                     if !ex || self.toggle {
-                        self.buffer.redo()?;
+                        self.undone(crate::Buffer::redo)?;
                     }
                     self.toggle = false;
                 } else {
-                    self.buffer.undo()?;
+                    self.undone(crate::Buffer::undo)?;
                     self.toggle = true;
                 }
             }
@@ -680,12 +844,7 @@ impl Editor {
                 let text = self.macro_bytes(*s.trim_ascii().first().ok_or("Missing buffer")?)?;
                 self.depth += 1;
                 let mut list = text.as_slice();
-                let result = (|| {
-                    while let Some(line) = command_line(&mut list)? {
-                        self.execute(&line, &mut list, out)?;
-                    }
-                    Ok(())
-                })();
+                let result = self.run_list(&mut list, out);
                 self.depth -= 1;
                 result?;
             }

@@ -370,11 +370,23 @@ impl Buffer {
             let count = self.pending.edits.len();
             return std::mem::replace(known, count) < count;
         }
+        self.close();
+        true
+    }
+    fn close(&mut self) {
         self.pending.time = Some(Instant::now());
         self.made += 1;
         self.pending.number = self.made;
         self.undo.push(std::mem::take(&mut self.pending));
-        true
+    }
+    /// Finish the change that has started, also while others are held together with it. What
+    /// is undone or counted next starts with it.
+    pub(crate) fn settle(&mut self) {
+        self.finish();
+        if self.held.is_some() && !self.pending.edits.is_empty() {
+            self.close();
+            self.held = Some(0);
+        }
     }
     /// Say where the command that runs worked, from its first character to its last.
     pub fn span(&mut self, from: (usize, usize), to: (usize, usize)) {
@@ -404,9 +416,22 @@ impl Buffer {
     pub fn made(&self) -> usize {
         self.made
     }
-    /// How many changes can be undone, and how many can be redone.
-    pub fn changes(&self) -> (usize, usize) {
-        (self.undo.len(), self.redo.len())
+    /// How many steps go to the change with a number, back or forward, or with 0 to the start.
+    pub(crate) fn steps_to(&self, number: usize) -> Option<isize> {
+        let after = |changes: &[Change]| changes.iter().rev().position(|c| c.number == number);
+        if number == 0 {
+            return Some(-(self.undo.len() as isize));
+        }
+        after(&self.undo)
+            .map(|back| -(back as isize))
+            .or_else(|| after(&self.redo).map(|on| on as isize + 1))
+    }
+    /// The number of the last change that is not undone, and how long ago it was made.
+    pub(crate) fn last_change(&self) -> (usize, Duration) {
+        let ago = |c: &Change| c.time.map_or(Duration::ZERO, |at| at.elapsed());
+        self.undo
+            .last()
+            .map_or((0, Duration::ZERO), |c| (c.number, ago(c)))
     }
     /// How many steps go back by some time, or forward.
     pub(crate) fn changes_within(&self, back: bool, time: Duration, now: Instant) -> isize {
@@ -480,7 +505,7 @@ impl Buffer {
         }
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
-        self.finish();
+        self.settle();
         let change = self.undo.pop().ok_or(OLDEST)?;
         let inverse = self.reverse(change);
         let place = Self::first_changed(&inverse);
@@ -488,6 +513,7 @@ impl Buffer {
         Ok(place)
     }
     pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
+        self.settle();
         let change = self.redo.pop().ok_or(NEWEST)?;
         let inverse = self.reverse(change);
         let place = Self::first_changed(&inverse);

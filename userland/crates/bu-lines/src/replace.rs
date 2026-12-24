@@ -164,6 +164,11 @@ impl Matches {
                 break;
             };
             let (from, to) = (found.from(), found.to());
+            if from.row > here.row && source.line(from.row).is_none() {
+                // It starts after the last line, where there is no text.
+                self.here = None;
+                break;
+            }
             let again = from == to && self.ended == Some(from);
             // The end of the line is only searched for more if a match can go beyond it.
             let width = source.line(here.row).map_or(0, <[u8]>::len);
@@ -265,7 +270,7 @@ pub(super) struct Asking {
     line: Text,
     moved: isize,
     /// Whether this line has changed.
-    counted: bool,
+    pub(crate) counted: bool,
     found: Option<Found>,
 }
 
@@ -414,7 +419,7 @@ impl Asking {
 impl Editor {
     /// Where the match is that a substitution asks about, and what would take its place.
     pub fn question(&self) -> Option<((usize, usize), (usize, usize), &[u8])> {
-        let asking = self.asking.front()?;
+        let asking = self.asking.as_ref()?;
         let found = asking.found.as_ref()?;
         let (from, to) = (found.from(), found.to());
         let end = if to.row > from.row {
@@ -428,36 +433,50 @@ impl Editor {
 
     /// Go to the next match to ask about, or end. Returns whether there is one.
     pub(super) fn ask_next(&mut self) -> Result<bool> {
-        while let Some(asking) = self.asking.front_mut() {
-            match asking.seek(&self.buffer) {
-                Ok(true) => return Ok(true),
-                Ok(false) => self.asking.pop_front(),
-                Err(error) => {
-                    self.asking.clear();
-                    return Err(error);
-                }
-            };
+        let Some(asking) = &mut self.asking else {
+            return Ok(false);
+        };
+        let found = asking.seek(&self.buffer);
+        if found != Ok(true) {
+            self.asking = None;
+            self.tell_last();
         }
-        self.tell_substitutions();
-        Ok(false)
+        found
+    }
+
+    /// Say how much was substituted, unless :g goes on to other lines.
+    fn tell_last(&mut self) {
+        if !self.in_global && self.later.is_empty() {
+            self.tell_substitutions();
+        }
     }
 
     /// Answer the question with a key, as Vim has them: y, n, a for all, q, or l for the
-    /// last one. Returns where the cursor goes at the end, and nothing until then.
+    /// last one. Ctrl-C ends the whole command line. Returns where the cursor goes at the
+    /// end, and nothing until then.
     pub fn reply(&mut self, key: u8) -> Result<Option<(usize, usize)>> {
         let Some((from, ..)) = self.question() else {
             return Ok(Some((self.buffer.current(), 0)));
         };
         let mut place = from;
+        self.buffer.focus(from.0);
         let yes = matches!(key, b'y' | b'a' | b'l');
-        if !yes && key != b'n' {
-            self.asking.clear();
+        if key == 3 {
+            self.asking = None;
+            self.later.clear();
             self.tell_substitutions();
+            return Err("Interrupted");
+        }
+        if !yes && key != b'n' {
+            self.asking = None;
+            self.tell_last();
             return Ok(Some(place));
         }
         loop {
-            self.checkpoint()?;
-            if let Some(asking) = self.asking.front_mut() {
+            if crate::interrupted() {
+                return self.reply(3);
+            }
+            if let Some(asking) = &mut self.asking {
                 let counted = asking.counted;
                 if let Some(row) = asking.answer(&mut self.buffer, yes) {
                     asking.counted = true;
@@ -467,14 +486,15 @@ impl Editor {
                 }
             }
             if key == b'l' {
-                self.asking.clear();
-                self.tell_substitutions();
+                self.asking = None;
+                self.tell_last();
                 return Ok(Some(place));
             }
             if !self.ask_next()? {
                 return Ok(Some(place));
             }
             if key != b'a' {
+                self.finish_line();
                 return Ok(None);
             }
         }

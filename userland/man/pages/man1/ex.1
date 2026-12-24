@@ -78,7 +78,8 @@ z a screen of lines, which z\-, z., z=, z^, and z+ place differently.
 .TP
 .B e[dit], r[ead], w[rite], wq, x[it], q[uit], f[ile]
 Open, read, and write files, and leave. A name that starts with ! is a command to read from or to write
-to. w >>FILE adds to a file. With ! they go on where changes would be lost.
+to. w >>FILE adds to a file. With ! they go on where changes would be lost, those that another program made
+to the file too.
 .TP
 .B n[ext], rew[ind], ar[gs]
 Go to the next file or the first one, and list them. N[ext] and prev[ious] go to the one before,
@@ -147,7 +148,7 @@ those before or after it, and \e%\(aqm is a mark.
 .B \ev, \em, \eM, \eV, \ec, \eC
 All punctuation is special after \ev, and only the backslash after \eV. \ec ignores case, and \eC respects it.
 .PP
-\eZ and \ez( are refused, and a pattern that takes too long stops with an error.
+\eZ and \ez( are refused, and a pattern with \e1 that takes too long stops with an error. Ctrl-C ends a search.
 .SH EXIT STATUS
 0 if all went well, and 1 if a command failed. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS

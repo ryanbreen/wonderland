@@ -399,8 +399,8 @@ impl Editor {
         if sub.confirm && self.ask && !count_only {
             let id = |row| self.buffer.line_id(row).unwrap_or_default();
             let asking = Asking::new(re, &sub, sub.global, (id(lo), id(hi)));
-            self.asking.push_back(asking);
-            if self.in_global || self.ask_next()? || quiet {
+            self.asking = Some(asking);
+            if self.ask_next()? || self.in_global || quiet {
                 return Ok(None);
             }
             return Err(NO_MATCH);

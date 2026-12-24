@@ -784,3 +784,150 @@ one two three\nfoo bar baz\nthree four\nlast\tone	jl1000000Cx\x1b
 one two three\nfoo bar baz\nthree four\nlast\tone	j1000000$x
 one two three\nfoo bar baz\nthree four\nlast\tone	j1000000gUU
 one two three\nfoo bar baz\nthree four\nlast\tone	j1000000Sx\x1b
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort i\r
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort iu\r
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort! iu\r
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort! i\r
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort u\r
+b\nB\nÉ\né\na\nß\nẞ\nb\nA	:sort! u\r
+.5\n1\n-.5\n0x1p3\n1e1\n\nx\n+ 2\ninf\n-inf\n-3\n 7\n-0\n0x\n1.5.2	:sort f\r
+.5\n1\n-.5\n0x1p3\n1e1\n\nx\n+ 2\ninf\n-inf\n-3\n 7\n-0\n0x\n1.5.2	:sort! f\r
+.5\n1\n0.50 a\n\nx\n1e0\n-.5\n-0.5	:sort fu\r
+.5\n1\n0.50 a\n\nx\n1e0\n-.5\n-0.5	:sort! fu\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /foo /\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /\\n\\zsfoo/\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /o\\zs. / r\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /\\n\\s*\\zs2/ r\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort n /foo/\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort u /foo /\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort! /foo /\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /\\d/ r\r
+foo 3\nbar 1\nnone\nfoo 2\nbar 2	:sort /bar/ u\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V^foo/bar/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V\\^foo/bar/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\Vfoo$/bar/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\Vfoo\\$/bar/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\Va\\^b/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\Va\\$b/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V\\_^f/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\M^foo/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V\\(\\^foo\\|a\\)/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V\\(foo\\$\\|a\\)/X/\r
+a^foo$\n^foo\nfoo$\nfoo\na^b a$b	:%s/\\V^*/X/\r
+abc\ndef\nghi	x:normal! ddu\r
+abc\ndef\nghi	A!\x1b:%normal! xux\r
+abc\ndef\nghi	Gonew\x1b:1normal ddu\r
+abc\ndef\nghi	:g/e/normal! xu\r
+abc\ndef\nghi	x:normal! u\ru
+abc\ndef\nghi	x:normal! xxu\ru
+abc\ndef\nghi	x:normal! xxu\r\x12
+abc\ndef\nghi	qqxuq:%normal @q\r
+abc\ndef\nghi	x:normal! ddux\ru
+abc\ndef\nghi	xjx:1,2normal! xuu\r
+abc\ndef\nghi	xjxjvk\x1b:'<,'>normal! xu\r
+one	otwo\x1b:normal! ddu\r
+one	otwo\x1b:normal! ddu\ru
+abcdef\nq\n  xy\nabcdef	$:s/.*/x/|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:d|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:s/.*/x y z/|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:s/nomatch/x/e|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:k a|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:set sw=2|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:3|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:j|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2,3j|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:>|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:m3|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:t3|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2k a|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:3s/x/y/|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:%s/q/q/|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:y|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:3y|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:u|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:%s/c/d/n|normal! aZ\r
+a\nb\nc	majmbj:delmarks a-\r'aiX\x1b
+a\nb\nc	majmbjmc1G:delmarks bc-\r'ciX\x1b
+a\nb\nc	majmbjmc1G:delmarks bc-\r'biX\x1b
+a\nb\nc	majmbjmc:delmarks a-b\r'aiX\x1b
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|s/o$/Z/e\ryyny
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|normal! aZ\rya
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|2d\ryq
+foo foo\nx foo\nfoo	:g/foo/s//bar/gc|s/$/!/\rynyq
+foo foo\nx foo\nfoo	:g/foo/s//bar/c|s/$/!/\ryyyu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|s/$/E/\ryyyyu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|s/$/E/\r\x1b
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|s/$/E/\ryl
+foo foo\nx foo\nfoo	:%s/foo/bar/c|s/$/E/|1d\ryyn
+foo foo\nx foo\nfoo	:g/foo/s//bar/c|s/$/!/\ryqn
+foo foo\nx foo\nfoo	:%s/zip/bar/gce|s/$/E/\r
+a\nb	:%s/\\n\\zs/X/\r
+a\nb	:%s/\\n\\zs/X/c\ry
+a\n  b\n\n c	:%s/\\n\\s*\\zs\\a/X/\r
+a\n  b\n\n c	/\\n\\s*\\zsb\rx
+a\n  b\n\n c	/\\n\\s*\\zsc\rx
+a\n  b\n\n c	G?\\n\\s*\\zsb\rx
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Vx\\*\\^b/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Vb\\$x\\*/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\V\\(a\\)\\^b/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Va\\$/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Vb\\|\\^x/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Vb\\$\\|q/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Va\\n\\^b/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\V\\n\\^b/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Vb\\$\\n/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\V\\(b\\$\\)/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\V\\zs\\^x/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Va\\_$/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/a\\Vb\\$c/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Mx^b/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\Mb$c/#/g\r
+x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x	:%s/\\V\\$b/#/g\r
+abcdef\nq\n  xy\nabcdef	$:2=|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2p|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2mark a|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2,3y|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2#|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2>|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2,3|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2t2|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2s/zzz//e|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2retab|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2move 2|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2d|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2co0|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:$|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:.|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:2,2k c|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	$:redo|normal! aZ\r
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\ryyyyu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\ryyyyuu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\ryau
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\ryyyyuuu\x12
+foo foo\nx foo\nfoo	:g/foo/s//bar/c|s/$/!/\ryyyuu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc|3d\ryyyy
+foo foo\nx foo\nfoo	:g/foo/s//bar/c\ryyy
+foo foo\nx foo\nfoo	:s/foo/bar/gc\ryyu
+foo foo\nx foo\nfoo	x:s/foo/bar/gc\ryyu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\rynyyu
+foo foo\nx foo\nfoo	:%s/foo/bar/gc\rnnyyu
+abcdef\nq\n  xy\nabcdef	:s/a/b/|s/c/d/\ru
+abcdef\nq\n  xy\nabcdef	:s/a/b/|2d\ru
+abcdef\nq\n  xy\nabcdef	3G$:s/x/q/|s/$/!/\ru
+abcdef\nq\n  xy\nabcdef	3G$:1s/a/b/|3s/$/!/\ru
+abcdef\nq\n  xy\nabcdef	3G$:3s/$/!/|1s/a/Y/\ru
+abcdef\nq\n  xy\nabcdef	3G$:s/$/!/|s/x/Y/\ru\x12
+abcdef\nq\n  xy\nabcdef	x:2d|3d|1d\ruu
+abcdef\nq\n  xy\nabcdef	x:2d|normal! xx\ru
+abcdef\nq\n  xy\nabcdef	x:g/a/s//b/|2d\ru
+foo foo\nx foo\nfoo	G$:%s/foo/bar/gc\ryyyyu
+foo foo\nx foo\nfoo	G$:%s/foo/bar/gc\rynnyu
+abcdef\nq\n  xy\nabcdef	xx:u|u\r
+abcdef\nq\n  xy\nabcdef	xx:u|red\r
+abcdef\nq\n  xy\nabcdef	xxuu:red|red\r
+abcdef\nq\n  xy\nabcdef	xx:u|u|u|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	xjx1G:u|normal! aZ\r
+abcdef\nq\n  xy\nabcdef	xx:u|s/$/!/\ru
+abcdef\nq\n  xy\nabcdef	xx:undo|undo\r
+abcdef\nq\n  xy\nabcdef	xx:u\r:u\r

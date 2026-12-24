@@ -152,6 +152,17 @@
 =	text 139	one two\n007 0x0f 0b01 08 017 -3\nline three here\n\nlast\n
 =	text 140	abc\ndef\nghi
 =	text 141	one two three\nfoo bar baz\nthree four\nlast\tone
+=	text 142	b\nB\nÉ\né\na\nß\nẞ\nb\nA
+=	text 143	.5\n1\n-.5\n0x1p3\n1e1\n\nx\n+ 2\ninf\n-inf\n-3\n 7\n-0\n0x\n1.5.2
+=	text 144	.5\n1\n0.50 a\n\nx\n1e0\n-.5\n-0.5
+=	text 145	foo 3\nbar 1\nnone\nfoo 2\nbar 2
+=	text 146	a^foo$\n^foo\nfoo$\nfoo\na^b a$b
+=	text 147	one
+=	text 148	abcdef\nq\n  xy\nabcdef
+=	text 149	foo foo\nx foo\nfoo
+=	text 150	a\nb
+=	text 151	a\n  b\n\n c
+=	text 152	x^b\na^b\na$b\na\nb\nb$c\nab$\nb^x
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -938,6 +949,153 @@ text 141	1	1		jl1000000Cx\e	one two three\nfx\n	2	2	oo bar baz\nthree four\nlast
 text 141	1	1		j1000000$x	one two three\nfoo bar baz\nthree four\nlast\ton\n	4	7	e
 text 141	1	1		j1000000gUU	one two three\nFOO BAR BAZ\nTHREE FOUR\nLAST\tONE\n	2	1	
 text 141	1	1		j1000000Sx\e	one two three\nx\n	2	1	foo bar baz\nthree four\nlast\tone\n
+text 142	1	1		:sort i\r	a\nA\nb\nB\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort iu\r	a\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort! iu\r	ẞ\né\nß\nÉ\nb\nA\n	1	1	
+text 142	1	1		:sort! i\r	ẞ\né\nß\nÉ\nb\nB\nb\nA\na\n	1	1	
+text 142	1	1		:sort u\r	A\nB\na\nb\nÉ\nß\né\nẞ\n	1	1	
+text 142	1	1		:sort! u\r	ẞ\né\nß\nÉ\nb\na\nB\nA\n	1	1	
+text 143	1	1		:sort f\r	-inf\n\n-3\n-.5\nx\n-0\n0x\n.5\n1\n1.5.2\n+ 2\n 7\n0x1p3\n1e1\ninf\n	1	1	
+text 143	1	1		:sort! f\r	inf\n1e1\n0x1p3\n 7\n+ 2\n1.5.2\n1\n.5\n0x\n-0\nx\n-.5\n-3\n\n-inf\n	1	1	
+text 144	1	1		:sort fu\r	\n-.5\n-0.5\nx\n.5\n0.50 a\n1\n1e0\n	1	1	
+text 144	1	1		:sort! fu\r	1e0\n1\n0.50 a\n.5\nx\n-0.5\n-.5\n\n	1	1	
+text 145	1	1		:sort /foo /\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort /\\n\\zsfoo/\r	=	1	1	
+text 145	1	1		:sort /o\\zs. / r\r	bar 1\nnone\nbar 2\nfoo 3\nfoo 2\n	1	1	
+text 145	1	1		:sort /\\n\\s*\\zs2/ r\r	=	1	1	
+text 145	1	1		:sort n /foo/\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort u /foo /\r	bar 1\nnone\nbar 2\nfoo 2\nfoo 3\n	1	1	
+text 145	1	1		:sort! /foo /\r	foo 3\nfoo 2\nbar 2\nnone\nbar 1\n	1	1	
+text 145	1	1		:sort /\\d/ r\r	none\nbar 1\nfoo 2\nbar 2\nfoo 3\n	1	1	
+text 145	1	1		:sort /bar/ u\r	foo 3\nnone\nfoo 2\nbar 1\nbar 2\n	1	1	
+text 146	1	1		:%s/\\V^foo/bar/\r	abar$\nbar\nfoo$\nfoo\na^b a$b\n	2	1	
+text 146	1	1		:%s/\\V\\^foo/bar/\r	a^foo$\n^foo\nbar$\nbar\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\Vfoo$/bar/\r	a^bar\n^foo\nbar\nfoo\na^b a$b\n	3	1	
+text 146	1	1		:%s/\\Vfoo\\$/bar/\r	a^foo$\n^bar\nfoo$\nbar\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\Va\\^b/X/\r	=	1	1	
+text 146	1	1		:%s/\\Va\\$b/X/\r	=	1	1	
+text 146	1	1		:%s/\\V\\_^f/X/\r	a^foo$\n^foo\nXoo$\nXoo\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\M^foo/X/\r	a^foo$\n^foo\nX$\nX\na^b a$b\n	4	1	
+text 146	1	1		:%s/\\V\\(\\^foo\\|a\\)/X/\r	X^foo$\n^foo\nX$\nX\nX^b a$b\n	5	1	
+text 146	1	1		:%s/\\V\\(foo\\$\\|a\\)/X/\r	X^foo$\n^X\nfoo$\nX\nX^b a$b\n	5	1	
+text 146	1	1		:%s/\\V^*/X/\r	=	1	1	
+text 140	1	1		x:normal! ddu\r	bc\ndef\nghi\n	1	1	bc\n
+text 140	1	1		A!\e:%normal! xux\r	bc!\ndef\nghi\n	1	1	a
+text 140	1	1		Gonew\e:1normal ddu\r	abc\ndef\nghi\nnew\n	1	1	abc\n
+text 140	1	1		:g/e/normal! xu\r	=	2	1	d
+text 140	1	1		x:normal! u\ru	=	1	1	a
+text 140	1	1		x:normal! xxu\ru	=	1	1	c
+text 140	1	1		x:normal! xxu\r\x12	\ndef\nghi\n	1	1	c
+text 140	1	1		qqxuq:%normal @q\r	=	3	1	g
+text 140	1	1		x:normal! ddux\ru	bc\ndef\nghi\n	1	1	b
+text 140	1	1		xjx:1,2normal! xuu\r	=	1	1	d
+text 140	1	1		xjxjvk\e:'<,'>normal! xu\r	bc\nef\nghi\n	3	1	g
+text 147	1	1		otwo\e:normal! ddu\r	one\ntwo\n	2	1	two\n
+text 147	1	1		otwo\e:normal! ddu\ru	=	1	1	two\n
+text 148	1	1		$:s/.*/x/|normal! aZ\r	xZ\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:d|normal! aZ\r	qZ\n  xy\nabcdef\n	1	2	abcdef\n
+text 148	1	1		$:s/.*/x y z/|normal! aZ\r	xZ y z\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:s/nomatch/x/e|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:k a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:set sw=2|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:3|normal! aZ\r	abcdef\nq\n  xZy\nabcdef\n	3	4	
+text 148	1	1		$:j|normal! aZ\r	aZbcdef q\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:2,3j|normal! aZ\r	abcdef\nqZ xy\nabcdef\n	2	2	
+text 148	1	1		$:>|normal! aZ\r	\taZbcdef\nq\n  xy\nabcdef\n	1	3	
+text 148	1	1		$:m3|normal! aZ\r	q\n  xy\naZbcdef\nabcdef\n	3	2	
+text 148	1	1		$:t3|normal! aZ\r	abcdef\nq\n  xy\naZbcdef\nabcdef\n	4	2	
+text 148	1	1		$:2k a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:3s/x/y/|normal! aZ\r	abcdef\nq\n  yZy\nabcdef\n	3	4	
+text 148	1	1		$:%s/q/q/|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	abcdef\n
+text 148	1	1		$:3y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	  xy\n
+text 148	1	1		$:u|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:%s/c/d/n|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	
+text 38	1	1		majmbj:delmarks a-\r'aiX\e	Xa\nb\nc\n	1	1	
+text 38	1	1		majmbjmc1G:delmarks bc-\r'ciX\e	a\nb\nXc\n	3	1	
+text 38	1	1		majmbjmc1G:delmarks bc-\r'biX\e	Xa\nb\nc\n	1	1	
+text 38	1	1		majmbjmc:delmarks a-b\r'aiX\e	a\nb\nXc\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/o$/Z/e\ryyny	bar bar\nx foo\nbar\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|normal! aZ\rya	bar bar\nx bar\nbZar\n	3	2	
+text 149	1	1		:%s/foo/bar/gc|2d\ryq	bar foo\nfoo\n	2	1	x foo\n
+text 149	1	1		:g/foo/s//bar/gc|s/$/!/\rynyq	bar foo!\nx foobar!\nfoo!\n	3	1	
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryyyu	bar foo!\nx foobar!\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\r\e	foo fooE\nx foo\nfoo\n	1	1	
+text 149	1	1		:%s/foo/bar/gc|s/$/E/\ryl	bar barE\nx foo\nfoo\n	1	1	
+text 149	1	1		:%s/foo/bar/c|s/$/E/|1d\ryyn	x bar\nfooE\n	1	1	bar foo\n
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryqn	bar foo!\nx foo!\nfoo!\n	3	1	
+text 149	1	1		:%s/zip/bar/gce|s/$/E/\r	foo fooE\nx foo\nfoo\n	1	1	
+text 150	1	1		:%s/\\n\\zs/X/\r	a\nXb\n	2	1	
+text 150	1	1		:%s/\\n\\zs/X/c\ry	a\nXb\n	2	1	
+text 151	1	1		:%s/\\n\\s*\\zs\\a/X/\r	a\n  X\n\n X\n	4	2	
+text 151	1	1		/\\n\\s*\\zsb\rx	a\n  \n\n c\n	2	2	b
+text 151	1	1		/\\n\\s*\\zsc\rx	a\n  b\n\n \n	4	1	c
+text 151	1	1		G?\\n\\s*\\zsb\rx	a\n  \n\n c\n	2	2	b
+text 152	1	1		:%s/\\Vx\\*\\^b/#/g\r	x^b\na^b\na$b\na\n#\n#$c\nab$\n#^x\n	8	1	
+text 152	1	1		:%s/\\Vb\\$x\\*/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\V\\(a\\)\\^b/#/g\r	=	1	1	
+text 152	1	1		:%s/\\Va\\$/#/g\r	x^b\na^b\na$b\n#\nb\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/\\Vb\\|\\^x/#/g\r	#^#\na^#\na$#\na\n#\n#$c\na#$\n#^x\n	8	1	
+text 152	1	1		:%s/\\Vb\\$\\|q/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\Va\\n\\^b/#/g\r	x^b\na^b\na$b\n#\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/\\V\\n\\^b/#/g\r	x^b\na^b\na$b\na##$c\nab$#^x\n	5	1	
+text 152	1	1		:%s/\\Vb\\$\\n/#/g\r	x^#a^#a$#a\n#b$c\nab$\nb^x\n	2	1	
+text 152	1	1		:%s/\\V\\(b\\$\\)/#/g\r	x^#\na^#\na$#\na\n#\nb$c\nab$\nb^x\n	5	1	
+text 152	1	1		:%s/\\V\\zs\\^x/#/g\r	#^b\na^b\na$b\na\nb\nb$c\nab$\nb^x\n	1	1	
+text 152	1	1		:%s/\\Va\\_$/#/g\r	x^b\na^b\na$b\n#\nb\nb$c\nab$\nb^x\n	4	1	
+text 152	1	1		:%s/a\\Vb\\$c/#/g\r	=	1	1	
+text 152	1	1		:%s/\\Mx^b/#/g\r	#\na^b\na$b\na\nb\nb$c\nab$\nb^x\n	1	1	
+text 152	1	1		:%s/\\Mb$c/#/g\r	x^b\na^b\na$b\na\nb\n#\nab$\nb^x\n	6	1	
+text 152	1	1		:%s/\\V\\$b/#/g\r	=	1	1	
+text 148	1	1		$:2=|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2p|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2mark a|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2,3y|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	q\n  xy\n
+text 148	1	1		$:2#|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2>|normal! aZ\r	abcdef\n\tqZ\n  xy\nabcdef\n	2	3	
+text 148	1	1		$:2|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2,3|normal! aZ\r	abcdef\nq\n  xZy\nabcdef\n	3	4	
+text 148	1	1		$:2t2|normal! aZ\r	abcdef\nq\nqZ\n  xy\nabcdef\n	3	2	
+text 148	1	1		$:2s/zzz//e|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2retab|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:2move 2|normal! aZ\r	abcdef\nqZ\n  xy\nabcdef\n	2	2	
+text 148	1	1		$:2d|normal! aZ\r	abcdef\n  xZy\nabcdef\n	2	4	q\n
+text 148	1	1		$:2co0|normal! aZ\r	qZ\nabcdef\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:$|normal! aZ\r	abcdef\nq\n  xy\naZbcdef\n	4	2	
+text 148	1	1		$:.|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	
+text 148	1	1		$:2,2k c|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 148	1	1		$:redo|normal! aZ\r	abcdefZ\nq\n  xy\nabcdef\n	1	7	
+text 149	1	1		:%s/foo/bar/gc\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc\ryyyyuu	bar bar\nx foo\nfoo\n	2	1	
+text 149	1	1		:%s/foo/bar/gc\ryau	=	1	1	
+text 149	1	1		:%s/foo/bar/gc\ryyyyuuu\x12	bar bar\nx foo\nfoo\n	1	1	
+text 149	1	1		:g/foo/s//bar/c|s/$/!/\ryyyuu	bar foo!\nx foo\nfoo\n	2	1	
+text 149	1	1		:%s/foo/bar/gc|3d\ryyyy	bar bar\nx bar\n	2	1	bar\n
+text 149	1	1		:g/foo/s//bar/c\ryyy	bar foo\nx bar\nbar\n	3	1	
+text 149	1	1		:s/foo/bar/gc\ryyu	=	1	1	
+text 149	1	1		x:s/foo/bar/gc\ryyu	oo bar\nx foo\nfoo\n	1	1	f
+text 149	1	1		:%s/foo/bar/gc\rynyyu	bar foo\nx bar\nfoo\n	3	1	
+text 149	1	1		:%s/foo/bar/gc\rnnyyu	foo foo\nx bar\nfoo\n	3	1	
+text 148	1	1		:s/a/b/|s/c/d/\ru	=	1	1	
+text 148	1	1		:s/a/b/|2d\ru	=	1	1	q\n
+text 148	1	1		3G$:s/x/q/|s/$/!/\ru	=	3	1	
+text 148	1	1		3G$:1s/a/b/|3s/$/!/\ru	=	1	1	
+text 148	1	1		3G$:3s/$/!/|1s/a/Y/\ru	=	1	1	
+text 148	1	1		3G$:s/$/!/|s/x/Y/\ru\x12	abcdef\nq\n  Yy!\nabcdef\n	3	1	
+text 148	1	1		x:2d|3d|1d\ruu	=	1	1	bcdef\n
+text 148	1	1		x:2d|normal! xx\ru	bcdef\nq\n  xy\nabcdef\n	2	1	y
+text 148	1	1		x:g/a/s//b/|2d\ru	bcdef\nq\n  xy\nabcdef\n	2	1	q\n
+text 149	1	1		G$:%s/foo/bar/gc\ryyyyu	bar bar\nx bar\nfoo\n	3	1	
+text 149	1	1		G$:%s/foo/bar/gc\rynnyu	bar foo\nx foo\nfoo\n	3	1	
+text 148	1	1		xx:u|u\r	=	1	1	b
+text 148	1	1		xx:u|red\r	cdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xxuu:red|red\r	cdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xx:u|u|u|normal! aZ\r	aZbcdef\nq\n  xy\nabcdef\n	1	2	b
+text 148	1	1		xjx1G:u|normal! aZ\r	bcdef\nqZ\n  xy\nabcdef\n	2	2	q
+text 148	1	1		xx:u|s/$/!/\ru	bcdef\nq\n  xy\nabcdef\n	1	1	b
+text 148	1	1		xx:undo|undo\r	=	1	1	b
+text 148	1	1		xx:u\r:u\r	=	1	1	b
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

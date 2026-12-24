@@ -1,6 +1,7 @@
 //! What ex and vi say: the messages of Vim's reference manual (message.txt), with their
 //! numbers, as a run of Vim shows them.
 use super::{without_controls, Editor, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN};
+use std::time::Duration;
 
 /// An error of the editor, Vim's message for it, and whether what the error is about comes
 /// after the message.
@@ -57,6 +58,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ("Deleted mark", "E19: Mark has invalid line number", false),
     ("Empty \\%[]", "E70: Empty \\%[]", false),
     ("File exists", "E13: File exists (add ! to override)", false),
+    (
+        super::files::CHANGED,
+        "WARNING: The file has been changed since reading it (add ! to override)",
+        false,
+    ),
     (
         "File is read-only",
         "E45: 'readonly' option is set (add ! to override)",
@@ -186,12 +192,15 @@ impl Editor {
             (n, false) => format!("{n} fewer lines"),
         };
         let side = if steps < 0 { "before" } else { "after" };
-        let ago = match done.ago.as_secs() {
+        self.tell_travel(&what, side, done.number, done.ago);
+        Ok(done.place)
+    }
+    pub(crate) fn tell_travel(&mut self, what: &str, side: &str, number: usize, ago: Duration) {
+        let ago = match ago.as_secs() {
             1 => "1 second ago".to_owned(),
             n => format!("{n} seconds ago"),
         };
-        self.note = format!("{what}; {side} #{}  {ago}", done.number);
-        Ok(done.place)
+        self.note = format!("{what}; {side} #{number}  {ago}");
     }
 
     /// A file's name as messages quote it.

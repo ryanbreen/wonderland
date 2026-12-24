@@ -97,8 +97,6 @@ pub struct Visual {
     pub failed: bool,
     pub register: Option<u8>,
     pub redraw: bool,
-    /// Whether it was said that no copy of the unsaved text can be kept.
-    pub uncopied: bool,
     pub alert: bool,
     pub cols: usize,
     pub show_match: Option<Pos>,
@@ -162,6 +160,21 @@ pub struct Visual {
 }
 
 impl Visual {
+    /// What types the keys of :normal where there is no screen. Its size is that of a
+    /// terminal that does not tell.
+    pub fn typist() -> Self {
+        Self {
+            top: 1,
+            height: 23,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn width(&self) -> usize {
+        match self.cols {
+            0 => 80,
+            cols => cols,
+        }
+    }
     pub fn new(editor: Editor) -> Self {
         let mut v = Self {
             editor,
@@ -276,7 +289,7 @@ impl Visual {
         self.moved = false;
         self.naming = false;
         let once = self.insertion.once.is_some();
-        if self.keys.is_empty() {
+        if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
         }
         // Ctrl-J is Enter, except as a motion.
@@ -417,7 +430,7 @@ impl Visual {
             return self.answer(key, character, out);
         }
         if self.editor.question().is_some() {
-            return self.reply(&key);
+            return self.reply(&key, out);
         }
         if matches!(key, Key::Escape | Key::Byte(3)) {
             let nothing = self.idle() && self.count == 0 && self.register.is_none();
@@ -660,13 +673,14 @@ impl Visual {
     }
 
     /// Answer a substitution that asks.
-    fn reply(&mut self, key: &Key) -> Result<()> {
+    fn reply(&mut self, key: &Key, out: &mut dyn io::Write) -> Result<()> {
         let answer = match key {
             Key::Byte(b @ (5 | 25)) => {
                 return self.motion((0, *b), 1, None).map(|_| ());
             }
             Key::Byte(b @ (b'y' | b'n' | b'a' | b'q' | b'l')) => *b,
-            Key::Escape | Key::Byte(3) => b'q',
+            Key::Byte(3) => 3,
+            Key::Escape => b'q',
             _ => return Ok(()),
         };
         match self.editor.reply(answer)? {
@@ -679,10 +693,26 @@ impl Visual {
                 } else {
                     self.say(note);
                 }
+                if self.editor.has_more() {
+                    return self.go_on(out);
+                }
             }
             None => self.go_to_question(),
         }
         Ok(())
+    }
+
+    /// Run the rest of the command line after the last answer.
+    fn go_on(&mut self, out: &mut dyn io::Write) -> Result<()> {
+        self.locate();
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
+        let result = self.run_command(|editor| editor.go_on(out));
+        let note = self.editor.take_note();
+        if result.is_ok() && !note.is_empty() {
+            self.say(note);
+        }
+        self.arrive(old);
+        result
     }
 
     fn go_to_question(&mut self) {
@@ -1012,10 +1042,7 @@ impl Visual {
         self.editor.last_insertion.clone_from(&self.insertion.last);
         let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
         let name = &line[line.iter().take_while(|b| range(b)).count()..];
-        let substitute = name.first() == Some(&b'&')
-            || name
-                .strip_prefix(b"s")
-                .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')));
+        let substitute = bu_lines::is_substitution(line);
         self.editor.buffer.place_there(substitute);
         match line.trim_ascii() {
             b"u" | b"un" | b"undo" => return self.travel(-1),
@@ -1033,12 +1060,13 @@ impl Visual {
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
-            _ => self.run_command(line, out),
+            _ => self.run_command(|editor| editor.command(line, &mut io::empty(), out)),
         };
         let result = match result {
             // A line past the end alone is the last one.
             Err(bu_lines::ADDRESS) if name.trim_ascii().is_empty() && !line.contains(&b'-') => {
                 self.editor.buffer.focus(self.end());
+                self.editor.moved = true;
                 Ok(())
             }
             other => other,
@@ -1048,14 +1076,19 @@ impl Visual {
         if result.is_ok() && !note.is_empty() {
             self.say(note);
         }
-        // A command with an address goes to its line, and so does a substitution that only
-        // counts. One that changes something does so in any case.
-        let flags = line.rsplit(|b| !word(*b)).next().unwrap_or_default();
-        let moves = if substitute {
-            flags.contains(&b'n')
-        } else {
-            !line.is_empty() && !line[0].is_ascii_alphabetic()
-        };
+        self.arrive(old);
+        if result.is_ok() && name.trim_ascii().is_empty() {
+            // A line's number alone is a jump.
+            self.context(start);
+        }
+        if self.message == echo && lines != self.editor.buffer.len() {
+            self.unsay();
+        }
+        result
+    }
+
+    /// Put the cursor where a command line left it.
+    fn arrive(&mut self, old: (usize, u64)) {
         if self.editor.loaded {
             self.original = None;
             self.watched = None;
@@ -1065,21 +1098,13 @@ impl Visual {
             self.go(place);
         } else if self.editor.typed {
             // The keys of :normal have left the cursor where it is.
-        } else if result.is_ok() && moves
+        } else if self.editor.moved
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
             self.sync()
         }
-        if result.is_ok() && name.trim_ascii().is_empty() {
-            // A line's number alone is a jump.
-            self.context(start);
-        }
         self.editor.take_visual();
         self.go_to_question();
-        if self.message == echo && lines != self.editor.buffer.len() {
-            self.unsay();
-        }
-        result
     }
 
     /// Remember where a jump came from, for '' and ``.

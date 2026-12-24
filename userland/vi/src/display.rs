@@ -3,7 +3,7 @@
 use crate::edit::Visual;
 use crate::motion::{next, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{coded, Columns, ListChars, Pattern};
+use bu_lines::{coded, Columns, ListChars};
 use bu_screen::Key;
 use std::io::Write;
 
@@ -11,6 +11,10 @@ pub(crate) const PLAIN: Columns = Columns {
     tabstop: 8,
     list: false,
 };
+
+/// The most steps of a search that only shows where a pattern matches, for a tenth of a
+/// second or so.
+const SHOWN: usize = 4_000_000;
 
 /// How a character stands out.
 #[derive(Clone, Copy, PartialEq)]
@@ -246,24 +250,33 @@ impl Visual {
         let Some(re) = self.editor.search_again(typing.unwrap_or_default()) else {
             return Vec::new();
         };
-        let matches = |row: usize| {
-            let buffer = &self.editor.buffer;
-            let line = buffer.line(row).unwrap_or_default();
-            let mut found = Vec::new();
+        re.limit(SHOWN);
+        let buffer = &self.editor.buffer;
+        let mut found = vec![Vec::new(); height];
+        // A match that starts in the line above can begin on the screen with \zs.
+        for row in self.top.saturating_sub(1).max(1)..self.top + height {
             let mut at = 0;
             while let Ok(Some(hit)) = re.find_from(buffer, row, at) {
-                let span = Pattern::span(&hit, line);
-                if hit.from().row == row && (all || Pos::new(row, span.start) == here) {
-                    found.push((span.start, span.end));
+                let (from, to) = (hit.from(), hit.to());
+                let line = buffer.line(from.row).unwrap_or_default();
+                let end = if to.row > from.row {
+                    line.len()
+                } else {
+                    to.col
+                };
+                let shown = from.row.checked_sub(self.top);
+                if let Some(places) = shown.and_then(|at| found.get_mut(at)) {
+                    if all || Pos::new(from.row, from.col) == here {
+                        places.push((from.col, end));
+                    }
                 }
-                at = span.end.max(next(line, span.start));
-                if at >= line.len() {
+                at = end.max(next(line, from.col));
+                if from.row > row || at >= line.len() {
                     break;
                 }
             }
-            found
-        };
-        (self.top..self.top + height).map(matches).collect()
+        }
+        found
     }
 
     /// The pattern of a search that is being typed, with incsearch.
@@ -278,6 +291,7 @@ impl Visual {
     /// Where the search that is being typed goes, which the screen shows.
     fn preview(&self) -> Option<Pos> {
         let re = self.editor.search_again(self.typed_search()?)?;
+        re.limit(SHOWN);
         self.search_with(&re, self.pos, self.asking == Some(b'?'), false, 1)
             .ok()
     }

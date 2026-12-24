@@ -157,6 +157,10 @@ impl Visual {
         let literal = std::mem::replace(&mut self.literal, !mapped);
         self.expansion += 1;
         'expand: for _ in 0..count {
+            if bu_lines::interrupted() {
+                self.fail("Interrupted");
+                break;
+            }
             for (i, key) in decode_all(bytes).into_iter().enumerate() {
                 self.literal = !mapped || skip && i == 0;
                 self.key(key, out);
@@ -181,10 +185,12 @@ impl Typist for Visual {
     ) {
         std::mem::swap(&mut self.editor, editor);
         let row = self.editor.buffer.current().max(1);
-        if start || row != self.pos.row {
-            self.pos = Pos::new(row, 0);
+        let col = if start { 0 } else { self.editor.cursor };
+        if (row, col) != (self.pos.row, self.pos.col) {
             self.goal = None;
         }
+        // A command since the last keys can have left a shorter line.
+        self.pos = self.clamp(Pos::new(row, col), false);
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         self.expand(keys, 1, mapped, false, out);
@@ -210,16 +216,20 @@ impl Typist for Visual {
 }
 
 impl Visual {
-    /// Run a command line. The editor owns the rest of the screen's state meanwhile, for
-    /// :normal.
-    pub(crate) fn run_command(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+    /// Run a command line, or what is left of one. The editor owns the rest of the screen's
+    /// state meanwhile, for :normal.
+    pub(crate) fn run_command(
+        &mut self,
+        run: impl FnOnce(&mut Editor) -> Result<()>,
+    ) -> Result<()> {
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         editor.typed = false;
+        editor.moved = false;
         editor.went = None;
         editor.loaded = false;
         editor.typist = Some(Box::new(own));
-        let result = editor.command(line, &mut io::empty(), out);
+        let result = run(&mut editor);
         let own = editor.typist.take().map(Typist::into_any);
         if let Some(Ok(own)) = own.map(|own| own.downcast::<Visual>()) {
             *self = *own;

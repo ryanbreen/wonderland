@@ -64,6 +64,8 @@ pub(crate) fn startup(path: &Path) -> io::Result<Vec<u8>> {
 #[derive(Default)]
 pub(crate) struct Recovery {
     automatic: Option<Snapshot>,
+    /// Whether the last copy could not be written.
+    failed: bool,
 }
 
 // Keep the inode open until cleanup, so a replacement cannot reuse its ID.
@@ -139,39 +141,81 @@ fn key(name: &[u8]) -> Result<Vec<u8>> {
     Ok(path.as_os_str().as_bytes().to_vec())
 }
 
-impl Editor {
-    fn recovery_dir(&self) -> Result<PathBuf> {
-        let configured = self.value("directory");
-        let dir = if configured.is_empty() {
-            if Path::new("/var/tmp").is_dir() {
-                Path::new("/var/tmp")
-            } else {
-                Path::new("/tmp")
+/// A folder for copies as its resolved name, so that :cd cannot redirect cleanup. Nobody
+/// else can put entries in it, take them away, or lead to another folder.
+fn safe_folder(dir: &Path) -> Option<PathBuf> {
+    let ours = |m: &Metadata| m.uid() == 0 || m.uid() == bu_sys::user_ids().0;
+    if !fs::symlink_metadata(dir).is_ok_and(|m| ours(&m)) {
+        return None;
+    }
+    let dir = dir.canonicalize().ok()?;
+    let m = dir.metadata().ok()?;
+    // POSIX S_ISVTX protects entries against other writers in shared tmp.
+    let shared = m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0;
+    (m.is_dir() && ours(&m) && !shared).then_some(dir)
+}
+
+/// The names in the option directory: Vim's reference manual, options.txt. A comma ends
+/// one, unless a backslash is before it. A slash at the end asks Vim for the whole path in
+/// a copy's name, which each copy here has inside.
+fn folders(value: &[u8]) -> Vec<Vec<u8>> {
+    let mut all = vec![Vec::new()];
+    let mut rest = value;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b, all.last_mut()) {
+            (b',', _) => all.push(Vec::new()),
+            (b' ', Some(name)) if name.is_empty() => {}
+            (b'\\', Some(name)) if tail.starts_with(b",") => {
+                name.push(b',');
+                rest = &tail[1..];
             }
-        } else {
-            Path::new(OsStr::from_bytes(configured))
-        };
-        // Resolve system aliases (including Darwin's /tmp) once, so :cd
-        // cannot redirect cleanup. Do not accept a symlink as a custom dir.
-        if !configured.is_empty() && !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
-            return Err("Invalid recovery directory");
+            (_, Some(name)) => name.push(b),
+            _ => {}
         }
-        let dir = dir
-            .canonicalize()
-            .map_err(|_| "Invalid recovery directory")?;
-        let m = dir.metadata().map_err(|_| "Invalid recovery directory")?;
-        // POSIX S_ISVTX protects entries against other writers in shared tmp.
-        if !m.is_dir()
-            || (m.uid() != 0 && m.uid() != bu_sys::user_ids().0)
-            || (m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0)
-        {
-            return Err("Unsafe recovery directory");
+    }
+    for name in &mut all {
+        while name.len() > 1 && name.ends_with(b"/") {
+            name.pop();
         }
-        Ok(dir)
+    }
+    all.retain(|name| !name.is_empty());
+    all
+}
+
+impl Editor {
+    /// The folders for the copies of a file, the best first. After those of the option comes
+    /// the one that is always there, because a copy elsewhere is better than none.
+    fn recovery_folders(&self, name: &[u8]) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = Vec::new();
+        let beside = Path::new(OsStr::from_bytes(name)).parent();
+        for folder in folders(self.value("directory")) {
+            let named = PathBuf::from(OsStr::from_bytes(&super::files::expanded(&folder)));
+            // A dot is the folder of the file, and not the current one.
+            let relative = folder == b"." || folder.starts_with(b"./");
+            all.push(match beside.filter(|_| relative) {
+                Some(beside) => beside.join(named),
+                None => named,
+            });
+        }
+        all.push("/var/tmp".into());
+        all.push("/tmp".into());
+        let mut safe: Vec<PathBuf> = Vec::new();
+        for dir in all.iter().filter_map(|dir| safe_folder(dir)) {
+            if !safe.contains(&dir) {
+                safe.push(dir);
+            }
+        }
+        safe
     }
 
     fn snapshot(&self) -> Result<Snapshot> {
-        let dir = self.recovery_dir()?;
+        let folders = self.recovery_folders(&self.name);
+        let copy = folders.iter().find_map(|dir| self.snapshot_in(dir).ok());
+        copy.ok_or(SAVE)
+    }
+
+    fn snapshot_in(&self, dir: &Path) -> Result<Snapshot> {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| SAVE)?
@@ -231,7 +275,7 @@ impl Editor {
         Ok(())
     }
 
-    pub fn checkpoint_recovery(&mut self) -> Result<()> {
+    fn checkpoint_recovery(&mut self) -> Result<()> {
         if !self.options.ex || !self.buffer.modified() || !self.flag("swapfile") {
             self.recovery.automatic = None;
             return Ok(());
@@ -249,19 +293,28 @@ impl Editor {
         Ok(())
     }
 
-    fn records(&self) -> Result<impl Iterator<Item = Record>> {
-        let entries = fs::read_dir(self.recovery_dir()?).map_err(|_| READ)?;
-        Ok(entries.flatten().filter_map(|entry| {
+    /// Keep a copy of the unsaved text. Returns why that failed, the first time that it does.
+    pub fn keep_copy(&mut self) -> Option<&'static str> {
+        let copied = self.checkpoint_recovery();
+        let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
+        copied.err().filter(|_| !known)
+    }
+
+    /// The copies in the folders for a file, those of other files too.
+    fn records(&self, name: &[u8]) -> impl Iterator<Item = Record> {
+        let folders = self.recovery_folders(name).into_iter();
+        let entries = folders.filter_map(|dir| fs::read_dir(dir).ok()).flatten();
+        entries.flatten().filter_map(|entry| {
             if entry.file_name().as_bytes().starts_with(PREFIX.as_bytes()) {
                 read_record(&entry.path()).ok()
             } else {
                 None
             }
-        }))
+        })
     }
 
     pub fn list_recovery(&self, out: &mut dyn Write) -> Result<()> {
-        for record in self.records()? {
+        for record in self.records(b"") {
             out.write_all(&seen(&record.name))
                 .and_then(|()| out.write_all(b"\n"))
                 .map_err(|_| WRITE)?;
@@ -282,7 +335,7 @@ impl Editor {
             return Err("No current filename");
         }
         let target = key(&name)?;
-        let mut matches = self.records()?.filter(|r| r.name == target);
+        let mut matches = self.records(&name).filter(|r| r.name == target);
         let Some(first) = matches.next() else {
             if !self.options.script {
                 eprintln!("No recovery information, editing file");
@@ -306,6 +359,7 @@ impl Editor {
             return Err(READ);
         }
         self.load(&name, &data);
+        self.disk = super::files::Disk::now(&name);
         self.buffer.mark_recovered();
         Ok(())
     }

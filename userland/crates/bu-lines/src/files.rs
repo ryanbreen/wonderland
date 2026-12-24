@@ -3,7 +3,10 @@ use std::{
     ffi::OsStr,
     fs,
     io::{self, Read, Seek, Write},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::Path,
     process::{Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -18,6 +21,63 @@ fn strip_crlf(data: &mut Vec<u8>) {
         }
     }
     data.truncate(end);
+}
+
+/// Why a file is not written: another program wrote it.
+pub(crate) const CHANGED: &str = "The file changed since it was read";
+
+/// What a file was when it was read or written last.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Disk {
+    /// It was not looked at.
+    #[default]
+    Unknown,
+    Missing,
+    /// Its device, its inode, its size, and when it was written.
+    File([u64; 3], (i64, i64)),
+}
+
+impl Disk {
+    fn of(m: &fs::Metadata) -> Self {
+        Self::File([m.dev(), m.ino(), m.size()], (m.mtime(), m.mtime_nsec()))
+    }
+    pub(crate) fn now(name: &[u8]) -> Self {
+        match fs::metadata(OsStr::from_bytes(name)) {
+            Ok(m) if m.is_file() => Self::of(&m),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::Missing,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// Take the first part of a name for what it stands for: ~ is the home directory, and a
+/// variable has its value. Vim's reference manual, editing.txt.
+pub(super) fn expanded(text: &[u8]) -> Vec<u8> {
+    let mut name = Vec::new();
+    let mut rest = text;
+    if let Some(home) = std::env::var_os("HOME") {
+        if text == b"~" || text.starts_with(b"~/") {
+            name.extend_from_slice(home.as_bytes());
+            rest = &text[1..];
+        }
+    }
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match (b == b'$').then(|| variable(&mut rest)).flatten() {
+            Some(value) => name.extend(value),
+            None => name.push(b),
+        }
+    }
+    name
+}
+
+/// The value of the variable whose name comes next, if there is one.
+fn variable(rest: &mut &[u8]) -> Option<Vec<u8>> {
+    let letter = |b: &&u8| b.is_ascii_alphanumeric() || **b == b'_';
+    let length = rest.iter().take_while(letter).count();
+    let value = std::env::var_os(OsStr::from_bytes(&rest[..length]))?;
+    *rest = &rest[length..];
+    Some(value.as_bytes().to_vec())
 }
 
 impl Editor {
@@ -380,14 +440,18 @@ impl Editor {
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
         );
         self.renamed = false;
+        self.disk = Disk::Unknown;
         if self.options.ex || !name.starts_with(b"!") {
             self.name = name.to_vec()
         }
     }
     pub fn open(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
         let pipe = !self.options.ex && name.starts_with(b"!");
+        // A change that comes while the file is read counts as one after it.
+        let disk = Disk::now(name);
         let (data, flags) = self.read(name, true, pipe, out)?;
         self.load(name, &data);
+        self.disk = disk;
         if let Some(flags) = flags {
             self.tell_file(name, &flags, (self.buffer.len(), data.len()), "");
         }
@@ -499,8 +563,10 @@ impl Editor {
                     return Err(MODIFIED);
                 }
                 let pipe = pipe && !self.options.ex;
+                let disk = Disk::now(&name);
                 let (data, flags) = self.read(&name, self.options.ex, pipe, out)?;
                 self.load(&name, &data);
+                self.disk = disk;
                 if let Some(flags) = flags {
                     self.tell_file(&name, &flags, (self.buffer.len(), data.len()), "");
                 }
@@ -538,6 +604,11 @@ impl Editor {
                 }
                 let full = lo == 1 && hi == self.buffer.len();
                 let current = self.name == name;
+                // Whether the file is still what the text came from, or went to last. One
+                // that is gone can be written again.
+                let now = Disk::now(&name);
+                let fresh =
+                    !current || [Disk::Unknown, now].contains(&self.disk) || now == Disk::Missing;
                 if self.options.ex && !force && !pipe {
                     if self.options.readonly {
                         return Err("File is read-only");
@@ -549,6 +620,12 @@ impl Editor {
                         if !full {
                             return Err("Partial write requires !");
                         }
+                    }
+                    if !fresh && !self.flag("writeany") {
+                        return Err(match self.disk {
+                            Disk::Missing => "File exists",
+                            _ => CHANGED,
+                        });
                     }
                 }
                 let bytes = self.buffer.range(lo, hi);
@@ -598,6 +675,11 @@ impl Editor {
                             _ => ("", " written"),
                         };
                         self.tell_file(&name, flag, (lines, bytes.len()), done);
+                    }
+                    // Text that is added to a file that changed leaves it changed.
+                    let known = current && (fresh || cmd != b'W');
+                    if self.name.is_empty() || known {
+                        self.disk = Disk::now(&name);
                     }
                     if self.name.is_empty() {
                         self.name = name

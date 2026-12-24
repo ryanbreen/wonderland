@@ -620,8 +620,8 @@ impl Visual {
         }
         let margin = self.editor.num("wrapmargin");
         let limit = match self.editor.num("textwidth") {
-            0 if margin == 0 || self.cols <= margin => return Ok(()),
-            0 => self.cols - margin,
+            0 if margin == 0 || self.width() <= margin => return Ok(()),
+            0 => self.width() - margin,
             width => width,
         };
         loop {

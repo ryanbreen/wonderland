@@ -234,17 +234,19 @@ pub fn run_with_args(
             Err(e) => return diag.error(bu_diag::file_error(&e), 1),
         }
     }
-    if recover && files.is_empty() && tag.is_none() {
-        return match editor.list_recovery(&mut io::stdout()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => diag.error(e, 1),
-        };
-    }
-    if silent && visual {
+    let list = recover && files.is_empty() && tag.is_none();
+    if silent && visual && !list {
         return diag.error("-s and -v cannot be combined", 1);
     }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
+    }
+    if list {
+        // A startup file can name the folders of the copies.
+        return match editor.list_recovery(&mut io::stdout()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => diag.error(e, 1),
+        };
     }
     if editor.done() {
         return ExitCode::SUCCESS;
@@ -271,8 +273,8 @@ pub fn run_with_args(
             editor.buffer.focus(1);
         }
     }
-    editor.typist = Some(Box::<Visual>::default());
     if script {
+        editor.typist = Some(Box::new(Visual::typist()));
         return editor.session(None, &initial).into();
     }
     if visual {
@@ -293,9 +295,17 @@ pub fn run_with_args(
         }
     }
     if visual {
-        for line in initial.drain(..) {
+        let mut lines = initial.drain(..);
+        while let Some(line) = lines.next() {
             if let Err(e) = vi.ex(&line, &mut io::sink()) {
                 return diag.error(e, 1);
+            }
+            if vi.editor.question().is_some() {
+                // The screen asks it, and the other commands come after the answers.
+                for line in lines {
+                    vi.editor.defer(&line);
+                }
+                break;
             }
             if vi.editor.done() {
                 return ExitCode::SUCCESS;
@@ -304,11 +314,15 @@ pub fn run_with_args(
     }
     while !vi.editor.done() {
         if !visual {
+            // The line interface asks nothing, and it has no screen that types for it.
+            vi.editor.ask = false;
+            vi.editor.typist = Some(Box::new(Visual::typist()));
             let status = vi.editor.session(None, &initial);
             initial.clear();
             if !vi.editor.take_visual() {
                 return status.into();
             }
+            vi.editor.ask = true;
             vi.sync();
         }
         let result = screen(&mut vi, window, &mut keys, record.as_ref());
@@ -398,6 +412,7 @@ fn screen(
     while !vi.editor.done() && !vi.line_mode {
         if let Some(active) = &mut screen {
             let (rows, cols) = tty.size();
+            bu_lines::begin_work();
             let (mut lines, row, col) = vi.frame(rows, cols, window);
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
                 for (i, line) in lines.iter_mut().enumerate() {
@@ -414,20 +429,31 @@ fn screen(
             if std::mem::take(&mut vi.alert) {
                 active.bell();
             }
+            if bu_lines::end_work() {
+                tty.raw()?;
+            }
             active.draw_at(rows, cols, &lines, row, col)?;
         }
         match read_input(&mut decoder, &mut tty, record, vi.patience())? {
-            Input::Key(key) => {
+            // A mapping that could have been longer runs without another key.
+            input @ (Input::Key(_) | Input::Timeout) => {
+                let key = match input {
+                    Input::Key(key) => Some(key),
+                    _ => None,
+                };
                 if screen.is_none() {
                     // A command that ran in the terminal is done, and so is what it said.
                     screen = Some(resume()?);
                     vi.unsay();
-                    if matches!(key, Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3)) {
+                    if matches!(
+                        key,
+                        Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
+                    ) {
                         continue;
                     }
                 }
-                if let Some(pager) = &mut vi.pager {
-                    match pager.key(&key, tty.size().0) {
+                if let Some((pager, key)) = vi.pager.as_mut().zip(key.as_ref()) {
+                    match pager.key(key, tty.size().0) {
                         After::Stay => continue,
                         done => {
                             vi.pager = None;
@@ -438,7 +464,7 @@ fn screen(
                         }
                     }
                 }
-                if key == Key::Byte(26) && vi.idle() {
+                if key == Some(Key::Byte(26)) && vi.idle() {
                     // Ctrl-Z reaches the editor as a key.
                     if let Some(active) = &mut screen {
                         active.suspend(&tty, true)?;
@@ -451,11 +477,16 @@ fn screen(
                     screen: &mut screen,
                     tty: &tty,
                 };
-                vi.key(key, &mut out);
+                bu_lines::begin_work();
+                match key {
+                    Some(key) => vi.key(key, &mut out),
+                    None => vi.give_up(&mut out),
+                }
+                if bu_lines::end_work() && out.screen.is_some() {
+                    tty.raw()?;
+                }
                 // What the command said counts more, such as why it did not write the file.
-                let copied = vi.editor.checkpoint_recovery();
-                let known = std::mem::replace(&mut vi.uncopied, copied.is_err());
-                if let Some(e) = copied.err().filter(|_| !vi.said && !known) {
+                if let Some(e) = vi.editor.keep_copy().filter(|_| !vi.said) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
@@ -495,10 +526,14 @@ fn screen(
                 tty.raw()?;
                 decoder = Decoder::default();
                 if let Some(active) = &mut screen {
-                    if !vi.inserting {
-                        active.bell();
+                    active.invalidate();
+                    // What it interrupted has said so.
+                    if vi.inserting || vi.message != b"Interrupted" {
+                        if !vi.inserting {
+                            active.bell();
+                        }
+                        vi.key(Key::Byte(3), &mut io::sink());
                     }
-                    vi.key(Key::Byte(3), &mut io::sink());
                 } else {
                     screen = Some(resume()?);
                 }
@@ -514,7 +549,6 @@ fn screen(
                 None => tty.suspend()?,
             },
             Input::Eof => return Err(io::Error::other("terminal input closed")),
-            Input::Timeout => vi.give_up(&mut io::sink()),
         }
     }
     Ok(None)

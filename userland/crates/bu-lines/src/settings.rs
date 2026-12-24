@@ -482,7 +482,7 @@ impl Editor {
 }
 
 /// Options whose value has parts between commas.
-const LISTS: &[&str] = &["belloff", "listchars", "nrformats"];
+const LISTS: &[&str] = &["belloff", "directory", "listchars", "nrformats"];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
 fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {

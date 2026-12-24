@@ -727,7 +727,7 @@ impl Visual {
             (0 | b'g', b'0') => p.col = 0,
             (0 | b'g', b'^') => p.col = first(line),
             (0, b'|') => p.col = self.columns().at_column(line, n - 1),
-            (b'g', b'm') => p.col = self.columns().at_column(line, self.cols / 2),
+            (b'g', b'm') => p.col = self.columns().at_column(line, self.width() / 2),
             (0, b'%') if count > 0 => {
                 if count > 100 {
                     return Err("No such percentage");

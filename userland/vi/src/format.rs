@@ -60,7 +60,7 @@ impl Visual {
     pub(crate) fn format(&mut self, from: usize, to: usize, stay: bool) -> Result<()> {
         let cursor = self.pos;
         let width = match self.editor.num("textwidth") {
-            0 => self.cols.saturating_sub(1).clamp(1, 79),
+            0 => self.width().saturating_sub(1).clamp(1, 79),
             width => width,
         };
         let mut out: Vec<Text> = Vec::new();

@@ -6,7 +6,7 @@
 use crate::{classes::class, Columns};
 use bu_bytes::{ByteSlice, Unit};
 use bu_regex::{fold, Regex};
-use std::{cmp::Ordering, collections::HashSet, ops::Range};
+use std::{cell::Cell, cmp::Ordering, collections::HashSet, ops::Range};
 
 /// The text that a pattern looks at. Lines count from 1.
 pub trait Source {
@@ -68,6 +68,8 @@ const NOTHING: &str = "A multi follows nothing";
 const MOST: usize = 100_000;
 /// Steps for a pattern with a back reference, on one line.
 const MOST_STEPS: usize = 20_000_000;
+/// How many steps there are from one look for an interrupt to the next.
+const PERIOD: usize = 1 << 12;
 /// Nested groups in a pattern.
 const DEEPEST: usize = 200;
 const START: usize = 20;
@@ -184,6 +186,9 @@ pub struct Pattern {
     /// A pattern that matches wherever this one does, and perhaps elsewhere.
     quick: Option<Regex>,
     tabstop: usize,
+    /// How many steps are left for what the screen shows, which must not keep the keys
+    /// waiting.
+    left: Cell<usize>,
 }
 
 // ----- Reading a pattern -----
@@ -401,7 +406,8 @@ impl Parser<'_> {
                 Magic::Very => c.is_ascii_alphanumeric() || c == '_',
                 Magic::On => !"^$.*[~".contains(c),
                 Magic::Off => !"^$".contains(c),
-                Magic::None => c != '^' && c != '$' || c == '$',
+                // Measured: the backslash makes ^ and $ the ends of a line at every place.
+                Magic::None => true,
             };
             return Some(if special {
                 Token::Magic(c)
@@ -411,8 +417,8 @@ impl Parser<'_> {
         }
         let special = match (self.magic, c) {
             (Magic::Very, _) => c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_',
-            (_, '^') => start,
             (Magic::None, _) => false,
+            (_, '^') => start,
             (_, '$') => self.at_end(),
             (Magic::On, _) => ".*[~".contains(c),
             (Magic::Off, _) => false,
@@ -939,6 +945,25 @@ fn empty(node: &Node) -> bool {
     }
 }
 
+/// The most bytes that a node takes, if there is a limit.
+fn longest(node: &Node) -> Option<usize> {
+    match node {
+        // A character has up to 4 bytes in UTF-8.
+        Node::Char(_) | Node::Set(..) => Some(4),
+        Node::Newline | Node::Here(_) | Node::Slot(_) => Some(0),
+        Node::Ahead(..) | Node::Behind(..) => Some(0),
+        Node::Cat(all) => all
+            .iter()
+            .try_fold(0usize, |sum, node| sum.checked_add(longest(node)?)),
+        Node::Alt(all) => all
+            .iter()
+            .try_fold(0usize, |most, node| Some(most.max(longest(node)?))),
+        Node::Group(_, node) | Node::Atomic(node) => longest(node),
+        Node::Repeat(node, _, high, _) => longest(node)?.checked_mul((*high)?),
+        Node::Back(_) => None,
+    }
+}
+
 impl Compiler {
     fn add(&mut self, inst: Inst) -> Result<usize> {
         if self.program.len() >= MOST {
@@ -1055,7 +1080,9 @@ impl Compiler {
             }
             Node::Ahead(node, wanted) => self.enclosed(node, Inst::Ahead(*wanted, 0))?,
             Node::Behind(node, wanted, most) => {
-                self.enclosed(node, Inst::Behind(*wanted, *most, 0))?;
+                // No start that is farther away can lead to the end.
+                let most = longest(node).map_or(*most, |longest| longest.min(*most));
+                self.enclosed(node, Inst::Behind(*wanted, most, 0))?;
             }
             Node::Atomic(node) => self.enclosed(node, Inst::Atomic(0))?,
             Node::Back(number) => {
@@ -1179,6 +1206,8 @@ struct Machine<'a> {
     slots: Vec<Option<Place>>,
     loops: Vec<Option<Place>>,
     steps: usize,
+    /// The text is one line, and nothing goes beyond its end.
+    alone: bool,
 }
 
 /// The choices that failed at a place. The first line's are bits, as most patterns stay
@@ -1205,6 +1234,7 @@ impl Failed {
             self.width = machine.line(place.row).len() + 1;
             let bits = self.width.saturating_mul(machine.pattern.choices);
             self.bits = vec![0; bits / 64 + 1];
+            machine.pattern.pay(bits / 64);
         }
         if place.row != self.row {
             return !self.others.insert((choice, place));
@@ -1231,7 +1261,7 @@ impl<'a> Machine<'a> {
     /// The start of the next line, from the end of one. The last line has an end too.
     fn below(&self, place: Place) -> Option<Place> {
         let line = self.text.line(place.row)?;
-        (place.col == line.len()).then_some(Place {
+        (place.col == line.len() && !self.alone).then_some(Place {
             row: place.row + 1,
             col: 0,
         })
@@ -1299,9 +1329,11 @@ impl<'a> Machine<'a> {
         let mut saved = Vec::new();
         let (mut pc, mut place) = (start, from);
         loop {
-            if pattern.back {
-                self.steps += 1;
-                if self.steps > MOST_STEPS {
+            self.steps += 1;
+            if self.steps.is_multiple_of(PERIOD) {
+                pattern.look_up()?;
+                pattern.pay(PERIOD);
+                if pattern.back && self.steps > MOST_STEPS {
                     return Err(TOO_LONG);
                 }
             }
@@ -1475,7 +1507,11 @@ impl<'a> Machine<'a> {
                     from.col -= unit.width();
                     taken += unit.width();
                 }
-                None if from.row == place.row && from.row > 1 && self.pattern.lines => {
+                None if from.row == place.row
+                    && from.row > 1
+                    && self.pattern.lines
+                    && !self.alone =>
+                {
                     from.row -= 1;
                     from.col = self.line(from.row).len();
                 }
@@ -1531,7 +1567,28 @@ impl Pattern {
             icase,
             quick,
             tabstop: context.tabstop,
+            left: Cell::new(usize::MAX),
         })
+    }
+
+    /// Stop with an error after some work, for a search whose result only shows.
+    pub fn limit(&self, steps: usize) {
+        self.left.set(steps);
+    }
+
+    fn pay(&self, steps: usize) {
+        self.left.set(self.left.get().saturating_sub(steps));
+    }
+
+    /// Whether a search can go on.
+    fn look_up(&self) -> Result<()> {
+        if crate::interrupted() {
+            return Err("Interrupted");
+        }
+        if self.left.get() == 0 {
+            return Err(TOO_LONG);
+        }
+        Ok(())
     }
 
     /// Whether a match can go on to the next line.
@@ -1542,15 +1599,40 @@ impl Pattern {
     /// The first match that starts in a line at an offset or after it. `\zs` can move
     /// where it starts, but not where it is looked for.
     pub fn find(&self, text: &dyn Source, row: usize, col: usize) -> Result<Option<Found>> {
+        self.search(text, row, col, false)
+    }
+
+    /// The bytes of the first match in a line, which has no other lines around it.
+    pub fn find_in(&self, line: &[u8], row: usize) -> Result<Option<Range<usize>>> {
+        struct Line<'a>(&'a [u8], usize);
+        impl Source for Line<'_> {
+            fn line(&self, row: usize) -> Option<&[u8]> {
+                (row == self.1).then_some(self.0)
+            }
+        }
+        let found = self.search(&Line(line, row), row, 0, true)?;
+        Ok(found.map(|found| found.from().col..found.to().col))
+    }
+
+    fn search(
+        &self,
+        text: &dyn Source,
+        row: usize,
+        col: usize,
+        alone: bool,
+    ) -> Result<Option<Found>> {
+        self.look_up()?;
         let Some(line) = text.line(row) else {
             return Ok(None);
         };
+        self.pay(8 + (line.len() - col.min(line.len())) / 64);
         let mut machine = Machine {
             pattern: self,
             text,
             slots: vec![None; SLOTS],
             loops: vec![None; self.loops],
             steps: 0,
+            alone,
         };
         let mut failed = Failed::default();
         let mut col = col;
@@ -1603,15 +1685,5 @@ impl Pattern {
             at = found.began.col + unit.width();
         }
         Ok(None)
-    }
-
-    /// The bytes of a line that a match in it takes.
-    pub fn span(found: &Found, line: &[u8]) -> Range<usize> {
-        let end = if found.to().row > found.from().row {
-            line.len()
-        } else {
-            found.to().col
-        };
-        found.from().col..end
     }
 }
