@@ -194,7 +194,7 @@
         "/",
         "true"
       ],
-      "source": "manual",
+      "source": "gnu",
       "env": {
         "BTEST_ROOT": "1"
       }
@@ -216,6 +216,18 @@
       "argv": [
         "-T",
         "5",
+        "true"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "invalid-timeout",
+      "argv": [
+        "-T",
+        "1x",
         "true"
       ],
       "source": "manual",

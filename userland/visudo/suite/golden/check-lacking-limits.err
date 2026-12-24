@@ -1,0 +1,5 @@
+policy:1:20: the setting "log_output" is not supported
+policy:1:32: the setting "runchroot" is not supported
+policy:2:6: netgroups are not supported
+policy:3:8: the tag INTERCEPT is not supported
+policy:4:8: the tag LOG_INPUT is not supported

@@ -176,6 +176,9 @@ fn standard_input_is_read_when_it_differs() {
     };
     let part = "{ read line; \"$0\" - f; } < f";
     assert_eq!(run(part), (Some(1), "0a1\n> 1\n".into()));
+    // A label does not hide which operand is standard input.
+    let labeled = "{ read line; \"$0\" -L remaining -L complete - f; } < f";
+    assert_eq!(run(labeled), (Some(1), "0a1\n> 1\n".into()));
     assert_eq!(run("\"$0\" - f < f"), (Some(0), String::new()));
     assert_eq!(run("\"$0\" - /dev/null <&-"), (Some(2), String::new()));
     fs::remove_dir_all(root).unwrap();

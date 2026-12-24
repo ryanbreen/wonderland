@@ -193,7 +193,7 @@ halt	sysvinit	3.14	sysvinit-core 3.14-4	2	https://github.com/slicer69/sysvinit/r
 hardlink	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 hd	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 head	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-hexdump	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
+hexdump	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 hexedit	hexedit	1.6	hexedit 1.6-2	7	https://github.com/pixel/hexedit/tags	unknown	2	none	1.6	hexedit 1.6-2	same
 host	BIND 9	9.20.30	bind9-host 1:9.20.30-1~deb13u1	60	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-host 1:9.20.30-1~deb13u1	same
 hostid	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -463,8 +463,8 @@ strings	GNU Binutils	2.44	binutils 2.44-3	10	https://ftp.gnu.org/gnu/binutils/	u
 strip	GNU Binutils	2.44	binutils 2.44-3	25	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 stty	GNU Coreutils	9.7	coreutils 9.7-3	72	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 30 (FreeBSD 15.2); macos 25 (macOS 27.0.1)	9.7	coreutils 9.7-3	same
 su	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	1	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-sudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	15	https://www.sudo.ws/releases/stable/	unknown	1	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
-sudoedit	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	14	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
+sudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	17	https://www.sudo.ws/releases/stable/	unknown	1	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
+sudoedit	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	15	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
 sulogin	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 sum	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 swaplabel	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	25	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -540,7 +540,7 @@ vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	50	https://github.com/vim/vim/tags	unkn
 view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
-visudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	21	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
+visudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	25	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
 vlock	vlock	2.2.2	vlock 2.2.2-12+b1	2	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
 vmstat	procps	4.0.4	procps 2:4.0.4-9	6	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 w	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same

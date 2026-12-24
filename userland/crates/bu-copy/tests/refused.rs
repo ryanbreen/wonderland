@@ -74,6 +74,65 @@ fn a_backup_leaves_the_link_to_the_source() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A tree of symbolic links is read through the link, though its links are text.
+#[test]
+fn a_backup_leaves_the_link_to_a_tree_of_links() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-text-{}", std::process::id()));
+    fs::create_dir_all(dir.join("real/inner")).unwrap();
+    fs::create_dir(dir.join("into")).unwrap();
+    fs::write(dir.join("real/inner/file"), "new").unwrap();
+    // The backup of the operand itself, and that of a file in it.
+    for (dest, old) in [("dest", "dest"), ("into", "into/file")] {
+        let link = dir.join(format!("{old}~"));
+        fs::write(dir.join(old), "old").unwrap();
+        symlink(dir.join("real"), &link).unwrap();
+        let options = Options {
+            backup: Backup::Simple("~".into()),
+            operation: bu_copy::Operation::SymbolicLink,
+            ..Options::recursive()
+        };
+        let error = Engine::new(options)
+            .run(&link.join("inner"), &dir.join(dest), |_| Ok(true))
+            .unwrap_err();
+        assert!(error.to_string().contains("destroy source"), "{error}");
+        assert_eq!(fs::read(dir.join(old)).unwrap(), b"old");
+        assert!(link.is_symlink());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference replaces the backup too, and then nothing has the old contents.
+#[test]
+fn a_second_source_leaves_the_backup_of_the_first() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-second-{}", std::process::id()));
+    fs::create_dir_all(dir.join("a")).unwrap();
+    fs::create_dir_all(dir.join("b/x")).unwrap();
+    fs::create_dir_all(dir.join("c")).unwrap();
+    fs::create_dir_all(dir.join("into")).unwrap();
+    fs::write(dir.join("a/x"), "first").unwrap();
+    fs::write(dir.join("c/x"), "third").unwrap();
+    for (first, to) in [("a/x", "into/x"), ("a", "into")] {
+        for second in ["b", "c"] {
+            let (dest, saved) = (dir.join("into/x"), dir.join("into/x~"));
+            fs::write(&dest, "old").unwrap();
+            let mut engine = Engine::new(Options {
+                backup: Backup::Simple("~".into()),
+                ..Options::recursive()
+            });
+            engine
+                .run(&dir.join(first), &dir.join(to), |_| Ok(true))
+                .unwrap();
+            let error = engine
+                .run(&dir.join(second), &dir.join("into"), |_| Ok(true))
+                .unwrap_err();
+            assert!(error.to_string().contains("just-created"), "{error}");
+            assert_eq!(fs::read(&dest).unwrap(), b"first");
+            assert_eq!(fs::read(&saved).unwrap(), b"old");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// The reference replaces a file with a directory, and an earlier backup with the
 /// file, without a question.
 #[test]

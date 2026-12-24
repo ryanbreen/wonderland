@@ -1,5 +1,9 @@
+use bu_bytes::Charset;
 use bu_fmt::escape::{expand, Mode};
 use std::io::{self, Write};
+
+/// The reference writes the text of a format as it is, in every locale.
+const ESCAPES: Mode = Mode::Format(Charset::Utf8);
 
 fn bad() -> io::Error {
     io::Error::other("bad format")
@@ -48,7 +52,7 @@ impl Unit {
         while let Some(split) = src.iter().position(|&b| b == b'%') {
             let prefix = &src[..split];
             let tail = &src[split + 1..];
-            expand(&mut literal, prefix, Mode::Format)?;
+            expand(&mut literal, prefix, ESCAPES)?;
             if let Some(rest) = tail.strip_prefix(b"%") {
                 literal.push(b'%');
                 src = rest;
@@ -108,7 +112,7 @@ impl Unit {
                 width,
             })
         }
-        expand(&mut literal, src, Mode::Format)?;
+        expand(&mut literal, src, ESCAPES)?;
         if !literal.is_empty() {
             fields.push(Field {
                 literal,
