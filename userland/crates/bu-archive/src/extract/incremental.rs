@@ -139,7 +139,8 @@ impl Root {
         let Some(data) = &e.dumpdir else {
             return Ok(());
         };
-        let dir = if e.name.is_empty() {
+        let top = e.name == b".";
+        let dir = if top {
             directory(&self.root, c".", false)?
         } else {
             let (parent, leaf) = self.parent(&e.name, false)?;
@@ -155,8 +156,9 @@ impl Root {
         let mut budget = unpack::METADATA_LIMIT;
         for child in children(&dir, &mut budget)? {
             let leaf = child.to_bytes();
-            let mut full = e.name.clone();
-            if !full.is_empty() {
+            let mut full = vec![];
+            if !top {
+                full.extend_from_slice(&e.name);
                 full.push(b'/')
             }
             full.extend_from_slice(leaf);

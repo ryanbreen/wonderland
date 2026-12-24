@@ -129,6 +129,7 @@ Both directions need it: see \-D.
 .B \-\-train
 Make a dictionary from the inputs and write it to the file of \-o, or to a file named dictionary, which it replaces.
 An older dictionary stays whole until the new one is complete, so its directory must be writable.
+If the name is a symbolic link, the file that it leads to is written, even if that is not there yet.
 Each input is one sample, of which the first 128 KiB count; with \-BN, each piece of N bytes is one, whatever its size.
 At least five samples are needed, and together they should be about a hundred times larger than the dictionary.
 Inputs that are not regular files are left out. \-MN limits the bytes read, which are 2 GiB otherwise.
@@ -175,7 +176,10 @@ Show a result for each file instead of one for all.
 .B \-\-trace=file
 Add a line of comma-separated values for each input to a file: sizes, settings, time, ratio, and speed.
 A new file gets a header first. Inputs and results in other formats get no line.
-The file must not be an input, a dictionary, or a result of the same run: that is an error, and nothing is done.
+The file must not be an input, a dictionary, or a result of the same run, standard output and pipes included:
+that is an error, and nothing is done. With \-t, standard output is free for the lines, as there are no
+results. An input that is missing stays missing if the file has its name.
+Only a device such as /dev/null can be both. Other versions of zstd can mix the lines with the data.
 .SH FRAMES
 .TP
 .B \-C, \-\-check, \-\-no\-check
