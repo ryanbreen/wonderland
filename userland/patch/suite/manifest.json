@@ -567,6 +567,7 @@
     {"id": "git-create-remove", "argv": ["-E", "-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "new"]},
     {"id": "git-mode-partly", "argv": ["-p1"], "source": "gnu", "fixture": "changed", "tree": ["f", "f.orig", "f.rej"]},
     {"id": "git-mode-turned", "argv": ["-t", "-p1"], "source": "gnu", "fixture": "half", "tree": ["f", "f.orig", "f.rej"]},
-    {"id": "git-create-refused", "argv": ["-f", "-p1"], "source": "manual", "fixture": "private", "tree": ["f", "f.orig"]}
+    {"id": "git-create-refused", "argv": ["-f", "-p1"], "source": "manual", "fixture": "private", "tree": ["f", "f.orig"]},
+    {"id": "git-mode-named", "argv": ["absent"], "source": "gnu", "fixture": "linked", "tree": ["absent", "f"]}
   ]
 }

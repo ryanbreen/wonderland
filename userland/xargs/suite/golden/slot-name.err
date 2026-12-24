@@ -1,0 +1,1 @@
+{prog}: option --process-slot-var may not be set to a value which includes `='

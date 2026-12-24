@@ -27,7 +27,9 @@ sets it.
 Explain input parsing or print the clock resolution.
 .SH LIMITS
 --debug traces a plain date with an optional time, and an epoch count. For
-other expressions it prints only the input and the resolved time.
+relative words and a zone in the text it shows the date that they lead to, not
+each step. For other expressions it prints only the input and the resolved
+time.
 .SH EXAMPLE
 .EX
 date -u -d yesterday '+%F %T'
