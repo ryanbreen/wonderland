@@ -3604,6 +3604,468 @@
       }
     },
     {
+      "id": "ws-text",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-H",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-parts",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-H",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "ws://127.0.0.1:29476/parts"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-close",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/close"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-mask",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-H",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "ws://127.0.0.1:29476/mask"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-bits",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/bits"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-kind",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/kind"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-alone",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/alone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-again",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/again"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-ping-part",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/ping"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-ping-large",
+      "argv": [
+        "--no-progress-meter",
+        "ws://127.0.0.1:29476/large"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-log",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-u",
+        "ann:pw",
+        "-e",
+        "http://a.test/",
+        "--compressed",
+        "--tr-encoding",
+        "-b",
+        "c=1",
+        "-r",
+        "1-2",
+        "-0",
+        "-H",
+        "X: y",
+        "ws://127.0.0.1:29476/log?a=1#b",
+        "ws://127.0.0.1:29476/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-fields",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-H",
+        "Sec-WebSocket-Protocol: chat",
+        "-H",
+        "Upgrade:",
+        "-H",
+        "Host: a.test",
+        "ws://127.0.0.1:29476/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-post",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-d",
+        "a=1",
+        "ws://127.0.0.1:29476/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-put",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "m",
+        "-w",
+        "%{method} %{size_upload}\\n",
+        "ws://127.0.0.1:29476/log"
+      ],
+      "fixture": "mail",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-v",
+        "-f",
+        "-H",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "ws://127.0.0.1:29476/refused"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-refused-moved",
+      "argv": [
+        "--no-progress-meter",
+        "-L",
+        "ws://127.0.0.1:29476/moved"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-include",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-write",
+      "argv": [
+        "--no-progress-meter",
+        "-D",
+        "heads",
+        "-o",
+        "text",
+        "-H",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "-w",
+        "%{scheme} %{response_code} %{http_version} %{size_download} %{size_header} %{num_connects} %{url.port} %{exitcode}\\n",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "tree": [
+        "heads",
+        "text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "5",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-proxy",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-x",
+        "http://127.0.0.1:29476",
+        "ws://h.test/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-proxy-tunnel",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-p",
+        "-x",
+        "http://127.0.0.1:29476",
+        "ws://h.test/log"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-forbidden",
+      "argv": [
+        "--no-progress-meter",
+        "--proto",
+        "=http,wss",
+        "ws://127.0.0.1:29476/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-L",
+        "-d",
+        "x",
+        "-e",
+        ";auto",
+        "--proto-redir",
+        "=http,ws",
+        "-w",
+        "%{scheme} %{url_effective} %{num_redirects} %{method}\\n",
+        "http://127.0.0.1:29476/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ws-redirect-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-L",
+        "http://127.0.0.1:29476/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "wss-text",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-w",
+        "%{scheme} %{http_version}\\n",
+        "wss://127.0.0.1:29477/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "wss-unknown",
+      "argv": [
+        "--no-progress-meter",
+        "wss://127.0.0.1:29477/text"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post-range",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-d",
+        "x",
+        "-r",
+        "1-2",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-form-range",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-F",
+        "a=1",
+        "-r",
+        "1-2",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-post-resume",
+      "argv": [
+        "--no-progress-meter",
+        "-d",
+        "x",
+        "-C",
+        "1",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-upload-chunks",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "t",
+        "-T",
+        "-",
+        "-H",
+        "X: y",
+        "http://127.0.0.1:29416/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-quiet",
       "argv": [
         "--no-progress-meter",

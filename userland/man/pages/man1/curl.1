@@ -7,7 +7,7 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-file, ipfs, and ipns. A URL without one uses HTTP, or FTP, IMAP, POP3, or SMTP when
+ws, wss, file, ipfs, and ipns. A URL without one uses HTTP, or FTP, IMAP, POP3, or SMTP when
 the first name of its host is ftp, imap, pop3, or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
@@ -843,6 +843,24 @@ writes no body.
 .B \-Q
 does nothing here. Quoted lines of a POP3 message come out as they were before
 the server quoted them.
+.SH WEBSOCKET
+A URL of ws or wss asks a web server for a WebSocket, on the ports 80 and 443, and
+the text of each message goes to the output until the server ends the connection. The
+request has the login and the fields of any other over HTTP/1.1, but no cookies and no
+wish for compression. Redirects do not count, and neither does a request for a
+password: any reply but 101 ends with status 22. The command answers pings and sends
+no message. The text of a pong and of a close frame, which starts with a number of
+two bytes, is a part of the output, as in the original.
+.BR \-i ,
+.BR \-O ,
+and
+.B \-w
+work as usual, except that
+.B \-i
+shows no header. Use
+.B \-D
+for it. %{size_download} counts the frames as they came, with their heads. A mistake in
+a frame ends with status 56.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -1063,6 +1081,11 @@ an IMAP server gets the length of what it will read, where the original
 names the length of the file and leaves the server waiting or with a cut message.
 A mailbox connection serves another transfer only with the same options about the login.
 .PP
+A WebSocket that ends within a frame or a message gives status 18, where the original curl
+reports success. A ping that arrives in parts gets an answer with all of its text, and
+none of that goes to the output. Like the original, the command does not check
+Sec\-WebSocket\-Accept.
+.PP
 HTTP/3, logins with Negotiate or Kerberos, alternative services, name
 servers of one's own choice, and DNS over HTTPS have no support. The options
 below say so and end with status 2, as the original curl
@@ -1097,7 +1120,7 @@ Change nothing.
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 1350, RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2595, RFC 2831, RFC 3207, RFC 3492, RFC 3501, RFC 4217, RFC 4422, RFC
-4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
+4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6455, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628,
 RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8684, RFC 8878, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO

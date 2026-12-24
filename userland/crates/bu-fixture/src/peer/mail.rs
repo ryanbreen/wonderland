@@ -1,7 +1,7 @@
 //! Mail servers for curl's cases. The name in EHLO says what the server can
 //! do, one word after another with dots between them, and HELP answers with
 //! every line that the server got, on any connection.
-use super::{mailbox, TIME};
+use super::{mailbox, socket, TIME};
 use bu_http::auth::{base64, unbase64};
 use bu_mac::{digest, hex, hmac, same};
 use std::{
@@ -33,7 +33,7 @@ enum Wire {
     Secure(Box<bu_tls::fixture::Server>),
 }
 impl Link<'_> {
-    fn note(&mut self, text: String) {
+    pub(super) fn note(&mut self, text: String) {
         self.silent = false;
         self.log.lock().unwrap().push(text);
     }
@@ -72,6 +72,11 @@ impl Link<'_> {
     }
     /// This many bytes, which need not end a line.
     pub(super) fn body(&mut self, size: usize) -> io::Result<()> {
+        let body = self.take(size)?;
+        self.note(body.escape_ascii().to_string());
+        Ok(())
+    }
+    pub(super) fn take(&mut self, size: usize) -> io::Result<Vec<u8>> {
         super::check(size < LINE)?;
         let mut body = Vec::new();
         while body.len() < size {
@@ -80,10 +85,9 @@ impl Link<'_> {
                 None => return Err(io::ErrorKind::UnexpectedEof.into()),
             }
         }
-        self.note(body.escape_ascii().to_string());
-        Ok(())
+        Ok(body)
     }
-    fn unnoted(&mut self) -> io::Result<Option<Vec<u8>>> {
+    pub(super) fn unnoted(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         while let Some(byte) = self.byte()? {
             line.push(byte);
@@ -96,9 +100,12 @@ impl Link<'_> {
         Ok(None)
     }
     pub(super) fn say(&mut self, text: &str) -> io::Result<()> {
+        self.give(text.as_bytes())
+    }
+    pub(super) fn give(&mut self, bytes: &[u8]) -> io::Result<()> {
         match &mut self.wire {
-            Some(Wire::Plain(stream)) => stream.write_all(text.as_bytes()),
-            Some(Wire::Secure(server)) => server.write_all(text.as_bytes()),
+            Some(Wire::Plain(stream)) => stream.write_all(bytes),
+            Some(Wire::Secure(server)) => server.write_all(bytes),
             None => Ok(()),
         }
     }
@@ -254,12 +261,13 @@ fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Resul
 }
 fn session(link: &mut Link, id: &str) -> io::Result<()> {
     let kind = id.split('-').next().unwrap_or_default();
-    if kind.ends_with('s') {
+    if matches!(kind, "imaps" | "pop3s" | "smtps" | "wss") {
         link.secure()?;
     }
     match kind {
         "imap" | "imaps" => mailbox::imap(link, id),
         "pop3" | "pop3s" => mailbox::pop3(link, id),
+        "ws" | "wss" => socket::serve(link, id),
         _ => smtp(link, id),
     }
 }

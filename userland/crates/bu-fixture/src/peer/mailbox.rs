@@ -46,7 +46,7 @@ fn word(text: &mut &str) -> String {
 }
 
 /// In the cases about redirects, the first connection gets one over HTTP.
-fn redirected(link: &mut Link, id: &str, to: &str) -> io::Result<bool> {
+pub(super) fn redirected(link: &mut Link, id: &str, to: &str) -> io::Result<bool> {
     let first = has(id, "redirect") && link.told().is_empty();
     if first {
         while link.line()?.is_some_and(|line| !line.is_empty()) {}

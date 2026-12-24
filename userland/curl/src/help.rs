@@ -82,7 +82,7 @@ Connections
  -g, -N          keep braces in the URL, or do not buffer output
 ";
 const VERSION: &str = "
-Protocols: file ftp ftps http https imap imaps ipfs ipns pop3 pop3s smtp smtps tftp
+Protocols: file ftp ftps http https imap imaps ipfs ipns pop3 pop3s smtp smtps tftp ws wss
 Features: brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");

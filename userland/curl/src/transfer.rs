@@ -15,7 +15,7 @@ use super::{
     route, sign, smtp, split,
     store::{self, Strict},
     tls::{self, Sessions},
-    trace, Error, Payload, Result, BAD,
+    trace, ws, Error, Payload, Result, BAD,
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
 use bu_http::{
@@ -111,7 +111,7 @@ pub(crate) fn lower_escapes(query: &mut [u8]) {
         }
     }
 }
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
@@ -410,6 +410,15 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
             b"-" => length().unwrap_or(0),
             _ => opts.number("continue-at").unwrap_or(0),
         });
+        let posts = [
+            ("--data", opts.data.is_some() && !opts.has("get")),
+            ("--form", opts.has("form") || opts.has("form-string")),
+        ];
+        let posts = posts.iter().find(|(_, given)| *given);
+        if let Some((name, _)) = posts.filter(|_| resume > Some(0) && value != b"-") {
+            console::detail(&format!("cannot mix --continue-at with {name}"));
+            return Err((2, "Failed initialization"));
+        }
     }
     let how = match resume {
         Some(offset) => How::Resume(offset),
@@ -473,7 +482,7 @@ fn timed(error: Error, info: &Report) -> Error {
     // The first connection is not there before its TLS is.
     let secure = matches!(
         info.scheme,
-        Some("https" | "ftps" | "imaps" | "pop3s" | "smtps")
+        Some("https" | "ftps" | "imaps" | "pop3s" | "smtps" | "wss")
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     if connects && (info.connects == 0 || half) && info.asked == 0 {
@@ -662,6 +671,7 @@ impl Try<'_, '_> {
             "ftp" | "ftps" => ftp::ftp(self, url),
             "imap" | "imaps" => imap::imap(self, url, name),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "ws" | "wss" => ws::ws(self, url, name),
             _ => smtp::smtp(self, url, name),
         }
     }
@@ -774,6 +784,7 @@ impl Try<'_, '_> {
             How::Resume(offset) => offset,
             _ => 0,
         };
+        let mut put = self.put;
         // An upload starts at the offset of -C.
         let all = self.body.map_or(&b""[..], |body| &body.bytes);
         let own = match self.body {
@@ -786,7 +797,6 @@ impl Try<'_, '_> {
             _ => None,
         };
         let mut body = own.as_ref().or(self.body);
-        let mut put = self.put;
         let (mut referer, auto) = match opts.get("referer") {
             Some(text) => match text.strip_suffix(b";auto") {
                 Some(text) => (Some(text.to_vec()), true),
@@ -919,6 +929,7 @@ impl Try<'_, '_> {
                 trusted,
                 proxy: line.place.path.reader(),
                 tunneled,
+                socket: None,
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
                 body: sends,
@@ -1069,6 +1080,13 @@ impl Try<'_, '_> {
                 self.over(line, reply, needed)?;
                 continue;
             }
+            // A POST turns into a GET, and an upload does after a 303.
+            let keeps = |put: bool| match status {
+                301 => put || opts.has("post301"),
+                302 => put || opts.has("post302"),
+                303 => !put && opts.has("post303"),
+                _ => true,
+            };
             if let Some(name) = reply
                 .header(b"location")
                 .filter(|_| next.is_some())
@@ -1085,6 +1103,12 @@ impl Try<'_, '_> {
                     "file" => (Parts::read(Some(opts), &location), url.clone()),
                     _ => address::read(opts, &location)?,
                 };
+                // What drops the body for a web server does so here.
+                if !keeps(put) {
+                    self.body = None;
+                    self.put = false;
+                }
+                self.info.referer = auto.then(|| from(moves)).or(referer);
                 self.info.effective = match name {
                     "file" => parts.whole(&parts.path),
                     _ => parts.whole(&next.target),
@@ -1093,6 +1117,7 @@ impl Try<'_, '_> {
                 route::permitted(opts, name, true)?;
                 // Another protocol is another server, wherever it is.
                 self.away = true;
+                self.info.uploaded = 0;
                 self.info.scheme = Some(name);
                 self.info.expected = None;
                 self.info.url = Some(next.clone());
@@ -1121,14 +1146,7 @@ impl Try<'_, '_> {
                 url = next;
                 self.info.effective = shown(&url);
                 trusted = opts.has("location-trusted") || origin.allows(&url, false);
-                // A POST turns into a GET, and an upload does after a 303.
-                let keeps = match status {
-                    301 => put || opts.has("post301"),
-                    302 => put || opts.has("post302"),
-                    303 => !put && opts.has("post303"),
-                    _ => true,
-                };
-                if !keeps {
+                if !keeps(put) {
                     body = None;
                     put = false;
                 }
@@ -1226,7 +1244,7 @@ impl Try<'_, '_> {
     }
 
     /// Tell who the request says the user is.
-    fn identify(&self, header: &[u8], known: bool) {
+    pub(crate) fn identify(&self, header: &[u8], known: bool) {
         for (name, whose) in [
             (&b"Authorization"[..], "Server"),
             (b"Proxy-Authorization", "Proxy"),
@@ -1262,7 +1280,7 @@ impl Try<'_, '_> {
         }
     }
     /// Take what a reply says about itself.
-    fn note(&mut self, reply: &Response, headers: &[u8]) {
+    pub(crate) fn note(&mut self, reply: &Response, headers: &[u8]) {
         let info = &mut *self.info;
         info.status = reply.status;
         info.version = reply.version;
@@ -1288,7 +1306,7 @@ impl Try<'_, '_> {
         meter::expect(known.or(info.expected).filter(|_| !failing));
     }
     /// Show the header of a reply. `over` tells that its body does not matter.
-    fn tell(&self, headers: &[u8], over: bool, sends: bool) {
+    pub(crate) fn tell(&self, headers: &[u8], over: bool, sends: bool) {
         if !trace::on() {
             return;
         }

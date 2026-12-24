@@ -34,6 +34,7 @@ mod tls;
 mod trace;
 mod transfer;
 mod variable;
+mod ws;
 use bu_http::url::split;
 use options::{Options, Stop};
 use std::{ffi::OsString, io, process::ExitCode, time::Duration};

@@ -1133,6 +1133,8 @@ pub(crate) enum Speech {
     Two,
     /// HTTP/2 from the first byte.
     OnlyTwo,
+    /// HTTP/1.1, which TLS does not hear about.
+    Bare,
 }
 impl Speech {
     pub(crate) fn read(opts: &Options) -> Self {
@@ -1147,6 +1149,7 @@ impl Speech {
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
             _ if opts.lacks("alpn") => &[],
+            Self::Bare => &[],
             Self::One | Self::Old => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
             Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
@@ -1324,6 +1327,8 @@ pub(crate) struct Line {
     pub(crate) owner: Option<door::Owner>,
     /// The handshake waits for the first request.
     ahead: Option<Rc<Ahead>>,
+    /// A reply with the status 101 is one for the caller.
+    pub(crate) switches: bool,
 }
 
 /// The body of a request, and how it goes out.
@@ -1434,6 +1439,7 @@ impl Line {
             entry: Handshake::default(),
             owner: None,
             ahead,
+            switches: false,
         })
     }
     /// The two ends of the connection, the server's first.
@@ -1600,7 +1606,7 @@ impl Line {
                 }
                 let reply = Response::read_switch(input, head, headers);
                 let reply = reply.map_err(no)?;
-                if reply.status != 101 {
+                if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
                         trace::info(&format!(
@@ -1677,6 +1683,14 @@ impl Line {
         let reply = Response::read_two(self, head, headers).map_err(no);
         info.told = first;
         reply
+    }
+    /// Send bytes that belong to no request, over HTTP/1.1.
+    pub(crate) fn give(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let Talk::One(input) = &mut self.talk else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let stream = input.get_mut();
+        stream.write_all(bytes).and_then(|()| stream.flush())
     }
     /// The bytes from here on are those of a body, which the trace shows.
     pub(crate) fn body(&mut self) {
