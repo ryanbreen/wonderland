@@ -1,6 +1,13 @@
-use super::*;
+use super::{config::Personal, *};
 use bu_proc::Proc;
-use std::{collections::BTreeMap, fs, rc::Rc};
+use std::{collections::BTreeMap, fs, path::PathBuf, rc::Rc};
+
+fn own(path: &Option<PathBuf>) -> Personal {
+    Personal {
+        own: path.clone(),
+        reference: None,
+    }
+}
 
 fn options(args: &[&[u8]]) -> Options {
     parse(args).unwrap()
@@ -148,7 +155,7 @@ fn a_thread_shows_what_it_has_of_its_own() {
         process.own(&p).namespace(7, "net").unwrap()
     });
     assert_eq!(seen, [100, 100, 200]);
-    let o = options(&[b"-H", b"-p7", b"-u56"]);
+    let o = options(&[b"-H", b"-u56"]);
     let mut f = History::default().read(&p, &o).unwrap();
     let last = f.lines(&o, 160).pop().unwrap();
     assert_eq!(last.trim_ascii_start()[0], b'8');
@@ -179,7 +186,7 @@ fn prompt_actions() {
         o.key(*b);
     }
     assert_eq!(o.key(b'\n'), Some(Action::Nice(7, -1)));
-    for b in b"k0\n9\n" {
+    for b in b"k0\n" {
         assert_eq!(o.key(*b), None);
     }
     assert_eq!(o.key(b'q'), Some(Action::Quit));
@@ -598,12 +605,12 @@ fn rest_write_configuration() {
     keys(&mut o, b"Ag3\nc1SiGMem\xff\nOPID>5\n");
     assert!(o.key(b'W').is_some());
     o.save().unwrap();
-    let loaded = Options::load(&[b"-c1Si"], path.clone(), etc, false).unwrap();
+    let loaded = Options::load(&[b"-c1Si"], own(&path), etc, false).unwrap();
     assert!(loaded.alternate && loaded.current == 2 && loaded.name == b"Mem\xff");
     assert!(!loaded.args && !loaded.cores && !loaded.active && !loaded.cumulative);
     assert_eq!(loaded.predicates[0].raw(), b"PID>5");
     fs::write(etc.join("toprc"), b"s\n1.2\n").unwrap();
-    let clean = Options::load(&[b"-A"], path, etc, false).unwrap();
+    let clean = Options::load(&[b"-A"], own(&path), etc, false).unwrap();
     assert!(clean.secure && !clean.alternate && clean.delay.as_millis() == 1200);
     fs::remove_dir_all(etc).unwrap();
 }
@@ -660,16 +667,22 @@ fn commented_restrictions_apply_to_unprivileged_users() {
         b"s    # secure mode switch\n5.0  # delay in seconds\n",
     )
     .unwrap();
-    let mut o = Options::load(&[], None, etc, false).unwrap();
+    let mut o = Options::load(&[], Personal::default(), etc, false).unwrap();
     assert!(o.secure);
     assert_eq!(o.delay, Duration::from_secs(5));
     o.key(b'k');
     assert!(o.prompt().is_none());
     assert_eq!(
-        Options::load(&[b"-d1"], None, etc, false).err().unwrap(),
+        Options::load(&[b"-d1"], Personal::default(), etc, false)
+            .err()
+            .unwrap(),
         br#"-d disallowed in "secure" mode"#
     );
-    assert!(!Options::load(&[b"-d1"], None, etc, true).unwrap().secure);
+    assert!(
+        !Options::load(&[b"-d1"], Personal::default(), etc, true)
+            .unwrap()
+            .secure
+    );
     fs::remove_dir_all(etc).unwrap();
 }
 
@@ -685,16 +698,56 @@ fn bad_inspect_lines_do_not_discard_settings_or_other_entries() {
     let mut bytes = fs::read(&path).unwrap();
     bytes.extend(b"pipe\tonlyname\ngarbage\npipe\tA\techo\tx\nfile\tB\t/proc/%d/io\n");
     fs::write(&path, bytes).unwrap();
-    let o = Options::load(&[b"-b"], None, etc, false).unwrap();
+    let o = Options::load(&[b"-b"], Personal::default(), etc, false).unwrap();
     assert_eq!(o.delay, Duration::from_secs(2));
     assert_eq!(
         o.entries,
         [b"pipe\tA\techo\tx".as_slice(), b"file\tB\t/proc/%d/io"]
     );
     fs::write(&path, b"Breenix top 1\nbad settings\n").unwrap();
-    let error = Options::load(&[], None, etc, false).err().unwrap();
+    let error = Options::load(&[], Personal::default(), etc, false)
+        .err()
+        .unwrap();
     assert!(error.ends_with(path.as_os_str().as_encoded_bytes()));
     fs::remove_dir_all(etc).unwrap();
+}
+
+#[test]
+fn the_file_of_the_reference_is_read_but_never_written() {
+    let p = fixture("reference");
+    let dir = p.procfs();
+    let etc = dir.parent().unwrap();
+    let [reference, own] = ["procps", "wonderland"].map(|name| etc.join(name).join("toprc"));
+    let theirs: &[u8] = b"top's Config File\nId:k, Mode_altscr=0\npipe\tLog\ttail log\n";
+    fs::create_dir_all(reference.parent().unwrap()).unwrap();
+    fs::write(&reference, theirs).unwrap();
+    let files = || Personal {
+        own: Some(own.clone()),
+        reference: Some(reference.clone()),
+    };
+    let mut o = Options::load(&[], files(), etc, false).unwrap();
+    assert_eq!(o.entries, [b"pipe\tLog\ttail log"]);
+    keys(&mut o, b"c");
+    assert_eq!(o.save().unwrap(), own);
+    assert_eq!(fs::read(&reference).unwrap(), theirs);
+    // From then on our own file counts, with the entry in it.
+    fs::write(&reference, b"file\tOther\t/dev/null\n").unwrap();
+    let again = Options::load(&[], files(), etc, false).unwrap();
+    assert!(again.args);
+    assert_eq!(again.entries, o.entries);
+    fs::remove_dir_all(etc).unwrap();
+}
+
+#[test]
+fn keys_without_a_command_say_so() {
+    let mut o = options(&[]);
+    for (key, reason) in [
+        (1, "Unknown command - try 'h' for help"),
+        (b'%', "Unknown command - try 'h' for help"),
+        (b'2', "sorry, NUMA extensions unavailable"),
+    ] {
+        assert_eq!(o.key(key), Some(Action::Refuse(reason)));
+    }
 }
 
 #[test]
@@ -710,9 +763,9 @@ fn saved_styles_stay_interactive() {
     keys(&mut o, b"zxybAazxyb");
     o.save().unwrap();
     let mut f = History::default().read(&p, &o).unwrap();
-    let batch = Options::load(&[b"-bn1"], o.path.clone(), etc, false).unwrap();
+    let batch = Options::load(&[b"-bn1"], own(&o.path), etc, false).unwrap();
     assert!(!f.lines(&batch, 120).concat().contains(&27));
-    let live = Options::load(&[], o.path, etc, false).unwrap();
+    let live = Options::load(&[], own(&o.path), etc, false).unwrap();
     assert!(f.lines(&live, 120).concat().contains(&27));
     fs::remove_dir_all(etc).unwrap();
 }

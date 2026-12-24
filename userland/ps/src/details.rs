@@ -273,8 +273,10 @@ impl Details {
             .read(format!("{pid}/statm"))
             .ok()
             .and_then(|data| decimal(data.split(|&b| b == b' ').nth(5)?));
-        self.numbers
-            .insert("size", dirty.map_or(writable, |n| n * 4).into());
+        self.numbers.insert(
+            "size",
+            dirty.map_or(writable, |n| n * proc.page() / 1024).into(),
+        );
         for (key, fields) in [
             ("pss", &["Pss"][..]),
             ("uss", &["Private_Clean", "Private_Dirty"]),

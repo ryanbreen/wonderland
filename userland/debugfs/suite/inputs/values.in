@@ -1,0 +1,7 @@
+sif note uid abc
+sif note uid 4294967296
+sif note links_count 65536
+sif note generation -1
+ssv mnt_count abc
+ssv mnt_count 70000
+ssv volume_name 12345678901234567

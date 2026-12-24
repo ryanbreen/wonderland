@@ -84,5 +84,8 @@ logical sectors, or with \-S 4096, listing, \-a, and \-u refuse a GPT
 table as "failed to read partition table" and change nothing. \-d does
 not read the table, so it works on such a disk. DOS tables are read at
 any sector size.
+.PP
+A GPT whose first header is damaged is refused too, where the original goes on
+with the copy at the end of the disk.
 .SH SEE ALSO
 addpart(8), delpart(8), resizepart(8), partprobe(1)

@@ -7,7 +7,7 @@ findfs \- locate a filesystem by label or UUID
 Print the first matching device path. An operand without an equals sign is a device name already and is printed as it is.
 Search in /proc/partitions order. An alternate root uses its own
 proc/partitions and dev directories and may contain regular images.
-Device reads require kernel support (KI-2).
+The devices themselves are read, which takes root on most systems.
 The table limit is 1 MiB or 4096 devices. Labels are compared byte for byte.
 .SH OPTIONS
 .TP

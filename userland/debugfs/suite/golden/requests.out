@@ -1,0 +1,62 @@
+debugfs: help
+stats [-h]
+    Show the superblock, and without -h the groups (show_super_stats, stats).
+ncheck [-c] INODE...
+    Find the names of inodes; -c checks their types (ncheck).
+icheck BLOCK...
+    Find the inodes that use blocks (icheck).
+cd DIRECTORY
+    Enter a directory (change_working_directory, cd).
+ls [-cdlpr] [DIRECTORY]
+    List a directory (list_directory, ls).
+stat FILE
+    Show an inode (show_inode_info, stat).
+blocks FILE
+    List the blocks of a file (blocks).
+testi FILE
+    Tell whether an inode is in use (testi).
+testb BLOCK [COUNT]
+    Tell whether blocks are in use (testb).
+pwd
+    Show the current directory (print_working_directory, pwd).
+dump [-p] FILE DEST
+    Copy a file out; -p keeps its mode, owner, and times (dump_inode, dump).
+cat FILE
+    Write a file to standard output (cat).
+ssv FIELD VALUE, or ssv -l to list the fields
+    Change the superblock (set_super_value, ssv).
+sif FILE FIELD VALUE, or sif -l to list the fields
+    Change an inode (set_inode_field, sif).
+bmap FILE NUMBER
+    Find where a block of a file is stored (bmap).
+imap FILE
+    Find where an inode is stored (imap).
+help
+    List the requests (list_requests, lr, help, ?).
+quit
+    End the session (quit, q, exit).
+debugfs: stat
+debugfs: ls -z
+debugfs: ls a b
+debugfs: ncheck -c
+debugfs: icheck
+debugfs: dump -p note
+debugfs: sif
+debugfs: sif -l
+uid           0 to 4294967295
+gid           0 to 4294967295
+links_count   0 to 65535
+generation    0 to 4294967295
+debugfs: ssv
+debugfs: ssv -l
+mnt_count       0 to 65535
+max_mnt_count   -32768 to 32767
+volume_name     at most 16 bytes
+last_mounted    at most 64 bytes
+debugfs: stats -z
+debugfs: rm note
+debugfs: stat <0>
+debugfs: testb 79 2
+Block 79 not in use
+debugfs: sif note mode 0
+debugfs: ssv uuid clear

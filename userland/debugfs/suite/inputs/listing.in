@@ -1,0 +1,10 @@
+ls
+ls -l
+ls -d docs
+ls -ld docs
+ls -pd docs
+ls docs/old
+ls -l lost+found
+ls -r -c docs
+ls -- docs
+ls "docs"

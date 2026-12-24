@@ -1,0 +1,27 @@
+debugfs: pwd
+[pwd]   INODE:      2  PATH: /
+[root]  INODE:      2  PATH: /
+debugfs: cd docs
+debugfs: pwd
+[pwd]   INODE:     14  PATH: /docs
+[root]  INODE:      2  PATH: /
+debugfs: cd old
+debugfs: pwd
+[pwd]   INODE:     18  PATH: /docs/old
+[root]  INODE:      2  PATH: /
+debugfs: cd ..
+debugfs: pwd
+[pwd]   INODE:     14  PATH: /docs
+[root]  INODE:      2  PATH: /
+debugfs: ls
+ 14  (12) .    2  (40) ..    17  (12) hard    18  (12) old   
+ 19  (948) two words   
+debugfs: cd /
+debugfs: pwd
+[pwd]   INODE:      2  PATH: /
+[root]  INODE:      2  PATH: /
+debugfs: cd docs/old
+debugfs: quit
+debugfs: pwd
+[pwd]   INODE:     18  PATH: /docs/old
+[root]  INODE:      2  PATH: /

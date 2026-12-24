@@ -86,6 +86,7 @@ pub enum Action {
     Resample,
     Kill(i32, Vec<u8>),
     Nice(u32, i32),
+    Refuse(&'static str),
     Invalid,
 }
 
@@ -706,7 +707,7 @@ impl Options {
             }
             // top(1) §§4a, 4d, 5e. ASCII control codes.
             5 => self.task_time = (self.task_time + 1) % 5,
-            1 | 7 | 11 | 12 | 14 | 15 | 16 | 21 => {
+            7 | 11 | 12 | 14 | 15 | 16 | 21 => {
                 self.panel = (self.panel != Some(key)).then_some(key);
                 self.element = 0;
             }
@@ -734,8 +735,11 @@ impl Options {
                 self.cores = true;
                 self.combine = 1;
             }
-            // top(1) §§4a-b require autogroups and NUMA node counters.
-            b'2' | b'3' | 18 => return Some(Action::Invalid),
+            // Counters by memory node are not read, on any system.
+            b'2' | b'3' => {
+                return Some(Action::Refuse("sorry, NUMA extensions unavailable"));
+            }
+            18 => return Some(Action::Refuse("sorry, an autogroup cannot be reniced")),
             b'J' => self.numeric_left = !self.numeric_left,
             b'j' => self.text_right = !self.text_right,
             b'0' => self.suppress_zero = !self.suppress_zero,
@@ -798,7 +802,9 @@ impl Options {
             }
             b'c' => self.args = !self.args,
             b'k' | b'r' if !self.secure => self.prompt = Some(Prompt::Target(key == b'k')),
-            _ => (),
+            b' ' | b'\n' | b'\r' | b'd' | b's' | b'k' | b'r' => (),
+            27 | b'a' | b'w' | b'-' | b'_' | b'F' | b'v' | b'&' => (),
+            _ => return Some(Action::Refuse("Unknown command - try 'h' for help")),
         }
         None
     }

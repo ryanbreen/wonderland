@@ -42,6 +42,7 @@ struct Row {
     summary: bool,
     task: bool,
     cumulative: bool,
+    page: i64,
 }
 impl Row {
     fn field(&self, n: usize) -> i64 {
@@ -170,6 +171,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             tids.insert(0, pid)
         }
         let mut leader = Some(stat);
+        let page = proc.page() as i64;
         for (index, tid) in tids.into_iter().enumerate() {
             let summary = opt.mixed && index == 0;
             let task = read_tasks && !summary;
@@ -212,8 +214,8 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
             let elapsed = (ticks - f(22)).max(0);
             let cpu = f(14) + f(15) + if opt.cumulative { f(16) + f(17) } else { 0 };
             let pcpu = cpu as f64 * 100. / elapsed.max(1) as f64;
-            // proc_pid_stat(5) RSS is pages. Breenix uses 4 KiB user pages on both targets.
-            let rss = resident.unwrap_or(f(24) * 4);
+            // proc_pid_stat(5) RSS is pages.
+            let rss = resident.unwrap_or(f(24) * page / 1024);
             let pmem = rss as f64 * 100. / total.max(1) as f64;
             let start = boot.map_or(now - elapsed / 100, |b| b as i64 + f(22) / 100);
             let day = date(start, "%Y%m%d");
@@ -283,6 +285,7 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
                 task,
                 details: empty.clone(),
                 cumulative: opt.cumulative,
+                page,
                 args,
             });
         }

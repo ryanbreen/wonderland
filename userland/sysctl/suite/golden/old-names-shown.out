@@ -1,0 +1,2 @@
+net.ipv4.neigh.lo.retrans_time
+net.ipv4.neigh.lo.retrans_time_ms

@@ -260,7 +260,6 @@ impl Options {
                 })
                 .unwrap_or_default(),
             ),
-            1 => ("Capabilities", Vec::new()),
             7 => (
                 "Control groups",
                 proc.and_then(|r| r.own(p).control_groups(r.pid).ok())

@@ -86,6 +86,528 @@
         "4000000"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [],
+      "source": "gnu"
+    },
+    {
+      "id": "two-commands",
+      "argv": [
+        "-S",
+        "-K",
+        "-x",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-program",
+      "argv": [
+        "-S",
+        "-n",
+        "none"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "missing-program",
+      "argv": [
+        "-S",
+        "-x",
+        "/nonexistent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "missing-startas",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-a",
+        "/nonexistent"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "program-without-a-path",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-a",
+        "sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "status-absent",
+      "argv": [
+        "-T",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "status-name",
+      "argv": [
+        "-T",
+        "-n",
+        "none"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "status-error",
+      "argv": [
+        "-T"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "status-option-error",
+      "argv": [
+        "-T",
+        "--bogus"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pid-ambiguous",
+      "argv": [
+        "-K",
+        "--pi",
+        "3"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pid-zero",
+      "argv": [
+        "-K",
+        "--pid",
+        "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "ppid-word",
+      "argv": [
+        "-K",
+        "--ppid",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "pid-and-pidfile",
+      "argv": [
+        "-K",
+        "--pid",
+        "99",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "signal-name",
+      "argv": [
+        "-K",
+        "-s",
+        "HUP",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "signal-prefix",
+      "argv": [
+        "-K",
+        "-s",
+        "SIGHUP",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-schedule",
+      "argv": [
+        "-K",
+        "--retry",
+        "TERM/1/forever/KILL/1",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-one-item",
+      "argv": [
+        "-K",
+        "--retry",
+        "TERM",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-word",
+      "argv": [
+        "-K",
+        "--retry",
+        "TERM/soon",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-forever-last",
+      "argv": [
+        "-K",
+        "--retry",
+        "TERM/1/forever",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-forever-twice",
+      "argv": [
+        "-K",
+        "--retry",
+        "forever/TERM/1/forever/KILL/1",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "retry-fraction",
+      "argv": [
+        "-K",
+        "--retry",
+        "1.5",
+        "-p",
+        "absent.pid"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "start",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh",
+        "--",
+        "-c",
+        "echo \"$0 $# $1\"; pwd; exit 7",
+        "a",
+        "b  c",
+        "--stop"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "start-umask",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-k",
+        "027",
+        "-a",
+        "/bin/sh",
+        "--",
+        "-c",
+        "umask"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "start-umask-decimal",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-k",
+        "27",
+        "-a",
+        "/bin/sh",
+        "--",
+        "-c",
+        "umask"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "umask-invalid",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-k",
+        "28x",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "chdir",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-d",
+        "/dev",
+        "-a",
+        "/bin/sh",
+        "--",
+        "-c",
+        "pwd"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "chdir-missing",
+      "argv": [
+        "-S",
+        "-n",
+        "none",
+        "-d",
+        "/nonexistent",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "test-everything",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-r",
+        ".",
+        "-d",
+        "/dev",
+        "-N",
+        "-3",
+        "-P",
+        "rr:4",
+        "-I",
+        "best-effort:2",
+        "-k",
+        "022",
+        "-b",
+        "-O",
+        "/dev/null",
+        "-m",
+        "-p",
+        "absent.pid",
+        "--notify-await",
+        "--notify-timeout",
+        "5",
+        "-a",
+        "/bin/sh",
+        "--",
+        "a",
+        "b  c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "policy-limits",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-P",
+        "fifo",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "policy-unknown",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-P",
+        "batch",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-limits",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-I",
+        "real-time:8",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "class-idle",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-I",
+        "idle:2",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "user-missing",
+      "argv": [
+        "-K",
+        "-u",
+        "no-such-user"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "chuid-missing",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-c",
+        "no-such-user",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "group-missing",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-g",
+        "no-such-group",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "chuid-without-group",
+      "argv": [
+        "-S",
+        "-t",
+        "-n",
+        "none",
+        "-c",
+        "0:",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "make-pidfile-alone",
+      "argv": [
+        "-S",
+        "-m",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "remove-pidfile-alone",
+      "argv": [
+        "-K",
+        "--remove-pidfile",
+        "-n",
+        "none"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "output-foreground",
+      "argv": [
+        "-S",
+        "-O",
+        "/dev/null",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "output-relative",
+      "argv": [
+        "-S",
+        "-b",
+        "-O",
+        "log",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-close-foreground",
+      "argv": [
+        "-S",
+        "-C",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "notify-timeout-word",
+      "argv": [
+        "-S",
+        "--notify-timeout",
+        "soon",
+        "-n",
+        "none",
+        "-a",
+        "/bin/sh"
+      ],
+      "source": "gnu"
     }
   ]
 }

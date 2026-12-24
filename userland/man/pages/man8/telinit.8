@@ -7,5 +7,11 @@ telinit \- ask the service supervisor to change level
 The init client sends one request over the supervisor control socket and checks the reply.
 Use Q to reload service definitions, 1 or S for maintenance, and 2 through 5 for multi-user levels.
 Level 0 halts the system, and 6 restarts it. Only root can use it, and the supervisor checks the caller's credentials too.
+.SH SYSTEMS
+Only the init of Breenix is asked, through /run/breenix/svc.sock.
+On Linux, macOS, and FreeBSD another init runs the system, and telinit cannot
+ask it: every request is refused with a message, and the exit status is 1.
 .SH LIMITS
 The levels A, B, C, and U, and the options \-t and \-e, are not accepted.
+.SH SEE ALSO
+runlevel(8), shutdown(8), and halt(8)

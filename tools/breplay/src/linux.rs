@@ -420,6 +420,10 @@ pub fn command(
         // Without --set, pipesz uses the unprivileged limit, pipe(7).
         allow(&rules, Path::new("/proc/sys/fs/pipe-max-size"), READ_FILE)?;
     }
+    if program == "sysctl" {
+        // sysctl(8) reads the kernel's settings. No case here writes one.
+        allow(&rules, Path::new("/proc/sys"), READ_FILE | READ_DIR)?;
+    }
     if program == "losetup" {
         // losetup lists loop devices from sysfs(5). The container for its
         // suite has an empty tmpfs there.

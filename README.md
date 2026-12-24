@@ -227,10 +227,10 @@ Wonderland is pre-release, and being on the list does not mean that every option
   over HTTPS, or Kerberos logins, and does not speak SFTP, IMAP, POP3, or WebSocket. `wget`
   cannot read certificate revocation lists. `sudo`, `su`, and `login` check SHA-512 password
   hashes, but not the yescrypt ones that Debian makes. `e2fsck` checks only classic ext2 file
-  systems of up to 4 GiB, and `fdisk` does not handle logical partitions. `objdump`
-  disassembles AArch64 only. `man` and `nroff` do not format equations or pictures. `sshd`
-  and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its configuration
-  and keys, and `ftpd` its command line. The manual pages in
+  systems of up to 4 GiB, and `fdisk` shows logical partitions, but does not change them.
+  `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations or pictures.
+  `sshd` and `ftpd` accept connections only on Breenix; elsewhere `sshd` checks its
+  configuration and keys, and `ftpd` its command line. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
@@ -367,13 +367,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 10,866 cases. bcapture records the 9,910 marked
-`"source":"gnu"`, and the 956 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 10,330 rows, for 573 commands: 10,215 name a pinned reference
-program (346 of them with a `manual:` note, for a case bcapture did not record), 101
+The suites' manifests hold 10,976 cases. bcapture records the 10,014 marked
+`"source":"gnu"`, and the 962 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 10,435 rows, for 573 commands: 10,320 name a pinned reference
+program (347 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 14 name
-no reference (`none`): Breenix-only cases with no reference golden. 573 of 10,866
-cases have no ORACLE row (573 of the 956 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 578 of 10,976
+cases have no ORACLE row (578 of the 962 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

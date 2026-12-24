@@ -77,7 +77,7 @@ use bu_mount::Mount;
 use std::{
     ffi::OsStr,
     fs::File,
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -90,7 +90,9 @@ trait System {
     fn mounts(&self) -> io::Result<Vec<Mount>>;
     fn unmount(&mut self, target: &OsStr, flags: u32) -> io::Result<()>;
     fn read_only(&mut self, mount: &Mount) -> io::Result<()>;
-    fn free_loop(&mut self, device: &OsStr) -> io::Result<()>;
+    /// Detach the loop device with this number, which had this name when it
+    /// was mounted.
+    fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()>;
     /// The loop device that shows a file, if there is just one.
     fn loop_of(&self, file: &Path) -> Option<OsString>;
     // These look at the path itself, which can take forever where a server is
@@ -104,7 +106,14 @@ trait System {
     fn is_absent(&self, path: &OsStr) -> bool {
         Path::new(path).symlink_metadata().is_err()
     }
+    /// The path of a relative name, with nothing looked up.
+    fn absolute(&self, path: &OsStr) -> Option<PathBuf> {
+        Some(std::env::current_dir().ok()?.join(path))
+    }
 }
+
+/// The major and minor number of a device.
+type Number = (u64, u64);
 
 struct Kernel;
 impl System for Kernel {
@@ -135,8 +144,22 @@ impl System for Kernel {
         let none = OsStr::new("");
         bu_sys::disk::attach(&mount.source, &mount.target, &mount.kind, flags, none)
     }
-    fn free_loop(&mut self, device: &OsStr) -> io::Result<()> {
-        bu_sys::loopdev::detach(&File::open(device)?)
+    fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()> {
+        // The name may be a link that leads elsewhere by now.
+        let open = |name: &Path| -> io::Result<Option<File>> {
+            let device = File::open(name)?;
+            let now = bu_mount::device(device.metadata()?.rdev());
+            Ok(number.is_none_or(|number| number == now).then_some(device))
+        };
+        let device = match open(Path::new(name))? {
+            Some(device) => Some(device),
+            None => number.and_then(|(major, minor)| {
+                let node = std::fs::canonicalize(format!("/sys/dev/block/{major}:{minor}")).ok()?;
+                open(&Path::new("/dev").join(node.file_name()?)).ok()?
+            }),
+        };
+        let moved = || io::Error::other("the name is of another device now");
+        bu_sys::loopdev::detach(&device.ok_or_else(moved)?)
     }
     fn loop_of(&self, file: &Path) -> Option<OsString> {
         let mut loops = bu_loop::Loops {
@@ -282,7 +305,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             let name = row.target.display();
             if all {
                 writeln!(out, "{name:<25}: {what}")?;
-            } else if recursive || everywhere || row.source.is_empty() {
+            } else if (recursive || everywhere) && !looked_up || row.source.is_empty() {
                 say(&[target, b" ", what.as_bytes()])?;
             } else {
                 let source = row.source.as_bytes();
@@ -298,9 +321,23 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             Ok(after) => after.iter().any(|n| n.id == m.id && n.target == m.target),
             Err(_) => m.id != row.id,
         };
-        let went = before.iter().filter(|m| m.target == row.target);
-        let Some(went) = went.rev().find(|m| !stays(m)) else {
-            return Ok(true);
+        let mut gone = before.iter().rev().filter(|m| !stays(m));
+        let went = if row.kind.is_empty() {
+            // The path is not the table's, so tell by what the table lost. A
+            // mount that is shared goes in several places.
+            let went = gone.next();
+            went.filter(|first| gone.all(|m| m.device.is_some() && m.device == first.device))
+        } else {
+            gone.find(|m| m.target == row.target)
+        };
+        let Some(went) = went else {
+            if row.kind.is_empty() {
+                say(&[
+                    target,
+                    b": unmounted, but its loop device is not known, and stays.",
+                ])?;
+            }
+            return Ok(!row.kind.is_empty());
         };
         let source = &went.source;
         let number = source.as_bytes().strip_prefix(b"/dev/loop");
@@ -308,7 +345,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         // The node of a loop device can have any name.
         let numbered = went.device.is_some_and(|(major, _)| major == LOOP);
         if named || numbered && Path::new(source).is_absolute() {
-            if let Err(e) = system.free_loop(source) {
+            if let Err(e) = system.free_loop(source, went.device.filter(|_| numbered)) {
                 // A device that frees itself with its mount is gone already.
                 if e.raw_os_error() != Some(NO_DEVICE) {
                     let error = bu_diag::file_error(&e);
@@ -345,7 +382,14 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
                 Err(e) => (None, Some(e)),
             }
         };
+        // Without a look, a relative name is below the current directory.
+        let place = if literal && !Path::new(arg).is_absolute() {
+            system.absolute(arg)
+        } else {
+            None
+        };
         let target = full.as_deref().map(Path::as_os_str).unwrap_or(arg);
+        let place = place.as_deref().map(Path::as_os_str).unwrap_or(target);
         let directory = || !literal && system.is_directory(target);
         let named = Mount {
             target: target.to_owned(),
@@ -376,8 +420,15 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             let image = full.as_deref().filter(|full| listed() && full.is_file())?;
             of(&system.loop_of(image)?)
         };
-        let absent = || system.is_absent(target);
-        let Some(i) = on(target).or_else(by_source).or_else(by_image) else {
+        // A look below a mount can take forever, if its server is gone.
+        let below = |m: &Mount| {
+            let kind = m.kind.as_bytes();
+            REMOTE.iter().any(|name| kind.starts_with(name))
+                && Path::new(place).starts_with(&m.target)
+        };
+        let covered = || has("force") && literal && rows.iter().any(below);
+        let absent = || !covered() && system.is_absent(target);
+        let Some(i) = on(place).or_else(by_source).or_else(by_image) else {
             if everywhere || recursive {
                 if !has("quiet") {
                     let reason = if absent() { "not found" } else { "not mounted" };
@@ -468,6 +519,18 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
 const FAILED: u32 = 32;
 /// The major number of loop devices.
 const LOOP: u64 = 7;
+/// How the types of file systems start whose files can wait for a server.
+const REMOTE: [&[u8]; 9] = [
+    b"nfs",
+    b"cifs",
+    b"smb",
+    b"9p",
+    b"afs",
+    b"ceph",
+    b"fuse",
+    b"autofs",
+    b"virtiofs",
+];
 /// ENXIO, which a loop device without a file answers.
 const NO_DEVICE: i32 = 6;
 
@@ -533,7 +596,8 @@ mod tests {
         }
         fn unmount(&mut self, target: &OsStr, flags: u32) -> io::Result<()> {
             self.calls.push(format!("{} {flags}", target.display()));
-            let Some(i) = self.visible(target) else {
+            let link = target == "/link";
+            let Some(i) = self.visible(if link { "/l".as_ref() } else { target }) else {
                 return Err(io::ErrorKind::InvalidInput.into());
             };
             let used = self.rows.iter().any(|m| m.parent == self.rows[i].id);
@@ -547,9 +611,13 @@ mod tests {
             self.calls.push(format!("ro {}", mount.target.display()));
             Ok(())
         }
-        fn free_loop(&mut self, device: &OsStr) -> io::Result<()> {
-            self.calls.push(format!("free {}", device.display()));
+        fn free_loop(&mut self, name: &OsStr, number: Option<Number>) -> io::Result<()> {
+            let (_, minor) = number.unwrap();
+            self.calls.push(format!("free {} {minor}", name.display()));
             Ok(())
+        }
+        fn absolute(&self, path: &OsStr) -> Option<PathBuf> {
+            Some(Path::new("/a").join(path))
         }
         fn loop_of(&self, file: &Path) -> Option<OsString> {
             let image = file.ends_with("Cargo.toml");
@@ -591,7 +659,8 @@ mod tests {
             (&["-Rc", "-l", "/a"], &["/a/b 2", "/a 2"]),
             (&["-Alc", "/a"], &["/c 2", "/a 2"]),
             (&["-ARc", "/a"], &["/c 0", "/a/b 0", "/a 0"]),
-            (&["-dc", "/l"], &["/l 0", "free /dev/loop3"]),
+            (&["-dc", "/l"], &["/l 0", "free /dev/loop3 3"]),
+            (&["-dc", "/link"], &["/link 0", "free /dev/loop3 3"]),
             (&["-dc", "/c"], &["/c 0"]),
             (&["--fake", "-dc", "/l"], &[]),
             // This source names no local file.
@@ -616,10 +685,14 @@ mod tests {
             (&["-f", "/c"][..], 0, &["/c 1"][..]),
             (&["-l", "/c"], 0, &["/c 2"]),
             (&["-fc", "/c/"], 0, &["/c 1"]),
-            (&["-dc", "/./l"], 0, &["/l 0", "free /dev/loop3"]),
+            (&["-dc", "/./l"], 0, &["/l 0", "free /dev/loop3 3"]),
             // The kernel knows where a path leads that the table does not have.
             (&["-fc", "link", "/none"], 32 + 32, &["link 1", "/none 1"]),
             (&["-qc", "/none"], 32, &["/none 0"]),
+            // A relative name is one of the table's too.
+            (&["-Rfc", "b"], 0, &["/a/b 1"]),
+            (&["-Rfc", "./b/"], 0, &["/a/b 1"]),
+            (&["-Rfc", "/mnt/share/none"], 1, &[]),
         ] {
             let mut fake = Fake::new(TABLE);
             let found = fake.run(args);
@@ -677,12 +750,12 @@ mod tests {
         const TABLE: &str = "1 0 0:1 / / rw - x top rw\n2 1 7:1 / /a ro - ext4 /dev/loop1 ro\n\
             3 2 7:2 / /a rw - ext4 /dev/loop2 rw\n";
         for (args, expected) in [
-            (&["-ad", "-O", "ro"][..], "/a 0, free /dev/loop2"),
+            (&["-ad", "-O", "ro"][..], "/a 0, free /dev/loop2 2"),
             (
                 &["-ad", "-t", "ext4"],
-                "/a 0, free /dev/loop2, /a 0, free /dev/loop1",
+                "/a 0, free /dev/loop2 2, /a 0, free /dev/loop1 1",
             ),
-            (&["-dc", "/a"], "/a 0, free /dev/loop2"),
+            (&["-dc", "/a"], "/a 0, free /dev/loop2 2"),
         ] {
             let mut fake = Fake::new(TABLE.as_bytes());
             assert_eq!(fake.run(args), 0, "{args:?}");

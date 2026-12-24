@@ -41,6 +41,50 @@
         "now"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "warn-after-time",
+      "argv": [
+        "now",
+        "-k"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "warn-after-message",
+      "argv": [
+        "-k",
+        "now",
+        "-h",
+        "--",
+        "hello",
+        "-r"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "last-action",
+      "argv": [
+        "-khrh",
+        "now"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "halt-kinds",
+      "argv": [
+        "-khPH",
+        "now"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "zero-minutes",
+      "argv": [
+        "-k",
+        "+0:0"
+      ],
+      "source": "gnu"
     }
   ]
 }

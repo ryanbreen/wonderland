@@ -6,9 +6,12 @@ partprobe \- refresh partition information
 .SH DESCRIPTION
 Tell the kernel to refresh partition tables. Image files are read only.
 The summary reads classic MBR or mirrored GPT tables with 512-byte sectors.
-The reader accepts four primary MBR slots or 128 GPT entries.
+The reader accepts an MBR with logical partitions, or 128 GPT entries. The
+summary puts the numbers of the logical partitions in angle brackets after the
+extended one that holds them. A table whose partitions overlap is refused.
 Without operands, enumerate devices from /proc/partitions, limited to
-1 MiB and 4096 entries. Device refresh requires kernel support (KI-2).
+1 MiB and 4096 entries. Only root may refresh a table, and the kernel refuses
+it while a partition of the disk is in use.
 .SH OPTIONS
 .TP
 .B \-s, \-\-summary
@@ -23,5 +26,7 @@ Show this guide
 .B \-V, \-\-version
 Show the version
 .SH HOSTS
+Linux and Breenix refresh a table. Breenix does not say which entries are
+partitions, so name the disk there.
 On macOS and FreeBSD a table is still read and summarized, but asking
 the kernel to reread a block device fails.
