@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod files;
 mod headers;
 mod later;
 mod options;

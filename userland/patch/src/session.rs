@@ -1,7 +1,7 @@
 //! One run of patch(1): settle the options, then change one file at a time.
 use crate::headers::{epoch, git, header, hunks, named, relative, sections, Git, Move, Unusable};
-use crate::later::{make_parent, same_entry, Change, Keeper, Later, What};
-use crate::write::{publish, same_file, writable, write_output, Look};
+use crate::later::{same_entry, Change, Keeper, Later, What};
+use crate::write::{same_file, writable, write_output, Look};
 use crate::{invalid, GARBAGE};
 use bu_diff::{apply_defined, Outcome, PatchError, PatchOptions, Style};
 use bu_opt::Parsed;
@@ -11,7 +11,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     io::{self, BufRead, Read, Write},
-    os::unix::ffi::OsStrExt,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -242,8 +242,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
     let mut later = Later::default();
     let result = patch(p, &mut later);
     if result.is_err() {
-        // The files before the one with the error keep their changes.
+        // The files before the one with the error keep their changes and their rejects.
         let _ = later.flush();
+        if let Some(keeper) = &mut later.keeper {
+            let _ = keeper.files.write_rejects(|_, _| Ok(()));
+        }
     }
     result
 }
@@ -409,7 +412,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let mut combined: Option<Vec<u8>> = None;
     // The files that were left alone. If -o names one of them, it stays.
     let mut refused_files: Vec<PathBuf> = vec![];
-    let mut pending_rejects: Vec<(PathBuf, Vec<u8>)> = vec![];
     let chunks = sections(&data)?;
     // Bytes of the input that earlier hunks and their headers have used.
     let mut used = 0;
@@ -427,7 +429,19 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             named(chunk, git.as_ref(), strip, &mut names);
         }
     }
-    later.keeper = Some(Keeper::new(p, backup, quoting, names));
+    let mut keeper = Keeper::new(p, backup, quoting);
+    let read = if input == "-" {
+        let stdin = io::stdin().as_fd().try_clone_to_owned();
+        stdin.and_then(|fd| fs::File::from(fd).metadata())
+    } else {
+        fs::metadata(input)
+    };
+    keeper.files.take_file(read);
+    let written = output.filter(|o| *o != "-").map(PathBuf::from);
+    for name in names.iter().chain(&written) {
+        keeper.files.take(name);
+    }
+    later.keeper = Some(keeper);
     // A line that ends the input early does not count, except for the one about a missing
     // newline.
     let last = data.split_inclusive(|&c| c == b'\n').next_back();
@@ -672,7 +686,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             {
                 later.flush()?;
             }
-            let there = |path: &PathBuf| path.symlink_metadata().is_ok();
+            let there = |path: &PathBuf| path.symlink_metadata().is_ok() && !made(later, path);
             match (old, new) {
                 (Some(old), Some(new)) if there(&old) || there(&new) => {
                     if there(&old) && old != new {
@@ -750,7 +764,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     s.say(&[reason, &s.quoted(path)])?;
                 }
             }
-            let there = |f: &&PathBuf| f.exists() || !follow && f.is_symlink();
+            let there = |f: &&PathBuf| (f.exists() || !follow && f.is_symlink()) && !made(later, f);
             let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
@@ -782,7 +796,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 while chosen.is_none() {
                     let name = s.answer("File to patch: ")?;
                     let path = PathBuf::from(OsStr::from_bytes(&name));
-                    if !name.is_empty() && path.exists() {
+                    if !name.is_empty() && path.exists() && !made(later, &path) {
                         chosen = Some(path);
                         break;
                     }
@@ -823,6 +837,11 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             continue;
         }
         let input = from.as_ref().unwrap_or(&target);
+        let files = &mut later.keeper.as_mut().expect("made above").files;
+        files.clear(&target)?;
+        for path in [input, &target] {
+            files.take(path);
+        }
         let meta = if follow {
             fs::metadata(input)
         } else {
@@ -1071,10 +1090,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 let path = raw("reject-file").map(PathBuf::from).unwrap_or_else(|| {
                     let mut path = OsString::from(output.unwrap_or(target.as_os_str()));
                     path.push(".rej");
-                    let keeper = later.keeper.as_ref().expect("made above");
-                    while keeper.names(Path::new(&path)) {
-                        path.push(".rej");
-                    }
                     path.into()
                 });
                 let text = format!(
@@ -1084,8 +1099,24 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     if skipped { "ignored" } else { "FAILED" }
                 );
                 if !dry && !unsaved && path != Path::new("-") {
-                    if same_entry(&path, &target)? {
-                        return Err(invalid("reject file is the input file"));
+                    let say = |path: &Path| {
+                        let what = b" -- saving rejects to file ";
+                        s.say(&[text.as_bytes(), what, &s.quoted(path)])
+                    };
+                    let files = &mut later.keeper.as_mut().expect("made above").files;
+                    let chosen = has("reject-file");
+                    if chosen {
+                        say(&path)?;
+                    }
+                    let place = files.hold(path.clone(), chosen, &target).map_err(|e| {
+                        if e.raw_os_error().is_none() {
+                            return e;
+                        }
+                        created(path.as_os_str())(e)
+                    })?;
+                    let (path, rejects) = files.reject(place);
+                    if !chosen {
+                        say(path)?;
                     }
                     let plain = delta[offsets[0]].is_ascii_digit();
                     let style = match format {
@@ -1127,16 +1158,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                         style,
                     );
                     content.extend(rows.map_err(|_| invalid(GARBAGE))?);
-                    s.say(&[
-                        text.as_bytes(),
-                        b" -- saving rejects to file ",
-                        &s.quoted(&path),
-                    ])?;
-                    // One file takes the rejects of every patch for it.
-                    match pending_rejects.iter_mut().find(|(old, _)| *old == path) {
-                        Some((_, rejects)) => rejects.extend(content),
-                        None => pending_rejects.push((path, content)),
-                    }
+                    rejects.extend(content);
                 } else {
                     s.say(&[text.as_bytes()])?;
                 }
@@ -1307,6 +1329,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                         s.say(&[b"Not writing file ", &s.quoted(name), why])?;
                     }
                 } else if !regular || combined.is_some() {
+                    let place = path.canonicalize().unwrap_or(path.to_owned());
+                    let keeper = later.keeper.as_mut().expect("made above");
+                    keeper.files.clear(&place)?;
                     write_output(path, &combined.unwrap_or_default(), true)
                         .map_err(created(name))?;
                 } else if status == 0 {
@@ -1318,16 +1343,18 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
             None => {}
         }
-        for (path, content) in pending_rejects {
-            if has("reject-file") {
-                write_output(&path, &content, false).map_err(created(path.as_os_str()))?;
-            } else {
-                make_parent(&path)?;
-                publish(&path, &content)?;
-            }
-        }
+        let files = &mut later.keeper.as_mut().expect("made above").files;
+        files.write_rejects(|said, path| {
+            let why = b", which the patch makes, are in ";
+            s.say(&[b"The rejects for ", &s.quoted(said), why, &s.quoted(path)])
+        })?;
     }
     Ok(status)
+}
+/// Whether this run made the file for a backup or for rejects.
+fn made(later: &Later, path: &Path) -> bool {
+    let keeper = later.keeper.as_ref();
+    keeper.is_some_and(|keeper| keeper.files.made(path))
 }
 /// Whether a file that is renamed or copied can take the name: it is free, or it has a
 /// regular file.

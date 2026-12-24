@@ -3,11 +3,11 @@
 //! No file is touched before all of the results are there. Each new text and each backup is
 //! first written under its own name, in a folder of ours beside its place. So it is the
 //! file system that says whether it can hold a name, and whether two names are one.
+use crate::files::{id, id_of, numbered, Files, Id};
 use crate::write::{own_name, stage, Look};
 use crate::{invalid, GARBAGE};
 use bu_opt::Parsed;
 use std::{
-    cell::OnceCell,
     collections::{HashMap, HashSet},
     ffi::OsStr,
     fs, io,
@@ -18,15 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-type Id = (u64, u64);
-fn id_of(meta: &fs::Metadata) -> Id {
-    (meta.dev(), meta.ino())
-}
-/// The file that a name holds, without following a link.
-fn id(path: &Path) -> Option<Id> {
-    path.symlink_metadata().ok().as_ref().map(id_of)
-}
-/// The same, if the file has no other name. Two names for it are then one entry in a
+/// The file that a name holds, if the file has no other name. Two names for it are then one entry in a
 /// directory that takes no account of case.
 fn only_id(path: &Path) -> Option<Id> {
     let meta = path.symlink_metadata().ok()?;
@@ -283,44 +275,35 @@ pub(crate) struct Keeper<'a> {
     options: &'a Parsed<'a>,
     plan: bu_copy::Backup,
     quoting: bu_quote::Style,
-    /// The names in the patch. No backup takes the place of these files, whose text it
-    /// would replace.
-    names: Vec<PathBuf>,
-    /// The same as `entry` gives them.
-    named: OnceCell<HashSet<String>>,
-    /// The files that have their backup, and its name.
-    saved: HashMap<PathBuf, Option<PathBuf>>,
-    /// The backups that this run made.
-    made: HashSet<Id>,
+    pub files: Files,
+    /// The files whose first text has been seen to.
+    saved: HashMap<PathBuf, Saved>,
     waiting: Vec<Backup>,
 }
+enum Saved {
+    /// No backups are wanted.
+    Not,
+    /// It waits with this number.
+    Waits(usize),
+    At(PathBuf),
+}
 struct Backup {
+    target: PathBuf,
+    /// The first name to try.
     path: PathBuf,
     text: Vec<u8>,
     look: Look,
 }
 impl<'a> Keeper<'a> {
-    pub fn new(
-        options: &'a Parsed<'a>,
-        plan: bu_copy::Backup,
-        quoting: bu_quote::Style,
-        names: Vec<PathBuf>,
-    ) -> Keeper<'a> {
+    pub fn new(options: &'a Parsed<'a>, plan: bu_copy::Backup, quoting: bu_quote::Style) -> Self {
         Self {
             options,
             plan,
             quoting,
-            names,
-            named: OnceCell::new(),
+            files: Files::default(),
             saved: HashMap::new(),
-            made: HashSet::new(),
             waiting: vec![],
         }
-    }
-    /// Whether the patch names the file at `path`, in this or another spelling.
-    pub fn names(&self, path: &Path) -> bool {
-        let named = || self.names.iter().map(|name| entry(name)).collect();
-        self.named.get_or_init(named).contains(&entry(path))
     }
     /// Where to keep the old contents of `target`.
     fn place(&self, target: &Path) -> io::Result<Option<PathBuf>> {
@@ -348,48 +331,46 @@ impl<'a> Keeper<'a> {
         another: bool,
     ) -> io::Result<bool> {
         let mut path = self.place(target)?;
-        let ours = |path: &&PathBuf| id(path).is_some_and(|id| self.made.contains(&id));
-        let first = self.saved.get(target).map(Option::as_ref);
-        let first = first.or(path.as_ref().filter(ours).map(Some));
-        if let Some(first) = first {
-            let same = |first| fs::read(first).is_ok_and(|kept| kept == text);
-            if !another || first.is_none_or(same) {
+        // The backup of the file under another spelling of its name.
+        let ours = path.as_ref().filter(|path| {
+            let of = self.files.backup_of(path);
+            of.is_some_and(|of| of == target || id(of).is_some_and(|of| Some(of) == id(target)))
+        });
+        let same = match (self.saved.get(target), ours) {
+            (Some(Saved::Not), _) => Some(true),
+            (Some(&Saved::Waits(n)), _) => Some(self.waiting[n].text == text),
+            (Some(Saved::At(first)), _) | (None, Some(first)) => {
+                Some(fs::read(first).is_ok_and(|kept| kept == text))
+            }
+            (None, None) => None,
+        };
+        if let Some(same) = same {
+            if !another || same {
                 return Ok(false);
             }
+            path = numbered(target)?.next();
         }
-        if first.is_some() || path.as_ref().is_some_and(|path| self.names(path)) {
-            path = bu_copy::Backup::Numbered.name(target)?;
-        }
-        if let Some(path) = path.as_ref().filter(|path| self.names(path)) {
-            return Err(one_place(path));
-        }
-        self.saved.insert(target.to_owned(), path.clone());
         let Some(path) = path else {
+            self.saved.insert(target.to_owned(), Saved::Not);
             return Ok(true);
         };
-        if same_entry(&path, target)? {
-            return Err(invalid("backup file is the input file"));
-        }
         let like = exists.then(|| fs::metadata(target)).transpose()?;
         let look = Look {
             time: like.as_ref().and_then(|meta| meta.modified().ok()),
             like,
             mode: None,
         };
-        let text = text.to_vec();
-        self.waiting.push(Backup { path, text, look });
+        let (target, text) = (target.to_owned(), text.to_vec());
+        let waits = Saved::Waits(self.waiting.len());
+        self.saved.insert(target.clone(), waits);
+        self.waiting.push(Backup {
+            target,
+            path,
+            text,
+            look,
+        });
         Ok(true)
     }
-}
-/// One name for all of the paths that lead to a place: from the root, without links, and in
-/// lower case. What is missing yet stays as it is.
-fn entry(path: &Path) -> String {
-    let real = path.ancestors().skip(1).find_map(|dir| {
-        let above = or_here(dir).canonicalize().ok()?;
-        Some(above.join(path.strip_prefix(dir).ok()?))
-    });
-    let real = real.as_deref().unwrap_or(path);
-    real.to_string_lossy().to_lowercase()
 }
 
 /// What a patch makes of one file.
@@ -483,7 +464,13 @@ impl Later<'_> {
                 return Err(e);
             }
         };
-        keeper.made.extend(backups.iter().filter_map(|b| id(b)));
+        for change in &changes {
+            keeper.files.take(&change.target);
+        }
+        for (target, path) in backups {
+            keeper.files.add_backup(&path, target.clone());
+            keeper.saved.insert(target, Saved::At(path));
+        }
         for old in room.finish()? {
             // The name can belong to another file by now.
             if id(&old).is_some() {
@@ -501,8 +488,15 @@ impl Later<'_> {
     }
 }
 /// Write all of the results, and move them to their places when they are all there. Return
-/// the names of the backups.
-fn make(changes: &[Change], keeper: &mut Keeper, room: &mut Room) -> io::Result<Vec<PathBuf>> {
+/// the files that got a backup, each with its name.
+fn make(
+    changes: &[Change],
+    keeper: &mut Keeper,
+    room: &mut Room,
+) -> io::Result<Vec<(PathBuf, PathBuf)>> {
+    for change in changes {
+        keeper.files.clear(&change.target)?;
+    }
     save(changes, keeper)?;
     let results = changes.iter().filter(|c| !matches!(c.what, What::Remove));
     room.alone = results.count() + keeper.waiting.len() <= 1;
@@ -516,13 +510,25 @@ fn make(changes: &[Change], keeper: &mut Keeper, room: &mut Room) -> io::Result<
         result.map_err(|e| unmade(target, e))?;
     }
     let mut backups = vec![];
-    for Backup { path, text, look } in keeper.waiting.drain(..) {
-        if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
-            return Err(invalid("not a regular file"));
+    for backup in keeper.waiting.drain(..) {
+        let Backup { target, path, .. } = backup;
+        let mut names = numbered(&target)?;
+        let mut path = path;
+        // The name can be that of a file of the patch, or of one that these changes make.
+        loop {
+            if keeper.files.allows(&path) {
+                if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+                    return Err(invalid("not a regular file"));
+                }
+                match room.stage(&path, &backup.text, backup.look.clone()) {
+                    Ok(()) => break,
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(unmade(&path, e)),
+                }
+            }
+            path = names.next().ok_or_else(|| one_place(&target))?;
         }
-        room.stage(&path, &text, look)
-            .map_err(|e| unmade(&path, e))?;
-        backups.push(path);
+        backups.push((target, path));
     }
     for old in changes.iter().filter_map(Change::gone) {
         room.put_aside(old)?;

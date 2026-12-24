@@ -459,11 +459,12 @@ fn a_backup_and_a_rename_with_one_name() {
         ]);
     }
 }
+fn plain(f: &str, old: &str, new: &str) -> String {
+    format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-{old}\n+{new}\n")
+}
 /// A name can have a dot in front, in the patch or in -B, and -B can lead through a link.
 #[test]
 fn a_backup_and_a_file_of_the_patch_in_two_spellings() {
-    let plain =
-        |f: &str, old: &str, new: &str| format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-{old}\n+{new}\n");
     let tree = Tree::new("dots-in-names", &[("x", "1\n"), ("x.orig", "7\n")]);
     let delta = plain("./x", "1", "2") + &plain("./x.orig", "7", "8");
     assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
@@ -493,6 +494,95 @@ fn a_backup_and_a_file_of_the_patch_in_two_spellings() {
     let (status, _) = tree.patch(&refused, &["-p0", "-r", "./x"]);
     assert_eq!(status, Some(2));
     assert_eq!(fs::read(tree.0.join("x")).unwrap(), b"1\n");
+}
+/// One accent can be a character of its own, or part of one. Many file systems hold the two
+/// names as one. The second file is there before, or the patch makes it.
+#[test]
+fn a_backup_and_a_file_of_the_patch_with_an_accent() {
+    let (one, two) = ("caf\u{e9}", "cafe\u{301}.orig");
+    let texts = |tree: &Tree| {
+        let mut texts: Vec<_> = tree.files().into_iter().map(|(_, text)| text).collect();
+        texts.sort();
+        texts
+    };
+    for (first, second) in [(one, two), ("x", "X.orig"), ("x", "x.orig")] {
+        let tree = Tree::new("accent", &[(first, "1\n"), (second, "7\n")]);
+        let delta = plain(first, "1", "2") + &plain(second, "7", "8");
+        assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+        assert_eq!(texts(&tree), ["1\n", "2\n", "7\n", "8\n"]);
+
+        let tree = Tree::new("accent-made", &[(first, "1\n")]);
+        let made = format!("--- /dev/null\n+++ {second}\n@@ -0,0 +1 @@\n+8\n");
+        let delta = plain(first, "1", "2") + &made;
+        assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+        // The backup of the file that was not there is empty.
+        assert_eq!(texts(&tree), ["", "1\n", "2\n", "8\n"]);
+        assert_eq!(fs::read(tree.0.join(second)).unwrap(), b"8\n");
+    }
+}
+/// The name of the backup in a header does not keep the backup from it.
+#[test]
+fn a_header_that_names_the_backup() {
+    let tree = Tree::new("header", &[("x", "1\n")]);
+    let edit = |old, new| plain("x", old, new).replace("--- x", "--- x.orig");
+    let delta = edit("1", "2") + &edit("2", "3");
+    assert_eq!(tree.patch(&delta, &["-p0", "-b"]).0, Some(0));
+    tree.check(&[("x", "3\n"), ("x.orig", "1\n")]);
+}
+/// With the suffix .rej, a backup and a reject file want one name.
+#[test]
+fn rejects_and_backups_with_one_name() {
+    let refused = plain("x", "9", "2");
+    let files = [("x", "1\n"), ("x.rej", "7\n")];
+    let tree = Tree::new("one-suffix", &files);
+    let delta = refused.clone() + &plain("x.rej", "7", "8");
+    let args = ["-p0", "-b", "-z", ".rej"];
+    assert_eq!(tree.patch(&delta, &args).0, Some(1));
+    tree.check(&[
+        ("x", "1\n"),
+        ("x.rej", "8\n"),
+        ("x.rej.rej", &refused),
+        ("x.rej.~1~", "7\n"),
+        ("x.~1~", "1\n"),
+    ]);
+    // The patch makes x.rej after the rejects have got the name.
+    let tree = Tree::new("late", &files[..1]);
+    let made = "--- /dev/null\n+++ x.rej\n@@ -0,0 +1 @@\n+8\n";
+    let delta = [&refused, made, &refused].concat();
+    let (status, text) = tree.patch(&delta, &["-p0", "--no-backup-if-mismatch"]);
+    assert_eq!(status, Some(1));
+    assert!(text.contains("are in x.rej.rej"), "{text}");
+    let twice = refused.repeat(2);
+    tree.check(&[("x", "1\n"), ("x.rej", "8\n"), ("x.rej.rej", &twice)]);
+}
+/// No rejects are written through a link, or over a file of the patch. The original opens no
+/// link for them either, with the same message.
+#[test]
+fn a_reject_file_that_is_another_file() {
+    let refused = plain("x", "9", "2");
+    let both = refused.clone() + &plain("y", "7", "8");
+    let files = [("x", "1\n"), ("y", "7\n")];
+    for link in ["x", "y", "none"] {
+        let tree = Tree::new("reject-link", &files);
+        std::os::unix::fs::symlink(link, tree.0.join("rejects")).unwrap();
+        let args = ["-p0", "--no-backup-if-mismatch", "-r", "rejects"];
+        let (status, text) = tree.patch(&refused, &args);
+        assert_eq!(status, Some(2));
+        let why = "Can't create file rejects : Too many levels of symbolic links";
+        assert!(text.contains(why), "{text}");
+        tree.check(&files);
+    }
+    let tree = Tree::new("reject-over", &files);
+    fs::hard_link(tree.0.join("y"), tree.0.join("z")).unwrap();
+    for name in ["y", "z"] {
+        let (status, text) = tree.patch(&both, &["-p0", "-r", name]);
+        assert_eq!(status, Some(2));
+        assert!(text.contains("Can't save rejects to"), "{text}");
+        tree.check(&[files[0], files[1], ("z", "7\n")]);
+    }
+    // A device takes the rejects and the result.
+    let null = ["-p0", "-o", "/dev/null", "-r", "/dev/null"];
+    assert_eq!(tree.patch(&refused, &null).0, Some(1));
 }
 /// The folder of the first part is in the way of its file, which shows only when the other
 /// files are in their places.
