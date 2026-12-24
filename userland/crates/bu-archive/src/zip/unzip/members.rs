@@ -108,13 +108,7 @@ impl Passwords {
         for _ in 0..3 {
             let answer = crypt::ask(&prompt).map_err(|_| Locked::Missing);
             // An empty answer gives up on all that follow.
-            let answer = match answer.and_then(|a| {
-                if a.is_empty() {
-                    Err(Locked::Wrong)
-                } else {
-                    Ok(a)
-                }
-            }) {
+            let answer = match answer.and_then(|a| if a.is_empty() { Err(Locked::Wrong) } else { Ok(a) }) {
                 Ok(answer) => answer,
                 Err(reason) => {
                     self.stopped = Some(reason);
@@ -372,20 +366,8 @@ pub(super) fn process(
     Ok(match (worst, &count) {
         (2.., _) => worst,
         _ if missed => 11,
-        (
-            _,
-            Count {
-                unsupported: 1.., ..
-            },
-        ) => 81,
-        (
-            _,
-            Count {
-                locked: 1..,
-                done: 0,
-                ..
-            },
-        ) => 82,
+        (_, Count { unsupported: 1.., .. }) => 81,
+        (_, Count { locked: 1.., done: 0, .. }) => 82,
         (_, Count { locked: 1.., .. }) => 1,
         _ if chosen.places.is_empty() => 11,
         _ => worst,

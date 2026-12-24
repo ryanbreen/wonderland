@@ -81,10 +81,7 @@ fn matching(pattern: &[u8]) -> Vec<Vec<u8>> {
     if !pattern.iter().any(|b| b"*?[".contains(b)) {
         return Vec::new();
     }
-    let start = pattern
-        .iter()
-        .rposition(|&b| b == b'/')
-        .map_or(0, |i| i + 1);
+    let start = pattern.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
     let (dir, leaf) = pattern.split_at(start);
     let entries = std::fs::read_dir(path(if dir.is_empty() { b"." } else { dir }));
     let mut names: Vec<_> = entries
@@ -139,16 +136,8 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
     let names = spellings(&given);
     let mut exact: Vec<_> = names.iter().filter(|n| is_file(n)).collect();
     exact.dedup_by(|b, a| same_file(a, b));
-    let several = if exact.is_empty() {
-        matching(&given)
-    } else {
-        Vec::new()
-    };
-    let program: &[u8] = if o.mode == Mode::Info {
-        b"zipinfo"
-    } else {
-        b"unzip"
-    };
+    let several = if exact.is_empty() { matching(&given) } else { Vec::new() };
+    let program: &[u8] = if o.mode == Mode::Info { b"zipinfo" } else { b"unzip" };
     let mut opened = false;
     // The first of these that is an archive is the one.
     for name in exact {
@@ -245,32 +234,13 @@ fn no_directory(talk: &mut Talk, program: &[u8], [name, lower, upper]: [&[u8]; 3
     let start = b":  cannot find zipfile directory in one of ";
     let middle = b", and cannot find ";
     let next = [b" or\n   ", &b" ".repeat(program.len())[..]].concat();
-    talk.warn(&[
-        program,
-        start,
-        name,
-        &next,
-        lower,
-        middle,
-        upper,
-        b", period.\n",
-    ])
+    talk.warn(&[program, start, name, &next, lower, middle, upper, b", period.\n"])
 }
 
 fn summary(talk: &mut Talk, count: &Archives) -> Result<()> {
     let lines = [
-        (
-            count.good,
-            "archive was",
-            "archives were",
-            "successfully processed",
-        ),
-        (
-            count.warned,
-            "archive",
-            "archives",
-            "had warnings but no fatal errors",
-        ),
+        (count.good, "archive was", "archives were", "successfully processed"),
+        (count.warned, "archive", "archives", "had warnings but no fatal errors"),
         (count.failed, "archive", "archives", "had fatal errors"),
         (count.none, "file", "files", "had no zipfile directory"),
     ];
@@ -357,18 +327,14 @@ fn stamp(o: &Options, talk: &mut Talk, survey: &Survey, name: &[u8], named: &[u8
     let zone = zone();
     let places = members::choose(o, &survey.entries).places;
     let members = places.iter().map(|&i| &survey.entries[i].entry);
-    let times = members
-        .filter(|e| e.kind != DIR)
-        .filter_map(|e| e.time(zone));
+    let times = members.filter(|e| e.kind != DIR).filter_map(|e| e.time(zone));
     let Some(time) = times.max() else {
         return Ok(11);
     };
     let time = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(time.max(0) as u64))
         .ok_or_else(|| bad("the time of a member is out of range"))?;
-    let times = std::fs::FileTimes::new()
-        .set_modified(time)
-        .set_accessed(time);
+    let times = std::fs::FileTimes::new().set_modified(time).set_accessed(time);
     let result = File::options()
         .append(true)
         .open(path(name))

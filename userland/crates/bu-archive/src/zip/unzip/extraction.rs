@@ -95,9 +95,7 @@ fn ask(o: &mut Options, talk: &mut Talk, name: &[u8]) -> Result<Answer> {
 /// is on the way to its directory, so counting is enough.
 fn stays(name: &[u8], target: &[u8]) -> bool {
     let depth = name.iter().filter(|&&b| b == b'/').count();
-    let mut parts = target
-        .split(|&b| b == b'/')
-        .filter(|p| *p != b"." && !p.is_empty());
+    let mut parts = target.split(|&b| b == b'/').filter(|p| *p != b"." && !p.is_empty());
     let parents = parts.by_ref().take_while(|p| *p == b"..").count();
     !target.is_empty() && !target.starts_with(b"/") && parents <= depth && parts.all(|p| p != b"..")
 }
@@ -127,11 +125,7 @@ impl Extraction {
         let kept: Vec<u8> = name.iter().copied().filter(keep).collect();
         let told = talk.shown(name);
         if kept.starts_with(b"/") {
-            let text = [
-                b"warning:  stripped absolute path spec from ",
-                &told[..],
-                b"\n",
-            ];
+            let text = [b"warning:  stripped absolute path spec from ", &told[..], b"\n"];
             talk.note(&Note(text.concat(), 1))?;
         }
         let mut parts: Vec<&[u8]> = Vec::new();
@@ -195,9 +189,7 @@ impl Extraction {
                 let text = [b"warning:  ", &archive[..], end].concat();
                 talk.note(&Note(text, 1))?;
             }
-            raw.iter_mut()
-                .filter(|b| **b == b'\\')
-                .for_each(|b| *b = b'/');
+            raw.iter_mut().filter(|b| **b == b'\\').for_each(|b| *b = b'/');
         }
         let directory = raw.ends_with(b"/");
         if directory && (o.junk || o.freshen) {
@@ -223,9 +215,7 @@ impl Extraction {
         let whole = [name, b"/"].concat();
         let made = match self.through_link(&whole, &whole) {
             Some(note) => Err(note),
-            None => self
-                .dest
-                .directory(name, &whole, self.attributes(o, f, true)),
+            None => self.dest.directory(name, &whole, self.attributes(o, f, true)),
         };
         match made {
             Err(note) => talk.note(&note),
@@ -262,21 +252,13 @@ impl Extraction {
                 }
             };
             let waiting = self.waiting.contains(&name);
-            let present = if waiting {
-                Present::Link(false)
-            } else {
-                place.look()
-            };
+            let present = if waiting { Present::Link(false) } else { place.look() };
             if present == Present::Nothing {
                 return Ok(create.then_some((name, place, present)));
             }
             if let (true, Present::File(time)) = (o.update, present) {
                 // §4.4.6 has times in steps of two seconds.
-                let time = if e.modified.is_none() {
-                    time + (time & 1)
-                } else {
-                    time
-                };
+                let time = if e.modified.is_none() { time + (time & 1) } else { time };
                 if time >= e.time(zone()).unwrap_or_default() {
                     return Ok(None);
                 }
@@ -285,11 +267,7 @@ impl Extraction {
             if let Present::Link(whole) = present {
                 if o.existing != Existing::Replace && o.quiet == 0 && !o.backup {
                     let told = shown(&told, io::stdout().is_terminal());
-                    let end: &[u8] = if whole {
-                        b".\n"
-                    } else {
-                        b" with no real file.\n"
-                    };
+                    let end: &[u8] = if whole { b".\n" } else { b" with no real file.\n" };
                     talk.say(&[&told, b" exists and is a symbolic link", end])?;
                 }
             }

@@ -89,9 +89,7 @@ pub(super) fn list(o: &Options, talk: &mut Talk, survey: &Survey, places: &[usiz
         let e = &f.entry;
         let date = date(e, zone);
         let sealed = e.flags & crypt::ENCRYPTED != 0;
-        let stored = e
-            .compressed
-            .saturating_sub(if sealed { crypt::HEADER } else { 0 });
+        let stored = e.compressed.saturating_sub(if sealed { crypt::HEADER } else { 0 });
         if long {
             write!(
                 talk.out,

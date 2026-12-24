@@ -197,12 +197,7 @@ impl Attributes {
         let mut set = |what: &str, result: Result<()>| {
             if let Err(err) = result {
                 let name = reporting::named(name);
-                let start = [
-                    b"warning:  cannot set the ",
-                    what.as_bytes(),
-                    b" of ",
-                    &name,
-                ];
+                let start = [b"warning:  cannot set the ", what.as_bytes(), b" of ", &name];
                 notes.push(because(&[&start.concat(), b"\n          "], &err, 1));
             }
         };

@@ -468,6 +468,7 @@ impl<W: Write> Writer<'_, W> {
         // The time of a folder says only that its entries changed.
         let archived = m.is_dir() && self.previous.holds(&e.name);
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
+
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
                 Some(fs::symlink_metadata(&p)?)
