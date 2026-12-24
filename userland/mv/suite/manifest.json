@@ -100,6 +100,11 @@
     {"id": "not-a-target", "argv": ["-t", "old", "src/f"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}},
     {"id": "two-into-file", "argv": ["src/f", "other/f", "old"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}},
     {"id": "verbose-replace", "argv": ["--debug", "src/f", "old"], "source": "gnu", "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["old"]},
-    {"id": "bad-backup", "argv": ["--backup=x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "bad-backup", "argv": ["--backup=x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "own-name-backup-force", "argv": ["-bf", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-numbered", "argv": ["--backup=numbered", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-plain", "argv": ["other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-of-source", "argv": ["-b", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-short", "argv": ["--backup=e", "other/x", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]}
   ]
 }

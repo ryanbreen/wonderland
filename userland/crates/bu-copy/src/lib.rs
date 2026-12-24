@@ -2,6 +2,7 @@
 //! basename when targeting a directory). As with bu-walk, callers must keep
 //! the trees stable against concurrent renames during path-based operations.
 #![forbid(unsafe_code)]
+mod attributes;
 mod backup;
 mod failure;
 mod tree;
@@ -25,6 +26,19 @@ pub struct Preserve {
     pub ownership: bool,
     pub timestamps: bool,
     pub links: bool,
+    pub xattr: Xattr,
+}
+/// Whether extended attributes are copied, and what a refusal does.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Xattr {
+    #[default]
+    No,
+    /// Say nothing.
+    Quiet,
+    /// Say so, unless the file system has no such attributes.
+    Report,
+    /// Fail.
+    Require,
 }
 impl Preserve {
     pub const BASIC: Self = Self {
@@ -32,9 +46,11 @@ impl Preserve {
         ownership: true,
         timestamps: true,
         links: false,
+        xattr: Xattr::No,
     };
     pub const ALL: Self = Self {
         links: true,
+        xattr: Xattr::Report,
         ..Self::BASIC
     };
 }
@@ -88,6 +104,8 @@ pub struct Options {
     pub one_file_system: bool,
     pub copy_contents: bool,
     pub report: Option<Report>,
+    /// Told of a problem that is no failure.
+    pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
     pub debug: bool,
     /// Only clone, which no system here offers.
@@ -107,6 +125,9 @@ pub struct Options {
     /// For cp, unlink and recreate only if opening the destination fails.
     /// For mv, -f also suppresses the protected destination prompt.
     pub force: bool,
+    /// The one source and the destination have the names that the user typed,
+    /// so -bf of a file to itself asks for its backup.
+    pub named: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -117,6 +138,7 @@ impl Default for Options {
             one_file_system: false,
             copy_contents: false,
             report: None,
+            warn: None,
             debug: false,
             clone: false,
             parents: false,
@@ -130,6 +152,7 @@ impl Default for Options {
             overwrite: Overwrite::Replace,
             update: false,
             force: false,
+            named: false,
         }
     }
 }
@@ -400,15 +423,15 @@ impl Engine {
                     }
                     Some((fs::metadata(to)?.mode() | 0o1000) & bits)
                 };
-                restore.push((to, meta, mode));
+                restore.push((from, to, meta, mode));
             }
             self.operand(src, dst, &mut confirm, false)
         })();
-        for (to, meta, mode) in restore.into_iter().rev() {
+        for (from, to, meta, mode) in restore.into_iter().rev() {
             if let Some(bits) = mode.filter(|_| !self.options.preserve.mode) {
                 fs::set_permissions(to, fs::Permissions::from_mode(bits))?;
             }
-            self.attributes(to, meta)?;
+            self.attributes(from, to, meta)?;
         }
         result
     }
@@ -455,8 +478,8 @@ impl Engine {
             self.tree(src, dst, Some(confirm))?;
             return Ok(Outcome::Done { backup: None });
         }
-        let named = meta.is_file() || meta.is_symlink();
-        if copying && self.options.force && named && src == dst {
+        let kind = meta.is_file() || meta.is_symlink();
+        if copying && self.options.named && self.options.force && kind && src == dst {
             // cp -bf of a file to itself makes its backup. The backup's name is
             // an ordinary destination, so a link there is written through.
             if let Some(path) = self.options.backup.name(dst)? {
@@ -613,6 +636,10 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|key| self.destinations.contains(key))
             {
+                // A file under its own name is no second source for it.
+                if operand.as_ref() == entry(src).ok().as_ref() {
+                    return Err(same_file(src, dst));
+                }
                 return Err(refuse());
             }
             let through = target.is_symlink()
@@ -727,8 +754,14 @@ impl Engine {
                     open(src)?;
                 }
                 if let Some(b) = lookup(path)? {
+                    if id(&b) == id(m) {
+                        let kept = if moving { "moved" } else { "copied" };
+                        let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+                        let text =
+                            format!("backing up {to} might destroy source;  {from} not {kept}");
+                        return Err(said(io::ErrorKind::InvalidInput, text));
+                    }
                     if self.destinations.contains(&entry(path)?)
-                        || id(&b) == id(m)
                         || id(&b) == id(target)
                         || id(&b) == id(&fs::symlink_metadata(src)?)
                     {
@@ -883,7 +916,7 @@ impl Engine {
                     .open(dst)
                     .map_err(refused)?;
             }
-            return self.attributes(dst, m);
+            return self.attributes(src, dst, m);
         }
         if operation == Operation::AttributesOnly
             && exists
@@ -985,56 +1018,7 @@ impl Engine {
             };
             transfer(&mut input, &mut output, self.holes(m))?;
         }
-        self.attributes(dst, m)
-    }
-
-    fn attributes(&self, dst: &Path, m: &Metadata) -> io::Result<()> {
-        let p = self.options.preserve;
-        let (owner, group, mut mode) = match self.options.operation {
-            Operation::Install { mode, owner, group } => (owner, group, Some(mode)),
-            _ => (
-                p.ownership.then(|| m.uid()),
-                p.ownership.then(|| m.gid()),
-                p.mode.then(|| m.mode() & 0o7777),
-            ),
-        };
-        if owner.is_some() || group.is_some() {
-            let change = if m.is_symlink() {
-                unix::lchown(dst, owner, group)
-            } else {
-                unix::chown(dst, owner, group)
-            };
-            if let Err(e) = change {
-                if matches!(self.options.operation, Operation::Install { .. }) {
-                    return Err(io::Error::new(e.kind(), OwnershipError(e)));
-                }
-                // Only implicit preservation can tolerate unprivileged EPERM.
-                if e.raw_os_error() != Some(bu_sys::errno::EPERM) || bu_sys::user_ids().1 == 0 {
-                    let name = self.shown(dst);
-                    return Err(failed(e, || {
-                        format!("failed to preserve ownership for {name}")
-                    }));
-                }
-                mode = mode.map(|bits| bits & !0o6000);
-            }
-        }
-        // Changing ownership can clear set-ID bits.
-        if let Some(bits) = mode.filter(|_| !m.is_symlink()) {
-            fs::set_permissions(dst, fs::Permissions::from_mode(bits)).map_err(|e| {
-                let name = self.shown(dst);
-                failed(e, || format!("setting permissions for {name}"))
-            })?;
-        }
-        if p.timestamps {
-            bu_sys::set_file_times(
-                dst,
-                (m.atime(), m.atime_nsec()),
-                (m.mtime(), m.mtime_nsec()),
-                m.is_symlink(),
-            )
-            .map_err(|e| failed(e, || format!("preserving times for {}", self.shown(dst))))?;
-        }
-        Ok(())
+        self.attributes(src, dst, m)
     }
 }
 

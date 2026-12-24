@@ -17,7 +17,10 @@ Copy links as links, follow operand links only or follow all links. Use -d
 to retain link relationships without following links.
 .TP
 .B \-p, \-\-preserve[=LIST]
-Keep mode, ownership and timestamps. LIST can also name links or all. Use
+Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all.
+The mode includes the access control list, acl(5). Extended attributes are copied
+with xattr, all, and -a: a file system that refuses one makes cp fail with
+xattr, only gives a message with all, and goes unmentioned with -a. Use
 --no-preserve=LIST to drop attributes. With --no-preserve=mode, new files and
 directories get the default permissions instead of those of the source.
 .TP
@@ -53,9 +56,12 @@ Use DIR as the destination directory or treat DEST as the exact output
 name.
 .TP
 .B \-b, \-\-backup[=CONTROL], \-S TEXT
-Save replaced entries. Choose simple or numbered backups. Set the simple
-suffix with -S. With -f too, cp of a file to itself makes its backup. If the
-backup's name is a symbolic link then, cp writes to the file it leads to.
+Save replaced entries. CONTROL is none or off, simple or never, existing or nil,
+or numbered or t, and may be shortened. Set the simple suffix with -S. With -f
+too, cp of a file to its own name makes its backup. If the backup's name is a
+symbolic link then, cp writes to the file it leads to. This needs exactly that
+file and that name: a file found under its own name in the DIR that it is copied
+to is an error, and the backup made before it stays.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
@@ -69,8 +75,15 @@ copied, and then cp reports the problem and ends with status 1. If the
 destination was there before, it is part of the source, so its earlier contents
 are copied into it too.
 Two sources that are the same directory are copied once, unless -L or -H is given.
-Bare --reflink and --reflink=always fail and change nothing. Explicit --preserve=context and
---preserve=xattr are rejected. Combining --backup with --no-clobber fails.
+Bare --reflink and --reflink=always fail and change nothing. --preserve=context
+is an error, as it is for the original without SELinux. The attributes that
+xattr.conf(5) leaves out by default are not copied, but cp does not read
+/etc/xattr.conf. Where a file system cannot keep an access control list, cp gives the
+file's group only what the list allowed it, and the original gives it all that the
+list's mask allows. With --no-preserve=mode, a new file in a directory with a default
+access control list keeps what that list gives it. A backup that would replace a file
+that the same command just made is refused; the original replaces it.
+--keep-directory-symlink is not supported. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .SH EXAMPLE

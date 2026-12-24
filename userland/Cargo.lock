@@ -974,10 +974,13 @@ version = "0.1.0"
 name = "bu-copy"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
+ "bu-choice",
  "bu-diag",
  "bu-quote",
  "bu-sys",
  "bu-walk",
+ "bu-xattr",
 ]
 
 [[package]]

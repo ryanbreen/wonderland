@@ -147,7 +147,7 @@ impl Engine {
                             fs::set_permissions(&out, fs::Permissions::from_mode(mode))?
                         }
                     }
-                    self.attributes(&out, &m)?;
+                    self.attributes(path, &out, &m)?;
                 }
                 Event::Leaf(node) => {
                     let m = if node.symlink {
@@ -161,7 +161,7 @@ impl Engine {
                     if lookup(&out)?.is_none() {
                         let m = fs::metadata(path)?;
                         fs::create_dir(&out).map_err(|e| self.cannot_create(path, &out, &m, e))?;
-                        self.attributes(&out, &m)?;
+                        self.attributes(path, &out, &m)?;
                     }
                 }
                 _ => return Err(invalid("cycle or traversal boundary")),
@@ -226,6 +226,7 @@ impl Engine {
         let payload = stage.join("payload");
         let mut copier = Self::new(Options {
             preserve: Preserve::ALL,
+            warn: self.options.warn,
             ..Options::recursive()
         });
         copier.stage = Some((payload.clone(), dst.to_owned()));
