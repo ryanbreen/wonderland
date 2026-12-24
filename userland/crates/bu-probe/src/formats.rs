@@ -3,7 +3,7 @@
 //! published formats: XFS Algorithms and Data Structures, the btrfs on-disk
 //! format, the LUKS1 and LUKS2 specifications, the exFAT specification, and the
 //! kernel's documentation of erofs, f2fs, md, and dm-verity.
-use crate::{label, signature, u16at, u32at, uuid, Signature};
+use crate::{Signature, label, signature, u16at, u32at, uuid};
 use std::io::{self, Read, Seek, SeekFrom};
 
 fn u64at(b: &[u8], i: usize) -> u64 {
@@ -113,8 +113,8 @@ pub(crate) fn find(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Resul
     Ok(found)
 }
 
-/// The header of a GUID partition table, where its two checksums are right and
-/// it describes this disk and no larger one.
+/// The header of a GUID partition table. It is damaged unless its two
+/// checksums are right and it describes this disk and no larger one.
 pub(crate) fn gpt(
     f: &mut (impl Read + Seek),
     sector: u64,
@@ -124,37 +124,44 @@ pub(crate) fn gpt(
     let Some(b) = read(f, size, offset, sector as usize)? else {
         return Ok(None);
     };
-    let (len, sum) = (u32at(&b, 12) as usize, u32at(&b, 16));
-    let head = b.get(..len).filter(|_| len >= 92);
-    let Some(mut head) = head
-        .map(<[u8]>::to_vec)
-        .filter(|h| h.starts_with(b"EFI PART"))
-    else {
-        return Ok(None);
-    };
-    head[16..20].fill(0);
-    let sectors = size / sector;
-    let (first, last) = (u64at(&b, 40), u64at(&b, 48));
-    if bu_crc::crc32(0, &head) != sum
-        || u64at(&b, 24) != offset / sector
-        || first > last
-        || last >= sectors
-    {
-        return Ok(None);
-    }
-    // 128 entries of 128 bytes, or more in a table that is made to grow.
-    let entries = u64::from(u32at(&b, 80)) * u64::from(u32at(&b, 84));
-    let at = u64at(&b, 72).saturating_mul(sector);
-    if entries == 0 || entries > 4 << 20 {
-        return Ok(None);
-    }
-    let table = read(f, size, at, entries as usize)?;
-    if table.is_none_or(|table| bu_crc::crc32(0, &table) != u32at(&b, 88)) {
+    if !b.starts_with(b"EFI PART") {
         return Ok(None);
     }
     let mut s = signature("gpt", offset, &b[..8]);
     s.uuid = uuid(&b[56..], true);
+    s.damaged = !gpt_is_whole(f, &b, sector, offset, size)?;
     Ok(Some(s))
+}
+
+fn gpt_is_whole(
+    f: &mut (impl Read + Seek),
+    b: &[u8],
+    sector: u64,
+    offset: u64,
+    size: u64,
+) -> io::Result<bool> {
+    let (len, sum) = (u32at(b, 12) as usize, u32at(b, 16));
+    let Some(head) = b.get(..len).filter(|_| len >= 92) else {
+        return Ok(false);
+    };
+    let mut head = head.to_vec();
+    head[16..20].fill(0);
+    let sectors = size / sector;
+    let (first, last) = (u64at(b, 40), u64at(b, 48));
+    // 128 entries of 128 bytes, or more in a table that is made to grow.
+    let entries = u64::from(u32at(b, 80)) * u64::from(u32at(b, 84));
+    if bu_crc::crc32(0, &head) != sum
+        || u64at(b, 24) != offset / sector
+        || first > last
+        || last >= sectors
+        || entries == 0
+        || entries > 4 << 20
+    {
+        return Ok(false);
+    }
+    let at = u64at(b, 72).saturating_mul(sector);
+    let table = read(f, size, at, entries as usize)?;
+    Ok(table.is_some_and(|table| bu_crc::crc32(0, &table) == u32at(b, 88)))
 }
 
 /// LUKS1 and LUKS2. The second header of LUKS2 is at one of nine places.

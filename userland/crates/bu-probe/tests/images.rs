@@ -144,6 +144,19 @@ fn both_partition_table_headers_and_protective_record() {
     assert_eq!(holds(&one), ["gpt"]);
     one[last as usize * 512 - 512] ^= 1;
     assert_eq!(holds(&one), ["PMBR"]);
+    // wipefs still finds both, and a header by itself.
+    for (b, expected) in [
+        (one.clone(), &["gpt", "gpt", "PMBR"][..]),
+        (image(&[(512, b"EFI PART")]), &["gpt"]),
+    ] {
+        let mut f = Cursor::new(b);
+        let found = probe(&mut f).unwrap();
+        assert_eq!(kinds(&found), expected);
+        for sig in found {
+            erase(&mut f, &sig).unwrap();
+        }
+        assert!(!f.get_ref().windows(8).any(|w| w == b"EFI PART"));
+    }
     // Another table's record rules the GPT out.
     let mut other = b.clone();
     other[450] = 0x83;

@@ -74,7 +74,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 use bu_mount::Mount;
-use std::{ffi::OsStr, fs::File, os::unix::ffi::OsStrExt, path::Path};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 
 /// What this asks of the kernel.
 trait System {
@@ -88,6 +93,17 @@ trait System {
     fn free_loop(&mut self, device: &OsStr) -> io::Result<()>;
     /// The loop device that shows a file, if there is just one.
     fn loop_of(&self, file: &Path) -> Option<OsString>;
+    // These look at the path itself, which can take forever where a server is
+    // gone. So nothing else here does.
+    fn resolve(&self, path: &OsStr) -> io::Result<PathBuf> {
+        std::fs::canonicalize(path)
+    }
+    fn is_directory(&self, path: &OsStr) -> bool {
+        Path::new(path).is_dir()
+    }
+    fn is_absent(&self, path: &OsStr) -> bool {
+        Path::new(path).symlink_metadata().is_err()
+    }
 }
 
 struct Kernel;
@@ -237,7 +253,9 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         let mut read_only = false;
         if !has("fake") {
             if let Err(e) = system.unmount(&row.target, flags) {
-                let busy = e.kind() == io::ErrorKind::ResourceBusy && has("read-only");
+                // What is not in the table would lose options such as nosuid.
+                let known = !row.kind.is_empty();
+                let busy = e.kind() == io::ErrorKind::ResourceBusy && has("read-only") && known;
                 read_only = busy && system.read_only(row).is_ok();
                 if !read_only {
                     let error = match e.kind() {
@@ -281,11 +299,15 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             Err(_) => m.id != row.id,
         };
         let went = before.iter().filter(|m| m.target == row.target);
-        let Some(source) = went.rev().find(|m| !stays(m)).map(|m| &m.source) else {
+        let Some(went) = went.rev().find(|m| !stays(m)) else {
             return Ok(true);
         };
+        let source = &went.source;
         let number = source.as_bytes().strip_prefix(b"/dev/loop");
-        if number.is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit)) {
+        let named = number.is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit));
+        // The node of a loop device can have any name.
+        let numbered = went.device.is_some_and(|(major, _)| major == LOOP);
+        if named || numbered && Path::new(source).is_absolute() {
             if let Err(e) = system.free_loop(source) {
                 // A device that frees itself with its mount is gone already.
                 if e.raw_os_error() != Some(NO_DEVICE) {
@@ -308,47 +330,53 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
     let mut code = 0;
     for &arg in &p.operands {
         let table = system.mounts();
-        let (full, unresolved) = if has("no-canonicalize") {
+        let on = |path: &OsStr| {
+            let mut rows = table.as_deref().unwrap_or_default().iter();
+            rows.rposition(|m| Path::new(&m.target) == Path::new(path))
+        };
+        let literal = has("no-canonicalize");
+        // The table holds real paths, so one that it has needs no look.
+        let known = Path::new(arg).is_absolute() && on(arg).is_some();
+        let (full, unresolved) = if literal || known {
             (None, None)
         } else {
-            match std::fs::canonicalize(arg) {
+            match system.resolve(arg) {
                 Ok(full) => (Some(full), None),
                 Err(e) => (None, Some(e)),
             }
         };
         let target = full.as_deref().map(Path::as_os_str).unwrap_or(arg);
-        let directory = Path::new(target).is_dir();
-        let rows = match table {
+        let directory = || !literal && system.is_directory(target);
+        let named = Mount {
+            target: target.to_owned(),
+            ..Mount::default()
+        };
+        let rows = match &table {
             Ok(rows) => rows,
             // /proc may have gone with an operand before this one.
-            Err(_) if directory && !everywhere && !recursive => {
-                let named = Mount {
-                    target: target.to_owned(),
-                    ..Mount::default()
-                };
+            Err(_) if !everywhere && !recursive && (literal || directory()) => {
                 if !detach(system, out, &named)? {
                     code += FAILED;
                 }
                 continue;
             }
             Err(e) => {
-                let error = bu_diag::file_error(&e);
+                let error = bu_diag::file_error(e);
                 say(&[arg.as_bytes(), b": umount failed: ", error.as_bytes(), b"."])?;
                 code += FAILED;
                 continue;
             }
         };
-        let on = |path: &OsStr| rows.iter().rposition(|m| m.target == path);
         let of = |source: &OsStr| rows.iter().rposition(|m| m.source == source);
         // A directory is no source, unless the options ask for its name in the table.
-        let listed = everywhere || !recursive && !directory;
-        let by_source = || of(arg).filter(|_| listed);
+        let listed = || everywhere || !recursive && !directory();
+        let by_source = || of(arg).filter(|_| listed());
         // The name of an image stands for the loop device that shows it.
         let by_image = || {
-            let image = full.as_deref().filter(|full| listed && full.is_file())?;
+            let image = full.as_deref().filter(|full| listed() && full.is_file())?;
             of(&system.loop_of(image)?)
         };
-        let absent = || Path::new(target).symlink_metadata().is_err();
+        let absent = || system.is_absent(target);
         let Some(i) = on(target).or_else(by_source).or_else(by_image) else {
             if everywhere || recursive {
                 if !has("quiet") {
@@ -361,6 +389,14 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
             if has("fake") {
                 if has("verbose") {
                     say(&[arg.as_bytes(), b" unmounted"])?;
+                }
+                continue;
+            }
+            // The path as it is given can lead to a mount all the same, which
+            // the kernel finds out.
+            if literal {
+                if !detach(system, out, &named)? {
+                    code += FAILED;
                 }
                 continue;
             }
@@ -388,7 +424,7 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         }
         if !everywhere && !recursive {
             let mut row = rows[i].clone();
-            if directory && !looked_up && Path::new(arg).is_absolute() {
+            if !looked_up && Path::new(arg).is_absolute() && directory() {
                 row.source.clear();
             }
             if !detach(system, out, &row)? {
@@ -405,10 +441,10 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
         let mut left: Vec<usize> = if everywhere {
             (0..rows.len()).rev().filter(same).collect()
         } else {
-            bu_mount::descendants(&rows, lowest(&rows, i))
+            bu_mount::descendants(rows, lowest(rows, i))
         };
         if everywhere && recursive {
-            let below = |&start| bu_mount::descendants(&rows, start);
+            let below = |&start| bu_mount::descendants(rows, start);
             left = left.iter().flat_map(below).collect();
         }
         let mut seen = vec![false; rows.len()];
@@ -430,12 +466,15 @@ fn dispatch(p: &Parsed<'_>, out: &mut impl Write, system: &mut impl System) -> i
 
 /// What a mount that cannot be detached adds to the exit status.
 const FAILED: u32 = 32;
+/// The major number of loop devices.
+const LOOP: u64 = 7;
 /// ENXIO, which a loop device without a file answers.
 const NO_DEVICE: i32 = 6;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     /// A kernel with a table of its own, which finds mounts as the real one does.
     struct Fake {
@@ -444,6 +483,8 @@ mod tests {
         busy: bool,
         /// The path that the table is read below.
         proc: Option<&'static str>,
+        /// How often a path was looked at.
+        looks: Cell<u32>,
     }
     impl Fake {
         fn new(table: &[u8]) -> Self {
@@ -452,6 +493,7 @@ mod tests {
                 calls: Vec::new(),
                 busy: false,
                 proc: None,
+                looks: Cell::new(0),
             }
         }
         /// The mount that a path leads to.
@@ -513,6 +555,18 @@ mod tests {
             let image = file.ends_with("Cargo.toml");
             image.then(|| "/dev/loop3".into())
         }
+        fn resolve(&self, path: &OsStr) -> io::Result<PathBuf> {
+            self.looks.set(self.looks.get() + 1);
+            std::fs::canonicalize(path)
+        }
+        fn is_directory(&self, path: &OsStr) -> bool {
+            self.looks.set(self.looks.get() + 1);
+            Path::new(path).is_dir()
+        }
+        fn is_absent(&self, path: &OsStr) -> bool {
+            self.looks.set(self.looks.get() + 1);
+            Path::new(path).symlink_metadata().is_err()
+        }
     }
 
     const TABLE: &[u8] = b"1 0 0:1 / /a rw - ufs x rw\n2 1 0:2 / /a/b rw,noexec - ufs y rw\n\
@@ -552,6 +606,26 @@ mod tests {
                 ),
                 "{args:?}"
             );
+        }
+    }
+
+    /// A look at a mount whose server is gone does not come back.
+    #[test]
+    fn a_dead_mount_goes_without_a_look_at_it() {
+        for (args, status, expected) in [
+            (&["-f", "/c"][..], 0, &["/c 1"][..]),
+            (&["-l", "/c"], 0, &["/c 2"]),
+            (&["-fc", "/c/"], 0, &["/c 1"]),
+            (&["-dc", "/./l"], 0, &["/l 0", "free /dev/loop3"]),
+            // The kernel knows where a path leads that the table does not have.
+            (&["-fc", "link", "/none"], 32 + 32, &["link 1", "/none 1"]),
+            (&["-qc", "/none"], 32, &["/none 0"]),
+        ] {
+            let mut fake = Fake::new(TABLE);
+            let found = fake.run(args);
+            let expected: Vec<_> = expected.iter().map(ToString::to_string).collect();
+            assert_eq!((found, &fake.calls), (status, &expected), "{args:?}");
+            assert_eq!(fake.looks.get(), 0, "{args:?}");
         }
     }
 

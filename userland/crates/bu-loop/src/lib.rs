@@ -130,6 +130,8 @@ pub struct Device {
     pub path: PathBuf,
     /// Its directory under /sys/block, when there is one.
     sys: Option<PathBuf>,
+    /// The device number of its node, when there is one.
+    node: Option<(u64, u64)>,
     /// The kernel has the device, but /dev does not.
     pub lost: bool,
     pub status: Option<Status>,
@@ -142,18 +144,19 @@ impl Loops<'_> {
 
     pub fn device(&mut self, path: PathBuf) -> Device {
         let node = fs::metadata(self.under(&path)).ok();
+        let block = node.as_ref().filter(|node| node.file_type().is_block_device());
+        let id = block.map(|node| bu_mount::device(node.rdev()));
         let sys = match standard(&path) {
             Some((name, _)) => self.root.join("sys/block").join(name),
             // A device node with another name or in another place.
             None => {
-                let id = node.as_ref().filter(|node| node.file_type().is_block_device()).map(MetadataExt::rdev);
-                let (major, minor) = bu_mount::device(id.unwrap_or(0));
+                let (major, minor) = id.unwrap_or_default();
                 self.root.join(format!("sys/dev/block/{major}:{minor}"))
             }
         };
         let sys = Some(sys).filter(|sys| sys.join("dev").exists());
         let status = self.kernel.status(&path).ok();
-        Device { lost: node.is_none() && sys.is_some(), path, sys, status }
+        Device { lost: node.is_none() && sys.is_some(), path, sys, node: id, status }
     }
 
     /// The devices in use, in order of their numbers.
@@ -219,17 +222,32 @@ impl Loops<'_> {
         found
     }
 
+    /// The name in /dev that a link to a loop device stands for. Any other
+    /// name stays as it is.
+    fn resolved(&self, device: &Path) -> PathBuf {
+        let real = fs::canonicalize(self.under(device)).ok();
+        let real = real.and_then(|real| Some(Path::new("/").join(real.strip_prefix(self.root).ok()?)));
+        real.filter(|real| standard(real).is_some()).unwrap_or_else(|| device.to_owned())
+    }
+
     /// A device for this part of `file`, to mount: `device`, or the one that
-    /// shows it already, or an unused one. Among several that show it, one of
-    /// `mounted` comes first, since a filesystem must not be mounted from two.
+    /// shows it already, or an unused one. `mounted` gives the devices that
+    /// are mounted now.
+    ///
+    /// Several processes can do this at once. Each one first holds a device
+    /// that shows the file, and then looks for others. Of two that hold
+    /// different devices, the one that looks last sees both, so it lets go of
+    /// its own and starts again.
     pub fn share(
         &mut self,
         device: Option<&Path>,
         file: &Path,
         setup: &Setup,
-        mounted: &[(u64, u64)],
+        mounted: &dyn Fn() -> Vec<(u64, u64)>,
     ) -> Result<Held, NoDevice> {
         let part = (setup.offset, setup.size_limit);
+        let device = device.map(|device| self.resolved(device));
+        let mut reason = NoDevice::Failed(io::ErrorKind::ResourceBusy.into());
         // Another process can take the free device first, attach the file
         // meanwhile, or let go of the device that shows it.
         for pause in 0..16 {
@@ -238,41 +256,65 @@ impl Loops<'_> {
                 std::thread::sleep(std::time::Duration::from_millis(millis));
             }
             let mut shown = self.overlapping(file, part.0, part.1);
-            if !shown.is_empty() {
+            let attach = shown.is_empty();
+            let (path, open) = if attach {
+                let path = match &device {
+                    Some(device) => {
+                        // A failure shows when the device does not open.
+                        if let Some((_, n)) = standard(device) {
+                            let _ = self.kernel.add_device(n);
+                        }
+                        device.clone()
+                    }
+                    None => self.free().map_err(NoDevice::Failed)?,
+                };
+                match self.kernel.attach(&path, file, setup) {
+                    Ok(open) => (path, open),
+                    Err(Refused::Attach(e)) if device.is_none() && e.kind() == io::ErrorKind::ResourceBusy => continue,
+                    Err(Refused::Open(e) | Refused::Attach(e)) => return Err(NoDevice::Failed(e)),
+                }
+            } else {
                 if device.is_some() || shown.iter().any(|other| other.part() != part) {
                     return Err(NoDevice::Overlap);
                 }
-                let first = shown.iter().position(|other| other.id().is_some_and(|id| mounted.contains(&id)));
-                let other = shown.swap_remove(first.unwrap_or(0));
-                let open = self.kernel.open(&other.path).map_err(NoDevice::Failed)?;
-                if self.overlapping(file, part.0, part.1).iter().any(|now| now.path == other.path && now.part() == part)
-                {
-                    return Ok(Held { device: other.path, _open: open });
-                }
-                continue;
-            }
-            let path = match device {
-                Some(device) => {
-                    // A failure shows when the device does not open.
-                    if let Some((_, n)) = standard(device) {
-                        let _ = self.kernel.add_device(n);
-                    }
-                    device.to_owned()
-                }
-                None => self.free().map_err(NoDevice::Failed)?,
+                let Some(n) = common(&shown, mounted) else {
+                    reason = NoDevice::Overlap;
+                    continue;
+                };
+                let path = shown.swap_remove(n).path;
+                let open = self.kernel.open(&path).map_err(NoDevice::Failed)?;
+                (path, open)
             };
-            match self.kernel.attach(&path, file, setup) {
-                Ok(open) => {
-                    if self.overlapping(file, part.0, part.1).iter().all(|other| other.path == path) {
-                        return Ok(Held { device: path, _open: open });
-                    }
-                }
-                Err(Refused::Attach(e)) if device.is_none() && e.kind() == io::ErrorKind::ResourceBusy => {}
-                Err(Refused::Open(e) | Refused::Attach(e)) => return Err(NoDevice::Failed(e)),
+            let ours = self.device(path.clone());
+            let shown = self.overlapping(file, part.0, part.1);
+            let agreed = if attach {
+                shown.iter().all(|other| other.is(&ours))
+            } else {
+                shown.iter().all(|other| other.part() == part)
+                    && common(&shown, mounted).is_some_and(|n| shown[n].is(&ours))
+            };
+            if agreed {
+                return Ok(Held { device: path, _open: open });
             }
         }
-        Err(NoDevice::Failed(io::ErrorKind::ResourceBusy.into()))
+        Err(reason)
     }
+}
+
+/// Which of the devices that show the same part of a file all of its mounts
+/// use: the only one, or the one that is mounted, since a filesystem must not
+/// be mounted from two. Of several that are not mounted, one with AUTOCLEAR
+/// belongs to a mount that has just started, and which of them stays is not
+/// known yet. Without any such, somebody attached them all by hand, and the
+/// first one serves.
+fn common(shown: &[Device], mounted: &dyn Fn() -> Vec<(u64, u64)>) -> Option<usize> {
+    if shown.len() < 2 {
+        return (!shown.is_empty()).then_some(0);
+    }
+    let mounted = mounted();
+    let on = |device: &Device| device.id().is_some_and(|id| mounted.contains(&id));
+    let by_hand = |device: &Device| !device.flag("loop/autoclear", loopdev::AUTOCLEAR);
+    shown.iter().position(on).or_else(|| shown.iter().all(by_hand).then_some(0))
 }
 
 /// A device that shows a file, open so that it stays until it is mounted.
@@ -297,9 +339,20 @@ impl Device {
 
     /// Its own device number.
     pub fn id(&self) -> Option<(u64, u64)> {
-        let text = String::from_utf8(self.attribute("dev")?).ok()?;
-        let (major, minor) = text.trim().split_once(':')?;
-        Some((major.parse().ok()?, minor.parse().ok()?))
+        let listed = || {
+            let text = String::from_utf8(self.attribute("dev")?).ok()?;
+            let (major, minor) = text.trim().split_once(':')?;
+            Some((major.parse().ok()?, minor.parse().ok()?))
+        };
+        listed().or(self.node)
+    }
+
+    /// Whether the other is the same device, whatever name either has.
+    pub fn is(&self, other: &Self) -> bool {
+        match (self.id(), other.id()) {
+            (Some(one), Some(two)) => one == two,
+            _ => self.path == other.path,
+        }
     }
 
     pub fn attribute(&self, name: &str) -> Option<Vec<u8>> {

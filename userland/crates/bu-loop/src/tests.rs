@@ -8,6 +8,8 @@ struct Fake {
     attached: BTreeMap<u32, Status>,
     /// Another process that attaches the file to loop3 right after us, once.
     rival: bool,
+    /// One that attaches it to this device right before we open another.
+    late: Option<u32>,
     /// Devices that go away when they are opened.
     vanishing: BTreeSet<u32>,
     attaches: u32,
@@ -24,17 +26,18 @@ impl Fake {
         }
         fs::write(root.join("img"), vec![0; 8192]).unwrap();
         let root = fs::canonicalize(root).unwrap();
-        Self { root, attached: BTreeMap::new(), rival: false, vanishing: BTreeSet::new(), attaches: 0 }
+        Self { root, attached: BTreeMap::new(), rival: false, late: None, vanishing: BTreeSet::new(), attaches: 0 }
     }
     fn add(&mut self, n: u32, offset: u64, size_limit: u64) {
         let node = fs::metadata(self.root.join("img")).unwrap();
-        let status = Status { device: node.dev(), inode: node.ino(), offset, size_limit, ..Status::default() };
+        let flags = loopdev::AUTOCLEAR;
+        let status = Status { device: node.dev(), inode: node.ino(), offset, size_limit, flags, ..Status::default() };
         self.attached.insert(n, status);
     }
     fn share(&mut self, device: Option<&str>, part: (u64, u64), mounted: &[(u64, u64)]) -> Result<PathBuf, NoDevice> {
         let (root, setup) = (self.root.clone(), Setup { offset: part.0, size_limit: part.1, ..Setup::default() });
         let mut loops = Loops { root: &root, kernel: self };
-        loops.share(device.map(Path::new), &root.join("img"), &setup, mounted).map(|held| held.device)
+        loops.share(device.map(Path::new), &root.join("img"), &setup, &|| mounted.to_vec()).map(|held| held.device)
     }
 }
 impl Drop for Fake {
@@ -67,6 +70,9 @@ impl Kernel for Fake {
     fn open(&mut self, device: &Path) -> io::Result<File> {
         if self.vanishing.remove(&number_of(device)) {
             self.attached.remove(&number_of(device));
+        }
+        if let Some(n) = self.late.take() {
+            self.add(n, 0, 0);
         }
         File::open(&self.root)
     }
@@ -108,6 +114,17 @@ fn a_file_is_shown_by_one_device() {
     fake.add(1, 0, 0);
     fake.add(3, 0, 0);
     assert_eq!(fake.share(None, (0, 0), &[(8, 1), (7, 3)]).unwrap(), device(3));
+    // Of two that somebody attached by hand, the first.
+    fake.attached.values_mut().for_each(|status| status.flags = 0);
+    assert_eq!(fake.share(None, (0, 0), &[]).unwrap(), device(1));
+}
+
+#[test]
+fn a_link_to_a_device_is_that_device() {
+    let mut fake = Fake::new("link");
+    std::os::unix::fs::symlink("loop2", fake.root.join("dev/mine")).unwrap();
+    assert_eq!(fake.share(Some("/dev/mine"), (0, 0), &[]).unwrap(), PathBuf::from("/dev/loop2"));
+    assert_eq!(fake.attaches, 1);
 }
 
 #[test]
@@ -119,4 +136,14 @@ fn a_race_for_the_file_ends_with_one_device() {
     // One that lets go of the file before it is held is no use.
     fake.vanishing.insert(3);
     assert_eq!(fake.share(None, (0, 0), &[]).unwrap(), PathBuf::from("/dev/loop0"));
+}
+
+/// While two mounts have a device each, a third must not keep one of them.
+#[test]
+fn a_third_mount_does_not_settle_a_race() {
+    let mut fake = Fake::new("third");
+    fake.add(0, 0, 0);
+    fake.late = Some(3);
+    assert!(matches!(fake.share(None, (0, 0), &[]), Err(NoDevice::Overlap)));
+    assert_eq!(fake.share(None, (0, 0), &[(7, 3)]).unwrap(), PathBuf::from("/dev/loop3"));
 }

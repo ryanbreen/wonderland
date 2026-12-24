@@ -64,7 +64,8 @@ Omit missing mount diagnostics
 Report successful detachments
 .TP
 .B \-c, \-\-no\-canonicalize
-Use literal target paths
+Use literal target paths, and do not look at them first. A link or a relative path
+goes to the kernel as it is.
 .TP
 .B \-\-fake
 Resolve targets without detaching
@@ -93,8 +94,14 @@ from the table, detach what lies on top of a mount that another one covers, even
 that is a mount of something else. A source whose directory has a later mount on it is
 refused. This is the same in other versions.
 .PP
+A mount whose server is gone can block whoever looks at it. With \-f, \-l, or \-c,
+umount does not look at a target before the kernel is asked, if it is given by the
+absolute path that the mount table has. Any other target needs \-c for that.
+.PP
 Without /proc, only directories can be detached, and not with \-A or \-R. So umount
 \-l /proc /sys detaches both, where other versions leave the second.
+.PP
+\-r leaves a busy mount as it is if the mount table does not have the path given.
 .PP
 Mount and filesystem tables are limited to 1 MiB and 16384 entries.
 .SH HOSTS

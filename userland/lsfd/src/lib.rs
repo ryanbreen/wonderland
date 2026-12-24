@@ -12,7 +12,7 @@ use std::{
     process::ExitCode,
 };
 const DEFAULT: &str = "COMMAND,PID,USER,ASSOC,XMODE,TYPE,SOURCE,MNTID,INODE,NAME";
-const COLUMNS:&str="COMMAND PID UID USER ASSOC FD MODE XMODE TYPE STTYPE SOURCE MAJ:MIN MNTID INODE NAME KNAME POS SIZE DELETED SOCK.PROTONAME SOCK.LISTENING SOCK.STATE";
+const COLUMNS: &str = "COMMAND PID UID USER ASSOC FD MODE XMODE TYPE STTYPE SOURCE MAJ:MIN MNTID INODE NAME KNAME POS SIZE DELETED SOCK.PROTONAME SOCK.LISTENING SOCK.STATE";
 const NUMBERS: [&str; 7] = ["PID", "UID", "FD", "MNTID", "INODE", "POS", "SIZE"];
 fn column(word: &[u8]) -> io::Result<String> {
     COLUMNS
@@ -21,6 +21,7 @@ fn column(word: &[u8]) -> io::Result<String> {
         .map(String::from)
         .ok_or_else(|| io::Error::other(bu_mount::columns::UnknownColumn(word.to_vec())))
 }
+const FLAGS: [&str; 2] = ["DELETED", "SOCK.LISTENING"];
 const HELP: &str = "Usage: lsfd [-p PID,...] [-Q EXPR] [-n] [-o LIST] [-r]\nList open files. Compare columns with ==, !=, <, >, or =~ and combine with and, or, and !.";
 
 fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
@@ -43,7 +44,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
                     out,
                     "{}",
                     bu_diag::version_line("lsfd", env!("CARGO_PKG_VERSION"))
-                )
+                );
             }
             b"--pid" => b"p",
             b"--filter" => b"Q",
@@ -80,15 +81,12 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
                         }
                         b'Q' => filters.push(bu_filter::parse(value, &|word| {
                             column(word).map(|name| {
-                                let number = NUMBERS.contains(&name.as_str());
-                                (
-                                    name,
-                                    if number {
-                                        bu_filter::Kind::Number
-                                    } else {
-                                        bu_filter::Kind::Text
-                                    },
-                                )
+                                let kind = match name.as_str() {
+                                    name if NUMBERS.contains(&name) => bu_filter::Kind::Number,
+                                    name if FLAGS.contains(&name) => bu_filter::Kind::Flag,
+                                    _ => bu_filter::Kind::Text,
+                                };
+                                (name, kind)
                             })
                         })?),
                         _ => {
@@ -196,10 +194,12 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
                     "POS" => f.pos.map(|n| n.to_string()).unwrap_or_default(),
                     "SIZE" => f.size.map(|n| n.to_string()).unwrap_or_default(),
                     "INODE" => f.inode.map(|n| n.to_string()).unwrap_or_default(),
-                    "DELETED" => path.ends_with(b" (deleted)").to_string(),
+                    "DELETED" => u8::from(path.ends_with(b" (deleted)")).to_string(),
                     "SOCK.PROTONAME" => protocol.clone(),
                     "SOCK.STATE" => state.into(),
-                    "SOCK.LISTENING" => (state == "listen").to_string(),
+                    "SOCK.LISTENING" if !protocol.is_empty() => {
+                        u8::from(state == "listen").to_string()
+                    }
                     "MODE" | "XMODE" => {
                         let mode = match f.fd.as_bytes().last() {
                             Some(b'r') => "r--",
@@ -222,7 +222,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
                                     Some(l.strip_prefix(b"mnt_id:")?.trim_ascii().to_vec())
                                 })
                             })
-                            .unwrap_or_default()
+                            .unwrap_or_default();
                     }
                     _ => String::new(),
                 }

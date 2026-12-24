@@ -394,6 +394,19 @@ fn complain(parts: &[&[u8]]) -> io::Result<u8> {
     Ok(4)
 }
 
+/// The name and the value in NAME=value, which may be quoted, as in fstab. An
+/// empty value is none.
+fn pair(token: &OsStr) -> Option<(&[u8], &[u8])> {
+    let token = token.as_bytes();
+    let at = token.iter().position(|&b| b == b'=')?;
+    let (name, value) = (&token[..at], &token[at + 1..]);
+    let bare = [b'"', b'\'']
+        .iter()
+        .find_map(|q| value.strip_prefix(&[*q])?.strip_suffix(&[*q]))
+        .unwrap_or(value);
+    (!bare.is_empty()).then_some((name, bare))
+}
+
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let has = |n| p.options.iter().any(|o| o.name == n);
     let opt = |n| {
@@ -440,23 +453,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             return Ok(0);
         }
     }
-    let token = match opt("match-token") {
-        Some(t) if !t.as_bytes().contains(&b'=') || t.as_bytes().ends_with(b"=") => {
-            complain(&[b"-t needs NAME=value pair"])?;
-            writeln!(io::stderr(), "Try 'blkid --help' for more information.")?;
-            return Ok(4);
-        }
-        t => t.map(|t| {
-            // The value may be quoted, as in fstab.
-            let at = t.as_bytes().iter().position(|&b| b == b'=').unwrap_or(0);
-            let (name, value) = (&t.as_bytes()[..at], &t.as_bytes()[at + 1..]);
-            let bare = [b'"', b'\'']
-                .iter()
-                .find_map(|q| value.strip_prefix(&[*q])?.strip_suffix(&[*q]))
-                .unwrap_or(value);
-            (name, bare)
-        }),
-    };
+    let token = opt("match-token").map(pair);
+    if matches!(token, Some(None)) {
+        complain(&[b"-t needs NAME=value pair"])?;
+        writeln!(io::stderr(), "Try 'blkid --help' for more information.")?;
+        return Ok(4);
+    }
+    let token = token.flatten();
     // These two search, and the low-level mode reports on what it is given.
     let token = token.filter(|_| !low);
     let one = has("list-one") && !low;

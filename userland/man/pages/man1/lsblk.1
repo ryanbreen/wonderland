@@ -159,6 +159,10 @@ text. For example:
 lsblk \-Q 'TYPE == "part" && SIZE > 10G'
 lsblk \-T \-Q 'MOUNTPOINTS || NAME =~ "^nvme"'
 .fi
+.PP
+A device that is built on several others has a place below each, with another
+PKNAME. A list shows it once, at the first place that matches, and \-\-ct counts it
+once if any does. With \-M it has one place, below the first of them.
 .TP
 .B == != < <= > >=
 Compare. The words eq, ne, lt, le, gt, and ge do the same
@@ -395,7 +399,9 @@ with each layer, and \-\-merge does not.
 .PP
 Some things differ from the reference on purpose. Here \-E shows the first device
 with each value; there, the choice follows no plain rule, and with SIZE or TYPE
-none may be left. \-M shows every device; there, some are missing when one is
+none may be left. For a device with several places, a list and \-\-ct look at
+all of them for one that matches the filter; there, only at the one that a
+directory happens to give first. \-M shows every device; there, some are missing when one is
 built on another and on what that is built on. Rows with equal values keep the
 order of the devices in \-x. With \-\-sysroot, the swap areas are those of the
 copy, and \-s works for partitions too. A file system is found in a container

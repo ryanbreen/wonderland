@@ -123,7 +123,7 @@ impl<'a> Image<'a> {
 
     /// Set up the device to mount on `named`. The kernel detaches it again
     /// when nothing uses it any more.
-    pub fn set_up(&self, shown: &OsStr, named: &OsStr, active: &[Mount]) -> Result<Held, Failure> {
+    pub fn set_up(&self, shown: &OsStr, named: &OsStr) -> Result<Held, Failure> {
         let real = canonical(self.file.as_os_str());
         let setup = Setup {
             offset: self.offset,
@@ -137,7 +137,10 @@ impl<'a> Image<'a> {
             sector_size: 0,
             reference: real.as_bytes().to_vec(),
         };
-        let mounted: Vec<_> = active.iter().filter_map(|m| m.device).collect();
+        let mounted = || {
+            let active = bu_mount::mounts().unwrap_or_default();
+            active.iter().filter_map(|m| m.device).collect()
+        };
         let mut kernel = System;
         let mut loops = Loops {
             root: Path::new("/"),

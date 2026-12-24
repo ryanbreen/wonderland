@@ -236,7 +236,7 @@ impl Request<'_> {
                 if Path::new(&source).exists() && !makes && !Path::new(&named).exists() {
                     return Err(refused(&named, "mount point does not exist."));
                 }
-                let device = image.set_up(&source, &named, &active)?;
+                let device = image.set_up(&source, &named)?;
                 source = device.device.clone().into_os_string();
                 held = Some(device);
             }

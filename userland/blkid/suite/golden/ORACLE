@@ -30,3 +30,5 @@ low-export-no-tags	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 low-token	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
 empty-token	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
 offset-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+token-equals	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+token-quoted-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1

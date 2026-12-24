@@ -85,15 +85,17 @@ impl Walk<'_> {
         Ok(found)
     }
 
-    /// The devices whose value another has first. A disk and its partitions
-    /// may share theirs, and one without a value is always shown.
+    /// The devices whose value another has first. A partition may have the
+    /// value of its disk, and a device without one is always shown.
     fn duplicates(&self, reached: &[usize], column: &str) -> HashSet<usize> {
         let mut first = HashMap::new();
         let mut hidden = HashSet::new();
         for &i in reached {
-            let d = &self.report.system.devices[i];
-            let value = self.report.value(d, None, column);
-            let disk = d.parents.first().filter(|_| d.partition).unwrap_or(&i);
+            let devices = &self.report.system.devices;
+            let value_of = |i: usize| self.report.value(&devices[i], None, column);
+            let value = value_of(i);
+            let disk = devices[i].parents.first().filter(|_| devices[i].partition);
+            let disk = disk.filter(|&&disk| value_of(disk) == value).unwrap_or(&i);
             if value != Cell::default() && first.entry(value).or_insert(*disk) != disk {
                 hidden.insert(i);
             }

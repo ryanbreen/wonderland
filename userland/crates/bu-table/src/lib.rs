@@ -182,16 +182,18 @@ impl Table {
                 for Place { row, first, .. } in self.order().0 {
                     let words = cells(row)
                         .enumerate()
-                        .map(|(j, cell)| escape(&[self.branch(j, &first), &cell].concat(), b" \\\""));
+                        .map(|(j, cell)| escape(&[self.branch(j, &first), &cell].concat(), b" \\"));
                     line(out, &words.collect::<Vec<_>>().join(&b' '))?;
                 }
                 Ok(())
             }
             Format::Pairs => {
+                // A shell that evaluates the lines must take each value as
+                // it is, and never run what somebody named a device.
                 for Place { row, .. } in self.order().0 {
                     let words = names()
                         .zip(cells(row))
-                        .map(|(name, cell)| [name.as_bytes(), b"=\"", &escape(&cell, b"\\\""), b"\""].concat());
+                        .map(|(name, cell)| [name.as_bytes(), b"=\"", &escape(&cell, b"\\\"$`"), b"\""].concat());
                     line(out, &words.collect::<Vec<_>>().join(&b' '))?;
                 }
                 Ok(())
@@ -413,16 +415,16 @@ mod tests {
     /// A terminal must never see a control byte from a path.
     #[test]
     fn unsafe_bytes_are_escaped_in_every_form() {
-        let mut sample = table(&[&["1", "a b\x1b[31m\"\\é", "0", ""]]);
+        let mut sample = table(&[&["1", "a b\x1b[31m\"\\$`é", "0", ""]]);
         sample.rows[0][3] = b"\xff".to_vec();
-        assert_eq!(print(&sample, Format::Table, false), "   1 a b\\x1b[31m\"\\é 0 \\xff\n");
-        assert_eq!(print(&sample, Format::Raw, false), "1 a\\x20b\\x1b[31m\\x22\\x5c\\xc3\\xa9 0 \\xff\n");
+        assert_eq!(print(&sample, Format::Table, false), "   1 a b\\x1b[31m\"\\$`é 0 \\xff\n");
+        assert_eq!(print(&sample, Format::Raw, false), "1 a\\x20b\\x1b[31m\"\\x5c$`\\xc3\\xa9 0 \\xff\n");
         assert_eq!(
             print(&sample, Format::Pairs, false),
-            "ID=\"1\" PATH=\"a b\\x1b[31m\\x22\\x5c\\xc3\\xa9\" RO=\"0\" NAME=\"\\xff\"\n"
+            "ID=\"1\" PATH=\"a b\\x1b[31m\\x22\\x5c\\x24\\x60\\xc3\\xa9\" RO=\"0\" NAME=\"\\xff\"\n"
         );
         let json = print(&sample, Format::Json, true);
-        assert!(json.contains("\"path\": \"a b\\u001b[31m\\\"\\\\é\",\n"), "{json}");
+        assert!(json.contains("\"path\": \"a b\\u001b[31m\\\"\\\\$`é\",\n"), "{json}");
         assert!(json.contains("\"name\": \"\u{fffd}\"\n"), "{json}");
     }
 

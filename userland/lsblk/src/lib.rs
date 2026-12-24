@@ -172,7 +172,7 @@ fn methods(list: &OsStr) -> Result<Vec<Method>, Stop> {
             _ => {
                 return Err(Stop::Usage(format!(
                     "unknown properties probing method: {word}"
-                )))
+                )));
             }
         };
         if open {
@@ -415,14 +415,16 @@ fn summary(
             Some(text) => filter(text, true)?,
             None => None,
         };
-        // Each device counts once, however often the tree shows it.
+        // Each device counts once, however often the tree shows it, if one of
+        // its places there matches.
         let mut seen = HashSet::new();
         let mut count = 0;
         let mut values = Vec::new();
         for row in rows {
-            if !seen.insert(row.device) || !passes(report, &filter, row)? {
+            if seen.contains(&row.device) || !passes(report, &filter, row)? {
                 continue;
             }
+            seen.insert(row.device);
             count += 1;
             if let Some(name) = counter.column {
                 let d = &report.system.devices[row.device];
@@ -619,11 +621,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
     }
     let mut order = Vec::with_capacity(found.rows.len());
     // As in the reference, only a list shows a device once, and not where
-    // --inverse puts the same disk below each of its partitions.
+    // --inverse puts the same disk below each of its partitions. It is shown at
+    // the first place that matches the filter.
     let mut seen = HashSet::new();
     for (n, row) in found.rows.iter().enumerate() {
-        let again = listed && !inverse && !flat && !seen.insert(row.device);
+        let again = listed && !inverse && !flat && seen.contains(&row.device);
         if !again && passes(&report, &shown, row)? {
+            seen.insert(row.device);
             order.push(n)
         }
     }

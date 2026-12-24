@@ -330,6 +330,13 @@
     {"id": "inverse", "argv": ["--sysroot", "root", "-s", "-o", "NAME,TYPE"], "source": "manual", "fixture": "live"},
     {"id": "inverse-merge", "argv": ["--sysroot", "root", "-s", "-M", "-o", "NAME,TYPE"], "source": "manual", "fixture": "live", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "inverse-alone", "argv": ["--sysroot", "root", "-s", "-d", "-o", "NAME,TYPE"], "source": "manual", "fixture": "live"},
-    {"id": "dedup-size", "argv": ["--sysroot", "root", "-E", "SIZE", "-o", "NAME,SIZE"], "source": "manual", "fixture": "server"}
+    {"id": "dedup-size", "argv": ["--sysroot", "root", "-E", "SIZE", "-o", "NAME,SIZE"], "source": "manual", "fixture": "server"},
+    {"id": "pairs-shell", "argv": ["--sysroot", "root", "-P", "-o", "NAME,LABEL"], "source": "gnu", "fixture": "keys"},
+    {"id": "raw-shell", "argv": ["--sysroot", "root", "-r", "-o", "NAME,LABEL"], "source": "gnu", "fixture": "keys"},
+    {"id": "dedup-disk", "argv": ["--sysroot", "root", "-E", "WWN", "-o", "NAME,WWN"], "source": "gnu", "fixture": "keys"},
+    {"id": "dedup-partitions", "argv": ["--sysroot", "root", "-E", "FSTYPE", "-o", "NAME,FSTYPE"], "source": "gnu", "fixture": "keys"},
+    {"id": "filter-second-place", "argv": ["--sysroot", "root", "-Q", "PKNAME==\"sdb2\"", "-o", "NAME,PKNAME"], "source": "gnu", "fixture": "server"},
+    {"id": "filter-every-place", "argv": ["--sysroot", "root", "-T", "-Q", "PKNAME==\"sdb2\"", "-o", "NAME,PKNAME"], "source": "gnu", "fixture": "server"},
+    {"id": "counters-second-place", "argv": ["--sysroot", "root", "--ct-filter", "PKNAME==\"sdb2\"", "--ct", "n", "-o", "NAME"], "source": "gnu", "fixture": "server"}
   ]
 }

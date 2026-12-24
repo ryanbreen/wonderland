@@ -342,21 +342,22 @@ impl<'a> Plan<'a> {
                 None
             };
             let label = label.map_or_else(Vec::new, |l| [b" [", &l[..], b"]"].concat());
-            out.write_all(
-                &[
-                    m.source.as_bytes(),
-                    b" on ",
-                    m.target.as_bytes(),
-                    b" type ",
-                    kind.as_bytes(),
-                    b" (",
-                    m.options.as_bytes(),
-                    b")",
-                    &label,
-                    b"\n",
-                ]
-                .concat(),
-            )?;
+            // Anyone may have chosen these names, and they are for a terminal.
+            let line = [
+                m.source.as_bytes(),
+                b" on ",
+                m.target.as_bytes(),
+                b" type ",
+                kind.as_bytes(),
+                b" (",
+                m.options.as_bytes(),
+                b")",
+                &label,
+            ]
+            .concat();
+            let safe = |b: u8| if b.is_ascii_control() { b'?' } else { b };
+            let line: Vec<u8> = line.into_iter().map(safe).chain([b'\n']).collect();
+            out.write_all(&line)?;
         }
         Ok(0)
     }

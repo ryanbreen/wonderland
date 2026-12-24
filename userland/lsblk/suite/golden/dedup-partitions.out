@@ -1,0 +1,8 @@
+NAME   FSTYPE
+sda    
+└─sda1 ext4
+sdb    
+sdc    
+└─a    
+sdd    
+└─sdd1 
