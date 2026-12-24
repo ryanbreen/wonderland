@@ -117,11 +117,11 @@ impl Shell {
                 }
                 return match name.strip_suffix(b"-").filter(|n| self.bash && !n.is_empty()) {
                     // `n-` moves the descriptor.
-                    Some(from) => Ok(self.duplicate(fd, from) && {
+                    Some(from) => Ok(self.duplicate_as(fd, from, word) && {
                         let from = std::str::from_utf8(from).ok().and_then(|n| n.parse().ok());
                         from.is_none_or(|from| from == fd || self.duplicate(from, b"-"))
                     }),
-                    None => Ok(self.duplicate(fd, &name)),
+                    None => Ok(self.duplicate_as(fd, &name, word)),
                 };
             }
             Target::Read(word)
@@ -265,7 +265,9 @@ impl Shell {
         let open = |flags| sys::open(&path, flags).map(File::from);
         match target {
             Target::Read(_) => open(O_RDONLY),
-            Target::Append(_) => open(O_WRONLY | O_APPEND | O_CREAT),
+            Target::Append(_) | Target::Both { append: true, .. } => {
+                open(O_WRONLY | O_APPEND | O_CREAT)
+            }
             Target::ReadWrite(_) => open(O_RDWR | O_CREAT),
             Target::Write { clobber, .. } if !clobber && self.option(Opt::NoClobber) => {
                 // Only a regular file is protected, and only if it exists.
@@ -290,6 +292,29 @@ impl Shell {
         }
     }
 
+    /// Do the same for a word, which bash names as it was written.
+    fn duplicate_as(&mut self, fd: i32, name: &[u8], word: &Word) -> bool {
+        if self.lenient() {
+            let from = std::str::from_utf8(name).ok().and_then(|n| n.parse().ok());
+            if let Some(error) = from.and_then(|from| self.unusable(from).err()) {
+                self.error_about(&expand::written_all(&word.0), &file_error(&error));
+                return false;
+            }
+        }
+        self.duplicate(fd, name)
+    }
+
+    /// Whether a script can use a descriptor. To it, the numbers of our own
+    /// are closed.
+    fn unusable(&mut self, from: i32) -> io::Result<()> {
+        let terminal = self.terminal.file.as_ref().map(File::as_raw_fd);
+        if terminal == Some(from) || self.own_descriptors().any(|own| *own == from) {
+            const EBADF: i32 = 9;
+            return Err(io::Error::from_raw_os_error(EBADF));
+        }
+        sys::access(from).map(drop)
+    }
+
     /// Make a descriptor a copy of the one that `name` gives, or close it.
     pub fn duplicate(&mut self, fd: i32, name: &[u8]) -> bool {
         if name == b"-" {
@@ -307,15 +332,7 @@ impl Shell {
             self.error_about(name, "ambiguous redirect");
             return false;
         };
-        // To a script, the numbers of our own descriptors are closed.
-        let terminal = self.terminal.file.as_ref().map(File::as_raw_fd);
-        let open = if terminal == Some(from) || self.own_descriptors().any(|own| *own == from) {
-            const EBADF: i32 = 9;
-            Err(io::Error::from_raw_os_error(EBADF))
-        } else {
-            sys::access(from)
-        };
-        if let Err(error) = open {
+        if let Err(error) = self.unusable(from) {
             self.error_about(name, &file_error(&error));
             return false;
         }
@@ -369,10 +386,11 @@ impl Shell {
 
     /// Make the redirections since `scope` permanent, for `exec`.
     pub fn keep(&mut self, scope: usize) {
-        for saved in self.saved.drain(scope..) {
+        for saved in self.saved.split_off(scope) {
             if let Some(copy) = saved.copy {
                 sys::close(copy);
             }
+            self.forget_end(saved.fd);
         }
     }
 }

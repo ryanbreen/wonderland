@@ -13,7 +13,6 @@ use crate::{
     shell::{read_part, write_all, Call, End, Flow, Opt, Shell, Unwind},
     toggles::{self, Toggle},
     traps,
-    traps::RETURN,
     umask,
     variables::Item,
 };
@@ -350,6 +349,7 @@ fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return failed(shell, TROUBLE);
     }
     at_most_one(shell, &args)?;
+    shell.before_return = shell.status;
     if args.len() > 1 {
         shell.status = match numeric(shell, &args) {
             Some(n) => (n & 0xff) as i32,
@@ -392,7 +392,7 @@ fn shift(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn eval(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let text = operands(args)[1..].join(&b' ');
     let line = shell.line.max(1);
-    shell.run(&mut Input::text(text, line), "eval")?;
+    shell.run_inside(&mut Input::text(text, line), "eval")?;
     Ok(shell.status)
 }
 
@@ -562,12 +562,8 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();
-    let mut result = shell.run(&mut input, "");
-    if shell.traps.pseudo && matches!(result, Ok(()) | Err(Unwind::Return)) {
-        if let Err(unwind) = shell.run_pseudo(RETURN) {
-            result = Err(unwind);
-        }
-    }
+    let result = shell.run_inside(&mut input, "");
+    let result = shell.run_return(result);
     shell.scripts.pop();
     shell.returns -= 1;
     if shell.bash {
@@ -674,11 +670,16 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.environment()
         };
         shell.execute_with(&words, found, &environment)?;
+        if Path::new(OsStr::from_bytes(command)).is_dir() {
+            let subject = [b"exec: ", &command[..]].concat();
+            shell.error_about(&subject, "cannot execute: Is a directory");
+        }
         if control {
             shell.start_control();
         }
     }
-    if shell.interactive || shell.toggles.is(Toggle::ExecFail) {
+    // A subshell ends all the same.
+    if shell.interactive || shell.toggles.is(Toggle::ExecFail) && shell.subshells == 0 {
         return Ok(shell.status);
     }
     Err(Unwind::Exit)
@@ -843,7 +844,13 @@ fn echo(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if escapes {
         let source = std::mem::take(&mut text);
         // Writing to memory cannot fail. `\c` also drops the newline.
-        newline &= escape::expand(&mut text, &source, escape::Mode::Echo).unwrap_or(true);
+        newline &= if shell.bash {
+            let (own, ended) = printf::expand_echo(&source, shell.charset());
+            text = own;
+            !ended
+        } else {
+            escape::expand(&mut text, &source, escape::Mode::Echo).unwrap_or(true)
+        };
     }
     text.extend(newline.then_some(b'\n'));
     write_out(shell, b"echo", &text)
@@ -917,6 +924,15 @@ fn unalias(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// The utilities POSIX keeps in one place, for `command -p`.
 pub const STANDARD_PATH: &[u8] = b"/usr/bin:/bin";
 
+fn standard_path(shell: &Shell) -> &'static [u8] {
+    // As getconf(1) gives it on Debian.
+    if shell.bash {
+        b"/bin:/usr/bin"
+    } else {
+        STANDARD_PATH
+    }
+}
+
 fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (letters, words) = match letters(shell, args, b"pvV", "[-pVv] command [arg ...]") {
         Ok(found) => found,
@@ -936,7 +952,7 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(0);
     };
     if standard && known(name, shell).is_none() {
-        let found = exec::search(name, STANDARD_PATH);
+        let found = exec::search(name, standard_path(shell));
         shell.external(words, &[], found, false)?;
         return Ok(shell.status);
     }
@@ -1008,7 +1024,7 @@ fn describe(
         let hashed = shell.hashed.get(name).filter(|_| remembers);
         let hashed = hashed.map(|(path, _)| path.clone());
         let path = if standard {
-            STANDARD_PATH.to_vec()
+            standard_path(shell).to_vec()
         } else {
             shell.value(b"PATH").unwrap_or_default()
         };
@@ -1108,6 +1124,8 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     };
     let mut index = number(&current).map_or(1, |n| usize::try_from(n).unwrap_or(1).max(1));
     let silent = options.starts_with(b":");
+    // POSIX has no OPTERR.
+    let quiet = shell.bash && shell.value(b"OPTERR").is_some_and(|value| value == b"0");
     let word = words.get(index - 1);
     // The arguments can change between calls.
     if word.is_none_or(|w| offset >= w.len()) {
@@ -1134,6 +1152,9 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 offset = 0;
             }
             let complain = |reason: &str| {
+                if quiet {
+                    return;
+                }
                 let text = [&shell.name[..], b": ", reason.as_bytes(), b" -- ", &letter].concat();
                 shell.error_text(&[&text[..], b"\n"].concat());
             };

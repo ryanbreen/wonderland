@@ -5,7 +5,7 @@ use bu_locale::Class;
 /// Characters that a shell treats specially anywhere in a word.
 const SPECIAL: &[u8] = b" \t\n'\"\\|&;()<>!{}*[?]^$`";
 
-fn is_plain(text: &[u8]) -> bool {
+pub fn is_plain(text: &[u8]) -> bool {
     !text.is_empty()
         && text[0] != b'#'
         && !text.iter().any(|b| SPECIAL.contains(b))

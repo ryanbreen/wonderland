@@ -276,7 +276,7 @@ pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 shell.error_text(format!("set: usage: set {synopsis}\n").as_bytes());
                 return failed(shell, TROUBLE);
             }
-            return failed(shell, if shell.lenient() { 1 } else { TROUBLE });
+            return failed(shell, TROUBLE);
         }
     };
     if !control(shell, &parsed) {

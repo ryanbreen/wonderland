@@ -543,12 +543,27 @@ impl Shell {
         result
     }
 
+    /// Run the action for RETURN at the end of a function or a file, where
+    /// `$?` is still the status from before `return`.
+    pub fn run_return(&mut self, result: Flow) -> Flow {
+        if !self.traps.pseudo || !matches!(result, Ok(()) | Err(Unwind::Return)) {
+            return result;
+        }
+        let status = self.status;
+        if result.is_err() {
+            self.status = self.before_return;
+        }
+        self.run_pseudo(RETURN)?;
+        self.status = status;
+        result
+    }
+
     fn run_action(&mut self, action: Bytes) -> Flow {
         let (status, line) = (self.status, self.line);
         let outer = self.trapped.replace((status, self.returns));
         // `set -e` also ends an action that interrupted a condition.
         let guarded = std::mem::take(&mut self.guarded);
-        let result = self.run(&mut Input::text(action, 1), "trap");
+        let result = self.run_inside(&mut Input::text(action, 1), "trap");
         self.guarded = guarded;
         self.trapped = outer;
         self.line = line;

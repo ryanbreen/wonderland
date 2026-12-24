@@ -369,6 +369,10 @@ fn marked(text: &Text, charset: Charset) -> Vec<Char> {
 }
 
 impl Pattern {
+    pub fn is_empty(&self) -> bool {
+        self.tokens.is_empty()
+    }
+
     pub fn new(text: &Text, rules: Rules) -> Self {
         Self::from_chars(marked(text, rules.charset), rules)
     }

@@ -233,6 +233,11 @@ enum Missing {
 }
 
 impl Jobs {
+    /// Whether a process has not ended yet.
+    pub fn runs(&self, pid: i32) -> bool {
+        self.list.iter().any(|job| job.running().contains(&pid))
+    }
+
     /// Use a job, which makes it the current one.
     fn touch(&mut self, number: usize) {
         self.recent.retain(|&n| n != number);
@@ -995,8 +1000,14 @@ impl Shell {
 }
 
 pub fn wait(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let args = operands(args);
     shell.poll_jobs();
+    let status = wait_for(shell, args)?;
+    shell.drop_coprocesses();
+    Ok(status)
+}
+
+fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let args = operands(args);
     if args.len() == 1 {
         shell.jobs.disown();
         let last = shell.background;

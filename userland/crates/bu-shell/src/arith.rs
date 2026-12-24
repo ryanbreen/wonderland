@@ -368,9 +368,6 @@ impl Reader<'_> {
                 }
                 b'[' => depth += 1,
                 b']' if depth == 0 => {
-                    if subscript.is_empty() {
-                        break;
-                    }
                     self.pos = i + 1;
                     return Ok(Some(subscript));
                 }

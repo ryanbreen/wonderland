@@ -186,12 +186,18 @@ pub struct Shell {
     /// The ends of the pipes to process substitutions, which the command with
     /// the words closes.
     pub ends: Vec<i32>,
-    /// The shell's ends of the pipes to coprocesses.
-    pub coprocesses: Vec<i32>,
+    pub coprocesses: Vec<crate::bash::Coprocess>,
     /// How many commands this shell read, for the prompt.
     pub entries: usize,
     /// The command that runs, for `BASH_COMMAND`.
     pub running: Option<Rc<[u8]>>,
+    /// Whether the action for DEBUG has run for the command that a child of
+    /// a pipeline starts with.
+    pub announced: bool,
+    /// Whether this process was started for the command that it runs next.
+    pub starts: bool,
+    /// The status from before the last `return`.
+    pub before_return: i32,
     /// The last word of the last command, for `$_`.
     pub last_word: Bytes,
     /// `$0`.
@@ -254,7 +260,8 @@ pub struct Shell {
     /// `-c`, for the `$-` flags and the trace depth.
     pub from_string: bool,
     pub from_stdin: bool,
-    pub substitutions: usize,
+    /// How many times a trace repeats the first character of `PS4`.
+    pub levels: usize,
     /// The `OPTIND` that `getopts` left, and its place within a word.
     pub getopts: (Bytes, usize),
     stack: (usize, usize),
@@ -294,6 +301,9 @@ impl Shell {
             coprocesses: Vec::new(),
             entries: 0,
             running: None,
+            announced: false,
+            starts: false,
+            before_return: 0,
             last_word: Bytes::new(),
             source: name.clone(),
             name,
@@ -331,7 +341,7 @@ impl Shell {
             session: false,
             from_string: false,
             from_stdin: false,
-            substitutions: 0,
+            levels: 0,
             getopts: (Vec::new(), 0),
             stack: (stack_address(), stack / 4 * 3),
         }
@@ -554,9 +564,9 @@ impl Shell {
         self.set_option(Opt::XTrace as usize, true);
         self.status = status;
         let mut text = prompt?;
-        // The reference repeats the first character for each substitution.
+        // The reference repeats the first character for each level.
         if let Some(&first) = text.first() {
-            text.splice(0..0, std::iter::repeat_n(first, self.substitutions));
+            text.splice(0..0, std::iter::repeat_n(first, self.levels));
         }
         text.extend(words);
         text.push(b'\n');
@@ -577,7 +587,7 @@ impl Shell {
             }
             // The elements of an array have a trace of their own.
             let name = word.split(|&b| b == 0).next();
-            text.extend(self.quoted(name.unwrap_or(word)));
+            text.extend(self.traced(name.unwrap_or(word)));
         }
         self.trace(&text)
     }
@@ -589,6 +599,25 @@ impl Shell {
             return quote::ansi(text, self.charset());
         }
         quote::word(text)
+    }
+
+    /// The same for a trace, where a word that needs quotes anyway shows its
+    /// control characters as they are.
+    fn traced(&self, text: &[u8]) -> Bytes {
+        if quote::is_plain(text) {
+            self.quoted(text)
+        } else {
+            quote::single(text)
+        }
+    }
+
+    /// The value of an assignment for a trace. In bash nothing stands for an
+    /// empty one.
+    pub fn assigned(&self, text: &[u8]) -> Bytes {
+        if text.is_empty() && self.bash {
+            return Bytes::new();
+        }
+        self.traced(text)
     }
 
     /// Close the shell's own descriptors, which only this process needs.
@@ -606,7 +635,8 @@ impl Shell {
     pub fn enter_child(&mut self, muted: bool) {
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
-        for fd in self.coprocesses.drain(..) {
+        let coprocesses = std::mem::take(&mut self.coprocesses);
+        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
             sys::close(fd);
         }
         self.trace_scope = None;
@@ -764,6 +794,7 @@ impl Host for Shell {
             groups: self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
+            charset: self.charset(),
         }
     }
 

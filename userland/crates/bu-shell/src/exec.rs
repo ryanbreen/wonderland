@@ -10,7 +10,7 @@ use crate::{
     script::Script,
     shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
     toggles::Toggle,
-    traps::{Session, DEBUG, ERR, RETURN},
+    traps::{Session, DEBUG, ERR},
     variables::Item as Member,
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
@@ -192,6 +192,16 @@ impl Shell {
         Ok(())
     }
 
+    /// Run the commands of `eval`, a file, or a trap, which the traces of
+    /// bash show as one level deeper.
+    pub fn run_inside(&mut self, input: &mut Input, label: &str) -> Flow {
+        let levels = self.levels;
+        self.levels += usize::from(self.bash);
+        let result = self.run(input, label);
+        self.levels = levels;
+        result
+    }
+
     /// Run commands whose failure is an answer.
     fn guard(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
         let outer = std::mem::replace(&mut self.guarded, true);
@@ -234,6 +244,24 @@ impl Shell {
         Ok(())
     }
 
+    /// Do the same for the simple commands of a pipeline, before it starts.
+    fn announce(&mut self, commands: &[Command]) -> Flow {
+        self.announced = false;
+        if !self.traps.pseudo {
+            return Ok(());
+        }
+        for command in commands {
+            self.line = self.fixed_line.unwrap_or(command.line);
+            match (&command.kind, &command.text, &self.trapped) {
+                (Kind::Simple(_), ..) => self.before(command)?,
+                (Kind::Subshell(_), Some(text), None) => self.running = Some(text.clone()),
+                _ => {}
+            }
+        }
+        self.announced = true;
+        Ok(())
+    }
+
     fn pipeline(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
         if let Some(standard) = pipeline.timed {
             let start = self.start_clock();
@@ -273,6 +301,7 @@ impl Shell {
         let Some((last, others)) = pipeline.commands.split_last() else {
             return Ok(());
         };
+        self.announce(others)?;
         self.line = others[0].line;
         let (reader, writer) = self.pipe()?;
         let end = reader.as_raw_fd();
@@ -280,8 +309,10 @@ impl Shell {
         self.start_stages(&mut job, others.len(), true, Some(writer), &|shell, i| {
             // A reader here would hide the end of the last command.
             sys::close(end);
+            shell.starts = true;
             shell.command(&others[i], true)
         })?;
+        self.announced = false;
         let scope = self.saved.len();
         let result = if self.take_input(reader) {
             // The pipeline has the errors of its commands.
@@ -306,11 +337,15 @@ impl Shell {
 
     fn launch_pipeline(&mut self, pipeline: &Pipeline, foreground: bool) -> Flow<Job> {
         let commands = &pipeline.commands;
+        self.announce(commands)?;
         self.line = commands[0].line;
         let text = pipeline.text.clone();
-        self.launch(commands.len(), text, foreground, &|shell, i| {
+        let job = self.launch(commands.len(), text, foreground, &|shell, i| {
+            shell.starts = true;
             shell.command(&commands[i], true)
-        })
+        });
+        self.announced = false;
+        job
     }
 
     /// Start processes that are joined by pipes. The last one writes to
@@ -419,7 +454,7 @@ impl Shell {
                 if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
                     self.set_option(Opt::ErrExit as usize, false);
                 }
-                self.substitutions += 1;
+                self.levels += 1;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
                 self.finish_child(|shell| match list.only_reads() {
@@ -466,8 +501,15 @@ impl Shell {
     pub fn command(&mut self, command: &Command, tail: bool) -> Flow {
         self.line = self.fixed_line.unwrap_or(command.line);
         let ends = self.ends.len();
+        let announced = std::mem::take(&mut self.announced);
+        // A process that was started for a subshell is that one subshell.
+        if std::mem::take(&mut self.starts) && matches!(command.kind, Kind::Subshell(_)) {
+            self.subshells -= 1;
+        }
         if let Kind::Simple(simple) = &command.kind {
-            self.before(command)?;
+            if !announced {
+                self.before(command)?;
+            }
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
                 self.close_ends(ends);
@@ -506,6 +548,7 @@ impl Shell {
             Kind::Subshell(list) => {
                 if tail && !self.stays() {
                     self.traps.nest();
+                    self.subshells += 1;
                     self.jobs.inherited = true;
                     self.loops = 0;
                     return self.list(list, true).or(Err(Unwind::Exit));
@@ -550,6 +593,9 @@ impl Shell {
                     self.status = 0;
                 }
                 let header = self.option(Opt::XTrace).then(|| {
+                    if let Some(source) = &command.text {
+                        return source.to_vec();
+                    }
                     let mut text = [b"for ", &name[..], b" in"].concat();
                     for value in &values {
                         text.push(b' ');
@@ -560,11 +606,13 @@ impl Shell {
                 self.looped(|shell| {
                     for value in values {
                         shell.line = line;
-                        shell.before(command)?;
                         if let Some(header) = &header {
                             shell.trace(header)?;
                         }
-                        shell.assign_loop(name, value)?;
+                        shell.before(command)?;
+                        if !shell.assign_loop(name, value)? {
+                            return shell.check();
+                        }
                         if shell.iteration(body)? {
                             break;
                         }
@@ -575,7 +623,9 @@ impl Shell {
             Kind::Count { parts, body } => self.count(command, parts, body),
             Kind::Arith(parts) => {
                 self.before(command)?;
-                let value = self.arithmetic(parts)?;
+                let (text, made) = self.expression(parts)?;
+                self.trace_arithmetic(&text)?;
+                let value = self.arithmetic(&text, &made)?;
                 self.status = value.map_or(1, |value| (value == 0).into());
                 self.alone();
                 self.check()
@@ -619,9 +669,13 @@ impl Shell {
                 Ok(())
             }
             Kind::Case { word, arms } => {
+                let source = command.text.as_ref();
+                if let (true, Some(source)) = (self.option(Opt::XTrace), source) {
+                    self.trace(source.trim_ascii_end())?;
+                }
                 self.before(command)?;
                 let text = self.expand_text(word)?;
-                if self.option(Opt::XTrace) {
+                if self.option(Opt::XTrace) && source.is_none() {
                     self.trace(&[b"case ", &self.quoted(&text)[..], b" in"].concat())?;
                 }
                 // Whether the commands of the next arm run without a match.
@@ -672,7 +726,7 @@ impl Shell {
                 }
                 let function = Function {
                     body: body.clone(),
-                    source: source.clone(),
+                    source: source.borrow()[..].into(),
                     file: self.file(),
                     export: self.option(Opt::AllExport),
                     readonly: false,
@@ -685,14 +739,17 @@ impl Shell {
         }
     }
 
-    /// Expand and evaluate an expression that is a command. An error writes a
-    /// message and gives nothing.
-    fn arithmetic(&mut self, parts: &[Part]) -> Flow<Option<i64>> {
+    fn trace_arithmetic(&mut self, text: &[u8]) -> Flow {
         if self.option(Opt::XTrace) {
-            let text = self.expand_subscript(parts)?;
-            self.trace(&[b"(( ", text.trim_ascii(), b" ))"].concat())?;
+            self.trace(&[b"(( ", text, b" ))"].concat())?;
         }
-        match self.calculate_for(parts)? {
+        Ok(())
+    }
+
+    /// Evaluate an expression that is a command. An error writes a message
+    /// and gives nothing.
+    fn arithmetic(&mut self, text: &[u8], made: &[bool]) -> Flow<Option<i64>> {
+        match crate::arith::evaluate_expanded(text, made, self) {
             Ok(value) => Ok(Some(value)),
             Err(message) if message.ends_with(crate::arith::UNBOUND) => {
                 Err(self.arithmetic_error(&message, b""))
@@ -710,39 +767,42 @@ impl Shell {
     fn count(&mut self, command: &Command, parts: &[Vec<Part>; 3], body: &List) -> Flow {
         let line = self.line;
         let [first, condition, step] = parts;
+        // One that is not there counts as true.
+        let absent = [Part::Lit(b"1".to_vec())];
         let part = |shell: &mut Self, parts: &[Part]| {
+            let parts = if parts.is_empty() { &absent } else { parts };
             shell.line = line;
             if let (Some(_), None) = (&command.text, &shell.trapped) {
                 let text = crate::expand::written_all(parts);
                 shell.running = Some([b"((", &text[..], b"))"].concat().into());
             }
+            let (text, made) = shell.expression(parts)?;
+            shell.trace_arithmetic(&text)?;
             if shell.traps.pseudo {
                 shell.run_pseudo(DEBUG)?;
             }
-            shell.arithmetic(parts)
+            shell.arithmetic(&text, &made)
         };
-        if !first.is_empty() && part(self, first)?.is_none() {
+        if part(self, first)?.is_none() {
             self.status = 1;
             return Ok(());
         }
         self.status = 0;
         self.looped(|shell| loop {
-            if !condition.is_empty() {
-                let status = shell.status;
-                match part(shell, condition)? {
-                    Some(0) => return Ok(()),
-                    Some(_) => shell.status = status,
-                    None => {
-                        shell.status = 1;
-                        return Ok(());
-                    }
+            let status = shell.status;
+            match part(shell, condition)? {
+                Some(0) => return Ok(()),
+                Some(_) => shell.status = status,
+                None => {
+                    shell.status = 1;
+                    return Ok(());
                 }
             }
             if shell.iteration(body)? {
                 return Ok(());
             }
             let status = shell.status;
-            if !step.is_empty() && part(shell, step)?.is_none() {
+            if part(shell, step)?.is_none() {
                 shell.status = 1;
                 return Ok(());
             }
@@ -756,6 +816,9 @@ impl Shell {
         self.status = 0;
         if words.is_empty() {
             return Ok(());
+        }
+        if let (true, Some(text)) = (self.option(Opt::XTrace), &command.text) {
+            self.trace(text)?;
         }
         self.before(command)?;
         let menu = self.numbered(words);
@@ -783,7 +846,9 @@ impl Shell {
             let number = std::str::from_utf8(answer).ok();
             let number = number.and_then(|n| n.parse::<usize>().ok());
             let word = number.and_then(|n| words.get(n.checked_sub(1)?));
-            shell.assign(name, word.cloned().unwrap_or_default())?;
+            if !shell.assign_loop(name, word.cloned().unwrap_or_default())? {
+                return shell.check();
+            }
             if shell.iteration(body)? {
                 return Ok(());
             }
@@ -791,15 +856,22 @@ impl Shell {
     }
 
     /// Give the variable of a loop its next value. A name reference gets a
-    /// new target.
-    fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow {
+    /// new target. False means that the variable is read-only, which ends
+    /// only the loop.
+    fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow<bool> {
+        let lenient = self.lenient();
         match self.variables.get_mut(name) {
             Some(variable) if variable.reference => {
                 variable.value = crate::shell::Value::Text(value);
-                Ok(())
             }
-            _ => self.assign(name, value),
+            Some(variable) if variable.readonly && lenient => {
+                self.can_change(name);
+                self.status = 1;
+                return Ok(false);
+            }
+            _ => self.assign(name, value)?,
         }
+        Ok(true)
     }
 
     fn looped(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
@@ -936,6 +1008,31 @@ impl Shell {
         Ok(())
     }
 
+    /// The assignments before a command. In bash, one to a read-only variable
+    /// is only an error to report. Under POSIX rules it ends the line, or the
+    /// script if the command is a special built-in.
+    fn assign_for(&mut self, assignments: &[Assignment], special: bool) -> Flow {
+        for assignment in assignments {
+            if let (true, Some(subscript)) = (self.bash, &assignment.subscript) {
+                let subscript = crate::expand::written_all(subscript);
+                let name = [b"`", &assignment.name[..], b"[", &subscript, b"]'"].concat();
+                self.error_about(&name, "not a valid identifier");
+                continue;
+            }
+            let status = self.status;
+            let result = self.assign_one(assignment);
+            let variable = self.variables.get(&assignment.name);
+            if result.is_ok() || !self.bash || !variable.is_some_and(|v| v.readonly) {
+                result?;
+            } else if self.lenient() {
+                self.status = status;
+            } else {
+                return Err(if special { Unwind::Abort } else { Unwind::Discard });
+            }
+        }
+        Ok(())
+    }
+
     fn assign_one(&mut self, assignment: &Assignment) -> Flow {
         let trace = self.option(Opt::XTrace);
         let sign: &[u8] = if assignment.append { b"+=" } else { b"=" };
@@ -956,7 +1053,7 @@ impl Shell {
             (Assigned::Word(value), None) if !assignment.append => {
                 let value = self.expand_text(value)?;
                 if trace {
-                    self.trace(&[&assignment.name[..], b"=", &self.quoted(&value)].concat())?;
+                    self.trace(&[&assignment.name[..], b"=", &self.assigned(&value)].concat())?;
                 }
                 self.assign(&assignment.name, value)
             }
@@ -972,7 +1069,7 @@ impl Shell {
                         text.extend([b"[", &key[..], b"]"].concat());
                     }
                     text.extend(sign);
-                    text.extend(self.quoted(&value));
+                    text.extend(self.assigned(&value));
                     self.trace(&text)?;
                 }
                 let place = self.place(&assignment.name, key.as_deref())?;
@@ -1008,7 +1105,8 @@ impl Shell {
             self.status = 1;
             return Ok(());
         }
-        if assignments.is_empty() {
+        // In bash `command` and `builtin` have no trace besides their own.
+        if assignments.is_empty() && (lookup == Lookup::All || !self.bash) {
             self.trace_command(&words)?;
         }
         // The keyboard can interrupt a child that waits to open a FIFO, but
@@ -1054,14 +1152,16 @@ impl Shell {
     ) -> Flow {
         if !assignments.is_empty() {
             let outer = self.trace_scope.replace(scope);
+            let special = matches!(run, Run::Builtin(builtin) if builtin.special);
             let result = self
-                .assign_all(assignments)
+                .assign_for(assignments, special)
                 .and_then(|()| self.trace_command(words));
             self.trace_scope = outer;
             result?;
         }
         for assignment in assignments {
-            self.variable(&assignment.name).export = true;
+            let variable = self.variable(&assignment.name);
+            variable.export |= !variable.readonly;
         }
         match run {
             Run::Function(function) => {
@@ -1134,11 +1234,7 @@ impl Shell {
         if result.is_ok() {
             result = self.command(&function.body, false);
         }
-        if self.traps.pseudo && matches!(result, Ok(()) | Err(Unwind::Return)) {
-            if let Err(unwind) = self.run_pseudo(RETURN) {
-                result = Err(unwind);
-            }
-        }
+        result = self.run_return(result);
         if let Some(traps) = traps {
             self.bring_back_pseudo(traps);
         }

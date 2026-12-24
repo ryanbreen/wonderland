@@ -1,5 +1,8 @@
 //! The parsed form of a script, following POSIX.1-2024 XCU 2.10.
-use std::{cell::OnceCell, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    rc::Rc,
+};
 
 pub type Bytes = Vec<u8>;
 
@@ -229,8 +232,9 @@ pub enum Kind {
     Function {
         name: Bytes,
         body: Rc<Command>,
-        /// The source of the definition, to print it.
-        source: Rc<[u8]>,
+        /// The source of the definition, to print it. The bodies of
+        /// here-documents can follow it.
+        source: Rc<RefCell<Bytes>>,
     },
     Test(Condition),
 }
@@ -239,6 +243,8 @@ pub enum Kind {
 #[derive(Debug)]
 pub enum Condition {
     Not(Box<Condition>),
+    /// Parentheses, which only a parser that prints commands keeps.
+    Group(Box<Condition>),
     /// The operands of `&&`.
     All(Vec<Condition>),
     /// The operands of `||`.

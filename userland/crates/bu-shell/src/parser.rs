@@ -6,7 +6,11 @@ use crate::{
     condition::MATCHES,
     input::{Host, Input},
 };
-use std::{cell::OnceCell, rc::Rc};
+use bu_bytes::Charset;
+use std::{
+    cell::{OnceCell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Debug)]
 pub struct SyntaxError {
@@ -47,6 +51,7 @@ pub struct Dialect {
     pub braces: bool,
     /// Tilde prefixes after the equals sign of a word like `a=~`.
     pub tildes: bool,
+    pub charset: Charset,
 }
 
 pub fn is_name(name: &[u8]) -> bool {
@@ -128,6 +133,8 @@ struct Pending {
     strip: bool,
     line: usize,
     body: Rc<OnceCell<Word>>,
+    /// The functions that have the here-document but end before its body.
+    owners: Vec<Rc<RefCell<Bytes>>>,
 }
 
 /// A word that is the source itself, for a parser that prints commands.
@@ -175,10 +182,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// A word that began at `start`, or its source.
+    /// A word that began at `start` and ends here, or its source.
     fn finish(&self, start: usize, parts: Vec<Part>) -> Word {
+        self.finish_at(start, self.input.pos, parts)
+    }
+
+    fn finish_at(&self, start: usize, end: usize, parts: Vec<Part>) -> Word {
         Word(if self.keeps {
-            raw(self.input.slice(start))
+            raw(self.input.between(start, end))
         } else {
             parts
         })
@@ -471,7 +482,11 @@ impl<'a> Parser<'a> {
         loop {
             if self.take("|&") {
                 if let Some(command) = commands.last_mut() {
-                    let word = Word(vec![Part::Lit(b"1".to_vec())]);
+                    let word = Word(if self.keeps {
+                        raw(b"1")
+                    } else {
+                        vec![Part::Lit(b"1".to_vec())]
+                    });
                     command.redirects.push(Redirect {
                         fd: Some(2),
                         variable: None,
@@ -711,6 +726,9 @@ impl<'a> Parser<'a> {
         self.skip(2);
         let mut parts: [Vec<Part>; 3] = Default::default();
         for (i, part) in parts.iter_mut().enumerate() {
+            while matches!(self.at(0), Some(b' ' | b'\t')) {
+                self.skip(1);
+            }
             let start = self.input.pos;
             *part = self.word(Mode::Count)?;
             if self.keeps {
@@ -828,7 +846,11 @@ impl<'a> Parser<'a> {
                 return self.test_error(Needs::Parenthesis);
             }
             self.newlines()?;
-            condition
+            if self.keeps {
+                Condition::Group(Box::new(condition))
+            } else {
+                condition
+            }
         } else {
             self.primary()?
         };
@@ -983,6 +1005,7 @@ impl<'a> Parser<'a> {
             if parts.is_empty() {
                 break;
             }
+            end = self.input.pos;
             if simple.words.is_empty()
                 && simple.assignments.is_empty()
                 && redirects.is_empty()
@@ -996,7 +1019,6 @@ impl<'a> Parser<'a> {
                 }
                 return self.function(line, name);
             }
-            end = self.input.pos;
             if declares || simple.words.len() < 2 {
                 let plain = match &parts[..] {
                     [Part::Lit(text)] => &text[..],
@@ -1018,7 +1040,8 @@ impl<'a> Parser<'a> {
             if self.dialect.tildes {
                 mark_value_tilde(&mut parts);
             }
-            simple.words.push(Argument::Word(self.finish(start, parts)));
+            let word = self.finish_at(start, end, parts);
+            simple.words.push(Argument::Word(word));
         }
         if simple.words.is_empty()
             && simple.assignments.is_empty()
@@ -1112,20 +1135,30 @@ impl<'a> Parser<'a> {
     /// The elements between the parentheses of `a=(...)`.
     fn array(&mut self) -> Parsed<Assigned> {
         let line = self.input.line;
-        let start = self.input.pos;
         self.skip(1);
         let mut elements = Vec::new();
+        // The elements as they are written, with one blank between them.
+        let mut source = b"(".to_vec();
+        let mut start = self.input.pos;
         loop {
+            if !elements.is_empty() {
+                source.extend(self.input.slice(start));
+            }
             self.newlines()?;
+            start = self.input.pos;
             let Some(b) = self.at(0) else {
                 return self.unclosed(line, ')');
             };
             if b == b')' {
                 self.skip(1);
+                source.push(b')');
                 return Ok(Assigned::Array {
                     elements,
-                    source: self.input.slice(start).into(),
+                    source: source.into(),
                 });
+            }
+            if !elements.is_empty() {
+                source.push(b' ');
             }
             if b == b'[' {
                 let mark = self.input.mark();
@@ -1166,18 +1199,21 @@ impl<'a> Parser<'a> {
             return self.unexpected();
         }
         let start = self.input.pos;
+        let waiting = self.pending.len();
         let body = self.command()?;
-        let source: &[u8] = if self.dialect.bash {
-            self.input.slice(start)
-        } else {
-            b""
-        };
+        let source = Rc::new(RefCell::new(Bytes::new()));
+        if self.dialect.bash {
+            source.borrow_mut().extend(self.input.slice(start));
+            for pending in self.pending.iter_mut().skip(waiting) {
+                pending.owners.push(source.clone());
+            }
+        }
         Ok(Command {
             line,
             kind: Kind::Function {
                 name,
                 body: Rc::new(body),
-                source: source.into(),
+                source,
             },
             redirects: Vec::new(),
             text: None,
@@ -1306,6 +1342,7 @@ impl<'a> Parser<'a> {
                 strip: operator == "<<-",
                 line,
                 body: body.clone(),
+                owners: Vec::new(),
             });
             return Ok(Some(Redirect {
                 fd,
@@ -1442,6 +1479,10 @@ impl<'a> Parser<'a> {
                 if !line.ends_with(b"\n") {
                     text.push(b'\n');
                 }
+            }
+            for owner in &pending.owners {
+                let mut source = owner.borrow_mut();
+                source.extend([b"\n", &text[..], &pending.delimiter].concat());
             }
             let part = if self.keeps {
                 Part::Raw(text)
@@ -1950,7 +1991,7 @@ impl<'a> Parser<'a> {
                 self.skip(usize::from(place != Place::First));
                 let mut pattern = Vec::new();
                 // A slash that comes first belongs to the pattern.
-                if self.at(0) == Some(b'/') && place != Place::First {
+                if self.at(0) == Some(b'/') && place == Place::Every {
                     self.skip(1);
                     push(&mut pattern, b'/');
                 }
@@ -1981,7 +2022,7 @@ impl<'a> Parser<'a> {
                     pattern: Word(self.word(Mode::Brace)?),
                 }
             }
-            b'@' if self.at(1) == Some(b'}') && next.is_some_and(|b| b"UuLQEPAKak".contains(&b)) => {
+            b'@' if self.at(1) == Some(b'}') && next.is_some_and(|b| b.is_ascii_alphabetic()) => {
                 self.skip(2);
                 Op::Transform(next.unwrap_or(b'Q'))
             }
@@ -2135,6 +2176,11 @@ impl<'a> Parser<'a> {
                     };
                     let value = self.number(16, digits, 0);
                     match char::from_u32(value) {
+                        _ if c != b'x' && self.dialect.bash => {
+                            let mut text = Vec::new();
+                            printf::unicode(&mut text, value, self.dialect.charset);
+                            put(&text);
+                        }
                         _ if c == b'x' => put(&[value as u8]),
                         Some(c) => put(c.encode_utf8(&mut [0; 4]).as_bytes()),
                         // Not a character, so it has no bytes.
@@ -2183,7 +2229,7 @@ fn is_declaration(words: &[Argument]) -> bool {
         let Argument::Word(word) = argument else {
             return false;
         };
-        let (Some(Part::Lit(text)), 1) = (word.0.first(), word.0.len()) else {
+        let (Some(Part::Lit(text) | Part::Raw(text)), 1) = (word.0.first(), word.0.len()) else {
             return false;
         };
         matches!(
@@ -2194,7 +2240,7 @@ fn is_declaration(words: &[Argument]) -> bool {
 }
 
 /// Find the tilde prefixes in a word. An assignment operand keeps its name.
-fn mark_tildes(parts: &mut Vec<Part>, assignment: bool) {
+pub fn mark_tildes(parts: &mut Vec<Part>, assignment: bool) {
     mark_tildes_at(parts, !assignment, assignment);
 }
 

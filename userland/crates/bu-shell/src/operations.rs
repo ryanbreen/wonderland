@@ -77,6 +77,15 @@ pub fn replace(text: &[u8], place: Place, pattern: &Pattern, pieces: &[Bytes]) -
         }
     };
     match place {
+        // At an end, a pattern without text matches nothing at all.
+        Place::Start if pattern.is_empty() => {
+            write(&mut out, b"");
+            out.extend(text);
+        }
+        Place::End if pattern.is_empty() => {
+            out.extend(text);
+            write(&mut out, b"");
+        }
         Place::Start => match pattern.prefix(text) {
             Some(len) => {
                 write(&mut out, &text[..len]);

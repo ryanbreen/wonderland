@@ -26,6 +26,7 @@ impl Shell {
     fn decide(&mut self, condition: &Condition, negated: bool) -> Flow<i32> {
         Ok(match condition {
             Condition::Not(inner) => (self.decide(inner, true)? == 0).into(),
+            Condition::Group(inner) => self.decide(inner, negated)?,
             Condition::All(list) => {
                 for condition in list {
                     let status = self.decide(condition, false)?;

@@ -15,6 +15,7 @@ use crate::{
     variables::{split_reference, Key},
 };
 use bu_bytes::ByteSlice;
+use std::borrow::Cow;
 
 /// The byte is literal in a pattern.
 const QUOTED: u8 = 1;
@@ -181,6 +182,11 @@ impl arith::Variables for Shell {
     }
     fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes> {
         let name = self.follow(name).0;
+        if subscript.is_empty() {
+            // It has no value, and the expression goes on.
+            self.error_about(&[&name[..], b"[]"].concat(), "bad array subscript");
+            return Ok(None);
+        }
         // The message is already written.
         self.read_key(&name, subscript).map_err(|_| Vec::new())
     }
@@ -372,10 +378,11 @@ impl Shell {
                 }
             }
             Part::Tilde(user) => {
-                let home = if user.is_empty() {
-                    self.value(b"HOME")
-                } else {
-                    bu_sys::shell::home_directory(user)
+                let home = match &user[..] {
+                    b"" => self.value(b"HOME"),
+                    b"+" if self.bash => self.value(b"PWD"),
+                    b"-" if self.bash => self.value(b"OLDPWD"),
+                    _ => bu_sys::shell::home_directory(user),
                 };
                 match home {
                     Some(home) => {
@@ -429,13 +436,20 @@ impl Shell {
     }
 
     /// The same, with the error of the expression as a message.
-    pub fn calculate_for(&mut self, parts: &[Part]) -> Flow<Result<i64, Bytes>> {
+    fn calculate_for(&mut self, parts: &[Part]) -> Flow<Result<i64, Bytes>> {
+        let (text, made) = self.expression(parts)?;
+        Ok(arith::evaluate_expanded(&text, &made, self))
+    }
+
+    /// The text of an expression after its expansions, and which of it they
+    /// made.
+    pub fn expression<'a>(&mut self, parts: &'a [Part]) -> Flow<(Cow<'a, [u8]>, Vec<bool>)> {
         if let [Part::Lit(text)] = parts {
-            return Ok(arith::evaluate(text, self));
+            return Ok((text.into(), Vec::new()));
         }
         let text = self.expand_one(parts, 0)?;
-        let made: Vec<_> = text.flags.iter().map(|&f| f == SPLIT).collect();
-        Ok(arith::evaluate_expanded(&text.bytes, &made, self))
+        let made = text.flags.iter().map(|&f| f == SPLIT).collect();
+        Ok((text.bytes.into(), made))
     }
 
     /// Evaluate a subscript to read an element. One that is out of range
@@ -895,9 +909,19 @@ impl Shell {
             return Ok(Some(text));
         }
         match value {
+            Some(_) if !b"UuLQEPKk".contains(&letter) => Err(self.no_transform(name, letter)),
             Some(value) => self.transform(value, letter).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// Report a letter that is no operator. That ends a script.
+    fn no_transform(&mut self, name: &Name, letter: u8) -> crate::shell::Unwind {
+        let text = [b"${", &spelled(name)[..], b"@", &[letter], b"}: bad substitution"];
+        self.error(&text.concat());
+        let unwind = self.fail_expansion();
+        self.status = 1;
+        unwind
     }
 
     fn transform(&mut self, value: Bytes, letter: u8) -> Flow<Bytes> {
@@ -913,7 +937,10 @@ impl Shell {
                 while let Some(&b) = bytes.next() {
                     source.extend((b == b'\'').then_some(b'\\'));
                     source.push(b);
-                    source.extend(bytes.next().filter(|_| b == b'\\'));
+                    if b == b'\\' {
+                        // One at the end stands for itself.
+                        source.push(bytes.next().copied().unwrap_or(b'\\'));
+                    }
                 }
                 source.push(b'\'');
                 let mut input = Input::fragment(source, self.line);
@@ -968,6 +995,9 @@ impl Shell {
                     }
                 }
                 Ok(vec![text])
+            }
+            _ if !list.is_empty() && !b"UuLQEPKk".contains(&letter) => {
+                Err(self.no_transform(name, letter))
             }
             _ => {
                 let values = list.into_iter();

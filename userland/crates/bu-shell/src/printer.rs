@@ -40,6 +40,9 @@ struct Printer {
     indent: usize,
     /// The bodies of here-documents, which follow the next newline.
     bodies: Vec<Bytes>,
+    /// Whether the next semicolon has only a newline, after a body that took
+    /// the place of another separator.
+    skips: bool,
     /// Whether the commands are those of a function.
     inside: bool,
 }
@@ -76,7 +79,8 @@ impl Printer {
     /// semicolon.
     fn end(&mut self, separator: &str) {
         if self.bodies.is_empty() {
-            return self.put(separator);
+            let skips = !separator.is_empty() && std::mem::take(&mut self.skips);
+            return self.put(if skips { "" } else { separator });
         }
         self.out.push(b'\n');
         for body in std::mem::take(&mut self.bodies) {
@@ -92,6 +96,7 @@ impl Printer {
             if item.background {
                 self.put(if i < last { " & " } else { " &" });
             } else if i < last {
+                self.skips |= i == 0 && !self.bodies.is_empty();
                 self.end(";");
                 self.newline();
             } else {
@@ -119,7 +124,17 @@ impl Printer {
         self.pipeline(&list.first);
         for (and, pipeline) in &list.rest {
             self.put(if *and { " && " } else { " || " });
+            self.join(" ");
             self.pipeline(pipeline);
+        }
+    }
+
+    /// Put the bodies that wait after an operator, and a blank.
+    fn join(&mut self, blank: &str) {
+        if !self.bodies.is_empty() {
+            self.skips = true;
+            self.end("");
+            self.put(blank);
         }
     }
 
@@ -134,7 +149,8 @@ impl Printer {
         }
         for (i, command) in pipeline.commands.iter().enumerate() {
             if i > 0 {
-                self.put(" | ");
+                self.put(if self.bodies.is_empty() { " | " } else { " |" });
+                self.join("  ");
             }
             self.command(command);
         }
@@ -192,8 +208,13 @@ impl Printer {
                 self.put("))");
                 self.do_group(body);
             }
-            Kind::Arith(_) | Kind::Test(_) => {
+            Kind::Arith(_) => {
                 self.out.extend(command.text.iter().flat_map(|text| &text[..]));
+            }
+            Kind::Test(condition) => {
+                self.put("[[ ");
+                self.condition(condition);
+                self.put(" ]]");
             }
             Kind::Coprocess { name, body } => {
                 self.put("coproc ");
@@ -235,6 +256,42 @@ impl Printer {
         for redirect in &command.redirects {
             self.separate(start);
             self.redirect(redirect);
+        }
+    }
+
+    fn condition(&mut self, condition: &Condition) {
+        match condition {
+            Condition::Not(inner) => {
+                self.put("! ");
+                self.condition(inner);
+            }
+            Condition::Group(inner) => {
+                self.put("( ");
+                self.condition(inner);
+                self.put(" )");
+            }
+            Condition::All(list) | Condition::Any(list) => {
+                let all = matches!(condition, Condition::All(_));
+                for (i, condition) in list.iter().enumerate() {
+                    if i > 0 {
+                        self.put(if all { " && " } else { " || " });
+                    }
+                    self.condition(condition);
+                }
+            }
+            Condition::Unary { operator, word } => {
+                self.out.extend([b'-', *operator, b' ']);
+                self.word(word);
+            }
+            Condition::Binary {
+                operator,
+                left,
+                right,
+            } => {
+                self.word(left);
+                self.put(&format!(" {operator} "));
+                self.word(right);
+            }
         }
     }
 
@@ -464,6 +521,7 @@ impl Shell {
         let Some(Kind::Function { body, source, .. }) = commands.pop().map(|c| c.kind) else {
             return false;
         };
+        let source = source.borrow()[..].into();
         let function = Function {
             body,
             source,

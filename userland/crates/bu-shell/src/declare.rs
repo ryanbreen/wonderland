@@ -152,12 +152,11 @@ pub fn declare(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if names.is_empty() {
         let attributes = |b: &u8| !b"pgI".contains(b);
         let plain = !wanted.on.iter().any(attributes);
+        if plain && local {
+            return list_local(shell);
+        }
         if plain && !wanted.has(b'p') {
-            return if local {
-                list_local(shell)
-            } else {
-                options::list_all(shell, "declare")
-            };
+            return options::list_all(shell, "declare");
         }
         return list(shell, &wanted, "declare");
     }
@@ -228,8 +227,14 @@ fn attribute(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     for word in names {
         valid &= apply(shell, wanted, word)?;
     }
-    if valid {
-        Ok(0)
+    settle(shell, valid)
+}
+
+/// The end of a special built-in that tried each operand. Only in psh does
+/// one that was not valid end a script.
+fn settle(shell: &mut Shell, valid: bool) -> Flow<i32> {
+    if valid || shell.bash {
+        Ok(i32::from(!valid))
     } else {
         failed(shell, 1)
     }
@@ -258,7 +263,9 @@ fn list_local(shell: &mut Shell) -> Flow<i32> {
     names.sort_unstable();
     let mut text = Vec::new();
     for name in names {
-        text.extend(options::assignment_line(shell, &name).unwrap_or_default());
+        let line = shell.declaration(&name, "declare");
+        text.extend(line.into_iter().flat_map(|(_, line)| line));
+        text.push(b'\n');
     }
     write_out(shell, b"local", &text)
 }
@@ -376,14 +383,18 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     }
     let old = shell.variables.get(name);
     let own = old.is_some_and(|v| v.own.is_some());
-    let changes = |b: &u8| b"aAinluc".contains(b);
-    let changes = !matches!(operand.value, Given::Nothing)
-        || wanted.drops(b'r')
-        || wanted.on.iter().any(changes)
-        || wanted.off.iter().any(changes);
+    let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
     if old.is_some_and(|v| v.readonly) && changes {
-        wanted.says(shell, name, "readonly variable");
-        return Ok(false);
+        if !shell.bash || !matches!(&wanted.command[..], "export" | "readonly") {
+            wanted.says(shell, name, "readonly variable");
+            return Ok(false);
+        }
+        // This is the failed assignment itself, which ends a POSIX script.
+        shell.error_about(name, "readonly variable");
+        if shell.lenient() {
+            return Ok(false);
+        }
+        return Err(shell.abort());
     }
     let kind = old.map(|v| (v.is_array(), matches!(v.value, Value::Map(_))));
     let reason = match kind {
@@ -587,14 +598,19 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             continue;
         }
         let subscript = shell.subscript_text(&name, &subscript)?;
+        if !shell.is_map(&name) && !subscript.trim_ascii().is_empty() {
+            let index = shell.evaluate_text(&subscript, b"")?;
+            if shell.index(&name, index).is_none() {
+                let subject = [b"unset: [", &subscript[..], b"]"].concat();
+                shell.error_about(&subject, "bad array subscript");
+                valid = false;
+                continue;
+            }
+        }
         let place = shell.place(&name, Some(&subscript))?;
         shell.remove_element(&place);
     }
-    if valid {
-        Ok(0)
-    } else {
-        failed(shell, 1)
-    }
+    settle(shell, valid)
 }
 
 fn unset_function(shell: &mut Shell, name: &[u8]) -> bool {
@@ -702,7 +718,7 @@ impl Shell {
 
     /// Remove a variable. One that is local to a calling function gives way
     /// to the one outside it, which bash(1) describes under FUNCTIONS.
-    fn remove_variable(&mut self, name: &[u8]) {
+    pub fn remove_variable(&mut self, name: &[u8]) {
         let depth = self.frames.len();
         let keeps = self.toggles.is(Toggle::LocalUnset);
         let place = self.frames.iter().enumerate().rev().find_map(|(i, frame)| {

@@ -5,7 +5,6 @@ use crate::{
     arith,
     ast::{Bytes, Command},
     builtins::{letters, usage, write_out},
-    declare::check_reference,
     exec::Lookup,
     options,
     quote,
@@ -23,6 +22,17 @@ use std::{
     rc::Rc,
 };
 use test_expr::Wrong;
+
+/// A command that runs beside the shell, and the shell's ends of the pipes
+/// to it.
+pub struct Coprocess {
+    name: Bytes,
+    /// Whether a later one has the same name, and so the variables.
+    replaced: bool,
+    pid: i32,
+    /// From its output, and to its input. The script can close them.
+    pub ends: [Option<i32>; 2],
+}
 
 /// The version of bash whose behavior this program has. Scripts test it to
 /// know what they can use.
@@ -161,8 +171,49 @@ impl Shell {
         }
     }
 
+    /// Close the pipes to the coprocesses that have ended, and unset their
+    /// variables.
+    pub fn drop_coprocesses(&mut self) {
+        for own in std::mem::take(&mut self.coprocesses) {
+            if self.jobs.runs(own.pid) {
+                self.coprocesses.push(own);
+                continue;
+            }
+            for fd in own.ends.into_iter().flatten() {
+                sys::close(fd);
+            }
+            // One with the same name that came later has the variables.
+            if !own.replaced {
+                self.remove_variable(&own.name);
+                self.remove_variable(&[&own.name[..], b"_PID"].concat());
+            }
+        }
+    }
+
+    /// The script closed a descriptor or gave it another file. If it was the
+    /// end of a pipe to a coprocess, that has no number any more.
+    pub fn forget_end(&mut self, fd: i32) {
+        let ends = self.coprocesses.iter_mut().flat_map(|own| {
+            let (name, replaced) = (&own.name, own.replaced);
+            let ends = own.ends.iter_mut().zip(0..);
+            ends.map(move |(end, index)| (end, index, name, replaced))
+        });
+        for (end, index, name, replaced) in ends {
+            if *end != Some(fd) {
+                continue;
+            }
+            *end = None;
+            let variable = self.variables.get_mut(name).filter(|_| !replaced);
+            if let Some(Value::List(list)) = variable.map(|variable| &mut variable.value) {
+                list.insert(index, b"-1".to_vec());
+            }
+        }
+    }
+
     /// Run a command beside the shell, with a pipe to it and one from it.
     pub fn coprocess(&mut self, name: &[u8], body: &Rc<Command>) -> Flow {
+        self.poll_jobs();
+        self.drop_coprocesses();
         let (from, output) = self.pipe()?;
         let (input, to) = self.pipe()?;
         let mut job = self.new_job(self.text.clone());
@@ -177,12 +228,21 @@ impl Shell {
             Fork::Parent(pid) => job.join(pid),
         }
         self.finish_background(job);
+        for own in self.coprocesses.iter_mut().filter(|own| own.name == name) {
+            own.replaced = true;
+        }
+        let pid = self.background.unwrap_or(0);
         let ends = [from, to].map(|end| sys::duplicate(end.as_raw_fd(), sys::FIRST_COPY));
+        self.coprocesses.push(Coprocess {
+            name: name.to_vec(),
+            replaced: false,
+            pid,
+            ends: [&ends[0], &ends[1]].map(|end| end.as_ref().ok().copied()),
+        });
         let mut items = Vec::new();
         for end in ends {
             match end {
                 Ok(fd) => {
-                    self.coprocesses.push(fd);
                     items.push(Item {
                         subscript: None,
                         append: false,
@@ -197,8 +257,7 @@ impl Shell {
             }
         }
         self.put_array(name, items, false)?;
-        let pid = self.background.unwrap_or(0).to_string();
-        self.assign(&[name, b"_PID"].concat(), pid.into())?;
+        self.assign(&[name, b"_PID"].concat(), pid.to_string().into())?;
         self.status = 0;
         Ok(())
     }
@@ -215,11 +274,13 @@ pub fn let_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     for word in &words[1..] {
         match arith::evaluate(word, shell) {
             Ok(value) => last = value,
-            Err(message) if message.is_empty() || message.ends_with(arith::UNBOUND) => {
+            Err(message) if message.ends_with(arith::UNBOUND) => {
                 return Err(shell.arithmetic_error(&message, b"let"));
             }
             Err(message) => {
-                shell.error(&[b"let: ", &message[..]].concat());
+                if !message.is_empty() {
+                    shell.error(&[b"let: ", &message[..]].concat());
+                }
                 return Ok(1);
             }
         }
@@ -357,7 +418,7 @@ pub fn mapfile(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let name = rest.first().map_or(&b"MAPFILE"[..], |name| name);
     if !crate::parser::is_name(name) {
-        check_reference(shell, &command, b"1");
+        shell.check_name(&command, name);
         return Ok(1);
     }
     let name = shell.follow(name).0;
@@ -493,6 +554,9 @@ pub fn type_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let mut meanings = shell.meanings(name, !has(b'f') && !has(b'P'));
         if has(b'P') {
             meanings.retain(|meaning| matches!(meaning, Meaning::File(_)));
+        }
+        if has(b'a') {
+            meanings.retain(|meaning| !matches!(meaning, Meaning::Hashed(_)));
         }
         if !has(b'a') {
             meanings.truncate(1);

@@ -2,7 +2,7 @@
 //! each command that runs makes the words.
 use crate::{
     ast::{Brace, Bytes, Part, Word},
-    parser::push,
+    parser::{mark_tildes, push},
 };
 
 /// Braces inside this many others are ordinary text.
@@ -215,6 +215,30 @@ pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -
         return texts(brace, |text| each(&[&Part::Lit(text)]));
     }
     for made in words(&word.0) {
+        let text = |made: &Made| match made {
+            Made::Part(Part::Lit(text)) | Made::Text(text) => Some(text.clone()),
+            Made::Part(_) => None,
+        };
+        // The literal text at the start can be a tilde prefix now.
+        let start: Vec<_> = made.iter().map_while(text).collect();
+        let start = Some(start).filter(|start| start.iter().flatten().next() == Some(&b'~'));
+        if let Some(start) = start {
+            let mut parts = vec![Part::Lit(start.concat())];
+            let rest = made[start.len()..].iter().filter_map(|made| match made {
+                Made::Part(part) => Some(*part),
+                Made::Text(_) => None,
+            });
+            let rest: Vec<_> = rest.collect();
+            let slash = matches!(&parts[0], Part::Lit(text) if text.contains(&b'/'));
+            if rest.is_empty() || slash {
+                mark_tildes(&mut parts, false);
+            }
+            let only_parts = made[start.len()..].iter().all(|m| matches!(m, Made::Part(_)));
+            if only_parts {
+                each(&parts.iter().chain(rest).collect::<Vec<_>>())?;
+                continue;
+            }
+        }
         let own: Vec<_> = made
             .into_iter()
             .map(|made| match made {
