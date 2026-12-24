@@ -1,9 +1,11 @@
 //! Byte-preserving line comparisons. Pass complete header labels (including
 //! any timestamps) and the resolved color policy to Diff::render.
 #![forbid(unsafe_code)]
+mod pairs;
 mod patch;
 pub mod program;
 mod render;
+use pairs::{Edits, Found, Memory, Split};
 pub use patch::{
     apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,
     Outcome, Partial, PatchError, PatchOptions, Placement, Style,
@@ -37,8 +39,8 @@ pub struct Options<'a> {
     pub strip_trailing_cr: bool,
     /// Require a shortest script, even in large-file mode.
     pub minimal: bool,
-    /// Assume large files with many small changes. See `FAST_DEPTH`: the measured budget
-    /// is the default one, so for now this chooses the same lines as the default.
+    /// Assume large files with many small changes. This chooses the same lines as the
+    /// default: see the README.
     pub speed_large_files: bool,
 }
 
@@ -187,7 +189,9 @@ fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
     let (rows_a, rows_b) = candidates(a, b, kinds, options);
     let x: Vec<_> = rows_a.iter().map(|&i| a[i]).collect();
     let y: Vec<_> = rows_b.iter().map(|&j| b[j]).collect();
-    search(&x, &y, options, &mut |i, j| retain(rows_a[i], rows_b[j]));
+    search(&x, &y, kinds, options, &mut |i, j| {
+        retain(rows_a[i], rows_b[j])
+    });
     slide(a, &mut deleted, &inserted);
     slide(b, &mut inserted, &deleted);
     let mut changes = Vec::new();
@@ -240,11 +244,11 @@ fn candidates(
     if options.minimal {
         // With --minimal no F was set aside with up to 3,000 copies in the other file.
         // Leaving out only the A changed the choice among equally short scripts in 534 of
-        // 3,000 random pairs, and leaving out nothing changed it in none. But each A then
-        // costs the search a step, and its time grows with the square of the steps. This
-        // limit is for our own time: on files with nothing in common, 10,000 A in all cost
-        // 0.2 seconds and 20,000 cost 0.9. The most in 750 pairs of real files was 7,176.
-        // Past it the A are left out, and the script is as short but can be another one.
+        // 3,000 random pairs, and leaving out nothing changed it in none. But the search
+        // passes each A in each path. This limit is for our own time: a pair of 40,000 lines
+        // with few in common takes 0.2 seconds with it and 1.7 without. The most in 750 pairs
+        // of real files was 7,176. Past it the A are left out, and the script is as short but
+        // can be another one.
         const ABSENT_ROWS: usize = 10_000;
         let absent =
             |rows: &[usize], counts: &[usize]| rows.iter().filter(|&&id| counts[id] == 0).count();
@@ -356,10 +360,26 @@ fn set_aside(kept: &mut [bool]) {
     }
 }
 
-// A depth d explores O(d²) diagonal positions per split.
-fn search(x: &[usize], y: &[usize], options: &Options, retain: &mut impl FnMut(usize, usize)) {
-    let mut pending = vec![(0..x.len(), 0..y.len())];
-    while let Some((mut l, mut r)) = pending.pop() {
+/// Find the pairs of rows that stay.
+fn search(
+    x: &[usize],
+    y: &[usize],
+    kinds: usize,
+    options: &Options,
+    retain: &mut impl FnMut(usize, usize),
+) {
+    let mut memory = Memory::default();
+    // The steps that `pairs` may take in all, for each row and besides. `Memory::split` says
+    // what a step is. In 239 pairs of files with moved, reordered, or unrelated blocks, of
+    // 600 to 45,000 lines, the script is longer than that of Debian 13's diff 3.10 in 11.
+    // It was so in 26 with 2^18 besides, in 19 with 2^20, and in 31 with that and 48 for each
+    // row. No comparison takes twice as long as one with frontiers of depth 155 alone. With
+    // 192 for each row, one did.
+    const STEPS: usize = 96;
+    const MORE_STEPS: usize = 1 << 21;
+    let mut steps = STEPS * (x.len() + y.len()) + MORE_STEPS;
+    let mut pending = vec![(0..x.len(), 0..y.len(), None)];
+    while let Some((mut l, mut r, known)) = pending.pop() {
         while !l.is_empty() && !r.is_empty() && x[l.start] == y[r.start] {
             retain(l.start, r.start);
             l.start += 1;
@@ -370,13 +390,141 @@ fn search(x: &[usize], y: &[usize], options: &Options, retain: &mut impl FnMut(u
             r.end -= 1;
             retain(l.end, r.end);
         }
-        if !l.is_empty() && !r.is_empty() {
-            let (i, j) = bisect(&x[l.clone()], &y[r.clone()], options);
-            let (i, j) = (l.start + i, r.start + j);
-            pending.push((l.start..i, r.start..j));
-            pending.push((i..l.end, j..r.end));
+        if l.is_empty() || r.is_empty() {
+            continue;
+        }
+        let (a, b) = (&x[l.clone()], &y[r.clone()]);
+        if let Some(split) = bisect(a, b, kinds, known, options.minimal, &mut memory, &mut steps) {
+            let (i, j) = (l.start + split.at.0, r.start + split.at.1);
+            let [first, second] = split.parts;
+            pending.push((l.start..i, r.start..j, first));
+            pending.push((i..l.end, j..r.end, second));
         }
     }
+}
+
+/// Where to split two sides that differ at both ends, or nothing if they share no row.
+fn bisect(
+    a: &[usize],
+    b: &[usize],
+    kinds: usize,
+    known: Option<Edits>,
+    minimal: bool,
+    memory: &mut Memory,
+    steps: &mut usize,
+) -> Option<Split> {
+    let (n, m) = (a.len(), b.len());
+    // The frontiers take time that grows with the square of their depth, and `pairs` finds
+    // the same split in time that hardly grows with it. So the frontiers only do the small
+    // searches, for which they are faster. This is the 99th percentile of the depth that 600
+    // changes of source files need. Between 60 and 250 the depth changed no choice of lines
+    // in 750 pairs of real files and in 192 with moved blocks. Up to the square root of the
+    // rows, the time is linear too.
+    const DEPTH: usize = 155;
+    let limit = (n + m).div_ceil(2);
+    let mut depth = DEPTH.max((n + m).isqrt());
+    // For the shortest script, both ways take as long as they need. Begin with what is done
+    // in linear time, and go on with the way that ends first.
+    let tries: &mut [_] = if minimal {
+        &mut [(depth, 0), ((n * (m / 64 + 1)).isqrt(), usize::MAX)]
+    } else {
+        &mut [(depth, *steps)]
+    };
+    let mut best = None;
+    for (deeper, left) in tries {
+        depth = depth.max(*deeper);
+        let deep = known.is_some_and(|known| known.exact && known.most > 2 * depth);
+        if !deep {
+            match frontiers(a, b, depth.min(limit)) {
+                Ok(split) => return Some(split),
+                Err(split) => best = Some(split),
+            }
+        }
+        let found = memory.split(a, b, kinds, known, left);
+        if !minimal {
+            *steps = *left;
+        }
+        match found {
+            Found::Split(split) if split.exact() || !minimal => return Some(split),
+            Found::Nothing => return None,
+            _ => {}
+        }
+    }
+    // Every row that both sides have is in too many pairs.
+    match best {
+        Some(split) if !minimal => Some(split),
+        _ => frontiers(a, b, if minimal { limit } else { depth }).map_or_else(Some, Some),
+    }
+}
+
+/// Myers, Algorithmica 1 (1986), section 4. Each frontier stores the
+/// furthest x reached on diagonal k=x-y. Reverse coordinates count from
+/// the opposite corner. The first overlap bisects a shortest edit path.
+/// Without one up to `depth`, the error is the end of the path with the most matches.
+fn frontiers(a: &[usize], b: &[usize], depth: usize) -> Result<Split, Split> {
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    let depth = depth as isize;
+    let delta = n - m;
+    let idx = |k: isize| (depth + 1 + k) as usize;
+    let mut front = vec![-1isize; 2 * depth as usize + 3];
+    front[idx(1)] = 0;
+    let mut back = front.clone();
+    let mut best = (0, (n / 2, m / 2));
+    for d in 0..=depth {
+        for reverse in [false, true] {
+            let (v, other) = if reverse {
+                (&mut back, &front)
+            } else {
+                (&mut front, &back)
+            };
+            let previous = if reverse { d } else { d - 1 };
+            for offset in (-d..=d).step_by(2) {
+                let k = if reverse { offset } else { -offset };
+                let mut x = if k == -d || (k != d && v[idx(k - 1)] < v[idx(k + 1)]) {
+                    v[idx(k + 1)]
+                } else {
+                    v[idx(k - 1)] + 1
+                };
+                let mut y = x - k;
+                while x < n && y < m {
+                    let (i, j) = if reverse {
+                        (n - 1 - x, m - 1 - y)
+                    } else {
+                        (x, y)
+                    };
+                    if a[i as usize] != b[j as usize] {
+                        break;
+                    }
+                    x += 1;
+                    y += 1;
+                }
+                // Each edit consumes one row and each match consumes two.
+                // Keep the earliest path on ties so extra edits cannot
+                // move the split past the last match or outside the grid.
+                let matches = (x + y - d) / 2;
+                if matches > best.0 {
+                    best = (matches, if reverse { (n - x, m - y) } else { (x, y) });
+                }
+                v[idx(k)] = x;
+                let opposite = delta - k;
+                if (delta & 1) == isize::from(!reverse)
+                    && opposite.abs() <= previous
+                    && x + other[idx(opposite)] >= n
+                {
+                    if reverse {
+                        let at = ((n - x) as usize, (m - y) as usize);
+                        return Ok(Split::new(at, [previous, d], true));
+                    }
+                    return Ok(Split::new((x as usize, y as usize), [d, previous], true));
+                }
+            }
+        }
+    }
+    let (_, (i, j)) = best;
+    Err(Split {
+        at: (i as usize, j as usize),
+        parts: [None; 2],
+    })
 }
 
 // Index each gap by the number of unchanged rows before it. Prefer to
@@ -449,131 +597,4 @@ fn slide(rows: &[usize], changed: &mut [bool], other: &[bool]) {
             }
         }
     }
-}
-
-// Myers, Algorithmica 1 (1986), section 4. Each frontier stores the
-// furthest x reached on diagonal k=x-y. Reverse coordinates count from
-// the opposite corner. The first overlap bisects a shortest edit path.
-fn bisect(a: &[usize], b: &[usize], options: &Options) -> (usize, usize) {
-    let (n, m) = (a.len() as isize, b.len() as isize);
-    let delta = n - m;
-    let limit = (n + m + 1) / 2;
-    // tests/history.py calibrate measures ceil(shortest edit distance / 2)
-    // for 600 revisions ending at 758cc80290de. Budget for the 99th
-    // percentile before filtering, leaving room for harder comparisons
-    // without letting the largest rewrites determine the quadratic cost.
-    const DEFAULT_DEPTH: isize = 155;
-    // With --speed-large-files, Debian 13's diff 3.10 does not search noticeably less. As a
-    // black box, it chose the same lines with the option as without it in all of 3,000
-    // random pairs, 750 pairs of real files, and 117 pairs of 600 to 6,000 lines that were
-    // reordered or drawn at random (about 11,700 changed lines at most). In pairs with small
-    // edits and moved blocks it chose others in 4 of 192 with 3,000 and 20,000 lines, and in
-    // 5 of 24 with 100,000, where the script grew by at most 2.4 percent. It took as long.
-    // Pairs in which we differ from it, both with the option, by our depth:
-    //   depth      51   75  100  155  310  620  1,240
-    //   random     46   14    5    0    0    0      0
-    //   real       35   18    7    3    1    1      0
-    //   reordered  74   71   69   64   53   37     26
-    //   moved     110  107  106  100   81   61     45
-    // More depth comes closer still, but then the option would be slower than the default:
-    // at 1,240 the moved pairs take 3 to 4 times as long. So it has the default's depth.
-    const FAST_DEPTH: isize = DEFAULT_DEPTH;
-    let depth = if options.minimal {
-        limit
-    } else if options.speed_large_files {
-        limit.min(FAST_DEPTH)
-    } else {
-        limit.min(DEFAULT_DEPTH)
-    };
-    let idx = |k: isize| (depth + 1 + k) as usize;
-    let mut front = vec![-1isize; 2 * depth as usize + 3];
-    front[idx(1)] = 0;
-    let mut back = front.clone();
-    let mut best = (0, (0, 0));
-    for d in 0..=depth {
-        for reverse in [false, true] {
-            let (v, other) = if reverse {
-                (&mut back, &front)
-            } else {
-                (&mut front, &back)
-            };
-            let previous = if reverse { d } else { d - 1 };
-            for offset in (-d..=d).step_by(2) {
-                let k = if reverse { offset } else { -offset };
-                let mut x = if k == -d || (k != d && v[idx(k - 1)] < v[idx(k + 1)]) {
-                    v[idx(k + 1)]
-                } else {
-                    v[idx(k - 1)] + 1
-                };
-                let mut y = x - k;
-                while x < n && y < m {
-                    let (i, j) = if reverse {
-                        (n - 1 - x, m - 1 - y)
-                    } else {
-                        (x, y)
-                    };
-                    if a[i as usize] != b[j as usize] {
-                        break;
-                    }
-                    x += 1;
-                    y += 1;
-                }
-                // Each edit consumes one row and each match consumes two.
-                // Keep the earliest path on ties so extra edits cannot
-                // move the split past the last match or outside the grid.
-                let matches = (x + y - d) / 2;
-                if matches > best.0 {
-                    best = (matches, if reverse { (n - x, m - y) } else { (x, y) });
-                }
-                v[idx(k)] = x;
-                let opposite = delta - k;
-                if (delta & 1) == isize::from(!reverse)
-                    && opposite.abs() <= previous
-                    && x + other[idx(opposite)] >= n
-                {
-                    if reverse {
-                        return ((n - x) as usize, (m - y) as usize);
-                    }
-                    return (x as usize, y as usize);
-                }
-            }
-        }
-    }
-    // The measured anchor offset below leaves at least a quarter of
-    // the combined rows on each side (up to rounding). Require the same
-    // fraction of progress on the shorter input for a frontier split:
-    // an insertion can make the longer input arbitrarily large.
-    const SPLIT_DIVISOR: usize = 4;
-    if best.0 as usize >= a.len().min(b.len()).div_ceil(SPLIT_DIVISOR) {
-        let (_, (i, j)) = best;
-        return (i as usize, j as usize);
-    }
-    // Avoid arbitrary matches inside repeated blocks. Use a unique pair
-    // near the center or bisect both ranges if none gives a balanced cut.
-    let mut positions = HashMap::new();
-    for (i, &id) in a.iter().enumerate() {
-        positions
-            .entry(id)
-            .and_modify(|p| *p = None)
-            .or_insert(Some((i, None)));
-    }
-    for (j, id) in b.iter().enumerate() {
-        if let Some(pair) = positions.get_mut(id) {
-            *pair = match *pair {
-                Some((i, None)) => Some((i, Some(j))),
-                _ => None,
-            };
-        }
-    }
-    let mid = (a.len() / 2, b.len() / 2);
-    positions
-        .into_values()
-        .filter_map(|pair| pair.and_then(|(i, j)| Some((i, j?))))
-        .min_by_key(|&(i, j)| (i.abs_diff(mid.0) + j.abs_diff(mid.1), i))
-        // tests/history.py calibrate rotates historical files. The largest
-        // nearest unique-pair offset was 1/4 of the combined row count.
-        .filter(|&(i, j)| {
-            i.abs_diff(mid.0) + j.abs_diff(mid.1) <= (a.len() + b.len()) / SPLIT_DIVISOR
-        })
-        .unwrap_or(mid)
 }

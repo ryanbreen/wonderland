@@ -86,6 +86,9 @@ opt-level = 3
 [profile.release.package.bu-collate]
 opt-level = 3
 
+[profile.release.package.bu-diff]
+opt-level = 3
+
 [profile.release.package.bu-hash]
 opt-level = 3
 
