@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **588 commands.** 587 stand in for programs from 88 existing packages, and the other
+- **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **560,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -198,7 +198,7 @@ Some of these names are large programs in their own right:
   the original, apart from parts of `LC_CTYPE`, and **`locale`** answers from them.
 - **`sort`** sorts large inputs in several threads. Their number does not change the output.
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
-  formatter written here. `man` also reads compressed pages. 593 manual pages come with the
+  formatter written here. `man` also reads compressed pages. 595 manual pages come with the
   commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
