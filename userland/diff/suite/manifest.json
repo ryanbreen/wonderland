@@ -406,6 +406,12 @@
     {"id": "same-folder-condition", "argv": ["-DX", "new", "new/."], "fixture": "names-that-lead-nowhere", "source": "gnu"},
     {"id": "same-file-script", "argv": ["-e", "end", "end-link"], "fixture": "names-that-lead-nowhere", "source": "gnu"},
     {"id": "same-file-closed", "argv": ["-s", "closed", "closed-link"], "fixture": "same-file-closed", "source": "manual"},
-    {"id": "same-file-closed-columns", "argv": ["-y", "closed", "closed-link"], "fixture": "same-file-closed", "source": "manual"}
+    {"id": "same-file-closed-columns", "argv": ["-y", "closed", "closed-link"], "fixture": "same-file-closed", "source": "manual"},
+    {"id": "condition-no-newline", "argv": ["-DX", "open", "other"], "fixture": "condition-no-newline", "source": "gnu"},
+    {"id": "condition-same-no-newline", "argv": ["-DX", "open", "whole"], "fixture": "condition-no-newline", "source": "gnu"},
+    {"id": "group-no-newline", "argv": ["--changed-group-format=<%<|%>", "open", "other"], "fixture": "condition-no-newline", "source": "gnu"},
+    {"id": "old-line-no-newline", "argv": ["--old-line-format=<%L", "open", "other"], "fixture": "condition-no-newline", "source": "gnu"},
+    {"id": "trailing-space-no-newline", "argv": ["-Z", "open", "whole"], "fixture": "condition-no-newline", "source": "gnu"},
+    {"id": "same-device", "argv": ["-ry", "--suppress-common-lines", "l/both", "r/both"], "fixture": "special", "source": "gnu"}
   ]
 }
