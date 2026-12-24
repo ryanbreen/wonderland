@@ -4,23 +4,139 @@ tree \- draw a directory hierarchy with entry counts
 .SH SYNOPSIS
 .B tree [OPTION]... [DIRECTORY]...
 .SH DESCRIPTION
-Start at the given roots or the current directory. The summary counts
-entries visible after filtering.
-.SH OPTIONS
+Draw what is below each DIRECTORY, or below the current one, and count the
+directories and files shown. A link to a directory counts as one, but is only
+entered with \-l. Options may come after the names. In a word of several
+letters, such as \-La, each letter that needs a value takes the next word.
+.SH WHAT IS LISTED
 .TP
-.B \-L N, \-d, \-a
-Limit depth with immediate children at level one, restrict the display to
-directories or include hidden names.
+.B \-a, \-d
+Include hidden names, or list directories only.
 .TP
-.B \-f, \-h, \-\-dirsfirst
-Prefix entries with their path, scale sizes in powers of 1024 or put
-directories ahead of files.
+.B \-l, \-x
+Follow links to directories, each directory at most once, or stay on the file
+system of the root.
 .TP
-.B \-I PATTERN
-Hide matching names. Quote a vertical bar between alternative patterns.
+.B \-L N
+Go N levels down. The number may follow the letter: \-L2.
+.TP
+.B \-P PATTERN, \-I PATTERN
+List only the files that match, or leave out what matches. A vertical bar
+separates alternatives, a slash at the end stands for directories, and both
+options may be repeated. Directories are shown whether \-P matches or not.
+.TP
+.B \-\-matchdirs, \-\-ignore\-case
+Show everything directly inside a directory that \-P matches, and match either
+case.
+.TP
+.B \-\-gitignore, \-\-gitfile FILE
+Leave out what the .gitignore files name, those of the directories above up to
+the one with .git among them, and what $GIT_DIR/info/exclude names. FILE is
+read first, so the others override it.
+.TP
+.B \-\-prune, \-\-filelimit N
+Leave out empty directories, and do not open one with more than N entries.
+.TP
+.B \-\-noreport, \-o FILE
+Leave out the counts, and write to FILE.
+.SH WHAT IS SHOWN
+.TP
+.B \-f
+Show the path from the root with each name.
+.TP
+.B \-p, \-u, \-g, \-s, \-\-inodes, \-\-device
+Show the permissions, owner, group, size in bytes, inode number, and device
+number.
+.TP
+.B \-h, \-\-si
+Show sizes scaled by 1024 or by 1000.
+.TP
+.B \-\-du
+Add to the size of a directory the sizes of all that is listed in it, and
+report the total.
+.TP
+.B \-D, \-\-timefmt FORMAT
+Show when each entry was modified, or with \-c when its status changed. FORMAT
+is as for date(1). Without it, times older than six months show the year.
+.TP
+.B \-F
+Add / for a directory, * for a program, = for a socket, | for a FIFO, and @ for
+a link that is a root.
+.TP
+.B \-\-metafirst
+Put these facts ahead of the lines.
+.TP
+.B \-q, \-N, \-Q
+Show control characters in names as ?, show names as they are, or put them in
+double quotes. Otherwise such characters are octal escapes, and in a locale
+other than UTF\-8 so is all that is not ASCII.
+.SH ORDER
+.TP
+.B \-v, \-t, \-c, \-U, \-\-sort WORD
+Sort by version, by modification, by status change, or not at all. WORD is
+name, version, size, mtime, ctime, or none. Names sort by their bytes, sizes
+with the largest first, and times with the oldest first.
+.TP
+.B \-r, \-\-dirsfirst, \-\-filesfirst
+Reverse the order, and put directories or files ahead either way.
+.SH FORM
+.TP
+.B \-i, \-A, \-S, \-\-charset NAME
+Draw no lines, or draw them with the line characters of a terminal, of code
+page 437, or of the character set NAME. $TREE_CHARSET names one too. Otherwise
+the lines are UTF\-8 in a UTF\-8 locale, and ASCII elsewhere.
+.TP
+.B \-C, \-n
+Always use colors, or do not. $TREE_COLORS or $LS_COLORS gives them, as
+dircolors(1) prints them. Without \-C, a terminal gets colors when one of these
+or $CLICOLOR is set and $NO_COLOR is not, and $CLICOLOR_FORCE asks for them
+everywhere. $TERM has to be set.
+.TP
+.B \-J, \-X
+Print JSON or XML. With \-i neither has line breaks.
+.TP
+.B \-H BASE, \-T TITLE, \-\-nolinks
+Print HTML in which each name links to BASE and its path, change the title, or
+leave out the links. A BASE that starts with \- is used without that sign and
+leaves out the name of the root.
+.TP
+.B \-\-hintro FILE, \-\-houtro FILE
+Use FILE for what comes before the listing in HTML, or after it.
+.TP
+.B \-\-hyperlink, \-\-scheme TEXT, \-\-authority HOST
+Make each name a hyperlink of the terminal. The link starts with file:// and
+the name of this host unless TEXT and HOST say otherwise.
+.SH INPUT
+.TP
+.B \-\-fromfile, \-\-fromtabfile
+Take each operand as a file of paths, or of names indented by tabs, and draw
+the tree they describe. A period stands for standard input, and a slash at the
+end of a path makes it a directory.
+.TP
+.B \-\-fflinks
+Take "name \-> target" in such a file as a link.
+.TP
+.B \-\-opt\-toggle
+Let an option without a value turn itself off when it is repeated.
+.SH EXIT STATUS
+0, or 2 if a directory could not be read. A root that is a file is no error. 1
+is for a mistake on the command line.
+.SH LIMITS
+\-\-info, \-\-infofile, and \-R with \-L, which would write a file into each
+directory at the last level, are not supported.
+.PP
+HTML has a style sheet of its own, with the usual class names. Its links encode
+every special character, so that no name can end the attribute it stands in.
+JSON and XML stay well formed when a root cannot be read. In .gitignore files
+the last line that matches decides, as in git, also where an outer file has an
+exception. Names in JSON that are not UTF\-8 are printed as they are.
+.PP
+\-\-matchdirs works at every depth.
 .SH EXAMPLE
 .EX
 tree -L 2 --dirsfirst src
+tree --gitignore --prune -P '*.rs|*.toml'
+tree --du -h -d /var
 .EE
 .SH SEE ALSO
-ls(1), du(1)
+ls(1), du(1), find(1)

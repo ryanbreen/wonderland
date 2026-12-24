@@ -1,7 +1,51 @@
-limited	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-dirs	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-file-sizes	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-raw-bytes	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-bad-level	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-missing	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
-missing-bytes	Homebrew tree	tree v2.3.2 © 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro
+limited	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+dirs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+file-sizes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+raw-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+bad-level	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+missing-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+hidden-links	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+patterns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+match-directories	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+without	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+git-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+permissions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+file-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+usage-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+powers-of-ten	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+dates	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+old-dates	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+by-version	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+reversed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+files-first	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+no-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+ascii-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+c-locale	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+terminal-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+console-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+question-quote	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+meta-first	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+no-report	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+json-compact	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+xml	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+xml-links	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+json-limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+html	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+html-no-links	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+colors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+chosen-colors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+no-colors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+to-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+joined-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+level-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+toggled	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+from-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+from-list-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+from-tabs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+two-roots	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+no-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+by-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1
+by-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tree	tree 2.2.1-1

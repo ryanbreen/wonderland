@@ -1,0 +1,7 @@
+p/sub
+├── deep
+│   └── end.c
+├── keep.o
+├── main.c
+├── up -> ..
+└── x.o

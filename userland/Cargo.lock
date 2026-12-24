@@ -6482,10 +6482,10 @@ name = "tree"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-human",
  "bu-io",
  "bu-opt",
  "bu-sys",
+ "bu-time",
  "bu-walk",
 ]
 
