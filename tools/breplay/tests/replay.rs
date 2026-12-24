@@ -4,7 +4,7 @@ use bu_sys::signal::{self, Signal, SignalSet};
 use std::{
     env, fs,
     io::{self, Read, Write},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
     path::Path,
     process::{self, Command},
 };
@@ -157,13 +157,17 @@ fn every_suite(dir: &Path) {
     let manifest = r#"{"format":1,"program":"clear","binary":"probe","cases":[{"id":"linked","source":"manual","argv":["linked"]}]}"#;
     suite("good", manifest, "");
     suite("unbuilt", manifest, "");
-    let run = |programs: &Path| {
+    let every = |programs: &Path| {
         let out = Command::new(env!("CARGO_BIN_EXE_breplay"))
             .args(["--package", "probe", "--all"])
             .args([programs, &suites, &work])
             .output()
             .unwrap();
         assert!(!work.exists());
+        out
+    };
+    let run = |programs: &Path| {
+        let out = every(programs);
         (out.status.code(), String::from_utf8(out.stdout).unwrap())
     };
     // No program at all is not a success.
@@ -188,6 +192,25 @@ fn every_suite(dir: &Path) {
     );
     assert!(out.starts_with(&head), "{out}");
     assert!(out.contains("\n\nbroken: did not run (exit status: 2)\n"), "{out}");
+    // renice's suite can raise the nice value of the runner itself, so no
+    // other suite may follow it.
+    for name in ["renice", "snice"] {
+        suite(name, manifest, "");
+        std::os::unix::fs::symlink(env::current_exe().unwrap(), programs.join(name)).unwrap();
+    }
+    let (_, out) = run(&programs);
+    assert!(out.find("\nsnice: 1 passed") < out.find("\nrenice: 1 passed"), "{out}");
+    assert!(out.contains("\nsnice: 1 passed"), "{out}");
+    // A suite or a program that breplay cannot look for is not left out.
+    for hidden in [suites.join("good"), programs.clone()] {
+        let mode = |mode| fs::set_permissions(&hidden, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0);
+        let out = every(&programs);
+        mode(0o700);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains(&format!("look for {}/", hidden.display())), "{said}");
+    }
 }
 
 fn main() {

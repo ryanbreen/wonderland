@@ -43,6 +43,7 @@ python3 -m unittest disk_images
 | `test_zic_locale_attr.py` | `zic` and `zdump`, `localedef` and `locale`, and the attribute commands, each pair on the other's output |
 | `test_hardlink_fadvise_setpgid.py` | `hardlink`, `fadvise`, `setpgid`, and `bits` |
 
-`python3 closed_stdio.py target/debug` starts six commands with a standard stream closed.
+`python3 closed_stdio.py target/debug` starts 14 commands, from `cmp` to `tar`, with a standard
+stream closed. Its `cases` list names them.
 `disk_oracles.py` has the original `fsck.fat`, `e2fsck`, and `sfdisk` read images that ours
 made, and needs the container of [bcapture](../tools/bcapture/README.md).

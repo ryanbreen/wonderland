@@ -59,8 +59,9 @@ It refuses an existing root, including a symlink.
 is in the directory BINARIES, one after another, each in a run of breplay of its own. It
 prints a line for each suite, then the totals, the reasons of the unsupported cases, and
 the programs that BINARIES lacks. Each failed case follows with its difference, and each
-suite that could not run with what breplay said. For all the commands, install `bu`'s
-links and replay those:
+suite that could not run with what breplay said. If breplay cannot look for a suite or a
+program, such as in a directory it may not search, it runs nothing and exits 2. For all the
+commands, install `bu`'s links and replay those:
 
 ```sh
 userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
@@ -70,6 +71,10 @@ tools/breplay/target/release/breplay --nice 15 --package bu --all userland/targe
 Exit 0 means that some suite ran and that nothing failed. Unsupported cases do not change
 it, unlike in a run of one suite: read their count. On Linux, the five suites that
 [need other container options](#linux) fail or report unsupported cases in a run without them.
+
+The suite of renice comes last. On a FreeBSD account with no other processes, its `user` case
+raises the nice value of the account's processes, breplay and the login shell among them, to
+19 after `--nice 15`. Log in again before another run, or snice's `change` case fails.
 
 ## Helpers
 
@@ -84,7 +89,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | Suites | Additional sibling binaries |
 |---|---|
 | env | nice and nohup for SIGPIPE inheritance |
-| nice, setsid | true, false, or tty as named in the arguments |
+| nice, setsid | echo, true, false, or tty as named in the arguments |
 | choom | cat, which reads the adjustment back |
 | setarch | echo, cat, or true as named in the arguments |
 | inetd | cat for `dispatch` |
@@ -106,6 +111,7 @@ and verification steps. Build the helpers alongside the command as needed.
 | watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |
+| diff3, sdiff | diff, echo, false, and true, for the cases that start with `program` |
 | unshar | chmod, gzip, md5sum, mkdir, sed, touch, uudecode, and wc, for the archives |
 | zcmp, bzcmp, lzcmp, xzcmp | cmp |
 | zdiff, bzdiff, lzdiff, xzdiff | diff |

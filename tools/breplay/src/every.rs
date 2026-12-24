@@ -4,26 +4,43 @@
 //! until a process ends, and each suite has a time limit.
 use crate::{Operation, Result};
 use bu_case::json::Json;
+use bu_harness::scratch::remove_scratch;
 use std::{
     env,
     ffi::OsStr,
     fs::{self, DirBuilder},
+    io,
     os::unix::fs::DirBuilderExt,
     path::Path,
     process::Command,
 };
 
-/// The programs of the suites under `suites`, in order.
+/// Whether something has this name. Any other error than its absence is the
+/// caller's, because a suite left out of the totals would pass for one that ran.
+fn exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        Err(e) => Err(io::Error::new(e.kind(), format!("look for {}: {e}", path.display()))),
+    }
+}
+
+/// The programs of the suites under `suites`, in order, with renice last. Its
+/// `user` case raises the nice value of all the account's processes, this one
+/// among them. The suites after it would inherit that, and snice's `change`
+/// case would fail.
 fn programs(suites: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(suites).op("list the suites")? {
         let entry = entry.op("list the suites")?;
-        if entry.path().join("suite/manifest.json").is_file() {
+        if exists(&entry.path().join("suite/manifest.json"))? {
             let name = entry.file_name().into_string();
             names.push(name.map_err(|name| format!("{name:?} is not a program's name"))?);
         }
     }
-    names.sort();
+    names.sort_by(|a, b| (a == "renice", a).cmp(&(b == "renice", b)));
     if names.is_empty() {
         return Err(format!("no PROGRAM/suite/manifest.json in {}", suites.display()).into());
     }
@@ -61,18 +78,22 @@ fn cases(record: &Json, wanted: &str) -> Vec<(String, String)> {
 /// The answer is true when some suite ran and no case failed.
 pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
     let names = programs(suites)?;
+    let mut not_built = Vec::new();
+    for name in &names {
+        if !exists(&binaries.join(name))? {
+            not_built.push(name.as_str());
+        }
+    }
     let runner = env::current_exe().op("find breplay")?;
     DirBuilder::new()
         .mode(0o700)
         .create(root)
         .op("create work root")?;
     let mut totals = [0; 3];
-    let (mut ran, mut not_built, mut troubles) = (0, Vec::new(), Vec::new());
+    let (mut ran, mut troubles) = (0, Vec::new());
     let mut reasons = std::collections::BTreeMap::<String, usize>::new();
     for name in &names {
-        let binary = binaries.join(name);
-        if !binary.is_file() {
-            not_built.push(name.as_str());
+        if not_built.contains(&name.as_str()) {
             continue;
         }
         let mut command = Command::new(&runner);
@@ -80,7 +101,7 @@ pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path
             command.args([OsStr::new("--package"), OsStr::new(package)]);
         }
         let output = command
-            .arg(&binary)
+            .arg(binaries.join(name))
             .arg(suites.join(name).join("suite"))
             .arg(root.join(name))
             .output()
@@ -110,7 +131,6 @@ pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path
             *reasons.entry(reason).or_default() += 1;
         }
     }
-    fs::remove_dir(root).op("remove work root")?;
     println!("\n{ran} of {} suites ran: {}", names.len(), line(totals));
     for (reason, n) in reasons {
         println!("  {n} unsupported: {reason}");
@@ -121,6 +141,8 @@ pub fn replay(package: Option<&str>, binaries: &Path, suites: &Path, root: &Path
     for trouble in &troubles {
         println!("\n{}", trouble.trim_end());
     }
+    // A run that was killed leaves its files here.
+    remove_scratch(root).op("remove work root")?;
     Ok(ran > 0 && troubles.is_empty())
 }
 
