@@ -227,6 +227,15 @@ impl Connection {
         *self.duplex.borrow_mut() = Some(duplex);
         Ok(until)
     }
+    /// Whether nothing waits on the connection between two transfers, as
+    /// `quiet` finds out while the socket does not block.
+    pub(crate) fn idle(&self, quiet: impl FnOnce() -> bool) -> bool {
+        // The time limit of the last transfer means nothing here.
+        self.deadline.set(None);
+        self.floor.set(None);
+        let quiet = self.socket.set_nonblocking(true).is_ok() && quiet();
+        self.socket.set_nonblocking(false).is_ok() && quiet
+    }
     /// Whether the server closed a connection that HTTP/2 uses. Anything else
     /// that waits is for HTTP/2 to read.
     fn closed(&self) -> bool {
@@ -382,7 +391,11 @@ pub(crate) fn announce(opts: &Options) {
 }
 /// The line of --haproxy-protocol, which tells the server who asks. It is
 /// version 1 of the PROXY protocol.
-fn introduce(opts: &Options, (server, own): (End, End), wire: &mut Wire) -> Result<()> {
+pub(crate) fn introduce(
+    opts: &Options,
+    (server, own): (End, End),
+    wire: &mut Wire,
+) -> Result<()> {
     let client = opts.get("haproxy-clientip");
     if client.is_none() && !opts.has("haproxy-protocol") {
         return Ok(());
@@ -1094,7 +1107,28 @@ const SHAPE: &[&str] = &[
     "tlsv1.3",
     "unix-socket",
 ];
+/// Those that matter to a connection without TLS and without HTTP, beside those
+/// about a proxy, which can have TLS of its own.
+const BARE: &[&str] = &[
+    "abstract-unix-socket",
+    "ipv4",
+    "ipv6",
+    "local-port",
+    "resolve",
+    "socks5-basic",
+    "tcp-nodelay",
+    "unix-socket",
+];
 impl Place {
+    /// Whether two places are the same for a connection without TLS.
+    pub(crate) fn bare_eq(&self, other: &Self) -> bool {
+        let shape = |place: &Self| -> Vec<crate::options::Given> {
+            let all = place.shape.iter().copied();
+            let counts = |name: &str| name.starts_with("proxy-") || BARE.contains(&name);
+            all.filter(|given| counts(given.name)).collect()
+        };
+        self.path == other.path && self.server == other.server && shape(self) == shape(other)
+    }
     pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {
             Some(_) => None,
@@ -1585,7 +1619,10 @@ impl BufRead for Line {
 
 /// Open connections that wait for another request, the newest last.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>);
+pub(crate) struct Pool(
+    pub(crate) Vec<Line>,
+    pub(crate) Vec<crate::talk::Talk>,
+);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
     /// user is for the same user alone, and best for that one.

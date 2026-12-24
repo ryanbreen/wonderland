@@ -3,6 +3,7 @@
 mod advisory;
 mod clients;
 mod download;
+mod mail;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
@@ -140,6 +141,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", "authorities" | "authority-variable" | "authority-second" | "authority-wins")
         | ("wget", "authorities") => 49405,
         // start() binds no socket for CLOSED, so these cases see a refusal.
+        ("curl", id) if id.starts_with("smtp-") => 49470,
+        ("curl", id) if id.starts_with("smtps-") => 49471,
         ("curl", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         _ => return None,
@@ -161,6 +164,7 @@ impl Peer {
             return Ok(p);
         };
         let addr = (Ipv4Addr::LOCALHOST, port);
+        let id = id.to_string();
         if port == FILES {
             let listener = TcpListener::bind(addr)?;
             let data = TcpListener::bind((Ipv4Addr::LOCALHOST, port + 1))?;
@@ -189,7 +193,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454)
+        if matches!(port, 49355 | 49357 | 49360 | 49363..=49368 | 49386 | 49387 | 49401..=49407 | 49409..=49418 | 49421..=49430 | 49433 | 49434 | 49451 | 49453 | 49454 | 49470..=49471)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -222,6 +226,7 @@ impl Peer {
                     49410 => bu_tls::fixture::serve_retry(stream, 32).map(drop),
                     49363..=49365 => submission::ftp(stream, port),
                     49451 => submission::ftp_remove(stream),
+                    49470..=49471 => mail::serve(stream, &listener, &id),
                     49453 => clients::telnet_silent(stream),
                     49454 => clients::telnet_hangup(stream),
                     49366..=49368 => submission::smtp(stream, port),

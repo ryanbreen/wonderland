@@ -43,6 +43,8 @@ Requests
                  write; a URL ending in / gets the file's name
  -l, -Q COMMAND  list only the names in an FTP directory, or send a command
  -r A-B          fetch only bytes A to B
+ --mail-from ADDRESS, --mail-rcpt ADDRESS
+                 send the file of -T as a mail to an smtp URL
 Credentials and TLS
  -u USER:PASS    send credentials only to the original origin
  -n, --netrc     read the initial login from .netrc
@@ -77,7 +79,7 @@ Connections
  -g, -N          keep braces in the URL, or do not buffer output
 ";
 const VERSION: &str = "
-Protocols: file ftp http https ipfs ipns tftp
+Protocols: file ftp http https ipfs ipns smtp smtps tftp
 Features: HSTS HTTP2 IPv6 Largefile libz NTLM SSL UnixSockets
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
