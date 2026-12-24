@@ -345,12 +345,11 @@ def test_validate_remembers_only_a_password():
     rule = "ua ALL=(ALL) ALL\n"
     free = "ua ALL=(ALL) NOPASSWD: /bin/true\n"
     script = "sudo -v; sudo -n id -u || echo asks"
-    for text in ("Defaults verifypw=any\n" + free + rule, "Defaults verifypw=never\n" + rule,
-                 "Defaults exempt_group=wheel\n" + rule):
+    for text, uid in (("Defaults verifypw=any\n" + free + rule, 2001), ("Defaults verifypw=never\n" + rule, 2001),
+                      ("Defaults exempt_group=wheel\nub ALL=(ALL) ALL\n", 2002)):
         policy(text)
-        groups = (2001, 10) if "exempt" in text else (2001,)
-        assert plain("-v", groups=groups)[0] == 0
-        records = Path("/run/sudo/sessions/2001")
+        assert plain("-v", uid=uid, groups=(uid, 10))[0] == 0, text
+        records = Path(f"/run/sudo/sessions/{uid}")
         assert not records.exists() or not list(records.iterdir()), text
     policy("Defaults verifypw=any\n" + free + rule)
     assert b"asks" in Terminal("/bin/sh", "-c", script, uid=2001).end(0)

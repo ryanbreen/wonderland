@@ -166,11 +166,11 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # adduser that gets no password leaves nothing behind.
     failures.write_bytes(b"\1" * 32 * 1300)
     before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
-    run("adduser", "--uid", "1200", "--home", "/srv/new/y", "y", status=1)
-    assert not (root / "var/mail/y").exists() and not (root / "srv/new").exists()
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=1)
+    assert not (root / "var/mail/y").exists() and not (root / "srv/people/y").exists()
     assert failures.read_bytes().count(0) == 0
     assert before == {name: (root / "etc" / name).read_bytes() for name in before}
-    run("adduser", "--uid", "1200", "--home", "/srv/new/y", "--disabled-password", "y")
-    assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/new/y")[0] == 1200
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "--disabled-password", "y")
+    assert ids(root / "var/mail/y") == (1200, 8) and ids(root / "srv/people/y")[0] == 1200
     assert failures.read_bytes().count(0) == 32
 print("ok")
