@@ -71,6 +71,12 @@ pub fn normalized(name: &OsStr) -> OsString {
     )
 }
 
+/// The character set in the name of a locale.
+pub fn codeset_of_name(name: &OsStr) -> Option<&[u8]> {
+    let codeset = Parts::new(name.as_bytes()).codeset;
+    codeset.get(1..).filter(|codeset| !codeset.is_empty())
+}
+
 /// The locale that an alias file has for a name.
 fn alias(name: &[u8]) -> Option<Vec<u8>> {
     aliases(&fs::read(ALIASES).ok()?)

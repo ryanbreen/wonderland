@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_locale::charset::{self, Charset, Error};
 use bu_opt::{Arg, Spec};
+pub use locale::translit::transliterate;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -10,7 +11,6 @@ use std::{
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
     process::ExitCode,
-    sync::OnceLock,
 };
 
 #[cfg(test)]
@@ -151,34 +151,6 @@ impl Converter {
 }
 fn illegal(pos: u64) -> io::Error {
     io::Error::other(format!("illegal input sequence at position {pos}"))
-}
-
-type Table = Vec<(u32, &'static str)>;
-
-fn parse_table(text: &'static str) -> Table {
-    text.lines()
-        .filter(|row| !row.starts_with('#'))
-        .filter_map(|row| {
-            let (cp, value) = row.split_once('\t')?;
-            Some((u32::from_str_radix(cp, 16).ok()?, value))
-        })
-        .collect()
-}
-
-/// The approximation the reference writes for a character the target cannot
-/// represent. The C locale has its own table; other locales use C.UTF-8's.
-/// The tables are sorted by code point (see their headers for their source).
-pub fn transliterate(c: char, c_locale: bool) -> &'static [u8] {
-    static C_UTF8: OnceLock<Table> = OnceLock::new();
-    static C: OnceLock<Table> = OnceLock::new();
-    let table = if c_locale {
-        C.get_or_init(|| parse_table(include_str!("translit-c.tsv")))
-    } else {
-        C_UTF8.get_or_init(|| parse_table(include_str!("translit-c-utf8.tsv")))
-    };
-    table
-        .binary_search_by_key(&u32::from(c), |&(cp, _)| cp)
-        .map_or(b"?", |i| table[i].1.as_bytes())
 }
 
 fn output(path: &OsStr, inputs: &[&OsStr]) -> io::Result<File> {

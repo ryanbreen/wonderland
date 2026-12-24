@@ -1,0 +1,92 @@
+//! The character set of the output, from "The OUTPUT_CHARSET variable" and
+//! "Charset conversion" in the GNU gettext manual.
+use bu_locale::charset::{Charset, Error};
+use locale::translit::Translit;
+use std::cell::OnceCell;
+use std::env;
+use std::os::unix::ffi::OsStrExt;
+
+pub struct Output {
+    /// Nothing is translated without a known character set.
+    to: Option<Charset>,
+    /// Whether the text begins with a byte order mark.
+    mark: bool,
+    /// What stands for a character that the set does not have.
+    translit: OnceCell<Translit>,
+}
+
+impl Output {
+    /// OUTPUT_CHARSET comes before the character set of the locale.
+    pub fn new() -> Self {
+        match env::var_os("OUTPUT_CHARSET").filter(|name| !name.is_empty()) {
+            Some(name) => Self::named(name.as_bytes()),
+            None => {
+                let (name, translit) = locale::character_set();
+                Self {
+                    translit: translit.map(OnceCell::from).unwrap_or_default(),
+                    ..Self::named(&name)
+                }
+            }
+        }
+    }
+
+    pub fn named(name: &[u8]) -> Self {
+        let plain = trimmed(name);
+        Self {
+            to: charset(name),
+            mark: [&b"UTF-16"[..], b"UTF-32"]
+                .iter()
+                .any(|name| plain.eq_ignore_ascii_case(name)),
+            translit: OnceCell::new(),
+        }
+    }
+
+    /// Convert a text from the character set of its catalog, if there is one.
+    /// A text with bytes that are not in the set has no conversion.
+    pub fn convert(&self, from: Option<Charset>, text: &[u8]) -> Option<Vec<u8>> {
+        let Some(from) = from else {
+            return Some(text.to_vec());
+        };
+        let to = self.to?;
+        if from.name() == to.name() && !self.mark {
+            return Some(text.to_vec());
+        }
+        let mut chars = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (c, length) = match from.decode(rest) {
+                Ok(found) => found,
+                Err(Error::Invalid | Error::Short) => return None,
+            };
+            chars.push(c);
+            rest = &rest[length..];
+        }
+        let mut out = Vec::with_capacity(text.len());
+        if self.mark {
+            out.extend(to.encode('\u{feff}', &mut [0; 4])?);
+        }
+        let mut rest = &chars[..];
+        while let Some((&c, tail)) = rest.split_first() {
+            if let Some(bytes) = to.encode(c, &mut [0; 4]) {
+                out.extend(bytes);
+                rest = tail;
+            } else {
+                let translit = self.translit.get_or_init(locale::replacements);
+                rest = &rest[translit.replace(rest, to, &mut out)?..];
+            }
+        }
+        Some(out)
+    }
+}
+
+/// A name without spaces around it, and without what follows two slashes.
+fn trimmed(name: &[u8]) -> &[u8] {
+    let end = name.windows(2).position(|pair| pair == b"//");
+    let name = &name[..end.unwrap_or(name.len())];
+    name.strip_suffix(b"/").unwrap_or(name).trim_ascii()
+}
+
+/// A character set that can be converted.
+pub fn charset(name: &[u8]) -> Option<Charset> {
+    Charset::parse(std::str::from_utf8(trimmed(name)).ok()?)
+}

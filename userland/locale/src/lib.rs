@@ -3,6 +3,7 @@ pub mod archive;
 pub mod find;
 pub mod format;
 mod items;
+pub mod translit;
 
 use bu_locale::charset;
 use bu_opt::{Arg, Spec};
@@ -17,6 +18,7 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
+use translit::Translit;
 
 const OPTIONS: &[Spec] = &[
     Spec::new("all-locales", Some('a'), Arg::Flag),
@@ -211,6 +213,43 @@ pub fn current_codeset() -> String {
         }
     }
     codeset
+}
+
+/// The character set of LC_CTYPE in the environment. A locale that is not
+/// installed has the character set in its name, or UTF-8. The replacements of
+/// the locale come with it if they had to be read.
+pub fn character_set() -> (Vec<u8>, Option<Translit>) {
+    let ctype = CATEGORIES[0];
+    let (name, _) = current(ctype.name);
+    if find::is_builtin(&name) {
+        return (b"ANSI_X3.4-1968".into(), None);
+    }
+    let codeset = find::codeset_of_name(&name);
+    // This is the character set, whether the locale is installed or not.
+    if codeset.is_some_and(|codeset| find::normalized_codeset(codeset) == b"utf8") {
+        return (b"UTF-8".into(), None);
+    }
+    match Locales::new().load(&name, ctype) {
+        Ok(file) => {
+            let codeset = find::codeset(&file, ctype).to_vec();
+            (codeset, Some(Translit::File(file)))
+        }
+        Err(_) => (codeset.unwrap_or(b"UTF-8").to_vec(), None),
+    }
+}
+
+/// What stands for the characters that a set does not have, by LC_CTYPE in the
+/// environment. A locale that is not installed has the replacements of C.UTF-8.
+pub fn replacements() -> Translit {
+    let ctype = CATEGORIES[0];
+    let (name, _) = current(ctype.name);
+    let c_locale = find::is_builtin(&name);
+    if !c_locale {
+        if let Ok(file) = Locales::new().load(&name, ctype) {
+            return Translit::File(file);
+        }
+    }
+    Translit::BuiltIn { c_locale }
 }
 
 /// Where the values of a category come from: a compiled file, or the C

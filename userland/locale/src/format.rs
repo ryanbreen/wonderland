@@ -123,6 +123,10 @@ impl File {
     pub fn word(&self, element: usize) -> u32 {
         self.words(element).next().unwrap_or(0)
     }
+    pub fn word_at(&self, element: usize, index: usize) -> Option<u32> {
+        let words = self.from(element).as_chunks::<4>().0;
+        words.get(index).map(|&b| order(b, self.big))
+    }
     pub fn words(&self, element: usize) -> impl Iterator<Item = u32> + '_ {
         let big = self.big;
         self.from(element)

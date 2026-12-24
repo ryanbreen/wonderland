@@ -44,6 +44,16 @@
     {"id": "catalog-big-endian", "argv": ["hello"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "big"}},
     {"id": "catalog-latin1", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "latin"}},
     {"id": "catalog-cut", "argv": ["hello"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "cut"}},
+    {"id": "charset-output", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "ISO-8859-1"}},
+    {"id": "charset-output-ascii", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "ASCII"}},
+    {"id": "charset-output-empty", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": ""}},
+    {"id": "charset-output-suffix", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "l1//IGNORE"}},
+    {"id": "charset-output-unknown", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "nosuch"}},
+    {"id": "charset-output-mark", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "OUTPUT_CHARSET": "UTF-16"}},
+    {"id": "charset-from-latin1", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "fr_FR.UTF-8", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "latin", "OUTPUT_CHARSET": "CP850"}},
+    {"id": "charset-c-ctype", "argv": ["coffee"], "source": "gnu", "fixture": "catalogs", "env": {"LC_ALL": "", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LC_MESSAGES": "fr_FR.UTF-8"}},
+    {"id": "charset-locale", "argv": ["coffee"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANG": "xx_YY", "LANGUAGE": "fr", "LOCPATH": "locales"}},
+    {"id": "charset-locale-output", "argv": ["coffee"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "TEXTDOMAIN": "demo", "TEXTDOMAINDIR": "locale", "LANG": "xx_YY", "LANGUAGE": "fr", "LOCPATH": "locales", "OUTPUT_CHARSET": "ISO-8859-15"}},
     {"id": "help", "argv": ["--help"], "source": "manual"},
     {"id": "version", "argv": ["--version"], "source": "manual"}
   ]

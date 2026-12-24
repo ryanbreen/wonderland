@@ -3571,8 +3571,10 @@ name = "gettext"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
+ "locale",
 ]
 
 [[package]]
