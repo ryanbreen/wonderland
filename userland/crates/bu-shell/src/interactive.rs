@@ -166,7 +166,10 @@ impl Drawing<'_> {
             if self.hidden {
                 (line, point) = (Vec::new(), 0);
             }
-            let region = if self.editor.settings.is(Switch::EnableActiveRegion) {
+            let settings = &self.editor.settings;
+            self.screen.colors.clone_from(&settings.colors);
+            let shows = settings.colors[0].as_ref().map_or(true, |own| !own.is_empty());
+            let region = if shows && settings.is(Switch::EnableActiveRegion) {
                 region
             } else {
                 0..0
@@ -264,7 +267,7 @@ impl Shell {
     fn read_init(&mut self) {
         let named = self.value(b"INPUTRC").filter(|name| !name.is_empty());
         let own = named.or_else(|| {
-            let home = self.value(b"HOME")?;
+            let home = self.home()?;
             let own = [&home[..], b"/.inputrc"].concat();
             fs::metadata(OsStr::from_bytes(&own)).is_ok().then_some(own)
         });
@@ -273,7 +276,7 @@ impl Shell {
     }
 
     fn read_bindings(&mut self, name: &[u8]) -> io::Result<()> {
-        let home = self.value(b"HOME").unwrap_or_default();
+        let home = self.home().unwrap_or_default();
         let path = |name: &[u8]| match name.strip_prefix(b"~/") {
             Some(rest) => [&home[..], b"/", rest].concat(),
             None => name.to_vec(),
@@ -424,7 +427,7 @@ impl Shell {
             }
         }
         if self.value(b"HISTFILE").is_none() {
-            let home = self.value(b"HOME").unwrap_or_default();
+            let home = self.home().unwrap_or_default();
             self.set_default("HISTFILE", &[&home[..], b"/.bash_history"].concat());
         }
     }
@@ -795,7 +798,7 @@ impl Shell {
     fn edit_command(&mut self, vi: bool, text: &[u8]) -> io::Result<Option<Bytes>> {
         let editor = [&b"VISUAL"[..], b"EDITOR"]
             .iter()
-            .find_map(|name| self.value(name));
+            .find_map(|name| self.value(name).filter(|value| !value.is_empty()));
         let editor = editor.unwrap_or_else(|| if vi { &b"vi"[..] } else { b"emacs" }.to_vec());
         if !text.is_empty() {
             self.record_line(true, text);

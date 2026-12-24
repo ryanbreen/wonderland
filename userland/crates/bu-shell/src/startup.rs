@@ -84,7 +84,7 @@ impl Shell {
 
     /// Run a file in the home directory, unless the privilege was raised.
     fn run_own(&mut self, name: &[u8]) -> ControlFlow<()> {
-        match self.value(b"HOME").filter(|_| !edit::raised()) {
+        match self.home().filter(|_| !edit::raised()) {
             Some(home) if !home.is_empty() => self.run_file(&[&home[..], name].concat(), true),
             _ => ControlFlow::Continue(()),
         }
@@ -102,7 +102,7 @@ impl Shell {
             return ControlFlow::Continue(());
         };
         if self.bash && (name == b"~" || name.starts_with(b"~/")) {
-            let home = self.value(b"HOME").unwrap_or_default();
+            let home = self.home().unwrap_or_default();
             name.splice(..1, home);
         }
         self.run_file(&name, self.bash)
@@ -111,7 +111,7 @@ impl Shell {
     /// A login shell runs the system's profile, and then the user's own.
     fn run_profiles(&mut self) -> ControlFlow<()> {
         self.run_file(PROFILE, true)?;
-        let home = self.value(b"HOME").filter(|home| !home.is_empty());
+        let home = self.home().filter(|home| !home.is_empty());
         let Some(home) = home.filter(|_| !edit::raised()) else {
             return ControlFlow::Continue(());
         };

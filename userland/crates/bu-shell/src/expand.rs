@@ -405,7 +405,7 @@ impl Shell {
             }
             Part::Tilde(user) => {
                 let home = match &user[..] {
-                    b"" => self.value(b"HOME"),
+                    b"" => self.home(),
                     b"+" if self.bash => self.value(b"PWD"),
                     b"-" if self.bash => self.value(b"OLDPWD"),
                     _ => bu_sys::shell::home_directory(user),

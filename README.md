@@ -158,9 +158,10 @@ Some of these names are large programs in their own right:
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, and the traps for `ERR`, `DEBUG`, and
-  `RETURN`. At a prompt it has no line editing as in the original, no history file, no
-  completion, and no `~/.bashrc`. Some built-in commands and options are missing, such as
-  `pushd`, `disown`, and `wait -n`.
+  `RETURN`. At a prompt it reads `~/.bashrc` and `~/.inputrc`, edits lines with the keys of
+  Emacs or vi, keeps `~/.bash_history` and expands `!`, and completes commands, files,
+  variables, users, and hosts. Some built-in commands and options are missing, such as
+  `complete`, `pushd`, `disown`, and `wait -n`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
   profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended

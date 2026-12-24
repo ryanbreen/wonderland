@@ -666,7 +666,7 @@ impl Host for Words<'_> {
 
     fn home(&mut self, user: &[u8]) -> Option<Bytes> {
         match user {
-            b"" => self.shell.value(b"HOME"),
+            b"" => self.shell.home(),
             b"+" => self.shell.value(b"PWD"),
             b"-" => self.shell.value(b"OLDPWD"),
             _ => bu_sys::shell::home_directory(user),

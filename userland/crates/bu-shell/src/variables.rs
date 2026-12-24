@@ -365,6 +365,17 @@ impl Shell {
         Ok(key.and_then(|key| self.element(&target, &key)))
     }
 
+    /// `HOME`, or in bash without it, the home directory of the user.
+    pub fn home(&self) -> Option<Bytes> {
+        let home = self.value(b"HOME");
+        if home.is_some() || !self.bash {
+            return home;
+        }
+        let name = bu_sys::owner_name(bu_sys::user_ids().0);
+        let home = name.and_then(|name| bu_sys::shell::home_directory(name.as_encoded_bytes()));
+        Some(home.unwrap_or_else(|| b"/".into()))
+    }
+
     /// The value of a variable without a subscript.
     pub fn value(&self, name: &[u8]) -> Option<Bytes> {
         let Some(variable) = self.variables.get(name) else {

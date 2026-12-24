@@ -8,3 +8,4 @@ echo edited
 echo again
 {prog}: line 56: fc: -x: invalid option
 fc: usage: fc [-e ename] [-lnr] [first] [last] or fc -s [pat=rep] [command]
+FCEDIT= EDITOR='change last last'

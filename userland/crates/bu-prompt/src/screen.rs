@@ -239,6 +239,8 @@ pub struct Screen {
     /// How many rows there are below the first one.
     made: usize,
     cursor: (usize, usize),
+    /// What starts and ends the marked text, if not the usual highlight.
+    pub colors: [Option<Vec<u8>>; 2],
 }
 
 impl Screen {
@@ -334,6 +336,14 @@ impl Screen {
         self.move_to((row - self.top, column), out);
     }
 
+    fn color(&self, marked: bool) -> &[u8] {
+        match &self.colors[usize::from(!marked)] {
+            Some(own) => own,
+            None if marked => b"\x1b[7m",
+            None => b"\x1b[27m",
+        }
+    }
+
     /// Write the rows that differ from those that show.
     fn show(&mut self, rows: Vec<Row>, out: &mut Vec<u8>) {
         let old = std::mem::take(&mut self.shown);
@@ -355,12 +365,12 @@ impl Screen {
                 for cell in &row.cells[same..] {
                     if cell.marked != marked {
                         marked = cell.marked;
-                        out.extend(if marked { &b"\x1b[7m"[..] } else { b"\x1b[27m" });
+                        out.extend(self.color(marked));
                     }
                     out.extend(&cell.text);
                 }
                 if marked {
-                    out.extend(b"\x1b[27m");
+                    out.extend(self.color(false));
                 }
                 self.cursor.1 = row.width();
             }

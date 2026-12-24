@@ -73,6 +73,9 @@ pub struct Settings {
     pub display_width: i64,
     pub prefix_length: i64,
     pub query_items: i64,
+    /// What starts and ends the active region, in place of the terminal's
+    /// highlight. `bind -v` does not list them.
+    pub colors: [Option<Vec<u8>>; 2],
     pub emacs_text: Vec<u8>,
     pub insert_text: Vec<u8>,
     pub command_text: Vec<u8>,
@@ -92,6 +95,7 @@ impl Default for Settings {
             display_width: -1,
             prefix_length: 0,
             query_items: 100,
+            colors: [None, None],
             emacs_text: b"@".to_vec(),
             insert_text: b"(ins)".to_vec(),
             command_text: b"(cmd)".to_vec(),
@@ -171,6 +175,8 @@ impl Settings {
         let text = |value: &[u8]| crate::keys::parse(unquoted(value), convert);
         let name = String::from_utf8_lossy(name).to_ascii_lowercase();
         match name.as_str() {
+            "active-region-start-color" => self.colors[0] = Some(text(value)),
+            "active-region-end-color" => self.colors[1] = Some(text(value)),
             "bell-style" => {
                 self.bell = match value.to_ascii_lowercase().as_slice() {
                     b"none" | b"off" => Bell::None,

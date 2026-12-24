@@ -4,6 +4,7 @@
 use crate::{
     ast::Bytes,
     builtins::{letters, usage, write_out},
+    exec,
     fc::{self, SHOWN},
     input::Input,
     joined::{Between, Lines},
@@ -808,9 +809,16 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return write_out(shell, b"fc", &text);
     }
     shell.forget_line();
-    let editor = request.editor.or_else(|| shell.value(b"FCEDIT"));
-    let editor = editor.or_else(|| shell.value(b"EDITOR"));
-    let editor = editor.unwrap_or_else(|| b"vi".to_vec());
+    let editor = request.editor.or_else(|| {
+        let mut named = [&b"FCEDIT"[..], b"EDITOR"].into_iter();
+        named.find_map(|name| shell.value(name).filter(|value| !value.is_empty()))
+    });
+    let editor = editor.unwrap_or_else(|| {
+        // Debian's name for the editor that the system has.
+        let path = shell.value(b"PATH").unwrap_or_default();
+        let known = matches!(exec::search(b"editor", &path), exec::Found::Path(_));
+        if known { &b"editor"[..] } else { b"vi" }.to_vec()
+    });
     // The file gets its last newline when it is written.
     text.pop();
     match shell.edit_text(&editor, b"fc", &text)? {

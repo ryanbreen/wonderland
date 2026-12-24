@@ -30,5 +30,7 @@ echo 'echo .bash_profile' > .bash_profile
 p bash -l -c 'echo command'
 (exec -a -bash bash -c 'shopt login_shell') 2>/dev/null
 (exec -a sh bash -l -c 'echo command; shopt -o posix') 2>/dev/null
+(unset HOME; [[ ~ == /* && ~/x == /*/x ]] && echo home)
+(unset HOME; bash --norc -i -c '[[ $HISTFILE == ~/.bash_history ]] && echo history') 2>/dev/null
 logout; echo $?
 exit
