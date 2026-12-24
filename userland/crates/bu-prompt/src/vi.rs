@@ -227,6 +227,11 @@ impl Editor {
         self.vi.repeat = std::mem::take(&mut self.vi.typed);
     }
 
+    /// Keep the motion of an operator, so `.` can repeat it.
+    pub(crate) fn note_motion(&mut self, function: Function, key: u8) {
+        self.vi.typed.motion = Some((function, key, self.count));
+    }
+
     /// Whether this can come after an operator.
     pub(crate) fn takes(operator: Operator, motion: Function) -> bool {
         match motion {
@@ -523,9 +528,6 @@ impl Editor {
     ) -> Done {
         let big = key.is_ascii_uppercase();
         let changes = self.vi.operator.is_some_and(|own| own.act == Act::Change);
-        if self.vi.operator.is_some() && !self.vi.repeating {
-            self.vi.typed.motion = Some((function, key, self.count));
-        }
         match function {
             ViArgDigit => self.digit(key, false),
             ViMovementMode => self.movement(),
@@ -575,8 +577,8 @@ impl Editor {
                 if next >= self.line.len() || self.class_at(next, big) != own {
                     count -= 1;
                 }
-                for _ in 0..count {
-                    self.word_end(big);
+                while count > 0 && self.word_end(big) {
+                    count -= 1;
                 }
                 self.point += self.after(self.point);
                 Fine

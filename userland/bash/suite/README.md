@@ -3,7 +3,7 @@
 Each `gnu` case comes from `bcapture --linux`, which runs Debian 13's bash as a black box.
 `golden/ORACLE` has the version. Most cases read their script from `inputs/ID.in` on
 standard input, and one case has many small commands about one part of the language.
-Twelve cases type keys at a terminal, and compare the screen after each step, the settings
+Eighteen cases type keys at a terminal, and compare the screen after each step, the settings
 of the terminal, and the history file. The
 options are those of
 [bash(1)](https://manpages.debian.org/trixie/bash/bash.1.en.html), and the details come
@@ -11,7 +11,7 @@ from the published Bash Reference Manual and from runs. Nobody read bash's sourc
 tests, or the scripts that it installs.
 
 The `manual` cases are the help and the version, which are our own text, and
-`subscript-commands`, where we differ on purpose. bcapture does not
+`subscript-commands` and `paste-keys`, where we differ on purpose. bcapture does not
 record a final status over 123, so a script for such a status runs in another bash, whose
 status the case prints.
 
@@ -55,6 +55,17 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 
 At a terminal:
 
+- No part of a paste is a key. The reference runs the lines after a Ctrl-C in a paste, and
+  takes a paste in vi command mode, or while it waits for a character, as keys. Here the
+  text goes into the line, and the rest of a paste after Ctrl-C, Ctrl-\, or Ctrl-Z is
+  dropped, for up to two seconds without a byte of it. The case `paste-keys` shows it.
+- `M-C-e` keeps words in single quotes, and quotes the values that it puts in. `M-&` and
+  `C-x s` quote the names that they put in. The reference does none of these, so a name
+  or a value can become a command.
+- Lists, prompts, and job lines also show the control characters U+0080 to U+009F, in
+  octal.
+- After an operator of vi mode, any key whose command moves by a character works, such as
+  an arrow or Backspace.
 - A keyboard macro keeps everything that was typed. The reference loses what comes while it
   reads other text.
 - A search of the history that is not incremental, and a change to a line that was called up,

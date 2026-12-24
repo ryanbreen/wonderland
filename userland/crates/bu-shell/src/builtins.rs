@@ -341,6 +341,7 @@ pub fn exit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 /// End the shell, with the status that the arguments give.
 pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let args = operands(args);
+    let before = shell.status;
     if args.len() > 1 {
         let status = numeric(shell, &args);
         if status.is_some() {
@@ -356,7 +357,8 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if !shell.may_leave() {
         return Ok(1);
     }
-    shell.log_out();
+    let status = std::mem::replace(&mut shell.status, before);
+    shell.log_out(Some(status));
     Err(Unwind::Exit)
 }
 
@@ -1295,6 +1297,17 @@ impl Reading {
         end == End::Delimiter && (self.exact || std::mem::take(backslash))
     }
 
+    /// The part of an edited line that was asked for. A paste can put a
+    /// delimiter in the line, and more characters than there is room for.
+    fn cut(&self, mut text: Bytes, charset: Charset, most: usize) -> Bytes {
+        let end = text.iter().position(|&b| b == self.delimiter);
+        text.truncate(end.filter(|_| !self.exact).unwrap_or(text.len()));
+        let units = charset.units(&text).take(most);
+        let len = units.map(|unit| unit.width()).sum();
+        text.truncate(len);
+        text
+    }
+
     /// The same as `line`, from the editor of lines.
     fn edited(
         &self,
@@ -1305,6 +1318,7 @@ impl Reading {
     ) -> io::Result<(Bytes, Vec<bool>, End)> {
         let (mut line, mut escaped) = (Vec::new(), Vec::new());
         let mut backslash = false;
+        let charset = shell.charset();
         let mut asked = Asked {
             prompt: prompt.to_vec(),
             start: start.to_vec(),
@@ -1312,7 +1326,7 @@ impl Reading {
             hidden,
             deadline: self.deadline,
             most: self.count,
-            delimiter: if self.exact { 0 } else { self.delimiter },
+            delimiter: (!self.exact).then_some(self.delimiter),
         };
         loop {
             let (text, end) = match shell.type_line(&asked)? {
@@ -1323,6 +1337,7 @@ impl Reading {
                 Typed::Time => return Ok((Vec::new(), Vec::new(), End::Time)),
                 Typed::Signal => return Err(io::ErrorKind::Interrupted.into()),
             };
+            let text = self.cut(text, charset, self.missing(charset, &line));
             if !self.take(text, end, &mut line, &mut escaped, &mut backslash) {
                 return Ok((line, escaped, end));
             }

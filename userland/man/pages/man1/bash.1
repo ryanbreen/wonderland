@@ -463,6 +463,7 @@ the home directory. When exit, logout, or Ctrl\-D ends it, it runs .bash_logout 
 Another interactive shell
 runs /etc/bash.bashrc, and then .bashrc or the file of
 .BR \-\-rcfile .
+So does a command that ssh runs on another machine, unless the name of the shell is sh.
 .TP
 A script or \fB\-c\fP
 runs the file that
@@ -557,7 +558,9 @@ lists every key, and
 .B "bind \-l"
 also the functions that have none, such as menu\-complete and
 history\-substring\-search\-backward. Text that the terminal pastes goes in as it is, also
-with newlines, and does not run until Enter.
+with newlines and from any key or mode of the editor, and does not run until Enter. When
+the text has the character of Ctrl\-C, Ctrl\-\e, or Ctrl\-Z, the shell acts on that, and
+drops the rest of the text.
 .PP
 In vi mode, the line starts for typing, and Escape goes to the commands:
 .PP
@@ -743,6 +746,14 @@ shell read it.
 In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
 .IP \(bu 2
 In vi mode, a find such as 3fx, with fewer than three matches in the line, does nothing.
+.IP \(bu 2
+The rest of a paste after Ctrl\-C, Ctrl\-\e, or Ctrl\-Z never runs.
+.IP \(bu 2
+M\-C\-e leaves words in single quotes as they are, and the editor quotes the names that it
+puts in the line, also for M\-& and for the correction of C\-x s.
+.IP \(bu 2
+Lists of names, \ew, \eW, and the lines about jobs show the control characters of a name as
+^X or in octal, so that a name cannot send commands to the terminal.
 .IP \(bu 2
 .B RANDOM
 gives other numbers for the same seed.

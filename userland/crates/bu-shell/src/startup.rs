@@ -44,8 +44,8 @@ impl Shell {
         if login && reads && !startup.no_profile {
             self.run_profiles()?;
         }
-        let remote = !self.interactive && !login && !startup.no_rc && self.is_remote();
-        if remote {
+        let quiet = self.interactive || login || startup.no_rc || named_sh;
+        if !quiet && self.is_remote() {
             self.run_file(INTERACTIVE, true)?;
             return self.run_rc(startup);
         }
@@ -190,19 +190,17 @@ impl Shell {
     }
 
     /// Run the files of a login shell that `exit` or the end of its input
-    /// leaves. They can use `exit` to give another status.
-    pub fn log_out(&mut self) {
+    /// leaves. They start with the status of the last command, and can use
+    /// `exit` to give another one than `status`. Without that, the status is
+    /// the one of their last command.
+    pub fn log_out(&mut self, status: Option<i32>) {
         let login = self.bash && self.toggles.is(Toggle::LoginShell) && self.subshells == 0;
-        if !login || std::mem::replace(&mut self.logged_out, true) {
-            return;
+        let first = login && !std::mem::replace(&mut self.logged_out, true);
+        let ended = first
+            && (self.run_own(b"/.bash_logout").is_break()
+                || self.run_file(LOGOUT, true).is_break());
+        if let Some(status) = status.filter(|_| !ended) {
+            self.status = status;
         }
-        let status = std::mem::take(&mut self.status);
-        if self.run_own(b"/.bash_logout").is_break() {
-            return;
-        }
-        if self.run_file(LOGOUT, true).is_break() {
-            return;
-        }
-        self.status = status;
     }
 }

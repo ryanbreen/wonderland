@@ -563,6 +563,27 @@ fn quoted(text: &[u8], quote: Option<u8>, first: bool, breaks: &[u8]) -> Bytes {
     out
 }
 
+/// A value that takes the place of `$x` in a line, with a backslash before
+/// each character that the shell would read as syntax.
+fn protected(text: &[u8], double: bool) -> Bytes {
+    let special: &[u8] = if double {
+        b"\"$`\\"
+    } else {
+        b"\"'$`\\|&;()<>!"
+    };
+    let mut out = Vec::new();
+    for &b in text {
+        if b == b'\n' && !double {
+            // After a backslash it would be gone.
+            out.extend(b"'\n'");
+            continue;
+        }
+        out.extend(special.contains(&b).then_some(b'\\'));
+        out.push(b);
+    }
+    out
+}
+
 impl Host for Words<'_> {
     fn matches(
         &mut self,
@@ -711,8 +732,10 @@ impl Host for Words<'_> {
         }
     }
 
-    fn corrected(&mut self, path: &[u8]) -> Option<Bytes> {
-        self.shell.corrected_path(path)
+    fn corrected(&mut self, word: &[u8]) -> Option<Bytes> {
+        let path = unquoted(word);
+        let found = self.shell.corrected_path(&path)?;
+        (found != path).then(|| self.quote(&found, None, true))
     }
 
     fn version(&self) -> Bytes {
@@ -723,7 +746,8 @@ impl Host for Words<'_> {
 
 impl Words<'_> {
     /// Replace variables, commands, and arithmetic in a line. What a quote
-    /// protects, and the quotes, stay.
+    /// protects, and the quotes, stay. No character of a value has a meaning
+    /// for the shell that it did not have as a value.
     fn expand_values(&mut self, line: &[u8]) -> Bytes {
         let mut out = Vec::new();
         let mut at = 0;
@@ -750,8 +774,9 @@ impl Words<'_> {
                 _ => expansion::after_quoted(line, at),
             };
             let part = &line[at..end];
-            match self.shell.expand_prompt(part.to_vec()) {
-                Ok(text) if starts => out.extend(text),
+            let value = starts.then(|| self.shell.expand_prompt(part.to_vec()));
+            match value {
+                Some(Ok(text)) => out.extend(protected(&text, double)),
                 _ => out.extend(part),
             }
             at = end;

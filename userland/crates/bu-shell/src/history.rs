@@ -309,7 +309,8 @@ impl Shell {
 
     fn push_history(&mut self, text: &[u8]) {
         self.past.list.push(Entry::new(text, Some(now())));
-        self.past.fresh += 1;
+        // A list for no commands takes none.
+        self.past.fresh += usize::from(self.past.list.limit() != Some(0));
     }
 
     /// Take the command that runs out of the history.
@@ -321,10 +322,12 @@ impl Shell {
 
     fn remove_history(&mut self, place: usize) {
         let past = &mut self.past;
-        let is_fresh = place + past.fresh >= past.list.len();
-        if past.list.remove(place).is_some() && is_fresh {
-            past.fresh = past.fresh.saturating_sub(1);
+        if place >= past.list.len() {
+            return;
         }
+        let is_fresh = place + past.fresh >= past.list.len();
+        past.list.remove(place);
+        past.fresh = past.fresh.saturating_sub(usize::from(is_fresh));
     }
 
     /// Put a line in the history, if `HISTCONTROL` and `HISTIGNORE` let it.
@@ -837,7 +840,8 @@ fn again(shell: &mut Shell, operands: &[Bytes], count: usize) -> Flow<i32> {
         })
         .collect();
     let found = match operands.get(changes.len()) {
-        Some(word) => find(shell, word, count, End::First, false),
+        // A number that is too high is the newest command.
+        Some(word) => find(shell, word, count, End::Last, false),
         None => count.checked_sub(1),
     };
     let text = found

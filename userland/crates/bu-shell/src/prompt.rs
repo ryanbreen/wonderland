@@ -6,6 +6,7 @@ use crate::{
     toggles::Toggle,
 };
 use bu_nls::Numbers;
+use bu_prompt::keys::visible;
 use bu_sys::shell as sys;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -45,6 +46,13 @@ pub fn host_name() -> Bytes {
 /// The last component of a path.
 fn base(path: &[u8]) -> &[u8] {
     path.rsplit(|&b| b == b'/').next().unwrap_or(path)
+}
+
+/// The name of a directory as a line of the shell shows it. Without control
+/// characters, it cannot change the screen.
+pub fn shown_name(name: &[u8]) -> Bytes {
+    let parts = name.split(|&b| b == b'\t').map(visible);
+    parts.collect::<Vec<_>>().join(&b'\t')
 }
 
 /// Text that the expansions of a prompt leave as it is.
@@ -160,15 +168,11 @@ impl Shell {
                 b'u' => self.user_name(),
                 b'v' => b"5.2".to_vec(),
                 b'V' => b"5.2.37".to_vec(),
-                b'w' => self.trimmed_directory(self.shown_directory()),
+                b'w' => shown_name(&self.trimmed_directory(self.shown_directory())),
                 b'W' => {
                     let shown = self.shown_directory();
                     let name = base(&shown);
-                    if name.is_empty() {
-                        shown
-                    } else {
-                        name.to_vec()
-                    }
+                    shown_name(if name.is_empty() { &shown } else { name })
                 }
                 b'!' => self.history_number(!self.runs_typed).to_string().into(),
                 b'#' => (self.entries + usize::from(!self.runs_typed))

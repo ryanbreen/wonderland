@@ -9,6 +9,7 @@ use crate::{
     prompt::plain,
     shell::{Flow, Opt, Shell, Unwind},
     toggles::Toggle,
+    traps::Traps,
 };
 use bu_diag::{file_error, FAILURE};
 use bu_prompt::{
@@ -17,7 +18,7 @@ use bu_prompt::{
     history::History,
     init::{self, Surroundings, Target},
     keymap::Binding,
-    keys,
+    keys::{self, PASTE, PASTE_END},
     screen::{Screen, Shape},
     settings::{Bell, Switch},
 };
@@ -41,6 +42,14 @@ use std::{
 const INIT: &[u8] = b"/etc/inputrc";
 
 const PROMPT_COMMAND: &str = "PROMPT_COMMAND";
+
+/// How long input after the signal of a key can take to come, if it was
+/// pasted with it: the first byte, one after others, and one in a paste.
+const REST: [Duration; 3] = [
+    Duration::from_millis(20),
+    Duration::from_millis(50),
+    Duration::from_secs(2),
+];
 
 /// How long the screen shows a visible bell.
 const FLASH: Duration = Duration::from_millis(100);
@@ -70,7 +79,8 @@ pub struct Asked {
     pub deadline: Option<Instant>,
     /// How many characters are enough.
     pub most: Option<usize>,
-    pub delimiter: u8,
+    /// The key that ends the line, if there is one.
+    pub delimiter: Option<u8>,
 }
 
 /// Why the editor stopped.
@@ -121,6 +131,40 @@ fn window() -> (usize, usize) {
     (size.ws_row.into(), size.ws_col.into())
 }
 
+/// Drop the rest of a paste after a key in it sent a signal, because the
+/// terminal dropped its start. Other input comes back.
+fn after_signal(first: Option<u8>, mut pastes: bool, traps: &mut Traps) -> io::Result<Bytes> {
+    let mut text: Bytes = first.into_iter().collect();
+    loop {
+        if text.ends_with(PASTE_END) {
+            let starts = text.windows(PASTE.len()).rposition(|part| part == PASTE);
+            if pastes || starts.is_none() {
+                text.clear();
+                pastes = false;
+            }
+        }
+        let time = match (pastes, text.is_empty()) {
+            (true, _) => REST[2],
+            (_, false) => REST[1],
+            _ => REST[0],
+        };
+        let mut byte = [0];
+        if !ready(time)? {
+            // The next one in the same paste ends the wait as well.
+            if traps.key_signaled() {
+                continue;
+            }
+            return Ok(if pastes { Bytes::new() } else { text });
+        }
+        match sys::read(0, &mut byte) {
+            Ok(0) => return Ok(text),
+            Ok(_) => text.push(byte[0]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn ready(timeout: Duration) -> io::Result<bool> {
     match poll_input(Some(io::stdin().as_fd()), timeout) {
         // The caller looks for signals before it reads.
@@ -168,7 +212,9 @@ impl Drawing<'_> {
             }
             let settings = &self.editor.settings;
             self.screen.colors.clone_from(&settings.colors);
-            let shows = settings.colors[0].as_ref().map_or(true, |own| !own.is_empty());
+            let shows = settings.colors[0]
+                .as_ref()
+                .map_or(true, |own| !own.is_empty());
             let region = if shows && settings.is(Switch::EnableActiveRegion) {
                 region
             } else {
@@ -395,15 +441,15 @@ impl Shell {
             hidden: false,
             deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
             most: None,
-            delimiter: b'\n',
+            delimiter: Some(b'\n'),
         };
         match self.type_line(&asked)? {
             Typed::Line(line) => Ok(Some([&line[..], b"\n"].concat())),
             Typed::End => Ok(None),
             Typed::Time => {
                 self.error_text(b"\x07timed out waiting for input: auto-logout\n");
+                self.log_out(None);
                 self.unwind = Some(Unwind::Exit);
-                self.log_out();
                 Err(io::ErrorKind::Interrupted.into())
             }
             Typed::Signal => {
@@ -473,7 +519,11 @@ impl Shell {
         // A signal that ends a script waits until the terminal has its modes
         // back.
         self.traps.hold();
+        // A command that a key runs can use `read -e`.
+        let watched = self.traps.watches_keys();
+        self.traps.watch_keys(true);
         let result = self.type_with(&mut editor, &mut list, asked);
+        self.traps.watch_keys(watched);
         self.lend(&mut editor, &mut list);
         if let Some(number) = self.traps.let_go() {
             self.die(number);
@@ -515,7 +565,8 @@ impl Shell {
         drawing.mark_pastes(true);
         drawing.start();
         let notify = asked.command && self.notifies();
-        let own_end = asked.delimiter != b'\n';
+        let own_end = asked.delimiter != Some(b'\n');
+        let mut typed = false;
         if notify {
             self.traps.watch_children();
         }
@@ -600,7 +651,10 @@ impl Shell {
             };
             let enough = || {
                 let line = &drawing.editor.line;
-                let most = asked.most?;
+                // Text that was there from the start is not enough alone.
+                let most = asked
+                    .most
+                    .filter(|&most| most == 0 || typed && drawing.editor.is_at_rest())?;
                 (self.charset().units(line).count() >= most).then(|| Typed::Line(line.clone()))
             };
             if let Some(typed) = done.or_else(enough) {
@@ -615,8 +669,12 @@ impl Shell {
                 drawing.draw();
                 drawing.write(self);
             }
-            match self.wait_for_key(&mut drawing, asked, notify)? {
-                Waited::Key(byte) if own_end && byte == asked.delimiter && byte != 0 => {
+            let waited = self.wait_for_key(&mut drawing, asked, notify)?;
+            typed |= matches!(waited, Waited::Key(_));
+            // A byte of a paste or of a sequence is not a key of its own.
+            let own_end = own_end && drawing.editor.is_at_rest();
+            match waited {
+                Waited::Key(byte) if own_end && asked.delimiter == Some(byte) => {
                     let line = drawing.editor.line.clone();
                     drawing.finish();
                     drawing.mark_pastes(false);
@@ -688,6 +746,9 @@ impl Shell {
                 traps.interrupting().is_some()
             }
         };
+        if self.traps.key_signaled() {
+            self.follow_signal(drawing.editor, None)?;
+        }
         if interrupted(self) {
             return Ok(Waited::Signal);
         }
@@ -722,6 +783,14 @@ impl Shell {
         let mut byte = [0];
         match sys::read(0, &mut byte) {
             Ok(0) => Ok(Waited::End),
+            Ok(_) if self.traps.key_signaled() => {
+                self.follow_signal(drawing.editor, Some(byte[0]))?;
+                Ok(if interrupted(self) {
+                    Waited::Signal
+                } else {
+                    Waited::Again
+                })
+            }
             Ok(_) => Ok(Waited::Key(byte[0])),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 let news = if notify { self.news() } else { Bytes::new() };
@@ -734,6 +803,15 @@ impl Shell {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// Go on after a key sent a signal. What was typed after it waits in the
+    /// editor, and what was pasted with it is gone.
+    fn follow_signal(&mut self, editor: &mut Editor, first: Option<u8>) -> io::Result<()> {
+        let rest = after_signal(first, editor.is_pasting(), &mut self.traps)?;
+        editor.drop_paste();
+        editor.queue_all(&rest);
+        Ok(())
     }
 
     /// Run a command that `bind -x` gave to some keys. It can change the
@@ -809,7 +887,9 @@ impl Shell {
         match edited {
             Ok(Some(text)) => {
                 let text = text.strip_suffix(b"\n").unwrap_or(&text).to_vec();
-                self.error_text(&[&text[..], b"\n"].concat());
+                if !text.is_empty() {
+                    self.error_text(&[&text[..], b"\n"].concat());
+                }
                 Ok(Some(text))
             }
             Ok(None) => Ok(None),

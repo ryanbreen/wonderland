@@ -50,6 +50,9 @@ struct State {
     muted: bool,
 }
 
+/// The signals that keys send. The terminal then drops what it has read.
+const KEYS: [i32; 3] = [SIGINT, SIGQUIT, SIGTSTP];
+
 /// The kind of session, which decides what the untrapped signals do.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Session {
@@ -70,6 +73,9 @@ pub struct Traps {
     children: bool,
     /// Whether a new size of the screen does.
     window: bool,
+    /// While the editor reads a line, how often each signal of a key had been
+    /// caught when it last looked.
+    keys: Option<[u32; 3]>,
     /// Whether another program is about to take the place of the shell.
     leaving: bool,
     /// The signals with a handler, in two forms.
@@ -201,6 +207,7 @@ impl Default for Traps {
             locked: true,
             children: false,
             window: false,
+            keys: None,
             leaving: false,
             numbers: Vec::new(),
             set: SignalSet::default(),
@@ -253,7 +260,10 @@ impl Traps {
             interactive,
             control,
         } = self.session;
+        let watched = interactive && self.keys.is_some();
         match number {
+            SIGQUIT if watched => Action::Catch,
+            SIGTSTP if watched && control => Action::Catch,
             SIGINT | SIGHUP if interactive => Action::Catch,
             SIGQUIT | SIGTERM if interactive => Action::Ignore,
             SIGTSTP | SIGTTIN | SIGTTOU if interactive && control => Action::Ignore,
@@ -350,6 +360,35 @@ impl Traps {
         }
     }
 
+    /// Notice the signals of keys, which a session ignores otherwise, until
+    /// this is called without `on`.
+    pub fn watch_keys(&mut self, on: bool) {
+        if on == self.watches_keys() {
+            return;
+        }
+        self.keys = on.then(|| KEYS.map(caught));
+        self.apply_to([SIGQUIT, SIGTSTP]);
+    }
+
+    pub fn watches_keys(&self) -> bool {
+        self.keys.is_some()
+    }
+
+    /// Whether a key has sent a signal since the last call.
+    pub fn key_signaled(&mut self) -> bool {
+        let now = KEYS.map(caught);
+        let old = self.keys.as_mut();
+        old.is_some_and(|old| std::mem::replace(old, now) != now)
+    }
+
+    /// Whether the shell caught a signal only to notice it.
+    fn is_noticed(&self, number: i32) -> bool {
+        self.keys.is_some()
+            && self.session.interactive
+            && matches!(number, SIGQUIT | SIGTSTP)
+            && !self.actions.contains_key(&number)
+    }
+
     /// Pass an ignored SIGCHLD on to the program that takes the shell's
     /// place, or take it back after that failed.
     pub fn leave(&mut self, leaving: bool) {
@@ -372,6 +411,7 @@ impl Traps {
         self.session = Session::default();
         self.children = false;
         self.window = false;
+        self.keys = None;
         self.exiting = false;
         if muted {
             for number in [SIGINT, SIGQUIT] {
@@ -434,10 +474,9 @@ impl Traps {
     }
 
     fn pending(&self) -> impl Iterator<Item = i32> + '_ {
-        self.numbers
-            .iter()
-            .copied()
-            .filter(|&number| caught(number) != self.states[number as usize].seen)
+        self.numbers.iter().copied().filter(|&number| {
+            caught(number) != self.states[number as usize].seen && !self.is_noticed(number)
+        })
     }
 
     /// The next signal that was caught and not yet acted on.
@@ -452,6 +491,11 @@ impl Traps {
         if !self.actions.contains_key(&SIGINT) {
             self.states[SIGINT as usize].seen = caught(SIGINT);
         }
+    }
+
+    /// Whether the action for EXIT has started.
+    pub fn exits(&self) -> bool {
+        self.exiting
     }
 
     pub fn traps_interrupt(&self) -> bool {

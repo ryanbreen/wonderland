@@ -26,9 +26,29 @@ pub struct History {
     /// How many commands the limit has pushed out.
     dropped: usize,
     limit: Option<usize>,
+    /// What went since the start: the oldest commands, and any others.
+    gone: (usize, usize),
+}
+
+/// What an editor compares to see that the places of the commands changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    /// How many of the oldest commands went.
+    pub oldest: usize,
+    /// How often others did.
+    pub others: usize,
+    pub len: usize,
 }
 
 impl History {
+    pub(crate) fn stamp(&self) -> Stamp {
+        Stamp {
+            oldest: self.gone.0,
+            others: self.gone.1,
+            len: self.len(),
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -79,6 +99,7 @@ impl History {
             .len()
             .saturating_sub(self.limit.unwrap_or(usize::MAX));
         self.entries.drain(..extra);
+        self.gone.0 += extra;
         extra
     }
 
@@ -91,11 +112,13 @@ impl History {
     }
 
     pub fn remove(&mut self, place: usize) -> Option<Entry> {
+        self.gone.1 += 1;
         self.entries.remove(place)
     }
 
     pub fn clear(&mut self) {
         self.entries.clear();
         self.dropped = 0;
+        self.gone.1 += 1;
     }
 }

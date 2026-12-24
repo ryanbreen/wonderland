@@ -3,6 +3,26 @@
 pub const ESCAPE: u8 = 0x1b;
 pub const DELETE: u8 = 0x7f;
 
+/// What a terminal sends around a paste.
+pub const PASTE: &[u8] = b"\x1b[200~";
+pub const PASTE_END: &[u8] = b"\x1b[201~";
+
+/// Text that cannot control the terminal: `^X` for a control character, and
+/// octal numbers for the ones above 127.
+pub fn visible(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (c, own) in bu_locale::units(text) {
+        match own {
+            [b @ (..=0x1f | DELETE)] => out.extend([b'^', b ^ 0x40]),
+            _ if matches!(c, '\u{80}'..='\u{9f}') || matches!(own, [0x80..=0x9f]) => {
+                out.extend(own.iter().flat_map(|b| format!("\\{b:03o}").into_bytes()));
+            }
+            _ => out.extend(own),
+        }
+    }
+    out
+}
+
 /// The byte that a key sends with Control.
 pub fn control(key: u8) -> u8 {
     match key {

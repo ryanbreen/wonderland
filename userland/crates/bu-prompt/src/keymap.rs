@@ -162,6 +162,7 @@ const INSERT: &[Default] = &[
 ];
 
 const COMMAND: &[Default] = &[
+    ("\x1b[200~", BracketedPasteBegin),
     ("\x07", Abort),
     ("\x08", BackwardChar),
     ("h", BackwardChar),

@@ -1,10 +1,10 @@
 //! Movement through the history, and the searches in it.
 use crate::{
-    editor::{Alert, Ask, Change, Done, Editor, Fine, Host, Pending, Region, Step},
+    editor::{takes_all, Alert, Ask, Change, Done, Editor, Fine, Host, Pending, Region, Step},
     functions::Function,
     history::History,
     keymap::{Binding, Mode},
-    keys::{DELETE, ESCAPE},
+    keys::{DELETE, ESCAPE, PASTE},
     settings::Switch,
 };
 
@@ -27,6 +27,21 @@ pub struct Incremental {
 }
 
 impl Incremental {
+    /// Whether the next key is a part of a sequence or of the text.
+    pub(crate) fn is_inside(&self) -> bool {
+        self.paste.is_none() && (self.quoted || !self.keys.is_empty())
+    }
+
+    pub(crate) fn is_pasting(&self) -> bool {
+        self.paste.is_some()
+    }
+
+    pub(crate) fn begin_paste(&mut self) {
+        self.quoted = false;
+        self.keys.clear();
+        self.paste = Some(Vec::new());
+    }
+
     pub fn prompt(&self) -> Vec<u8> {
         let failed = if self.failed { "failed " } else { "" };
         let name = if self.back {
@@ -45,6 +60,7 @@ pub struct Plain {
     back: bool,
     mark: u8,
     typed: Vec<u8>,
+    pub(crate) paste: Option<Vec<u8>>,
 }
 
 impl Plain {
@@ -142,6 +158,7 @@ impl Editor {
             back,
             mark,
             typed: Vec::new(),
+            paste: None,
         }));
         Fine
     }
@@ -152,6 +169,15 @@ impl Editor {
         byte: u8,
         history: &mut History,
     ) -> Done {
+        if let Some(mut text) = search.paste.take() {
+            if takes_all(&mut text, byte) {
+                search.typed.extend(text);
+            } else {
+                search.paste = Some(text);
+            }
+            self.pending = Pending::Plain(search);
+            return Fine;
+        }
         match byte {
             b'\r' | b'\n' => {
                 if !search.typed.is_empty() {
@@ -395,12 +421,8 @@ impl Editor {
         history: &mut History,
         host: &mut dyn Host,
     ) -> Done {
-        const PASTE: &[u8] = b"\x1b[200~";
-        const END: &[u8] = b"\x1b[201~";
         if let Some(mut text) = search.paste.take() {
-            text.push(byte);
-            if text.ends_with(END) {
-                text.truncate(text.len() - END.len());
+            if takes_all(&mut text, byte) {
                 search.text.extend(text);
                 return self.go_on(search, false, history);
             }
@@ -414,8 +436,7 @@ impl Editor {
         }
         search.keys.push(byte);
         if search.keys == PASTE {
-            search.keys.clear();
-            search.paste = Some(Vec::new());
+            search.begin_paste();
             self.pending = Pending::Incremental(search);
             return Fine;
         }

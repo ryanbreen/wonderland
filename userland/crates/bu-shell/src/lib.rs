@@ -350,7 +350,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         if !shell.bash {
             shell.say_exit();
         }
-        shell.log_out();
+        shell.log_out(Some(shell.status));
         break;
     }
 }

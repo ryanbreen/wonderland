@@ -3,6 +3,7 @@
 use crate::{
     ast::Bytes,
     builtins::{letters, number, operands, usage, write_out},
+    prompt::shown_name,
     shell::{exit_status, Flow, Opt, Shell, Unwind},
     toggles::Toggle,
     traps::{self, Session, Traps},
@@ -19,6 +20,7 @@ use bu_sys::{
     terminal_attributes, Termios,
 };
 use std::{
+    collections::VecDeque,
     fs::File,
     io,
     os::{
@@ -175,6 +177,10 @@ impl Job {
     fn id(&self) -> i32 {
         self.group.unwrap_or(self.last())
     }
+    /// Whether `$!` had this number for the job.
+    fn is(&self, pid: i32) -> bool {
+        [self.id(), self.last()].contains(&pid)
+    }
     fn leader(&self) -> i32 {
         self.processes.first().map_or(0, |process| process.pid)
     }
@@ -225,6 +231,9 @@ impl Job {
 #[derive(Default)]
 pub struct Jobs {
     list: Vec<Job>,
+    /// The numbers and the statuses of jobs that ended and are not in the
+    /// list any more, which `wait` of bash still knows.
+    past: VecDeque<(i32, i32)>,
     /// The numbers, from the first used to the last.
     recent: Vec<usize>,
     /// A subshell can list the jobs of its parent, but they are not its own.
@@ -267,6 +276,8 @@ impl Jobs {
         if !job.hidden {
             self.touch(number);
         }
+        // The system can use a number again.
+        self.past.retain(|(pid, _)| !job.is(*pid));
         let place = self.list.partition_point(|other| other.number < number);
         self.list.insert(place, job);
         number
@@ -275,12 +286,17 @@ impl Jobs {
     fn remove(&mut self, index: usize) -> Job {
         let job = self.list.remove(index);
         self.recent.retain(|&n| n != job.number);
+        if job.ended() && !job.hidden {
+            self.past.push_front((job.last(), job.state().status()));
+            self.past.truncate(MOST_JOBS);
+        }
         job
     }
 
     /// Forget the parent's jobs.
     fn disown(&mut self) {
         if std::mem::take(&mut self.inherited) {
+            self.past.clear();
             self.list.clear();
             self.recent.clear();
         }
@@ -660,12 +676,23 @@ impl Shell {
         .concat()
     }
 
+    /// The line about a job for the user, who may not know that the shell is
+    /// in another directory now.
+    fn news_line(&self, job: &Job) -> Bytes {
+        let mut text = self.job_line(job, false);
+        if self.bash && !self.job_place(job, b"").is_empty() {
+            let now = shown_name(&self.shown_directory());
+            text.extend([b"(wd now: ", &now[..], b")\n"].concat());
+        }
+        text
+    }
+
     /// The directory of a job of bash that is not the one of the shell now.
     fn job_place(&self, job: &Job, blanks: &[u8]) -> Bytes {
         if job.place.is_empty() || job.place == self.shown_directory() {
             return Bytes::new();
         }
-        [blanks, b"(wd: ", &job.place, b")"].concat()
+        [blanks, b"(wd: ", &shown_name(&job.place), b")"].concat()
     }
 
     /// Say how a job of bash died, as its last command did. SIGTERM and a
@@ -760,16 +787,19 @@ impl Shell {
         }
         let state = job.state();
         self.status = state.status();
-        if self.toggles.is(Toggle::CheckWinSize) {
+        if self.bash && self.toggles.is(Toggle::CheckWinSize) {
             // The command can have changed the size of the screen.
             self.follow_size(true);
         }
         if let State::Stopped(_) = state {
-            job.place = self.shown_directory();
+            // One that `fg` resumed keeps the directory where it began.
+            if self.bash && job.place.is_empty() {
+                job.place = self.shown_directory();
+            }
             let number = self.jobs.add(job);
             if self.interactive {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
-                let line = job.map(|job| self.job_line(job, false));
+                let line = job.map(|job| self.news_line(job));
                 self.error_text(&[b"\n", &line.unwrap_or_default()[..]].concat());
             } else {
                 self.check()?;
@@ -816,8 +846,9 @@ impl Shell {
 
     /// Let a started job run beside the shell.
     pub fn finish_background(&mut self, mut job: Job) {
-        let pid = job.id();
+        let mut pid = job.id();
         if self.bash {
+            pid = job.last();
             job.place = self.shown_directory();
         }
         let number = self.jobs.add(job);
@@ -832,7 +863,7 @@ impl Shell {
     /// that ended before are only of interest while `$!` names them.
     pub fn finish_process(&mut self, mut job: Job) {
         let last = self.background.replace(job.id());
-        self.drop_ended(|job| job.hidden && Some(job.id()) != last);
+        self.drop_ended(|job| job.hidden && !last.is_some_and(|last| job.is(last)));
         job.hidden = true;
         self.jobs.add(job);
     }
@@ -923,10 +954,7 @@ impl Shell {
                 if self.bash && matches!(job.state(), State::Stopped(_)) {
                     text.push(b'\n');
                 }
-                text.extend(self.job_line(job, false));
-                if !self.job_place(job, b"").is_empty() {
-                    text.extend([b"(wd now: ", &self.shown_directory()[..], b")\n"].concat());
-                }
+                text.extend(self.news_line(job));
             }
         }
         for job in &mut self.jobs.list {
@@ -1254,7 +1282,7 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if args.len() == 1 {
         shell.jobs.disown();
         let last = shell.background;
-        let own = |job: &&Job| !job.hidden || Some(job.id()) == last;
+        let own = |job: &&Job| !job.hidden || last.is_some_and(|last| job.is(last));
         let numbers: Vec<_> = shell
             .jobs
             .list
@@ -1272,6 +1300,7 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         shell.tell_changes();
         shell.drop_ended(|_| true);
+        shell.jobs.past.clear();
         return Ok(0);
     }
     let mut status = 0;
@@ -1290,11 +1319,17 @@ fn wait_for(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 |job: &Job| !shell.jobs.inherited && job.processes.iter().any(|p| p.pid == pid);
             let index = shell.jobs.list.iter().position(own);
             if index.is_none() {
+                let mut past = shell.jobs.past.iter();
+                let past = past.find(|(own, _)| *own == pid && !shell.jobs.inherited);
+                if let Some((_, ended)) = past.filter(|_| shell.bash) {
+                    status = *ended;
+                    continue;
+                }
                 shell.error(format!("wait: pid {pid} is not a child of this shell").as_bytes());
             }
             // Each number that `$!` can have stands for the job.
             let jobs = &shell.jobs.list;
-            let whole = index.is_some_and(|i| [jobs[i].id(), jobs[i].last()].contains(&pid));
+            let whole = index.is_some_and(|i| jobs[i].is(pid));
             (index, (!whole).then_some(pid))
         };
         let Some(index) = index else {

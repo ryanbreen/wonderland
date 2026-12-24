@@ -3,9 +3,9 @@
 use crate::{
     complete::{Kind, Matches, Menu, Pager},
     functions::Function,
-    history::History,
+    history::{History, Stamp},
     keymap::{Binding, Keymap, Mode},
-    keys::{self, DELETE, ESCAPE},
+    keys::{self, DELETE, ESCAPE, PASTE, PASTE_END},
     search::{Incremental, Plain},
     settings::{Bell, Settings, Switch},
     vi::Vi,
@@ -143,6 +143,8 @@ const MOST_MACROS: usize = 16;
 pub(crate) const MOST_KILLS: usize = 10;
 /// The longest text that a count can put.
 const MOST_PUT: usize = 1 << 20;
+/// The highest count. The digits after a higher one are text again.
+const MOST_COUNT: i64 = 1_000_000;
 /// How many characters in a row one undo takes back.
 const TOGETHER: usize = 20;
 
@@ -167,6 +169,8 @@ pub struct Editor {
     pub(crate) undone: BTreeMap<usize, Vec<Change>>,
     /// The line after the next one, for `operate-and-get-next`.
     pub(crate) next: Option<usize>,
+    /// The history as these places know it.
+    seen: Stamp,
     pub(crate) overwrites: bool,
     /// The count before a command.
     pub count: Option<i64>,
@@ -180,6 +184,9 @@ pub struct Editor {
     partial: Vec<u8>,
     /// Bytes that the user typed, and those of macros that run.
     queue: VecDeque<u8>,
+    /// What can be the start of a paste, while the next key is for something
+    /// that a paste ends.
+    held: Vec<u8>,
     macros: Vec<VecDeque<u8>>,
     /// The macro that is being recorded, and the last one.
     recording: Option<Vec<u8>>,
@@ -230,6 +237,19 @@ pub struct Editor {
     ready: bool,
     /// The keymap that a binding without a name for one changes.
     pub target: crate::init::Target,
+}
+
+/// Add a byte to a paste, and say whether that was the end of it. The mark
+/// at the end goes, and lines end as they do in the history.
+pub(crate) fn takes_all(text: &mut Vec<u8>, byte: u8) -> bool {
+    text.push(byte);
+    if !text.ends_with(PASTE_END) {
+        return false;
+    }
+    text.truncate(text.len() - PASTE_END.len());
+    let ends = text.iter_mut().filter(|b| **b == b'\r');
+    ends.for_each(|b| *b = b'\n');
+    true
 }
 
 /// What a command does besides its change of the line.
@@ -342,8 +362,11 @@ impl Editor {
             self.mode = Mode::Insert;
         }
         self.place = history.len();
+        self.seen = history.stamp();
         self.draft.clear();
         self.undone.clear();
+        self.yanked = 0..0;
+        self.held.clear();
         self.load(text.to_vec(), Vec::new());
         self.mark = 0;
         self.region = Region::default();
@@ -380,9 +403,108 @@ impl Editor {
         self.count.unwrap_or(1)
     }
 
+    /// The shell can change the history while it has it. The places follow
+    /// that, and those of commands that are gone go too.
+    fn follow(&mut self, history: &History) {
+        let now = history.stamp();
+        let old = std::mem::replace(&mut self.seen, now);
+        if old == now {
+            return;
+        }
+        let gone = now.oldest.checked_sub(old.oldest);
+        let gone = gone.filter(|_| now.others == old.others);
+        let moved = |place: usize| {
+            if place >= old.len {
+                Some(now.len)
+            } else {
+                place.checked_sub(gone?)
+            }
+        };
+        self.place = moved(self.place).unwrap_or(now.len);
+        let undone = std::mem::take(&mut self.undone).into_iter();
+        let undone = undone.filter_map(|(place, changes)| Some((moved(place)?, changes)));
+        self.undone = undone.collect();
+        // The line that shows has its own.
+        self.undone.remove(&self.place);
+        self.argument = None;
+    }
+
     /// Take a byte that the user typed.
     pub fn push(&mut self, byte: u8) {
-        self.queue.push_back(byte);
+        if self.held.is_empty() && !(byte == ESCAPE && self.is_inside()) {
+            self.queue.push_back(byte);
+            return;
+        }
+        self.held.push(byte);
+        if self.held == PASTE {
+            self.held.clear();
+            self.begin_paste();
+        } else if !PASTE.starts_with(&self.held) {
+            self.held.pop();
+            self.queue.extend(self.held.drain(..));
+            self.push(byte);
+        }
+    }
+
+    /// Whether the next key is a part of something that has begun.
+    fn is_inside(&self) -> bool {
+        match &self.pending {
+            Pending::Nothing | Pending::Count => !self.keys.is_empty() || !self.partial.is_empty(),
+            Pending::Paste(_) => false,
+            Pending::Plain(search) => search.paste.is_none(),
+            Pending::Incremental(search) => search.is_inside(),
+            _ => true,
+        }
+    }
+
+    /// A paste goes into the text of a search, and ends anything else that
+    /// waits for a key. No part of it is a command.
+    fn begin_paste(&mut self) {
+        match &mut self.pending {
+            Pending::Plain(search) => search.paste = Some(Vec::new()),
+            Pending::Incremental(search) => search.begin_paste(),
+            pending => {
+                if matches!(pending, Pending::Pager(_)) {
+                    self.queue.push_back(b'q');
+                } else {
+                    *pending = Pending::Nothing;
+                }
+                self.keys.clear();
+                self.partial.clear();
+                self.queue.extend(PASTE);
+            }
+        }
+    }
+
+    /// Whether the text of a paste comes now.
+    pub fn is_pasting(&self) -> bool {
+        match &self.pending {
+            Pending::Paste(_) => true,
+            Pending::Plain(search) => search.paste.is_some(),
+            Pending::Incremental(search) => search.is_pasting(),
+            _ => false,
+        }
+    }
+
+    /// Whether the next byte is a key of its own.
+    pub fn is_at_rest(&self) -> bool {
+        self.held.is_empty() && !self.is_inside() && !self.is_pasting()
+    }
+
+    /// Take bytes for the next step.
+    pub fn queue_all(&mut self, bytes: &[u8]) {
+        self.queue.extend(bytes);
+    }
+
+    /// Forget the paste that comes now.
+    pub fn drop_paste(&mut self) {
+        if self.is_pasting() {
+            self.pending = Pending::Nothing;
+            self.region = Region::default();
+            self.clear_count();
+            self.ring();
+        }
+        self.held.clear();
     }
 
     /// Put a byte in the line that has no command here.
@@ -401,6 +523,9 @@ impl Editor {
         if !self.queue.is_empty() {
             return None;
         }
+        if !self.held.is_empty() {
+            return Some(SEARCH_WAIT);
+        }
         if let Pending::Incremental(search) = &self.pending {
             return (!search.keys.is_empty()).then_some(SEARCH_WAIT);
         }
@@ -413,7 +538,8 @@ impl Editor {
 
     /// The rest of a sequence did not come in time.
     pub fn expire(&mut self) {
-        self.expired = true;
+        self.expired = self.held.is_empty();
+        self.queue.extend(self.held.drain(..));
     }
 
     /// How often the terminal has to sound since the last call.
@@ -520,6 +646,7 @@ impl Editor {
 
     /// Act on the keys typed so far, until one of them needs the caller.
     pub fn step(&mut self, history: &mut History, host: &mut dyn Host) -> Step {
+        self.follow(history);
         if let Some((range, text)) = self.later.take() {
             self.replace(range, &text);
         }
@@ -699,11 +826,17 @@ impl Editor {
         self.region = Region::default();
         self.kills_now = false;
         self.now = Some(function);
+        if function == Function::BracketedPasteBegin {
+            self.vi.operator = None;
+        }
         let operator = self.vi.operator;
         if operator.is_some_and(|operator| !Self::takes(operator, function)) {
             self.vi.operator = None;
             self.finish(function);
             return Fine;
+        }
+        if operator.is_some() && function != Function::ViArgDigit {
+            self.note_motion(function, keys.last().copied().unwrap_or(0));
         }
         let done = self.run(function, keys, history, host);
         if !matches!(self.pending, Pending::Nothing) || !self.partial.is_empty() {
@@ -719,6 +852,10 @@ impl Editor {
         };
         if self.vi.operator.is_none() {
             self.finish(function);
+        }
+        if function == Function::YankPop && matches!(done, Alert) {
+            // There was no yank that the next one could go on with.
+            self.last = None;
         }
         done
     }
@@ -759,7 +896,7 @@ impl Editor {
             .unwrap_or(0)
             .abs();
         let size = size.saturating_mul(10) + i64::from(key - b'0');
-        if size > i64::from(i32::MAX) {
+        if size > MOST_COUNT {
             self.clear_count();
             self.pending = Pending::Nothing;
             return Alert;
@@ -965,8 +1102,13 @@ impl Editor {
 
     /// Insert text as often as the count says.
     pub(crate) fn insert_times(&mut self, text: &[u8]) -> Done {
-        let count = usize::try_from(self.times()).unwrap_or(0);
-        self.insert_text(&text.repeat(count.min(MOST_PUT / text.len().max(1))));
+        let mut count = usize::try_from(self.times()).unwrap_or(0);
+        if count > 1 {
+            // A macro can put it many times.
+            let room = MOST_PUT.saturating_sub(self.line.len());
+            count = count.min(room / text.len().max(1));
+        }
+        self.insert_text(&text.repeat(count));
         Fine
     }
 
@@ -1002,16 +1144,10 @@ impl Editor {
     // A paste.
 
     fn paste(&mut self, mut text: Vec<u8>, byte: u8) -> Done {
-        const END: &[u8] = b"\x1b[201~";
-        text.push(byte);
-        if !text.ends_with(END) {
+        if !takes_all(&mut text, byte) {
             self.pending = Pending::Paste(text);
             return Fine;
         }
-        text.truncate(text.len() - END.len());
-        text.iter_mut()
-            .filter(|b| **b == b'\r')
-            .for_each(|b| *b = b'\n');
         let start = self.point;
         self.insert_text(&text);
         self.mark = start;

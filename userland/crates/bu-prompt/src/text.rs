@@ -298,7 +298,7 @@ impl Editor {
                     return Alert;
                 }
                 let text = self.recorded().unwrap_or_default().to_vec();
-                (1..count).for_each(|_| self.play(&text));
+                self.play(&text.repeat((count - 1).clamp(0, 1 << 10) as usize));
                 Fine
             }
             CallLastKbdMacro => {
@@ -459,6 +459,7 @@ impl Editor {
 
     pub(crate) fn move_words(&mut self, count: i64, words: Words) -> Done {
         for _ in 0..count.unsigned_abs() {
+            let old = self.point;
             if count > 0 {
                 for inside in [false, true] {
                     while let Some(c) = self.char_at(self.point) {
@@ -479,17 +480,23 @@ impl Editor {
                     }
                 }
             }
+            if self.point == old {
+                break;
+            }
         }
         Fine
     }
 
     fn move_shell_words(&mut self, count: i64) -> Done {
         for _ in 0..count.unsigned_abs() {
-            self.point = if count > 0 {
+            let place = if count > 0 {
                 expansion::word_after(&self.line, self.point)
             } else {
                 expansion::word_before(&self.line, self.point)
             };
+            if std::mem::replace(&mut self.point, place) == place {
+                break;
+            }
         }
         Fine
     }
@@ -820,7 +827,8 @@ impl Editor {
         let Some(home) = host.home(user) else {
             return Fine;
         };
-        let text = [&home[..], path].concat();
+        // Nothing in the name of the directory is a command.
+        let text = [&host.quote(&home, None, true)[..], path].concat();
         self.replace(start..end, &text);
         Fine
     }
@@ -871,8 +879,11 @@ impl Editor {
         if function == GlobListExpansions {
             return self.list(&crate::complete::Matches::plain(found), host);
         }
-        let mut text = found.join(&b' ');
-        text.push(b' ');
+        let mut text = Vec::new();
+        for name in &found {
+            text.extend(host.quote(name, None, true));
+            text.push(b' ');
+        }
         self.replace(start..end, &text);
         Fine
     }

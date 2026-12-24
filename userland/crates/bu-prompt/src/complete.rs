@@ -3,6 +3,7 @@ use crate::{
     editor::{Alert, Ask, Done, Editor, Fine, Host, Pending, Step},
     functions::Function::{self, *},
     history::History,
+    keys,
     settings::{Settings, Switch},
 };
 
@@ -346,7 +347,7 @@ impl Editor {
                     text.splice(..start, *b"...");
                 }
             }
-            (text, marked)
+            (keys::visible(&text), marked)
         });
         let shown: Vec<_> = shown.collect();
         let across = self.settings.is(Switch::PrintCompletionsHorizontally);
