@@ -100,6 +100,11 @@
     {"id": "colour", "argv": ["--color=always", "--palette=ad=35:de=36", "old.gz", "new.gz"], "source": "gnu", "fixture": "code"},
     {"id": "identical", "argv": ["-s", "same.gz"], "source": "gnu", "fixture": "code"},
     {"id": "loose", "argv": ["-bB", "-I^#", "--strip-trailing-cr", "l.gz"], "source": "gnu", "fixture": "loose"},
-    {"id": "tab-trail", "argv": ["-EZ", "t.gz"], "source": "gnu", "fixture": "loose"}
+    {"id": "tab-trail", "argv": ["-EZ", "t.gz"], "source": "gnu", "fixture": "loose"},
+    {"id": "folders", "argv": ["-r", "d1", "d2"], "source": "gnu", "fixture": "folders"},
+    {"id": "folder-file", "argv": ["d1", "d2/f"], "source": "gnu", "fixture": "folders"},
+    {"id": "links", "argv": ["--no-dereference", "l1", "l2"], "source": "gnu", "fixture": "folders"},
+    {"id": "links-streams", "argv": ["--no-dereference", "old.gz", "new.gz"], "source": "gnu", "fixture": "code"},
+    {"id": "one-link", "argv": ["--no-dereference", "same.gz"], "source": "gnu", "fixture": "one-link"}
   ]
 }

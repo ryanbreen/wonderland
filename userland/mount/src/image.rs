@@ -150,7 +150,9 @@ impl<'a> Image<'a> {
             Ok(held) => return Ok(held),
             Err(NoDevice::Overlap) => ": overlapping loop device exists for ",
             Err(NoDevice::Failed(e))
-                if e.kind() == ErrorKind::PermissionDenied && bu_sys::user_ids().1 != 0 =>
+                if e.kind() == ErrorKind::PermissionDenied
+                    && bu_sys::user_ids().1 != 0
+                    && self.file.is_file() =>
             {
                 return Err(refused(
                     &canonical(named),

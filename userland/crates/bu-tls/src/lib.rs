@@ -6,7 +6,7 @@ mod tests;
 
 use std::io::{self, Read, Write};
 use std::sync::Arc;
-// Safe, portable portions of Breenix's FIPS 197, RFC 8439, and RFC 7748
+// Safe, portable portions of Breenix's FIPS 197 and RFC 8439
 // implementations, kept self-contained for the portable core.
 mod aes;
 mod cbc;
@@ -24,6 +24,7 @@ mod gcm;
 mod hello;
 mod identity;
 mod locked;
+mod met;
 mod mlkem;
 pub mod names;
 mod num;
@@ -32,6 +33,7 @@ pub mod pin;
 mod pkcs12;
 mod poly1305;
 mod premaster;
+pub mod quic;
 mod record;
 mod rsa;
 mod session;
@@ -42,6 +44,7 @@ pub use cert::{printable, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use locked::Shut;
+pub use met::Met;
 use record::*;
 pub use session::{Piece, Session, Watch};
 
@@ -235,7 +238,8 @@ fn extension(t: u16, b: &[u8]) -> Vec<u8> {
     out.extend(sized(2, b));
     out
 }
-fn random<const N: usize>() -> io::Result<[u8; N]> {
+/// Bytes that no one can guess.
+pub(crate) fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut key = [0; N];
     if bu_sys::random_bytes(&mut key)? != N {
         return Err(io::Error::other("short random read"));

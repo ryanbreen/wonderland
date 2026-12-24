@@ -1,0 +1,1 @@
+{prog}: failed to truncate '/dev/null' at 0 bytes: Invalid argument

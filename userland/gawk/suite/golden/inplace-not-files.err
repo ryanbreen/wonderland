@@ -1,0 +1,4 @@
+{prog}: inplace:59: warning: inplace::begin: Cannot stat `none' (No such file or directory)
+{prog}: inplace:57: warning: inplace::end: in-place editing not active
+{prog}: inplace:59: warning: inplace::begin: `/dev/null' is not a regular file
+{prog}: inplace:57: warning: inplace::end: in-place editing not active

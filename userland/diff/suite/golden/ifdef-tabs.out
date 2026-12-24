@@ -1,0 +1,6 @@
+a       b
+#ifndef X
+c       d
+#else /* X */
+e       f
+#endif /* X */

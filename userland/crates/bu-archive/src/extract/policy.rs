@@ -97,6 +97,14 @@ impl Policy {
         Ok(())
     }
 
+    /// Whether a hard link that is there already is left alone.
+    pub(super) fn keeps_links(&self) -> bool {
+        !self.unlinks_first() && self.choice != Some("keep-newer-files")
+    }
+    pub(super) fn unlinks_first(&self) -> bool {
+        self.choice == Some("unlink-first") || self.recursive && self.choice.is_none()
+    }
+
     pub fn relative(&self, name: &mut Vec<u8>) {
         if let Some(top) = &self.top {
             if name == top {
@@ -119,7 +127,9 @@ impl Policy {
             return Ok(());
         }
         let Some(script) = self.command.as_ref().filter(|_| !self.stdout) else {
-            return payload(e, r, &mut Stdout::text(o.tar));
+            let mut out = Stdout::data(o.tar);
+            payload(e, r, &mut out)?;
+            return out.flush();
         };
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -204,5 +214,5 @@ fn payload(e: &Entry, r: &mut impl Read, w: &mut impl Write) -> Result<()> {
 }
 
 pub(super) fn failed() -> io::Error {
-    bad("Exiting with failure status due to previous errors")
+    bad(FAILED)
 }

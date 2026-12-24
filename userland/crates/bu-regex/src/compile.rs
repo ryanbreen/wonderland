@@ -2,8 +2,9 @@
 //! occupies a contiguous Thompson program fragment. Inserting a branch
 //! relocates local jumps, so bounded repeats can copy the whole fragment.
 use super::{Error, Options};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{Charset, Unit};
 use bu_locale::Class;
+use std::ops::Range;
 type Result<T> = std::result::Result<T, Error>;
 
 /// What an assertion requires of the position it is tested at.
@@ -40,6 +41,7 @@ pub(crate) enum Inst {
 }
 
 pub(crate) struct Prog {
+    pub(crate) charset: Charset,
     pub(crate) insts: Vec<Inst>,
     pub(crate) brackets: Vec<Bracket>,
     pub(crate) backrefs: bool,
@@ -49,6 +51,8 @@ pub(crate) struct Prog {
     pub(crate) latin1_icase: bool,
     pub(crate) icase: bool,
     pub(crate) newline: bool,
+    /// Whether a negated bracket excludes a line break.
+    pub(crate) sets_stop: bool,
 }
 
 pub(crate) struct Bracket {
@@ -65,7 +69,8 @@ pub(crate) enum Item {
 }
 
 impl Item {
-    // A malformed member has no matching scalar, but its byte value
+    // Where bytes are characters, those outside ASCII are endpoints as their
+    // numbers. A malformed member has no matching scalar, but its byte value
     // still supplies a numeric endpoint in a GNU sed range.
     fn endpoint(self) -> Result<char> {
         match self {
@@ -130,6 +135,28 @@ fn a_quantifier_after_an_interval_applies_to_all_of_it() {
     }
 }
 
+// As Debian's grep -E has them.
+#[test]
+fn a_reference_sees_no_group_of_another_branch() {
+    for (pattern, valid) in [
+        (r"(a)|b\1", false),
+        (r"(a)(b|\1)", true),
+        (r"((a)|b\2)", false),
+        (r"((a)|b)\2", true),
+        (r"(a)((b)|\1\3)", false),
+        (r"(a)((b)|\1)\3", true),
+        (r"(a)|(b)|(c)\3", true),
+        (r"(a)|(b)|(c)\1", false),
+        (r"(a)((b)|(b(c|\1)))\5", true),
+        (r"(a)((b)|(b(c|\3)))", false),
+        (r"(a)(b|(a|b)\3)\3", true),
+        (r"(a|\1)", false),
+    ] {
+        let parsed = parse(pattern.as_bytes(), Options::default(), false);
+        assert_eq!(parsed.is_ok(), valid, "{pattern}");
+    }
+}
+
 pub(super) fn targets(inst: &mut Inst, f: impl Fn(u32) -> u32) {
     match inst {
         Inst::Split(a, b) => {
@@ -151,6 +178,8 @@ struct Parser<'a> {
     /// Groups opened so far, and which of them are closed (for back-references).
     groups: u32,
     closed: Vec<bool>,
+    /// The groups of the other branches of each alternation around this place.
+    hidden: Vec<Range<u32>>,
     depth: u32,
 }
 
@@ -194,18 +223,14 @@ impl Parser<'_> {
         self.prog.insts[at as usize] = inst;
     }
 
-    fn scalar(&self, at: usize) -> Result<char> {
-        self.p[at..]
-            .units()
-            .next()
-            .and_then(Unit::scalar)
-            .ok_or(Error::Bracket)
+    fn unit(&self, at: usize) -> Option<Unit> {
+        self.prog.charset.units(&self.p[at..]).next()
     }
     fn literal(&mut self, c: u8) -> Result<()> {
         let u = if c.is_ascii() {
             Unit::Scalar(c as char)
         } else {
-            self.p[self.i - 1..].units().next().ok_or(Error::Pattern)?
+            self.unit(self.i - 1).ok_or(Error::Pattern)?
         };
         self.i += u.width() - 1;
         self.emit(Inst::Rune(u))
@@ -231,8 +256,13 @@ impl Parser<'_> {
     fn alternation(&mut self) -> Result<()> {
         let mut start = self.len();
         let mut jumps: Vec<u32> = Vec::new();
+        // A back-reference sees the groups before it in its own branch, and
+        // those before the alternation. What follows sees those of all.
+        let (first, level) = (self.groups, self.hidden.len());
+        self.hidden.push(first..first);
         self.branch()?;
         while self.at_alt() {
+            self.hidden[level].end = self.groups;
             self.i += if self.ere { 1 } else { 2 };
             self.insert(start, Inst::Split(start + 1, PENDING))?;
             self.emit(Inst::Jmp(PENDING))?;
@@ -242,6 +272,7 @@ impl Parser<'_> {
             start = next;
             self.branch()?;
         }
+        self.hidden.truncate(level);
         let end = self.len();
         for &j in jumps.as_slice() {
             self.set_inst(j, Inst::Jmp(end));
@@ -534,7 +565,8 @@ impl Parser<'_> {
             }
             b'1'..=b'9' => {
                 let n = (c - b'0') as u32;
-                if n > self.groups || !self.closed[(n - 1) as usize] {
+                let hidden = self.hidden.iter().any(|groups| groups.contains(&(n - 1)));
+                if n > self.groups || !self.closed[(n - 1) as usize] || hidden {
                     return Err(Error::Reference);
                 }
 
@@ -576,19 +608,22 @@ impl Parser<'_> {
                 if kind == b':' {
                     return class(&self.p[body..close]).map(Item::Class);
                 }
-                let c = self.scalar(body)?;
-                if close != body + c.len_utf8() {
+                let unit = self.unit(body).ok_or(Error::Bracket)?;
+                if unit.scalar().is_none() && self.prog.charset == Charset::Utf8 {
+                    return Err(Error::Bracket);
+                }
+                if close != body + unit.width() {
                     return Err(Error::Collation);
                 }
-                // This locale has one scalar per collating element.
-                return Ok(if kind == b'=' {
-                    Item::Equivalent(c)
-                } else {
-                    Item::Scalar(c)
+                // This locale has one character per collating element.
+                return Ok(match unit {
+                    Unit::Scalar(c) if kind == b'=' => Item::Equivalent(c),
+                    Unit::Scalar(c) => Item::Scalar(c),
+                    Unit::Invalid(b) => Item::Invalid(b),
                 });
             }
         }
-        let unit = self.p[self.i..].units().next().ok_or(Error::Bracket)?;
+        let unit = self.unit(self.i).ok_or(Error::Bracket)?;
         self.i += unit.width();
         Ok(match unit {
             Unit::Scalar(c) => Item::Scalar(c),
@@ -640,18 +675,24 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         sed: options.sed,
         separator,
         prog: Prog {
+            charset: options.charset,
             insts: Vec::new(),
             brackets: Vec::new(),
             backrefs: false,
             fragments: false,
             nsub: 0,
             icase: options.icase,
-            word_edges: options.word_edges,
+            word_edges: match options.charset {
+                Charset::Utf8 => options.word_edges,
+                Charset::Bytes => super::WordEdges::Ascii,
+            },
             latin1_icase: options.latin1_icase,
             newline: options.newline,
+            sets_stop: options.newline && !options.newline_in_sets,
         },
         groups: 0,
         closed: Vec::new(),
+        hidden: Vec::new(),
         depth: 0,
     };
     parser.emit(Inst::Save(0))?;

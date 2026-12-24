@@ -203,24 +203,102 @@ impl Default for Settings<'_> {
     }
 }
 
+/// Who may vouch for the server, once the caller told.
+pub(super) struct Jury<'a> {
+    who: Who<'a>,
+    revoked: Option<Revocations>,
+    lists: Option<&'a Revocations>,
+    doubt: Option<&'a Cell<Option<Reason>>>,
+}
+enum Who<'a> {
+    Anyone,
+    /// macOS answers for itself, and elsewhere files name the authorities.
+    #[cfg(target_os = "macos")]
+    System,
+    Named(&'a Authorities),
+    Found(Authorities),
+}
+impl<'a> Jury<'a> {
+    /// `ahead` is how many bytes went out before the handshake.
+    pub(super) fn call(settings: &Settings<'a>, ahead: usize) -> io::Result<Self> {
+        let (trust, doubt) = match settings.trust {
+            Trust::Noted(trust, doubt) => (*trust, Some(doubt)),
+            trust => (trust, None),
+        };
+        let mut revoked = None;
+        let who = match trust {
+            Trust::Later(find) => {
+                let grounds = find(ahead)?;
+                revoked = grounds.revoked;
+                match grounds.authorities {
+                    _ if grounds.anyone => Who::Anyone,
+                    Some(own) => Who::Found(own),
+                    None => Self::system(doubt.is_some())?,
+                }
+            }
+            Trust::System => Self::system(doubt.is_some())?,
+            Trust::Only(named) => Who::Named(named),
+            Trust::Anyone => Who::Anyone,
+            Trust::Noted(..) => return Err(io::Error::other("one trust inside another")),
+        };
+        Ok(Self {
+            who,
+            revoked,
+            lists: settings.revoked,
+            doubt,
+        })
+    }
+    #[cfg(target_os = "macos")]
+    fn system(_: bool) -> io::Result<Who<'a>> {
+        Ok(Who::System)
+    }
+    /// Without a store no one vouches for the server, which is only worth a note
+    /// to a client that goes on.
+    #[cfg(not(target_os = "macos"))]
+    fn system(goes_on: bool) -> io::Result<Who<'a>> {
+        let found = cert::anchors();
+        Ok(Who::Found(Authorities::new(match goes_on {
+            true => found.unwrap_or_default(),
+            false => found?,
+        })))
+    }
+    /// Check that someone vouches for the certificate of the server, and return
+    /// the certificates from there up to that one. `signs` tells whether the
+    /// server has to sign with its key.
+    pub(super) fn trusted(
+        &self,
+        chain: &[Vec<u8>],
+        host: &[u8],
+        settings: &Settings,
+        signs: bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let revoked = self.revoked.as_ref().or(self.lists);
+        let judge = match &self.who {
+            Who::Anyone => Judge::Anyone,
+            #[cfg(target_os = "macos")]
+            Who::System => Judge::System(revoked),
+            Who::Named(own) => Judge::Roots(own, revoked),
+            Who::Found(own) => Judge::Roots(own, revoked),
+        };
+        let judge = match self.doubt {
+            Some(doubt) => Judge::Noted(&judge, doubt),
+            None => judge,
+        };
+        cert::trusted(chain, host, settings, signs, judge)
+    }
+}
+
 /// Blocking transport. A truncated stream is an error, including EOF
 /// without an authenticated close_notify. Each direction has its own keys.
 pub struct Client<S: Read + Write> {
     stream: S,
     tx: Traffic,
     rx: Traffic,
-    /// What a later connection can take up again. A ticket adds its part.
-    session: Session,
-    resumed: bool,
-    /// What the server passed on about its certificate.
-    status: Option<Vec<u8>>,
-    scheme: Option<u16>,
-    path: Vec<Vec<u8>>,
+    met: Met,
     /// The bytes that went ahead of the handshake, and those that the server took.
     ahead: usize,
     early: usize,
     watch: Option<Arc<dyn Watch>>,
-    short: bool,
     /// What arrived, from the start of the next record on.
     raw: Vec<u8>,
     next: Range<usize>,
@@ -238,6 +316,14 @@ const ROOM: usize = 4 * (5 + 18432);
 /// they are read too. After a small one the stream can end up with someone else.
 const LARGE: usize = 4096;
 
+/// What the handshake told.
+impl<S: Read + Write> std::ops::Deref for Client<S> {
+    type Target = Met;
+    fn deref(&self) -> &Met {
+        &self.met
+    }
+}
+
 impl<S: Read + Write> Client<S> {
     pub fn connect(mut stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
         let mut hs = Handshake {
@@ -250,14 +336,9 @@ impl<S: Read + Write> Client<S> {
                 let _ = hs.refuse(&mut stream, code);
             }
         })?;
-        let mut client = Self::new(stream, agreed.tx, agreed.rx, agreed.session);
-        client.resumed = agreed.resumed;
-        client.status = agreed.status;
-        client.scheme = agreed.scheme;
-        client.path = agreed.path;
+        let mut client = Self::new(stream, agreed.tx, agreed.rx, agreed.met);
         client.ahead = hs.ahead;
         client.early = agreed.early;
-        client.short = settings.short;
         client.watch = settings.watch.cloned();
         Ok(client)
     }
@@ -320,6 +401,7 @@ impl<S: Read + Write> Client<S> {
                 _ if modern => random::<32>()?.to_vec(),
                 _ => Vec::new(),
             },
+            parameters: None,
             ticket: ticket.map(|ticket| (ticket, ahead > 0)),
         };
         let own_random = random()?;
@@ -343,50 +425,7 @@ impl<S: Read + Write> Client<S> {
         } else {
             hs.say(stream, 1, &hs.log)?;
         }
-        let (trust, doubt) = match settings.trust {
-            Trust::Noted(trust, doubt) => (*trust, Some(doubt)),
-            trust => (trust, None),
-        };
-        let grounds;
-        let (trust, revoked) = match trust {
-            Trust::Later(find) => {
-                grounds = find(hs.ahead)?;
-                let trust = match &grounds.authorities {
-                    _ if grounds.anyone => Trust::Anyone,
-                    Some(own) => Trust::Only(own),
-                    None => Trust::System,
-                };
-                (trust, grounds.revoked.as_ref())
-            }
-            trust => (trust, settings.revoked),
-        };
-        // macOS answers for itself, and elsewhere files name the authorities.
-        #[cfg(not(target_os = "macos"))]
-        let system;
-        let judge = match trust {
-            #[cfg(target_os = "macos")]
-            Trust::System => Judge::System(revoked),
-            #[cfg(not(target_os = "macos"))]
-            Trust::System => {
-                let found = cert::anchors();
-                // Without a store no one vouches for the server, which is
-                // only worth a note here.
-                system = Authorities::new(match doubt {
-                    Some(_) => found.unwrap_or_default(),
-                    None => found?,
-                });
-                Judge::Roots(&system, revoked)
-            }
-            Trust::Only(named) => Judge::Roots(named, revoked),
-            Trust::Anyone => Judge::Anyone,
-            Trust::Later(_) | Trust::Noted(..) => {
-                return Err(io::Error::other("one trust inside another"));
-            }
-        };
-        let judge = match doubt {
-            Some(doubt) => Judge::Noted(&judge, doubt),
-            None => judge,
-        };
+        let jury = Jury::call(settings, hs.ahead)?;
         let mut hello = hs.next(stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;
         if !allows(settings.suites, reply.suite) {
@@ -407,7 +446,7 @@ impl<S: Read + Write> Client<S> {
             // Without a login, a suite that needs one proves nothing.
             ensure(settings.older().any(|suite| suite.id == reply.suite))?;
             let both = (&reply, &own_random);
-            return older::handshake(stream, hs, both, &groups, host, settings, judge);
+            return older::handshake(stream, hs, both, &groups, host, settings, &jury);
         }
         ensure(offer.modern && hs.pending.is_empty())?;
         let mut ticket = ticket;
@@ -460,7 +499,7 @@ impl<S: Read + Write> Client<S> {
             (shown, None, Vec::new())
         } else {
             let server = &mut keys.server;
-            Self::certified(stream, hs, server, &mut requested, host, settings, judge)?
+            Self::certified(stream, hs, server, &mut requested, host, settings, &jury)?
         };
         let finished = hs.next(stream, Some(&mut keys.server), 20)?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
@@ -477,27 +516,9 @@ impl<S: Read + Write> Client<S> {
             keys.say(&mut out, &end)?;
             hs.log.extend(end);
         }
-        if let Some(schemes) = requested {
-            let identity = settings.identity;
-            let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
-            let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
-            let list: Vec<u8> = list
-                .iter()
-                .flat_map(|der| [sized(3, der), vec![0, 0]].concat())
-                .collect();
-            let own = message(11, &[vec![0], sized(3, &list)].concat());
+        for own in answers(&mut hs.log, requested, settings.identity, &keys.client)? {
             keys.client.say(&mut out, &own)?;
-            hs.log.extend(own);
-            if let Some((own, scheme)) = signer {
-                let signature = own.sign(scheme, &signed("client", suite.bits, &hs.log))?;
-                let verify = message(15, &extension(scheme, &signature));
-                keys.client.say(&mut out, &verify)?;
-                hs.log.extend(verify);
-            }
         }
-        let own = message(20, &keys.client.finished(&hs.log));
-        keys.client.say(&mut out, &own)?;
-        hs.log.extend(own);
         stream.write_all(&out)?;
         stream.flush()?;
         let session = Session {
@@ -517,11 +538,14 @@ impl<S: Read + Write> Client<S> {
         Ok(older::Agreed {
             tx,
             rx,
-            session,
-            resumed,
-            status,
-            scheme,
-            path,
+            met: Met {
+                session,
+                resumed,
+                status,
+                scheme,
+                path,
+                short: settings.short,
+            },
             early: if taken { ahead } else { 0 },
         })
     }
@@ -534,7 +558,7 @@ impl<S: Read + Write> Client<S> {
         requested: &mut Option<Vec<u8>>,
         host: &[u8],
         settings: &Settings,
-        judge: Judge,
+        jury: &Jury,
     ) -> io::Result<(Shown, Option<u16>, Vec<Vec<u8>>)> {
         let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13])?;
         if certs[0] == 13 {
@@ -543,38 +567,23 @@ impl<S: Read + Write> Client<S> {
             certs = hs.next(stream, Some(keys), 11)?;
         }
         let shown = Shown::modern(&certs[4..], settings.status)?;
-        let path = cert::trusted(&shown.chain, host, settings, true, judge)?;
+        let path = jury.trusted(&shown.chain, host, settings, true)?;
         hs.log.extend(certs);
         let verify = hs.next(stream, Some(keys), 15)?;
-        let mut body = &verify[4..];
-        let scheme = number(&mut body, 2)? as u16;
-        ensure(schemes(settings).contains(&scheme))?;
-        let signature = vector(&mut body, 2)?;
-        ensure(body.is_empty())?;
-        let proof = cert::Proof {
-            modern: true,
-            scheme,
-            message: &signed("server", keys.suite.bits, &hs.log),
-            signature,
-        };
-        cert::proven(&shown.chain, &proof)?;
+        let past = (keys.suite.bits, &hs.log[..]);
+        let scheme = proven(&verify[4..], &shown.chain, settings, past)?;
         hs.log.extend(&verify);
         Ok((shown, Some(scheme), path))
     }
-    pub(super) fn new(stream: S, tx: Traffic, rx: Traffic, session: Session) -> Self {
+    pub(super) fn new(stream: S, tx: Traffic, rx: Traffic, met: Met) -> Self {
         Self {
             stream,
             tx,
             rx,
-            session,
-            resumed: false,
-            status: None,
-            scheme: None,
-            path: Vec::new(),
+            met,
             ahead: 0,
             early: 0,
             watch: None,
-            short: false,
             raw: vec![0; ROOM],
             next: 0..0,
             plain: 0..0,
@@ -616,43 +625,6 @@ impl<S: Read + Write> Client<S> {
         hs.log.extend(&ee);
         Ok((protocol, seen.contains(&42)))
     }
-    pub fn version(&self) -> Version {
-        self.session.version
-    }
-    /// The names of what the two sides agreed on: the suite, the group of the
-    /// key exchange, and the kind of the server's signature.
-    pub fn agreed(&self) -> (&'static str, &'static str, &'static str) {
-        let suite = self.session.suite.id;
-        let own = names::SUITES.iter().find(|(_, _, id)| *id == suite);
-        let kind = match self.scheme {
-            Some(0x303 | 0x403 | 0x503 | 0x603 | 0x81a..=0x81c) => "id-ecPublicKey",
-            Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
-            Some(0x807) => "ED25519",
-            Some(0x808) => "ED448",
-            Some(_) => "rsaEncryption",
-            None => "UNDEF",
-        };
-        let suite = own.map_or("", |(name, ..)| *name);
-        (suite, names::group(self.session.group), kind)
-    }
-    /// The certificates that the server showed, now or when the session began.
-    pub fn certificates(&self) -> &[Vec<u8>] {
-        &self.session.chain
-    }
-    /// The certificates from that of the server up to the authority that counts,
-    /// or as far as they go. None on a session that goes on.
-    pub fn path(&self) -> &[Vec<u8>] {
-        &self.path
-    }
-    /// The public key of the server's certificate, as the DER of its
-    /// SubjectPublicKeyInfo (RFC 5280 section 4.1).
-    pub fn public_key(&self) -> Vec<u8> {
-        cert::public_key_info(self.certificates())
-    }
-    /// Whether this connection took up an earlier one again.
-    pub fn resumed(&self) -> bool {
-        self.resumed
-    }
     /// Tell the watch of the session of TLS 1.2 that began here, once the caller
     /// accepts the server. Its next connection does not have the status of the
     /// certificate to look at, so a session that the caller refused must not go
@@ -665,24 +637,6 @@ impl<S: Read + Write> Client<S> {
             }
         }
     }
-    /// The status of the server's certificate, for a client that asked for it
-    /// and trusts the certificate.
-    pub fn status(&self) -> io::Result<Status> {
-        let now = cert::now()?;
-        let known = self.status.as_ref();
-        Ok(known.map_or(Status::Missing, |raw| {
-            cert::status(raw, self.certificates(), now)
-        }))
-    }
-    /// What the server's certificate says about this name.
-    pub fn named(&self, host: &[u8]) -> Naming {
-        cert::naming(self.certificates(), host)
-    }
-    /// What is wrong with the server's certificates for someone who trusts no
-    /// one: a number of verify(1ssl).
-    pub fn trouble(&self) -> io::Result<u8> {
-        Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
-    }
     /// How many bytes went ahead of the handshake. That is none with a session
     /// that got too old.
     pub fn ahead(&self) -> usize {
@@ -692,10 +646,6 @@ impl<S: Read + Write> Client<S> {
     /// still to be sent.
     pub fn early(&self) -> usize {
         self.early
-    }
-    /// The protocol that the server chose from those offered, if any.
-    pub fn protocol(&self) -> Option<&[u8]> {
-        self.session.protocol()
     }
     /// End TLS and leave the stream to the caller, which goes on in the clear.
     /// With `first` this side says so before the server does.
@@ -778,19 +728,20 @@ impl<S: Read + Write> Client<S> {
                 self.post.extend(data);
                 while let Some(n) = complete(&self.post)? {
                     self.rx.tell(false, Piece::Message, &self.post[..n]);
-                    match (self.session.version, self.post[0]) {
+                    let session = &self.met.session;
+                    match (session.version, self.post[0]) {
                         // HelloRequest. This client declines to renegotiate
                         // (RFC 5246 section 7.2.2).
                         (Version::Tls12, 0) if n == 4 => {
                             self.tx.send(&mut self.stream, 21, &[1, 100])?;
                         }
                         (Version::Tls13, 4) => {
-                            let bits = self.session.suite.bits;
-                            let secret = &self.session.secret;
+                            let bits = session.suite.bits;
+                            let secret = &session.secret;
                             let make =
                                 |nonce: &[u8]| label(bits, secret, b"resumption", nonce, bits / 8);
                             let body = &self.post[4..n];
-                            let ticket = Session::ticket(body, make, &self.session)?;
+                            let ticket = Session::ticket(body, make, session)?;
                             if let (Some(ticket), Some(watch)) = (ticket, &self.watch) {
                                 watch.session(ticket);
                             }
@@ -862,9 +813,62 @@ impl<S: Read + Write> Drop for Client<S> {
     }
 }
 
+/// Check the body of a server's CertificateVerify, which signs the messages
+/// before it, and tell its scheme. `past` is the bits of the hash and those
+/// messages.
+pub(super) fn proven(
+    mut body: &[u8],
+    chain: &[Vec<u8>],
+    settings: &Settings,
+    past: (usize, &[u8]),
+) -> io::Result<u16> {
+    let scheme = number(&mut body, 2)? as u16;
+    ensure(schemes(settings).contains(&scheme))?;
+    let signature = vector(&mut body, 2)?;
+    ensure(body.is_empty())?;
+    let proof = cert::Proof {
+        modern: true,
+        scheme,
+        message: &signed("server", past.0, past.1),
+        signature,
+    };
+    cert::proven(chain, &proof)?;
+    Ok(scheme)
+}
+/// Add the client's last messages to the log, and return them: the certificate
+/// that the server asked for, if it did, and Finished.
+pub(super) fn answers(
+    log: &mut Vec<u8>,
+    requested: Option<Vec<u8>>,
+    identity: Option<&Identity>,
+    keys: &Traffic,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut out = Vec::new();
+    let mut add = |log: &mut Vec<u8>, own: Vec<u8>| {
+        log.extend(&own);
+        out.push(own);
+    };
+    if let Some(schemes) = requested {
+        let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
+        let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
+        let list: Vec<u8> = list
+            .iter()
+            .flat_map(|der| [sized(3, der), vec![0, 0]].concat())
+            .collect();
+        add(log, message(11, &[vec![0], sized(3, &list)].concat()));
+        if let Some((own, scheme)) = signer {
+            let signature = own.sign(scheme, &signed("client", keys.suite.bits, log))?;
+            add(log, message(15, &extension(scheme, &signature)));
+        }
+    }
+    let end = message(20, &keys.finished(log));
+    add(log, end);
+    Ok(out)
+}
+
 /// The signature schemes of a TLS 1.3 CertificateRequest, which has an empty
 /// context here (RFC 8446 section 4.3.2).
-fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
+pub(super) fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
     ensure(vector(&mut body, 1)?.is_empty())?;
     let mut extensions = vector(&mut body, 2)?;
     ensure(body.is_empty())?;

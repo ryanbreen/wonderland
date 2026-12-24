@@ -28,7 +28,7 @@ pub(crate) struct Config {
     pub counter: Option<Vec<u8>>,
     command: Option<Vec<u8>>,
     limit: u64,
-    files: Vec<Vec<u8>>,
+    pub(crate) files: Vec<Vec<u8>>,
     body: RefCell<Option<Body>>,
     // Offset 0 can precede the member header, even inside a pax
     // extension. Check the decoded name and size before exposing the entry.
@@ -534,7 +534,7 @@ impl Writer<'_> {
         if self.media.name == b"-" {
             Stdout::archive(true).write_all(&prefix)?;
         } else {
-            o.backup.archive(path(&self.media.name))?;
+            o.backup.archive(o, path(&self.media.name))?;
             let mut f = output(path(&self.media.name))?;
             o.volume
                 .output

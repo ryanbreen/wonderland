@@ -38,6 +38,8 @@ pub(crate) enum Node {
     Motion(i64),
     /// Up by this much, or down when negative.
     Raise(i64),
+    /// `\D'l'`: a line to the place this far to the right and down.
+    Draw(i64, i64),
     Dummy,
     Transparent,
     /// `\:`, where a line may break.
@@ -64,7 +66,10 @@ impl Node {
     pub fn width(&self) -> i64 {
         match self {
             Self::Glyph(g) => g.width,
-            Self::Space { width, .. } | Self::Motion(width) | Self::Over(_, width) => *width,
+            Self::Space { width, .. }
+            | Self::Motion(width)
+            | Self::Draw(width, _)
+            | Self::Over(_, width) => *width,
             Self::Pile(nodes) => nodes.iter().map(Self::width).max().unwrap_or(0),
             Self::Group(nodes) => nodes.iter().map(Self::width).sum(),
             _ => 0,
@@ -354,7 +359,9 @@ impl Troff<'_> {
     pub(crate) fn add(&mut self) {
         match self.tok.clone() {
             Tok::Char(c) => {
-                if Some(c) == self.env.hyphen_char {
+                if let Some((_, pad)) = self.field.filter(|(delimiter, _)| *delimiter == c) {
+                    self.add_field(c, pad);
+                } else if Some(c) == self.env.hyphen_char {
                     self.append(Node::Hyphen);
                 } else {
                     self.add_char(c);
@@ -449,6 +456,54 @@ impl Troff<'_> {
         }
         for node in text {
             self.append(node);
+        }
+    }
+
+    /// Set the text up to the next delimiter between here and the next tab stop, with
+    /// what is left of the room at the padding characters, or after the text when it has
+    /// none (groff(7), "Fields").
+    fn add_field(&mut self, delimiter: char, pad: char) {
+        self.flush_spaces();
+        let from = self.position();
+        let Some((stop, _)) = self.env.tabs.next(from) else {
+            self.say("error: zero field width");
+            return;
+        };
+        let saved = std::mem::take(&mut self.env.partial);
+        let mut parts = Vec::new();
+        loop {
+            self.next();
+            match self.tok {
+                Tok::Newline | Tok::Eof => {
+                    self.hold = true;
+                    break;
+                }
+                Tok::Char(c) if c == delimiter => break,
+                Tok::Char(c) if c == pad => {
+                    self.flush_spaces();
+                    parts.push(std::mem::take(&mut self.env.partial).nodes);
+                }
+                Tok::Space if pad == ' ' => {
+                    parts.push(std::mem::take(&mut self.env.partial).nodes);
+                }
+                _ => self.add(),
+            }
+        }
+        self.flush_spaces();
+        parts.push(std::mem::replace(&mut self.env.partial, saved).nodes);
+        if parts.len() == 1 {
+            parts.push(vec![]);
+        }
+        let room = (stop - from - parts.iter().map(|p| width(p)).sum::<i64>()) / HORIZONTAL;
+        let pads = parts.len() as i64 - 1;
+        for (n, nodes) in (0..).zip(parts) {
+            if n > 0 {
+                let share = room * n / pads - room * (n - 1) / pads;
+                self.append(Node::Motion(share * HORIZONTAL));
+            }
+            for node in nodes {
+                self.append(node);
+            }
         }
     }
 

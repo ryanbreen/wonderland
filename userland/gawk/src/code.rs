@@ -4,7 +4,7 @@
 //! subscripts and field numbers of its left side, as observed with gawk.
 use super::{
     cli::Config,
-    modules,
+    inplace, modules,
     parser::{self, Expr, Pattern, Program, Stmt},
     value::Value,
 };
@@ -282,8 +282,9 @@ pub(super) enum Op {
     Next,
     NextFile,
     Exit(bool),
-    /// Start or end editing the current file in place.
-    Inplace(bool),
+    /// The parts of the library that edits in place.
+    StartEdit,
+    FinishEdit,
     /// Count for the profile.
     Count(u32),
     /// Stop with one of the texts.
@@ -452,7 +453,7 @@ pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, Stri
     let mut c = Compiler {
         cfg,
         code: Code {
-            values: vec![Value::Unset],
+            values: vec![Value::Blank],
             ..Default::default()
         },
         globals: HashMap::new(),
@@ -515,27 +516,38 @@ impl<'a> Compiler<'a> {
             self.emit(Op::Return);
             self.params = None;
         }
-        self.code.begin = self.rules(program, |p| *p == Pattern::Begin)?;
-        self.code.begin_file = self.rules(program, |p| *p == Pattern::BeginFile)?;
-        self.code.end_file = self.rules(program, |p| *p == Pattern::EndFile)?;
-        self.code.end = self.rules(program, |p| *p == Pattern::End)?;
-        self.code.records = self.rules(program, |p| {
+        self.code.begin = self.rules(program, &[], |p| *p == Pattern::Begin)?;
+        self.code.begin_file =
+            self.rules(program, &inplace::AT_FILE, |p| *p == Pattern::BeginFile)?;
+        self.code.end_file = self.rules(program, &[], |p| *p == Pattern::EndFile)?;
+        self.code.end = self.rules(program, &inplace::AT_END, |p| *p == Pattern::End)?;
+        self.code.records = self.rules(program, &[], |p| {
             matches!(p, Pattern::Always | Pattern::Test(_) | Pattern::Range(..))
         })?;
-        self.code.reads = program.rules.iter().any(|(p, _)| *p != Pattern::Begin);
+        self.code.reads =
+            self.cfg.inplace.is_some() || program.rules.iter().any(|(p, _)| *p != Pattern::Begin);
         Ok(())
     }
-    fn rules(&mut self, program: &'a Program, chosen: impl Fn(&Pattern) -> bool) -> Done<usize> {
+    /// Compile the chosen rules, with the operations OWN where the library
+    /// that edits in place stands among them.
+    fn rules(
+        &mut self,
+        program: &'a Program,
+        own: &[(usize, Op)],
+        chosen: impl Fn(&Pattern) -> bool,
+    ) -> Done<usize> {
         let entry = self.here();
+        let mut library = self.cfg.inplace;
         for (i, (pattern, body)) in program.rules.iter().enumerate() {
             if !chosen(pattern) {
                 continue;
             }
-            let at = program.rule_at.get(i).copied().unwrap_or(usize::MAX);
-            if at != usize::MAX {
-                self.mark(self.line_of(at));
-                self.count(at, 0);
+            let at = program.rule_at[i];
+            if let Some(start) = library.take_if(|start| *start < at) {
+                self.edit(start, own);
             }
+            self.mark(self.line_of(at));
+            self.count(at, 0);
             self.hook = match pattern {
                 Pattern::BeginFile => Some("BEGINFILE"),
                 Pattern::EndFile => Some("ENDFILE"),
@@ -566,8 +578,18 @@ impl<'a> Compiler<'a> {
             self.block(body)?;
             self.land_all(skip);
         }
+        if let Some(start) = library {
+            self.edit(start, own);
+        }
         self.emit(Op::End);
         Ok(entry)
+    }
+    /// Emit each of the operations on its line of the library at START.
+    fn edit(&mut self, start: usize, own: &[(usize, Op)]) {
+        for &(line, op) in own {
+            self.mark(self.line_of(start) + line - 1);
+            self.emit(op);
+        }
     }
 
     fn here(&self) -> usize {
@@ -1127,14 +1149,6 @@ impl<'a> Compiler<'a> {
         self.count(at, 0);
         match stmt {
             Stmt::Located(..) | Stmt::Close(_) => return Err(syntax("syntax error")),
-            Stmt::Inplace(Pattern::Begin) => {
-                let slot = self.global("inplace::enable");
-                self.emit(Op::Num(1.));
-                self.emit(Op::Store(Target::Global(slot), false));
-            }
-            Stmt::Inplace(kind) => {
-                self.emit(Op::Inplace(*kind == Pattern::BeginFile));
-            }
             Stmt::Expr(e) => self.discard(e)?,
             Stmt::Print(formatted, args, redirect) => {
                 for arg in args {

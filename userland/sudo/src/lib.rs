@@ -725,6 +725,10 @@ impl Call<'_> {
         let env = env::build(&scene, std::env::vars_os())
             .map_err(|why| self.refuse_as("environment", Matter::Other, &why, &[&why]))?;
 
+        let mut umask = self.umask(umask);
+        if !self.defaults.umask_set {
+            umask = self.defs.session_umask(root(), &target.account, umask);
+        }
         self.regroup(&mut target.account, group);
         self.allowed()?;
         if request.background {
@@ -740,7 +744,7 @@ impl Call<'_> {
         let start = Start {
             name: name(),
             account: &target.account,
-            umask: self.umask(umask),
+            umask,
             limits: self.limits,
             enter_home: request.shell == Some(Shell::Login),
             env,

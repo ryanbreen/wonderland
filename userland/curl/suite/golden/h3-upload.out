@@ -1,0 +1,9 @@
+connection 1, request 1
+:method: PATCH
+:scheme: https
+:authority: {loopback}:29482
+:path: /a
+accept: */*
+
+from stdin
+

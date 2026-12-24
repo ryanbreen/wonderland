@@ -10,8 +10,70 @@ use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
 const LIST_LIMIT: usize = 8 * 1024 * 1024;
 
+/// The words of TAR_OPTIONS. Blanks and newlines end a word outside quotes, and
+/// a backslash escapes outside single quotes, by name or by number.
+fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
+    let mut words = VecDeque::new();
+    let mut word: Option<Vec<u8>> = None;
+    let mut quote = None;
+    let mut at = 0;
+    while let Some(&b) = text.get(at) {
+        at += 1;
+        match b {
+            b' ' | b'\t' | b'\n' if quote.is_none() => words.extend(word.take()),
+            b'\'' | b'"' if quote.is_none() => {
+                quote = Some(b);
+                word.get_or_insert_default();
+            }
+            _ if quote == Some(b) => quote = None,
+            b'\\' if quote != Some(b'\'') => {
+                let word = word.get_or_insert_default();
+                let Some(&b) = text.get(at) else { break };
+                at += 1;
+                let (from, most, base) = match b {
+                    b'x' => (at, 2, 16),
+                    _ => (at - 1, 3, 8),
+                };
+                let digits = text[from..].iter().take(most);
+                let count = digits
+                    .take_while(|&&b| (b as char).is_digit(base))
+                    .count();
+                let code = std::str::from_utf8(&text[from..from + count]).unwrap_or_default();
+                if let Ok(code) = u32::from_str_radix(code, base) {
+                    word.push(code as u8);
+                    at = from + count;
+                    continue;
+                }
+                if b == b'x' || b.is_ascii_digit() {
+                    word.push(b'\\');
+                }
+                word.push(match b {
+                    b'a' => 7,
+                    b'b' => 8,
+                    b'f' => 12,
+                    b'n' => b'\n',
+                    b'r' => b'\r',
+                    b't' => b'\t',
+                    b'v' => 11,
+                    _ => b,
+                })
+            }
+            _ => word.get_or_insert_default().push(b),
+        }
+    }
+    if quote.is_some() {
+        return Err(bad(
+            "cannot split TAR_OPTIONS: missing closing quote\n\
+             tar: Error is not recoverable: exiting now",
+        ));
+    }
+    words.extend(word);
+    Ok(words)
+}
+
 #[derive(Default)]
 pub struct Options {
+
     pub version: &'static str,
     pub xattrs: tar::xattrs::Policy,
     pub labels: tar::acls::Policy,
@@ -80,7 +142,12 @@ fn fmt(value: &[u8]) -> Result<Format> {
         b"posix" | b"pax" => Pax,
         b"ustar" => Ustar,
         b"v7" => V7,
-        _ => return Err(bad("unsupported archive format")),
+        _ => {
+            let name = String::from_utf8_lossy(value);
+            return Err(tar::metadata::usage(&format!(
+                "{name}: Invalid archive format"
+            )));
+        }
     })
 }
 fn help(tar: bool, out: &mut bu_diag::Reports) {
@@ -225,7 +292,12 @@ impl Options {
 
     fn operation(&mut self, op: u8) -> Result<()> {
         if self.op != 0 && self.op != op {
-            return Err(bad("conflicting archive operations"));
+            return Err(tar::metadata::usage(
+                "You may not specify more than one '-Acdtrux', '--delete' or  '--test-label' option",
+            ));
+        } else if self.tar && op == b't' && self.op == op {
+            // Asking twice for a list asks for a long one.
+            self.verbose()
         } else {
             self.op = op
         }
@@ -272,8 +344,12 @@ impl Options {
             Box::new(io::stdin().lock())
         } else {
             Box::new(std::fs::File::open(path(file)).map_err(|err| {
+                let action = match err.kind() {
+                    _ if exclude => "",
+                    io::ErrorKind::PermissionDenied => "Cannot open: ",
+                    _ => "Cannot stat: ",
+                };
                 let err = bu_diag::file_error(&err);
-                let action = if exclude { "" } else { "Cannot stat: " };
                 io::Error::other(format!(
                     "{}: {action}{err}\ntar: Error is not recoverable: exiting now",
                     String::from_utf8_lossy(file)
@@ -334,7 +410,7 @@ impl Options {
         Rc::make_mut(&mut self.dir).push(path(name));
         if self.unusable.is_none() {
             let found = std::fs::metadata(&*self.dir).and_then(|m| match m.is_dir() {
-                true => Ok(()),
+                true => std::fs::File::open(&*self.dir).map(drop),
                 false => Err(io::ErrorKind::NotADirectory.into()),
             });
             if let Err(err) = found {
@@ -380,15 +456,55 @@ impl Options {
             archive: b"-".to_vec(),
             ..Self::default()
         };
-        let mut args: VecDeque<_> = argv.skip(1).map(|s| s.into_vec()).collect();
         let mut start = None;
-        let mut first = true;
-        let mut literal = false;
         let mut portable = false;
+        // The GNU tar manual, Environment Variables Affecting tar.
+        let words = std::env::var_os("TAR_OPTIONS").filter(|_| tar);
+        if let Some(words) = words {
+            let words = variable_words(words.as_bytes())?;
+            let scanned = o.scan(words, true, &mut start, &mut portable, out);
+            if !scanned.map_err(|err| match err.get_ref() {
+                Some(e) if e.is::<long::Usage>() => {
+                    long::in_variable(format!("{e}\ntar: error parsing TAR_OPTIONS"))
+                }
+                _ => err,
+            })? {
+                return Ok(None);
+            }
+        }
+        let args = argv.skip(1).map(|s| s.into_vec()).collect();
+        if !o.scan(args, false, &mut start, &mut portable, out)? {
+            return Ok(None);
+        }
+        if tar && o.volume.files.is_empty() {
+            if let Some(name) = std::env::var_os("TAPE") {
+                o.file(name.into_vec())?;
+            }
+        }
+        o.settle(start, portable)
+    }
+    /// Read options, from the variable or the command line. Return false when an
+    /// option such as --help has done all there is to do.
+    fn scan(
+        &mut self,
+        mut args: VecDeque<Vec<u8>>,
+        variable: bool,
+        start: &mut Option<Vec<u8>>,
+        portable: &mut bool,
+        out: &mut bu_diag::Reports,
+    ) -> Result<bool> {
+        let tar = self.tar;
+        let o = self;
+        let version = o.version;
+        let mut first = !variable;
+        let mut literal = false;
         while let Some(word) = args.pop_front() {
             let old = first && tar && !word.starts_with(b"-");
             first = false;
             if literal || word == b"-" || (!old && !word.starts_with(b"-")) {
+                if variable {
+                    return Err(tar::metadata::usage("non-option arguments in TAR_OPTIONS"));
+                }
                 o.operand(word, false)?;
                 continue;
             }
@@ -415,12 +531,12 @@ impl Options {
                 match key {
                     b"help" | b"usage" => {
                         help(tar, out);
-                        return Ok(None);
+                        return Ok(false);
                     }
                     b"version" => {
                         let name = if tar { "tar" } else { "cpio" };
                         out.line(format_args!("{}", bu_diag::version_line(name, version)));
-                        return Ok(None);
+                        return Ok(false);
                     }
                     _ if !tar => {
                         if !o.cpio_option(name, &mut arg)? {
@@ -443,7 +559,7 @@ impl Options {
                     b"file" => o.file(arg()?)?,
                     b"seek" | b"no-seek" if tar => o.seek = Some(key == b"seek"),
                     b"restrict" if tar => o.restrict = true,
-                    b"starting-file" if tar => start = Some(arg()?),
+                    b"starting-file" if tar => *start = Some(arg()?),
                     b"same-order" | b"preserve-order" if tar => o.ordered = true,
                     b"show-omitted-dirs" if tar => o.omitted = true,
                     b"occurrence" if tar => {
@@ -510,7 +626,7 @@ impl Options {
                              --rmt-command=/usr/sbin/rmt --rsh-command=/usr/bin/rsh",
                             tar::blocking::Blocking::default().size / 512
                         ));
-                        return Ok(None);
+                        return Ok(false);
                     }
                     b"exclude-ignore" | b"exclude-ignore-recursive" if tar => {
                         o.selection.ignore(key, arg()?)?
@@ -623,7 +739,7 @@ impl Options {
                 if !tar {
                     if c == b'?' {
                         help(tar, out);
-                        return Ok(None);
+                        return Ok(false);
                     }
                     let name = cpio::options::letter(c).ok_or_else(|| long::unknown(tar, c))?;
                     o.cpio_option(name, &mut arg)?;
@@ -669,12 +785,12 @@ impl Options {
                     (true, b'P') => o.absolute = true,
                     (true, b'S') => o.sparse = true,
                     (true, b'T' | b'X') => o.names(&arg()?, c == b'X')?,
-                    (true, b'K') => start = Some(arg()?),
+                    (true, b'K') => *start = Some(arg()?),
                     (true, b's') => o.ordered = true,
                     (true, b'n') => o.seek = Some(true),
                     (true, b'o') => {
                         // The meaning depends on the operation, as the manual describes.
-                        portable = true;
+                        *portable = true;
                         o.no_owner = true;
                     }
                     (true, b'N') => o.selection.date(arg()?, false)?,
@@ -685,6 +801,12 @@ impl Options {
                 }
             }
         }
+        Ok(true)
+    }
+    /// Check the options against each other, once all are known.
+    fn settle(mut self, start: Option<Vec<u8>>, portable: bool) -> Result<Option<Self>> {
+        let tar = self.tar;
+        let o = &mut self;
         if !tar {
             o.finish_cpio()?;
         }
@@ -780,9 +902,9 @@ impl Options {
             }
             o.xattrs.quiet = !o.warn("xattr-write", true);
             o.finish_metadata()?;
-            o.volume.validate(&o)?;
+            o.volume.validate(o)?;
             o.selection.finish(o.verbose || o.op == b't')?;
         }
-        Ok(Some(o))
+        Ok(Some(self))
     }
 }

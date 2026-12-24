@@ -1,0 +1,8 @@
+.nf
+a\D'l 6n 0'b
+\D'l 0 2v'c
+.sp 3
+.mk x
+top
+.sp 2
+bottom\v'|\nxu'\D'l 5n 0'\D'l 0 1v'

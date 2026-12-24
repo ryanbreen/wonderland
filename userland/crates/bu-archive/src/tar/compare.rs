@@ -12,6 +12,8 @@ struct Comparison {
     users: Accounts,
     groups: Accounts,
     differs: bool,
+    /// A file that could not be read, which has been reported.
+    failure: Option<io::Error>,
 }
 
 impl Comparison {
@@ -20,6 +22,13 @@ impl Comparison {
         let mut out = Stdout::text(true);
         out.write_all(&bu_quote::shown(name, out.is_terminal()))?;
         writeln!(out, ": {reason}")
+    }
+
+    /// Report a file that cannot be read, and leave the rest of its member out.
+    fn unread(&mut self, name: &[u8], action: &str, err: io::Error) -> Result<()> {
+        let reason = format!("Cannot {action}: {}", bu_diag::file_error(&err));
+        self.failure = Some(extract::refused(true, name, &reason));
+        Ok(())
     }
 
     fn member(&mut self, o: &Options, base: &Path, e: &Entry, body: &mut impl Read) -> Result<()> {
@@ -55,15 +64,17 @@ impl Comparison {
         };
         let m = match o.source_metadata(&p) {
             Ok(m) => m,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                self.differs = true;
+            Err(err) => {
                 let action = if e.kind() == SYM { "readlink" } else { "stat" };
+                if err.kind() != io::ErrorKind::NotFound {
+                    return self.unread(name, action, err);
+                }
+                self.differs = true;
                 let mut err = io::stderr().lock();
                 err.write_all(b"tar: ")?;
                 err.write_all(&reporting::named(name))?;
                 return writeln!(err, ": Warning: Cannot {action}: No such file or directory");
             }
-            Err(err) => return Err(err),
         };
         if let Some(target) = target {
             let target = o.source_metadata(&target);
@@ -116,8 +127,15 @@ impl Comparison {
         }
         if m.len() != e.size {
             self.difference(name, "Size differs")?;
-        } else if !equal(&mut File::open(p)?, body, e)? {
-            self.difference(name, "Contents differ")?;
+            return Ok(());
+        }
+        match File::open(p) {
+            Err(err) => self.unread(name, "open", err)?,
+            Ok(mut file) => {
+                if !equal(&mut file, body, e)? {
+                    self.difference(name, "Contents differ")?;
+                }
+            }
         }
         Ok(())
     }
@@ -208,8 +226,11 @@ pub(crate) fn run(o: &Options, r: &mut Input<impl Read>) -> Result<ExitCode> {
     if let Some(error) = failure {
         return Err(error);
     }
-    if !o.verify {
-        selection.finish()?;
+    // The names that are not in the archive are reported too.
+    let found = if o.verify { Ok(()) } else { selection.finish() };
+    if let Some(error) = comparison.failure {
+        return Err(error);
     }
+    found?;
     Ok(ExitCode::from(u8::from(comparison.differs)))
 }

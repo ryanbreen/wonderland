@@ -16,7 +16,7 @@ mod substitute;
 #[cfg(test)]
 mod tests;
 
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{ByteSlice, Charset, Unit};
 pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
@@ -88,6 +88,8 @@ pub struct Options {
     pub prompt: Option<Vec<u8>>,
     pub window: Option<usize>,
     pub initial_address: Option<Vec<u8>>,
+    /// The characters of patterns and replacements.
+    pub charset: Charset,
 }
 
 #[derive(Default)]
@@ -369,11 +371,10 @@ impl Editor {
             if let Err(err) = self.command(&line, input, out) {
                 self.checkpoint()?;
                 self.diagnose(err, out)?;
-                // A script stops at its first error even under -l, which
-                // then only keeps the exit status at 0 (measured).
-                let script = self.script_lines.is_some();
-                if !self.options.ex && (script || !self.options.loose) && !io::stdin().is_terminal()
-                {
+                // A script in a file stops at its first error even under -l,
+                // which then only keeps the exit status at 0. Commands from a
+                // pipe go on (measured).
+                if !self.options.ex && self.script_lines.is_some() {
                     return Err(err);
                 }
             } else if self.options.ex && !self.options.script {

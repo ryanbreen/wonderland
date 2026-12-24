@@ -27,6 +27,8 @@ available options:
  DF  difference-archive        write only changed files
  e   encrypt                   encrypt entries, ask for password
  f   freshen                   replace older entries
+ fd  force-descriptors         write sizes behind the data
+ fz  force-zip64         neg   use ZIP64 fields
  F   fix                       repair an archive
  FF  fixfix                    salvage an archive
  FI  fifo                neg   read named pipes

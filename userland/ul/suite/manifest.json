@@ -33,6 +33,12 @@
     {"id": "missing-terminal", "argv": ["-t"], "source": "gnu"},
     {"id": "unknown-terminal", "argv": ["-t", "nonterm"], "source": "gnu"},
     {"id": "unknown-terminal-bytes", "argv": ["-t", {"hex": "61ff62"}], "source": "gnu"},
-    {"id": "environment-terminal-bytes", "argv": [], "source": "gnu", "env": {"TERM": {"hex": "61ff62"}}}
+    {"id": "environment-terminal-bytes", "argv": [], "source": "gnu", "env": {"TERM": {"hex": "61ff62"}}},
+    {"id": "both-at-once", "argv": ["-t", "xterm"], "source": "gnu"},
+    {"id": "half-lines", "argv": ["-t", "screen"], "source": "gnu"},
+    {"id": "half-lines-marked", "argv": ["-i", "-t", "xterm"], "source": "gnu"},
+    {"id": "line-up", "argv": ["-t", "xterm"], "source": "gnu"},
+    {"id": "no-dim", "argv": ["-t", "vt100"], "source": "gnu"},
+    {"id": "unknown-escape", "argv": ["-t", "xterm"], "source": "gnu"}
   ]
 }

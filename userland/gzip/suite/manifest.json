@@ -447,6 +447,15 @@
       ],
       "source": "manual"
     },
-    {"id": "has-suffix", "argv": ["-n", "a.gz", "b"], "source": "gnu", "fixture": "has-suffix", "tree": ["a.gz", "a.gz.gz", "b", "b.gz"]}
+    {"id": "has-suffix", "argv": ["-n", "a.gz", "b"], "source": "gnu", "fixture": "has-suffix", "tree": ["a.gz", "a.gz.gz", "b", "b.gz"]},
+    {"id": "cut", "argv": ["-dc"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "quiet-suffix", "argv": ["-dq", "s"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "quiet-suffix"},
+    {"id": "symbolic-link", "argv": ["l"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "symbolic-link"},
+    {"id": "recursive-again", "argv": ["-r", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "recursive-again", "tree": ["d/s.gz"]},
+    {"id": "folder-readonly", "argv": ["ro/b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly", "tree": ["ro"]},
+    {"id": "folder-readonly-decode", "argv": ["-d", "ro/b.gz"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "folder-readonly-decode", "tree": ["ro"]},
+    {"id": "recursive-link", "argv": ["-r", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "recursive-link", "tree": ["d/l", "d/s"]},
+    {"id": "recursive-again-verbose", "argv": ["-rv", "d"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "recursive-again-verbose", "tree": ["d"]},
+    {"id": "list-member-name", "argv": ["-lN"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

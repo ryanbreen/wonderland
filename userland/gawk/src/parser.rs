@@ -17,8 +17,6 @@ pub struct Program {
     /// Where each rule and each function starts in the source.
     pub rule_at: Vec<usize>,
     pub function_at: HashMap<String, usize>,
-    /// Do the rules hold those of the inplace library?
-    pub inplace: bool,
     /// Where the comments start and end, in a program to print.
     pub comments: Vec<(usize, usize)>,
     /// Where each @namespace starts, and its name, which is empty for awk.
@@ -84,8 +82,6 @@ pub enum Stmt {
     NextFile,
     Exit(Option<Expr>),
     Delete(Expr),
-    /// What the inplace library does in its rule of this kind.
-    Inplace(Pattern),
 }
 
 type Parsed<T> = Result<T, String>;
@@ -321,6 +317,8 @@ struct Parser<'a> {
     warned: u64,
     /// How many expressions in parentheses have been read.
     groups: usize,
+    /// Whether a group here can be the whole list of a print statement.
+    list: bool,
     /// The namespace, or nothing for awk.
     space_name: &'a str,
     /// The parameters of the function being read.
@@ -500,6 +498,13 @@ impl<'a> Parser<'a> {
             format!("{}::{id}", self.space_name)
         }
     }
+    /// Whether ID, which has no namespace, is the program's own name although
+    /// gawk added a function with this name to awk. It is in a namespace other
+    /// than awk, where such a function needs awk::, and as a parameter.
+    fn own(&self, id: &str) -> bool {
+        let free = !self.space_name.is_empty() || self.params.iter().any(|p| p == id);
+        free && NEW.contains(&id) && modules::BUILTINS.contains(&id)
+    }
     /// Report a word or an operator that lint was asked to look for.
     fn note(&mut self, word: &str) -> Parsed<()> {
         let (lists, text): (&[&str], _) = match self.cfg.lint {
@@ -564,6 +569,17 @@ impl<'a> Parser<'a> {
     fn separators(&mut self) {
         while self.eat(";") || self.eat("\n") {}
     }
+    /// Skip newlines, and the one semicolon that can end a rule.
+    fn between_rules(&mut self, mut ended: bool) -> Parsed<()> {
+        loop {
+            if self.tok == ";" && !std::mem::take(&mut ended) {
+                return Err(EMPTY.into());
+            }
+            if !self.eat(";") && !self.eat("\n") {
+                return Ok(());
+            }
+        }
+    }
     fn end(&self) -> bool {
         matches!(self.tok, ";" | "\n" | "}" | "")
     }
@@ -609,13 +625,18 @@ impl<'a> Parser<'a> {
             "/" | "/=" => Ok(Expr::Regex(self.literal(true)?)),
             "(" => {
                 self.pop();
+                let whole = std::mem::take(&mut self.list);
                 let mut args = self.expr_list(")")?;
                 self.groups += usize::from(args.len() == 1);
                 match args.len() {
                     0 => Err("empty expression".into()),
                     1 if self.keep => Ok(Expr::Paren(Box::new(args.remove(0)))),
                     1 => Ok(args.remove(0)),
-                    _ => Ok(Expr::Tuple(args)),
+                    // More than one is a subscript, or all that print writes.
+                    _ if self.tok == "in" || whole && (self.end() || redirect(self.tok)) => {
+                        Ok(Expr::Tuple(args))
+                    }
+                    _ => Err("syntax error".into()),
                 }
             }
             "$" => {
@@ -732,7 +753,8 @@ impl<'a> Parser<'a> {
                         | "dcgettext"
                         | "dcngettext"
                         | "bindtextdomain"
-                ) && !(self.cfg.traditional && NEW.contains(&s));
+                ) && !(self.cfg.traditional && NEW.contains(&s))
+                    && !(full == s && self.own(s));
                 if builtin {
                     self.note(s)?;
                 }
@@ -760,6 +782,8 @@ impl<'a> Parser<'a> {
                         self.remark("call of `length' without parentheses is not portable")?;
                     }
                     Ok(Expr::Call(s.into(), Vec::new()))
+                } else if builtin {
+                    Err("syntax error".into())
                 } else {
                     Ok(Expr::Var(self.variable(full)))
                 }
@@ -1195,6 +1219,7 @@ impl<'a> Parser<'a> {
                 let formatted = self.pop() == "printf";
                 let mut args = Vec::new();
                 if !self.end() && !redirect(self.tok) {
+                    self.list = self.tok == "(";
                     loop {
                         match self.expression(1, true)? {
                             Expr::Tuple(items) => args.extend(items),
@@ -1311,24 +1336,11 @@ impl<'a> Parser<'a> {
         self.space_name = if id == "awk" { "" } else { id };
         Ok(())
     }
-    /// Add the rules of the inplace library when the program comes to its place.
-    fn inplace(&self, result: &mut Program, at: usize) {
-        if self.keep || result.inplace || self.cfg.inplace.is_none_or(|place| at < place) {
-            return;
-        }
-        result.inplace = true;
-        for kind in [Pattern::Begin, Pattern::BeginFile, Pattern::End] {
-            let action = vec![Stmt::Inplace(kind.clone())];
-            result.rules.push((kind, action));
-            result.rule_at.push(usize::MAX);
-        }
-    }
     fn program(&mut self) -> Parsed<Program> {
         let mut result = Program::default();
-        self.separators();
+        self.between_rules(false)?;
         while !self.tok.is_empty() {
             let start = self.at();
-            self.inplace(&mut result, start);
             if self.tok == "@" && self.directive() {
                 self.namespace()?;
                 if !self.cfg.implied.contains(&start) {
@@ -1343,7 +1355,7 @@ impl<'a> Parser<'a> {
                 self.pop();
                 self.action = "function";
                 if !modules::BUILTINS.contains(&self.tok) {
-                } else if !(self.cfg.traditional && NEW.contains(&self.tok)) {
+                } else if !(self.cfg.traditional && NEW.contains(&self.tok) || self.own(self.tok)) {
                     return Err(format!(
                         "`{}' is a built-in function, it cannot be redefined",
                         self.tok
@@ -1437,9 +1449,8 @@ impl<'a> Parser<'a> {
                 result.rules.push((pattern, action));
                 result.rule_at.push(start);
             }
-            self.separators();
+            self.between_rules(true)?;
         }
-        self.inplace(&mut result, usize::MAX);
         Ok(result)
     }
 }
@@ -1459,6 +1470,8 @@ fn lvalue(e: &Expr) -> bool {
 fn redirect(s: &str) -> bool {
     matches!(s, ">" | ">>" | "|" | "|&")
 }
+
+const EMPTY: &str = "each rule must have a pattern or an action part";
 
 /// The text ran out, or a line did, where more was needed.
 const END: &str = "unexpected newline or end of string";
@@ -1571,6 +1584,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         cfg,
         warned: 0,
         groups: 0,
+        list: false,
         space_name: "",
         params: Vec::new(),
         breaks: 0,
@@ -1688,7 +1702,7 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
     let mut at = p.at();
     let mut start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     let mut line = 1 + source[..at].matches('\n').count();
-    if err.starts_with("error: ") || err.starts_with("fatal: ") {
+    if err.starts_with("error: ") || err.starts_with("fatal: ") || err == EMPTY {
         return format!("{}: {err}", cfg.place(line));
     }
     let err = match err {

@@ -431,8 +431,11 @@ impl Jobs<'_> {
             cmd.stdin(File::open("/dev/tty").map_err(|e| {
                 io::Error::other(format!("‘/dev/tty’: {}", bu_diag::file_error(&e)))
             })?);
-        } else if o.file.is_none() {
-            cmd.stdin(Stdio::null());
+        } else {
+            bu_sys::preserve_sigpipe(&mut cmd);
+            if o.file.is_none() {
+                cmd.stdin(Stdio::null());
+            }
         }
         let slot = (0..=self.children.len())
             .find(|n| self.children.iter().all(|(s, _)| s != n))
@@ -618,10 +621,12 @@ impl Batch<'_, '_> {
                 return Ok(());
             }
         }
-        if let Some(q) = quote {
-            return Err(unmatched(q));
-        }
-        if started && (!escaped || !word.is_empty()) {
+        // An empty last word counts for nothing without a newline or blank after it, also
+        // when a quotation mark is all that is left of it.
+        if !word.is_empty() {
+            if let Some(q) = quote {
+                return Err(unmatched(q));
+            }
             self.item(word)?;
         }
         if self.words.len() > o.cmd.len() || (!self.seen && !o.skip && !replace) {

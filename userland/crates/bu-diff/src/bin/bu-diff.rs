@@ -45,12 +45,19 @@ fn rules() {
     )
     .is_err());
     assert!(apply(b"a\nwrong\nd\n", delta, PatchOptions::default()).is_err());
-    assert!(apply(
-        b"a\nb\nd\n",
-        &delta[..delta.len() - 3],
-        PatchOptions::default()
-    )
-    .is_err());
+    // Debian 13's patch 2.8 applies this patch without its last line, with fuzz 1, and
+    // refuses it when the new line is lost too.
+    let cut = &delta[..delta.len() - 3];
+    let placed = apply(b"a\nb\nd\n", cut, PatchOptions::default()).unwrap();
+    assert_eq!(placed.bytes, b"a\nc\nd\n");
+    assert_eq!(placed.hunks[0].fuzz, 1);
+    let exact = PatchOptions {
+        fuzz: 0,
+        reverse: false,
+    };
+    assert!(apply(b"a\nb\nd\n", cut, exact).is_err());
+    let cut = &delta[..delta.len() - 6];
+    assert!(apply(b"a\nb\nd\n", cut, PatchOptions::default()).is_err());
     assert!(apply(b"", b"@@ -0,0 +1,1 @@\n", PatchOptions::default()).is_err());
     let ed = compare(b"x\n", b".\na\n.\n", &Options::default())
         .render(Format::Ed, [b"", b""], false)
@@ -239,6 +246,9 @@ fn main() -> ExitCode {
                     "a" | "b" => (),
                     _ => panic!("{arg}"),
                 }
+            }
+            if let Format::Unified(n) | Format::Context(n) = format {
+                options.horizon = n;
             }
             let (a, b) = (fs::read("a").unwrap(), fs::read("b").unwrap());
             let d = compare(&a, &b, &options);

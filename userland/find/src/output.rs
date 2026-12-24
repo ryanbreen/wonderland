@@ -47,13 +47,7 @@ impl Output {
                 Ok(f)
             })
             .transpose()
-            .map_err(|e| {
-                format!(
-                    "‘{}’: {}",
-                    file.unwrap().as_bytes().diagnostic(),
-                    bu_diag::file_error(&e)
-                )
-            })?;
+            .map_err(|e| format!("{}: {}", locale(file.unwrap()), bu_diag::file_error(&e)))?;
         let name = name.unwrap_or(OsStr::new(""));
         let style = if let Some(f) = fmt {
             Style::Format(compile(f)?)
@@ -110,9 +104,8 @@ impl Output {
                             precision,
                         } => {
                             if *code == 'Z' {
-                                let name = e.path.as_os_str().as_bytes().diagnostic();
-                                let text =
-                                    format!("getfilecon failed: ‘{name}’: No data available");
+                                let name = locale(&e.path);
+                                let text = format!("getfilecon failed: {name}: No data available");
                                 diag().error(text, 1);
                                 s.failed = true;
                             }
@@ -202,8 +195,10 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                         text.push(b'\\');
                         continue;
                     }
+                } else {
+                    eprintln!("find: warning: escape \x60\\' followed by nothing at all");
                 }
-                if !escape::one(&mut text, &mut input, escape::Mode::Format)
+                if !escape::one(&mut text, &mut input, escape::Mode::Format(Charset::Utf8))
                     .map_err(|e| bu_diag::file_error(&e))?
                 {
                     fields.push(Field::Bytes(text));
@@ -216,6 +211,7 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                 input = &input[1..]
             }
             b'%' => {
+                let directive = input;
                 if !text.is_empty() {
                     fields.push(Field::Bytes(std::mem::take(&mut text)))
                 }
@@ -242,7 +238,12 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
                     ));
                 }
                 let time = if "ABCT".contains(code) {
-                    let (&t, rest) = input.split_first().ok_or("missing time directive")?;
+                    let Some((&t, rest)) = input.split_first() else {
+                        eprintln!("find: warning: format directive \x60%{code}' should be followed by another character");
+                        text.push(b'%');
+                        text.extend(directive);
+                        break;
+                    };
                     input = rest;
                     Some(t as char)
                 } else {
@@ -286,12 +287,7 @@ fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> OsString {
         'g' => group(&e.meta),
         'u' => owner(&e.meta),
         'f' => e.display_leaf(),
-        'h' => match e.path.parent() {
-            Some(dir) if dir == Path::new("/") => OsString::new(),
-            Some(dir) if !dir.as_os_str().is_empty() => dir.into(),
-            None if e.path.is_absolute() => OsString::new(),
-            _ => ".".into(),
-        },
+        'h' => e.folder().into(),
         'H' => e.root.into(),
         'P' => e.path.strip_prefix(e.root).unwrap_or(e.path).into(),
         'l' => e.link(),
@@ -362,17 +358,8 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
                 .ok()
         })
         .unwrap_or_default();
-    let quote = |name: &OsStr| {
-        use std::fmt::Write;
-        let mut text = String::new();
-        for chunk in name.as_bytes().utf8_chunks() {
-            text.push_str(&bu_quote::Style::Escape.quote(chunk.valid()));
-            for b in chunk.invalid() {
-                write!(text, "\\{b:03o}").unwrap();
-            }
-        }
-        text
-    };
+    // Each byte outside ASCII is an escape here, in every locale.
+    let quote = |name: &OsStr| bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
     write!(
         out,
         "{:9} {:6} {} {:3} ",
@@ -385,9 +372,11 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
         out.write_all(field.as_bytes())?;
         bu_io::pad(&mut &mut *out, b' ', 8usize.saturating_sub(field.len()) + 1)?;
     }
-    write!(out, "{:8} {} {}", m.len(), date, quote(e.path.as_os_str()))?;
+    write!(out, "{:8} {} ", m.len(), date)?;
+    out.write_all(&quote(e.path.as_os_str()))?;
     if m.is_symlink() {
-        write!(out, " -> {}", quote(&e.link()))?
+        out.write_all(b" -> ")?;
+        out.write_all(&quote(&e.link()))?;
     }
     writeln!(out)
 }

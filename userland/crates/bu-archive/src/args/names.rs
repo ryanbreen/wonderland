@@ -202,7 +202,7 @@ const CPIO: &[&str] = &[
     "pattern-file=",
     "only-verify-crc",
     "rename",
-    "rename-batch-file",
+    "rename-batch-file=",
     "swap",
     "swap-bytes",
     "swap-halfwords",
@@ -248,7 +248,13 @@ pub(super) fn usage(tar: bool, text: String) -> io::Error {
     )))
 }
 
+/// The usage error of a word in a variable.
+pub(super) fn in_variable(text: String) -> io::Error {
+    io::Error::other(Usage(text))
+}
+
 /// The full name of a long option, given in full or by an unambiguous prefix, and
+
 /// whether it needs a value.
 pub(super) fn resolve(tar: bool, word: &[u8]) -> Result<(&'static str, bool)> {
     let key = word.split(|&b| b == b'=').next().unwrap_or_default();

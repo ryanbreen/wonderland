@@ -2931,6 +2931,7 @@
         "--version"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "piped", "argv": ["-I", "-"], "source": "gnu", "steps": [{"wait": "Read 2 lines", "row": 22, "any_col": true}, {"wait": "Modified", "row": 1, "any_col": true}, {"send": "\u0018"}, {"wait": "Save modified buffer?", "row": 22, "any_col": true}, {"send": "n"}, {"exit": true, "terminal_only": true}], "env": {"TERM": "xterm-color"}}
   ]
 }

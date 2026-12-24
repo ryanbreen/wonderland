@@ -75,6 +75,8 @@ struct Entry {
     user: Vec<u8>,
     group: Vec<u8>,
     mtime: (i64, i64),
+    /// The file's time where --mtime gives the archive another. Listings show this one.
+    own_time: Option<(i64, i64)>,
     precise_time: bool,
     dumpdir: Option<Vec<u8>>,
     // Source access and change times for pax and incremental archives.
@@ -140,6 +142,23 @@ fn report(lines: &[&[u8]]) -> io::Error {
     let _ = io::stderr().write_all(&lines.concat());
     io::Error::other(Reported)
 }
+/// The last line of tar when each error has been reported.
+const FAILED: &str = "Exiting with failure status due to previous errors";
+/// Whether stderr already has the message of an error.
+fn told(err: &io::Error) -> bool {
+    err.get_ref()
+        .is_some_and(|e| e.is::<Reported>() || e.to_string() == FAILED)
+}
+/// Whether an error ends the command, whatever else is left to do.
+fn fatal(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::BrokenPipe
+        || err.get_ref().is_some_and(|e| {
+            let text = e.to_string();
+            text.ends_with("exiting now")
+                || text == "stdout: write error"
+                || text.starts_with("write error: ")
+        })
+}
 /// The text for a failure that ends the command, unless stderr already has it.
 fn reason(err: &io::Error) -> Option<String> {
     let told = err.get_ref().is_some_and(|e| e.is::<Reported>());
@@ -187,6 +206,10 @@ fn bytes(r: &mut impl Read, n: u64, max: usize) -> Result<Vec<u8>> {
 struct Input<R> {
     inner: R,
     pos: u64,
+    /// Where the last cpio header starts, behind the junk that was skipped.
+    header: u64,
+    /// How far the stream was looked at to tell its format, for cpio's count of blocks.
+    reach: u64,
 }
 impl<R: Read> Read for Input<R> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
@@ -248,6 +271,9 @@ fn run(
     rejected.map_or(Ok(status), Err)
 }
 
+/// How tar ends when the archive is not whole.
+const CUT: &str = "Unexpected EOF in archive\ntar: Error is not recoverable: exiting now";
+
 fn read_archive(
     opts: &Options,
     stream: &mut dyn Read,
@@ -263,6 +289,8 @@ fn read_archive(
             },
         ),
         pos: 0,
+        header: 0,
+        reach: 0,
     };
     let res = match opts.op {
         _ if is_tar && (opts.op == b'd' || opts.verify) => tar::compare::run(opts, &mut input),
@@ -274,21 +302,20 @@ fn read_archive(
         .is_err_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
     {
         if !is_tar {
-            return Err(bad(if input.pos < 6 {
-                "premature end of archive"
-            } else {
-                "premature end of file"
-            }));
+            return Err(bad("premature end of file"));
         }
         if input.pos < 512 {
             return Err(bad("This does not look like a tar archive"));
         }
-        if opts.op == b't' {
-            return Err(bad(
-                "Unexpected EOF in archive\ntar: Error is not recoverable: exiting now",
-            ));
-        }
-        return Err(bad("Unexpected EOF in archive"));
+        return Err(bad(match opts.op {
+            b't' => CUT,
+            b'x' if !opts.verify => {
+                // The reference finds the end once in the member, and once after it.
+                eprintln!("tar: Unexpected EOF in archive");
+                CUT
+            }
+            _ => "Unexpected EOF in archive",
+        }));
     }
     res
 }

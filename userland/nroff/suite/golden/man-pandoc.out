@@ -1,0 +1,22 @@
+_T_O_O_L(1)                           Tool manual                          _T_O_O_L(1)
+
+NNAAMMEE
+       tool - does things
+
+SSYYNNOOPPSSIISS
+       ttooooll [[--hh]] [[----vveerrbboossee]] FFIILLEE
+
+DDEESSCCRRIIPPTTIIOONN
+       Run ttooooll with bboolldd, _ii_tt_aa_ll_ii_cc, and _bb_oo_tt_hh.
+
+              $ tool --verbose file
+
+       --hh, ----hheellpp
+              Show help.
+
+       ----mmaaxx--ccoouunntt=_N_U_M
+              Stop.
+
+         • A bullet with ssttrroonngg text
+
+Version 1.0                                                            _T_O_O_L(1)

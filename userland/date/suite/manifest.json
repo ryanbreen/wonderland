@@ -103,6 +103,12 @@
     {"id": "two-formats", "argv": ["-R", "-Is"], "source": "gnu"},
     {"id": "bad-batch-line", "argv": ["-f", "-", "+%F"], "source": "gnu"},
     {"id": "bad-set", "argv": ["-s", "nonsense"], "source": "gnu"},
-    {"id": "set-and-print", "argv": ["-s", "@0", "-d", "@0"], "source": "gnu"}
+    {"id": "set-and-print", "argv": ["-s", "@0", "-d", "@0"], "source": "gnu"},
+    {"id": "sign-before-word", "argv": ["-u", "-d", "2024-01-10 +next monday", "+%F %T"], "source": "gnu"},
+    {"id": "sign-before-unit", "argv": ["-u", "-d", "2024-01-10 -week", "+%F %T"], "source": "gnu"},
+    {"id": "two-signs", "argv": ["-u", "-d", "2024-01-10 +-1 day", "+%F %T"], "source": "gnu"},
+    {"id": "sign-before-zone", "argv": ["-u", "-d", "2024-01-10 10:00 +est", "+%F %T"], "source": "gnu"},
+    {"id": "sign-at-end", "argv": ["-u", "-d", "2024-01-10 +", "+%F %T"], "source": "gnu"},
+    {"id": "t-without-time", "argv": ["-u", "-d", "2024-01-10T10", "+%F %T"], "source": "gnu"}
   ]
 }

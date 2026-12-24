@@ -186,6 +186,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("diff3" | "sdiff", id) if id.starts_with("program") => {
             names.extend(["diff", "echo", "false", "true"]);
         }
+        // The editor that these cases name in EDITOR.
+        ("sdiff", "edit-added" | "edit-both-headers") => names.push("true"),
+        ("sdiff", "editor-fails") => names.push("false"),
         ("zcmp" | "bzcmp" | "xzcmp" | "lzcmp", _) => names.push("cmp"),
         ("zdiff" | "bzdiff" | "xzdiff" | "lzdiff", _) => names.push("diff"),
         ("zstdless", _) => names.extend(["less", "zstd"]),
@@ -282,7 +285,16 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "check-link"
                     | "sparse"
             ),
-            "dc" | "ed" | "gawk" | "m4" => case.id == "shell",
+            "dc" | "m4" => case.id == "shell",
+            "ed" => matches!(
+                case.id.as_str(),
+                "shell" | "read-command" | "shell-file-name"
+            ),
+            "gawk" => matches!(
+                case.id.as_str(),
+                "shell" | "shell-name" | "environment-for-children" | "environment-removed"
+                    | "environment-blank" | "environment-default-path"
+            ),
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(
                 case.id.as_str(),

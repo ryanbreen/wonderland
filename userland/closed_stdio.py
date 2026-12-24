@@ -33,6 +33,7 @@ def check(root, binaries):
         (["diff", "a", "b"], 1, 2, b"diff: standard output: Bad file descriptor\n"),
         (["cat", "a"], 1, 1, b"cat: standard output: Bad file descriptor\n"),
         (["echo", "x"], 1, 1, b"echo: write error: Bad file descriptor\n"),
+        (["env", binaries / "echo", "x"], 1, 1, b"echo: write error: Bad file descriptor\n"),
         (["sort", "a"], 1, 2,
          b"sort: fflush failed: 'standard output': Bad file descriptor\nsort: write error\n"),
         (["cat"], 0, 1,

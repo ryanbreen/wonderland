@@ -4,9 +4,11 @@ zdiff \- show line differences between compressed files
 .SH SYNOPSIS
 .B zdiff [OPTION]... FILE [FILE]
 .SH DESCRIPTION
-With two operands, expand each stream if compressed and run
+With two operands, expand each file whose name ends in .gz, \-gz, .z, \-z, .Z,
+\&.tgz, or .taz and run
 .B diff
-on the results. Use a dash to read standard input.
+on the results. It reads any other file, link, or folder itself.
+Use a dash to read standard input, which is expanded if compressed.
 With one operand, strip the compression suffix to find the plain file.
 For example, a.z, a\-gz, a\-z, and a.tgz each select a.
 With a bare name, append .gz to find the compressed copy.
@@ -33,7 +35,11 @@ Report whether the inputs differ without listing changes. Use \-s to
 report equal inputs too.
 .PP
 The other options that compare two files work as diff(1) describes.
-Directory options have no effect on two streams.
+Those for folders, such as \-r, compare two folders, but expand no file in them.
+A compressed file is never compared as a link, so \-\-no\-dereference is for
+the other files. A name that leads to no file is an error, also with \-N or
+\-\-no\-dereference.
+
 .SH EXIT STATUS
 Return 0 for equal inputs, 1 for differences, or 2 for trouble.
 .SH EXAMPLE

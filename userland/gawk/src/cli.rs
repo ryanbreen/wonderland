@@ -2,10 +2,11 @@
 //! doesn't consume the position of the main program. See the GNU Awk
 //! User's Guide, sections 2.2, 2.5.1 and 2.7.
 use super::{
-    modules,
+    inplace, modules,
     parser::{unescape, KEYWORDS, NEW},
     raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt,
 };
+use bu_bytes::Charset;
 use bu_opt::{
     Arg::{self, Flag, Optional, Required},
     Spec,
@@ -28,6 +29,9 @@ pub struct Config {
     pub csv: bool,
     pub big: bool,
     pub bytes: bool,
+    /// In the C locale, case is a matter of ASCII. With -b alone it is one of
+    /// Latin-1 too.
+    pub ascii: bool,
     pub posix: bool,
     pub traditional: bool,
     pub sandbox: bool,
@@ -41,9 +45,10 @@ pub struct Config {
     /// Modules loaded with -l or @load, and libraries read with -i or @include.
     pub modules: Vec<String>,
     pub libraries: Vec<String>,
-    /// Where the source has the inplace library, and each @namespace that
-    /// only puts the namespace back after a file.
+    /// Where the source has the library that edits in place.
     pub inplace: Option<usize>,
+    /// Where the source has each @namespace that only puts the namespace back
+    /// after a file.
     pub implied: Vec<usize>,
     /// Program files, and the file and line of each line of the source. The
     /// first file is the command line.
@@ -256,15 +261,19 @@ struct Sources {
     text: String,
     modules: Vec<String>,
     libraries: Vec<String>,
-    inplace: Option<usize>,
     implied: Vec<usize>,
     traditional: bool,
+    inplace: Option<usize>,
     /// The place and the line of the first @include or @load.
     directive: Option<(String, String)>,
+    /// The place behind the first @load.
+    load: Option<String>,
     files: Vec<String>,
     lines: Vec<(usize, usize)>,
 }
 
+/// Find a source in the folders of AWKPATH. Without one the result is empty,
+/// which no file is called.
 fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     if name.as_bytes().contains(&b'/') {
         return PathBuf::from(name);
@@ -279,12 +288,13 @@ fn locate(name: &OsStr, traditional: bool) -> PathBuf {
             file.push(suffix);
             let path = dir.join(file);
             // A pipe can hold a program, and reading a directory says what is wrong.
-            if path.exists() {
+            // The library for editing in place is always there.
+            if path.exists() || path == Path::new(inplace::LIBRARY) {
                 return path;
             }
         }
     }
-    Path::new("/usr/share/awk").join(name)
+    PathBuf::new()
 }
 
 fn load_error(module: &[u8]) -> Vec<u8> {
@@ -303,6 +313,14 @@ fn namespace(line: &str) -> Option<&str> {
 }
 
 impl Sources {
+    fn place(&self, file: usize, line: usize) -> String {
+        let name = if file == 0 {
+            "cmd. line"
+        } else {
+            &self.files[file]
+        };
+        format!("{name}:{line}")
+    }
     fn load(&mut self, module: &[u8]) -> Result<(), Vec<u8>> {
         let name = module.diagnostic().to_string();
         if !modules::known(&name) {
@@ -314,12 +332,6 @@ impl Sources {
         Ok(())
     }
     fn library(&mut self, name: &OsStr, depth: usize) -> Result<(), Vec<u8>> {
-        if name == "inplace" && !self.traditional || name == "inplace.awk" {
-            self.inplace.get_or_insert(self.text.len());
-            let line = "@load \"inplace\"".to_owned();
-            self.directive.get_or_insert(("inplace:30".into(), line));
-            return self.load(b"inplace");
-        }
         self.libraries
             .push(name.as_bytes().diagnostic().to_string());
         self.file(name, true, depth)
@@ -331,12 +343,21 @@ impl Sources {
         } else {
             locate(name, self.traditional)
         };
+        // Our own library stands for the one of the system.
+        let short = !self.traditional && path == Path::new(inplace::LIBRARY).with_extension("");
+        let own = short || path == Path::new(inplace::LIBRARY);
+        let path = if own { inplace::LIBRARY.into() } else { path };
         let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if !self.loaded.insert(identity) && once {
+        if !self.loaded.insert(identity) && (once || own) {
             return Ok(());
         }
         if depth > 128 {
             return Err("fatal: too many nested includes".into());
+        }
+        if own {
+            self.files.push(name.as_bytes().diagnostic().to_string());
+            self.inplace = Some(self.text.len());
+            return self.append(&inplace::text(), self.files.len() - 1, depth);
         }
         let mut src = Vec::new();
         let failed = |before: &[&[u8]], after: &str, e: io::Error| {
@@ -391,9 +412,11 @@ impl Sources {
                 let tail = tail.trim_start_matches(';');
                 let name = raw(name);
                 if self.directive.is_none() {
-                    let at = self.files[file].as_str();
-                    let at = if file == 0 { "cmd. line" } else { at };
-                    self.directive = Some((format!("{at}:{}", place.1), line.to_owned()));
+                    self.directive = Some((self.place(file, place.1), line.to_owned()));
+                }
+                if prefix == "load" && self.load.is_none() {
+                    let next = place.1 + usize::from(tail.is_empty());
+                    self.load = Some(self.place(file, next));
                 }
                 let read = if prefix == "load" {
                     self.load(&name)
@@ -401,9 +424,7 @@ impl Sources {
                     self.library(OsStr::from_bytes(&name), depth + 1)
                 };
                 read.map_err(|e| {
-                    let at = self.files[file].as_str();
-                    let at = if file == 0 { "cmd. line" } else { at };
-                    let at = format!("{at}:{}: error: ", place.1);
+                    let at = format!("{}: error: ", self.place(file, place.1));
                     let e = e.strip_prefix(b"fatal: ".as_slice()).unwrap_or(&e);
                     [at.as_bytes(), e].concat()
                 })?;
@@ -630,11 +651,8 @@ fn parse_options(
         config.non_decimal = false;
     }
     // --posix cancels -b, but the C locale itself is single-byte.
-    config.bytes |= ["LC_ALL", "LC_CTYPE", "LANG"]
-        .into_iter()
-        .filter_map(env::var_os)
-        .find(|v| !v.is_empty())
-        .is_none_or(|v| v == "C" || v == "POSIX");
+    config.ascii = Charset::of_locale() == Charset::Bytes;
+    config.bytes |= config.ascii;
     for (kind, value) in assignments {
         let bytes = value.as_slice();
         let s = syntax(bytes);
@@ -678,7 +696,11 @@ fn parse_options(
         .args
         .extend(args.iter().map(|s| s.as_bytes().to_vec()));
     if config.sandbox && !sources.modules.is_empty() {
-        return Err("fatal: extensions are not allowed in sandbox mode".into());
+        let place = sources.load.filter(|_| !loads);
+        let place = place.map_or_else(String::new, |at| at + ": ");
+        return Err(
+            format!("{place}fatal: extensions are not allowed in sandbox mode").into_bytes(),
+        );
     }
     if config.traditional {
         if loads {

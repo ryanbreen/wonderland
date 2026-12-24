@@ -1,0 +1,10 @@
+connection 1, request 1
+:method: GET
+:scheme: https
+:authority: z.test:29380
+:path: /a
+accept: */*
+alt-used: {loopback}:29482
+
+
+3 1 200 0

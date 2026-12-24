@@ -10,7 +10,7 @@ use std::{
     process::{Command, ExitCode, ExitStatus, Stdio},
 };
 
-use bu_expand::{Family, Input};
+use bu_expand::{Family, Format, Input};
 
 /// The package whose command this is. It sets the formats and the interface.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -289,6 +289,29 @@ impl Search {
         }
         let mut child = cmd.stdin(Stdio::piped()).spawn()?;
         let stream = child.stdin.take().unwrap();
+        if self.kind == Kind::Zstd {
+            let input = Input::open(Format::Zstd, file);
+            // zstd ignores a missing file and a folder, which are empty to
+            // grep, and its status stands (cases missing and folder).
+            let ignored = matches!(&input, Err(failure) if matches!(
+                failure.error().kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+            ));
+            let result = input.and_then(|input| input.feed(&stream));
+            drop(stream);
+            let status = self.status(child.wait()?)?;
+            return Ok(match result {
+                Err(failure) if !failure.is_closed_pipe() => {
+                    failure.report();
+                    if ignored {
+                        status
+                    } else {
+                        2
+                    }
+                }
+                _ => status,
+            });
+        }
         if let Some(family) = self.kind.family() {
             let input = Input::open(family.reader(file), file);
             // As in the references, grep still answers for an input that
@@ -300,7 +323,7 @@ impl Search {
                     (false, Err(failure))
                 }
             };
-            let mut status = grep_status(child.wait()?);
+            let mut status = self.status(child.wait()?)?;
             // bzgrep -L succeeds whether or not it lists the file, even one
             // that does not open (cases without-match, without-match-none, and
             // without-match-missing).
@@ -319,48 +342,26 @@ impl Search {
                 _ => status,
             });
         }
-        let decode = if name == "zstdgrep" {
-            bu_zstd::filter(file, stream)
-        } else {
-            gzip::filter(file, stream)
-        };
+        let decode = gzip::filter(file, stream);
         let status = child.wait()?;
-        if let Err(e) = decode {
-            if e.kind() != io::ErrorKind::BrokenPipe {
-                if name != "zstdgrep" {
-                    return Ok(2);
-                }
-                // Classify from the error itself: only opening a named input
-                // fails with NotFound. zstd reports that input as one it
-                // cannot stat, and the result is grep's on the empty stream
-                // (case `missing`). Any other failure ends with status 2.
-                if file != "-" && e.kind() == io::ErrorKind::NotFound {
-                    let line = bu_zstd::cannot_stat(file, &bu_diag::file_error(&e));
-                    let _ = io::stderr().write_all(&line);
-                } else {
-                    let line = [
-                        name.as_bytes(),
-                        b": ",
-                        file.as_bytes(),
-                        b": ",
-                        bu_diag::file_error(&e).as_bytes(),
-                        b"\n",
-                    ]
-                    .concat();
-                    let _ = io::stderr().write_all(&line);
-                    return Ok(2);
-                }
-            }
+        if matches!(&decode, Err(e) if e.kind() != io::ErrorKind::BrokenPipe) {
+            return Ok(2);
         }
-        Ok(grep_status(status))
+        self.status(status)
     }
-}
 
-fn grep_status(status: ExitStatus) -> u8 {
-    match status.code() {
-        Some(0) => 0,
-        Some(1) => 1,
-        _ => 2,
+    /// What grep's end says. Without a reader there is nothing more to do, which is an
+    /// error of its own.
+    fn status(&self, status: ExitStatus) -> io::Result<u8> {
+        match status.code() {
+            Some(0) => Ok(0),
+            Some(1) => Ok(1),
+            None if bu_expand::unread(status) => match self.kind {
+                Kind::Zstd => Ok(1),
+                _ => Err(io::ErrorKind::BrokenPipe.into()),
+            },
+            _ => Ok(2),
+        }
     }
 }
 
@@ -395,6 +396,11 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             Ok(1) if every => status = status.max(1),
             Ok(0) if !every && status != 2 => status = 0,
             Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                drop(search);
+                bu_expand::end_unread();
+                return 2.into();
+            }
             Err(e) => {
                 eprintln!("{name}: grep: {}", bu_diag::file_error(&e));
                 return 2.into();

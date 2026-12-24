@@ -478,6 +478,7 @@
       ],
       "source": "gnu",
       "fixture": "texts"
-    }
+    },
+    {"id": "misnamed", "argv": ["two", "gz.zst", "xz.zst"], "source": "gnu", "fixture": "misnamed"}
   ]
 }

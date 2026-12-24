@@ -1,0 +1,4 @@
+Common subdirectories: l/both and r/both
+diff -W 40 --suppress-common-lines -y -- l/f r/f
+b		   |	c
+Only in r: new

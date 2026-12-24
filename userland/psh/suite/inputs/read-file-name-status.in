@@ -1,0 +1,4 @@
+echo zero >r0; echo one >r1; echo seven >r7
+true; x=$(<"r$?"); echo $? "$x"
+false; x=$(<"r$?"); echo $? "$x"
+(exit 7); x=$(<r$?); echo $? "$x"

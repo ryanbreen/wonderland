@@ -1,5 +1,6 @@
 //! GNU ed(1), POSIX.1-2024 ed and the captured GNU ed command streams.
 #![forbid(unsafe_code)]
+use bu_bytes::Charset;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, Spec};
@@ -48,6 +49,7 @@ pub fn run(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     };
     let mut opts = Options {
         ed_compat: true,
+        charset: Charset::of_locale(),
         window: env::var_os("LINES")
             .and_then(|s| s.to_str()?.parse::<usize>().ok()?.checked_sub(1)),
         ..Default::default()

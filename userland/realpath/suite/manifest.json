@@ -42,6 +42,11 @@
       "source": "gnu",
       "fixture": "sample"
     },
-    {"id": "raw-bytes", "argv": ["-m", "--relative-to=.", {"hex": "642f61ff62e9"}], "source": "gnu"}
+    {"id": "raw-bytes", "argv": ["-m", "--relative-to=.", {"hex": "642f61ff62e9"}], "source": "gnu"},
+    {"id": "logical-file-slash", "argv": ["-L", "--relative-to=.", "file/", "file/..", "d/sub/../new"], "source": "gnu", "fixture": "sample"},
+    {"id": "strip-checks-slash", "argv": ["-s", "--relative-to=.", "link/", "d/none/..", "d/none/x", "link"], "source": "gnu", "fixture": "sample"},
+    {"id": "relative-to-file", "argv": ["-e", "--relative-to=file", "d"], "source": "gnu", "fixture": "sample"},
+    {"id": "relative-to-missing", "argv": ["--relative-to=none/x", "d"], "source": "gnu", "fixture": "sample"},
+    {"id": "strip-after-logical", "argv": ["-L", "-s", "--relative-to=.", "none/x"], "source": "gnu", "fixture": "sample"}
   ]
 }

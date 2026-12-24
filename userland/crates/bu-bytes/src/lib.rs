@@ -1,5 +1,6 @@
-//! Lossless UTF-8 locale text. A malformed byte occupies one position
-//! and is distinct from every Unicode scalar, including U+FFFD.
+//! Lossless text in the characters of the locale. In UTF-8, a malformed byte
+//! occupies one position and is distinct from every Unicode scalar, including
+//! U+FFFD. In the C locale each byte is a character.
 #![forbid(unsafe_code)]
 use std::{
     env,
@@ -8,6 +9,7 @@ use std::{
     ops::{Deref, DerefMut},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
+    sync::OnceLock,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -36,6 +38,81 @@ impl Unit {
     }
 }
 
+/// The characters of a locale. Every locale but C and POSIX is read as UTF-8.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Charset {
+    #[default]
+    Utf8,
+    /// Each byte is a character, and those outside ASCII are in no class.
+    Bytes,
+}
+
+impl Charset {
+    /// The characters that the environment asks for.
+    pub fn of_locale() -> Self {
+        static CHARSET: OnceLock<Charset> = OnceLock::new();
+        *CHARSET.get_or_init(|| Self::named(|name| env::var_os(name).map(OsString::into_vec)))
+    }
+
+    /// LC_ALL, LC_CTYPE, and LANG name the locale, in this order. An empty
+    /// value counts as none, and without a name the locale is C.
+    pub fn named<V: AsRef<[u8]>>(variable: impl Fn(&'static str) -> Option<V>) -> Self {
+        let name = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .into_iter()
+            .filter_map(variable)
+            .find(|value| !value.as_ref().is_empty());
+        match name {
+            Some(name) if !matches!(name.as_ref(), b"C" | b"POSIX") => Self::Utf8,
+            _ => Self::Bytes,
+        }
+    }
+
+    pub fn units(self, text: &[u8]) -> Units<'_> {
+        Units(text, self)
+    }
+
+    pub fn unit_indices(self, text: &[u8]) -> impl Iterator<Item = (usize, Unit)> + '_ {
+        self.units(text).scan(0, |next, unit| {
+            let start = *next;
+            *next += unit.width();
+            Some((start, unit))
+        })
+    }
+
+    /// The width of the first character, or 0 without one.
+    pub fn first(self, text: &[u8]) -> usize {
+        self.units(text).next().map_or(0, Unit::width)
+    }
+
+    /// Whether no character of TEXT goes on across POS.
+    pub fn is_boundary(self, text: &[u8], pos: usize) -> bool {
+        match self {
+            Self::Utf8 => text.is_boundary(pos),
+            Self::Bytes => pos <= text.len(),
+        }
+    }
+}
+
+#[test]
+fn the_first_variable_with_a_value_names_the_locale() {
+    let charset = |set: &[(&str, &'static str)]| {
+        Charset::named(|name| set.iter().find(|v| v.0 == name).map(|v| v.1))
+    };
+    for (set, bytes) in [
+        (&[][..], true),
+        (&[("LC_ALL", ""), ("LANG", "")], true),
+        (&[("LC_ALL", "C"), ("LANG", "C.UTF-8")], true),
+        (&[("LC_CTYPE", "POSIX"), ("LANG", "C.UTF-8")], true),
+        (
+            &[("LC_ALL", ""), ("LC_CTYPE", "C.UTF-8"), ("LANG", "C")],
+            false,
+        ),
+        (&[("LC_MESSAGES", "C"), ("LANG", "fr_FR.UTF-8")], false),
+    ] {
+        assert_eq!(charset(set) == Charset::Bytes, bytes, "{set:?}");
+    }
+}
+
 // Validate only the prospective scalar. Validating the remaining suffix
 // on every step would make repeated searches quadratic.
 fn first(s: &[u8]) -> Unit {
@@ -52,14 +129,18 @@ fn first(s: &[u8]) -> Unit {
         .map_or(Unit::Invalid(s[0]), Unit::Scalar)
 }
 
-pub struct Units<'a>(&'a [u8]);
+#[derive(Clone)]
+pub struct Units<'a>(&'a [u8], Charset);
 impl Iterator for Units<'_> {
     type Item = Unit;
     fn next(&mut self) -> Option<Unit> {
         if self.0.is_empty() {
             return None;
         }
-        let u = first(self.0);
+        let u = match self.0[0] {
+            b if !b.is_ascii() && self.1 == Charset::Bytes => Unit::Invalid(b),
+            _ => first(self.0),
+        };
         self.0 = &self.0[u.width()..];
         Some(u)
     }
@@ -68,6 +149,10 @@ impl DoubleEndedIterator for Units<'_> {
     fn next_back(&mut self) -> Option<Unit> {
         let b = *self.0.last()?;
         let end = self.0.len();
+        if !b.is_ascii() && self.1 == Charset::Bytes {
+            self.0 = &self.0[..end - 1];
+            return Some(Unit::Invalid(b));
+        }
         let mut start = end - 1;
         while start > 0 && end - start < 4 && self.0[start] & 0xc0 == 0x80 {
             start -= 1
@@ -97,7 +182,7 @@ pub trait ByteSlice {
 }
 impl ByteSlice for [u8] {
     fn units(&self) -> Units<'_> {
-        Units(self)
+        Units(self, Charset::Utf8)
     }
     fn is_boundary(&self, pos: usize) -> bool {
         if pos > self.len() {
@@ -206,5 +291,14 @@ fn malformed_sequences_have_symmetric_boundaries() {
         [0, 1, 2, 6, 7, 8, 9, 10, 11, 14]
     );
     assert_eq!(forward.into_iter().collect::<ByteString>().0, bytes);
+    let each: Vec<_> = Charset::Bytes.units("aé".as_bytes()).collect();
+    assert_eq!(
+        each,
+        [Unit::Scalar('a'), Unit::Invalid(0xc3), Unit::Invalid(0xa9)]
+    );
+    assert!(Charset::Bytes
+        .units("aé".as_bytes())
+        .rev()
+        .eq(each.into_iter().rev()));
     assert_eq!(bytes[..2].diagnostic().to_string(), "\\342\\202");
 }

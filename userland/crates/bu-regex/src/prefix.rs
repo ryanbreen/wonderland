@@ -2,7 +2,7 @@
 //! find a required prefix. Folding is for ASCII alone. Keep the
 //! comparison bounded even for long literals with many near matches.
 use super::{Inst, Prog, Unit};
-use bu_bytes::ByteSlice;
+use bu_bytes::{ByteSlice, Charset};
 use std::ops::Range;
 
 #[test]
@@ -14,11 +14,11 @@ fn exact_search_checks_short_tails_and_overlapping_candidates() {
         for pad in 0..32 {
             let mut text = vec![b'a'; pad];
             text.extend_from_slice(&key);
-            assert_eq!(literal.find(&text, false), Some(pad..text.len()));
+            assert_eq!(literal.find(&text), Some(pad..text.len()));
             text.pop();
-            assert_eq!(literal.find(&text, false), None);
+            assert_eq!(literal.find(&text), None);
             text.push(0xff);
-            assert_eq!(literal.find(&text, false), None);
+            assert_eq!(literal.find(&text), None);
         }
     }
 }
@@ -28,6 +28,8 @@ pub(super) struct Prefix {
     first: u64,
     second: u64,
     end: u64,
+    /// Either case will do, in the characters of the text.
+    fold: Option<Charset>,
     pub(super) complete: bool,
 }
 
@@ -41,6 +43,7 @@ impl Prefix {
             first,
             second,
             end,
+            fold: None,
             complete: true,
         }
     }
@@ -56,6 +59,9 @@ impl Prefix {
                 Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {
                     bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
                 }
+                Inst::Rune(Unit::Invalid(b)) if p.exact(b) && bytes.len() < 32 => {
+                    bytes.push(b);
+                }
                 Inst::Match => break,
                 _ => {
                     complete = false;
@@ -65,20 +71,20 @@ impl Prefix {
         }
         (!bytes.is_empty()).then(|| Self {
             complete,
+            fold: p.icase.then_some(p.charset),
             ..Self::literal(bytes)
         })
     }
 
     #[inline]
-    pub(super) fn find(&self, text: &[u8], fold: bool) -> Option<Range<usize>> {
-        if fold {
-            self.folded(text)
-        } else {
-            self.exact(text)
+    pub(super) fn find(&self, text: &[u8]) -> Option<Range<usize>> {
+        match self.fold {
+            Some(charset) => self.folded(text, charset),
+            None => self.exact(text),
         }
     }
 
-    fn folded(&self, text: &[u8]) -> Option<Range<usize>> {
+    fn folded(&self, text: &[u8], charset: Charset) -> Option<Range<usize>> {
         let key = &self.bytes;
         let last = key.len() - 1;
         let count = text.len().checked_sub(last)?;
@@ -88,7 +94,7 @@ impl Prefix {
                 return None;
             }
             let part = &text[pos..pos + key.len()];
-            if part.is_ascii() {
+            if charset == Charset::Bytes || part.is_ascii() {
                 return part
                     .eq_ignore_ascii_case(key)
                     .then_some(pos..pos + key.len());

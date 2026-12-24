@@ -32,6 +32,7 @@ const REFUSED: &[(&str, &str, &[u8])] = &[
     ("dereference", "--dereference", b"x"),
     ("no-absolute-filenames", "--no-absolute-pathnames", b"p"),
     ("list", "--list", b"cp"),
+    ("rename-batch-file", "--rename-batch-file", b"cp"),
 ];
 
 /// The options that only cpio has.
@@ -55,6 +56,8 @@ pub struct Settings {
     swap_bytes: bool,
     swap_words: bool,
     tty: RefCell<Option<io::BufReader<File>>>,
+    /// The new names, one line for each member.
+    names: Option<RefCell<io::BufReader<File>>>,
 }
 
 fn misuse(text: impl std::fmt::Display) -> io::Error {
@@ -123,6 +126,20 @@ fn format(value: &[u8]) -> Result<Format> {
     })
 }
 
+/// One line, unless it is empty.
+fn answer(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    let limit = PATH_LIMIT as u64 + 1;
+    let count = input.take(limit).read_until(b'\n', &mut line)?;
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    } else if count as u64 == limit {
+        // The rest of a line that is too long is not the next name.
+        input.skip_until(b'\n')?;
+    }
+    Ok((!line.is_empty()).then_some(line))
+}
+
 impl Options {
     /// Take an option of cpio. Return false when there is no such option.
     pub fn cpio_option(
@@ -167,6 +184,14 @@ impl Options {
             "link" => c.link = true,
             "nonmatching" => c.nonmatching = true,
             "rename" => c.rename = true,
+            "rename-batch-file" => {
+                let name = arg()?;
+                let file = File::open(path(&name)).map_err(|e| {
+                    let why = bu_diag::file_error(&e);
+                    report(&[b"cpio: ", &name, b": Cannot open: ", why.as_bytes(), b"\n"])
+                })?;
+                c.names = Some(RefCell::new(io::BufReader::new(file)));
+            }
             "dot" => c.dots = true,
             "swap" => (c.swap_bytes, c.swap_words) = (true, true),
             "swap-bytes" => c.swap_bytes = true,
@@ -313,12 +338,14 @@ impl Options {
         let mut input = Input {
             inner: io::BufReader::new(file),
             pos: 0,
+            header: 0,
+            reach: 0,
         };
         let mut inode = 0;
         let end = loop {
-            let start = input.pos;
             let Some(e) = next(&mut input, &mut self.format).map_err(short)? else {
-                break start;
+                // Junk in front of the end marker stays. It can be a damaged member.
+                break input.header;
             };
             inode = inode.max(e.id.1 + 1);
             let align = self.format.unwrap_or(Format::Bin).align();
@@ -369,9 +396,12 @@ impl Options {
         }
     }
 
-    /// Ask on the terminal for the name to extract a member as. An empty
-    /// answer leaves the member out.
+    /// Ask on the terminal, or a list, for the name to extract a member as. An
+    /// empty answer, or the end of the list, leaves the member out.
     pub fn renamed(&self, name: Vec<u8>) -> Result<Option<Vec<u8>>> {
+        if let (Some(names), b'x') = (&self.cpio.names, self.op) {
+            return answer(&mut *names.borrow_mut());
+        }
         if !self.cpio.rename || self.op != b'x' {
             return Ok(Some(name));
         }
@@ -390,14 +420,7 @@ impl Options {
         };
         let prompt = [b"rename ", &reporting::named(&name)[..], b" -> "].concat();
         tty.get_ref().write_all(&prompt).map_err(fail)?;
-        let mut line = Vec::new();
-        tty.take(PATH_LIMIT as u64 + 1)
-            .read_until(b'\n', &mut line)
-            .map_err(fail)?;
-        if line.last() == Some(&b'\n') {
-            line.pop();
-        }
-        Ok((!line.is_empty()).then_some(line))
+        answer(tty).map_err(fail)
     }
 
     /// The data of a member with its bytes and halfwords in the order asked for.

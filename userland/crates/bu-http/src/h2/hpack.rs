@@ -1,5 +1,7 @@
 //! The header compression of HTTP/2 (RFC 7541).
 use super::Fault;
+use crate::fields::OVERHEAD;
+pub use crate::fields::{Field, LIST};
 use std::collections::VecDeque;
 
 /// Appendix A. The index of the first entry is 1.
@@ -79,28 +81,20 @@ const WIDTHS: [u8; 256] = [
     22, 25, 25, 24, 24, 26, 23, 26, 27, 26, 26, 27, 27, 27, 27, 27, 28, 27, 27, 27, 27, 27, 26,
 ];
 
-/// A name and a value.
-pub type Field = (Vec<u8>, Vec<u8>);
-
-/// The most bytes of one list of fields, counted as section 4.1 does.
-pub const LIST: usize = 65536;
-/// What an entry costs besides its text.
-const OVERHEAD: usize = 32;
-
 const fn broken(reason: &'static str) -> Fault {
     Fault::Protocol(reason)
 }
 
 /// The Huffman code of appendix B. Codes of one width are in the order of
 /// their symbols and follow the narrower ones, so the widths define it.
-struct Huffman {
+pub struct Huffman {
     /// The symbols in the order of their codes, without EOS, the last one.
     symbols: Vec<u8>,
     /// For each width, the first code and how many symbols come before it.
     starts: [(u32, usize); 32],
 }
-impl Huffman {
-    fn new() -> Self {
+impl Default for Huffman {
+    fn default() -> Self {
         let mut symbols: Vec<u8> = (0..=255).collect();
         symbols.sort_by_key(|&symbol| WIDTHS[usize::from(symbol)]);
         let mut starts = [(0, 0); 32];
@@ -114,7 +108,9 @@ impl Huffman {
         }
         Self { symbols, starts }
     }
-    fn decode(&self, text: &[u8]) -> Result<Vec<u8>, Fault> {
+}
+impl Huffman {
+    pub fn decode(&self, text: &[u8]) -> Result<Vec<u8>, Fault> {
         let mut out = Vec::new();
         let (mut code, mut width) = (0u32, 0usize);
         for byte in text {
@@ -158,7 +154,7 @@ impl Decoder {
     /// `most` is this side's SETTINGS_HEADER_TABLE_SIZE.
     pub fn new(most: usize) -> Self {
         Self {
-            huffman: Huffman::new(),
+            huffman: Huffman::default(),
             table: VecDeque::new(),
             size: 0,
             limit: most,

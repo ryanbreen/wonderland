@@ -168,14 +168,29 @@ impl Kind {
     }
 
     fn operand(self, file: &OsStr) -> Result<Operand<'_>, Refusal> {
-        if let Self::Helper(family) = self {
-            family.check(file)?;
-            if file != "-" && family.suffix(file).is_none() && !family.recognizes(file)? {
+        match self {
+            Self::Gzip if file != "-" && !packed(file) => {
+                fs::metadata(file).map_err(|e| cannot_open(file, &e))?;
                 return Ok(Operand::Plain(file));
+            }
+            Self::Gzip => {}
+            Self::Helper(family) => {
+                family.check(file)?;
+                if file != "-" && family.suffix(file).is_none() && !family.recognizes(file)? {
+                    return Ok(Operand::Plain(file));
+                }
             }
         }
         self.open(file).map(Operand::Stream)
     }
+}
+
+/// The file name suffixes that zdiff and zcmp expand. A file with another name is
+/// for diff or cmp to read, which also knows folders, links, and its date.
+fn packed(file: &OsStr) -> bool {
+    [".gz", "-gz", ".z", "-z", ".Z", ".tgz", ".taz"]
+        .iter()
+        .any(|suffix| file.as_bytes().ends_with(suffix.as_bytes()))
 }
 
 /// What the operands of the bzip2 and XZ Utils commands must be.
@@ -236,6 +251,9 @@ fn compare_one(mut cmd: Command, input: Stream, operands: [&OsStr; 2]) -> io::Re
 }
 
 fn code(status: ExitStatus) -> u8 {
+    if bu_expand::unread(status) {
+        bu_expand::end_unread();
+    }
     status.code().unwrap_or(2) as u8
 }
 
@@ -275,9 +293,26 @@ fn compare_two(
     Ok((sent?, code(status)))
 }
 
-fn compare(mut cmd: Command, name: &str, kind: Kind, files: &[OsString]) -> Result<u8, Refusal> {
-    cmd.arg("--");
+fn compare(
+    mut cmd: Command,
+    name: &str,
+    kind: Kind,
+    links: Option<OsString>,
+    files: &[OsString],
+) -> Result<u8, Refusal> {
     let dash = OsStr::new("-");
+    if let [left, right] = files {
+        if left != "-" || right != "-" {
+            let operands = (kind.operand(left)?, kind.operand(right)?);
+            // The name that diff has for a pipe is a link, which is no
+            // difference between the files.
+            if !matches!(operands, (Operand::Stream(_), Operand::Stream(_))) {
+                cmd.args(links);
+            }
+            return compare_operands(cmd, kind, operands);
+        }
+    }
+    cmd.args(links).arg("--");
     let (sent, status) = match files {
         [file] if file != "-" || kind != Kind::Helper(Family::Bzip2) => {
             let (compressed, plain) = kind.pair(file)?;
@@ -287,18 +322,6 @@ fn compare(mut cmd: Command, name: &str, kind: Kind, files: &[OsString]) -> Resu
         [left, right] if left == "-" && right == "-" => {
             compare_one(cmd, kind.open(left)?, [dash, dash])?
         }
-        [left, right] => match (kind.operand(left)?, kind.operand(right)?) {
-            (Operand::Stream(left), Operand::Stream(right)) => compare_two(cmd, kind, left, right)?,
-            (Operand::Stream(left), Operand::Plain(right)) => {
-                compare_one(cmd, left, [dash, right])?
-            }
-            (Operand::Plain(left), Operand::Stream(right)) => {
-                compare_one(cmd, right, [left, dash])?
-            }
-            (Operand::Plain(left), Operand::Plain(right)) => {
-                (true, code(cmd.args([left, right]).status()?))
-            }
-        },
         _ => {
             return Err(match kind {
                 Kind::Gzip => Refusal::Reason("expected one or two files".into()),
@@ -307,6 +330,24 @@ fn compare(mut cmd: Command, name: &str, kind: Kind, files: &[OsString]) -> Resu
                 ),
                 Kind::Helper(Family::Bzip2) => return usage(name),
             })
+        }
+    };
+    Ok(if sent { status } else { 2 })
+}
+
+fn compare_operands(
+    mut cmd: Command,
+    kind: Kind,
+    operands: (Operand<'_>, Operand<'_>),
+) -> Result<u8, Refusal> {
+    cmd.arg("--");
+    let dash = OsStr::new("-");
+    let (sent, status) = match operands {
+        (Operand::Stream(left), Operand::Stream(right)) => compare_two(cmd, kind, left, right)?,
+        (Operand::Stream(left), Operand::Plain(right)) => compare_one(cmd, left, [dash, right])?,
+        (Operand::Plain(left), Operand::Stream(right)) => compare_one(cmd, right, [left, dash])?,
+        (Operand::Plain(left), Operand::Plain(right)) => {
+            (true, code(cmd.args([left, right]).status()?))
         }
     };
     Ok(if sent { status } else { 2 })
@@ -337,6 +378,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     let mut args = argv.skip(1);
     let mut cmd = Command::new(program);
     let mut files = Vec::new();
+    let mut links = None;
     while let Some(arg) = args.next() {
         match arg.as_bytes() {
             b"--help" => {
@@ -356,6 +398,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
                 files.extend(args);
                 break;
             }
+            word if !cmp && word.starts_with(b"--no-d") => links = Some(arg),
             word if word.starts_with(b"-") && word != b"-" => {
                 cmd.arg(&arg);
                 if consumes_next(word, cmp) {
@@ -377,7 +420,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             _ => files.push(arg),
         }
     }
-    let (status, reason) = match compare(cmd, name, kind, &files) {
+    let (status, reason) = match compare(cmd, name, kind, links, &files) {
         Ok(status) => return status.into(),
         Err(Refusal::Reported) => return 2.into(),
         Err(Refusal::Reason(reason)) => (2, reason),

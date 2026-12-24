@@ -5,6 +5,7 @@ mod builtins;
 mod cli;
 mod code;
 mod format;
+mod inplace;
 mod input;
 mod modules;
 mod parser;
@@ -65,10 +66,12 @@ fn case(s: &[u8], upper: bool, bytes: bool) -> Vec<u8> {
 
 // Keep folded bytes distinct from scalars. Re-decoding the result could
 // join neighboring bytes and change the character position returned by index.
-fn folded(s: &[u8], bytes: bool) -> impl Iterator<Item = (char, bool)> + '_ {
-    units(s, bytes).map(|u| match u {
+fn folded<'a>(s: &'a [u8], cfg: &cli::Config) -> impl Iterator<Item = (char, bool)> + 'a {
+    let ascii = cfg.ascii;
+    units(s, cfg.bytes).map(move |u| match u {
         // String comparisons lowercase once. Regex folding also equates ς and σ.
         Unit::Scalar(c) => (c.to_lowercase().next().unwrap_or(c), false),
+        Unit::Invalid(b) if ascii => (char::from(b.to_ascii_lowercase()), true),
         Unit::Invalid(b) => (bu_regex::fold(char::from(b)), true),
     })
 }
@@ -179,8 +182,8 @@ pub fn run_with_args(
     };
     let result = if listed { vm.assign() } else { vm.execute() };
     let ended = result.is_ok();
+    vm.drop_edit();
     let finish = vm.streams.finish();
-    vm.abandon();
     if let Err(f) = result.and(finish) {
         let mut message = vm.fatal(ended).into_bytes();
         match f {

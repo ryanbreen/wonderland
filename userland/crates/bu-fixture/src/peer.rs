@@ -10,6 +10,7 @@ mod mailbox;
 pub mod names;
 #[path = "../../../ntpd/suite/peer.rs"]
 mod ntp;
+mod quic;
 mod site;
 #[path = "../../../rdate/suite/peer.rs"]
 mod clock;
@@ -19,6 +20,10 @@ mod web;
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc,
+    },
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -34,6 +39,8 @@ const SECURE: u16 = 29445;
 const NAMES: u16 = 29461;
 /// The UDP time server of rdate's cases.
 const CLOCK: u16 = 29491;
+/// The server with HTTP/3 of curl's cases, which has no TCP.
+const DATAGRAMS: u16 = 29482;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -183,6 +190,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("gopher-") => 29479,
         ("curl", id) if id.starts_with("gophers-") => 29480,
         ("curl", id) if id.starts_with("telnet-") => 29481,
+        ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
@@ -193,6 +201,8 @@ pub struct Peer {
     worker: Option<JoinHandle<io::Result<()>>>,
     listener: Option<TcpListener>,
     bound: Option<UdpSocket>,
+    /// Tells a worker without a listener that the case is over.
+    over: Arc<AtomicBool>,
 }
 impl Peer {
     pub fn start(program: &str, id: &str) -> io::Result<Self> {
@@ -200,6 +210,7 @@ impl Peer {
             worker: None,
             listener: None,
             bound: None,
+            over: Arc::default(),
         };
         let Some(port) = port(program, id).filter(|&p| p != CLOSED) else {
             return Ok(p);
@@ -234,6 +245,12 @@ impl Peer {
                     }
                 }
             }));
+            return Ok(p);
+        }
+        if port == DATAGRAMS {
+            let socket = UdpSocket::bind(addr)?;
+            let over = p.over.clone();
+            p.worker = Some(thread::spawn(move || quic::serve(socket, &id, over)));
             return Ok(p);
         }
         if port == NAMES {
@@ -320,6 +337,7 @@ impl Peer {
         self.join()
     }
     fn join(&mut self) -> io::Result<()> {
+        self.over.store(true, Relaxed);
         if let Some(worker) = self.worker.take() {
             if let Some(listener) = self.listener.take() {
                 // Wake accept if a client failed before connecting.

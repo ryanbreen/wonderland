@@ -780,6 +780,73 @@
         "-c"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "font-names",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-pandoc",
+      "argv": [
+        "-c",
+        "-mandoc"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "man-heading-fonts",
+      "argv": [
+        "-c",
+        "-man"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "mdoc-example-pipe",
+      "argv": [
+        "-c",
+        "-mdoc"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "fields",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "drawn-lines",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "skipped-copy-through",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "boxed-rows",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "block-beside",
+      "argv": [
+        "-c",
+        "-man"
+      ],
+      "source": "gnu"
     }
   ]
 }

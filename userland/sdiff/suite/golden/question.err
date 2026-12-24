@@ -1,0 +1,10 @@
+l or 1:	Take the left side.
+r or 2:	Take the right side.
+el or e1:	Edit the left side, and take the result.
+er or e2:	Edit the right side, and take the result.
+eb:	Edit the two sides together.
+ed:	Edit the two sides together, with a line above each that names its file.
+e:	Edit an empty file.
+s:	Hide the lines that are the same in both files.
+v:	Show the lines that are the same in both files.
+q:	Stop here.

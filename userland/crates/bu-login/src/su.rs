@@ -160,6 +160,11 @@ impl Caller {
         let defs = LoginDefs::read(root());
         let mut status = self.authorize(&request, &defs)?;
         let account = &mut status.entry.account;
+        // runuser(8) leaves the umask alone.
+        let umask = match self.name {
+            "su" => defs.session_umask(root(), account, self.umask),
+            _ => self.umask,
+        };
         self.groups(parsed, account)?;
         let config = Config::load(match self.name {
             "su" => &["etc/login.defs", "etc/default/su"],
@@ -211,11 +216,7 @@ impl Caller {
             ended: None,
             name: self.name,
             account,
-            umask: if request.login {
-                defs.umask
-            } else {
-                self.umask
-            },
+            umask,
             limits: &self.limits,
             enter_home: request.login,
             env,

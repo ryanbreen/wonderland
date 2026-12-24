@@ -482,6 +482,7 @@ dependencies = [
  "id",
  "ifconfig",
  "ifdown",
+ "ifquery",
  "ifup",
  "inetd",
  "info",
@@ -1077,7 +1078,9 @@ name = "bu-expand"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-lzo",
+ "bu-sys",
  "bu-xz",
  "bu-zstd",
  "bzip2",
@@ -1121,8 +1124,10 @@ version = "0.1.0"
 dependencies = [
  "bu-hash",
  "bu-http",
+ "bu-http3",
  "bu-mac",
  "bu-ntlm",
+ "bu-quic",
  "bu-sys",
  "bu-tls",
 ]
@@ -1138,6 +1143,9 @@ dependencies = [
 [[package]]
 name = "bu-fmt"
 version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+]
 
 [[package]]
 name = "bu-frames"
@@ -1190,6 +1198,15 @@ dependencies = [
  "bu-hash",
  "bu-sys",
  "bu-zstd",
+]
+
+[[package]]
+name = "bu-http3"
+version = "0.1.0"
+dependencies = [
+ "bu-http",
+ "bu-quic",
+ "bu-tls",
 ]
 
 [[package]]
@@ -1430,6 +1447,14 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-sys",
+]
+
+[[package]]
+name = "bu-quic"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+ "bu-tls",
 ]
 
 [[package]]
@@ -1807,6 +1832,7 @@ dependencies = [
  "id",
  "ifconfig",
  "ifdown",
+ "ifquery",
  "ifup",
  "inetd",
  "info",
@@ -2715,9 +2741,11 @@ dependencies = [
  "bu-dns",
  "bu-ftp",
  "bu-http",
+ "bu-http3",
  "bu-inet",
  "bu-mac",
  "bu-ntlm",
+ "bu-quic",
  "bu-roff",
  "bu-sys",
  "bu-tftp",
@@ -3048,6 +3076,7 @@ dependencies = [
 name = "ed"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-lines",
  "bu-opt",
@@ -3737,6 +3766,7 @@ dependencies = [
 name = "hexdump"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
@@ -3838,6 +3868,14 @@ dependencies = [
 [[package]]
 name = "ifdown"
 version = "0.1.1"
+dependencies = [
+ "ifup",
+ "libbreenix",
+]
+
+[[package]]
+name = "ifquery"
+version = "0.1.0"
 dependencies = [
  "ifup",
  "libbreenix",
@@ -4578,6 +4616,7 @@ dependencies = [
 name = "m4"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
@@ -5315,8 +5354,10 @@ dependencies = [
 name = "printf"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
+ "bu-locale",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6450,6 +6491,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-inet",
+ "bu-sys",
  "bu-tftp",
  "libbreenix",
 ]
@@ -6683,6 +6725,7 @@ dependencies = [
  "bu-opt",
  "bu-screen",
  "bu-sys",
+ "bu-terminfo",
 ]
 
 [[package]]
@@ -7136,6 +7179,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -7334,7 +7378,6 @@ dependencies = [
  "bu-expand",
  "bu-opt",
  "bu-sys",
- "bu-zstd",
  "grep",
  "gzip",
 ]

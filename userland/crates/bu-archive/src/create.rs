@@ -104,6 +104,23 @@ impl<W: Write> Writer<'_, W> {
         }
     }
 
+    /// The error that leaves one operand out, with the operand's name.
+    fn refuse(&mut self, name: &[u8], action: &str, err: io::Error) -> Result<()> {
+        if self.o.ignore_failed {
+            return self.reject_source(name, action, err);
+        }
+        let reason = format!("Cannot {action}: {}", bu_diag::file_error(&err));
+        Err(extract::refused(self.o.tar, name, &reason))
+    }
+
+    /// Name the operand in an error that has not been told, unless the archive is at fault.
+    fn named(&self, name: &[u8], err: io::Error) -> io::Error {
+        if self.out.failed || told(&err) || fatal(&err) {
+            return err;
+        }
+        extract::refused(self.o.tar, name, &bu_diag::file_error(&err))
+    }
+
     fn write(&mut self, p: &Path, mut e: Entry, original: &[u8]) -> Result<bool> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
@@ -111,13 +128,18 @@ impl<W: Write> Writer<'_, W> {
         let labels = self.o.labels.acls || self.o.labels.selinux;
         let collect =
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
-        if e.stored > 0 || collect {
+        if e.stored > 0 || collect || e.kind() == FILE && !e.hard {
             let mut file = match self.o.metadata.open(p) {
-                Err(e) if self.o.ignore_failed => {
-                    self.reject_source(original, "open", e)?;
+                Err(err) => {
+                    let name = if original.is_empty() {
+                        &e.name
+                    } else {
+                        original
+                    };
+                    self.refuse(name, "open", err)?;
                     return Ok(false);
                 }
-                result => result?,
+                Ok(file) => file,
             };
             let source = file.metadata()?;
             if (source.dev(), source.ino()) != e.id && self.o.tar {
@@ -139,17 +161,28 @@ impl<W: Write> Writer<'_, W> {
             }
             data = has_data.then_some((file, source));
         }
+        if e.name.is_empty() {
+            return Err(bad("the changed name is empty; not dumped"));
+        }
         e.validate()?;
         if self.o.tar {
+            // A member that does not fit the format is not named as dumped.
+            let mut head = Vec::new();
+            tar::header(&mut head, self.format, &e, &self.o.metadata)?;
             if self.o.verbose {
                 let name = if self.o.display.transformed {
                     &e.name
                 } else {
                     original
                 };
-                display::listing(self.o, &e, self.out.pos / 512, name)?;
+                // The file goes into the archive, whether or not its name can be shown.
+                match display::listing(self.o, &e, self.out.pos / 512, name) {
+                    Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
+                    Err(err) => drop(self.failure.get_or_insert(err)),
+                    Ok(()) => {}
+                }
             }
-            tar::header(&mut self.out, self.format, &e, &self.o.metadata)?;
+            self.out.write_all(&head)?;
             let inventory = e.dumpdir.as_ref().filter(|_| self.format == Format::Gnu);
             let size = inventory.map_or(e.stored, |data| data.len() as u64);
             if self.o.volume.multi && size != 0 {
@@ -205,7 +238,7 @@ impl<W: Write> Writer<'_, W> {
         if !self.o.tar {
             // A linked file was named when it was read, before its group was complete.
             if !original.is_empty() {
-                cpio::pass::done(self.o, &e, &e.name)?;
+                cpio::pass::done(self.o, &e, original)?;
             }
         }
         Ok(complete)
@@ -247,21 +280,8 @@ impl<W: Write> Writer<'_, W> {
             0
         };
         let m = match self.o.source_metadata(&p) {
-            Err(e) if self.o.ignore_failed => return self.reject_source(name, "stat", e),
-            Err(e) if self.o.tar && e.kind() == io::ErrorKind::NotFound => {
-                return Err(tar::edit::missing(name, "stat")?);
-            }
-            Err(e) if !self.o.tar => {
-                let reason = bu_diag::file_error(&e);
-                return Err(report(&[
-                    b"cpio: ",
-                    name,
-                    b": Cannot stat: ",
-                    reason.as_bytes(),
-                    b"\n",
-                ]));
-            }
-            other => other?,
+            Err(e) => return self.refuse(name, "stat", e),
+            Ok(m) => m,
         };
         let id = (m.dev(), m.ino());
         if Some(id) == self.dest || self.o.volume.is_output(id) {
@@ -327,10 +347,11 @@ impl<W: Write> Writer<'_, W> {
                 archive_name = &name[self.o.unrooted(name, false)?..];
             }
             while let Some(rest) = archive_name.strip_prefix(b"./") {
-                archive_name = rest;
-                while let Some(rest) = archive_name.strip_prefix(b"/") {
-                    archive_name = rest;
+                let slashes = rest.iter().take_while(|&&c| c == b'/').count();
+                if slashes == rest.len() {
+                    break;
                 }
+                archive_name = &rest[slashes..];
             }
         }
         let size = if kind == FILE { m.len() } else { 0 };
@@ -415,7 +436,10 @@ impl<W: Write> Writer<'_, W> {
             }
             // cpio(5) new ASCII: hard-linked files carry data only on the last record.
             if kind == FILE && m.nlink() > 1 && matches!(self.format, Format::Newc | Format::Crc) {
-                cpio::pass::done(self.o, &e, &e.name)?;
+                if let Err(err) = self.o.metadata.open(&p) {
+                    return self.refuse(name, "open", err);
+                }
+                cpio::pass::done(self.o, &e, name)?;
                 let group = self.pending.entry(id).or_default();
                 group.push((p, e));
                 if group.len() as u64 == m.nlink() {
@@ -427,10 +451,8 @@ impl<W: Write> Writer<'_, W> {
         if kind == SYM {
             e.link = self.o.rewrite(
                 match fs::read_link(&p) {
-                    Err(e) if self.o.ignore_failed => {
-                        return self.reject_source(name, "readlink", e)
-                    }
-                    result => result?.as_os_str().as_bytes().to_vec(),
+                    Err(e) => return self.refuse(name, "readlink", e),
+                    Ok(target) => target.as_os_str().as_bytes().to_vec(),
                 },
                 1,
             )?
@@ -456,7 +478,10 @@ impl<W: Write> Writer<'_, W> {
                 Err(e) => return self.reject_source(name, "open", e),
             }
         }
-        if !edit_dir && self.previous.older(&e.name, &m) {
+        // The time of a folder says only that its entries changed.
+        let archived = m.is_dir() && self.previous.holds(&e.name);
+        if !edit_dir && !archived && self.previous.older(&e.name, &m) {
+
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
                 Some(fs::symlink_metadata(&p)?)
@@ -544,7 +569,9 @@ impl<W: Write> Writer<'_, W> {
                 entry.size = 0;
                 entry.stored = 0
             }
+            let name = entry.name.clone();
             if let Err(err) = self.write(&path, entry, &[]) {
+                let err = self.named(&name, err);
                 self.reject(err)?;
             }
         }
@@ -565,7 +592,7 @@ pub(super) fn run(
             if let Some((end, _)) = o.cpio.resume {
                 return o.reopen(end);
             }
-            o.backup.archive(path(&o.archive))?;
+            o.backup.archive(o, path(&o.archive))?;
             if o.volume.multi {
                 tar::volume::output(path(&o.archive))
             } else {
@@ -601,7 +628,7 @@ pub(super) fn run(
             return Err(bad("verification needs a seekable archive"));
         }
         let mut produce = produce;
-        produce(&mut file)?;
+        produce(&mut standard::Sink::new(o, &mut file))?;
         *status = tar::compare::verify(o, &mut file)?;
         if *status != ExitCode::SUCCESS {
             return Ok(());
@@ -656,10 +683,19 @@ pub(super) fn archive(
     } else {
         for root in &o.files {
             writer.walk = ignore::Walk::default();
-            let mut stack = vec![(root.name().to_vec(), None)];
+            let name = if o.tar {
+                selection::trim_dir(root.name())
+            } else {
+                root.name()
+            };
+            let mut stack = vec![(name.to_vec(), None)];
             while let Some((item, parent_dev)) = stack.pop() {
                 let start = writer.out.pos;
                 if let Err(err) = writer.member(root, &item, parent_dev, &mut stack, None) {
+                    let err = writer.named(&item, err);
+                    if err.kind() == io::ErrorKind::BrokenPipe {
+                        return Err(err);
+                    }
                     // Defer a rejection before the header until completed members
                     // are removed. Stream failures still prevent removal.
                     if o.metadata.remove && !writer.out.failed && writer.out.pos == start {

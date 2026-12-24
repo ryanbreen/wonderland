@@ -1,0 +1,15 @@
+_T_O_O_L(1)                     General Commands Manual                    _T_O_O_L(1)
+
+NNAAMMEE
+       tool — does things
+
+EEXXAAMMPPLLEESS
+       Count the lines:
+
+             $$ ttooooll --ll ffiillee | wwcc --ll
+             $$ ttooooll (oonnee, ttwwoo) _f_i_l_e text?
+
+       There  are  no  options  to  ttooooll,  and  users  should not run it. Give
+       _f_i_l_e _._._., _o_r _n_o_t.  _~, _t_o_o.
+
+Debian                            May 1, 2026                          _T_O_O_L(1)

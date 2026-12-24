@@ -21,6 +21,8 @@ pub(super) const SHORT: usize = 21;
 pub(super) enum Value {
     #[default]
     Unset,
+    /// What an unset variable gives when it is read.
+    Blank,
     Num(f64),
     Short {
         input: bool,
@@ -202,7 +204,7 @@ impl Value {
     }
     pub(super) fn is_unset(&self) -> bool {
         match self {
-            Unset => true,
+            Unset | Blank => true,
             Pending(cell) => cell.borrow().is_none(),
             _ => false,
         }
@@ -220,7 +222,7 @@ impl Value {
     pub(super) fn numeric(&self) -> Option<f64> {
         match self {
             Num(n) => Some(*n),
-            Unset | Pending(_) => Some(0.),
+            Unset | Blank | Pending(_) => Some(0.),
             Big(s) => Some(prefix(s.as_bytes())),
             _ if self.is_input() => looks_numeric(self.bytes()?),
             _ => None,

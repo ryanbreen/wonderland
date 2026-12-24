@@ -354,6 +354,8 @@ pub struct Exchange<S: Read> {
     idle: usize,
     out: Vec<u8>,
     at: usize,
+    /// The fields after the body of the last reply, each with its line end.
+    pub trailer: Vec<u8>,
 }
 impl<S: Read + Write> Exchange<S> {
     /// Start a connection, which takes a request with `ask`.
@@ -386,6 +388,7 @@ impl<S: Read + Write> Exchange<S> {
         self.used[1] = 0;
         self.ended = false;
         self.replied = false;
+        self.trailer.clear();
         self.rest = None;
         self.expected = None;
         self.idle = 0;
@@ -429,6 +432,7 @@ impl<S: Read + Write> Exchange<S> {
             idle: 0,
             out: Vec::new(),
             at: 0,
+            trailer: Vec::new(),
         }
     }
     fn push(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -705,54 +709,24 @@ impl<S: Read + Write> Exchange<S> {
     /// The fields of a reply, of an interim one, or of a trailer.
     fn fields(&mut self, fields: &[hpack::Field], ended: bool) -> Result<(), Fault> {
         ensure(!self.ended, "a header out of place")?;
-        let legal = |(name, value): &hpack::Field| {
-            crate::token(name)
-                && !name.iter().any(u8::is_ascii_uppercase)
-                && !value.iter().any(|b| b.is_ascii_control() && *b != 9)
-        };
         if self.replied {
-            // A trailer has nothing that a client here needs.
-            ensure(ended && fields.iter().all(legal), "invalid trailer")?;
+            let trailer = crate::fields::trailer(fields).filter(|_| ended);
+            self.trailer = trailer.ok_or(Fault::Protocol("invalid trailer"))?;
             return self.end(true);
         }
         let bad = "invalid header";
-        let ((name, status), rest) = fields.split_first().ok_or(Fault::Protocol(bad))?;
-        let digits = status.len() == 3 && status.iter().all(u8::is_ascii_digit);
-        let real = matches!(status[..], [b'1'..=b'5', ..]) && status != b"101";
-        ensure(name == b":status" && digits && real, bad)?;
-        ensure(rest.iter().all(legal), bad)?;
-        self.out.extend(b"HTTP/2 ");
-        self.out.extend(status);
-        self.out.extend(b" \r\n");
-        let mut length = None;
-        for (name, value) in rest {
-            let value = value.trim_ascii();
-            // These belong to HTTP/1.1 (section 8.2.2).
-            ensure(name != b"transfer-encoding" && name != b"connection", bad)?;
-            if name == b"content-length" {
-                let number = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
-                ensure(value.iter().all(u8::is_ascii_digit), bad)?;
-                ensure(
-                    number.is_some() && length.is_none_or(|n| Some(n) == number),
-                    bad,
-                )?;
-                length = number;
-            }
-            for part in [&name[..], b": ", value, b"\r\n"] {
-                self.out.extend(part);
-            }
-        }
-        self.out.extend(b"\r\n");
-        if status.starts_with(b"1") {
+        let head = crate::fields::reply(&mut self.out, "2", fields);
+        let head = head.ok_or(Fault::Protocol(bad))?;
+        if head.interim() {
             // No one reads these while the body goes out.
             ensure(self.out.len() <= INTERIM, "too many interim replies")?;
             return ensure(!ended, bad);
         }
         self.idle = 0;
         self.replied = true;
-        self.bare |= status == b"304" || status == b"204";
-        if !(self.bare || self.tunnel && status.starts_with(b"2")) {
-            self.expected = length;
+        self.bare |= head.bare();
+        if !(self.bare || self.tunnel && head.status.starts_with(b"2")) {
+            self.expected = head.length;
         }
         self.end(ended)
     }

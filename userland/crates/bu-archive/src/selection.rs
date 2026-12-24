@@ -54,7 +54,7 @@ impl Operand {
     }
 }
 
-fn trim_dir(mut name: &[u8]) -> &[u8] {
+pub(super) fn trim_dir(mut name: &[u8]) -> &[u8] {
     while name.len() > 1 && name.ends_with(b"/") {
         name = &name[..name.len() - 1];
     }
@@ -336,6 +336,13 @@ impl Selection {
     }
 
     pub fn list_option(&mut self, option: &[u8]) -> Result<()> {
+        let misplaced = self.unused.len();
+        self.take_list_option(option)?;
+        // The end of a list is no wrong place for an option.
+        self.unused.truncate(misplaced);
+        Ok(())
+    }
+    fn take_list_option(&mut self, option: &[u8]) -> Result<()> {
         if let Some(p) = option.strip_prefix(b"exclude=") {
             self.exclude(p.to_vec());
         } else if let Some(i) = option.iter().position(|&b| b == b'=') {
@@ -366,7 +373,7 @@ impl Selection {
         for option in &self.unused {
             io::stderr().write_all(&[b"tar: ", &option[..], b" has no effect\n"].concat())?;
         }
-        Err(bad("Exiting with failure status due to previous errors"))
+        Err(bad(FAILED))
     }
 
     pub(super) fn date(&mut self, date: Vec<u8>, mtime_only: bool) -> Result<()> {
@@ -516,11 +523,11 @@ impl<'a> Requests<'a> {
                 eprintln!("tar: Pattern matching characters used in file names\ntar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
                 warned = true;
             }
-            io::stderr()
-                .write_all(&[b"tar: ", file.name(), b": Not found in archive\n"].concat())?;
+            let name = trim_dir(file.name());
+            io::stderr().write_all(&[b"tar: ", name, b": Not found in archive\n"].concat())?;
         }
         if missing {
-            return Err(bad("Exiting with failure status due to previous errors"));
+            return Err(bad(FAILED));
         }
         Ok(())
     }

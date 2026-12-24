@@ -6,11 +6,12 @@ use super::{
     code::{self, *},
     folded,
     format::Format,
+    inplace::Edits,
     input::InputFiles,
     modules, parser,
-    pattern::{Pattern, Subject},
+    pattern::Pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, Separator, Streams},
+    streams::{nameless, Environment, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -58,10 +59,6 @@ pub(super) struct Vm {
     pub(super) counts: Vec<u64>,
     /// Has a warning named text that is not UTF-8?
     malformed: Cell<bool>,
-    /// The place in a library of ours, when no operation has one.
-    pub(super) library: &'static str,
-    pub(super) edit: Option<modules::Edit>,
-    pub(super) edited: Option<Vec<u8>>,
     pub(super) stack: Vec<Value>,
     frames: Vec<Frame>,
     base: usize,
@@ -93,6 +90,7 @@ pub(super) struct Vm {
     pub(super) status: u8,
     pub(super) streams: Streams,
     pub(super) input: InputFiles,
+    pub(super) edits: Edits,
     /// Buffers for text on its way elsewhere, and for fields.
     pub(super) scratch: Vec<u8>,
     pub(super) spans: Vec<Span>,
@@ -212,9 +210,6 @@ impl Vm {
             names: std::mem::take(&mut code.names),
             counts: vec![0; code.counts.len()],
             malformed: Cell::new(false),
-            library: "",
-            edit: None,
-            edited: None,
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
             code: Rc::new(code),
@@ -252,6 +247,7 @@ impl Vm {
             status: 0,
             streams: Streams::default(),
             input: InputFiles::default(),
+            edits: Edits::default(),
             scratch: Vec::new(),
             spans: Vec::new(),
             spare: Vec::new(),
@@ -290,14 +286,23 @@ impl Vm {
             argv.insert(Look::Int(i as i64), Value::input(s));
         }
         let mut environ = Table::default();
-        for (k, v) in [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")] {
-            environ.set(k.as_bytes(), Value::input(v.as_bytes()));
+        let mut defaults = Vec::new();
+        for (k, v) in DEFAULTS {
+            let buf: Rc<[u8]> = v.as_bytes().into();
+            defaults.push(buf.clone());
+            environ.set(k.as_bytes(), Whole { input: true, buf });
         }
         for (k, v) in std::env::vars_os() {
             environ.set(&k.into_vec(), Value::input(&v.into_vec()));
         }
         for (slot, table) in [(ARGV, argv), (ENVIRON, environ)] {
             vm.globals[slot as usize] = Arr(Rc::new(RefCell::new(table)));
+        }
+        if let (Arr(table), false) = (&vm.globals[ENVIRON as usize], vm.cfg.posix) {
+            vm.streams.environ = Environment {
+                table: Some(table.clone()),
+                defaults,
+            };
         }
         if !vm.cfg.traditional {
             let info = Rc::new(RefCell::new(vm.process()));
@@ -337,16 +342,15 @@ impl Vm {
     fn line(&self) -> usize {
         self.code.line(self.at)
     }
-    /// Name a place in a library of ours in messages.
-    pub(super) fn within(&mut self, library: &'static str) {
+    /// Name no line of the program in messages.
+    pub(super) fn leave_line(&mut self) {
         self.at = usize::MAX;
-        self.library = library;
     }
     /// The program's name, and the line it has come to.
     fn spot(&self) -> String {
         let name = self.cfg.name();
         match self.line() {
-            0 => format!("{name}: {}", self.library),
+            0 => format!("{name}: "),
             line => format!("{name}: {}: ", self.cfg.place(line)),
         }
     }
@@ -385,7 +389,7 @@ impl Vm {
     fn record_place(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
         // Between two files there is no record.
-        let between = self.at == usize::MAX && self.library.is_empty();
+        let between = self.at == usize::MAX;
         if fnr > 0. && !between {
             let file = self.globals[FILENAME as usize].plain();
             format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
@@ -491,7 +495,7 @@ impl Vm {
         }
         let (a, b) = (self.text(a)?, self.text(b)?);
         let order = if self.icase {
-            folded(&a, self.cfg.bytes).cmp(folded(&b, self.cfg.bytes))
+            folded(&a, &self.cfg).cmp(folded(&b, &self.cfg))
         } else {
             a.cmp(&b)
         };
@@ -569,9 +573,6 @@ impl Vm {
     }
     #[inline]
     fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
-        if self.cfg.bytes {
-            return re.is_match(&Subject::new(s, true).text);
-        }
         re.is_match(s)
     }
 
@@ -705,7 +706,7 @@ impl Vm {
         }
         let ofs = self.globals[OFS as usize].clone();
         let fields = self.record.fields(&self.splitter, ofs)?;
-        fields.resize(n as usize, Unset);
+        fields.resize(n as usize, Blank);
         Ok(())
     }
     #[inline]
@@ -788,7 +789,7 @@ impl Vm {
             );
             self.remark(&msg)?;
         }
-        Ok(Unset)
+        Ok(Blank)
     }
     /// Say what lint found.
     fn remark(&self, text: &str) -> Res<()> {
@@ -900,7 +901,7 @@ impl Vm {
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
-                    fields.resize(i, Unset);
+                    fields.resize(i, Blank);
                 }
                 fields[i - 1] = v.kept();
             }
@@ -1004,6 +1005,9 @@ impl Vm {
     /// Make the assignments of the command line. What each name is can be
     /// told then.
     pub(super) fn assign(&mut self) -> Res<()> {
+        if self.cfg.inplace.is_some() {
+            self.set("inplace::enable", Num(1.))?;
+        }
         for (name, v) in self.cfg.vars.clone() {
             self.set(&name, Value::input(&v))?;
         }
@@ -1503,14 +1507,6 @@ impl Vm {
                     let v = self.module_call(&code.texts[i as usize], n as usize)?;
                     self.stack.push(v);
                 }
-                Op::Inplace(start) => {
-                    self.library = "";
-                    if start {
-                        self.begin_file()?;
-                    } else {
-                        self.end_edit("inplace:66: ")?;
-                    }
-                }
                 Op::Count(i) => self.counts[i as usize] += 1,
                 Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
                 Op::Return => {
@@ -1562,6 +1558,8 @@ impl Vm {
                     array.borrow_mut().remove(look);
                 }
                 Op::DeleteAll => self.pop_array().borrow_mut().clear(),
+                Op::StartEdit => self.start_edit()?,
+                Op::FinishEdit => self.finish_edit()?,
                 Op::Next => return Err(Flow::Next),
                 Op::NextFile => return Err(Flow::NextFile),
                 Op::Exit(given) => {
@@ -1570,13 +1568,7 @@ impl Vm {
                     }
                     return Err(Flow::Exit);
                 }
-                Op::End => {
-                    // What the library did last is the place to name.
-                    if matches!(ops[pc - 2], Op::Inplace(_)) && !self.library.is_empty() {
-                        self.at = usize::MAX;
-                    }
-                    return Ok(());
-                }
+                Op::End => return Ok(()),
             }
         }
     }

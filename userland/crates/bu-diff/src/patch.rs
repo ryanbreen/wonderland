@@ -1,8 +1,8 @@
 //! Single-file text patches. Parsing and placement finish in memory, so
 //! a rejected or malformed hunk never leaves a partially written file.
-use super::{content, render::MISSING};
+use super::content;
 use std::{borrow::Cow, cell::Cell, ops::Range};
-use PatchError::Malformed;
+use Trouble::{Address, End, Line, Lost, Mark};
 
 mod merge;
 mod reject;
@@ -23,10 +23,52 @@ impl Default for PatchOptions {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatchError {
-    Malformed,
+    /// A line that no hunk can have, counted from zero.
+    Malformed(usize, Trouble),
+    /// There is no hunk.
+    Empty,
     Rejected(usize),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Line,
+    /// The blank line that stands for one after the end does not fit.
+    Lost,
+    Address,
+    End,
+    /// The line has to start with this.
+    Mark(&'static str),
+}
+impl PatchError {
+    /// What patch(1) says about `delta`, whose first line has the number `first`
+    /// in the whole input.
+    pub fn explain(&self, delta: &[u8], first: usize) -> Option<Vec<u8>> {
+        let &PatchError::Malformed(at, trouble) = self else {
+            return None;
+        };
+        let line = first + at;
+        let text = delta.split_inclusive(|&c| c == b'\n').nth(at);
+        let what = match trouble {
+            Trouble::Line => format!("malformed patch at line {line}: "),
+            Trouble::Lost => return Some(format!("malformed patch at line {line}:  \n").into()),
+            Trouble::Address => format!("missing line number at line {line}: "),
+            Trouble::End => return Some(b"unexpected end of file in patch".to_vec()),
+            Trouble::Mark(_) if text.is_none_or(|t| !t.ends_with(b"\n")) => {
+                let last = line - 1;
+                return Some(format!("unexpected end of file in patch at line {last}").into());
+            }
+            Trouble::Mark("---") => {
+                return Some(format!("'---' expected at line {line} of patch").into())
+            }
+            Trouble::Mark(mark) => {
+                let what = "followed by space or tab expected at line";
+                return Some(format!("'{mark}' {what} {line} of patch").into());
+            }
+        };
+        Some([what.as_bytes(), text.unwrap_or_default()].concat())
+    }
 }
 #[derive(Debug)]
 pub struct Placement {
@@ -65,83 +107,109 @@ struct Hunk<'a> {
     title: &'a [u8],
 }
 
-fn number(s: &[u8]) -> Result<usize> {
-    if s.is_empty() || !s.iter().all(u8::is_ascii_digit) {
-        return Err(Malformed);
+fn number(s: &[u8]) -> Option<usize> {
+    if !s.iter().all(u8::is_ascii_digit) {
+        return None;
     }
-    std::str::from_utf8(s)
-        .map_err(|_| Malformed)?
-        .parse()
-        .map_err(|_| Malformed)
+    std::str::from_utf8(s).ok()?.parse().ok()
 }
-fn pair(s: &[u8]) -> Result<(usize, Option<usize>)> {
+fn pair(s: &[u8]) -> Option<(usize, Option<usize>)> {
     let mut parts = s.splitn(2, |&x| x == b',');
-    Ok((
-        number(parts.next().ok_or(Malformed)?)?,
-        parts.next().map(number).transpose()?,
-    ))
+    let first = number(parts.next()?)?;
+    match parts.next() {
+        None => Some((first, None)),
+        Some(s) => Some((first, Some(number(s)?))),
+    }
 }
-fn span(s: &[u8]) -> Result<Range<usize>> {
+fn span(s: &[u8]) -> Option<Range<usize>> {
     let (start, count) = pair(s)?;
     let len = count.unwrap_or(1);
-    let first = start.checked_sub(usize::from(len != 0)).ok_or(Malformed)?;
-    Ok(first..first.checked_add(len).ok_or(Malformed)?)
+    let first = start.checked_sub(usize::from(len != 0))?;
+    Some(first..first.checked_add(len)?)
 }
-fn inclusive(s: &[u8], empty: bool) -> Result<Range<usize>> {
+fn inclusive(s: &[u8], empty: bool) -> Option<Range<usize>> {
     let (start, end) = pair(s)?;
     if empty && end.is_none() {
-        return Ok(start..start);
+        return Some(start..start);
     }
     let last = end.unwrap_or(start);
-    if start == 0 || start > last || empty {
-        return Err(Malformed);
-    }
-    Ok(start - 1..last)
+    (start != 0 && start <= last && !empty).then(|| start - 1..last)
 }
 
-type Input<'a> = std::iter::Peekable<std::vec::IntoIter<&'a [u8]>>;
-fn take<'a>(input: &mut Input<'a>) -> Result<&'a [u8]> {
-    // Only text lines have a carriage return that means something.
-    let line = input.next().ok_or(Malformed)?;
-    line.strip_suffix(b"\r\n")
-        .or_else(|| line.strip_suffix(b"\n"))
-        .ok_or(Malformed)
+/// The lines of a patch, and how many have been read.
+struct Input<'a> {
+    lines: Vec<&'a [u8]>,
+    at: usize,
 }
-fn data<'a>(input: &mut Input<'a>, prefix: &[u8]) -> Result<&'a [u8]> {
-    let s = input
-        .next()
-        .ok_or(Malformed)?
-        .strip_prefix(prefix)
-        .ok_or(Malformed)?;
-    if !s.ends_with(b"\n") {
-        return Err(Malformed);
+impl<'a> Input<'a> {
+    fn new(delta: &'a [u8]) -> Self {
+        let lines = split(delta);
+        Self { lines, at: 0 }
     }
-    if input.peek() == Some(&MISSING) {
-        input.next();
-        Ok(content(s))
+    fn peek(&self) -> Option<&'a [u8]> {
+        self.lines.get(self.at).copied()
+    }
+    /// The next line, unless the input ends before the line does.
+    fn next(&mut self) -> Option<&'a [u8]> {
+        let line = self.peek().filter(|s| s.ends_with(b"\n"))?;
+        self.at += 1;
+        Some(line)
+    }
+    /// An error about the line read last.
+    fn odd(&self, trouble: Trouble) -> PatchError {
+        PatchError::Malformed(self.at.saturating_sub(1), trouble)
+    }
+    fn line(&mut self) -> Result<&'a [u8]> {
+        self.next().ok_or(PatchError::Malformed(self.at, End))
+    }
+    /// A line that is no text, without its end. Only text lines have a carriage return
+    /// that means something.
+    fn take(&mut self) -> Result<&'a [u8]> {
+        let line = content(self.line()?);
+        Ok(line.strip_suffix(b"\r").unwrap_or(line))
+    }
+    /// Whether the line read last has no newline in the file. That can be said of the
+    /// `last` line of a file only.
+    fn bare(&mut self, last: bool) -> Result<bool> {
+        if !self.peek().is_some_and(|s| s.starts_with(b"\\ ")) {
+            return Ok(false);
+        }
+        self.at += 1;
+        if last {
+            Ok(true)
+        } else {
+            Err(self.odd(Line))
+        }
+    }
+}
+/// `line` as it is in the file, which has no newline after it when `bare` is set.
+fn text(line: &[u8], bare: bool) -> &[u8] {
+    if bare {
+        content(line)
     } else {
-        Ok(s)
+        line
     }
+}
+/// Add a line. A line that ended its own file without a newline gets one when there is
+/// text after it here.
+fn put(out: &mut Vec<u8>, line: &[u8]) {
+    if out.last().is_some_and(|&c| c != b'\n') && !line.is_empty() {
+        out.push(b'\n');
+    }
+    out.extend(line);
 }
 fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
-    let line = input.peek().copied().unwrap_or_default();
-    let heading = take(input)?;
-    let mut fields = heading.split(|&b| b == b' ');
-    if fields.next() != Some(b"@@") {
-        return Err(Malformed);
-    }
+    let line = input.peek().unwrap_or_default();
+    let heading = input.take()?;
+    let mut fields = heading.split(|&b| b == b' ').skip(1);
     let mut field = |sign| {
-        span(
-            fields
-                .next()
-                .and_then(|s| s.strip_prefix(&[sign]))
-                .ok_or(Malformed)?,
-        )
+        let range = fields.next().and_then(|s| s.strip_prefix(&[sign]));
+        range.and_then(span).ok_or(input.odd(Address))
     };
     let mut old = Side::new(field(b'-')?);
     let mut new = Side::new(field(b'+')?);
     if fields.next() != Some(b"@@") {
-        return Err(Malformed);
+        return Err(input.odd(Line));
     }
     let rest: usize = fields.map(|s| s.len() + 1).sum();
     let title = if rest == 0 {
@@ -149,48 +217,76 @@ fn unified<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
     } else {
         &content(line)[heading.len() - rest..]
     };
-    while old.rows.len() < old.range.len() || new.rows.len() < new.range.len() {
-        let tag = *input.peek().and_then(|s| s.first()).ok_or(Malformed)?;
-        let bare = matches!(tag, b'\n' | b'\t');
-        let line = data(
-            input,
-            if bare {
-                &[]
-            } else {
-                std::slice::from_ref(&tag)
-            },
-        )?;
-        match tag {
-            b' ' | b'\n' | b'\t' => {
-                old.rows.push((true, line));
-                new.rows.push((true, line));
+    let left = |side: &Side| side.range.len().saturating_sub(side.rows.len());
+    let full = |side: &Side| left(side) == 0;
+    let mut lost = false;
+    loop {
+        if full(&old) && full(&new) {
+            break;
+        }
+        // Mail can lose the blank lines at the end of a patch, or its last context.
+        let row = match input.next() {
+            Some(row) => row,
+            None if !lost && left(&old).max(left(&new)) > 3 => return Err(input.odd(End)),
+            None => {
+                lost = true;
+                b" \n"
             }
-            b'-' => old.rows.push((false, line)),
-            b'+' => new.rows.push((false, line)),
-            _ => return Err(Malformed),
+        };
+        let wrong = input.odd(if lost { Lost } else { Line });
+        let (tag, rest) = (row[0], &row[1..]);
+        let mut add = |sides: &mut [&mut Side<'a>], kept, line| {
+            if sides.iter().any(|s| full(s)) {
+                return Err(wrong);
+            }
+            let last = |s: &Side| s.rows.len() + 1 == s.range.len();
+            let line = text(line, input.bare(sides.iter().all(|s| last(s)))?);
+            sides.iter_mut().for_each(|s| s.rows.push((kept, line)));
+            Ok(())
+        };
+        match tag {
+            b' ' => add(&mut [&mut old, &mut new], true, rest)?,
+            // The blank at the start got lost.
+            b'\n' | b'\t' => add(&mut [&mut old, &mut new], true, row)?,
+            b'-' => add(&mut [&mut old], false, rest)?,
+            b'+' => add(&mut [&mut new], false, rest)?,
+            _ => return Err(wrong),
         }
     }
     Ok(Hunk { old, new, title })
 }
 
+/// The lines of one side of a normal hunk.
+fn rows<'a>(input: &mut Input<'a>, side: &mut Side<'a>, mark: &'static str) -> Result<()> {
+    for left in (1..=side.range.len()).rev() {
+        let missing = PatchError::Malformed(input.at, Mark(mark));
+        let rest = input.next().and_then(|s| s.strip_prefix(mark.as_bytes()));
+        let line = match rest.ok_or(missing)? {
+            // diff --suppress-blank-empty leaves the blank out.
+            b"\n" => b"\n",
+            [b' ' | b'\t', line @ ..] => line,
+            _ => return Err(missing),
+        };
+        side.rows.push((false, text(line, input.bare(left == 1)?)));
+    }
+    Ok(())
+}
 fn normal<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
-    let header = take(input)?;
-    let at = header
-        .iter()
-        .position(|b| b"acd".contains(b))
-        .ok_or(Malformed)?;
+    let header = input.take()?;
+    let at = header.iter().position(|b| b"acd".contains(b));
+    let at = at.ok_or(input.odd(Line))?;
     let cmd = header[at];
-    let mut old = Side::new(inclusive(&header[..at], cmd == b'a')?);
-    let mut new = Side::new(inclusive(&header[at + 1..], cmd == b'd')?);
-    for _ in old.range.clone() {
-        old.rows.push((false, data(input, b"< ")?));
+    let side = |s, empty| inclusive(s, empty).map(Side::new).ok_or(input.odd(Line));
+    let mut old = side(&header[..at], cmd == b'a')?;
+    let mut new = side(&header[at + 1..], cmd == b'd')?;
+    rows(input, &mut old, "<")?;
+    if cmd == b'c' {
+        let missing = PatchError::Malformed(input.at, Mark("---"));
+        if !matches!(input.take(), Ok(b"---")) {
+            return Err(missing);
+        }
     }
-    if cmd == b'c' && take(input)? != b"---" {
-        return Err(Malformed);
-    }
-    for _ in new.range.clone() {
-        new.rows.push((false, data(input, b"> ")?));
-    }
+    rows(input, &mut new, ">")?;
     Ok(Hunk {
         old,
         new,
@@ -200,34 +296,47 @@ fn normal<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
 
 fn context_side<'a>(input: &mut Input<'a>, old: bool) -> Result<Side<'a>> {
     let (head, tail, mark) = if old {
-        (b"*** ", b" ****", b"- ")
+        (b"*** ", b" ****", b'-')
     } else {
-        (b"--- ", b" ----", b"+ ")
+        (b"--- ", b" ----", b'+')
     };
-    let addr = take(input)?
-        .strip_prefix(head)
-        .and_then(|s| s.strip_suffix(tail))
-        .ok_or(Malformed)?;
-    let mut side = Side::new(inclusive(addr, addr == b"0")?);
-    while side.rows.len() < side.range.len() {
-        if matches!(input.peek().and_then(|s| s.first()), Some(b'\n' | b'\t')) {
-            side.rows.push((true, data(input, b"")?));
-            continue;
-        }
-        let Some(tag) = input.peek().and_then(|s| s.get(..2)) else {
-            break;
+    let addr = input.take()?.strip_prefix(head);
+    let addr = addr.and_then(|s| s.strip_suffix(tail));
+    let range = addr.and_then(|s| inclusive(s, s == b"0"));
+    let mut side = Side::new(range.ok_or(input.odd(Line))?);
+    while let Some(row) = input.peek().filter(|_| side.rows.len() < side.range.len()) {
+        // diff -T has a tab after a mark, and --suppress-blank-empty leaves out the blank
+        // before an empty line.
+        let (kept, line) = match row {
+            [b'\n' | b'\t', ..] => (true, row),
+            [b' ', b' ' | b'\t', line @ ..] => (true, line),
+            [c, rest @ ..] if *c == b'!' || *c == mark => match rest {
+                b"\n" => (false, rest),
+                [b' ' | b'\t', line @ ..] => (false, line),
+                _ => break,
+            },
+            _ => break,
         };
-        if tag != b"  " && tag != b"! " && tag != mark {
+        if input.next().is_none() {
             break;
         }
-        side.rows.push((tag == b"  ", data(input, tag)?));
+        let last = side.rows.len() + 1 == side.range.len();
+        side.rows.push((kept, text(line, input.bare(last)?)));
     }
     Ok(side)
 }
 fn context<'a>(input: &mut Input<'a>) -> Result<Hunk<'a>> {
-    let heading = take(input)?;
+    let heading = input.take()?;
     let mut old = context_side(input, true)?;
     let mut new = context_side(input, false)?;
+    // The context at the end of the input can be lost. The old lines still have it.
+    let lost = new.range.len().saturating_sub(new.rows.len());
+    if lost > 0 && !new.rows.is_empty() && input.peek().is_none() && old.rows.len() >= lost {
+        let rest = &old.rows[old.rows.len() - lost..];
+        if rest.iter().all(|r| r.0) {
+            new.rows.extend_from_slice(rest);
+        }
+    }
     // Context format omits the unchanged half. A lone number can
     // denote an empty range just after that line (zero context).
     fill(&mut old, &new);
@@ -249,42 +358,44 @@ fn split(s: &[u8]) -> Vec<&[u8]> {
 }
 
 fn parse(delta: &[u8]) -> Result<Vec<Hunk<'_>>> {
-    parse_lines(split(delta)).map(|(hunks, _)| hunks)
+    parse_lines(&mut Input::new(delta)).map(|(hunks, _)| hunks)
 }
 /// The number of bytes up to the end of the last hunk.
 pub fn extent(delta: &[u8]) -> Result<usize> {
-    let lines = split(delta);
-    let (_, used) = parse_lines(lines.clone())?;
-    Ok(lines[..used].iter().map(|s| s.len()).sum())
+    let mut input = Input::new(delta);
+    let (_, used) = parse_lines(&mut input)?;
+    Ok(input.lines[..used].iter().map(|s| s.len()).sum())
 }
-fn parse_lines(lines: Vec<&[u8]>) -> Result<(Vec<Hunk<'_>>, usize)> {
-    let count = lines.len();
+fn parse_lines<'a>(input: &mut Input<'a>) -> Result<(Vec<Hunk<'a>>, usize)> {
     let mut used = 0;
-    let mut input = lines.into_iter().peekable();
     let mut hunks = Vec::new();
-    while let Some(&s) = input.peek() {
+    while let Some(s) = input.peek() {
         let h = if s.starts_with(b"@@ ") {
-            unified(&mut input)?
+            unified(input)?
         } else if s.starts_with(b"***************") {
-            context(&mut input)?
+            if input.at + 1 == input.lines.len() && hunks.is_empty() {
+                return Err(PatchError::Empty);
+            }
+            context(input)?
         } else if s.first().is_some_and(u8::is_ascii_digit)
             && s.iter()
                 .all(|b| b.is_ascii_digit() || b",acd\n".contains(b))
         {
-            normal(&mut input)?
+            normal(input)?
         } else {
             // Skip surrounding prose, but never swallow another file,
             // a broken hunk header or surplus patch rows as a trailer.
+            input.at += 1;
+            let trailer = matches!(s, b"-- \n" | b"--\n");
             if s.starts_with(b"@@")
-                || (!hunks.is_empty()
-                    && s != b"-- \n"
+                || !hunks.is_empty()
+                    && !trailer
                     && (s.starts_with(b"diff ")
                         || s.starts_with(b"Index: ")
-                        || s.first().is_some_and(|c| b"+-*<>!\\ ".contains(c))))
+                        || b"+-*<>!\\".contains(&s[0]))
             {
-                return Err(Malformed);
+                return Err(input.odd(Line));
             }
-            input.next();
             continue;
         };
         if h.old.rows.len() != h.old.range.len()
@@ -293,13 +404,18 @@ fn parse_lines(lines: Vec<&[u8]>) -> Result<(Vec<Hunk<'_>>, usize)> {
             || h.old.rows.iter().chain(&h.new.rows).all(|r| r.0)
             || isize::try_from(h.old.range.end.max(h.new.range.end)).is_err()
         {
-            return Err(Malformed);
+            let trouble = if input.peek().is_none() && h.new.rows.len() < h.new.range.len() {
+                End
+            } else {
+                Line
+            };
+            return Err(input.odd(trouble));
         }
         hunks.push(h);
-        used = count - input.len();
+        used = input.at;
     }
-    if hunks.is_empty() && count > 0 {
-        return Err(Malformed);
+    if hunks.is_empty() && input.at > 0 {
+        return Err(PatchError::Empty);
     }
     Ok((hunks, used))
 }
@@ -485,7 +601,7 @@ pub fn apply_defined(
         };
         shift += h.new.rows.len() as isize - h.old.rows.len() as isize;
         for line in &src[cursor..p.start] {
-            result.bytes.extend(*line);
+            put(&mut result.bytes, line);
         }
         // Only trailing context dropped by fuzz can extend beyond EOF.
         let missing = h.old.rows.len().saturating_sub(src.len() - p.start);
@@ -508,14 +624,14 @@ pub fn apply_defined(
                 reject::Group::Kept(a, _) => {
                     src[p.start + a.start..p.start + a.end]
                         .iter()
-                        .for_each(|s| result.bytes.extend(*s));
+                        .for_each(|s| put(&mut result.bytes, s));
                     continue;
                 }
                 reject::Group::Changed(a, b) => (a, &h.new.rows[b]),
             };
             let was = &src[p.start + was.start..p.start + was.end];
             let Some(name) = define else {
-                now.iter().for_each(|r| result.bytes.extend(r.1));
+                now.iter().for_each(|r| put(&mut result.bytes, r.1));
                 continue;
             };
             let word: &[u8] = if was.is_empty() {
@@ -524,11 +640,11 @@ pub fn apply_defined(
                 b"#ifndef "
             };
             directive(&mut result.bytes, &[word, name]);
-            was.iter().for_each(|s| result.bytes.extend(*s));
+            was.iter().for_each(|s| put(&mut result.bytes, s));
             if !was.is_empty() && !now.is_empty() {
                 directive(&mut result.bytes, &[b"#else"]);
             }
-            now.iter().for_each(|r| result.bytes.extend(r.1));
+            now.iter().for_each(|r| put(&mut result.bytes, r.1));
             directive(&mut result.bytes, &[b"#endif"]);
         }
         cursor = p.start + h.old.rows.len();
@@ -536,7 +652,7 @@ pub fn apply_defined(
         result.hunks.push(p);
     }
     for line in &src[cursor..] {
-        result.bytes.extend(*line);
+        put(&mut result.bytes, line);
     }
     Ok(Partial {
         applied: result,
@@ -555,46 +671,134 @@ fn directive(out: &mut Vec<u8>, words: &[&[u8]]) {
     out.push(b'\n');
 }
 
-/// Interpret only diff -e's edit vocabulary. No external editor or shell.
-/// Scripts lack deleted text and hence cannot be reversed.
+/// Interpret only the edit vocabulary of diff -e and diff3 -e. No external editor or shell.
+/// Scripts lack deleted text and hence cannot be reversed. Other lines are text around the
+/// script, such as the header of a mail, unless ed would change the text for them.
 pub fn apply_ed<'a>(source: &'a [u8], script: &'a [u8]) -> Result<Vec<u8>> {
     let mut text = split(source);
-    let mut input = split(script).into_iter().peekable();
-    let mut current = 0;
-    while input.peek().is_some() {
-        let cmd = take(&mut input)?;
-        if cmd == b"s/.//" && current > 0 && text.get(current - 1) == Some(&b"..\n".as_slice()) {
-            text[current - 1] = b".\n";
-            continue;
-        }
-        // diff -e never writes, but a script made by hand ends this way.
-        if matches!(cmd, b"w" | b"q" | b"wq") {
-            continue;
-        }
-        let (&op, addr) = cmd.split_last().ok_or(Malformed)?;
-        if !b"acd".contains(&op) {
-            return Err(Malformed);
-        }
-        let range = if cmd == b"a" {
-            current..current
-        } else {
-            inclusive(addr, op == b'a')?
+    let mut input = Input::new(script);
+    // The current line, counted from one.
+    let mut current = 0_usize;
+    let (mut found, mut known) = (false, true);
+    while input.peek().is_some_and(|s| s.ends_with(b"\n")) {
+        let cmd = input.take()?;
+        let digits = |c: &u8| c.is_ascii_digit() || *c == b',';
+        let (addr, op) = cmd.split_at(cmd.iter().take_while(|c| digits(c)).count());
+        let shape = match op {
+            [b'a' | b'c' | b'd' | b'i'] => found || !addr.is_empty(),
+            b"s/.//" | b"s/^\\.//" => found || !addr.is_empty(),
+            _ => false,
         };
+        if !shape {
+            if changes_text(cmd) {
+                return Err(input.odd(Line));
+            }
+            known = false;
+            continue;
+        }
+        if addr.is_empty() && !known {
+            // The line that it is about is not known.
+            return Err(input.odd(Line));
+        }
+        (found, known) = (true, true);
+        let op = op[0];
+        // Text can go before the first line, and after line 0.
+        let range = match (addr, op) {
+            (b"", b'a' | b'i') => Some(current..current),
+            (b"", _) => current.checked_sub(1).map(|start| start..current),
+            _ if op == b'a' => pair(addr).map(|(n, last)| last.unwrap_or(n)).map(|n| n..n),
+            (b"0", b'i') => Some(0..0),
+            _ => inclusive(addr, false),
+        };
+        let mut range = range.ok_or(input.odd(Line))?;
         if range.end > text.len() {
-            return Err(Malformed);
+            return Err(input.odd(Line));
+        }
+        let asked = range.end;
+        if op == b'i' {
+            range.end = range.end.saturating_sub(1);
+            range.start = range.end;
+        }
+        if op == b's' {
+            let dots = cmd.ends_with(b"\\.//");
+            let mut last = None;
+            for (n, line) in text[range.clone()].iter_mut().enumerate() {
+                let bare = content(line);
+                if if dots {
+                    bare.starts_with(b".")
+                } else {
+                    !bare.is_empty()
+                } {
+                    let first = std::str::from_utf8(bare).ok();
+                    let first = first.and_then(|s| s.chars().next());
+                    *line = line.split_at(first.map_or(1, char::len_utf8)).1;
+                    last = Some(range.start + n + 1);
+                }
+            }
+            // ed ends a script here too.
+            current = last.ok_or(input.odd(Line))?;
+            continue;
         }
         let mut rows = Vec::new();
         if op != b'd' {
             loop {
-                let line = input.next().ok_or(Malformed)?;
+                let line = input.peek().ok_or(input.odd(End))?;
+                input.at += 1;
                 if line == b".\n" {
                     break;
                 }
                 rows.push(line);
             }
         }
-        current = range.start + rows.len();
+        let after = range.start + rows.len();
+        let none = rows.is_empty();
         text.splice(range, rows);
+        current = match op {
+            b'i' if none => asked,
+            // A line that goes leaves the next one current.
+            b'c' | b'd' if none => (after + 1).min(text.len()),
+            _ => after,
+        };
     }
-    Ok(text.concat())
+    if !found {
+        return Err(PatchError::Empty);
+    }
+    // An editor always ends the last line.
+    let mut bytes = text.concat();
+    if bytes.last().is_some_and(|&c| c != b'\n') {
+        bytes.push(b'\n');
+    }
+    Ok(bytes)
+}
+/// Whether ed would change the text for a line that is none of the commands above. To pass
+/// over it would give other text than the script is for.
+fn changes_text(line: &[u8]) -> bool {
+    // A line that a pattern or a number finds.
+    let rest = match line {
+        [mark @ (b'/' | b'?'), rest @ ..] => match rest.iter().position(|c| c == mark) {
+            Some(end) => &rest[end + 1..],
+            None => return false,
+        },
+        _ => line,
+    };
+    let part = |c: &u8| c.is_ascii_digit() || b".$,;+-%".contains(c);
+    let (addr, op) = rest.split_at(rest.iter().take_while(|c| part(c)).count());
+    let given = rest.len() < line.len() || addr.iter().any(|c| !b"+-;".contains(c));
+    let Some((&letter, rest)) = op.split_first() else {
+        return false;
+    };
+    // The delimiter stands at least twice.
+    let twice = || {
+        let mark = rest.first().filter(|c| c.is_ascii_punctuation());
+        mark.is_some_and(|mark| rest[1..].contains(mark))
+    };
+    match letter {
+        b's' if rest.is_empty() => given,
+        b's' => (given || rest[0] == b'/') && twice(),
+        b'g' | b'v' | b'G' | b'V' => rest.first() == Some(&b'/') && twice() || given && twice(),
+        b'a' | b'c' | b'd' | b'i' | b'j' => given && rest.iter().all(|c| b"lnp".contains(c)),
+        b'm' | b't' => given && rest.iter().all(part),
+        b'r' => given && (rest.is_empty() || rest.starts_with(b" ")),
+        _ => false,
+    }
 }

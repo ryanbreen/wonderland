@@ -251,7 +251,11 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
             "show-c-function" | "show-function-line" | "ignore-matching-lines" => {
                 let re = Regex::new_bytes(
                     if o.name == "show-c-function" {
-                        b"^[a-zA-Z_$]"
+                        if posix_locale("LC_CTYPE") {
+                            b"^[a-zA-Z_$]"
+                        } else {
+                            b"^[[:alpha:]_$]"
+                        }
                     } else {
                         raw.as_bytes()
                     },
@@ -410,6 +414,13 @@ fn special(m: &fs::Metadata) -> bool {
     !m.is_file() && !m.is_dir() && !m.is_symlink()
 }
 
+/// Whether standard input is open, and nothing of it has been read. Only then
+/// is it equal to a file because it is that file.
+fn whole_input() -> bool {
+    use io::Seek;
+    bu_sys::stdin_file().is_ok_and(|mut f| f.stream_position().unwrap_or(0) == 0)
+}
+
 /// What a report calls a file of this type.
 fn kind(m: &fs::Metadata) -> &'static str {
     let t = m.file_type();
@@ -432,6 +443,14 @@ fn kind(m: &fs::Metadata) -> &'static str {
     }
 }
 
+fn posix_locale(category: &str) -> bool {
+    ["LC_ALL", category, "LANG"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .is_none_or(|value| value == "C" || value == "POSIX")
+}
+
 fn output_error(e: io::Error) -> String {
     format!("standard output: {}", bu_diag::file_error(&e))
 }
@@ -443,7 +462,10 @@ impl Job<'_> {
         self.p.options.iter().rev().find(|o| o.name == key)?.value
     }
     fn metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
-        if self.has("no-dereference") {
+        if path == Path::new("-") {
+            use std::os::fd::AsFd;
+            fs::File::from(io::stdin().as_fd().try_clone_to_owned()?).metadata()
+        } else if self.has("no-dereference") {
             fs::symlink_metadata(path)
         } else {
             fs::metadata(path)
@@ -459,7 +481,8 @@ impl Job<'_> {
         out: &mut impl Write,
     ) -> Result<u8> {
         let root = present.is_none();
-        let (a, b) = (left.as_os_str().as_bytes(), right.as_os_str().as_bytes());
+        let names = [left, right].map(|path| path.as_os_str().as_bytes());
+        let [a, b] = names;
         let mut info = [left, right].map(|path| Some(self.metadata(path)));
         match present {
             // Only what a directory lacks may stand for an empty file. A name
@@ -471,13 +494,13 @@ impl Job<'_> {
             }
             None => {
                 let found = info.each_ref().map(|m| matches!(m, Some(Ok(_))));
-                for (i, name) in [a, b].into_iter().enumerate() {
+                for i in 0..2 {
                     let empty =
                         self.has("new-file") || i == 0 && self.has("unidirectional-new-file");
                     info[i].take_if(|m| {
                         let gone = matches!(m, Err(e) if e.kind() == io::ErrorKind::NotFound);
                         let other = [a, b][1 - i] == b"-" || found[1 - i];
-                        name == b"-" || gone && empty && other
+                        gone && empty && other
                     });
                 }
             }
@@ -495,6 +518,13 @@ impl Job<'_> {
         if failed {
             return Ok(2);
         }
+        // The messages call the files by their labels.
+        let mut labels = self.p.options.iter().filter(|o| o.name == "label");
+        let [a, b] = [a, b].map(|name| {
+            let label = labels.next().and_then(|o| o.value);
+            label.map_or(name, OsStrExt::as_bytes).to_vec()
+        });
+        let (a, b) = (a.as_slice(), b.as_slice());
         let da = ma.as_ref().is_some_and(fs::Metadata::is_dir);
         let db = mb.as_ref().is_some_and(fs::Metadata::is_dir);
         let emit = |out: &mut dyn Write, parts: &[&[u8]]| {
@@ -513,7 +543,8 @@ impl Job<'_> {
         if let (Some(ma), Some(mb)) = (&ma, &mb) {
             // A file is equal to itself, and only a format that shows what is
             // common needs to read it.
-            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino());
+            same = (ma.dev(), ma.ino()) == (mb.dev(), mb.ino())
+                && ((names[0] == b"-") == (names[1] == b"-") || whole_input());
             // So is a device that has two names.
             let device = |m: &fs::Metadata| {
                 let t = m.file_type();
@@ -552,7 +583,16 @@ impl Job<'_> {
                 return Err("-D option not supported with directories".into());
             }
             if !root && !self.has("recursive") {
-                emit(out, &[b"Common subdirectories: ", a, b" and ", b, b"\n"])?;
+                emit(
+                    out,
+                    &[
+                        b"Common subdirectories: ",
+                        names[0],
+                        b" and ",
+                        names[1],
+                        b"\n",
+                    ],
+                )?;
                 return Ok(0);
             }
             let ids: HashSet<_> = [&ma, &mb]
@@ -603,17 +643,15 @@ impl Job<'_> {
                     | "ignore-trailing-space"
             )
         });
-        let script = matches!(self.format, Format::Ed | Format::ForwardEd) && !brief;
+        let script = matches!(self.format, Format::Ed | Format::ForwardEd) && !(brief && exact);
         let report = |out: &mut dyn Write, different: bool| -> Result<u8> {
             if different {
-                let prefix = if ma.as_ref().is_some_and(fs::Metadata::is_symlink)
-                    && mb.as_ref().is_some_and(fs::Metadata::is_symlink)
-                {
-                    "Symbolic links"
+                let (prefix, a, b) = if link(&ma) && link(&mb) {
+                    ("Symbolic links", names[0], names[1])
                 } else if brief {
-                    "Files"
+                    ("Files", a, b)
                 } else {
-                    "Binary files"
+                    ("Binary files", a, b)
                 };
                 emit(
                     out,
@@ -686,13 +724,11 @@ impl Job<'_> {
         // Scripts compare complete lines, but report each missing newline.
         let mut incomplete = false;
         if script {
-            for (path, data) in [(left, &mut x), (right, &mut y)] {
+            for (name, data) in [(a, &mut x), (b, &mut y)] {
                 if !data.is_empty() && !data.ends_with(b"\n") {
                     let mut stderr = io::stderr().lock();
                     stderr.write_all(b"diff: ").map_err(err)?;
-                    stderr
-                        .write_all(path.as_os_str().as_encoded_bytes())
-                        .map_err(err)?;
+                    stderr.write_all(name).map_err(err)?;
                     stderr
                         .write_all(b": No newline at end of file\n\n")
                         .map_err(err)?;
@@ -734,12 +770,18 @@ impl Job<'_> {
                 tab_width: (self.has("ignore-tab-expansion") && !self.has("ignore-trailing-space"))
                     .then_some(self.tab),
                 trim_end: self.has("ignore-trailing-space"),
-                horizon: self.raw("horizon-lines").and_then(count),
+                horizon: self.raw("horizon-lines").and_then(count).unwrap_or(0).max(
+                    match self.format {
+                        Format::Context(n) | Format::Unified(n) => n,
+                        _ => 0,
+                    },
+                ),
             },
         );
         let different = d.different();
         if brief {
-            return report(out, different);
+            let status = report(out, different)?;
+            return Ok(if incomplete { 2 } else { status });
         }
         {
             let mut bytes = self.render(&d, left, right);
@@ -748,14 +790,7 @@ impl Job<'_> {
             }
             // Two columns are announced even where they are empty.
             if !root && !self.has("paginate") && (columns || !bytes.is_empty()) {
-                let mut labels = self
-                    .p
-                    .options
-                    .iter()
-                    .filter(|o| o.name == "label")
-                    .filter_map(|o| o.value.map(OsStrExt::as_bytes));
-                let left = header_path(labels.next().unwrap_or(a));
-                let right = header_path(labels.next().unwrap_or(b));
+                let (left, right) = (header_path(a), header_path(b));
                 emit(out, &[&self.header, b" ", &left, b" ", &right, b"\n"])?;
             }
             out.write_all(&bytes).map_err(output_error)?;

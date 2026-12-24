@@ -1408,6 +1408,19 @@
         "--help"
       ],
       "source": "manual"
-    }
+    },
+    {"id": "skips-junk", "argv": ["-it", "-I", "new.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "skips-junk-binary", "argv": ["-it", "-H", "bin", "-I", "bin.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "skips-junk-extract", "argv": ["-iv", "-D", "dest", "-I", "new.cpio"], "source": "gnu", "fixture": "junk", "tree": ["dest"]},
+    {"id": "junk-other-format", "argv": ["-it", "-H", "odc", "-I", "new.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "junk-only", "argv": ["-it", "-I", "none.cpio"], "source": "gnu", "fixture": "junk"},
+    {"id": "append-past-junk", "argv": ["-oAO", "a.cpio", "-H", "newc", "--reproducible", "-R", "0:0"], "source": "gnu", "fixture": "damaged-member", "tree": ["a.cpio"]},
+    {"id": "locked-directory", "argv": ["-id", "-D", "o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "locked-directory"},
+    {"id": "newer-verbose", "argv": ["-iv"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "newer-verbose", "tree": ["s"]},
+    {"id": "pass-dot-names", "argv": ["-pv", "o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "pass-dot-names"},
+    {"id": "rename-batch", "argv": ["-i", "--rename-batch-file=names"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "rename-batch", "tree": ["s", "r"]},
+    {"id": "wrong-checksum", "argv": ["-i"], "source": "manual", "env": {"LC_ALL": "C"}, "tree": ["s"]},
+    {"id": "devices", "argv": ["-itvn"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "verify-names", "argv": ["-iv", "--only-verify-crc"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

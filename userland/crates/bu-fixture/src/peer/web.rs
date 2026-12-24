@@ -500,6 +500,8 @@ struct Reply {
     last: bool,
     /// Over HTTP/2, reset the stream after the body instead of its end.
     cut: bool,
+    /// Over HTTP/2, a field follows the body.
+    after: bool,
 }
 /// DNS over HTTPS (RFC 8484), for a client that asks as it should. All the names
 /// are at 127.0.0.1, but those of missing.test and of broken.test.
@@ -527,6 +529,7 @@ fn names(request: &Request, body: &[u8]) -> Reply {
         body: Vec::new(),
         last: false,
         cut: false,
+        after: false,
     };
     let Some((name, end, kind)) = asked else {
         reply.status = 400;
@@ -579,6 +582,7 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             kind: "",
             body: format!("refused {}\n", way.requests).into_bytes(),
             cut: false,
+            after: false,
         }));
     }
     let (version, _) = way.tag;
@@ -606,6 +610,7 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             .into_bytes(),
         last: request.target == "/last",
         cut: request.target == "/cut",
+        after: request.target == "/after",
     };
     match &request.target[..] {
         // Some servers give up on a connection just when it is used again.
@@ -778,9 +783,14 @@ fn two_requests(
         if !bare {
             let mut parts = reply.body.chunks(16384).peekable();
             while let Some(part) = parts.next() {
-                let last = parts.peek().is_none() && !reply.cut;
+                let last = parts.peek().is_none() && !(reply.cut || reply.after);
                 h2::frame(&mut out, h2::DATA, u8::from(last) * h2::END, id, part);
             }
+        }
+        if reply.after && !bare {
+            let mut block = Vec::new();
+            hpack::encode(&mut block, b"after", b"all");
+            h2::frame(&mut out, h2::HEADERS, h2::END | h2::END_HEADERS, id, &block);
         }
         if reply.cut {
             // INTERNAL_ERROR (RFC 9113 section 7).

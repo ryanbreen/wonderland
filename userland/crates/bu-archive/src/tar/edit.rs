@@ -11,6 +11,11 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Times(BTreeMap<Vec<u8>, (i64, i64)>);
 impl Times {
+    pub(crate) fn holds(&self, name: &[u8]) -> bool {
+        self.0.contains_key(name)
+    }
+
+
     pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
         self.0
             .get(name)
@@ -42,6 +47,8 @@ fn input<R: Read>(source: R) -> Input<R> {
     Input {
         inner: source,
         pos: 0,
+        header: 0,
+        reach: 0,
     }
 }
 
@@ -119,14 +126,14 @@ pub(crate) fn missing(name: &[u8], action: &str) -> Result<io::Error> {
 pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Result<io::Error> {
     let mut err = io::stderr().lock();
     err.write_all(b"tar: ")?;
-    err.write_all(name)?;
+    err.write_all(&reporting::named(name))?;
     writeln!(err, ": {message}")?;
-    Ok(bad("Exiting with failure status due to previous errors"))
+    Ok(bad(FAILED))
 }
 
 fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result<()> {
     let mut w = Output {
-        inner: file,
+        inner: standard::Sink::new(o, file),
         pos,
         failed: false,
     };
@@ -373,7 +380,8 @@ pub(crate) fn run(
     if o.op == b'A' {
         concatenate(o, dest, &mut file, pos)
     } else {
-        create::archive(o, Some(dest), &mut file, pos, &previous, None, rejected)
+        let mut sink = standard::Sink::new(o, &mut file);
+        create::archive(o, Some(dest), &mut sink, pos, &previous, None, rejected)
     }?;
     if o.verify {
         *status = compare::verify(o, &mut file)?;

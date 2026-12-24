@@ -62,32 +62,41 @@ fn inserted_block_preserves_unchanged_lines() {
 }
 
 #[test]
-fn minimal_overrides_the_large_file_cutoff() {
+fn swapped_blocks_keep_the_longer_one() {
     // Swapping the outer blocks makes the center row a tempting split.
-    // A shortest script keeps the longer block instead.
-    let left = "left\n".repeat(150);
-    let right = "right\n".repeat(200);
-    let a = format!("{left}center\n{right}");
-    let b = format!("{right}center\n{left}");
-    for (minimal, speed_large_files) in [(false, false), (true, true), (false, true)] {
+    // A shortest script keeps the longer block instead, and Debian 13's diff 3.10
+    // gives it here with and without --minimal and --speed-large-files.
+    for (left, right, minimal, speed_large_files) in [
+        (150, 200, false, false),
+        (150, 200, false, true),
+        (150, 200, true, true),
+        // Past the search budget, which --minimal overrides.
+        (200, 260, true, false),
+        (200, 260, true, true),
+    ] {
+        let shortest = 2 * (left + 1);
+        let left = "left\n".repeat(left);
+        let right = "right\n".repeat(right);
+        let a = format!("{left}center\n{right}");
+        let b = format!("{right}center\n{left}");
         let options = Options {
             minimal,
             speed_large_files,
             ..Default::default()
         };
         let d = compare(a.as_bytes(), b.as_bytes(), &options);
-        if minimal || !speed_large_files {
-            assert_eq!(d.distance(), 302);
-        } else {
-            let patch = d.render(Format::Unified(3), [b"a", b"b"], false).unwrap();
-            assert!(patch.split(|&c| c == b'\n').any(|line| line == b" center"));
-            assert_eq!(
-                apply(a.as_bytes(), &patch, PatchOptions::default())
-                    .unwrap()
-                    .bytes,
-                b.as_bytes()
-            );
-        }
+        assert_eq!(
+            d.distance(),
+            shortest,
+            "minimal={minimal}, fast={speed_large_files}"
+        );
+        let patch = d.render(Format::Unified(3), [b"a", b"b"], false).unwrap();
+        assert_eq!(
+            apply(a.as_bytes(), &patch, PatchOptions::default())
+                .unwrap()
+                .bytes,
+            b.as_bytes()
+        );
     }
 }
 
@@ -203,10 +212,8 @@ fn patch_envelope() {
     );
     for tail in ["@@ broken\n", "--- other\n+++ file\n", "+extra\n"] {
         let malformed = format!("@@ -1 +1 @@\n-a\n+b\n{tail}");
-        assert_eq!(
-            apply(b"a\n", malformed.as_bytes(), PatchOptions::default()).unwrap_err(),
-            PatchError::Malformed
-        );
+        let error = apply(b"a\n", malformed.as_bytes(), PatchOptions::default()).unwrap_err();
+        assert!(matches!(error, PatchError::Malformed(3, _)));
     }
 }
 
@@ -279,5 +286,59 @@ fn merge_places_each_change() {
         let merged = merge(source.as_bytes(), delta.as_bytes(), false, false, false).unwrap();
         assert_eq!(String::from_utf8(merged.bytes).unwrap(), expected);
         assert_eq!(merged.hunks, [outcomes]);
+    }
+}
+
+/// Each letter is one line of a file: `A` is one that the other file lacks, `M` one that it
+/// holds once, and `F` one that it holds 6 times, all in their places. An `f` is an `F`
+/// that Debian 13's diff 3.10 reports as changed, whichever file is the first.
+#[test]
+fn frequent_lines_are_set_aside_where_the_original_does() {
+    for pattern in [
+        "MAAFAAFAAM",
+        "MAAAfAAAM",
+        "AAAFFAAAAAAAAAA",
+        "AAAffAAAAAAAAAAA",
+        "AAAAAAAFFFAAAAAAA",
+        "AAAAFAFAFAFAAAA",
+        "AAAAfAfAfAfAAAAA",
+        "FFAAFAAFAAAfAAAAAAAAAAAA",
+        "AFAFAFAAFAAAAAfAAAAAAAAAAAAAAAAAAAAA",
+        "AFAFAFAFAfAAAAAAAAAAfAAAfAfAAAAAAAAA",
+        "MFMFFM",
+        "AAAAfAAAAMAAAAfAAAA",
+    ] {
+        for (copies, minimal) in [(6, false), (5, false), (6, true)] {
+            let mut one = String::new();
+            let mut many = String::new();
+            for (i, c) in pattern.to_ascii_uppercase().chars().enumerate() {
+                let line = format!("{c}{i}\n");
+                one += &line;
+                many += &match c {
+                    'F' => line.repeat(copies),
+                    'M' => line,
+                    _ => format!("other{i}\n"),
+                };
+            }
+            let options = Options {
+                minimal,
+                ..Default::default()
+            };
+            for (a, b) in [(&one, &many), (&many, &one)] {
+                let diff = compare(a.as_bytes(), b.as_bytes(), &options);
+                let mut seen = pattern.to_ascii_uppercase().into_bytes();
+                for (old, new) in diff.edits() {
+                    let changed = if std::ptr::eq(a, &one) { old } else { new };
+                    seen[changed].make_ascii_lowercase();
+                }
+                let set_aside = copies == 6 && !minimal;
+                let expected = if set_aside {
+                    pattern.replace('A', "a")
+                } else {
+                    pattern.to_ascii_uppercase().replace('A', "a")
+                };
+                assert_eq!(String::from_utf8(seen).unwrap(), expected);
+            }
+        }
     }
 }

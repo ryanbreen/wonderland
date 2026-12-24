@@ -1,0 +1,2 @@
+LS_COLORS='di=1\:2\=3:*.a\=b=4:ln=5:';
+export LS_COLORS
