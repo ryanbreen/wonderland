@@ -72,6 +72,7 @@
     {"id": "bad-unit", "argv": ["-Bx", "."], "source": "gnu"},
     {"id": "zero-unit", "argv": ["--block-size=0", "."], "source": "gnu"},
     {"id": "unit-suffix", "argv": ["-B1x", "."], "source": "gnu"},
-    {"id": "missing-file", "argv": ["missing", "--output=file", "."], "source": "gnu"}
+    {"id": "missing-file", "argv": ["missing", "--output=file", "."], "source": "gnu"},
+    {"id": "zero-count", "argv": ["-B0K", "."], "source": "gnu"}
   ]
 }

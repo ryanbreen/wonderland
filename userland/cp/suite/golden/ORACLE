@@ -50,3 +50,13 @@ bad-update	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa
 missing-parent	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
 not-a-target	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
 two-into-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+backup-through-link	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+into-its-directory	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+drop-mode-short	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+drop-all-short	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+clone-device	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+clone-sparse	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+parents-same-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+same-name-elsewhere	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+directory-twice	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
+link-twice	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3

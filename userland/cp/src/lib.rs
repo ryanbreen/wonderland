@@ -117,16 +117,14 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
             quote(src),
             quote(dst)
         ));
-        if action == bu_copy::Action::CrossDevice {
-            reports.line(format_args!("removed {}", quote(src)))
-        }
     })
 }
-fn preserve(p: &mut Preserve, list: &str, enable: bool) -> Result<(), String> {
+fn preserve(opts: &mut Options, list: &str, enable: bool) -> Result<(), String> {
+    let p = &mut opts.preserve;
     let option = if enable { "--preserve" } else { "--no-preserve" };
     for part in list.split(',') {
         match choose(option, part, PRESERVE)? {
-            "mode" => p.mode = enable,
+            "mode" => (p.mode, opts.default_mode) = (enable, !enable),
             "ownership" => p.ownership = enable,
             "timestamps" => p.timestamps = enable,
             "links" => p.links = enable,
@@ -135,7 +133,8 @@ fn preserve(p: &mut Preserve, list: &str, enable: bool) -> Result<(), String> {
                     Preserve::ALL
                 } else {
                     Preserve::default()
-                }
+                };
+                opts.default_mode = !enable;
             }
             _ if !enable => (),
             name => return Err(format!("cannot preserve {name}")),
@@ -350,16 +349,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             "p" | "preserve" | "no-preserve" => {
                 if let Err(e) = preserve(
-                    &mut opts.preserve,
+                    &mut opts,
                     val.unwrap_or("mode,ownership,timestamps"),
                     o.name != "no-preserve",
                 ) {
                     return d.usage(e, 1);
-                }
-                if o.name == "no-preserve" {
-                    opts.default_mode |= s.split(',').any(|part| matches!(part, "mode" | "all"));
-                } else if opts.preserve.mode {
-                    opts.default_mode = false;
                 }
             }
             "parents" => parents = true,
@@ -467,6 +461,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             _ => unreachable!(),
         }
+    }
+    if opts.clone && opts.sparse != Sparse::Auto {
+        return d.usage("--reflink can be used only with --sparse=auto", 1);
     }
     let mut files = parsed.operands;
     if files.is_empty() {
@@ -631,8 +628,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         });
         match result {
             Ok(_) if declined => status = ExitCode::FAILURE,
-            Ok(bu_copy::Outcome::Repeated) => {
-                let kind = if src.is_dir() { "directory" } else { "file" };
+            Ok(bu_copy::Outcome::Repeated { directory }) => {
+                let kind = if directory { "directory" } else { "file" };
                 let name = quote(src);
                 d.error(
                     format!("warning: source {kind} {name} specified more than once"),

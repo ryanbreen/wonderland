@@ -207,6 +207,16 @@
     {"id": "bad-update", "argv": ["--update=x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "missing-parent", "argv": ["tree/data", "no/such"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
     {"id": "not-a-target", "argv": ["-t", "old", "tree/data"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
-    {"id": "two-into-file", "argv": ["tree/data", "filelink", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}}
+    {"id": "two-into-file", "argv": ["tree/data", "filelink", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
+    {"id": "backup-through-link", "argv": ["-bf", "config", "config"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["config", "config~", "victim"]},
+    {"id": "into-its-directory", "argv": ["-RT", "src", "src/new"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["src"]},
+    {"id": "drop-mode-short", "argv": ["--no-preserve=m", "script", "copy"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["copy"]},
+    {"id": "drop-all-short", "argv": ["-p", "--no-preserve=a", "script", "copy"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["copy"]},
+    {"id": "clone-device", "argv": ["--reflink=always", "/dev/null", "victim"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}},
+    {"id": "clone-sparse", "argv": ["--reflink=always", "--sparse=always", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "parents-same-file", "argv": ["--parents", "tree/data", "treelink/data", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "same-name-elsewhere", "argv": ["tree/data", "treelink/data", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "directory-twice", "argv": ["-r", "src", "src/.", "out"], "source": "gnu", "fixture": "itself", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "link-twice", "argv": ["-P", "filelink", "./filelink", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}}
   ]
 }
