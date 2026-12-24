@@ -6,7 +6,10 @@ zip package in `golden/ORACLE`.
 The interface follows
 [zip(1)](https://manpages.debian.org/trixie/zip/zip.1.en.html), and the archives
 [PKWARE APPNOTE 6.3.10](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
-Rows that list an archive in `tree` compare it byte for byte. They use `-X` and files
+`force-zip64` lists no archive: with `-fz` we give the central record both sizes in its
+ZIP64 field, and the reference only one.
+Rows that list an archive in `tree` compare it byte for byte.
+ They use `-X` and files
 too small to compress, so that no time zone, owner, or encoder shows. `deflate`,
 `stream`, and `fast` record our own bytes after the reference's unzip has read them.
 

@@ -62,7 +62,9 @@ The PATH of root and of other users in a login shell. ENV_SUPATH wins over ENV_R
 .B ALWAYS_SET_PATH
 With yes, these items also set PATH without \-\-login. With no, the default, they do not.
 .PP
-FAIL_DELAY, the seconds to wait after a refusal (2), and UMASK, the umask of a login shell (022), come from /etc/login.defs alone.
+FAIL_DELAY, the seconds to wait after a refusal (2), and UMASK, come from /etc/login.defs alone.
+.PP
+UMASK is the umask of the shell, in octal. Without it the shell keeps the umask of su. An item umask=NUMBER between the commas of the user's comment field in /etc/passwd comes first. Where the primary group of a user other than root has the name of the user, the group then gets the bits of the owner in a umask that is not from that item: 022 becomes 002. runuser(1) leaves the umask as it is.
 .SH EXIT STATUS
 The status of the shell or command, 128 plus the signal number if a signal ended it, 126 if it cannot run, 127 if it does not exist, or 1 if su itself failed.
 .SH FILES

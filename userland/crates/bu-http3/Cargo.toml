@@ -1,0 +1,21 @@
+[package]
+name = "bu-http3"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[features]
+fixture = ["bu-quic/fixture", "bu-tls/fixture"]
+
+[dependencies]
+bu-http = { path = "../bu-http" }
+bu-quic = { path = "../bu-quic" }
+bu-tls = { path = "../bu-tls" }
+
+[dev-dependencies]
+bu-quic = { path = "../bu-quic", features = ["fixture"] }
+bu-tls = { path = "../bu-tls", features = ["fixture"] }
+
+[lints]
+workspace = true

@@ -111,6 +111,9 @@
     {"id": "scriptout-append-missing", "argv": ["-w", "absent/x"], "source": "gnu"},
     {"id": "scriptout-missing-bytes", "argv": ["-W", {"hex": "61ff622f78"}], "source": "gnu"},
     {"id": "scriptout", "argv": ["-s", "-W", "rec", "doc"], "fixture": "record", "source": "gnu", "tree": ["rec", "doc"]},
-    {"id": "scriptout-append", "argv": ["-s", "-w", "rec", "doc"], "fixture": "record", "source": "gnu", "tree": ["rec", "doc"]}
+    {"id": "scriptout-append", "argv": ["-s", "-w", "rec", "doc"], "fixture": "record", "source": "gnu", "tree": ["rec", "doc"]},
+    {"id": "plus-twice", "argv": ["-s", "+1d", "+wq", "doc"], "fixture": "record", "source": "gnu", "tree": ["doc"]},
+    {"id": "plus-and-c", "argv": ["-s", "+$", "-c", "s/$/ end/", "doc", "+wq"], "fixture": "record", "source": "gnu", "tree": ["doc"]},
+    {"id": "plus-after-dashes", "argv": ["-s", "-c", "wq", "--", "+1d"], "fixture": "record", "source": "gnu", "tree": ["+1d"]}
   ]
 }

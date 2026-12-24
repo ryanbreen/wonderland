@@ -1,0 +1,28 @@
+*   Trying 127.0.0.1:29482...
+* Server certificate:
+*  subject: CN=T
+*  start date: Jan  1 00:00:00 2020 GMT
+*  expire date: Dec 31 23:59:59 2049 GMT
+*  issuer: CN=T
+*  SSL certificate verify result: self-signed certificate (18), continuing anyway.
+*   Certificate level 0: Public key type EC/prime256v1 (256/128 Bits/secBits), signed using ecdsa-with-SHA256
+* Connected to 127.0.0.1 (127.0.0.1) port 29482
+* using HTTP/3
+* [HTTP/3] [0] OPENED stream for https://127.0.0.1:29482/a
+* [HTTP/3] [0] [:method: HEAD]
+* [HTTP/3] [0] [:scheme: https]
+* [HTTP/3] [0] [:authority: h.test]
+* [HTTP/3] [0] [:path: /a]
+* [HTTP/3] [0] [user-agent: t]
+* [HTTP/3] [0] [accept: */*]
+> HEAD /a HTTP/3
+> Host: h.test
+> User-Agent: t
+> Accept: */*
+> 
+* Request completely sent off
+< HTTP/3 200 
+< content-length: 96
+< 
+{ [0 bytes data]
+* Connection #0 to host 127.0.0.1 left intact

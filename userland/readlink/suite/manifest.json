@@ -44,6 +44,7 @@
     {"id": "canonical", "argv": ["-f", "chain"], "source": "gnu", "fixture": "chain"},
     {"id": "silent", "argv": ["-vs", "file"], "source": "gnu", "fixture": "sample"},
     {"id": "existing", "argv": ["-e", "chain"], "source": "gnu", "fixture": "chain"},
-    {"id": "lenient", "argv": ["-m", "chain/a/../b/c"], "source": "gnu", "fixture": "chain"}
+    {"id": "lenient", "argv": ["-m", "chain/a/../b/c"], "source": "gnu", "fixture": "chain"},
+    {"id": "last-policy-strict", "argv": ["-m", "-e", "new"], "source": "gnu", "fixture": "sample"}
   ]
 }

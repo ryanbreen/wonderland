@@ -1,6 +1,6 @@
 //! The TLS 1.2 handshake (RFC 5246 section 7.3) with the extended master secret
 //! (RFC 7627).
-use super::cert::Judge;
+use super::client::Jury;
 use super::hello::{chosen, schemes, Reply};
 use super::premaster::Theirs;
 use super::*;
@@ -14,13 +14,7 @@ const LIFE: Duration = Duration::from_secs(86_400);
 pub(super) struct Agreed {
     pub(super) tx: Traffic,
     pub(super) rx: Traffic,
-    pub(super) session: Session,
-    pub(super) resumed: bool,
-    pub(super) status: Option<Vec<u8>>,
-    /// The scheme of the server's signature, if it made one.
-    pub(super) scheme: Option<u16>,
-    /// The certificates from that of the server up to an authority.
-    pub(super) path: Vec<Vec<u8>>,
+    pub(super) met: Met,
     /// The bytes that the server took ahead of the handshake.
     pub(super) early: usize,
 }
@@ -66,7 +60,7 @@ pub(super) fn handshake(
     groups: &[u16],
     host: &[u8],
     settings: &Settings,
-    judge: Judge,
+    jury: &Jury,
 ) -> io::Result<Agreed> {
     hs.older = true;
     let suite = reply.older_suite()?;
@@ -125,11 +119,14 @@ pub(super) fn handshake(
         return Ok(Agreed {
             tx,
             rx,
-            session,
-            resumed: true,
-            status: None,
-            scheme: None,
-            path: Vec::new(),
+            met: Met {
+                session,
+                resumed: true,
+                status: None,
+                scheme: None,
+                path: Vec::new(),
+                short: settings.short,
+            },
             early: 0,
         });
     }
@@ -140,7 +137,7 @@ pub(super) fn handshake(
         let certs = hs.next(stream, None, 11)?;
         chain = Shown::read(&certs[4..], false, false)?.chain;
         let signs = suite.by != By::Rsa;
-        path = cert::trusted(&chain, host, settings, signs, judge)?;
+        path = jury.trusted(&chain, host, settings, signs)?;
         hs.log.extend(certs);
     }
     let mut status = None;
@@ -247,27 +244,31 @@ pub(super) fn handshake(
     stream.write_all(&out)?;
     stream.flush()?;
     theirs(stream, hs, &mut rx, &master)?;
+    let session = Session {
+        version: Version::Tls12,
+        suite,
+        group,
+        secret: master,
+        name: reply.session.to_vec(),
+        mask: 0,
+        life: LIFE,
+        since: Instant::now(),
+        early: 0,
+        extended,
+        protocol,
+        chain,
+    };
     Ok(Agreed {
         tx,
         rx,
-        session: Session {
-            version: Version::Tls12,
-            suite,
-            group,
-            secret: master,
-            name: reply.session.to_vec(),
-            mask: 0,
-            life: LIFE,
-            since: Instant::now(),
-            early: 0,
-            extended,
-            protocol,
-            chain,
+        met: Met {
+            session,
+            resumed: false,
+            status,
+            scheme,
+            path,
+            short: settings.short,
         },
-        resumed: false,
-        status,
-        scheme,
-        path,
         early: 0,
     })
 }

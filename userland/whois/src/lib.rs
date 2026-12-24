@@ -145,14 +145,15 @@ fn run(args: &[OsString]) -> io::Result<()> {
     for opt in parsed.options {
         match opt.name {
             "version" => {
-                println!(
+                writeln!(
+                    io::stdout(),
                     "{}",
                     bu_diag::version_line("whois", env!("CARGO_PKG_VERSION"))
-                );
+                )?;
                 return Ok(());
             }
             "help" | "usage" => {
-                println!("Usage: whois [-h SERVER] [-p PORT] [-HrRV] OBJECT ...\nAsk a registry over TCP. -H hides legal notices, -V shows connections,\n-r disables recursion, and -R requests the local object.\nRegistry switches: -a -F -g RANGE -i ATTR -l -L -m -M -q INFO -s SOURCE -S -t TYPE -T TYPES -x");
+                writeln!(io::stdout(), "Usage: whois [-h SERVER] [-p PORT] [-HrRV] OBJECT ...\nAsk a registry over TCP. -H hides legal notices, -V shows connections,\n-r disables recursion, and -R requests the local object.\nRegistry switches: -a -F -g RANGE -i ATTR -l -L -m -M -q INFO -s SOURCE -S -t TYPE -T TYPES -x")?;
                 return Ok(());
             }
             "server" => host = Some(opt.value.unwrap().as_bytes().to_vec()),
@@ -218,6 +219,7 @@ fn refused(e: io::Error) -> io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.get_ref().is_some_and(|d| d.is::<Refused>()) => {

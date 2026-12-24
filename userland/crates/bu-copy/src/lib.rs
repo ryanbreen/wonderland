@@ -9,9 +9,10 @@ mod tree;
 pub use backup::Backup;
 pub use bu_walk::Follow;
 pub use failure::message;
-use failure::{cannot, failed, said};
+use failure::{cannot, failed, just_created, said};
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     os::unix::fs::{
@@ -221,6 +222,32 @@ type Entry = (Id, std::ffi::OsString);
 fn entry(path: &Path) -> io::Result<Entry> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     Ok((id(&fs::metadata(tree::parent(path))?), name.to_owned()))
+}
+/// Whether the way to a file leads through NAME. LAST is whether a link at its
+/// end is followed too.
+fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
+    let parts = |path: &Path| -> Vec<OsString> {
+        let parts = path.components().rev();
+        parts.map(|part| part.as_os_str().to_owned()).collect()
+    };
+    let (mut at, mut rest) = (PathBuf::new(), parts(path));
+    // The kernel follows no more links than these.
+    let mut links = 40;
+    while let Some(part) = rest.pop() {
+        let above = at.clone();
+        at.push(part);
+        if entry(&at).is_ok_and(|entry| entry == *name) {
+            return true;
+        }
+        if links > 0 && (last || !rest.is_empty()) {
+            if let Ok(link) = fs::read_link(&at) {
+                links -= 1;
+                at = above;
+                rest.extend(parts(&link));
+            }
+        }
+    }
+    false
 }
 fn id(m: &Metadata) -> Id {
     (m.dev(), m.ino())
@@ -595,6 +622,46 @@ impl Engine {
         }))
     }
 
+    /// Refuse a backup that would take away the source, or what this command
+    /// has made. It moves TARGET, which is at DST, to SAVED.
+    fn check_backup(
+        &self,
+        src: &Path,
+        dst: &Path,
+        m: &Metadata,
+        target: &Metadata,
+        saved: &Path,
+    ) -> io::Result<()> {
+        let old = lookup(saved)?;
+        // Only a link can be on the way to a source and go away here. The
+        // source of a symbolic link is text.
+        let through = |meta: &Metadata, name: &Path| -> io::Result<bool> {
+            Ok(meta.is_symlink()
+                && self.options.operation != Operation::SymbolicLink
+                && leads_through(src, &entry(name)?, !m.is_symlink()))
+        };
+        let lost = match &old {
+            Some(old) => id(old) == id(m) || through(old, saved)?,
+            None => false,
+        };
+        if lost || through(target, dst)? {
+            let moving = self.options.operation == Operation::Move;
+            let kept = if moving { "moved" } else { "copied" };
+            let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+            let text = format!("backing up {to} might destroy source;  {from} not {kept}");
+            return Err(said(io::ErrorKind::InvalidInput, text));
+        }
+        if let Some(old) = old {
+            if self.destinations.contains(&entry(saved)?)
+                || id(&old) == id(target)
+                || id(&old) == id(&fs::symlink_metadata(src)?)
+            {
+                return Err(invalid("backup would overwrite an operand"));
+            }
+        }
+        Ok(())
+    }
+
     fn replace(
         &mut self,
         src: &Path,
@@ -641,17 +708,6 @@ impl Engine {
             if opts.overwrite == Overwrite::NoClobber {
                 return Ok(Outcome::Skipped);
             }
-            let refuse = || {
-                let quote = |p: &Path| bu_quote::diagnostic(p);
-                said(
-                    io::ErrorKind::AlreadyExists,
-                    format!(
-                        "will not overwrite just-created {} with {}",
-                        quote(dst),
-                        quote(src)
-                    ),
-                )
-            };
             // Check the entry before following a possibly dangling link, and
             // before prompting, backing up or staging a hard-linked payload.
             if !matches!(opts.backup, Backup::Numbered)
@@ -663,7 +719,7 @@ impl Engine {
                 if operand.as_ref() == entry(src).ok().as_ref() {
                     return Err(same_file(src, dst));
                 }
-                return Err(refuse());
+                return Err(just_created(src, dst));
             }
             let through = target.is_symlink()
                 && !opts.remove_destination
@@ -694,7 +750,9 @@ impl Engine {
                     return Ok(Outcome::Skipped);
                 }
             }
-            if dest.is_dir() != m.is_dir() {
+            // A move with a backup only renames the two.
+            let aside = moving && !matches!(opts.backup, Backup::None);
+            if dest.is_dir() != m.is_dir() && !aside {
                 return Err(directory_conflict(src, dst, m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
@@ -717,7 +775,7 @@ impl Engine {
             // Unlinking a distinct hard link leaves the source name intact.
             // Never apply this exception to a followed symlink or a path alias.
             let split_link = (opts.remove_destination
-                || (moving && !matches!(opts.backup, Backup::None))
+                || aside
                 || matches!(opts.operation, Operation::Install { .. }))
                 && source.is_file()
                 && source.nlink() > 1
@@ -776,21 +834,7 @@ impl Engine {
                 if !moving && !linking && m.is_file() && first.is_none() {
                     open(src)?;
                 }
-                if let Some(b) = lookup(path)? {
-                    if id(&b) == id(m) {
-                        let kept = if moving { "moved" } else { "copied" };
-                        let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
-                        let text =
-                            format!("backing up {to} might destroy source;  {from} not {kept}");
-                        return Err(said(io::ErrorKind::InvalidInput, text));
-                    }
-                    if self.destinations.contains(&entry(path)?)
-                        || id(&b) == id(target)
-                        || id(&b) == id(&fs::symlink_metadata(src)?)
-                    {
-                        return Err(invalid("backup would overwrite an operand"));
-                    }
-                }
+                self.check_backup(src, dst, m, target, path)?;
                 // A staged hard link must follow its first output through
                 // the backup rename. The destination name will be vacant.
                 if let Some(previous) = &first {

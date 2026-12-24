@@ -9,3 +9,8 @@ trailing	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9
 joined	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 kill -sKILL PID	procps 2:4.0.4-9; manual: bcapture cannot start btest's process fixture; run in the image against a stand-in (two copies of cat named like btest's workers, started from / with the argument __fixture, a FIFO they block opening, as an added account btest, children of a copy of dash named supervisor); its output, status, and the workers' fate match the golden byte for byte
 bad-pid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
 missing-process	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
+queue-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
+queue-gone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
+list-joined	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
+list-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9
+signal-cut-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 kill	procps 2:4.0.4-9

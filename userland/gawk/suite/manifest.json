@@ -630,6 +630,16 @@
     {"id": "environment-absent-zone", "argv": ["BEGIN{delete ENVIRON[\"TZ\"]; before=strftime(\"%H %Z\",0); x=ENVIRON[\"TZ\"]; print (before == strftime(\"%H %Z\",0)), mktime(\"1970 1 1 0 0 0\") == mktime(\"1970 1 1 0 0 0\", 0)}"], "source": "gnu"},
     {"id": "namespace-added-functions", "argv": ["@namespace \"report\"\nfunction or(a, xor) { return a xor }\nBEGIN { strftime=\"%Y\"; print strftime, or(1, 2), awk::or(1, 2); n=split(\"a b\", and); print n, and[2]; for (gensub in and) k++; print k, awk::typeof(systime); mktime++; print mktime }"], "source": "gnu"},
     {"id": "namespace-function-undefined", "argv": ["@namespace \"report\"\nBEGIN { print systime() }"], "source": "gnu"},
-    {"id": "parameter-added-functions", "argv": ["function f(and, or) { and++; return and or } BEGIN { print f(1, 2), and(3, 1) }"], "source": "gnu"}
+    {"id": "parameter-added-functions", "argv": ["function f(and, or) { and++; return and or } BEGIN { print f(1, 2), and(3, 1) }"], "source": "gnu"},
+    {"id": "inplace-enable", "argv": ["-i", "inplace", "{print $1*2} END{print \"end\"}", "inplace::enable=0", "a", "inplace::enable=1", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-not-files", "argv": ["-i", "inplace", "BEGINFILE{if (ERRNO) nextfile} {print $1*2}", "none", "/dev/null", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "inplace-functions", "argv": ["-l", "inplace", "BEGIN{print inplace::begin(\"none\", \"\"), ERRNO; print inplace::begin(\"a\", \"\"); print \"new\"; f = \"inplace::end\"; r = @f(\"b\", \".old\"); print r; print inplace::end(\"a\", \"\")}"], "source": "gnu", "tree": ["a", "b", "b.old"], "fixture": "edit"},
+    {"id": "inplace-twice", "argv": ["-l", "inplace", "BEGIN{inplace::begin(\"a\", \"\"); print \"new\"; inplace::begin(\"b\", \"\")}"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-arguments", "argv": ["-l", "inplace", "BEGIN{print inplace::begin(\"a\", \"\", \"\")}"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "inplace-link", "argv": ["-i", "inplace", "-v", "INPLACE_SUFFIX=.old", "{print $1*2}", "link"], "source": "gnu", "tree": ["a", "link", "link.old"], "fixture": "edit-link"},
+    {"id": "inplace-exit", "argv": ["-i", "inplace", "{print $1*2; exit 3} END{print \"end\"}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-fatal", "argv": ["-i", "inplace", "{print $1*2} FILENAME == \"b\" {print 1/(NR-3)}", "a", "b"], "source": "gnu", "tree": ["a", "b"], "fixture": "edit"},
+    {"id": "inplace-stdout", "argv": ["-i", "inplace", "{print $1*2; print $1*3 > \"/dev/stdout\"; printf \"%s;\", $1 > \"-\"}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"},
+    {"id": "inplace-sandbox", "argv": ["-S", "-i", "inplace", "{print $1*2}", "a"], "source": "gnu", "tree": ["a"], "fixture": "edit"}
   ]
 }

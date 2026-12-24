@@ -75,7 +75,7 @@ impl Exec {
             );
         }
         let mut cmd = Command::new(&args[0]);
-        cmd.args(&args[1..]);
+        bu_sys::preserve_sigpipe(cmd.args(&args[1..]));
         let dir = match self.dir.as_deref() {
             Some(dir) => dir,
             None => s.origin()?,

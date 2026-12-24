@@ -16,8 +16,9 @@ pub fn redirect(from: &impl AsFd, to: u32) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     fd::dup2(descriptor(from.as_fd()), Fd::from_raw(to.into()))
-        .map(|_| ())
-        .map_err(os_error)
+        .map_err(os_error)?;
+    crate::stdio::opened(to);
+    Ok(())
 }
 pub fn ignore_hangup() -> io::Result<()> {
     sigaction(

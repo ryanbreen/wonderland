@@ -283,6 +283,59 @@
         "SOURCE_DATE_EPOCH": "1555200000",
         "BTEST_ROOT": "1"
       }
+    },
+    {
+      "id": "stale-lock",
+      "argv": [
+        "-P",
+        "db",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "stale",
+      "tree": [
+        "db/etc/passwd",
+        "db/etc/passwd.lock",
+        "db/etc/group"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "group-exists",
+      "argv": [
+        "-P",
+        "db",
+        "wheel"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "home-exists",
+      "argv": [
+        "-P",
+        "db",
+        "-m",
+        "-d",
+        "/srv",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "accounts",
+      "tree": [
+        "db/etc/passwd"
+      ],
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     }
   ],
   "provenance": "bcapture --linux uses /work/db for the relative db prefix in the guest scratch directory."

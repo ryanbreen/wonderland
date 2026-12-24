@@ -26,7 +26,9 @@ Ctrl+X closes a buffer and asks about unsaved changes.
 Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere.
 Ctrl+G shows the keys of the place where it is pressed.
 .PP
-A file named \- is read from standard input.
+A file named \- is read from standard input. That text counts as unsaved, so leaving
+asks whether to save it, also after an undo, where the original does not ask.
+
 A number after a plus sign, before a file, is the line to start at, and a negative one
 counts from the end.
 A slash after the plus sign, or a question mark for a backward search, starts at the text

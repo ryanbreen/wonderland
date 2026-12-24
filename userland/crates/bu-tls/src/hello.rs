@@ -37,12 +37,17 @@ pub(super) struct Offer<'a> {
     pub(super) groups: &'a [u16],
     pub(super) schemes: &'a [u16],
     /// Section 4.1.2: an echo of this makes TLS 1.3 look like a resumption
-    /// to devices that know only TLS 1.2 (appendix D.4).
-    /// The number of a session of TLS 1.2 has to be here instead.
+    /// to devices that know only TLS 1.2 (appendix D.4). The number of a
+    /// session of TLS 1.2 has to be here instead. QUIC leaves it empty (RFC
+    /// 9001 section 8.4).
     pub(super) session: Vec<u8>,
+    /// The transport parameters of QUIC (RFC 9001 section 8.2).
+    pub(super) parameters: Option<&'a [u8]>,
     /// The ticket to use, and whether data follows at once.
     pub(super) ticket: Option<(&'a Session, bool)>,
 }
+/// The extension with those (RFC 9001 section 8.2).
+pub(super) const PARAMETERS: u16 = 0x39;
 impl Offer<'_> {
     pub(super) fn message(&self, secrets: &Secrets, random: &[u8; 32]) -> io::Result<Vec<u8>> {
         let host = self.host;
@@ -127,6 +132,9 @@ impl Offer<'_> {
             // A ticket counts only together with a key exchange (section 4.2.9).
             ext.extend(extension(45, &[1, 1]));
             ext.extend(extension(51, &sized(2, &secrets.shares())));
+        }
+        if let Some(parameters) = self.parameters {
+            ext.extend(extension(PARAMETERS, parameters));
         }
         let ticket = self.ticket;
         if ticket.is_some_and(|(_, early)| early) {

@@ -1,0 +1,56 @@
+use std::fs;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// A folder that takes the file's place is waited out. The words are the
+/// original's when it reads the name at intervals.
+#[test]
+fn a_folder_in_the_place_of_the_file() {
+    let root = std::env::temp_dir().join(format!("tail-follow-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let [file, log] = ["l", "log"].map(|name| root.join(name));
+    fs::write(&file, "one\n").unwrap();
+    let out = fs::File::create(&log).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tail"))
+        .args(["-F", "-s0.02", "--max-unchanged-stats=1", "l"])
+        .current_dir(&root)
+        .stdout(out.try_clone().unwrap())
+        .stderr(out)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let wait = |text: &str| {
+        let limit = Instant::now() + Duration::from_secs(20);
+        loop {
+            let mut seen = String::new();
+            fs::File::open(&log)
+                .unwrap()
+                .read_to_string(&mut seen)
+                .unwrap();
+            if seen.ends_with(text) || Instant::now() > limit {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait("one\n");
+    // Both changes are one for whoever looks at the name.
+    let folder = root.join("folder");
+    fs::create_dir(&folder).unwrap();
+    fs::rename(&file, root.join("old")).unwrap();
+    fs::rename(&folder, &file).unwrap();
+    wait("untailable file\n");
+    fs::remove_dir(&file).unwrap();
+    fs::write(&file, "two\n").unwrap();
+    let seen = wait("two\n");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(seen.starts_with("one\n"), "{seen}");
+    assert!(
+        seen.contains("tail: 'l' has been replaced with an untailable file\n"),
+        "{seen}"
+    );
+    assert!(seen.ends_with("two\n"), "{seen}");
+}

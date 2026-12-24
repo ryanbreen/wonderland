@@ -40,7 +40,7 @@ pub(super) enum Kind {
     ChaCha,
 }
 impl Kind {
-    fn key(self) -> usize {
+    pub(super) fn key(self) -> usize {
         if self == Self::Aes128 {
             16
         } else {
@@ -236,7 +236,7 @@ impl Cipher {
     }
     /// Check the tag that follows the data, and decrypt what is before it. The
     /// result is its size.
-    fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> io::Result<usize> {
+    pub(super) fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> io::Result<usize> {
         let (data, tag) = data
             .split_last_chunk_mut::<16>()
             .ok_or_else(|| invalid("short TLS record"))?;
@@ -330,6 +330,9 @@ impl Traffic {
             }
         };
         (side(0), side(1))
+    }
+    pub(super) fn secret(&self) -> &[u8] {
+        self.secret.as_deref().unwrap_or_default()
     }
     pub(super) fn update(&mut self) {
         if let Some(secret) = &self.secret {

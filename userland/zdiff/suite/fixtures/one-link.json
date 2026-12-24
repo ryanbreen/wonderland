@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "same.gz", "kind": "file", "hex": "1f8b08000000000002ff2b4ecc4de50200ebd39a4305000000"},
+  {"path": "other", "kind": "file", "text": "same\n"},
+  {"path": "same", "kind": "symlink", "target": "other"}
+]}

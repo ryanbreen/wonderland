@@ -8,3 +8,4 @@ same-id	run	unprivileged
 no-change	run	unprivileged
 bad-range	run	unprivileged
 password	unsupported	privileged
+move-exists	run	unprivileged

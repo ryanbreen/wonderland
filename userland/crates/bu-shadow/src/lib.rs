@@ -157,7 +157,16 @@ fn is_live(root: &Path) -> Result<bool> {
 }
 
 fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Result<()> {
-    let lock = ac::Lock::acquire_prefix(root)?;
+    let _lock = ac::Lock::acquire_prefix(root)?;
+    if args.has(if tool == "chage" { "list" } else { "read-only" }) {
+        return edit_files(tool, args, root, target, live);
+    }
+    commands::locked(root, |_| edit_files(tool, args, root, target, live))
+}
+
+/// Under the locks, make one change of the databases and of the files that
+/// belong to it.
+fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Result<()> {
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
@@ -196,11 +205,11 @@ fn run(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -> Resul
         println!("usermod: no changes");
     }
     let made = files.before(root)?;
-    ac::replace_set(root, &writes, &mut || Ok(()))?;
+    if !writes.is_empty() {
+        commands::replace(root, &writes, &mut ac::journal::no_hook)?;
+    }
     made.keep();
-    let result = files.after(root, tool);
-    drop(lock);
-    result
+    files.after(root, tool)
 }
 
 /// The signals that can be blocked, held off through a commit and its audit.
@@ -254,8 +263,10 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         || tool == "chage" && args.has("list")
     {
         operation()
+    } else if defaults {
+        cleanup::guarded(&root, defaults::FILE, operation)
     } else {
-        cleanup::guarded(&root, operation)
+        cleanup::journaled(&root, operation)
     };
     if live {
         let label = if parse::known_name(target) {

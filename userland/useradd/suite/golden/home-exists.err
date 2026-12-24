@@ -1,0 +1,2 @@
+{prog}: warning: the home directory /srv already exists.
+{prog}: Not copying any file from skel directory into it.

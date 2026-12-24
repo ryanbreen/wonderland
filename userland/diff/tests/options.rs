@@ -127,3 +127,56 @@ fn fifos_are_not_opened() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// A link beside standard input is not followed. The words are the original's.
+#[test]
+fn link_and_standard_input() {
+    let root = std::env::temp_dir().join(format!("diff-link-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a"), "1\n").unwrap();
+    std::os::unix::fs::symlink("a", root.join("l")).unwrap();
+    let run = |args: &[&str], input: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_diff"))
+            .current_dir(&root)
+            .args(args)
+            .stdin(fs::File::open(root.join(input)).unwrap())
+            .output()
+            .unwrap();
+        String::from_utf8([output.stdout, output.stderr].concat()).unwrap()
+    };
+    assert_eq!(
+        run(&["--no-dereference", "l", "-"], "a"),
+        "File l is a symbolic link while file - is a regular file\n"
+    );
+    assert_eq!(run(&["l", "-"], "a"), "");
+    assert_eq!(
+        run(&["-", "a"], "."),
+        "diff: -/a: No such file or directory\n"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Standard input is equal to a file because it is that file only when it is open
+/// and nothing of it has been read.
+#[test]
+fn standard_input_is_read_when_it_differs() {
+    let root = std::env::temp_dir().join(format!("diff-input-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("f"), "1\n2\n").unwrap();
+    let run = |script: &str| {
+        let output = Command::new("sh")
+            .args(["-c", script, env!("CARGO_BIN_EXE_diff")])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
+    };
+    let part = "{ read line; \"$0\" - f; } < f";
+    assert_eq!(run(part), (Some(1), "0a1\n> 1\n".into()));
+    assert_eq!(run("\"$0\" - f < f"), (Some(0), String::new()));
+    assert_eq!(run("\"$0\" - /dev/null <&-"), (Some(2), String::new()));
+    fs::remove_dir_all(root).unwrap();
+}

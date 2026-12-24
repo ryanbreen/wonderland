@@ -387,6 +387,34 @@ fn command_status() {
 }
 
 #[test]
+fn the_lock_of_another_program_stops_a_change() {
+    let f = Fixture::new("held");
+    let own = format!("{}", std::process::id());
+    // Process 1 always runs. The other number is over the kernel's limit.
+    for (tool, args, lock, status) in [
+        ("useradd", &[&b"b"[..]][..], "passwd.lock", 1),
+        ("useradd", &[b"b"], "gshadow.lock", 10),
+        ("usermod", &[b"-c", b"new", b"a"], "shadow.lock", 1),
+        ("groupadd", &[b"b"], "group.lock", 10),
+    ] {
+        for text in ["1", "", "1\n", "junk"] {
+            f.put(lock, text);
+            let error = f.cmd(tool, args).unwrap_err();
+            assert_eq!(error.kind.status(tool), status, "{tool} {text:?}: {error}");
+            assert_eq!(fs::read_to_string(f.0.join("etc").join(lock)).unwrap(), text);
+        }
+        fs::remove_file(f.0.join("etc").join(lock)).unwrap();
+        assert_eq!(fs::read(f.0.join("etc/passwd")).unwrap(), b"a:x:1000:1000::/home/a:/bin/bsh\n");
+        assert_eq!(fs::read_dir(f.0.join("etc")).unwrap().count(), 5, "{tool} left a file");
+    }
+    for (name, text) in [("b", "2147483646"), ("c", &own)] {
+        f.put("group.lock", text);
+        f.cmd("useradd", &[name.as_bytes()]).unwrap();
+        assert!(!f.0.join("etc/group.lock").exists());
+    }
+}
+
+#[test]
 fn failed_second_rename_restores_shadow() {
     let f = Fixture::new("rollback");
     let _lock = ac::Lock::acquire_prefix(&f.0).unwrap();
