@@ -6,10 +6,13 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-acl = { path = "../bu-acl" }
+bu-choice = { path = "../bu-choice" }
 bu-diag = { path = "../bu-diag" }
 bu-quote = { path = "../bu-quote" }
 bu-sys = { path = "../bu-sys" }
 bu-walk = { path = "../bu-walk" }
+bu-xattr = { path = "../bu-xattr" }
 
 [lints]
 workspace = true

@@ -1,0 +1,8 @@
+before
+.Dd May 1, 2026
+.Dt LATE 1
+.Os
+after
+.Sh NAME
+.Nm late
+.Nd text

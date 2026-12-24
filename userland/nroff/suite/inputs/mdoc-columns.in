@@ -1,0 +1,32 @@
+.Dd May 1, 2006
+.Dt W 3
+.Os
+.Sh A
+.Bl -column aaaaaaaaa bbbbbbbbbbbbb
+.It a	b
+.It c Ta d
+.El
+a	after
+.Bd -literal
+a	b
+.Ed
+.Bl -column aaaaaaaaa bbbbbbbbbbbbb
+.It a	b
+.Bd -literal
+a	b
+.Ed
+.It c Ta d
+.El
+a	after
+.Bl -column aaaaaaaaa bbbbbbbbbbbbb
+.It a	b
+.D1 a	b
+.It c Ta d
+.El
+a	after
+.Ss B
+a	after
+.Sh B
+a	after
+.Pp
+a	after

@@ -1,0 +1,283 @@
+.Dd January 1, 2020
+.Dt FOO 3
+.Os
+.Sh DESCRIPTION
+.Pp
+@-taga_b
+.Bl -tag -width 8n
+.It a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagLi_a_b
+.Bl -tag -width 8n
+.It Li a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagPa_a_Ar_b
+.Bl -tag -width 8n
+.It Pa a Ar b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagAr_a_b
+.Bl -tag -width 8n
+.It Ar a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagEm_a_No_b
+.Bl -tag -width 8n
+.It Em a No b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tag"a_b"
+.Bl -tag -width 8n
+.It "a b"
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagabcdefghi
+.Bl -tag -width 8n
+.It abcdefghi
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagabcdefg
+.Bl -tag -width 8n
+.It abcdefg
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagabcdefgh
+.Bl -tag -width 8n
+.It abcdefgh
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagEv_abcdefghijk
+.Bl -tag -width 8n
+.It Ev abcdefghijk
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagFl_a_Ar_b_,_Fl_c
+.Bl -tag -width 8n
+.It Fl a Ar b , Fl c
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagFl_a_Xo/.Ar_b/.Xc
+.Bl -tag -width 8n
+.It Fl a Xo
+.Ar b
+.Xc
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-tagOp_a_b
+.Bl -tag -width 8n
+.It Op a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hanga_b
+.Bl -hang -width 8n
+.It a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangLi_a_b
+.Bl -hang -width 8n
+.It Li a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangPa_a_Ar_b
+.Bl -hang -width 8n
+.It Pa a Ar b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangAr_a_b
+.Bl -hang -width 8n
+.It Ar a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangEm_a_No_b
+.Bl -hang -width 8n
+.It Em a No b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hang"a_b"
+.Bl -hang -width 8n
+.It "a b"
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangabcdefghi
+.Bl -hang -width 8n
+.It abcdefghi
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangabcdefg
+.Bl -hang -width 8n
+.It abcdefg
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangabcdefgh
+.Bl -hang -width 8n
+.It abcdefgh
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangEv_abcdefghijk
+.Bl -hang -width 8n
+.It Ev abcdefghijk
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangFl_a_Ar_b_,_Fl_c
+.Bl -hang -width 8n
+.It Fl a Ar b , Fl c
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangFl_a_Xo/.Ar_b/.Xc
+.Bl -hang -width 8n
+.It Fl a Xo
+.Ar b
+.Xc
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-hangOp_a_b
+.Bl -hang -width 8n
+.It Op a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-inseta_b
+.Bl -inset -width 8n
+.It a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetLi_a_b
+.Bl -inset -width 8n
+.It Li a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetPa_a_Ar_b
+.Bl -inset -width 8n
+.It Pa a Ar b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetAr_a_b
+.Bl -inset -width 8n
+.It Ar a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetEm_a_No_b
+.Bl -inset -width 8n
+.It Em a No b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-inset"a_b"
+.Bl -inset -width 8n
+.It "a b"
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetabcdefghi
+.Bl -inset -width 8n
+.It abcdefghi
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetabcdefg
+.Bl -inset -width 8n
+.It abcdefg
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetabcdefgh
+.Bl -inset -width 8n
+.It abcdefgh
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetEv_abcdefghijk
+.Bl -inset -width 8n
+.It Ev abcdefghijk
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetFl_a_Ar_b_,_Fl_c
+.Bl -inset -width 8n
+.It Fl a Ar b , Fl c
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetFl_a_Xo/.Ar_b/.Xc
+.Bl -inset -width 8n
+.It Fl a Xo
+.Ar b
+.Xc
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.Pp
+@-insetOp_a_b
+.Bl -inset -width 8n
+.It Op a b
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg
+.El
+aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee fffffffffffff gggggggggggg

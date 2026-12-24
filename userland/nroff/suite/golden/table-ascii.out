@@ -1,0 +1,32 @@
+_C_O_L_O_R_S(7)                         Lamp Manual                        _C_O_L_O_R_S(7)
+
+NNAAMMEE
+       colors - the colors of lamps
+
+DDEESSCCRRIIPPTTIIOONN
+       The numbers are the ones that charts use.
+
+                           +-------+-------+-----------+
+                           | CCoolloorr | RRaannggee |   SSiiddee    |
+                           +-------+-------+-----------+
+                           | white | 12.5  |   both    |
+                           +-------+-------+-----------+
+                           | red   |  9    |   port    |
+                           +-------+-------+-----------+
+                           | green |  7.25 | starboard |
+                           +-------+-------+-----------+
+
+       Longer notes stand in blocks of their own:
+
+       NNaammee        MMeeaanniinngg
+       ------------------------------------------------------------------------
+       _f_i_x_e_d       The light does not change at all, by day or by night, what-
+                   ever the weather may be.
+       _f_l_a_s_h_i_n_g    The  light  is out for longer than it is lit. A chart gives
+                   the period, such as FFll 1100ss ,, in seconds.
+       _o_c_c_u_l_t_i_n_g   The opposite.
+
+SSEEEE AALLSSOO
+       llaammpp(8)
+
+Lamps 1.2                         2026-12-01                         _C_O_L_O_R_S(7)

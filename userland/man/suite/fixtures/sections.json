@@ -1,0 +1,84 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "man1"
+    },
+    {
+      "kind": "directory",
+      "path": "man3"
+    },
+    {
+      "kind": "directory",
+      "path": "man5"
+    },
+    {
+      "kind": "directory",
+      "path": "man7"
+    },
+    {
+      "kind": "directory",
+      "path": "man8"
+    },
+    {
+      "kind": "file",
+      "path": "man1/wick.1",
+      "text": ".TH wick 1\n.SH NAME\nwick \\- a page in 1\n.SH DESCRIPTION\nThe page wick(1).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man3/wick.3",
+      "text": ".TH wick 3\n.SH NAME\nwick \\- a page in 3\n.SH DESCRIPTION\nThe page wick(3).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man3/wick.3pm",
+      "text": ".TH wick 3pm\n.SH NAME\nwick \\- a page in 3pm\n.SH DESCRIPTION\nThe page wick(3pm).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man5/wick.5",
+      "text": ".TH wick 5\n.SH NAME\nwick \\- a page in 5\n.SH DESCRIPTION\nThe page wick(5).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man8/wick.8",
+      "text": ".TH wick 8\n.SH NAME\nwick \\- a page in 8\n.SH DESCRIPTION\nThe page wick(8).\nCandela.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man7/WICK.7",
+      "text": ".TH WICK 7\n.SH NAME\nWICK \\- a page in 7\n.SH DESCRIPTION\nThe page WICK(7).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/oil.1",
+      "text": ".TH oil 1\n.SH NAME\noil \\- a page in 1\n.SH DESCRIPTION\nThe page oil(1).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/oil-lamp.1",
+      "text": ".TH oil-lamp 1\n.SH NAME\noil-lamp \\- a page in 1\n.SH DESCRIPTION\nThe page oil-lamp(1).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/oil_can.1",
+      "text": ".TH oil_can 1\n.SH NAME\noil_can \\- a page in 1\n.SH DESCRIPTION\nThe page oil_can(1).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man1/lamp.1",
+      "text": ".TH lamp 1\n.SH NAME\nlamp \\- a page in 1\n.SH DESCRIPTION\nThe page lamp(1).\n"
+    },
+    {
+      "kind": "file",
+      "path": "man3/lamp.3",
+      "text": ".TH lamp 3\n.SH NAME\nlamp \\- a page in 3\n.SH DESCRIPTION\nThe page lamp(3).\nCandela.\n"
+    },
+    {
+      "kind": "file",
+      "path": "man5/lamp.conf.5",
+      "text": ".TH lamp.conf 5\n.SH NAME\nlamp.conf \\- a page in 5\n.SH DESCRIPTION\nThe page lamp.conf(5).\n"
+    }
+  ]
+}

@@ -431,6 +431,9 @@ impl Troff<'_> {
 
     /// The token an escape sequence makes, if it makes one.
     fn escaped(&mut self) -> Option<Tok> {
+        if let Some(&Item::Char('f' | 's' | 'm' | 'M' | 'F' | 'H' | 'S' | 'k')) = self.peek() {
+            self.touched = true;
+        }
         let Some(item) = self.raw() else {
             return Some(Tok::Eof);
         };
@@ -543,14 +546,14 @@ impl Troff<'_> {
             }
             'v' => {
                 let n = self.delimited_number('v')?;
-                Tok::Node(Rc::new(Node::Raise(-n)))
+                Tok::Node(Rc::new(Node::Raise(-super::quantum(n, super::VERTICAL))))
             }
-            'u' => Tok::Node(Rc::new(Node::Raise(super::VERTICAL / 2))),
-            'd' => Tok::Node(Rc::new(Node::Raise(-super::VERTICAL / 2))),
+            // Half an em is less than half a row.
+            'u' | 'd' => Tok::Node(Rc::new(Node::Raise(0))),
             'r' => Tok::Node(Rc::new(Node::Raise(super::VERTICAL))),
             'x' => {
                 let n = self.delimited_number('v')?;
-                Tok::Node(Rc::new(Node::Extra(n)))
+                Tok::Node(Rc::new(Node::Extra(super::quantum(n, super::VERTICAL))))
             }
             'w' => {
                 let nodes = self.delimited_nodes();
@@ -608,6 +611,7 @@ impl Troff<'_> {
                 self.transparent(line);
                 return None;
             }
+            '\t' => Tok::Tab,
             c => Tok::Char(c),
         })
     }

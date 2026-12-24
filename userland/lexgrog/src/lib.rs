@@ -59,7 +59,7 @@ fn cannot_open(file: &OsStr, error: &io::Error) {
 
 fn read(file: &OsStr, formatted: bool, encoding: Option<&str>) -> Page {
     let text = if file == "-" {
-        page::decompress(io::stdin().lock(), None)
+        page::standard_input()
     } else if formatted {
         page::read(Path::new(file))
     } else {

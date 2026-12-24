@@ -1,0 +1,19 @@
+through(1)              General Commands Manual              through(1)
+
+NAME
+       through - includes a page by its link
+
+OWN
+       This is the page through.
+
+                                                             through(1)
+────────────────────────────────────────────────────────────────────────
+otter(3)                Library Functions Manual               otter(3)
+
+NAME
+       otter - a page that is not compressed
+
+OWN
+       This is the page otter.
+
+                                                               otter(3)

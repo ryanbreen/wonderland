@@ -1,0 +1,64 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH a
+.TS
+box tab(@);
+l | l | l.
+a@b@c
+_@_@_
+d@e@f
+.TE
+.SH b
+.TS
+box tab(@);
+lx | l | l.
+a@b@c
+_@_@_
+d@e@f
+.TE
+.SH c
+.TS
+tab(@);
+l | l | l
+_ | _ | _
+l | l | l.
+aa@bb@cc
+d@e@f
+.TE
+.SH d
+.TS
+box tab(@);
+l | l | l.
+a@b@c
+_@_@
+d@e@f
+@_@_
+d@e@f
+.TE
+.SH e
+.TS
+tab(@);
+l | l | l.
+a@b@c
+_@_@
+d@e@f
+@_@_
+d@e@f
+.TE
+.SH f
+.TS
+allbox tab(@);
+l | l | l.
+a@b@c
+_@_@
+d@e@f
+@_@_
+d@e@f
+.TE
+.SH g
+.TS
+tab(@);
+| l | l | l |.
+_@_@_
+d@e@f
+@_@_
+.TE

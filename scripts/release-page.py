@@ -218,7 +218,9 @@ class Core:
                     suite.missing_modes.add(match[1])
         # Only the refused switch is a tested refusal, even in a cluster.
         declared = {
-            "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z"},
+            "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z",
+                    "refuse-c": "-c", "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u",
+                    "refuse-w": "-W", "refuse-warnings": "--warnings"},
             "which": {"aliases": "-i"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},

@@ -1,0 +1,45 @@
+_E_M_P_T_Y(1)                    General Commands Manual                   _E_M_P_T_Y(1)
+
+TTAABBLLEESS
+       Before 1.
+       After 1.
+
+       Before 2.
+       After 2.
+
+       Before 3.
+       ┌───┐
+       └───┘
+       After 3.
+
+       Before 4.
+       ┌───┬───┐
+       │   │ x │
+       ├───┼───┤
+       ├───┼───┤
+       │ a │ b │
+       └───┴───┘
+       After 4.
+
+       Before 5.
+       ┼   ┼
+       After 5.
+
+       Before 6.
+       ──
+       ──
+       x
+       After 6.
+
+       Before 7.
+
+       After 7.
+
+       Before 8.
+
+       After 8.
+
+       Before 9.
+       After 9.
+
+                                                                      _E_M_P_T_Y(1)

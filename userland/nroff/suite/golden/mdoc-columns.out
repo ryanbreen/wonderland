@@ -1,0 +1,29 @@
+_W(3)                        Library Functions Manual                      _W(3)
+
+AA
+       a            b
+       c            d
+       a    after
+
+       a       b
+
+       a            b
+
+                                     a       b
+       c       d
+       a    after
+
+       a            b
+                                           a    b
+       c    d
+       a    after
+
+   BB
+       a    after
+
+BB
+       a    after
+
+       a    after
+
+Debian                            May 1, 2006                             _W(3)

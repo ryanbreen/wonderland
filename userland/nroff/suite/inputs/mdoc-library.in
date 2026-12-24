@@ -1,0 +1,108 @@
+.Dd January 1, 2020
+.Dt FOO 3
+.Os
+.Sh NAME
+.Nm foo ,
+.Nm bar
+.Nd do things
+.Sh LIBRARY
+.Lb libc
+.Sh SYNOPSIS
+.In stdio.h
+.In stdlib.h
+.Fd #define X
+.Vt extern int x ;
+.Vt int y
+.Ft int
+.Fn foo "int a" "char *b"
+.Ft "struct very_long_name *"
+.Fn bar "int aaaaaaaaaaaaaaa" "char *bbbbbbbbbbbbbbbbb" "struct foo *ccccccccccccccc" "int d"
+.Fn baz void
+.Ft void
+.Fo qux
+.Fa "int a"
+.Fa "int b"
+.Fc
+.Cd "device foo"
+.Nm
+.Fl a
+.Nm bar
+.Op Fl abc Ar def
+.Op Fl abc Ar def
+.Op Fl abc Ar def
+.Op Fl abc Ar def
+.Bk -words
+.Op Fl abc Ar def
+.Op Fl abc Ar def
+.Ek
+.Pp
+.Nm x
+text
+.Sh DESCRIPTION
+.Sq .
+.Ql .
+.Pq ,
+.Em .
+.No .
+.Fl .
+.Ar .
+.Op .
+.br
+.Sm off
+.Ar a : Ar b
+.Ar c
+text here
+more
+.Fl d Ar e
+.Sm on
+.Ar f
+.Ar user Sm off No @ Ar host Sm on No next
+.br
+.Rs
+.%A X
+.%T Title
+.Re
+after
+.Ft int
+.Fn foo "int a" b , c
+.Fo qux
+.Fa "int a"
+.Fa "int b"
+.Fc .
+.Fd #define X
+.In stdio.h
+.Vt int y
+foo
+.Lb libc
+foo
+.An Joe Aq Mt a@b
+.An -split
+.An Joe Aq Mt a@b
+.An Bob Aq Mt a@b
+.An -nosplit
+.An Joe
+.An Bob
+.Nm
+is and
+.Nm foo ,
+.Nm Ns No x
+.Nm ,
+.Nm bar Ns (1)
+.br
+\*(Ba\*(Ne\*(Ge\*(Lt\*(Pm\*(Na\*(Gt\*(Le\*(If\*(Pi\*(Am\*q\*(Lq\*(Rq\*(aa\*(ga\*(ua
+.br
+.Fl a|b
+.Fl a Ns | Ns Fl b
+.Fl a \*(Ba b
+.Fl a | b
+.Fl "a b" c
+.Ar a b "c d"
+.Li a "b  c"
+.Sh AUTHORS
+.An Joe Aq Mt a@b
+.An Bob Aq Mt a@b
+and
+.An Bob
+.Sh A Ar b Fl c
+.Ss A Ar b Fl c
+x
