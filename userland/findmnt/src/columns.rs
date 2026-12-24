@@ -1,15 +1,14 @@
 //! The columns of the list, and how each one shows a mount.
 use bu_mount::Mount;
 use bu_probe::tags;
-use bu_table::{Column, Kind};
+use bu_table::Column;
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
 
 const fn right(name: &'static str, least: usize) -> Column {
     Column {
-        name,
-        kind: Kind::Text,
         right: true,
         least,
+        ..Column::text(name)
     }
 }
 
@@ -135,7 +134,8 @@ impl Show {
             "SIZE" => s.f_blocks,
             "USED" => used,
             "AVAIL" => s.f_bavail,
-            _ => return percent(used, used.saturating_add(s.f_bavail)),
+            // Blocks kept for root count as free, unlike in df.
+            _ => return percent(used, s.f_blocks),
         };
         let bytes = blocks.saturating_mul(unit);
         if self.bytes {

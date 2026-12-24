@@ -1,0 +1,19 @@
+SIZE           NAME   TYPE
+ 10G           sda    disk
+  4G       ┌┈▶ ├─sda1 part
+  4G    ┌┈▶┆   └─sda2 part
+ 10G    ┆  ┆   sdb    disk
+  4G    ┆  └┬▶ ├─sdb1 part
+  4G    └┬▶ ┆  └─sdb2 part
+  4G ┌┈▶ ┆  └┈┈md0    raid1
+  4G └┬▶ └┈┈┈┈┈md1    raid1
+  8G  ├┈┈┈┈┈┈┈┈vg-a   lvm
+  1G  └┈┈┈┈┈┈┈┈vg-b   lvm
+ 10G           sdc    disk
+  4G       ┌┈▶ ├─sdc1 part
+  4G    ┌┈▶┆   └─sdc2 part
+ 10G    ┆  ┆   sdd    disk
+  4G    ┆  └┬▶ ├─sdd1 part
+  4G    └┬▶ ┆  └─sdd2 part
+  4G     ┆  └┈┈md2    raid1
+  4G     └┈┈┈┈┈md3    raid1

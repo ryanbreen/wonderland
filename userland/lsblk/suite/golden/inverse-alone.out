@@ -1,0 +1,11 @@
+NAME      TYPE
+loop0     loop
+sda1      part
+└─sda     disk
+sdb1      part
+└─sdb     disk
+sr0       disk
+vg-root   lvm
+vg-swap   lvm
+nvme0n1p1 part
+└─nvme0n1 disk

@@ -135,6 +135,9 @@
       ],
       "source": "gnu",
       "fixture": "ext"
-    }
+    },
+    {"id": "headers", "argv": ["-O", "DEVICE,OFFSET,LENGTH,TYPE,USAGE,UUID,LABEL", "luks2", "xfs", "ntfs"], "source": "gnu", "fixture": "headers"},
+    {"id": "headers-doubtful", "argv": ["damaged", "two"], "source": "gnu", "fixture": "headers"},
+    {"id": "headers-no-act", "argv": ["-a", "-n", "luks2", "xfs"], "source": "gnu", "fixture": "headers"}
   ]
 }

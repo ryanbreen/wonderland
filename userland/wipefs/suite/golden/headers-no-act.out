@@ -1,0 +1,2 @@
+luks2: 6 bytes were erased at offset 0x00000000 (crypto_LUKS): 4c 55 4b 53 ba be
+xfs: 4 bytes were erased at offset 0x00000000 (xfs): 58 46 53 42

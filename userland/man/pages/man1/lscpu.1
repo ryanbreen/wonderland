@@ -1,37 +1,126 @@
 .TH LSCPU 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-lscpu \- inspect CPU topology and cache information
+lscpu \- show the processors and how they are arranged
 .SH SYNOPSIS
-.B lscpu [OPTION]...
+.B lscpu
+[\fIOPTION\fR]...
 .SH DESCRIPTION
-With no view selected print a processor summary. Choose a single detailed
-view. Known columns can be empty when the machine supplies no data.
+Without
+.BR \-e ,
+.BR \-p ,
+or
+.BR \-C ,
+print a summary: the architecture, the processors that are on line, their maker
+and model, how many threads share a core and cores share a socket, their speed
+and features, the caches, the NUMA nodes, and what the kernel says of each known
+vulnerability. A machine that mixes processors has a block for each model.
 .SH OPTIONS
 .TP
-.B \-e[=LIST], \-p[=LIST], \-C[=LIST], \-H
-Choose an extended table, parseable rows, cache view or column inventory.
-Use --output-all to request every column.
+.BR \-e ", " \-\-extended [=\fILIST\fR]
+Print a table with a line for each processor. LIST names its columns, separated
+by commas. With a plus sign before it, it adds to the usual ones, which are the
+columns the machine has something to say in.
 .TP
-.B \-a, \-b, \-c
-Include all, online or offline processors. These choices conflict.
+.BR \-p ", " \-\-parse [=\fILIST\fR]
+Print the same for programs, separated by commas, below lines that start with a
+number sign. Without LIST the columns are the processor, core, socket, and node,
+an empty one, and one for each cache.
 .TP
-.B \-r, \-x, \-y, \-B
-Use raw values, hexadecimal masks, physical IDs or byte units.
+.BR \-C ", " \-\-caches [=\fILIST\fR]
+Print a table of the caches: the size of one, the size of all, the ways, type,
+level, sets, partitions, and line size.
 .TP
-.B \-s ROOT, \-J, \-\-hierarchic[=WHEN]
-Read under another root, produce JSON or group summary fields. WHEN is
-auto, always or never.
+.BR \-H ", " \-\-list\-columns
+List the columns that LIST can name.
+.TP
+.B \-\-output\-all
+Print every column.
+.TP
+.BR \-a ", " \-\-all ", " \-b ", " \-\-online ", " \-c ", " \-\-offline
+Print all processors, those on line, or those off line. The table shows all, and
+.B \-p
+those on line, unless told otherwise.
+.TP
+.BR \-B ", " \-\-bytes
+Print sizes in bytes.
+.TP
+.BR \-J ", " \-\-json
+Print the summary or a table as JSON.
+.B \-p
+is not changed by it.
+.TP
+.BR \-r ", " \-\-raw
+Print a table without alignment, with a space in a cell as \\x20.
+.TP
+.BR \-s ", " \-\-sysroot " \fIDIR\fR"
+Read the files of another machine, copied to DIR/proc and DIR/sys.
+.TP
+.BR \-x ", " \-\-hex
+Print sets of processors as hexadecimal masks.
+.TP
+.BR \-y ", " \-\-physical
+Print the numbers the hardware gives cores, sockets, books, and drawers, in place
+of numbers that count from zero.
+.TP
+.BR \-\-hierarchic [=\fIWHEN\fR]
+Indent the summary by subject. WHEN is
+.BR auto ,
+for a terminal alone and the default,
+.BR always ,
+the default of the bare option, or
+.BR never .
+.TP
+.BR \-h ", " \-\-help ", " \-V ", " \-\-version
+Print the options or the version.
+.SH FILES
+.TP
+.I /proc/cpuinfo
+The model, speed, and features of each processor.
+.TP
+.I /sys/devices/system/cpu
+The processors on line, their cores, sockets, caches, and frequencies, and the
+vulnerabilities.
+.TP
+.I /sys/devices/system/node
+The NUMA nodes.
+.TP
+.I /sys/firmware/dmi/tables/DMI
+The firmware's names for the processors, and on Arm the number of sockets. Only
+the administrator can read it. lscpu does not read it with
+.BR \-s .
+.SH NOTES
+On an Arm machine whose firmware has no table of the topology, the kernel counts
+each cluster as a socket. The summary then says clusters, and gives the sockets
+that the firmware lists, or a hyphen.
+.PP
+The hypervisor is known on x86 by the name it gives through CPUID, for KVM,
+Microsoft, VMware, and Xen, and elsewhere for VirtualBox alone.
 .SH HOSTS
+On a system without
+.I /sys/devices/system/cpu
+lscpu reads
+.I /proc/cpuinfo
+alone. It then has no caches, frequencies, NUMA nodes, or vulnerabilities to
+show, takes every processor that is listed to be on line, and shows a hyphen for
+the sockets when the system does not say which one a processor is in. Breenix has
+no such directory. On x86\-64 it takes the cores, sockets, and caches from CPUID.
+.PP
 On FreeBSD the model and the number of processors and threads come from
 sysctl(3), which has no vendor, flags, or caches in that form, so lscpu leaves
 those out. FreeBSD says which processors share a cache, not which socket they
-are in. When all of them share one, they are in one socket. Otherwise lscpu
-shows a hyphen for the sockets, the cores in each, and the SOCKET column, which
-\-p leaves empty. macOS has no list of processors that lscpu can read, so there it
-fails.
-.SH EXAMPLE
+are in. When all of them share one, they are in one socket. macOS has no list of
+processors that lscpu can read, so there it fails unless
+.B \-s
+names a directory.
+.SH LIMITS
+The fields that the kernel has for s390 alone, such as the dispatching mode and
+the machine's type, and the names of processors other than x86 and Arm are not in
+the summary. The columns for books, drawers, polarization, addresses, and
+configuration are there.
+.SH EXAMPLES
 .EX
 lscpu -e=CPU,CORE,SOCKET
+lscpu -J -C
 .EE
 .SH SEE ALSO
-nproc(1), taskset(1)
+chcpu(8), nproc(1), taskset(1)

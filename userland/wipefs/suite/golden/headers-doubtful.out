@@ -1,0 +1,4 @@
+DEVICE  OFFSET TYPE UUID                                 LABEL
+damaged 0x0    xfs  11111111-2222-3333-4444-555555555555 ylabel
+two     0x0    xfs  11111111-2222-3333-4444-555555555555 xlabel
+two     0x438  ext4 11111111-2222-3333-4444-555555555555 inside

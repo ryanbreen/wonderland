@@ -1,0 +1,5 @@
+20 /dev/sda2       /
+21 proc            /proc
+22 tmpfs           /tmp
+26 /dev/sda3[/sub] /srv/deep dir
+23 server:/x       /mnt/nfs

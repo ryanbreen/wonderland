@@ -142,7 +142,7 @@ fn run(o: &Options, operands: &[&OsStr], inputs: &[Input]) -> u8 {
     }
     let output = match &o.output {
         _ if o.discard => None,
-        Some(path) => match create(path, 0o666) {
+        Some(path) => match create(path, 0o600) {
             Ok(file) => Some(file),
             Err(e) => return unopened(path, &e),
         },

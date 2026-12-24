@@ -47,3 +47,4 @@ bad-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 unsized	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pv	pv 1.9.31-1
 store-stop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pv	pv 1.9.31-1
 store-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pv manual: pv -q -o backup -U data data; the streams and the status are the reference's, but it empties both files before it refuses, and the tree here is the files as they were	pv 1.9.31-1
+store-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pv	pv 1.9.31-1

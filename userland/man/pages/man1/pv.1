@@ -133,7 +133,9 @@ Show the progress even when standard error is no terminal.
 .SH COPYING OPTIONS
 .TP
 .B \-o, \-\-output FILE
-Write to FILE, which is emptied first, instead of standard output. When FILE is
+Write to FILE, which is emptied first, instead of standard output. A new FILE can
+be read by its owner alone. It is made before the inputs are opened, so an input of
+the same name is found, empty. When FILE is
 also an input, nothing is emptied or copied. Other versions empty it before they
 report that.
 .TP

@@ -24,11 +24,19 @@ Prefix a sort key with - for descending order. Use --forest to show parent
 and child relationships.
 .TP
 .B \-L, \-T, H, m, \-m
-Show individual tasks. The m forms include process summaries too.
+Show individual tasks. The m forms include a line for the process too, with a
+hyphen for what only a task has: its state, scheduling, blocked signals, I/O, and
+the function it waits in. Only one of these goes in a command, but for \-L or \-T
+with one of the others.
 .TP
 .B \-f, \-F, \-l, l, s, v, X
 Choose full, extra, long, signal, memory or register views. Bare e appends
-the environment. -D sets the start date format.
+the environment. -D sets the start date format. The BSD forms go with no other
+view and with no \-o.
+.TP
+.B \-j, \-c, \-P, \-y
+Add the process group and session, the scheduling class, or the processor to a
+view. With \-l, \-y shows the resident size in place of the flags and address.
 .TP
 .B \-\-group LIST, \-\-Group LIST, \-\-deselect
 Match effective or real group IDs. --deselect inverts the selection.

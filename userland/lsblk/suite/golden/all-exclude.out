@@ -1,0 +1,7 @@
+NAME        TYPE
+ram0        disk
+loop0       loop
+loop1       loop
+sr0         disk
+nvme0n1     disk
+└─nvme0n1p1 part

@@ -1,0 +1,24 @@
+Architecture:         x86_64
+Byte Order:           Little Endian
+CPU(s):               4
+On-line CPU(s) list:  0-2
+Off-line CPU(s) list: 3
+Vendor ID:            ARM
+Model name:           Cortex-A55
+Model:                0
+Thread(s) per core:   1
+Core(s) per socket:   1
+Socket(s):            1
+Stepping:             r1p0
+BogoMIPS:             50.00
+Flags:                fp asimd evtstrm aes
+Model name:           Cortex-A76
+Model:                1
+Thread(s) per core:   1
+Core(s) per socket:   2
+Socket(s):            1
+Stepping:             r3p1
+BogoMIPS:             50.00
+Flags:                fp asimd evtstrm aes
+L1d cache:            96 KiB (3 instances)
+L2 cache:             1 MiB (2 instances)
