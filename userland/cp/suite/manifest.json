@@ -197,6 +197,16 @@
     {"id": "special-contents", "argv": ["-Rv", "--copy-contents", "tree", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["new/data"]},
     {"id": "drop-mode", "argv": ["-p", "--no-preserve=mode,ownership", "tree/data", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": [{"path": "new", "mtime": true}]},
     {"id": "drop-tree-mode", "argv": ["-r", "--no-preserve=mode", "locked", "new"], "source": "gnu", "fixture": "modes", "env": {"LC_ALL": "C"}, "tree": ["new"]},
-    {"id": "default-context", "argv": ["-Z", "tree/data", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["new"]}
+    {"id": "default-context", "argv": ["-Z", "tree/data", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["new"]},
+    {"id": "into-itself", "argv": ["-r", "tree/sub", "tree/sub/new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["tree/sub"]},
+    {"id": "said-twice", "argv": ["tree/data", "tree/data", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-of-itself", "argv": ["-bf", "tree/data", "tree/data"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["tree/data", "tree/data~"]},
+    {"id": "debug", "argv": ["--debug", "-l", "--remove-destination", "tree/data", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["old"]},
+    {"id": "bad-sparse", "argv": ["--sparse=x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "bad-preserve", "argv": ["--preserve=bogus", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "bad-update", "argv": ["--update=x", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "missing-parent", "argv": ["tree/data", "no/such"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
+    {"id": "not-a-target", "argv": ["-t", "old", "tree/data"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}},
+    {"id": "two-into-file", "argv": ["tree/data", "filelink", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}}
   ]
 }

@@ -1,6 +1,8 @@
 //! Display units for file utilities. Callers supply the environment and apply
 //! explicit options last. The fixed locale has no thousands separator.
 #![forbid(unsafe_code)]
+use std::ffi::OsStr;
+
 pub use bu_fmt::{BlockSize, Scale};
 
 /// Parse a --block-size operand. Preserve a bare unit as a display label.
@@ -56,6 +58,24 @@ pub fn parse(spec: &str) -> Option<BlockSize> {
         "k" => "K",
         "kiB" => "KiB",
         other => other,
+    })
+}
+
+/// Parse the size that `option` was given. The error is the whole message.
+pub fn size(option: &str, value: &OsStr) -> Result<BlockSize, String> {
+    let text = value.to_str().unwrap_or_default();
+    if let Some(size) = parse(text) {
+        return Ok(size);
+    }
+    let shown = bu_quote::diagnostic(value);
+    let count = text.trim_start_matches(['-', '\'']);
+    let digits = count.bytes().take_while(u8::is_ascii_digit).count();
+    Err(if digits == 0 || count.bytes().all(|b| b == b'0') {
+        format!("invalid {option} argument {shown}")
+    } else if digits == count.len() || parse(&format!("1{}", &count[digits..])).is_some() {
+        format!("{option} argument {shown} too large")
+    } else {
+        format!("invalid suffix in {option} argument {shown}")
     })
 }
 

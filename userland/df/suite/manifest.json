@@ -68,6 +68,10 @@
     {"id": "powers-of-ten", "argv": ["-H", "."], "source": "gnu", "stdout_prefix_bytes": 24},
     {"id": "synced", "argv": ["--sync", "--output=file", "."], "source": "gnu"},
     {"id": "unsynced", "argv": ["--no-sync", "--output=file", "."], "source": "gnu"},
-    {"id": "ignored-v", "argv": ["-v", "--output=file", "."], "source": "gnu"}
+    {"id": "ignored-v", "argv": ["-v", "--output=file", "."], "source": "gnu"},
+    {"id": "bad-unit", "argv": ["-Bx", "."], "source": "gnu"},
+    {"id": "zero-unit", "argv": ["--block-size=0", "."], "source": "gnu"},
+    {"id": "unit-suffix", "argv": ["-B1x", "."], "source": "gnu"},
+    {"id": "missing-file", "argv": ["missing", "--output=file", "."], "source": "gnu"}
   ]
 }

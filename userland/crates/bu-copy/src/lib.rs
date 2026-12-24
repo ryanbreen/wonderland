@@ -3,9 +3,12 @@
 //! the trees stable against concurrent renames during path-based operations.
 #![forbid(unsafe_code)]
 mod backup;
+mod failure;
 mod tree;
 pub use backup::Backup;
 pub use bu_walk::Follow;
+pub use failure::message;
+use failure::{cannot, failed, said};
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, Metadata, OpenOptions},
@@ -69,6 +72,12 @@ pub enum Action {
     Rename,
     CrossDevice,
     Parent,
+    /// The old destination went away first.
+    Removed,
+    /// How the data were copied, for --debug.
+    Method {
+        zeros: bool,
+    },
 }
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -79,6 +88,10 @@ pub struct Options {
     pub one_file_system: bool,
     pub copy_contents: bool,
     pub report: Option<Report>,
+    /// Also report how data were copied.
+    pub debug: bool,
+    /// Only clone, which no system here offers.
+    pub clone: bool,
     pub parents: bool,
     pub operation: Operation,
     pub recursive: bool,
@@ -104,6 +117,8 @@ impl Default for Options {
             one_file_system: false,
             copy_contents: false,
             report: None,
+            debug: false,
+            clone: false,
             parents: false,
             operation: Operation::Copy,
             recursive: false,
@@ -164,7 +179,11 @@ impl Options {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Skipped,
-    Done { backup: Option<PathBuf> },
+    /// The same source came before.
+    Repeated,
+    Done {
+        backup: Option<PathBuf>,
+    },
 }
 
 type Id = (u64, u64);
@@ -193,7 +212,7 @@ fn directory_conflict(src: &Path, dst: &Path, source_directory: bool) -> io::Err
     } else {
         ("non-directory", "directory")
     };
-    io::Error::new(
+    said(
         if source_directory {
             io::ErrorKind::NotADirectory
         } else {
@@ -217,6 +236,17 @@ impl std::fmt::Display for OwnershipError {
 }
 impl std::error::Error for OwnershipError {}
 
+/// The name without quotes, if it needs none.
+fn plain(path: &Path) -> String {
+    bu_diag::input_name(path.as_os_str())
+}
+fn same_file(src: &Path, dst: &Path) -> io::Error {
+    let quote = |p: &Path| bu_quote::diagnostic(p);
+    said(
+        io::ErrorKind::InvalidInput,
+        format!("{} and {} are the same file", quote(src), quote(dst)),
+    )
+}
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
 }
@@ -228,6 +258,10 @@ pub struct Engine {
     // A later operand can name the same source inode. Check that the first
     // destination still names the inode we created before linking to it.
     links: HashMap<Id, (PathBuf, Id)>,
+    /// The sources of a plain copy.
+    sources: HashSet<Entry>,
+    /// Where a tree is prepared, and the name that messages show for it.
+    stage: Option<(PathBuf, PathBuf)>,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
 type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
@@ -254,7 +288,50 @@ impl Engine {
             options,
             destinations: HashSet::new(),
             links: HashMap::new(),
+            sources: HashSet::new(),
+            stage: None,
         }
+    }
+
+    fn shown(&self, path: &Path) -> String {
+        let name = self.stage.as_ref().and_then(|(stage, name)| {
+            let rest = path.strip_prefix(stage).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                name.clone()
+            } else {
+                name.join(rest)
+            })
+        });
+        bu_quote::diagnostic(name.as_deref().unwrap_or(path))
+    }
+
+    /// The destination did not come to be.
+    fn cannot_create(&self, src: &Path, dst: &Path, m: &Metadata, e: io::Error) -> io::Error {
+        let kind = m.file_type();
+        let (to, from) = (self.shown(dst), bu_quote::diagnostic(src));
+        let node = self.options.recursive && !self.options.copy_contents;
+        let what = match self.options.operation {
+            Operation::Move => format!("move {from} to {to}"),
+            _ if m.is_dir() => format!("create directory {to}"),
+            Operation::HardLink => format!("create hard link {to} to {from}"),
+            Operation::SymbolicLink => format!("create symbolic link {to} to {from}"),
+            _ if m.is_symlink() => format!("create symbolic link {to}"),
+            _ if node && kind.is_fifo() => format!("create fifo {to}"),
+            _ if node && !m.is_file() => format!("create special file {to}"),
+            _ => {
+                if dst.as_os_str().as_encoded_bytes().ends_with(b"/") && message(&e).is_none() {
+                    let text = format!("cannot create regular file {to}: Not a directory");
+                    return said(io::ErrorKind::NotADirectory, text);
+                }
+                format!("create regular file {to}")
+            }
+        };
+        failed(e, || format!("cannot {what}"))
+    }
+
+    /// Unlink what is in the way of a new file.
+    fn unlink(&self, dst: &Path) -> io::Result<()> {
+        fs::remove_file(dst).map_err(|e| failed(e, || format!("cannot remove {}", self.shown(dst))))
     }
 
     pub fn run(
@@ -276,9 +353,12 @@ impl Engine {
             if from.file_name().is_none() {
                 break;
             }
-            let meta = fs::metadata(from)?;
+            let meta = fs::metadata(from).map_err(|e| {
+                let name = bu_quote::diagnostic(from);
+                failed(e, || format!("failed to get attributes of {name}"))
+            })?;
             if !meta.is_dir() {
-                return Err(io::ErrorKind::NotADirectory.into());
+                return Err(cannot("stat", src)(io::ErrorKind::NotADirectory.into()));
             }
             dirs.push((from, to, meta));
         }
@@ -297,7 +377,8 @@ impl Engine {
                         } else {
                             bits | 0o700
                         })
-                        .create(to)?;
+                        .create(to)
+                        .map_err(cannot("make directory", to))?;
                     if let Some(report) = self.options.report {
                         report(from, to, None, Action::Parent)
                     }
@@ -338,21 +419,50 @@ impl Engine {
     ) -> io::Result<Outcome> {
         let moving = self.options.operation == Operation::Move;
         let meta = if moving || self.options.follow == Follow::Physical {
-            fs::symlink_metadata(src)?
+            fs::symlink_metadata(src)
         } else {
-            fs::metadata(src)?
-        };
+            fs::metadata(src)
+        }
+        .map_err(cannot("stat", src))?;
         if meta.is_dir() {
             if !self.options.recursive {
                 return Err(io::ErrorKind::IsADirectory.into());
             }
-            tree::check_destination(&meta, dst)?;
-            if !moving {
-                self.tree(src, dst, Some(confirm))?;
-                return Ok(Outcome::Done { backup: None });
+            tree::check_destination(src, &meta, dst, moving)?;
+        }
+        let plain = self.options.operation == Operation::Copy;
+        if plain && matches!(self.options.backup, Backup::None) {
+            let name = src.file_name().unwrap_or(src.as_os_str());
+            if !self.sources.insert((id(&meta), name.to_owned())) {
+                return Ok(Outcome::Repeated);
             }
         }
-        self.replace(src, dst, &meta, confirm, cross, Some(entry(dst)?))
+        if meta.is_dir() && !moving {
+            self.tree(src, dst, Some(confirm))?;
+            return Ok(Outcome::Done { backup: None });
+        }
+        if plain && self.options.force && meta.is_file() && src == dst {
+            // cp -bf of a file to itself makes its backup.
+            if let Some(path) = self.options.backup.name(dst)? {
+                let backup = std::mem::replace(&mut self.options.backup, Backup::None);
+                let result = self.replace(src, &path, &meta, confirm, cross, None);
+                self.options.backup = backup;
+                return result;
+            }
+        }
+        let key = match entry(dst) {
+            Ok(key) => Some(key),
+            // The destination is a directory such as `..`, which replace refuses.
+            Err(_) if dst.file_name().is_none() && !dst.as_os_str().is_empty() => None,
+            Err(e) => {
+                let e = match dst.as_os_str().is_empty() {
+                    true => io::ErrorKind::NotFound.into(),
+                    false => e,
+                };
+                return Err(self.cannot_create(src, dst, &meta, e));
+            }
+        };
+        self.replace(src, dst, &meta, confirm, cross, key)
     }
 
     fn replace(
@@ -366,16 +476,17 @@ impl Engine {
     ) -> io::Result<Outcome> {
         let opts = &self.options;
         let moving = opts.operation == Operation::Move;
-        let old = lookup(dst)?;
+        let old = lookup(dst).map_err(cannot("stat", dst))?;
         let validate_link = || -> io::Result<()> {
             if opts.operation == Operation::SymbolicLink
                 && src.is_relative()
                 && id(&fs::metadata(tree::parent(dst))?) != id(&fs::metadata(".")?)
             {
-                return Err(invalid(&format!(
-                    "{}: can make relative symbolic links only in current directory",
-                    bu_quote::diagnostic(dst)
-                )));
+                let text = "can make relative symbolic links only in current directory";
+                return Err(said(
+                    io::ErrorKind::InvalidInput,
+                    format!("{}: {text}", plain(dst)),
+                ));
             }
             Ok(())
         };
@@ -399,7 +510,7 @@ impl Engine {
             }
             let refuse = || {
                 let quote = |p: &Path| bu_quote::diagnostic(p);
-                io::Error::new(
+                said(
                     io::ErrorKind::AlreadyExists,
                     format!(
                         "will not overwrite just-created {} with {}",
@@ -424,7 +535,11 @@ impl Engine {
                 && first.is_none()
                 && matches!(opts.backup, Backup::None);
             let resolved = if through {
-                Some(fs::metadata(dst)?)
+                let name = || format!("not writing through dangling symlink {}", self.shown(dst));
+                Some(fs::metadata(dst).map_err(|e| match e.kind() {
+                    io::ErrorKind::NotFound => said(e.kind(), name()),
+                    _ => cannot("stat", dst)(e),
+                })?)
             } else {
                 None
             };
@@ -456,7 +571,7 @@ impl Engine {
                 if opts.operation == Operation::HardLink {
                     return Ok(Outcome::Skipped);
                 }
-                return Err(invalid("source and destination are the same file"));
+                return Err(same_file(src, dst));
             }
             let source = fs::symlink_metadata(src)?;
             if opts.operation == Operation::HardLink && id(target) == id(m) {
@@ -472,7 +587,7 @@ impl Engine {
                 && id(&source) == id(target)
                 && entry(src)? != entry(dst)?;
             if !split_link && (id(dest) == id(m) || id(target) == id(&source)) {
-                return Err(invalid("source and destination are the same file"));
+                return Err(same_file(src, dst));
             }
             if opts.operation == Operation::Copy
                 && !opts.remove_destination
@@ -528,7 +643,7 @@ impl Engine {
                         first = Some(path.clone());
                     }
                 }
-                fs::rename(dst, path)?;
+                fs::rename(dst, path).map_err(cannot("backup", dst))?;
             }
         }
         let result = if moving {
@@ -560,10 +675,11 @@ impl Engine {
         }
         if remove_source {
             if m.is_dir() {
-                fs::remove_dir_all(src)?
+                fs::remove_dir_all(src)
             } else {
-                fs::remove_file(src)?
+                fs::remove_file(src)
             }
+            .map_err(cannot("remove", src))?
         }
         if self.options.preserve.links
             && !m.is_dir()
@@ -585,8 +701,35 @@ impl Engine {
                     Action::Copy
                 },
             );
+            let copied = matches!(
+                self.options.operation,
+                Operation::Copy | Operation::Install { .. }
+            );
+            if self.options.debug && copied && m.is_file() && first.is_none() {
+                let zeros = self.holes(m);
+                report(src, dst, None, Action::Method { zeros });
+            }
         }
         Ok(Outcome::Done { backup })
+    }
+
+    /// Whether to look for zeros to skip.
+    fn holes(&self, m: &Metadata) -> bool {
+        m.is_file()
+            && match self.options.sparse {
+                Sparse::Auto => m.blocks().saturating_mul(512) < m.len(),
+                Sparse::Always => true,
+                Sparse::Never => false,
+            }
+    }
+
+    /// Unlink the old destination, and say so with -v.
+    fn clear(&self, dst: &Path) -> io::Result<()> {
+        self.unlink(dst)?;
+        if let Some(report) = self.options.report.filter(|_| self.stage.is_none()) {
+            report(dst, dst, None, Action::Removed);
+        }
+        Ok(())
     }
 
     fn leaf(
@@ -599,15 +742,24 @@ impl Engine {
     ) -> io::Result<()> {
         let exists = existing.is_some();
         let operation = self.options.operation;
+        let refused = |e| self.cannot_create(src, dst, m, e);
+        let unreadable = |e| {
+            let from = bu_quote::diagnostic(src);
+            failed(e, || format!("cannot open {from} for reading"))
+        };
         if matches!(operation, Operation::HardLink | Operation::SymbolicLink) {
             if exists {
                 if !self.options.force
                     && !self.options.remove_destination
                     && self.options.overwrite != Overwrite::Interactive
                 {
-                    return Err(io::ErrorKind::AlreadyExists.into());
+                    return Err(refused(io::ErrorKind::AlreadyExists.into()));
                 }
-                fs::remove_file(dst)?;
+                if self.options.remove_destination {
+                    self.clear(dst)?
+                } else {
+                    self.unlink(dst)?
+                }
             }
             return if operation == Operation::SymbolicLink {
                 unix::symlink(src, dst)
@@ -615,18 +767,21 @@ impl Engine {
                 fs::hard_link(fs::canonicalize(src)?, dst)
             } else {
                 fs::hard_link(src, dst)
-            };
+            }
+            .map_err(refused);
         }
         if operation == Operation::AttributesOnly && m.is_file() {
+            File::open(src).map_err(unreadable)?;
             if exists && self.options.remove_destination {
-                fs::remove_file(dst)?
+                self.clear(dst)?
             }
             if !exists || self.options.remove_destination {
                 OpenOptions::new()
                     .create_new(true)
                     .write(true)
                     .mode(self.options.file_mode(m))
-                    .open(dst)?;
+                    .open(dst)
+                    .map_err(refused)?;
             }
             return self.attributes(dst, m);
         }
@@ -638,33 +793,42 @@ impl Engine {
             || matches!(self.options.operation, Operation::Install { .. });
         if let Some(path) = first {
             if exists {
-                fs::remove_file(dst)?
+                self.clear(dst)?
             }
-            return fs::hard_link(path, dst);
+            return fs::hard_link(path, dst).map_err(|e| {
+                let (to, from) = (self.shown(dst), self.shown(path));
+                failed(e, || format!("cannot create hard link {to} to {from}"))
+            });
         }
         if m.is_symlink() {
-            let link = fs::read_link(src)?;
+            let link = fs::read_link(src).map_err(cannot("read symbolic link", src))?;
             if exists {
-                fs::remove_file(dst)?
+                self.clear(dst)?
             }
-            unix::symlink(link, dst)?;
+            unix::symlink(link, dst).map_err(refused)?;
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
             if exists {
-                fs::remove_file(dst)?;
+                self.clear(dst)?;
             }
             let permissions = if self.options.preserve.mode {
                 0o600
             } else {
                 self.options.file_mode(m)
             };
-            bu_sys::make_node(dst, (m.mode() & bu_sys::S_IFMT) | permissions, m.rdev())?;
+            bu_sys::make_node(dst, (m.mode() & bu_sys::S_IFMT) | permissions, m.rdev())
+                .map_err(refused)?;
         } else {
             if !m.is_file() && !stream(m) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
-            let mut input = File::open(src)?;
+            let mut input = File::open(src).map_err(unreadable)?;
+            if self.options.clone && m.is_file() {
+                let (to, from) = (self.shown(dst), bu_quote::diagnostic(src));
+                let e = io::ErrorKind::Unsupported.into();
+                return Err(failed(e, || format!("failed to clone {to} from {from}")));
+            }
             if exists && replace {
-                fs::remove_file(dst)?
+                self.clear(dst)?
             }
             let create = || {
                 OpenOptions::new()
@@ -680,6 +844,15 @@ impl Engine {
                         },
                     )
                     .open(dst)
+                    .map_err(refused)
+            };
+            let transfer = |input: &mut File, output: &mut File, holes| {
+                transfer(input, output, holes).map_err(|(reading, e)| {
+                    failed(e, || match reading {
+                        true => format!("error reading {}", bu_quote::diagnostic(src)),
+                        false => format!("error writing {}", self.shown(dst)),
+                    })
+                })
             };
             let mut output = if exists && !replace {
                 match OpenOptions::new().write(true).open(dst) {
@@ -698,21 +871,15 @@ impl Engine {
                         file
                     }
                     Err(_) if self.options.force => {
-                        fs::remove_file(dst)?;
+                        self.clear(dst)?;
                         create()?
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => return Err(refused(e)),
                 }
             } else {
                 create()?
             };
-            let holes = m.is_file()
-                && match self.options.sparse {
-                    Sparse::Auto => m.blocks().saturating_mul(512) < m.len(),
-                    Sparse::Always => true,
-                    Sparse::Never => false,
-                };
-            transfer(&mut input, &mut output, holes)?;
+            transfer(&mut input, &mut output, self.holes(m))?;
         }
         self.attributes(dst, m)
     }
@@ -739,14 +906,20 @@ impl Engine {
                 }
                 // Only implicit preservation can tolerate unprivileged EPERM.
                 if e.raw_os_error() != Some(bu_sys::errno::EPERM) || bu_sys::user_ids().1 == 0 {
-                    return Err(e);
+                    let name = self.shown(dst);
+                    return Err(failed(e, || {
+                        format!("failed to preserve ownership for {name}")
+                    }));
                 }
                 mode = mode.map(|bits| bits & !0o6000);
             }
         }
         // Changing ownership can clear set-ID bits.
         if let Some(bits) = mode.filter(|_| !m.is_symlink()) {
-            fs::set_permissions(dst, fs::Permissions::from_mode(bits))?;
+            fs::set_permissions(dst, fs::Permissions::from_mode(bits)).map_err(|e| {
+                let name = self.shown(dst);
+                failed(e, || format!("setting permissions for {name}"))
+            })?;
         }
         if p.timestamps {
             bu_sys::set_file_times(
@@ -754,7 +927,8 @@ impl Engine {
                 (m.atime(), m.atime_nsec()),
                 (m.mtime(), m.mtime_nsec()),
                 m.is_symlink(),
-            )?;
+            )
+            .map_err(|e| failed(e, || format!("preserving times for {}", self.shown(dst))))?;
         }
         Ok(())
     }
@@ -762,33 +936,39 @@ impl Engine {
 
 // Until SEEK_HOLE is available, only seek over verified zero blocks. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
-fn transfer(input: &mut File, output: &mut File, holes: bool) -> io::Result<()> {
+// An error says whether it came from reading.
+fn transfer(input: &mut File, output: &mut File, holes: bool) -> Result<(), (bool, io::Error)> {
+    let writing = |e| (false, e);
     let mut buffer = [0; 65536];
     let mut length = 0;
     loop {
-        let count = input.read(&mut buffer)?;
+        let count = match input.read(&mut buffer) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            result => result.map_err(|e| (true, e))?,
+        };
         if count == 0 {
             break;
         }
         length += count as u64;
         let bytes = &buffer[..count];
         if !holes {
-            output.write_all(bytes)?;
+            output.write_all(bytes).map_err(writing)?;
             continue;
         }
         let mut start = 0;
         for (index, block) in bytes.chunks(4096).enumerate() {
             if block.iter().all(|b| *b == 0) {
                 let end = index * 4096;
-                output.write_all(&bytes[start..end])?;
-                output.seek(SeekFrom::Current(block.len() as i64))?;
+                output.write_all(&bytes[start..end]).map_err(writing)?;
+                let skip = SeekFrom::Current(block.len() as i64);
+                output.seek(skip).map_err(writing)?;
                 start = end + block.len();
             }
         }
-        output.write_all(&bytes[start..])?;
+        output.write_all(&bytes[start..]).map_err(writing)?;
     }
     if holes {
-        output.set_len(length)?
+        output.set_len(length).map_err(writing)?
     }
     Ok(())
 }

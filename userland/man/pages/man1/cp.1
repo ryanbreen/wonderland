@@ -56,7 +56,13 @@ suffix with -S.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
+.TP
+.B \-\-debug
+Report each operation as -v does, and add how the contents were copied. This
+cp copies with plain reads and writes, so that line always says no.
 .SH LIMITS
+A directory cannot be copied into itself: everything but the new copy is
+copied, and then cp reports the problem and ends with status 1.
 Bare --reflink and --reflink=always fail. Explicit --preserve=context and
 --preserve=xattr are rejected. Combining --backup with --no-clobber fails.
 Wonderland sets no security labels. -Z has no effect and

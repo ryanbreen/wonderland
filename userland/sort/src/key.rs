@@ -9,7 +9,11 @@ pub struct Flags {
     fold: bool,
     dict: bool,
     print: bool,
+    /// One bit for each letter of `LETTERS` that was given.
+    seen: u16,
 }
+/// The letters that choose how a key is compared, in the order that a message lists them.
+const LETTERS: &str = "dfghiMnRV";
 impl Flags {
     pub fn set(&mut self, c: char) -> io::Result<()> {
         match c {
@@ -18,22 +22,35 @@ impl Flags {
             'f' => self.fold = true,
             'd' => self.dict = true,
             'i' => self.print = true,
-            'n' | 'h' | 'M' | 'g' | 'V' | 'R' => {
-                if let Some(old) = self.mode {
-                    if old != c {
-                        return Err(io::Error::other(format!(
-                            "options '-{old}{c}' are incompatible"
-                        )));
-                    }
-                }
-                self.mode = Some(c)
-            }
+            // Names that are equal as versions are still told apart at random.
+            'V' if self.mode == Some('R') => {}
+            'n' | 'h' | 'M' | 'g' | 'V' | 'R' => self.mode = Some(c),
             _ => {
                 return Err(io::Error::other(format!(
                     "invalid key option {}",
                     bu_quote::locale(c.to_string())
-                )))
+                )));
             }
+        }
+        if let Some(bit) = LETTERS.find(c) {
+            self.seen |= 1 << bit;
+        }
+        Ok(())
+    }
+    /// Letters that cannot apply to one key together.
+    fn validate(self) -> io::Result<()> {
+        let given = |letters: &str| {
+            let given = |c: &char| {
+                self.seen & 1 << LETTERS.find(*c).unwrap_or(0) != 0 && !(*c == 'i' && self.dict)
+            };
+            letters.chars().filter(given).collect::<String>()
+        };
+        let text = usize::from(!given("diRV").is_empty());
+        if given("ghMn").len() + text > 1 {
+            return Err(io::Error::other(format!(
+                "options '-{}' are incompatible",
+                given(LETTERS)
+            )));
         }
         Ok(())
     }
@@ -71,45 +88,56 @@ struct Pos {
     column: usize,
     trim: bool,
 }
+/// Take a number from the front of `rest`. One past the largest integer means the end of the line.
+fn count(rest: &mut &str, place: &str) -> io::Result<usize> {
+    let (digits, after) = rest.split_at(rest.bytes().take_while(u8::is_ascii_digit).count());
+    if digits.is_empty() {
+        return Err(io::Error::other(format!(
+            "invalid number {place}: invalid count at start of {}",
+            bu_quote::locale(rest)
+        )));
+    }
+    *rest = after;
+    Ok(digits.parse().unwrap_or(usize::MAX - 1).min(usize::MAX - 1))
+}
+const STRAY: &str = "stray character in field spec";
+fn invalid(problem: &str, key: &str) -> io::Error {
+    io::Error::other(format!(
+        "{problem}: invalid field specification {}",
+        bu_quote::locale(key)
+    ))
+}
 impl Pos {
-    fn parse(s: &str, start: bool, flags: &mut Flags, local: &mut bool) -> io::Result<Self> {
-        let end = s
-            .find(|c: char| !c.is_ascii_digit() && c != '.')
-            .unwrap_or(s.len());
-        let (digits, opts) = s.split_at(end);
-        let (f, c) = digits
-            .split_once('.')
-            .unwrap_or((digits, if start { "1" } else { "0" }));
-        let bad = || {
-            io::Error::other(format!(
-                "invalid field specification {}",
-                bu_quote::locale(s)
-            ))
-        };
-        if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(bad());
-        }
-        let field = f.parse::<usize>().unwrap_or(usize::MAX);
-        let column = c.parse::<usize>().map_err(|_| bad())?;
+    /// Read one end of the key from the front of `rest`.
+    fn parse(
+        key: &str,
+        rest: &mut &str,
+        start: bool,
+        flags: &mut Flags,
+        local: &mut bool,
+    ) -> io::Result<Self> {
+        *rest = rest.trim_start();
+        *rest = rest.strip_prefix('+').unwrap_or(rest);
+        let place = if start { "at field start" } else { "after ','" };
+        let field = count(rest, place)?;
         if field == 0 {
-            return Err(io::Error::other(format!(
-                "field number is zero: {}",
-                bu_quote::locale(s)
-            )));
+            return Err(invalid("field number is zero", key));
+        }
+        let mut column = usize::from(start);
+        if let Some(after) = rest.strip_prefix('.') {
+            *rest = after;
+            column = count(rest, "after '.'")?;
         }
         if start && column == 0 {
-            return Err(io::Error::other(format!(
-                "character offset is zero: {}",
-                bu_quote::locale(s)
-            )));
+            return Err(invalid("character offset is zero", key));
         }
+        let length = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (opts, after) = rest.split_at(length);
+        *rest = after;
         *local |= !opts.is_empty();
         for opt in opts.chars().filter(|&c| c != 'b') {
             if !"dfighMnRrV".contains(opt) {
-                return Err(io::Error::other(format!(
-                    "stray character in field spec: {}",
-                    bad()
-                )));
+                return Err(invalid(STRAY, key));
             }
             flags.set(opt)?
         }
@@ -159,13 +187,18 @@ pub struct Key {
 }
 impl Key {
     pub fn parse(s: &str) -> io::Result<Self> {
-        let (a, b) = s.split_once(',').map_or((s, None), |(a, b)| (a, Some(b)));
         let mut flags = Flags::default();
         let mut local = false;
-        let start = Pos::parse(a.trim_start(), true, &mut flags, &mut local)?;
-        let end = b
-            .map(|s| Pos::parse(s.trim_start(), false, &mut flags, &mut local))
-            .transpose()?;
+        let mut rest = s;
+        let start = Pos::parse(s, &mut rest, true, &mut flags, &mut local)?;
+        let mut end = None;
+        if let Some(after) = rest.strip_prefix(',') {
+            rest = after;
+            end = Some(Pos::parse(s, &mut rest, false, &mut flags, &mut local)?);
+        }
+        if !rest.is_empty() {
+            return Err(invalid(STRAY, s));
+        }
         Ok(Self {
             start,
             end,
@@ -278,15 +311,11 @@ fn token(bytes: &[u8], mode: char) -> usize {
 }
 impl Order {
     pub fn validate(&self) -> io::Result<()> {
-        for f in std::iter::once(self.flags).chain(self.keys.iter().filter_map(|k| k.flags)) {
-            if let Some(mode @ ('n' | 'g' | 'h')) = f.mode {
-                if f.dict || f.print {
-                    let flag = if f.dict { 'd' } else { 'i' };
-                    return Err(io::Error::other(format!(
-                        "options '-{flag}{mode}' are incompatible"
-                    )));
-                }
-            }
+        for key in &self.keys {
+            key.flags.unwrap_or(self.flags).validate()?;
+        }
+        if self.keys.is_empty() {
+            self.flags.validate()?;
         }
         Ok(())
     }

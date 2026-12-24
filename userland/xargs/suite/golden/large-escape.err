@@ -1,0 +1,1 @@
+{prog}: Invalid escape sequence \777 in input delimiter specification; character values must not exceed 377.
