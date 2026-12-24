@@ -1476,6 +1476,193 @@
         "MANPATH": ".",
         "MANWIDTH": "72"
       }
+    },
+    {
+      "id": "include-first",
+      "argv": [
+        "first"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-first-dots",
+      "argv": [
+        "dots"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-beside",
+      "argv": [
+        "beside"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-section",
+      "argv": [
+        "section"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-longer",
+      "argv": [
+        "longer"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-hierarchy",
+      "argv": [
+        "other"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "include-through",
+      "argv": [
+        "through"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "local-first",
+      "argv": [
+        "-l",
+        "man1/first.1"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "local-section",
+      "argv": [
+        "-l",
+        "man1/section.1"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "link-packed",
+      "argv": [
+        "packed"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "link-plain",
+      "argv": [
+        "plain"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "link-twice",
+      "argv": [
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "link-local",
+      "argv": [
+        "-l",
+        "man1/packed.1",
+        "man1/plain.1.gz"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
+    },
+    {
+      "id": "contents-links",
+      "argv": [
+        "-K",
+        "a compressed page"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "LC_ALL": "C.UTF-8",
+        "MANPATH": ".:more",
+        "MANWIDTH": "72"
+      }
     }
   ]
 }

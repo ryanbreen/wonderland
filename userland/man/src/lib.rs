@@ -173,6 +173,8 @@ struct Session {
     prompt: Option<OsString>,
     recode: Option<String>,
     path_only: bool,
+    /// The hierarchies in which pages include others.
+    roots: Vec<PathBuf>,
     shown: bool,
     status: u8,
 }
@@ -247,7 +249,7 @@ impl Session {
             line.push(b'\n');
             return io::stdout().write_all(&line);
         }
-        match view::source(found, text) {
+        match view::source(found, text, &self.roots) {
             Ok(source) => self.display(found.file.as_os_str(), &found.title(), &source),
             Err(e) => {
                 self.trouble(found.file.as_os_str(), &e);
@@ -364,12 +366,10 @@ impl Lookup<'_> {
             let mut seen = HashSet::new();
             let mut pages = self.finder.every(section);
             pages.retain_mut(|found| {
-                // A link or an alias repeats the page it leads to.
                 let Ok(source) = page::read(&found.file) else {
                     return false;
                 };
-                page::link(&source).is_none()
-                    && text.is_in(&source)
+                text.is_in(&source)
                     && seen.insert(found.file.canonicalize().unwrap_or(found.file.clone()))
             });
             return Ok(pages);
@@ -499,12 +499,16 @@ fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
         return Ok(true);
     }
     if name == "-" {
-        match view::standard_input() {
-            Ok(source) => session.display(
-                OsStr::new("<standard input>"),
-                OsStr::new("(stdin)"),
-                &source,
-            )?,
+        match page::standard_input() {
+            Ok(text) => {
+                let page = Page {
+                    root: PathBuf::new(),
+                    file: name.into(),
+                    name: "(stdin)".into(),
+                    extension: OsString::new(),
+                };
+                session.show(&page, Ok(text))?;
+            }
             Err(e) => session.trouble(name, &Trouble::Read(e)),
         }
         return Ok(true);
@@ -513,19 +517,16 @@ fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
         complain(name, &bu_diag::file_error(&e));
         return Ok(false);
     }
-    let mut found = Page {
+    let found = Page {
         root: page::hierarchy(file),
         file: file.to_owned(),
         name: file.file_name().unwrap_or(name).to_owned(),
         extension: OsString::new(),
     };
-    let mut text = Ok(Vec::new());
-    if !session.path_only {
-        match find::resolve(NAME, &found) {
-            Some(target) => (found.file, text) = target,
-            None => return Ok(false),
-        }
-    }
+    let text = match session.path_only {
+        true => Ok(Vec::new()),
+        false => page::read(file),
+    };
     session.show(&found, text)?;
     Ok(true)
 }
@@ -597,7 +598,7 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
         );
         return Err(FAILURE.into());
     }
-    let mut session = session(parsed, path_only)?;
+    let mut session = session(parsed, path_only, &roots)?;
     let sections = if sections.is_empty() {
         env::var_os("MANSECT")
             .map(|list| search::sections(&list))
@@ -636,7 +637,7 @@ fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
     output(result.map(|()| session.status))
 }
 
-fn session(parsed: &Parsed<'_>, path_only: bool) -> Result<Session, ExitCode> {
+fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Session, ExitCode> {
     // man(1): eqn, grap, pic, refer, tbl, and vgrind.
     let filters = text(parsed, "preprocessor")
         .or_else(|| env::var("MANROFFSEQ").ok())
@@ -674,6 +675,7 @@ fn session(parsed: &Parsed<'_>, path_only: bool) -> Result<Session, ExitCode> {
         prompt: parsed.last("prompt").map(OsStr::to_owned),
         recode: text(parsed, "recode"),
         path_only,
+        roots: roots.to_owned(),
         shown: false,
         status: 0,
     })

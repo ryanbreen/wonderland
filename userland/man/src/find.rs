@@ -300,8 +300,8 @@ fn from_index(root: &Path, entry: &Entry) -> Option<Page> {
     Page::at(root, file)
 }
 
-/// A page's file and contents after the links and `.so` requests that only
-/// lead to another, or `None` after saying why it leads nowhere: the reference
+/// A page's file and contents after the links and the first requests of `.so`
+/// that lead to another, or `None` after saying why it leads nowhere: the reference
 /// passes over such a page as if it were missing. Nothing reads the file again,
 /// since it may be a pipe.
 pub fn resolve(command: &str, found: &Page) -> Option<(PathBuf, io::Result<Vec<u8>>)> {
@@ -312,8 +312,8 @@ pub fn resolve(command: &str, found: &Page) -> Option<(PathBuf, io::Result<Vec<u
         // Displaying it reports the problem.
         Err(e) => return Some((file, Err(e))),
     };
-    if page::link(&text).is_some() {
-        match page::follow(&found.file, text.clone(), &found.root, page::link) {
+    if page::alias(&text).is_some() {
+        match page::follow(&found.file, text.clone(), &found.root) {
             Ok(Ok(target)) => (file, text) = target,
             Ok(Err(name)) => {
                 let name = name.as_bytes();

@@ -139,24 +139,6 @@ fn a_page_without_text_is_a_failure() {
     }
 }
 
-/// The reference shows only the first of these when it looks a page up, and
-/// both with -l.
-#[test]
-fn a_page_that_includes_another_first_keeps_its_own_text() {
-    let own = ".so man1/ls.1\n.SH OWN\nmore words\n";
-    let tree = Tree::new("own", &[("man1/ls.1", MAN), ("man1/more.1", own)]);
-    for args in [&["more"][..], &["-K", "more words"]] {
-        let text = String::from_utf8(tree.man(args).stdout).unwrap();
-        assert!(text.contains("list files"), "{args:?}: {text}");
-        assert!(
-            text.contains("OWN\n       more words\n"),
-            "{args:?}: {text}"
-        );
-    }
-    let out = tree.man(&["-w", "more"]).stdout;
-    assert!(String::from_utf8(out).unwrap().ends_with("/man1/more.1\n"));
-}
-
 #[test]
 fn a_page_can_come_from_a_pipe() {
     let tree = Tree::new("pipe", &[("man1/ls.1", MAN)]);
@@ -190,7 +172,8 @@ fn a_page_cannot_name_a_file_without_an_end() {
     assert!(String::from_utf8(out.stderr)
         .unwrap()
         .starts_with("man: can't open /dev/zero: not a regular file\n"));
-    assert_eq!(tree.man(&["b"]).status.code(), Some(16));
+    // An absolute name does not make a page another name, so b has no text.
+    assert_eq!(tree.man(&["b"]).status.code(), Some(3));
 }
 
 /// The index of the reference is not a file that a suite can have.

@@ -15,8 +15,9 @@ An included file may include others. A FILE of \- is standard input. All of the
 files may be compressed, and an included one is also found by its name without
 the compression suffix.
 .PP
-A name is looked for from the current directory only. A page's request for
-man1/other.1 needs zsoelim to run in the top directory of the page's hierarchy.
+A name is looked for in the current directory first, and then in the hierarchies of
+MANPATH, or those that manpath(1) finds. There, a name such as man1/other.1 is one from
+the top of a hierarchy, and one such as other.1 is in the directory of its section.
 .PP
 Requests with .lf tell the formatter each file's name and line number, so that its
 messages are about the original files. A request whose file is missing, or is not a
@@ -44,4 +45,4 @@ Show the version and exit.
 zsoelim man1/foo.1 | nroff -man
 .EE
 .SH SEE ALSO
-man(1), nroff(1)
+man(1), manpath(1), nroff(1)

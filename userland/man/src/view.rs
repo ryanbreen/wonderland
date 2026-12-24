@@ -1,12 +1,12 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
-use bu_man::{encoding, page, soelim::Expander};
+use bu_man::{encoding, soelim::Expander};
 use bu_roff::{Device, Settings};
 use std::{
-    ffi::OsStr,
-    fs, io,
-    io::{Read, Write},
-    path::Path,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    slice,
 };
 
 /// Where the output's characters come from: an nroff device, and another
@@ -86,16 +86,6 @@ pub enum Trouble {
     Page(&'static str),
 }
 
-/// `-`: a page on standard input, which may be compressed with gzip.
-pub fn standard_input() -> io::Result<Vec<u8>> {
-    let mut data = Vec::new();
-    io::stdin().lock().read_to_end(&mut data)?;
-    if data.starts_with(&[0x1f, 0x8b]) {
-        data = page::decompress(&data[..], Some("gz"))?;
-    }
-    Ok(data)
-}
-
 /// The rest of a `.so` request. roff(7) also takes `'` for the dot, and blanks
 /// before and after the name.
 fn so_request(line: &[u8]) -> Option<&[u8]> {
@@ -106,7 +96,7 @@ fn so_request(line: &[u8]) -> Option<&[u8]> {
 
 /// Put the pages that `.so` names in place of it. A page that is another name
 /// for one, such as umask(1) for builtin(1), holds nothing else.
-fn include(root: &Path, file: &OsStr, text: Vec<u8>) -> Result<Vec<u8>, Trouble> {
+fn include(page: &Page, text: Vec<u8>, roots: &[PathBuf]) -> Result<Vec<u8>, Trouble> {
     let mut found = false;
     let lines: Vec<_> = text
         .split(|&b| b == b'\n')
@@ -123,19 +113,26 @@ fn include(root: &Path, file: &OsStr, text: Vec<u8>) -> Result<Vec<u8>, Trouble>
     }
     let expander = Expander {
         command: "man",
-        root: root.to_owned(),
+        // A file that was given itself has names that work where it was given.
+        here: page.extension.is_empty(),
+        hierarchies: [slice::from_ref(&page.root), roots].concat(),
+        root: Some(page.root.clone()),
     };
     let mut out = Vec::new();
-    match expander.expand(file, &lines.join(&b'\n'), &mut out) {
+    match expander.expand(page.file.as_os_str(), &lines.join(&b'\n'), &mut out) {
         Ok(()) => Ok(out),
         Err(bu_man::soelim::TooDeep) => Err(Trouble::Page("too many nested .so requests")),
     }
 }
 
-/// A page's source with the pages it includes, from what its file has.
-pub fn source(found: &Page, text: io::Result<Vec<u8>>) -> Result<Vec<u8>, Trouble> {
-    let text = text.map_err(Trouble::Read)?;
-    include(&found.root, found.file.as_os_str(), text)
+/// A page's source with the pages it includes, from what its file has. They
+/// come from its own hierarchy, or else from the others in `roots`.
+pub fn source(
+    found: &Page,
+    text: io::Result<Vec<u8>>,
+    roots: &[PathBuf],
+) -> Result<Vec<u8>, Trouble> {
+    include(found, text.map_err(Trouble::Read)?, roots)
 }
 
 /// The program that a page asks for with a first line such as `'\" te`, if
@@ -143,8 +140,10 @@ pub fn source(found: &Page, text: io::Result<Vec<u8>>) -> Result<Vec<u8>, Troubl
 /// that is only its source.
 pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
     let line = source.split(|&b| b == b'\n').next()?;
-    let mut words = line.strip_prefix(b"'\\\" ")?.split(u8::is_ascii_whitespace);
+    let line = line.strip_prefix(b"'\\\" ")?;
     // An editor's settings, such as `-*- coding: UTF-8 -*-`, are no request.
+    let settings = line.windows(3).position(|mark| mark == b"-*-");
+    let mut words = line[..settings.unwrap_or(line.len())].split(u8::is_ascii_whitespace);
     let letters = words.find(|word| !word.is_empty())?;
     letters.iter().find_map(|letter| match letter {
         b'e' => Some("eqn"),

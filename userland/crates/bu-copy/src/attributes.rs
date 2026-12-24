@@ -4,34 +4,62 @@ use bu_acl::{Acl, GROUP_OBJ, UNDEFINED};
 use bu_sys::acl;
 use bu_xattr::native;
 
-/// The names that xattr.conf(5) leaves out by default. The first four are
-/// permissions, which are copied with the mode. An asterisk ends a prefix.
-const SKIPPED: [&str; 16] = [
-    "system.nfs4_acl",
-    "system.nfs4acl",
-    "system.posix_acl_access",
-    "system.posix_acl_default",
-    "trusted.SGI_ACL_DEFAULT",
-    "trusted.SGI_ACL_FILE",
-    "trusted.SGI_CAP_FILE",
-    "trusted.SGI_DMI_*",
-    "trusted.SGI_MAC_FILE",
-    "xfsroot.*",
-    "user.Beagle.*",
-    "security.evm",
-    "afs.*",
-    // The security context, which --preserve=context names.
-    "security.selinux",
-    // macOS keeps this one itself.
-    "com.apple.provenance",
-    "com.apple.system.*",
-];
+/// The names that nobody misses. For Linux they are the ones that xattr.conf(5)
+/// leaves out by default. The first four are permissions, which are copied with
+/// the mode. An asterisk ends a prefix. Elsewhere the same names could be a
+/// program's own.
+const SKIPPED: &[&str] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    &[
+        "system.nfs4_acl",
+        "system.nfs4acl",
+        "system.posix_acl_access",
+        "system.posix_acl_default",
+        "trusted.SGI_ACL_DEFAULT",
+        "trusted.SGI_ACL_FILE",
+        "trusted.SGI_CAP_FILE",
+        "trusted.SGI_DMI_*",
+        "trusted.SGI_MAC_FILE",
+        "xfsroot.*",
+        "user.Beagle.*",
+        "security.evm",
+        "afs.*",
+        // The security context, which --preserve=context names.
+        "security.selinux",
+    ]
+} else if cfg!(target_os = "macos") {
+    // macOS keeps these itself.
+    &["com.apple.provenance", "com.apple.system.*"]
+} else {
+    &[]
+};
 
-fn skipped(name: &[u8]) -> bool {
-    SKIPPED.iter().any(|skip| match skip.strip_suffix('*') {
+/// The names that a system may keep for itself. Any other attribute belongs to
+/// a user or a program. xattr(7) has the classes of Linux. macOS 27 refuses the
+/// first two of its names, and uses the third to let applications read a file.
+/// FreeBSD shows no attributes but those of users.
+const RESERVED: &[&str] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    &["security.*", "system.*"]
+} else if cfg!(target_os = "macos") {
+    &[
+        "com.apple.rootless",
+        "com.apple.root.installed",
+        "com.apple.macl",
+    ]
+} else {
+    &[]
+};
+
+fn listed(list: &[&str], name: &[u8]) -> bool {
+    list.iter().any(|item| match item.strip_suffix('*') {
         Some(prefix) => name.starts_with(prefix.as_bytes()),
-        None => name == skip.as_bytes(),
+        None => name == item.as_bytes(),
     })
+}
+
+/// Whether the system refused one of its own attributes, such as
+/// security.capability for a user other than root.
+fn reserved(name: &[u8], error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::PermissionDenied && listed(RESERVED, name)
 }
 
 /// The file system or the system has no such thing.
@@ -213,7 +241,7 @@ impl Engine {
         };
         let mut names = names
             .split(|&b| b == 0)
-            .filter(|name| !name.is_empty() && !skipped(name))
+            .filter(|name| !name.is_empty() && !listed(SKIPPED, name))
             .peekable();
         // A user's attributes need a file that can be written.
         let mut restore = None;
@@ -233,7 +261,7 @@ impl Engine {
                 Ok(value) => value,
                 Err(e) => {
                     let what = || format!("getting attribute {} of {}", key(), from());
-                    lost = true;
+                    lost |= !reserved(name, &e);
                     problems.push(failed(e, what));
                     continue;
                 }
@@ -248,10 +276,7 @@ impl Engine {
                     }
                 }
                 Err(e) => {
-                    // The system keeps some names for itself, such as
-                    // security.capability for a user other than root.
-                    let reserved = e.kind() == io::ErrorKind::PermissionDenied;
-                    lost |= !reserved || name.starts_with(b"user.");
+                    lost |= !reserved(name, &e);
                     // The reference names the attribute twice, and not the file.
                     problems.push(failed(e, || {
                         format!("setting attribute {0} for {0}", key())
@@ -276,6 +301,43 @@ impl Engine {
                 Ok(())
             }
             _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A system refuses only its own attributes without harm to a move.
+    #[test]
+    fn a_refusal_is_harmless_for_reserved_names_only() {
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        let full = io::Error::from(io::ErrorKind::StorageFull);
+        let (own, others): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
+            (
+                &["com.apple.rootless", "com.apple.macl"],
+                &[
+                    "com.example.note",
+                    "com.apple.FinderInfo",
+                    "com.apple.metadata:kMDItemComment",
+                    "security.x",
+                ],
+            )
+        } else if cfg!(target_os = "freebsd") {
+            (&[], &["user.x"])
+        } else {
+            (
+                &["security.capability"],
+                &["user.x", "trusted.x", "com.apple.macl"],
+            )
+        };
+        for name in own {
+            assert!(reserved(name.as_bytes(), &denied), "{name}");
+            assert!(!reserved(name.as_bytes(), &full), "{name}");
+        }
+        for name in others {
+            assert!(!reserved(name.as_bytes(), &denied), "{name}");
         }
     }
 }

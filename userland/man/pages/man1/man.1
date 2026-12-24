@@ -30,7 +30,8 @@ A PAGE with a slash in it is a file.
 .PP
 Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
 compressed with gzip(1), bzip2(1), xz(1), zstd(1), or compress, which their names
-end with, as in ls.1.gz.
+end with, as in ls.1.gz. A link to a page may have a name without that end, or with
+another one: what is in the file counts.
 .SH "OPTIONS THAT FIND PAGES"
 .TP
 \fB\-a\fR, \fB\-\-all\fR
@@ -198,13 +199,17 @@ systems prepare with eqn, pic, grap, refer, and vgrind, are not formatted. man s
 the rest of the page, with their source in it, and names the program on standard
 error.
 .PP
-A name in a .so request is looked up from the hierarchy that holds the page, so it
-includes the section, as in man1/ls.1, or else beside the page. When a page holds
-only a request whose file is missing, man says so and treats the page as missing. In
-any other page, it reports the request and shows the rest. The file has to be a regular
-one, not a device or a pipe. A page that starts with a request and also has text of its
-own is shown whole, and \-w names it. The original shows and names only the included
-page then, unless \-l is given.
+A page that starts with a .so request is another name for the page in the request. man
+shows only that page, and \-w names it, even when the first one has text of its own
+after the request. That is the original's way too. Use \-l with the file to see all of
+it. When the page in the request is missing, man says so and treats the first one as
+missing.
+.PP
+Any other .so request puts a file in the page. Its name is one such as man1/ls.1 in the
+hierarchy of the page or in another one of the search path, or one such as ls.1, which
+is found in the directory of its section. With \-l, and for a PAGE with a slash in it,
+the current directory comes first. A request whose file is missing is reported, and the
+rest of the page is shown. The file has to be a regular one, not a device or a pipe.
 .PP
 Control characters in a page are left out of the text, so a page cannot send
 commands to the terminal. Nor can it run programs or write files. On a terminal,

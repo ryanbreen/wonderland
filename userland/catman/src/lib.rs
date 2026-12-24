@@ -69,7 +69,9 @@ fn complain(what: &str, path: &Path, error: &io::Error) {
 fn format(text: &[u8], name: &Path, pages: &Path) -> io::Result<Vec<u8>> {
     let expander = Expander {
         command: NAME,
-        root: pages.to_owned(),
+        here: false,
+        hierarchies: vec![pages.to_owned()],
+        root: Some(pages.to_owned()),
     };
     let mut whole = Vec::new();
     expander

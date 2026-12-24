@@ -85,6 +85,15 @@ fn code_point(c: char) -> Vec<u8> {
     format!("<U+{:04X}>", u32::from(c)).into_bytes()
 }
 
+/// Add a sequence to those in effect. Of equal ones only the last matters, and
+/// past 64 the oldest go, so that a long line does not repeat them all in each
+/// of its rows.
+fn take_up<'a>(pen: &mut Vec<&'a [u8]>, sequence: &'a [u8]) {
+    pen.retain(|old| *old != sequence);
+    pen.push(sequence);
+    pen.drain(..pen.len().saturating_sub(64));
+}
+
 impl Layout<'_, '_> {
     fn render(
         &self,
@@ -183,14 +192,14 @@ impl Layout<'_, '_> {
         let mut link = false;
         // The color and font sequences in effect. A row's margin ends in a
         // reset, so with -N the row takes them up again after it.
-        let mut pen: Vec<u8> = Vec::new();
-        let next = |pen: &[u8]| match opt.number {
-            true => [&margin, pen].concat(),
+        let mut pen: Vec<&[u8]> = Vec::new();
+        let next = |pen: &[&[u8]]| match opt.number {
+            true => [&margin[..], &pen.concat()].concat(),
             false => margin.clone(),
         };
         let mut skip = self.shift;
         let mut original = 0usize;
-        let mut word: Option<(usize, usize, Vec<u8>)> = None;
+        let mut word: Option<(usize, usize, Vec<&[u8]>)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
         let cr = opt.cr.unwrap_or(opt.special);
         let tab = opt.tab.unwrap_or(opt.special);
@@ -204,8 +213,8 @@ impl Layout<'_, '_> {
                     line.extend_from_slice(&tail[..n]);
                     if matches!(&tail[..n], b"\x1b[m" | b"\x1b[0m") {
                         pen.clear();
-                    } else if opt.number && tail.starts_with(b"\x1b[") && pen.len() < 256 {
-                        pen.extend_from_slice(&tail[..n]);
+                    } else if opt.number && tail.starts_with(b"\x1b[") {
+                        take_up(&mut pen, &tail[..n]);
                     }
                     offset += n;
                     continue;
@@ -473,5 +482,22 @@ impl Layout<'_, '_> {
 
     pub fn last(&self, src: &mut Source) -> io::Result<Position> {
         self.back(src, Position::at(src.len), self.height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_colors_stay_in_effect() {
+        let colors: Vec<_> = (0..200).map(|i| format!("\x1b[38;5;{i}m")).collect();
+        let mut pen = Vec::new();
+        for color in &colors {
+            take_up(&mut pen, b"\x1b[1m");
+            take_up(&mut pen, color.as_bytes());
+        }
+        assert_eq!(pen.len(), 64);
+        assert_eq!(pen[62..], [b"\x1b[1m", colors[199].as_bytes()]);
     }
 }

@@ -31,16 +31,48 @@ pub fn split_name(name: &[u8]) -> Option<(&[u8], &[u8])> {
     (!stem.is_empty() && !ext.is_empty()).then_some((stem, ext))
 }
 
-/// The contents of a page, decompressed as its suffix says.
+/// How compressed files start: RFC 1952, bzip2(1), the .xz and lzip format
+/// specifications, RFC 8878, and compress(1).
+const STARTS: &[(&str, &[u8])] = &[
+    ("gz", b"\x1f\x8b"),
+    ("bz2", b"BZh"),
+    ("xz", b"\xfd7zXZ\0"),
+    ("zst", b"\x28\xb5\x2f\xfd"),
+    ("lz", b"LZIP"),
+    ("Z", b"\x1f\x9d"),
+];
+
+/// The contents of a page, decompressed if need be. Its name can be that of a
+/// link, which says nothing about the file it leads to, so how the file starts
+/// decides, and then the file's own suffix: a start of LZMA is no sure sign.
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    let file = File::open(path)?;
+    let mut file = File::open(path)?;
     if file.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotFound.into());
     }
-    let suffix = path
-        .file_name()
-        .and_then(|name| uncompressed(name.as_bytes()).1);
-    decompress(file, suffix)
+    let mut data = Vec::new();
+    file.read_to_end(&mut data)?;
+    // A pipe has no name of its own.
+    let own = path.canonicalize().unwrap_or(path.to_owned());
+    let suffix = own.file_name().and_then(|n| uncompressed(n.as_bytes()).1);
+    expand(data, suffix)
+}
+
+/// Standard input, which may be compressed.
+pub fn standard_input() -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    io::stdin().lock().read_to_end(&mut data)?;
+    expand(data, None)
+}
+
+fn expand(data: Vec<u8>, suffix: Option<&str>) -> io::Result<Vec<u8>> {
+    let start = STARTS.iter().find(|(_, start)| data.starts_with(start));
+    match start.map(|(suffix, _)| *suffix).or(suffix) {
+        // gzip(1) and zlib leave text without their start as it is.
+        None => Ok(data),
+        Some("gz") if start.is_none() => Ok(data),
+        suffix => decompress(&data[..], suffix),
+    }
 }
 
 pub fn decompress(input: impl Read, suffix: Option<&str>) -> io::Result<Vec<u8>> {
@@ -103,40 +135,41 @@ pub fn find(path: &Path) -> io::Result<PathBuf> {
     Err(io::ErrorKind::NotFound.into())
 }
 
+/// The page `NAME.EXT` in a hierarchy: in the directory of its section, such
+/// as man3pm or man3, and with an extension that EXT begins.
+pub fn in_section(root: &Path, name: &OsStr) -> io::Result<PathBuf> {
+    let name = uncompressed(name.as_bytes()).0;
+    let missing = || io::Error::from(io::ErrorKind::NotFound);
+    let (_, ext) = split_name(name).ok_or_else(missing)?;
+    for section in [ext, &ext[..1]] {
+        let directory = root.join(OsStr::from_bytes(&[b"man", section].concat()));
+        if let Ok(file) = find(&directory.join(OsStr::from_bytes(name))) {
+            return Ok(file);
+        }
+        let longer = |file: &OsString| {
+            let rest = uncompressed(file.as_bytes()).0.strip_prefix(name);
+            rest.is_some_and(|rest| !rest.contains(&b'.'))
+        };
+        let names = std::fs::read_dir(&directory)
+            .into_iter()
+            .flatten()
+            .flatten();
+        if let Some(file) = names.map(|e| e.file_name()).filter(longer).min() {
+            return Ok(directory.join(file));
+        }
+    }
+    Err(missing())
+}
+
 fn comment(line: &[u8]) -> bool {
     line.starts_with(b".\\\"") || line.starts_with(b"'\\\"")
 }
 
-/// The target of a page that includes another before anything else: its first
-/// request, after any comments, is `.so`. For the index, as in the reference,
-/// such a page is another name for its target.
+/// The target of a page whose first request, after any comments, is `.so`. As
+/// in the reference, such a page is another name for its target, whatever
+/// follows the request. One with an absolute name is not.
 pub fn alias(text: &[u8]) -> Option<&[u8]> {
-    leading(text).map(|(name, _)| name)
-}
-
-/// The target of a page that has nothing else, so that showing the target
-/// leaves nothing out.
-pub fn link(text: &[u8]) -> Option<&[u8]> {
-    let empty = |line: &[u8]| comment(line) || matches!(line.trim_ascii(), b"" | b"." | b"'");
-    leading(text)
-        .filter(|(_, rest)| rest.split(|&b| b == b'\n').all(empty))
-        .map(|(name, _)| name)
-}
-
-/// The name in a first request of `.so`, and the lines after it.
-fn leading(text: &[u8]) -> Option<(&[u8], &[u8])> {
-    let mut rest = text;
-    let line = loop {
-        let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
-        let line = &rest[..end];
-        rest = rest.get(end + 1..).unwrap_or_default();
-        if !comment(line) {
-            break line;
-        }
-        if rest.is_empty() {
-            return None;
-        }
-    };
+    let line = text.split(|&b| b == b'\n').find(|line| !comment(line))?;
     let name = line.strip_prefix(b".so")?;
     let name = name.first().is_some_and(u8::is_ascii_whitespace).then(|| {
         name.trim_ascii()
@@ -144,7 +177,7 @@ fn leading(text: &[u8]) -> Option<(&[u8], &[u8])> {
             .next()
             .unwrap_or_default()
     })?;
-    (!name.is_empty()).then_some((name, rest))
+    (!name.is_empty() && !name.starts_with(b"/")).then_some(name)
 }
 
 /// Refuse a file that a page names when it is not a regular one: reading a
@@ -171,35 +204,40 @@ pub fn hierarchy(file: &Path) -> PathBuf {
     }
 }
 
-/// Follow a chain of pages that only include another, each named from the
-/// top of the hierarchy, or else by a page beside it. The error is the name
-/// that could not be found.
+/// Follow a chain of aliases, each named from the top of the hierarchy, or
+/// else from the directory of the page. The error is the name that could not
+/// be found.
 pub fn resolve(file: &Path, root: &Path) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
-    follow(file, read(file)?, root, alias)
+    follow(file, read(file)?, root)
 }
 
-/// `resolve` for a file whose contents are `text`, with `leads` telling which
-/// page a page leads to.
+/// `resolve` for a file whose contents are `text`.
 pub fn follow(
     file: &Path,
     mut text: Vec<u8>,
     root: &Path,
-    leads: fn(&[u8]) -> Option<&[u8]>,
 ) -> io::Result<Result<(PathBuf, Vec<u8>), OsString>> {
     let mut path = file.to_owned();
     // groff_man(7) pages chain once or twice; a longer chain is a loop.
     for _ in 0..10 {
-        let Some(name) = leads(&text) else {
+        let Some(name) = alias(&text) else {
             return Ok(Ok((path, text)));
         };
         let name = OsStr::from_bytes(name);
         let beside = || {
+            // A name such as man1/ls.1 is only one from the top.
+            let bytes = name.as_bytes();
+            let near = !bytes.contains(&b'/') || bytes.starts_with(b".");
             let directory = path.parent().unwrap_or(Path::new(""));
-            Some(directory.join(name)).filter(|_| !name.as_bytes().contains(&b'/'))
+            near.then(|| directory.join(name))
         };
         let next = find(&root.join(name)).ok();
         match next.or_else(|| find(&beside()?).ok()) {
-            Some(next) if regular(&next).is_ok() => path = next,
+            Some(next) if regular(&next).is_ok() => {
+                // Without the dots of ../man3/x.3 in it.
+                let dots = name.as_bytes().starts_with(b".");
+                path = next.canonicalize().ok().filter(|_| dots).unwrap_or(next);
+            }
             _ => return Ok(Err(name.to_owned())),
         }
         text = read(&path)?;

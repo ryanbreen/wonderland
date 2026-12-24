@@ -766,6 +766,15 @@
         "-t"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "table-empty-blocks",
+      "argv": [
+        "-t",
+        "-man",
+        "-c"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -79,7 +79,7 @@ Two sources that are the same directory are copied once, unless -L or -H is give
 Bare --reflink and --reflink=always fail and change nothing. --preserve=context
 is an error, as it is for the original without SELinux. The attributes that
 xattr.conf(5) leaves out by default are not copied, but cp does not read
-/etc/xattr.conf. Where a file system cannot keep an access control list, cp gives the
+/etc/xattr.conf. On macOS, access control lists are not copied. Where a file system cannot keep an access control list, cp gives the
 file's group only what the list allowed it, and the original gives it all that the
 list's mask allows. Where the source has no list and the destination has one, or a new
 file gets one from its directory's default list, a copy that keeps the mode removes it,

@@ -1011,7 +1011,8 @@ impl Troff<'_> {
                 bars: edges,
             });
         }
-        let last = lines.len() - 1;
+        // Text blocks that set nothing can leave a table without a line.
+        let last = lines.len().saturating_sub(1);
         for run in runs.iter_mut().filter(|run| !run.ended) {
             run.to = last;
         }
@@ -1138,7 +1139,7 @@ impl Troff<'_> {
         } else {
             match (across, along) {
                 (true, false) => '─',
-                (false, _) => '│',
+                (false, true) => '│',
                 _ => match arms {
                     a if a == DOWN | RIGHT => '┌',
                     a if a == DOWN | LEFT => '┐',

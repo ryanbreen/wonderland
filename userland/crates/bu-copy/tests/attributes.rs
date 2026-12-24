@@ -48,7 +48,9 @@ fn attributes_go_with_a_copy() {
         copy(&source, &dest, preserve);
         assert_eq!(attribute(&dest, b"user.test").unwrap(), b"1\0\xff");
         assert_eq!(attribute(&dest, b"user.long").unwrap(), long);
-        assert_eq!(attribute(&dest, b"user.Beagle.x"), None);
+        // xattr.conf(5) of Linux leaves it out. Elsewhere it is a user's.
+        let left_out = cfg!(any(target_os = "linux", target_os = "breenix"));
+        assert_eq!(attribute(&dest, b"user.Beagle.x").is_none(), left_out);
         let mode = fs::metadata(&dest).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o444);
     }
@@ -136,4 +138,39 @@ fn a_move_that_loses_an_attribute_keeps_the_source() {
     }
     fs::remove_dir_all(&from).unwrap();
     fs::remove_dir_all(&to).unwrap();
+}
+
+/// A directory can let a user make files and still refuse their attributes. On
+/// macOS the names of a program's attributes have no prefix that says so.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_refused_attribute_of_a_program_keeps_the_source() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-refused-{}", std::process::id()));
+    let to = dir.join("to");
+    fs::create_dir_all(&to).unwrap();
+    let rule = "everyone deny writeextattr,file_inherit,directory_inherit";
+    let chmod = std::process::Command::new("/bin/chmod")
+        .args(["+a", rule])
+        .arg(&to)
+        .status();
+    assert!(chmod.unwrap().success());
+    let (source, dest) = (dir.join("source"), to.join("moved"));
+    for name in ["com.example.note", "com.apple.metadata:kMDItemComment"] {
+        fs::write(&source, "text").unwrap();
+        set(&source, false, name.as_bytes(), b"the only copy").unwrap();
+        let mut engine = Engine::new(Options::moving());
+        let error = engine.cross_device(&source, &dest, |_| Ok(true));
+        let error = error.unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("setting attribute '{name}'")),
+            "{error}"
+        );
+        assert_eq!(
+            attribute(&source, name.as_bytes()).unwrap(),
+            b"the only copy"
+        );
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
+        fs::remove_file(&source).unwrap();
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }
