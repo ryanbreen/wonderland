@@ -6668,6 +6668,7 @@ dependencies = [
  "bu-opt",
  "bu-screen",
  "bu-sys",
+ "bu-terminfo",
 ]
 
 [[package]]
