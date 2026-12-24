@@ -98,7 +98,9 @@ fn flag(code: &str, name: &str) -> bool {
         .any(|s| s.eq_ignore_ascii_case(name))
 }
 
-/// Decode all of `text`, or give the offset of what does not decode.
+/// Decode all of `text`, or give the offset of what does not decode. The bytes of
+/// a backslash and a tilde are a yen sign and an overline in Shift_JIS and in the
+/// Roman set of ISO-2022-JP. In a page they are what roff(7) reads, so they stay.
 fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool)> {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
@@ -106,7 +108,8 @@ fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool
     while at < text.len() {
         match decoder.next(&text[at..]) {
             Ok((c, width)) => {
-                out.extend(c);
+                let own = Some(char::from(text[at])).filter(|c| width == 1 && c.is_ascii());
+                out.extend(c.and(own).or(c));
                 at += width;
             }
             Err(Error::Invalid(width)) if skip => at += width,
@@ -117,7 +120,9 @@ fn decode(text: &[u8], from: Charset, skip: bool) -> Result<String, (usize, bool
     Ok(out)
 }
 
-/// Encode `text`, or give the first character that is refused.
+/// Encode `text`, or give the first character that is refused. A yen sign or an
+/// overline with the byte of a backslash or a tilde counts as one that the set lacks,
+/// as roff(7) would read an escape there.
 fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u8>, char> {
     let mut out = Vec::with_capacity(text.len());
     let mut encoder = Encoder::new(to);
@@ -129,7 +134,14 @@ fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u
         encoder.push('\u{feff}', &mut out);
     }
     for c in text.chars() {
-        if !encoder.push(c, &mut out) {
+        let before = matches!(c, '\u{a5}' | '\u{203e}').then(|| (encoder.clone(), out.len()));
+        let mut is_there = encoder.push(c, &mut out);
+        if let Some((old, length)) = before.filter(|_| matches!(out.last(), Some(b'\\' | b'~'))) {
+            encoder = old;
+            out.truncate(length);
+            is_there = false;
+        }
+        if !is_there {
             match missing {
                 Missing::Approximate => {
                     for &b in iconv::transliterate(c, false) {
@@ -146,8 +158,7 @@ fn encode(text: &str, code: &str, to: Charset, missing: Missing) -> Result<Vec<u
 }
 
 /// Convert `text` to `to` from the first of `from` that decodes all of it. A
-/// declaration in the page replaces the list, and is rewritten to match. The rest
-/// of its line stays as it is, in any set.
+/// declaration in the page replaces the list, and is rewritten to match.
 /// Sets without a conversion are passed to `skipped` and passed over, unless
 /// none remains.
 pub fn convert(
@@ -157,26 +168,8 @@ pub fn convert(
     missing: Missing,
     mut skipped: impl FnMut(&Failure),
 ) -> Result<Vec<u8>, Failure> {
-    let place = declaration(text);
-    let own = place.clone().map(|range| declared(&text[range]));
-    let (line, text) = match &place {
-        Some(_) => text.split_at(
-            text.iter()
-                .position(|&b| b == b'\n')
-                .map_or(text.len(), |at| at + 1),
-        ),
-        None => (&[][..], text),
-    };
-    let mut out = line.to_vec();
-    if let Some(range) = place.filter(|_| {
-        !own.as_ref()
-            .is_some_and(|own| own.eq_ignore_ascii_case(base(to)))
-    }) {
-        out.splice(range, base(to).bytes());
-        if !out.ends_with(b"\n") {
-            out.push(b'\n');
-        }
-    }
+    let own = declaration(text).map(|range| declared(&text[range]));
+    let is_new = |own: &String| !own.eq_ignore_ascii_case(base(to));
     let list = match &own {
         Some(name) => vec![name.as_str()],
         None => from.to_vec(),
@@ -210,18 +203,23 @@ pub fn convert(
         };
         // iconv(3): //IGNORE also passes over what does not decode.
         match decode(text, source, last && flag(to, "IGNORE")) {
-            Ok(decoded) => {
-                let encoded = encode(&decoded, to, target, missing);
-                out.extend(encoded.map_err(|character| Failure::Lacking {
-                    character,
-                    to: base(to).to_owned(),
-                })?);
-                return Ok(out);
+            Ok(mut decoded) => {
+                if own.as_ref().is_some_and(is_new) {
+                    if let Some(range) = declaration(decoded.as_bytes()) {
+                        decoded.replace_range(range, base(to));
+                        if !decoded.contains('\n') {
+                            decoded.push('\n');
+                        }
+                    }
+                }
+                return encode(&decoded, to, target, missing).map_err(|character| {
+                    Failure::Lacking {
+                        character,
+                        to: base(to).to_owned(),
+                    }
+                });
             }
-            Err((offset, truncated)) => {
-                let offset = line.len() + offset;
-                failure = Some(Failure::Invalid { offset, truncated });
-            }
+            Err((offset, truncated)) => failure = Some(Failure::Invalid { offset, truncated }),
         }
     }
     Err(failure.unwrap_or(Failure::Invalid {
