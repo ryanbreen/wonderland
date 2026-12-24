@@ -220,6 +220,8 @@ pub struct Options {
     pub display: network::Display,
     /// -X: leave the tables of Internet sockets alone.
     pub skip_internet: bool,
+    /// -E shows the holders of the other ends, and +E lists their files too.
+    pub ends: Option<bool>,
 }
 impl Options {
     fn new(p: &Proc) -> Self {
@@ -253,6 +255,7 @@ impl Options {
             repeat: None,
             display: network::Display::new(Names::read(p)),
             skip_internet: false,
+            ends: None,
         }
     }
     pub fn some_process(&self) -> bool {
@@ -338,6 +341,12 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                 (false, b'h' | b'?') => return Ok(Request::Help),
                 (false, b'v') => return Ok(Request::Version),
                 (false, b'a') => o.and = true,
+                (false, b'b') => o.files.spared.careful = true,
+                (_, b'e') => {
+                    let raw = required(&mut rest, &mut words, "file system")?;
+                    o.files.spared.add(p, raw, word[0] as char)?
+                }
+                (_, b'E') => o.ends = Some(plus),
                 (false, b'l') => o.numeric_users = true,
                 (false, b'n') => o.display.numeric_hosts = true,
                 (false, b'P') => o.display.numeric_ports = true,

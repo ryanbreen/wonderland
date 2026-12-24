@@ -1,24 +1,31 @@
 # ps(1) coverage
 
-The board assigns 80 slots. Count manual option spellings separately, including
-aliases. A format field, PID operand or combination such as `aux` adds no slot.
-The first four daily groups are `aux`, `-ef`, sorted `-eo`, and selection
-with `-p`, `-u` and `--forest`. The fifth, `-L`, reads each task stat under the process ID.
+The forms used most are `aux`, `-ef`, `-eo` with `--sort`, selection with `-p`
+and `-u`, and `--forest`. `-L` reads each task's stat under the process ID.
 
-Board mapping for the procps interface, including the wave 4 additions on the last line
+These are the options and their aliases, by what they do: what to select, what
+to show, how to show it, and the fields and formats that need more of the system.
 
 ```
 a -A -a -d --deselect -e -N T r x
 -C -G -g --Group --group p -p --pid --ppid -s --sid t -t --tty U -U -u --User --user
 -L -f --format j -j o -o u
 c --cols --columns --cumulative --delimiter f --forest h n --no-headers --no-heading S --sort --width -H --headers k --lines --rows w -w
---version -V V
-q -q --quick-pid -F l -l -O -P s v X -D --date-format e --signames H m -m -T
+--version -V V --help --info
+q -q --quick-pid -F l -l O -O -P s v X -D --date-format e --signames H m -m -T -c -y L -M Z -Z --context
 ```
 
-The board stops at 80. Other supported forms include BSD `O`, `-c`,
-`-y` and the field list `L`. The local help summary does not implement
-the separate procps help topics. The label columns (`-M`, `Z`, `-Z`,
+`--help` alone, or with a section it does not know, prints what the reference
+prints. The sections themselves have the same names and the same options in words
+of our own, so the unit tests cover them. `--info` tells the version, the size of
+the screen, the user, the terminal, and the size of a page. The reference adds
+facts about its own insides.
+
+With `--signames` the reference reads each mask, which is hexadecimal, as a
+decimal number, so it names the wrong signals: for HUP and TERM it prints
+`HUP,ABRT,FPE,KILL,USR1,SEGV,USR2`. ps here names those that are in the mask.
+
+The label columns (`-M`, `Z`, `-Z`,
 `--context`, `label`, and `context`) read `/proc/PID/attr/current`, and the
 cgroup and namespace columns read `/proc/PID/cgroup` and `/proc/PID/ns`. Where
 the kernel has none of these, they show a hyphen.

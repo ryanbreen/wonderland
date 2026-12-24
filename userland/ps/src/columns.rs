@@ -14,11 +14,11 @@ pub const FIELDS: &[Field] = &[
     ("ag_nice", "AGNI", 4, false),
     ("args", "COMMAND", 27, true),
     ("atime", "TIME", 8, false),
-    ("blocked", "BLOCKED", 16, false),
+    ("blocked", "BLOCKED", 9, false),
     ("bsdstart", "START", 6, false),
     ("bsdtime", "TIME", 6, false),
     ("c", "C", 2, false),
-    ("caught", "CAUGHT", 16, false),
+    ("caught", "CAUGHT", 9, false),
     ("cgname", "CGNAME", 27, true),
     ("cgroup", "CGROUP", 27, true),
     ("cgroupns", "CGROUPNS", 10, false),
@@ -59,7 +59,7 @@ pub const FIELDS: &[Field] = &[
     ("fuser", "FUSER", 8, true),
     ("gid", "GID", 5, false),
     ("group", "GROUP", 8, true),
-    ("ignored", "IGNORED", 16, false),
+    ("ignored", "IGNORED", 9, false),
     ("intpri", "PRI", 3, false),
     ("ipcns", "IPCNS", 10, false),
     ("label", "LABEL", 31, true),
@@ -91,7 +91,7 @@ pub const FIELDS: &[Field] = &[
     ("ouid", "OWNER", 5, true),
     ("pagein", "PAGEIN", 6, false),
     ("pcpu", "%CPU", 4, false),
-    ("pending", "PENDING", 16, false),
+    ("pending", "PENDING", 9, false),
     ("pgid", "PGID", 7, false),
     ("pgrp", "PGRP", 7, false),
     ("pid", "PID", 7, false),
@@ -128,14 +128,14 @@ pub const FIELDS: &[Field] = &[
     ("sgid", "SGID", 5, false),
     ("sgroup", "SGROUP", 8, true),
     ("sid", "SID", 7, false),
-    ("sig", "PENDING", 16, false),
-    ("sig_block", "BLOCKED", 16, false),
-    ("sig_catch", "CATCHED", 16, false),
-    ("sig_ignore", "IGNORED", 16, false),
-    ("sig_pend", "SIGNAL", 16, false),
-    ("sigcatch", "CAUGHT", 16, false),
-    ("sigignore", "IGNORED", 16, false),
-    ("sigmask", "BLOCKED", 16, false),
+    ("sig", "PENDING", 9, false),
+    ("sig_block", "BLOCKED", 9, false),
+    ("sig_catch", "CATCHED", 9, false),
+    ("sig_ignore", "IGNORED", 9, false),
+    ("sig_pend", "SIGNAL", 9, false),
+    ("sigcatch", "CAUGHT", 9, false),
+    ("sigignore", "IGNORED", 9, false),
+    ("sigmask", "BLOCKED", 9, false),
     ("size", "SIZE", 5, false),
     ("slice", "SLICE", 31, true),
     ("spid", "SPID", 7, false),
@@ -165,7 +165,7 @@ pub const FIELDS: &[Field] = &[
     ("tpgid", "TPGID", 7, false),
     ("trs", "TRS", 4, false),
     ("trss", "TRSS", 4, false),
-    ("tsig", "PENDING", 16, false),
+    ("tsig", "PENDING", 9, false),
     ("tsiz", "TSIZ", 4, false),
     ("tt", "TT", 8, true),
     ("tty", "TT", 8, true),
@@ -221,6 +221,8 @@ pub struct Column {
     pub header: Vec<u8>,
     pub width: usize,
     pub left: bool,
+    /// The places that a mask of signals takes, whatever the width, and 0 for other fields.
+    pub mask: usize,
 }
 impl Column {
     pub fn list(list: &[u8]) -> io::Result<Vec<Self>> {
@@ -274,15 +276,14 @@ impl Column {
             .chain(UNLISTED)
             .find(|f| f.0 == key)
             .ok_or_else(|| usage(&format!("unknown user-defined format specifier \"{key}\"")))?;
-        let width = if let Some(n) = parts.next() {
+        let given = parts.next().map(|n| {
             std::str::from_utf8(n)
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .filter(|n| (1..=65536).contains(n))
-                .ok_or_else(|| usage("column widths must be unsigned decimal numbers"))?
-        } else {
-            width
-        };
+                .ok_or_else(|| usage("column widths must be unsigned decimal numbers"))
+        });
+        let given: Option<usize> = given.transpose()?;
         // Names that show another field under a heading or width of their own.
         let key = match key {
             "addr_1" => "addr",
@@ -311,12 +312,26 @@ impl Column {
             "wname" => "wchan",
             _ => key,
         };
-        Ok(Self {
+        let mut column = Self {
             key: key.into(),
             header: header.as_bytes().to_vec(),
-            width,
+            width: given.unwrap_or(width),
             left,
-        })
+            mask: 0,
+        };
+        if column.signal().is_some() {
+            column.mask = width;
+        }
+        Ok(column)
+    }
+    /// The room that a line needs for this column as its last one. Text that can be of any
+    /// length does with little.
+    pub fn least(&self) -> usize {
+        match self.key.as_str() {
+            "args" | "cmd" | "command" | "comm" | "ucmd" | "ucomm" | "exe" | "environ"
+            | "cgroup" | "cgname" | "supgid" | "supgrp" | "label" => 3,
+            _ => self.width,
+        }
     }
     pub fn signal(&self) -> Option<&'static str> {
         Some(match self.key.as_str() {
@@ -431,7 +446,9 @@ impl Column {
         };
         (r.field(14) + r.field(15) + children) as f64 * 100. / r.elapsed.max(1) as f64
     }
-    pub fn render(&self, r: &Row, opt: &Options, prefix: &[u8], last: bool) -> Vec<u8> {
+    /// `room` is what the line has left for its last column.
+    pub fn render(&self, r: &Row, opt: &Options, prefix: &[u8], room: Option<usize>) -> Vec<u8> {
+        let last = room.is_some();
         let key = self.key.as_str();
         if (r.summary
             && matches!(
@@ -537,7 +554,7 @@ impl Column {
             };
             let bits = bits as u64;
             if !opt.signames {
-                if self.width == 9 {
+                if self.mask == 9 {
                     let high = if bits > u32::MAX.into() { "+" } else { "" };
                     return format!("{high}{:08x}", bits as u32).into_bytes();
                 }
@@ -547,19 +564,14 @@ impl Column {
                 return vec![b'-'];
             }
             // signal(7) numbers are one-based.
-            let mut names = (1..=64)
+            let names: Vec<String> = (1..=64)
                 .filter(|n| bits & (1u64 << (n - 1)) != 0)
-                .map(|n| {
-                    let name = bu_sys::signal::signame(n);
-                    name.strip_prefix("SIG")
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| n.to_string())
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-                .into_bytes();
-            if names.len() > self.width {
-                names.truncate(self.width - 1);
+                .map(signal_name)
+                .collect();
+            let mut names = names.join(",").into_bytes();
+            let limit = room.unwrap_or(self.width).max(1);
+            if names.len() > limit {
+                names.truncate(limit - 1);
                 names.push(b'+')
             }
             return names;
@@ -572,8 +584,9 @@ impl Column {
                 return id.to_string().into_bytes();
             }
             let mut v = text.clone();
-            if v.len() > self.width {
-                v.truncate(self.width - 1);
+            let limit = room.unwrap_or(self.width).max(1);
+            if v.len() > limit {
+                v.truncate(limit - 1);
                 v.push(b'+')
             }
             v
@@ -610,6 +623,12 @@ impl Column {
             "ruser" => return name(r.ruid, &r.ruser),
             "group" | "egroup" => return name(r.gid, &r.group),
             "rgroup" => return name(r.rgid, &r.rgroup),
+            "suser" | "fuser" | "sgroup" | "fgroup" if !opt.numeric => {
+                return match r.details.text.get(key) {
+                    Some(text) => name(0, text),
+                    None => vec![b'-'],
+                };
+            }
             "fname" => return command(&r.stat.comm[..r.stat.comm.len().min(8)]),
             "comm" | "ucmd" | "ucomm" => return command(&r.stat.comm),
             "args" | "cmd" | "command" => {
@@ -704,8 +723,34 @@ impl Column {
         }
         .into_bytes()
     }
+    /// The places that a number takes however narrow its column is.
+    pub fn places(&self) -> usize {
+        match self.key.as_str() {
+            "c" => 2,
+            "cp" => 3,
+            "%mem" | "pmem" => 4,
+            "bsdtime" | "bsdstart" => 6,
+            _ => self.mask,
+        }
+    }
 }
 
+/// A signal by its short name. Linux has two that the C library keeps for itself, and
+/// after them those for real-time use, which count up from the first.
+fn signal_name(n: i32) -> String {
+    let linux = !cfg!(any(target_os = "macos", target_os = "freebsd"));
+    match n {
+        29 if linux => "POLL".into(),
+        32 | 33 if linux => format!("LIBC+{:02}", n - 32),
+        34 if linux => "RTMIN".into(),
+        35..=64 if linux => format!("RTMIN+{:02}", n - 34),
+        _ => {
+            let name = bu_sys::signal::signame(n);
+            name.strip_prefix("SIG")
+                .map_or_else(|| n.to_string(), str::to_owned)
+        }
+    }
+}
 fn duration(t: i64, elapsed: bool) -> String {
     let mut s = format!("{:02}:{:02}", t / 60 % 60, t % 60);
     if !elapsed || t >= 3600 {

@@ -224,6 +224,16 @@ pub struct Socket {
     pub inode: Option<u64>,
     pub path: Vec<u8>,
 }
+/// A process that ends between open(2) and read(2) fails the read with ESRCH. It is as
+/// absent then as one whose directory is gone.
+fn gone(e: io::Error) -> io::Error {
+    const ENOENT: i32 = 2;
+    const ESRCH: i32 = 3;
+    match e.raw_os_error() {
+        Some(ESRCH) => io::Error::from_raw_os_error(ENOENT),
+        _ => e,
+    }
+}
 impl Proc {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
@@ -296,7 +306,7 @@ impl Proc {
         if self.native {
             return native::read(name.as_ref());
         }
-        fs::read(self.path(name.as_ref()))
+        fs::read(self.path(name.as_ref())).map_err(gone)
     }
     /// The target of a link under the proc directory, such as `42/cwd`.
     pub fn read_link(&self, name: impl AsRef<Path>) -> Result<PathBuf> {
@@ -667,4 +677,19 @@ pub fn write_table(
         writeln!(out)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_process_that_ends_while_it_is_read_is_absent() {
+        assert_eq!(
+            gone(io::Error::from_raw_os_error(3)).kind(),
+            io::ErrorKind::NotFound
+        );
+        let denied = io::ErrorKind::PermissionDenied;
+        assert_eq!(gone(denied.into()).kind(), denied);
+    }
 }

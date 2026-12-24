@@ -1,6 +1,9 @@
 //! The files, file systems, and directories to look for, by identity rather than name: an
 //! object may be open under an alias.
-use crate::options::refuse;
+use crate::{
+    options::refuse,
+    spared::{unavailable, Spared},
+};
 use bu_holds::{escaped, File, Id};
 use bu_proc::Proc;
 use std::{
@@ -25,6 +28,7 @@ pub struct Names {
     targets: Vec<Target>,
     objects: HashMap<Id, Vec<usize>>,
     devices: HashMap<(u64, u64), Vec<usize>>,
+    pub spared: Spared,
 }
 /// How far to look below a directory.
 pub struct Walk {
@@ -40,7 +44,22 @@ fn warn(err: &mut dyn Write, path: &Path, error: &io::Error) -> io::Result<()> {
 fn shown(path: &Path) -> String {
     String::from_utf8_lossy(&escaped(path.as_os_str().as_bytes())).into_owned()
 }
+/// The table of mounted file systems.
+pub fn mounts(p: &Proc) -> io::Result<Vec<bu_sys::Mount>> {
+    // The live macOS system has no proc(5) table; a fixture root does.
+    if p.native() {
+        return bu_sys::mounts();
+    }
+    bu_sys::Mount::parse(&fs::read(p.procfs().join("mounts"))?)
+}
 impl Names {
+    /// stat(2), which -b keeps from every name that is given.
+    fn stat(&self, path: &Path) -> io::Result<fs::Metadata> {
+        if self.spared.careful {
+            return Err(unavailable());
+        }
+        self.spared.stat(path)
+    }
     pub fn given(&self) -> bool {
         !self.targets.is_empty()
     }
@@ -62,7 +81,7 @@ impl Names {
         kind: Option<bool>,
         err: &mut dyn Write,
     ) -> io::Result<bool> {
-        let meta = match fs::metadata(path) {
+        let meta = match self.stat(path) {
             Ok(meta) => meta,
             Err(e) => {
                 // A name that is not there is one that no open file matches.
@@ -77,23 +96,19 @@ impl Names {
         let block = meta.file_type().is_block_device();
         let mut devices = Vec::new();
         if kind != Some(false) && (block || meta.is_dir() || kind == Some(true)) {
-            // The live macOS system has no proc(5) table; a fixture root does.
-            let mounts = if p.native() {
-                bu_sys::mounts()?
-            } else {
-                bu_sys::Mount::parse(&fs::read(p.procfs().join("mounts"))?)?
-            };
-            for mount in mounts {
+            for mount in mounts(p)? {
                 let here = if block {
                     Path::new(&mount.source).is_absolute()
-                        && fs::metadata(&mount.source).is_ok_and(|m| {
+                        && self.stat(Path::new(&mount.source)).is_ok_and(|m| {
                             m.file_type().is_block_device() && m.rdev() == meta.rdev()
                         })
                 } else {
-                    fs::metadata(&mount.target).is_ok_and(|m| Id::of(&m) == id)
+                    self.stat(Path::new(&mount.target))
+                        .is_ok_and(|m| Id::of(&m) == id)
                 };
                 if here {
-                    devices.extend(fs::metadata(&mount.target).map(|m| Id::of(&m).device));
+                    let meta = self.stat(Path::new(&mount.target));
+                    devices.extend(meta.map(|m| Id::of(&m).device));
                 }
             }
         }
@@ -124,7 +139,7 @@ impl Names {
             }
             Ok::<_, io::Error>(())
         };
-        let meta = match fs::metadata(path) {
+        let meta = match self.stat(path) {
             Ok(meta) => meta,
             Err(e) => {
                 let e = bu_diag::file_error(&e);
@@ -156,12 +171,16 @@ impl Names {
                     }
                 };
                 let path = entry.path();
+                if let Err(e) = self.spared.reach(&path) {
+                    problem(&path, &e)?;
+                    continue;
+                }
                 let mut meta = entry.metadata();
                 if meta.as_ref().is_ok_and(fs::Metadata::is_symlink) {
                     if !walk.links {
                         continue;
                     }
-                    meta = fs::metadata(&path);
+                    meta = self.stat(&path);
                 }
                 let meta = match meta {
                     Ok(meta) => meta,
@@ -188,7 +207,7 @@ impl Names {
         let mut hits = Vec::new();
         let bound = socket
             .filter(|path| path.starts_with(b"/") && self.given())
-            .and_then(|path| fs::metadata(Path::new(std::ffi::OsStr::from_bytes(path))).ok())
+            .and_then(|path| self.stat(Path::new(std::ffi::OsStr::from_bytes(path))).ok())
             .map(|meta| Id::of(&meta));
         let own = file.id.filter(|_| socket.is_none());
         for id in own.into_iter().chain(bound) {

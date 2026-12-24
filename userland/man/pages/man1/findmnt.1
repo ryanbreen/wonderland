@@ -72,6 +72,14 @@ Show only mounts that another one on the same directory covers.
 .B \-U, \-\-uniq
 Show only the last mount on each directory.
 .TP
+.B \-Q, \-\-filter EXPR
+Show the mounts for which an expression over the columns holds, such as
+FSTYPE == "xfs" && INO.USED > INO.AVAIL. It has the comparisons ==, !=, <, <=, >, and
+>=, the regular expressions =~ and !~, and !, &&, ||, and parentheses. Sizes are numbers
+with
+.B \-b
+only, and percentages are text.
+.TP
 .B \-i, \-\-invert
 Show the mounts that do not match. With
 .BR \-T ,
@@ -96,6 +104,40 @@ Show everything mounted below the matches as well.
 .TP
 .B \-C, \-\-nocanonicalize
 Do not resolve links in the paths to look for.
+.SH WHAT TO DO WITH THEM
+.TP
+.B \-p, \-\-poll[=LIST]
+Wait, and show each change as it happens, with the column ACTION in front of the usual
+ones. LIST names the changes to show: mount, umount, remount, and move. OLD\-TARGET is
+the mount point before a move or an unmount, and OLD\-OPTIONS the options before a
+remount or an unmount. The columns for the size and the inodes are empty for an
+unmount. With
+.BR \-f ,
+stop after one change.
+.TP
+.B \-w, \-\-timeout MILLISECONDS
+Stop waiting when nothing has changed for this long. A negative number stands for no
+limit.
+.TP
+.B \-x, \-\-verify
+Look for mistakes in /etc/fstab, or in the tables of
+.BR \-F .
+[E] marks an error, and [W] a warning: a mount point that is missing, given twice, or
+given before the directory that holds it, or that is a directory where the source of a
+bind mount is a file, or the other way around, a source that is missing or is no device, a
+file system that is not the one on the device or that the kernel does not list, and a
+root whose check does not come first. The search options and the operands choose the
+entries to check, and then entries are not compared with one another. The source of a
+type such as none is not checked, so a bind mount whose source is missing passes. With
+.BR \-f ,
+only the first entry is checked, or with
+.B \-d backward
+the last one.
+.TP
+.B \-\-verbose
+With
+.BR \-\-verify ,
+show what was found to be right as well.
 .SH WHAT TO SHOW
 .TP
 .B \-o, \-\-output LIST
@@ -129,6 +171,10 @@ Show the device for a source such as LABEL=home, or nothing if there is none.
 .TP
 .B \-v, \-\-nofsroot
 Leave out the directory in brackets that follows the source of a bind mount.
+.TP
+.B \-\-vfs\-all
+Show in VFS\-OPTIONS every option of the mount, also those that have their usual value,
+such as suid and dev.
 .TP
 .B \-u, \-\-notruncate
 Never cut a line at the width of the terminal, which this version does not do in
@@ -167,19 +213,45 @@ Show this guide.
 Show the version.
 .SH EXIT STATUS
 0 when something was found or a tree has nothing to show, and 1 when a search or
-a list found nothing or an error occurred.
+a list found nothing or an error occurred. With
+.BR \-\-verify ,
+1 when there is an error or a line that does not parse, and with
+.BR \-\-poll ,
+0 when the time is up.
 .SH LIMITS
-.B \-\-verify
-(check fstab),
-.B \-\-poll
-(wait for changes),
-.B \-\-filter
-(an expression),
-.BR \-\-vfs\-all ,
-and
 .B \-\-kernel=listmount
-of other versions are not supported, nor are the columns ACTION, FREQ,
-OLD\-OPTIONS, OLD\-TARGET, OPT\-FIELDS, SOURCES, TID, and UNIQ\-ID.
+of other versions is not supported, nor are the columns FREQ, OPT\-FIELDS, SOURCES, TID,
+and UNIQ\-ID.
+.PP
+.B \-\-verify
+differs from the original on purpose. A line that does not parse is counted, where the
+original ends with a segmentation fault. A type that is a list, such as ext4,xfs, matches
+each of its types. A bind mount of one file on another is no error, but one of a file on a
+directory, or of a directory on a file, is. With
+.BR "\-d backward \-f" ,
+the last entry is checked, where the original checks the first. Control characters in
+names are shown as \exHH. A path with an equals
+sign is not taken for an unknown tag. Where a device holds nothing that is known, the
+reason is given as unknown, and not as an error of an earlier call. It cannot be used with
+.BR \-\-filter ,
+which the original ignores there.
+.PP
+.B \-\-filter
+compares two columns of inode counts as numbers. The original compares them as text, so
+that 900 is more than 1000. With
+.BR \-\-poll ,
+the original shows the size and the inodes of the file system below for an unmount.
+.PP
+.B \-\-vfs\-all
+names only the propagation and bind options that are set. The original names their
+recursive forms with them, as in private,rprivate.
+.PP
+A column for
+.B \-\-poll
+without that option is an error, and so is
+.B \-\-poll
+with
+.BR \-\-tree .
 .PP
 .B \-m
 does not add the options that only mount helpers know, from /run/mount/utab.
@@ -188,6 +260,10 @@ Labels and UUIDs come from the links in /dev/disk, or from the device itself
 when the caller may read it.
 .PP
 An input table of more than 256 MiB is refused.
+.PP
+On Breenix, FreeBSD, and macOS the kernel does not tell of changes, so
+.B \-\-poll
+looks at the table once a second. A mount that comes and goes in between is not seen.
 .PP
 On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, so
 the options and numbers are empty there, and a list takes the place of the tree.

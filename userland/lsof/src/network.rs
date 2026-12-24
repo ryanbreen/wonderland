@@ -50,7 +50,7 @@ impl Filter {
             let Some(six) = six else {
                 return Err("unacceptable Internet address".into());
             };
-            filter.hosts = vec![six.into()];
+            filter.hosts = vec![IpAddr::from(six).to_canonical()];
             let ports = match &addr[close + 1..] {
                 [] => None,
                 [b':', ports @ ..] => Some(ports),
@@ -128,7 +128,7 @@ impl Filter {
 
     pub fn matches(&self, s: &Inet) -> bool {
         let endpoint = |(addr, port): Endpoint| {
-            (self.hosts.is_empty() || self.hosts.contains(&addr))
+            (self.hosts.is_empty() || self.hosts.contains(&addr.to_canonical()))
                 && (self.ports.is_empty()
                     || self
                         .ports
@@ -179,7 +179,7 @@ impl States {
         for item in states.split(|&b| b == b',') {
             let name = item.strip_prefix(b"^").unwrap_or(item);
             let known = |state: &&str| state.as_bytes().eq_ignore_ascii_case(name);
-            let Some(number) = STATES.iter().position(|state| known(state)) else {
+            let Some(number) = STATES.iter().position(known) else {
                 return crate::options::refuse(format!("unknown TCP state name: {}", shown(name)));
             };
             let list = if name.len() < item.len() {
@@ -231,6 +231,8 @@ impl Display {
         }
     }
     fn endpoint(&self, out: &mut Vec<u8>, proto: Protocol, (ip, port): Endpoint) {
+        // An IPv4 address that an IPv6 socket holds shows as itself.
+        let ip = ip.to_canonical();
         if ip.is_unspecified() {
             out.push(b'*');
         } else if let Some(name) = self.names.host(ip).filter(|_| !self.numeric_hosts) {
