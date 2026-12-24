@@ -62,7 +62,9 @@ pub enum Lookup {
 impl Shell {
     /// Read and run commands to the end of the input.
     pub fn run(&mut self, input: &mut Input, label: &str) -> Flow {
-        let kept = self.interactive && (input.is_stdin() || input.again);
+        let typed = self.interactive && (input.is_stdin() || input.again);
+        // The history of bash gets each line when it is read.
+        let kept = typed && !self.bash;
         // How much of the entry the history has.
         let mut recorded = 0;
         loop {
@@ -71,9 +73,16 @@ impl Shell {
                 recorded = 0;
             }
             self.count_turn();
+            if self.bash && (typed || self.option(Opt::HistExpand)) {
+                self.line = input.line.saturating_sub(1);
+            }
             let command = Parser::new(input, self).complete_command();
             if let Some(unwind) = self.unwind.take() {
                 input.resume();
+                if typed && self.bash {
+                    // The line that the interrupt ended counts as well.
+                    input.line += 1;
+                }
                 return Err(unwind);
             }
             if let Some(error) = &input.failed {
@@ -101,11 +110,17 @@ impl Shell {
                         continue;
                     }
                     input.ran = true;
-                    self.entries += usize::from(kept);
+                    self.entries += usize::from(typed);
+                    if typed && self.bash {
+                        self.runs_typed = true;
+                        self.show_start_prompt();
+                    }
                     self.jobs.warned = self.jobs.warned.saturating_sub(1);
                     // The last command of `-c` can take the shell's place.
                     let tail = label == "-c" && input.ended();
-                    match self.list(&list, tail) {
+                    let result = self.list(&list, tail);
+                    self.runs_typed &= !typed;
+                    match result {
                         Err(Unwind::Abort) if self.interactive => {}
                         // `command` excuses an error of `eval` or `.`, but not
                         // one in the commands that they run.
@@ -125,6 +140,10 @@ impl Shell {
                     if !self.interactive {
                         return Err(Unwind::Abort);
                     }
+                    // It ends a file, but not the session.
+                    if self.bash && !typed {
+                        return Ok(());
+                    }
                 }
             }
         }
@@ -136,10 +155,20 @@ impl Shell {
 
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {
         let mut prefix = self.source.clone();
-        if !label.is_empty() {
+        let own = self.bash && self.session;
+        // At a prompt a message names the file that has the error.
+        let file = own && label.is_empty() && !self.scripts.is_empty();
+        if own {
+            prefix.clone_from(&self.name);
+        }
+        if file {
+            prefix.extend([b": ", &self.source[..]].concat());
+        }
+        if !label.is_empty() && (!own || self.prompts) {
             prefix.extend(format!(": {label}").as_bytes());
         }
-        if !self.session {
+        let lines = file || !self.session || self.prompts;
+        if lines {
             prefix.extend(format!(": line {}", error.line).as_bytes());
         }
         prefix.extend(b": ");
@@ -147,7 +176,7 @@ impl Shell {
         for message in error.reason.iter().chain([&error.message]) {
             text.extend([&prefix[..], message, b"\n"].concat());
         }
-        if let Some(source) = error.source.filter(|_| !self.session) {
+        if let Some(source) = error.source.filter(|_| lines) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
         self.error_text(&text);
@@ -797,12 +826,19 @@ impl Shell {
     /// Evaluate an expression that is a command. An error writes a message
     /// and gives nothing.
     fn arithmetic(&mut self, text: &[u8], made: &[bool]) -> Flow<Option<i64>> {
-        match crate::arith::evaluate_expanded(text, made, self) {
+        // An error here is the status of the command, also for `set -e`.
+        let excused = std::mem::replace(&mut self.excused, true);
+        let result = crate::arith::evaluate_expanded(text, made, self);
+        self.excused = excused;
+        match result {
             Ok(value) => Ok(Some(value)),
             Err(message) if message.ends_with(crate::arith::UNBOUND) => {
                 Err(self.arithmetic_error(&message, b""))
             }
-            Err(message) if message.is_empty() => self.pass_error().map(|()| None),
+            Err(message) if message.is_empty() => match self.failed_part.take() {
+                Some(unwind) => Err(unwind),
+                None => self.pass_error().map(|()| None),
+            },
             Err(message) => {
                 self.error(&[b"((: ", &message[..]].concat());
                 Ok(None)
@@ -1123,6 +1159,12 @@ impl Shell {
             }
             (Assigned::Word(value), subscript) => {
                 let key = match subscript {
+                    // One that only becomes empty is the first element.
+                    Some(parts) if parts.is_empty() && !self.is_map(&assignment.name) => {
+                        let subject = [&assignment.name[..], b"[]"].concat();
+                        self.error_about(&subject, "bad array subscript");
+                        return Err(self.abort());
+                    }
                     Some(subscript) => Some(self.expand_subscript(subscript)?),
                     None => None,
                 };
@@ -1271,9 +1313,14 @@ impl Shell {
             let text = variable.as_ref().and_then(Variable::text);
             self.move_trace(text.map(Vec::as_slice));
         }
+        let size = name == b"HISTSIZE" || name == b"HISTFILESIZE";
+        let own = name.clone();
         match variable {
             Some(variable) => drop(self.variables.insert(name, variable)),
             None => drop(self.variables.remove(&name)),
+        }
+        if size {
+            self.follow_history(&own);
         }
     }
 
@@ -1379,6 +1426,11 @@ impl Shell {
                 job.join(pid);
                 return self.finish_foreground(job).map(|_| ());
             }
+        }
+        // This shell itself becomes the command.
+        let whole = tail && self.bash && self.from_string && self.subshells == 0;
+        if whole && !self.stays() && redirects.is_empty() {
+            self.step_down();
         }
         self.finish_child(|shell| {
             if !shell.redirect(redirects)? {

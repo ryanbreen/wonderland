@@ -1,0 +1,465 @@
+//! How the lines of one command become one entry of the history.
+use std::collections::VecDeque;
+
+/// What comes between two lines of a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Between {
+    /// A backslash joins them.
+    Nothing,
+    Blank,
+    Semicolon,
+    /// The newline is a part of a word or a here-document, or it ends a
+    /// comment.
+    Newline,
+}
+
+/// What the lines so far leave open.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Open {
+    pub between: Between,
+    /// The quote that the next line starts in.
+    pub quote: Option<u8>,
+    /// Whether the next line is one of a here-document.
+    pub document: bool,
+    /// Whether the newline between is a part of a word or a here-document.
+    pub inside: bool,
+    /// Whether the last line ended a here-document.
+    pub ended: bool,
+    /// Whether the last word is the name after `for` or `select`.
+    pub named: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Level {
+    Single,
+    /// `$'...'`, where a backslash protects a quote.
+    Escaped,
+    Double,
+    Back,
+    /// `$(...)` and `$((...))`.
+    Dollar,
+    /// `${...}`.
+    Brace,
+    /// `((...))`.
+    Math,
+    /// `a=(...)`.
+    Array,
+    Paren,
+    /// `[[ ... ]]`.
+    Condition,
+    /// `case`, and whether a pattern comes next.
+    Case(bool),
+}
+
+/// The word or the operator before a newline.
+#[derive(Clone, Copy, PartialEq)]
+enum Last {
+    /// The next line goes on with the same command.
+    GoesOn,
+    Ends,
+    Document,
+}
+
+const KEYWORDS: [&[u8]; 9] = [
+    b"if", b"then", b"else", b"while", b"until", b"do", b"{", b"!", b"time",
+];
+
+/// The lines of a command so far.
+pub struct Lines {
+    text: Vec<u8>,
+    at: usize,
+    levels: Vec<Level>,
+    /// The here-documents that the text does not have yet: the delimiter,
+    /// and whether tabs can come before it.
+    documents: VecDeque<(Vec<u8>, bool)>,
+    /// Whether the text goes on with the first of them.
+    reading: bool,
+    last: Last,
+    /// Whether a command can start here.
+    starts: bool,
+    /// Words of `for`, `select`, or `case` that are before its `in`.
+    names: Option<(usize, bool)>,
+    /// The next word is the name of a function, or it can be one of a
+    /// coprocess.
+    named: Option<bool>,
+    commented: bool,
+    joins: bool,
+}
+
+impl Default for Lines {
+    fn default() -> Self {
+        Self {
+            text: Vec::new(),
+            at: 0,
+            levels: Vec::new(),
+            documents: VecDeque::new(),
+            reading: false,
+            last: Last::GoesOn,
+            starts: true,
+            names: None,
+            named: None,
+            commented: false,
+            joins: false,
+        }
+    }
+}
+
+fn is_meta(b: u8) -> bool {
+    b" \t\n;&|()<>".contains(&b)
+}
+
+impl Lines {
+    /// Take another line, with its newline.
+    pub fn add(&mut self, line: &[u8]) {
+        self.text.extend(line);
+        while let Some(b) = self.peek(0) {
+            if self.reading {
+                if !self.pass_document() {
+                    return;
+                }
+                continue;
+            }
+            self.joins = false;
+            if b == b'\\' && !matches!(self.levels.last(), Some(Level::Single)) {
+                self.joins = self.peek(1) == Some(b'\n');
+                if !self.joins && self.in_code() {
+                    self.word(b"");
+                }
+                self.at = (self.at + 2).min(self.text.len());
+            } else if self.in_code() {
+                self.code(b);
+            } else {
+                self.quoted(b);
+            }
+        }
+    }
+
+    /// What the lines leave open.
+    pub fn open(&self) -> Open {
+        let quote = match self.levels.last() {
+            Some(Level::Single | Level::Escaped) => Some(b'\''),
+            Some(Level::Double) => Some(b'"'),
+            _ => None,
+        };
+        let holds = |level: &Level| {
+            matches!(
+                level,
+                Level::Single | Level::Escaped | Level::Double | Level::Back | Level::Dollar
+            )
+        };
+        let inside = self.reading || self.levels.iter().any(holds);
+        let between = if self.joins {
+            Between::Nothing
+        } else if inside || self.commented {
+            Between::Newline
+        } else {
+            match (self.levels.last(), self.last) {
+                (Some(Level::Math | Level::Condition | Level::Brace), _) => Between::Semicolon,
+                (Some(Level::Array), _) | (_, Last::GoesOn | Last::Document) => Between::Blank,
+                (_, Last::Ends) => Between::Semicolon,
+            }
+        };
+        Open {
+            between,
+            quote,
+            document: self.reading,
+            inside,
+            ended: !self.reading && self.last == Last::Document,
+            named: self.names == Some((1, false)),
+        }
+    }
+
+    fn peek(&self, n: usize) -> Option<u8> {
+        self.text.get(self.at + n).copied()
+    }
+
+    fn after(&self, start: &[u8]) -> bool {
+        self.text[self.at..].starts_with(start)
+    }
+
+    /// Whether this is outside of quotes.
+    fn in_code(&self) -> bool {
+        !matches!(
+            self.levels.last(),
+            Some(Level::Single | Level::Escaped | Level::Double | Level::Back | Level::Brace)
+        )
+    }
+
+    fn enter(&mut self, level: Level, len: usize) {
+        self.levels.push(level);
+        self.at += len;
+        (self.starts, self.last) = (true, Last::GoesOn);
+    }
+
+    /// Start a quote or an expansion, which can be inside others.
+    fn begins(&mut self, b: u8) -> bool {
+        let double = self.levels.last() == Some(&Level::Double);
+        match b {
+            b'"' => self.enter(Level::Double, 1),
+            b'`' => self.enter(Level::Back, 1),
+            b'\'' if !double => self.enter(Level::Single, 1),
+            b'$' if self.after(b"$'") && !double => self.enter(Level::Escaped, 2),
+            b'$' if self.after(b"$(") => self.enter(Level::Dollar, 2),
+            b'$' if self.after(b"${") => self.enter(Level::Brace, 2),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Take the end of a level.
+    fn leave(&mut self, len: usize) {
+        self.levels.pop();
+        self.at += len;
+        self.word(b"");
+    }
+
+    fn quoted(&mut self, b: u8) {
+        let ends = match self.levels.last() {
+            Some(Level::Single | Level::Escaped) => b == b'\'',
+            Some(Level::Double) => b == b'"',
+            Some(Level::Back) => b == b'`',
+            _ => b == b'}',
+        };
+        let whole = matches!(
+            self.levels.last(),
+            Some(Level::Single | Level::Escaped | Level::Back)
+        );
+        if ends {
+            self.leave(1);
+        } else if whole || !self.begins(b) {
+            self.at += 1;
+        }
+    }
+
+    /// A word ended, or a part of one.
+    fn word(&mut self, word: &[u8]) {
+        let starts = std::mem::replace(&mut self.starts, false);
+        self.last = Last::Ends;
+        if let Some(function) = self.named.take() {
+            if function || !KEYWORDS.contains(&word) {
+                // A compound command can come after the name.
+                self.starts = true;
+                if function {
+                    self.last = Last::GoesOn;
+                }
+                return;
+            }
+        }
+        if let Some((words, case)) = &mut self.names {
+            *words += 1;
+            if *words == 1 {
+                if *case {
+                    self.last = Last::GoesOn;
+                }
+                return;
+            }
+            let case = *case;
+            self.names = None;
+            if word == b"in" {
+                self.last = Last::GoesOn;
+                if case {
+                    self.levels.push(Level::Case(true));
+                }
+                return;
+            }
+        }
+        match word {
+            b"esac" if matches!(self.levels.last(), Some(Level::Case(_))) => {
+                self.levels.pop();
+            }
+            _ if !starts => {}
+            b"for" | b"select" => self.names = Some((0, false)),
+            b"case" => self.names = Some((0, true)),
+            b"function" | b"coproc" => {
+                self.named = Some(word == b"function");
+                self.starts = true;
+            }
+            b"[[" => self.levels.push(Level::Condition),
+            b"elif" => self.starts = true,
+            _ if KEYWORDS.contains(&word) => (self.last, self.starts) = (Last::GoesOn, true),
+            _ => {}
+        }
+    }
+
+    /// Take what is next outside of quotes.
+    fn code(&mut self, b: u8) {
+        let level = self.levels.last().copied();
+        let word_starts = self.at == 0 || is_meta(self.text[self.at - 1]);
+        match b {
+            b' ' | b'\t' => self.at += 1,
+            b'\n' => {
+                self.at += 1;
+                if self.last == Last::Ends {
+                    self.starts = true;
+                }
+                self.reading = !self.documents.is_empty();
+            }
+            b'#' if word_starts && level != Some(Level::Math) => {
+                self.commented = true;
+                let rest = &self.text[self.at..];
+                let end = rest.iter().position(|&b| b == b'\n');
+                self.at += end.unwrap_or(rest.len());
+            }
+            b'(' if level == Some(Level::Case(true)) => self.at += 1,
+            b'(' if self.at > 0 && self.text[self.at - 1] == b'=' => self.enter(Level::Array, 1),
+            b'(' if self.after(b"()") => {
+                self.at += 2;
+                (self.last, self.starts) = (Last::GoesOn, true);
+            }
+            b'(' if self.after(b"((") && level != Some(Level::Math) => self.enter(Level::Math, 2),
+            b'(' => self.enter(Level::Paren, 1),
+            b')' => match level {
+                Some(Level::Case(true)) => {
+                    self.levels.pop();
+                    self.enter(Level::Case(false), 1);
+                }
+                Some(Level::Math) => self.leave(if self.after(b"))") { 2 } else { 1 }),
+                Some(Level::Paren | Level::Dollar | Level::Array) => self.leave(1),
+                _ => self.at += 1,
+            },
+            b'<' if self.after(b"<<<") => self.at += 3,
+            b'<' if self.after(b"<<") && level != Some(Level::Math) => self.document(),
+            b'<' | b'>' => {
+                self.at += 1;
+                self.at += usize::from(matches!(self.peek(0), Some(b'&' | b'|' | b'>')));
+            }
+            b'&' if self.after(b"&>") => self.at += 2,
+            b';' | b'&' | b'|' => self.operator(),
+            _ if self.begins(b) => {}
+            _ => {
+                let rest = &self.text[self.at..];
+                let ends = |b: &u8| is_meta(*b) || b"'\"`$\\".contains(b);
+                let end = rest[1..].iter().position(ends);
+                let word = rest[..end.map_or(rest.len(), |i| i + 1)].to_vec();
+                self.at += word.len();
+                if level == Some(Level::Condition) {
+                    if word == *b"]]" {
+                        self.levels.pop();
+                        self.last = Last::Ends;
+                    }
+                } else if word_starts {
+                    self.word(&word);
+                }
+            }
+        }
+    }
+
+    fn operator(&mut self) {
+        let two = [&b"&&"[..], b"||", b";;", b";&", b"|&"];
+        let len = if self.after(b";;&") {
+            3
+        } else {
+            1 + usize::from(two.iter().any(|two| self.after(two)))
+        };
+        let operator = self.text[self.at..self.at + len].to_vec();
+        self.last = if operator == *b"|&" {
+            Last::Ends
+        } else {
+            Last::GoesOn
+        };
+        self.starts = true;
+        if operator.starts_with(b";;") || operator == *b";&" {
+            if let Some(Level::Case(pattern)) = self.levels.last_mut() {
+                *pattern = true;
+            }
+        }
+        self.at += len;
+    }
+
+    /// Take the operator of a here-document and its delimiter.
+    fn document(&mut self) {
+        self.at += 2;
+        let tabs = self.peek(0) == Some(b'-');
+        self.at += usize::from(tabs);
+        while matches!(self.peek(0), Some(b' ' | b'\t')) {
+            self.at += 1;
+        }
+        let mut word = Vec::new();
+        let mut quote = None;
+        while let Some(b) = self.peek(0) {
+            match quote {
+                None if is_meta(b) => break,
+                None if matches!(b, b'\'' | b'"') => quote = Some(b),
+                Some(own) if own == b => quote = None,
+                _ if b == b'\\' && quote != Some(b'\'') => {
+                    word.extend(self.peek(1));
+                    self.at += 1;
+                }
+                _ => word.push(b),
+            }
+            self.at += 1;
+        }
+        self.at = self.at.min(self.text.len());
+        self.documents.push_back((word, tabs));
+        self.last = Last::Ends;
+    }
+
+    /// Pass a line of a here-document. The result is false if the text has no
+    /// whole one.
+    fn pass_document(&mut self) -> bool {
+        let rest = &self.text[self.at..];
+        let Some(end) = rest.iter().position(|&b| b == b'\n') else {
+            return false;
+        };
+        let mut line = &rest[..end];
+        let ends = self.documents.front().is_none_or(|(delimiter, tabs)| {
+            while let (true, Some(rest)) = (*tabs, line.strip_prefix(b"\t")) {
+                line = rest;
+            }
+            line == delimiter
+        });
+        self.at += end + 1;
+        if ends {
+            self.documents.pop_front();
+            self.reading = !self.documents.is_empty();
+            (self.last, self.starts) = (Last::Document, true);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Between, Lines};
+
+    #[test]
+    fn lines_join_as_the_language_allows() {
+        use Between::{Blank, Newline, Nothing, Semicolon};
+        let cases: [(&str, Between); 27] = [
+            ("for i in 1 2\n", Semicolon),
+            ("if false; then :; elif\n", Semicolon),
+            ("if\n", Blank),
+            ("{ time\n", Blank),
+            ("case a\n", Blank),
+            ("case a in\n", Blank),
+            ("case a in\na)\n", Blank),
+            ("case a in (a)\n:;&\n", Blank),
+            ("{ (:)\n", Semicolon),
+            ("{ echo do\n", Semicolon),
+            ("f()\n", Blank),
+            ("x=(1 2\n", Blank),
+            ("[[ a &&\n", Semicolon),
+            ("((1+\n", Semicolon),
+            ("echo $((1+\n", Newline),
+            ("echo \"$(echo x)\n", Newline),
+            ("{ echo \"$(echo x)\"\n", Semicolon),
+            ("echo ${x:-a\n", Semicolon),
+            ("echo a\\\n", Nothing),
+            ("for i in 1; do # c\n:\n", Newline),
+            ("cat <<E\nx\n", Newline),
+            ("{ cat <<-'A B' <<C\n\tA B\nC\n", Blank),
+            ("{ echo a >&2\n", Semicolon),
+            ("{ : |&\n", Semicolon),
+            ("function g {\n", Blank),
+            ("coproc {\n", Blank),
+            ("coproc NAME {\n", Blank),
+        ];
+        for (text, between) in cases {
+            let mut lines = Lines::default();
+            for line in text.split_inclusive('\n') {
+                lines.add(line.as_bytes());
+            }
+            assert_eq!(lines.open().between, between, "{text:?}");
+        }
+    }
+}

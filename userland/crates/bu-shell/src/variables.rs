@@ -75,6 +75,7 @@ pub enum Own {
     EpochSeconds,
     Functions,
     Groups,
+    HistoryNumber,
     LastWord,
     Line,
     Options,
@@ -364,6 +365,17 @@ impl Shell {
         Ok(key.and_then(|key| self.element(&target, &key)))
     }
 
+    /// `HOME`, or in bash without it, the home directory of the user.
+    pub fn home(&self) -> Option<Bytes> {
+        let home = self.value(b"HOME");
+        if home.is_some() || !self.bash {
+            return home;
+        }
+        let name = bu_sys::owner_name(bu_sys::user_ids().0);
+        let home = name.and_then(|name| bu_sys::shell::home_directory(name.as_encoded_bytes()));
+        Some(home.unwrap_or_else(|| b"/".into()))
+    }
+
     /// The value of a variable without a subscript.
     pub fn value(&self, name: &[u8]) -> Option<Bytes> {
         let Some(variable) = self.variables.get(name) else {
@@ -508,6 +520,10 @@ impl Shell {
                 let groups = bu_sys::privilege::groups().unwrap_or_default();
                 list(groups.iter().map(|g| g.to_string().into()).collect())
             }
+            Own::HistoryNumber => text(
+                self.history_number(self.interactive && !self.runs_typed)
+                    .to_string(),
+            ),
             Own::Line => text(self.line.to_string()),
             Own::LastWord => Value::Text(self.last_word.clone()),
             Own::Options => Value::Text(option_names(self)),
@@ -586,7 +602,7 @@ impl Shell {
             }
             return Ok(Key::Name(subscript.to_vec()));
         }
-        if subscript.trim_ascii().is_empty() {
+        if subscript.trim_ascii().is_empty() && !self.bash {
             return bad(self);
         }
         let index = self.evaluate_text(subscript, b"")?;
@@ -601,13 +617,18 @@ impl Shell {
         if let Some(number) = std::str::from_utf8(text).ok().and_then(arith::plain_number) {
             return Ok(number);
         }
-        arith::evaluate(text, self).map_err(|message| self.arithmetic_error(&message, command))
+        arith::evaluate(text, self).map_err(|message| {
+            match self.arithmetic_error(&message, command) {
+                Unwind::Discard => self.restart(),
+                unwind => unwind,
+            }
+        })
     }
 
     /// Write the message of an expression that failed, unless it is empty.
     pub fn arithmetic_error(&mut self, message: &[u8], command: &[u8]) -> Unwind {
         if message.is_empty() {
-            return self.abort();
+            return self.fail_part();
         }
         let prefix = if command.is_empty() {
             Vec::new()
@@ -747,6 +768,7 @@ impl Shell {
             let value = self.value(name);
             self.move_trace(value.as_deref());
         }
+        self.follow_history(name);
         Ok(())
     }
 
@@ -766,7 +788,12 @@ impl Shell {
         if let Some(variable) = self.variables.get_mut(name).filter(|v| v.is_plain()) {
             let watched = matches!(
                 name,
-                b"PATH" | b"POSIXLY_CORRECT" | b"OPTIND" | b"BASH_XTRACEFD"
+                b"PATH"
+                    | b"POSIXLY_CORRECT"
+                    | b"OPTIND"
+                    | b"BASH_XTRACEFD"
+                    | b"HISTSIZE"
+                    | b"HISTFILESIZE"
             );
             if !watched {
                 variable.export |= all;
@@ -803,8 +830,8 @@ impl Shell {
     /// Whether an assignment of a built-in worked. After an error it goes on
     /// with the status from before, unless the shell ends.
     pub fn went_on(&mut self, result: Flow, status: i32) -> Flow<bool> {
-        if let Err(Unwind::Exit) = result {
-            return Err(Unwind::Exit);
+        if let Err(unwind @ (Unwind::Exit | Unwind::Restart)) = result {
+            return Err(unwind);
         }
         self.status = status;
         Ok(result.is_ok())
@@ -846,6 +873,11 @@ impl Shell {
         }
         for item in items {
             if let Some(subscript) = &item.subscript {
+                if self.bash && subscript.is_empty() {
+                    let subject = [b"[]=", &item.value[..]].concat();
+                    self.error_about(&subject, "bad array subscript");
+                    continue;
+                }
                 match self.key(name, subscript)? {
                     Key::Index(index) => next = index,
                     Key::Name(_) => {}
