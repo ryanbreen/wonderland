@@ -1,0 +1,6 @@
+skip	stderr	freebsd
+two	stdout	freebsd
+list-two	stderr	freebsd
+formats	stdout	freebsd
+damaged	stderr	freebsd
+shell-name	stdout	freebsd

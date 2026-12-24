@@ -217,11 +217,11 @@ impl Drop for Interfaces {
 ///
 /// # Safety
 /// `socket` must point to a live socket address.
-unsafe fn family(socket: *const c_void) -> [u8; 2] {
+unsafe fn family(socket: *const c_void) -> u32 {
     // SAFETY: the caller vouches for the address, which is longer than two
     // bytes, and a byte array needs no alignment. Std cannot decode a native
     // socket address.
-    unsafe { socket.cast::<[u8; 2]>().read() }
+    u16::from_ne_bytes(unsafe { socket.cast::<[u8; 2]>().read() }).into()
 }
 
 /// The configured addresses in the host's order, without the loopback
@@ -229,13 +229,16 @@ unsafe fn family(socket: *const c_void) -> [u8; 2] {
 pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
     // Take each family and length from the resolver's own records instead of
     // declaring family numbers.
-    let mut families = Vec::new();
+    // Each entry is two whole words on purpose. The pinned compiler packs a
+    // smaller family and a length into one register on x86-64 without clearing
+    // the padding between them, which spoils the length.
+    let mut families: Vec<[u32; 2]> = Vec::new();
     for literal in [c"127.0.0.1", c"::1"] {
         let found = answers(literal)?;
         let entry = found.iter().next().ok_or(io::ErrorKind::NotFound)?;
         // SAFETY: a getaddrinfo(3) node has a socket address, live while found
         // is. Std cannot decode a native socket address.
-        families.push((unsafe { family(entry.socket) }, entry.len));
+        families.push([unsafe { family(entry.socket) }, entry.len]);
     }
     let mut head = ptr::null_mut();
     // SAFETY: getifaddrs(3) writes one pointer to head. Std does not list
@@ -247,7 +250,7 @@ pub fn interface_addresses() -> io::Result<Vec<IpAddr>> {
         // SAFETY: a non-null address is a socket address, live while list is.
         // Std cannot decode a native socket address.
         let kind = unsafe { family(entry.address) };
-        let Some(&(_, len)) = families.iter().find(|f| f.0 == kind) else {
+        let Some(&[_, len]) = families.iter().find(|f| f[0] == kind) else {
             continue;
         };
         // SAFETY: the address is live while list is, and an address of this

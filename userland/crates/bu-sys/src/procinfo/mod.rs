@@ -1,6 +1,6 @@
 //! Process information. Queued signals and record lock owners on Breenix,
-//! Linux, FreeBSD, and macOS, and on macOS, which has no proc(5), the native
-//! process table that bu-proc presents in proc(5) form.
+//! Linux, FreeBSD, and macOS, and on macOS and FreeBSD, which have no proc(5)
+//! mounted, the native process table that bu-proc presents in proc(5) form.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -10,6 +10,8 @@ mod freebsd;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+mod table;
 
 #[cfg(target_os = "breenix")]
 use breenix as native;
@@ -20,12 +22,18 @@ use linux as native;
 #[cfg(target_os = "macos")]
 use macos as native;
 
-#[cfg(target_os = "macos")]
-pub use macos::{
-    arguments, boot_time, descriptor, descriptors, directories, executable, memory, pids,
-    processor_ticks, regions, task, thread, thread_ids, Counters, Descriptor, Internet, Memory,
-    Region, Strings, Task, Thread,
+#[cfg(target_os = "freebsd")]
+pub use freebsd::{
+    activity, device_name, disks, internet_sockets, processors, unix_sockets, Activity, Disk,
+    InternetSocket, Processors, UnixSocket,
 };
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub use native::{
+    arguments, boot_time, descriptor, descriptors, directories, environment, executable, memory,
+    pids, processor_ticks, regions, task, thread, thread_ids, Memory,
+};
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub use table::{Counters, Descriptor, Internet, Region, Strings, Task, Thread};
 
 use std::{io, os::fd::BorrowedFd};
 

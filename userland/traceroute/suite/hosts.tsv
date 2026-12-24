@@ -1,3 +1,5 @@
 udp	run	unprivileged
+udp	freebsd-unsupported	privileged
 gateway	run	unprivileged
+gateway	freebsd-unsupported	privileged
 missing	run	unprivileged

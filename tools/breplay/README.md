@@ -92,7 +92,7 @@ The split filters and the zless, zstdless, xzless, and lzless preprocessors use 
 looks up executable metadata without launching the named programs. It
 uses the command's default search path unless the fixture supplies PATH.
 
-On Linux and macOS, process selectors use btest's two named workers.
+Process selectors use btest's two named workers.
 Each has a private executable, an acknowledgement pipe, and an exit pipe.
 The host supplies its own account and root ancestor for guest-specific
 fields. Commands that can change a worker require a reviewed argument
@@ -127,8 +127,8 @@ no `/proc` here.
 Linux grants read and execute access to the staged helper for those cases.
 The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
-write access. The `namei`, `lastcomm`, and `sa` suites read the same two
-files to name users and groups. So does the `owners` case of `find`, which
+write access. The `namei`, `lastcomm`, `sa`, `getfacl`, and `setfacl` suites read
+the same two files to name users and groups. So does the `owners` case of `find`, which
 macOS also allows, to look up the owner and the group of a file.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
@@ -204,6 +204,8 @@ cases and their results unchanged.
 | `addresses` | `query` | `inherited` | For `hostname`, require what the host's own tools print instead of the guest golden. |
 | `set` | `unsupported` | `privileged` | The case needs root on macOS, Linux, and FreeBSD. |
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
+| `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
+| `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status. |
 | `handoff` | `guest-unsupported` | `guest lacks the facility (#4290)` | The guest cannot isolate the root for the `switch_root` handoff. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
 
@@ -252,6 +254,10 @@ trees shared. When the case sets `stdout_prefix_bytes`, the runner reads as
 many bytes as the host's file holds, so that file must reach as far into the
 output as the shared golden does. A `stderr` row shares everything but stderr. Use it where
 Breenix keeps its own words and the hosts follow the reference tool.
+`{pipe:N}` in a host's file stands for a pipe that a command passes to its child by
+name. It matches `/dev/fd/N`. FreeBSD has no such name above 2 unless fdescfs(4) is
+mounted, and there it matches the whole path of the named pipe that takes its place
+in the case directory.
 For scripted stty cases, use the host name in the `stty` row and the
 corresponding `macos-stty-save` or `freebsd-stty-save` field for restore.
 See the [macOS](../../userland/stty/suite/hosts/macos/README.md) and
@@ -315,6 +321,10 @@ kill(2) returns EPERM for a group with only exiting members, and for an
 emptied group that the kernel has not released (#4054). Cleanup then accepts the
 group if sysctl(3) lists no member that can still run. Child limits
 cover CPU time, file size, process count, and address space where supported.
+On FreeBSD the address-space limit is the case's memory plus the pages that the
+program's own segments map, which its input cannot change. The combined binary
+maps 22 MiB, and a 32 MiB limit that counted them left malloc(3) no room to
+start, so each command died of SIGSEGV before it read its input.
 The process allowances on the Mac and Linux account for the invoking account's
 existing processes. Linux counts them per user ID across the host, including
 those in other containers (#4130). The runner finds the count before each case by
@@ -328,7 +338,7 @@ Linux requires Landlock ABI 3 or later. For the musl baseline use the pinned
 bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network.
 
-Four suites need different container options.
+Five suites need different container options.
 
 - `chroot` needs root for chroot(2). Drop the default capabilities, add back
   SETGID, SETUID, and SYS_CHROOT, and use `--user=0:0`. The runner accepts
@@ -346,6 +356,10 @@ Four suites need different container options.
 - `losetup` needs an empty `/sys/block`, as bcapture gives the reference, so that it
   lists none of the Docker host's loop devices. Add
   `--tmpfs=/sys/block:ro,size=4k`.
+- `setarch` needs personality(2). Docker's default seccomp profile refuses most
+  of its values with EPERM, and bcapture leaves that profile out for the
+  reference. Add `--security-opt=seccomp=unconfined`. The suite still runs with
+  no capabilities, and Landlock still confines its cases.
 
 The Linux PTY driver is shared
 with btest and bcapture. On macOS the runner uses sandbox-exec and compiles

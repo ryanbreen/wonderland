@@ -86,13 +86,16 @@ enum Stream {
     Helper(Input),
 }
 impl Stream {
-    fn feed(self, output: impl Write) -> bool {
+    /// Write the expanded data. A fault is reported while the pipe is still
+    /// open, so its message comes before what the child says about the end of
+    /// the data, as it does when the format's own command writes the pipe.
+    fn feed(self, mut output: impl Write) -> bool {
         match self {
-            Self::Gzip(input) => match input.filter(output) {
+            Self::Gzip(input) => match input.filter(&mut output) {
                 Ok(()) => true,
                 Err(e) => e.kind() == io::ErrorKind::BrokenPipe,
             },
-            Self::Helper(input) => match input.feed(output) {
+            Self::Helper(input) => match input.feed(&mut output) {
                 Ok(()) => true,
                 Err(failure) if failure.is_closed_pipe() => true,
                 Err(failure) => {

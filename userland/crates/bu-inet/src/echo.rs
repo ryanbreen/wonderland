@@ -127,6 +127,15 @@ pub struct Answer {
     pub error: Option<(u8, u8)>,
 }
 
+/// icmp(4) on FreeBSD has only raw sockets, and those are root's.
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+fn refused(error: io::Error) -> io::Error {
+    if cfg!(target_os = "freebsd") && error.kind() == io::ErrorKind::PermissionDenied {
+        return io::Error::new(error.kind(), "FreeBSD lets only root open an ICMP socket");
+    }
+    error
+}
+
 pub struct Probe {
     target: SocketAddrV4,
     receiver: UdpSocket,
@@ -164,7 +173,7 @@ impl Probe {
         };
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         let (receiver, kernel_id) = {
-            let (s, _) = bu_sys::icmp::open()?;
+            let (s, _) = bu_sys::icmp::open().map_err(refused)?;
             s.set_nonblocking(true)?;
             (s, false)
         };

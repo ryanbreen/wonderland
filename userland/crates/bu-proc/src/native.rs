@@ -1,12 +1,12 @@
-//! The running macOS system in proc(5) form. bu-sys reads the native
+//! The running macOS or FreeBSD system in proc(5) form. bu-sys reads the native
 //! process table, and this module writes the records in the formats that
 //! proc_pid_stat(5), proc_pid_status(5), proc_pid_maps(5), proc_uptime(5),
 //! proc_meminfo(5), proc_loadavg(5), and proc_stat(5) describe. A value
-//! macOS does not keep is 0 in a fixed-position record and absent from a
-//! keyed one. Files with no macOS counterpart, such as smaps and io, do
-//! not exist here. A task directory is named by the thread's 64-bit ID, as
-//! pthread_threadid_np(3) reports it.
-use crate::{Internet, Open};
+//! the system does not keep is 0 in a fixed-position record and absent from a
+//! keyed one. Files with no native counterpart, such as smaps and io, do
+//! not exist here. A task directory is named by the thread's ID, as
+//! pthread_threadid_np(3) reports it on macOS and thr_self(2) on FreeBSD.
+use crate::{Internet, Open, USER_HZ as HZ};
 use bu_sys::procinfo as host;
 use std::{
     collections::BTreeMap,
@@ -18,8 +18,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// proc(5) USER_HZ, the clock tick of the time fields.
-const HZ: u64 = 100;
 /// proc_pid_stat(5) and proc_pid_statm(5) count 4 KiB pages.
 const PAGE: u64 = 4096;
 
@@ -50,16 +48,27 @@ fn fd(word: &[u8]) -> Result<i32> {
         .ok_or_else(missing)
 }
 
-/// KERN_PROCARGS2 refuses another account's process with EINVAL. Report
-/// that as the permission failure it is.
-fn arguments(pid: u32) -> Result<(host::Strings, host::Strings)> {
-    host::arguments(pid).map_err(|e| {
-        if e.kind() == io::ErrorKind::InvalidInput {
-            io::ErrorKind::PermissionDenied.into()
-        } else {
-            e
-        }
-    })
+/// macOS's KERN_PROCARGS2 refuses another account's process with EINVAL.
+/// Report that as the permission failure it is.
+fn refused(e: io::Error) -> io::Error {
+    if e.kind() == io::ErrorKind::InvalidInput {
+        io::ErrorKind::PermissionDenied.into()
+    } else {
+        e
+    }
+}
+
+/// The major and minor numbers of a device, as the host splits them. FreeBSD
+/// numbers devices in one series, and shows them as Linux would.
+fn numbers(device: u64) -> (u64, u64) {
+    if cfg!(target_os = "macos") {
+        (device >> 24, device & 0xff_ffff)
+    } else {
+        (
+            ((device >> 8) & 0xfff) | ((device >> 32) & 0xffff_f000),
+            (device & 0xff) | ((device >> 12) & 0xffff_ff00),
+        )
+    }
 }
 
 fn joined(strings: Vec<Vec<u8>>) -> Vec<u8> {
@@ -69,6 +78,13 @@ fn joined(strings: Vec<Vec<u8>>) -> Vec<u8> {
         out.push(0);
     }
     out
+}
+
+/// A path in a record of one line, with a newline as proc_pid_maps(5) writes it.
+fn one_line(path: &[u8]) -> Vec<u8> {
+    path.split(|&b| b == b'\n')
+        .collect::<Vec<_>>()
+        .join(&b"\\012"[..])
 }
 
 fn since_boot(boot: (i64, i64), at: (u64, u64)) -> u64 {
@@ -143,6 +159,8 @@ fn status(task: &host::Task) -> Vec<u8> {
         b'R' => "R (running)",
         b'T' => "T (stopped)",
         b'Z' => "Z (zombie)",
+        b'D' => "D (disk sleep)",
+        b'I' => "I (idle)",
         _ => "S (sleeping)",
     };
     let mut out = b"Name:\t".to_vec();
@@ -176,6 +194,7 @@ fn status(task: &host::Task) -> Vec<u8> {
 fn maps(pid: u32) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for r in host::regions(pid)? {
+        let (major, minor) = numbers(r.device);
         let bit = |mask: u32, c: u8| if r.protection & mask != 0 { c } else { b'-' };
         out.extend_from_slice(
             format!(
@@ -187,15 +206,15 @@ fn maps(pid: u32) -> Result<Vec<u8>> {
                 bit(4, b'x') as char,
                 if r.shared { 's' } else { 'p' },
                 r.offset,
-                r.device >> 24,
-                r.device & 0xff_ffff,
+                major,
+                minor,
                 r.inode,
             )
             .as_bytes(),
         );
         if !r.path.is_empty() {
             out.push(b' ');
-            out.extend_from_slice(&r.path);
+            out.extend_from_slice(&one_line(&r.path));
         }
         out.push(b'\n');
     }
@@ -244,6 +263,28 @@ pub fn links(pid: u32) -> Result<BTreeMap<u32, PathBuf>> {
     Ok(list.iter().map(|d| (d.fd as u32, link(d))).collect())
 }
 
+/// The kernel's TCP states as proc_net_tcp numbers them. Those that were not
+/// observed on macOS are 0 there, which has no name.
+fn tcp_state(state: i32) -> u8 {
+    match state {
+        1 => 10,
+        4 => 1,
+        5 => 8,
+        _ if cfg!(target_os = "macos") => 0,
+        // CLOSED, SYN_SENT, SYN_RCVD, FIN_WAIT_1, CLOSING, LAST_ACK,
+        // FIN_WAIT_2, and TIME_WAIT, as netstat(1) names them.
+        0 => 7,
+        2 => 2,
+        3 => 3,
+        6 => 4,
+        7 => 11,
+        8 => 9,
+        9 => 5,
+        10 => 6,
+        _ => 0,
+    }
+}
+
 fn internet(s: &host::Internet) -> Internet {
     let tcp = s.protocol == 6;
     let peer = (!s.peer.ip().is_unspecified() || s.peer.port() != 0).then_some(s.peer);
@@ -251,20 +292,15 @@ fn internet(s: &host::Internet) -> Internet {
         tcp,
         local: s.local,
         peer,
-        // The three TCP states observed here, as Linux numbers them. Any other
-        // is 0, which has no name. Linux shows a UDP socket as established (1)
-        // when it has a peer, and as closed (7) when it has none.
+        // Linux shows a UDP socket as established (1) when it has a peer, and
+        // as closed (7) when it has none.
         state: match (tcp, s.state) {
-            (true, 1) => 10,
-            (true, 4) => 1,
-            (true, 5) => 8,
-            (true, _) => 0,
+            (true, state) => tcp_state(state),
             (false, _) if peer.is_some() => 1,
             (false, _) => 7,
         },
     }
 }
-
 /// Every descriptor's records, from one listing.
 pub fn open_files(pid: u32) -> Result<BTreeMap<u32, Open>> {
     let open = |d: &host::Descriptor| {
@@ -298,17 +334,26 @@ fn uptime() -> Result<Vec<u8>> {
 fn meminfo() -> Result<Vec<u8>> {
     let m = host::memory()?;
     let mut out = String::new();
-    for (key, bytes) in [
+    #[cfg(target_os = "macos")]
+    let caches = [("Cached", m.file_backed)];
+    // The inactive pages mostly hold what was read from files.
+    #[cfg(target_os = "freebsd")]
+    let caches = [
+        ("Buffers", m.buffers),
+        ("Cached", m.inactive),
+        ("Shmem", m.shared),
+    ];
+    let rows = [
         ("MemTotal", m.total),
         ("MemFree", m.free),
         ("MemAvailable", m.available),
-        ("Cached", m.file_backed),
         ("Active", m.active),
         ("Inactive", m.inactive),
         ("Mlocked", m.wired),
         ("SwapTotal", m.swap_total),
         ("SwapFree", m.swap_free),
-    ] {
+    ];
+    for (key, bytes) in rows.into_iter().chain(caches) {
         out.push_str(&format!("{key}:{:>16} kB\n", bytes / 1024));
     }
     Ok(out.into_bytes())
@@ -316,12 +361,14 @@ fn meminfo() -> Result<Vec<u8>> {
 
 fn system_stat() -> Result<Vec<u8>> {
     // proc_stat(5) order: user, nice, system, idle, then iowait, irq,
-    // softirq, steal, guest, and guest_nice, which macOS does not count.
+    // softirq, steal, guest, and guest_nice. FreeBSD counts irq of these, and
+    // macOS none.
     let cpus = host::processor_ticks()?;
-    let row = |name: &str, t: [u64; 4]| {
-        format!("{name} {} {} {} {} 0 0 0 0 0 0\n", t[0], t[3], t[1], t[2])
+    let row = |name: &str, t: [u64; 5]| {
+        let [user, system, idle, nice, irq] = t;
+        format!("{name} {user} {nice} {system} {idle} 0 {irq} 0 0 0 0\n")
     };
-    let mut sum = [0u64; 4];
+    let mut sum = [0u64; 5];
     for t in &cpus {
         for (s, v) in sum.iter_mut().zip(t) {
             *s += v;
@@ -339,6 +386,137 @@ fn system_stat() -> Result<Vec<u8>> {
         "btime {}\nprocs_running {running}\n",
         host::boot_time()?.0
     ));
+    #[cfg(target_os = "freebsd")]
+    {
+        let a = host::activity()?;
+        out.push_str(&format!(
+            "intr {}\nctxt {}\nprocesses {}\nprocs_blocked {}\n",
+            a.interrupts, a.switches, a.forks, a.blocked
+        ));
+    }
+    Ok(out.into_bytes())
+}
+
+/// proc_cpuinfo(5): the processors, with the threads of a core next to each
+/// other. A row has a `physical id` only where the socket is known.
+#[cfg(target_os = "freebsd")]
+fn cpuinfo(p: &host::Processors) -> Vec<u8> {
+    let socket = if p.one_socket { "physical id\t: 0\n" } else { "" };
+    let mut out = Vec::new();
+    for n in 0..p.count {
+        out.extend_from_slice(format!("processor\t: {n}\nmodel name\t: ").as_bytes());
+        out.extend_from_slice(&p.model);
+        out.extend_from_slice(
+            format!(
+                "\ncpu MHz\t\t: {}.000\n{socket}core id\t\t: {}\n\n",
+                p.mhz,
+                n / p.threads_per_core
+            )
+            .as_bytes(),
+        );
+    }
+    out
+}
+
+/// proc_vmstat(5): what the disks moved in KiB, and the pages swapped.
+#[cfg(target_os = "freebsd")]
+fn vmstat() -> Result<Vec<u8>> {
+    let a = host::activity()?;
+    let mut moved = [0; 2];
+    for d in host::disks()? {
+        for (sum, bytes) in moved.iter_mut().zip(d.bytes) {
+            *sum += bytes / 1024;
+        }
+    }
+    Ok(format!(
+        "pgpgin {}\npgpgout {}\npswpin {}\npswpout {}\n",
+        moved[0], moved[1], a.swapped_in, a.swapped_out
+    )
+    .into_bytes())
+}
+
+/// proc_diskstats(5). FreeBSD does not count merged requests or give a disk a
+/// number of its own here, so those are 0, and a sector is 512 bytes.
+#[cfg(target_os = "freebsd")]
+fn diskstats() -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    for d in host::disks()? {
+        out.extend_from_slice(b"   0       0 ");
+        out.extend_from_slice(&d.name);
+        let [reads, writes] = [0, 1].map(|n| {
+            format!(" {} 0 {} {}", d.operations[n], d.bytes[n] / 512, d.spent[n])
+        });
+        let spent = d.spent[0] + d.spent[1];
+        out.extend_from_slice(
+            format!("{reads}{writes} {} {} {spent}\n", d.waiting, d.busy).as_bytes(),
+        );
+    }
+    Ok(out)
+}
+
+/// The tables of proc_pid_net(5), with a socket's number for its inode.
+#[cfg(target_os = "freebsd")]
+fn sockets(name: &[u8]) -> Result<Vec<u8>> {
+    use std::net::SocketAddr;
+    if name == b"unix" {
+        let mut out = b"Num       RefCount Protocol Flags    Type St Inode Path\n".to_vec();
+        for s in host::unix_sockets()? {
+            let flags = if s.listening { 0x10000 } else { 0 };
+            let state = if s.connected { 3 } else { 1 };
+            out.extend_from_slice(
+                format!(
+                    "{0:016x}: 00000002 00000000 {flags:08X} {1:04X} {state:02X} {0:>5}",
+                    s.handle, s.kind
+                )
+                .as_bytes(),
+            );
+            if !s.path.is_empty() {
+                out.push(b' ');
+                out.extend_from_slice(&one_line(&s.path));
+            }
+            out.push(b'\n');
+        }
+        return Ok(out);
+    }
+    let (tcp, version6) = match name {
+        b"tcp" => (true, false),
+        b"tcp6" => (true, true),
+        b"udp" => (false, false),
+        b"udp6" => (false, true),
+        _ => return Err(missing()),
+    };
+    // An address is words of 32 bits in the host's order.
+    let end = |a: SocketAddr| {
+        let mut out = String::new();
+        let octets = match a {
+            SocketAddr::V4(a) => a.ip().octets().to_vec(),
+            SocketAddr::V6(a) => a.ip().octets().to_vec(),
+        };
+        for w in octets.chunks_exact(4) {
+            out.push_str(&format!("{:08X}", u32::from_ne_bytes([w[0], w[1], w[2], w[3]])));
+        }
+        format!("{out}:{:04X}", a.port())
+    };
+    let mut out = String::from(
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+    );
+    let list = host::internet_sockets(tcp)?;
+    for (i, s) in list.iter().filter(|s| s.version6 == version6).enumerate() {
+        let state = match tcp {
+            true => tcp_state(s.state),
+            false if s.peer.port() != 0 => 1,
+            false => 7,
+        };
+        out.push_str(&format!(
+            "{i:4}: {} {} {state:02X} {:08X}:{:08X} 00:00000000 00000000 {:5}        0 {}\n",
+            end(s.local),
+            end(s.peer),
+            s.sent,
+            s.received,
+            s.uid,
+            s.handle
+        ));
+    }
     Ok(out.into_bytes())
 }
 
@@ -355,6 +533,20 @@ pub fn read(name: &Path) -> Result<Vec<u8>> {
         [b"meminfo"] => meminfo(),
         [b"stat"] => system_stat(),
         [b"loadavg"] => loadavg(),
+        #[cfg(target_os = "freebsd")]
+        [b"vmstat"] => vmstat(),
+        #[cfg(target_os = "freebsd")]
+        [b"diskstats"] => diskstats(),
+        #[cfg(target_os = "freebsd")]
+        [b"cpuinfo"] => Ok(cpuinfo(&host::processors()?)),
+        #[cfg(target_os = "freebsd")]
+        [b"net", name] => sockets(name),
+        #[cfg(target_os = "macos")]
+        [b"vmstat" | b"diskstats"] => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "paging and disk counters are not available on macOS",
+        )),
+        #[cfg(target_os = "macos")]
         [b"net", ..] => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "socket tables are not available on macOS",
@@ -384,9 +576,9 @@ pub fn read(name: &Path) -> Result<Vec<u8>> {
                 }
                 [b"cmdline"] => {
                     host::task(pid)?;
-                    Ok(arguments(pid).map(|a| joined(a.0)).unwrap_or_default())
+                    Ok(host::arguments(pid).map(joined).unwrap_or_default())
                 }
-                [b"environ"] => arguments(pid).map(|a| joined(a.1)),
+                [b"environ"] => host::environment(pid).map(joined).map_err(refused),
                 [b"maps"] => maps(pid),
                 [b"fdinfo", n] => Ok(fdinfo(&host::descriptor(pid, fd(n)?)?)),
                 _ => Err(missing()),
@@ -554,6 +746,43 @@ mod tests {
         assert_eq!(find(listener.as_raw_fd()), (true, server, None, 10));
         let ours = client.local_addr().unwrap();
         assert_eq!(find(client.as_raw_fd()), (true, ours, Some(server), 1));
+    }
+
+    // A name with a newline would otherwise end the record, and the rest would
+    // be read as a malformed one.
+    #[test]
+    fn a_path_stays_on_its_line() {
+        assert_eq!(one_line(b"/tmp/my service.sock"), b"/tmp/my service.sock");
+        assert_eq!(one_line(b"/tmp/a\nb\n"), b"/tmp/a\\012b\\012");
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_unix_socket_keeps_its_whole_path() {
+        let path = std::env::temp_dir().join(format!("bu proc\nunix-{}", std::process::id()));
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let list = Proc::new("/").net(crate::Net::Unix).unwrap();
+        fs::remove_file(&path).unwrap();
+        let shown = one_line(path.as_os_str().as_bytes());
+        assert!(list.iter().any(|s| s.path == shown));
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_processor_names_its_socket_only_when_it_is_known() {
+        let mut p = host::Processors {
+            count: 4,
+            threads_per_core: 2,
+            one_socket: false,
+            model: b"A processor".to_vec(),
+            mhz: 2000,
+        };
+        let text = String::from_utf8(cpuinfo(&p)).unwrap();
+        assert!(!text.contains("physical id"));
+        assert_eq!(text.matches("core id\t\t: 1\n").count(), 2);
+        p.one_socket = true;
+        let text = String::from_utf8(cpuinfo(&p)).unwrap();
+        assert_eq!(text.matches("\nphysical id\t: 0\n").count(), 4);
     }
 
     #[test]

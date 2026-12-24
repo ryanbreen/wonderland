@@ -1,15 +1,22 @@
-//! macOS backend, also FreeBSD's for the XSI calls. Neither has Linux's
-//! index scan of the IPC tables, so only removal by identifier is offered.
+//! macOS backend, and FreeBSD's for the XSI calls that create and remove. macOS
+//! has no index scan of the IPC tables, so there only removal by identifier is
+//! offered.
 use super::Ipc;
 use std::io::{Error, ErrorKind, Result};
+
+/// key_t is an int, and on FreeBSD a long (the libc crate's).
+#[cfg(target_os = "macos")]
+type Key = i32;
+#[cfg(target_os = "freebsd")]
+type Key = i64;
 
 extern "C" {
     fn msgctl(id: i32, op: i32, record: *mut u64) -> i32;
     fn semctl(id: i32, index: i32, op: i32, ...) -> i32;
     fn shmctl(id: i32, op: i32, record: *mut u64) -> i32;
-    fn msgget(key: i32, flags: i32) -> i32;
-    fn semget(key: i32, count: i32, flags: i32) -> i32;
-    fn shmget(key: i32, size: usize, flags: i32) -> i32;
+    fn msgget(key: Key, flags: i32) -> i32;
+    fn semget(key: Key, count: i32, flags: i32) -> i32;
+    fn shmget(key: Key, size: usize, flags: i32) -> i32;
 }
 
 fn result(value: i32) -> Result<u64> {
@@ -37,7 +44,7 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
 }
 
 pub fn create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
-    const IPC_PRIVATE: i32 = 0;
+    const IPC_PRIVATE: Key = 0;
     let mode = mode as i32;
     let invalid = || Error::from(ErrorKind::InvalidInput);
     // SAFETY: these calls take scalar arguments only.
@@ -51,6 +58,7 @@ pub fn create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
     Ok(id as i32)
 }
 
+#[cfg(target_os = "macos")]
 pub fn semaphore(_id: i32, _index: u64, _op: i32) -> Result<u64> {
     // The four query numbers differ from Linux's, and only a scan uses them.
     Err(ErrorKind::Unsupported.into())

@@ -2,11 +2,11 @@ use super::*;
 use std::time::Instant;
 
 fn read(o: &Args, p: &Proc) -> Result<Disks> {
-    let dir = o
-        .value(b'f')
-        .map(|v| PathBuf::from(OsStr::from_bytes(v)))
-        .unwrap_or_else(|| p.procfs());
-    let mut result = directory(&dir)?;
+    let mut result = match o.value(b'f') {
+        Some(v) => directory(Path::new(OsStr::from_bytes(v)))?,
+        None if p.native() => disks(&p.read("diskstats")?)?,
+        None => directory(&p.procfs())?,
+    };
     if let Some(extra) = o.value(b'+') {
         result.extend(directory(Path::new(OsStr::from_bytes(extra)))?)
     }

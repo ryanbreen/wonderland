@@ -203,9 +203,13 @@ fn execute(
     let mut nodes = BTreeMap::new();
     let mut children = BTreeMap::<u32, Vec<u32>>::new();
     for s in proc.select(|_| true)? {
-        children.entry(s.ppid).or_default().push(s.pid);
+        // FreeBSD's process 0, the kernel, is its own parent, and a root.
+        if s.ppid != s.pid {
+            children.entry(s.ppid).or_default().push(s.pid);
+        }
         nodes.insert(s.pid, s);
     }
+    let has_parent = |s: &bu_proc::Stat| s.ppid != s.pid && nodes.contains_key(&s.ppid);
     let mut users = BTreeMap::new();
     if opt.uid || target.is_some_and(|v| !v.iter().all(u8::is_ascii_digit)) {
         for &pid in nodes.keys() {
@@ -242,7 +246,7 @@ fn execute(
             let mut ids = Vec::new();
             let mut stack: Vec<_> = nodes
                 .values()
-                .filter(|s| !nodes.contains_key(&s.ppid))
+                .filter(|s| !has_parent(s))
                 .map(|s| s.pid)
                 .collect();
             while let Some(pid) = stack.pop() {
@@ -278,7 +282,7 @@ fn execute(
         }
         let mut seen = BTreeSet::new();
         while let Some(s) = nodes.get(&roots[0]) {
-            if !nodes.contains_key(&s.ppid) || !seen.insert(s.pid) {
+            if !has_parent(s) || !seen.insert(s.pid) {
                 break;
             }
             children.insert(s.ppid, vec![s.pid]);

@@ -20,6 +20,9 @@ Choose plain ASCII or Unicode branches.
 .SH LIMITS
 The -T option is accepted without changing the display. The reader refuses
 thread names (-t), security labels (-Z) and namespace views (-N and -S).
+.SH HOSTS
+On FreeBSD the kernel is process 0 and the parent of init, so \-s starts there.
+Without an operand the tree still starts at init.
 .SH EXAMPLE
 .EX
 pstree -p 1

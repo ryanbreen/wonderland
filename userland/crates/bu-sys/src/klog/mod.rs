@@ -4,11 +4,14 @@
 //!
 //! Breenix and Linux share syslog(2), adjtimex(2), the sched_* calls,
 //! ioprio_get(2), ioprio_set(2), and rtc(4). macOS and FreeBSD lack them, so
-//! their backend reports those calls as unsupported, and the suites declare
+//! their backends report those calls as unsupported, and the suites declare
 //! the affected cases in their hosts.tsv. A slew uses adjtime(2) there.
+//! FreeBSD has the scheduling calls, with its own numbers, and CPU affinity.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
+#[cfg(target_os = "freebsd")]
+mod freebsd;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
@@ -16,9 +19,11 @@ mod macos;
 
 #[cfg(target_os = "breenix")]
 use breenix as backend;
+#[cfg(target_os = "freebsd")]
+use freebsd as backend;
 #[cfg(target_os = "linux")]
 use linux as backend;
-#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+#[cfg(target_os = "macos")]
 use macos as backend;
 
 pub use backend::published_rate;

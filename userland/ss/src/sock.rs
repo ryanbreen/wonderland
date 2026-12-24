@@ -280,9 +280,17 @@ fn unix(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
     Ok(list)
 }
 
-/// A table under /proc/net. One that is missing has no sockets.
+/// A table under /proc/net, or the running system's own on macOS and FreeBSD.
+/// One that is missing has no sockets.
 fn table(net: &Net, name: &str) -> Result<Vec<u8>> {
     const LIMIT: u64 = 64 << 20;
+    let proc = bu_proc::Proc::new(&net.root);
+    if proc.native() {
+        return match proc.read(format!("net/{name}")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+            answer => answer,
+        };
+    }
     let mut data = vec![];
     match std::fs::File::open(net.root.join("proc/net").join(name)) {
         Ok(f) => f.take(LIMIT + 1).read_to_end(&mut data)?,
@@ -365,12 +373,23 @@ pub fn count(net: &Net, kind: Kind, name: &str, state: Option<u8>) -> Result<u32
         .count() as u32)
 }
 fn unix_table(net: &Net) -> Result<Vec<Socket>> {
+    unix_rows(&table(net, "unix")?)
+}
+fn unix_rows(data: &[u8]) -> Result<Vec<Socket>> {
     const LISTENING: u32 = 0x10000;
-    let data = table(net, "unix")?;
     let mut list = vec![];
-    for row in rows(&data) {
-        let mut f = fields(row);
-        let mut next = || f.next().ok_or_else(invalid);
+    for row in data.split(|&b| b == b'\n').skip(1) {
+        if row.is_empty() {
+            continue;
+        }
+        let mut rest = row;
+        let mut next = || {
+            rest = rest.trim_ascii_start();
+            let end = rest.iter().position(u8::is_ascii_whitespace);
+            let (word, tail) = rest.split_at(end.unwrap_or(rest.len()));
+            rest = tail;
+            (!word.is_empty()).then_some(word).ok_or_else(invalid)
+        };
         next()?;
         next()?;
         next()?;
@@ -389,7 +408,8 @@ fn unix_table(net: &Net) -> Result<Vec<Socket>> {
         if inode == 0 {
             continue;
         }
-        let mut name = f.next().unwrap_or_default().to_vec();
+        // One separator, then the rest of the line, which can hold spaces.
+        let mut name = rest.get(1..).unwrap_or_default().to_vec();
         if name.first() == Some(&b'@') {
             name[0] = 0
         }
@@ -480,5 +500,30 @@ mod tests {
         };
         assert_eq!(ip, std::net::Ipv6Addr::LOCALHOST);
         assert!(end(b"0100007F").is_err() && end(b"01:1").is_err());
+    }
+
+    #[test]
+    fn a_unix_path_is_the_rest_of_its_line() {
+        let table = b"Num       RefCount Protocol Flags    Type St Inode Path\n\
+            1: 00000002 00000000 00010000 0001 01    71 /tmp/my service.sock\n\
+            2: 00000002 00000000 00010000 0001 01 72  \n\
+            3: 00000003 00000000 00000000 0002 03 73\n\
+            4: 00000002 00000000 00010000 0005 01 74 @an abstract \n";
+        let names: Vec<_> = unix_rows(table)
+            .unwrap()
+            .into_iter()
+            .map(|s| match s.local {
+                End::Unix(name, inode) => (inode, name),
+                _ => panic!(),
+            })
+            .collect();
+        let expected: [(u32, &[u8]); 4] = [
+            (71, b"/tmp/my service.sock"),
+            (72, b" "),
+            (73, b""),
+            (74, b"\0an abstract "),
+        ];
+        assert_eq!(names, expected.map(|(n, name)| (n, name.to_vec())));
+        assert!(unix_rows(b"Num\n1: 2\n").is_err());
     }
 }

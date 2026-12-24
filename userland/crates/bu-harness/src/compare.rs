@@ -87,6 +87,8 @@ pub fn check(
             }
         }
     }
+    goldens.out = pipes(&goldens.out, out, scratch)?;
+    goldens.err = pipes(&goldens.err, &err, scratch)?;
     random(&mut goldens, out)?;
     if case.env.contains_key("BTEST_TIME") {
         goldens.out = times(&goldens.out, out)?;
@@ -140,6 +142,48 @@ fn replace(text: &mut Vec<u8>, key: &[u8], value: &[u8]) {
         text.splice(at..at + key.len(), value.iter().copied());
         at += value.len();
     }
+}
+
+/// `{pipe:N}` accepts either operand that bu-sys's `inherit_pipe` gives a child:
+/// `/dev/fd/N`, with the reference's own number, or, on a host whose
+/// descriptors above 2 have no names, a named pipe in the case directory. Its
+/// whole path has to match, up to the numbers that keep the name unique.
+fn pipes(expected: &[u8], actual: &[u8], scratch: &Path) -> Result<Vec<u8>, String> {
+    const OPEN: &[u8] = b"{pipe:";
+    let mut out = Vec::new();
+    let mut rest = expected;
+    while let Some(n) = rest.windows(OPEN.len()).position(|w| w == OPEN) {
+        out.extend_from_slice(&rest[..n]);
+        let tail = &rest[n + OPEN.len()..];
+        let (number, after) = number(tail)
+            .and_then(|(number, after)| Some((number, after.strip_prefix(b"}")?)))
+            .ok_or("invalid {pipe:N} in golden")?;
+        let text = actual.get(out.len()..).unwrap_or_default();
+        let left = text
+            .strip_prefix(b"/dev/fd/")
+            .and_then(|s| s.strip_prefix(number))
+            .or_else(|| private_pipe(text, scratch))
+            .ok_or("expected the name of a pipe")?;
+        out.extend_from_slice(&text[..text.len() - left.len()]);
+        rest = after;
+    }
+    out.extend_from_slice(rest);
+    Ok(out)
+}
+
+/// The digits that text starts with, and what follows them.
+fn number(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+    (digits > 0).then(|| text.split_at(digits))
+}
+
+/// What follows the path of a named pipe that `inherit_pipe` made in `scratch`.
+fn private_pipe<'a>(text: &'a [u8], scratch: &Path) -> Option<&'a [u8]> {
+    let process = text
+        .strip_prefix(scratch.as_os_str().as_encoded_bytes())?
+        .strip_prefix(b"/bu-pipe-")?;
+    let count = number(process)?.1.strip_prefix(b"-")?;
+    number(count)?.1.strip_prefix(b"/pipe")
 }
 
 /// `{random:N}` in stdout accepts the N letters or digits that mktemp(1)
@@ -245,6 +289,35 @@ mod tests {
         // A separator in place of a field's byte is not a random name.
         let mut g = goldens(pattern);
         assert!(random(&mut g, b"ecf3b67b-9c8--48b7-9cb5-107f9e5bdcdf\n").is_err());
+    }
+
+    #[test]
+    fn pipe_names_match_whole_paths() {
+        let scratch = Path::new("/work/case-two");
+        let expected = b"cmp: EOF on {pipe:5} after byte 7\n";
+        // FreeBSD gives the first name with fdescfs(4), and the second without.
+        for actual in [
+            &b"cmp: EOF on /dev/fd/5 after byte 7\n"[..],
+            b"cmp: EOF on /work/case-two/bu-pipe-41-0/pipe after byte 7\n",
+        ] {
+            assert_eq!(pipes(expected, actual, scratch).unwrap(), actual);
+        }
+        for wrong in [
+            &b"cmp: EOF on /dev/fd/6 after byte 7\n"[..],
+            b"cmp: EOF on /work/case-one/bu-pipe-41-0/pipe after byte 7\n",
+            b"cmp: EOF on /work/case-two/bu-pipe-41-/pipe after byte 7\n",
+            b"cmp: EOF on ",
+        ] {
+            assert!(pipes(expected, wrong, scratch).is_err(), "{wrong:?}");
+        }
+        // The rest of the line still has to match.
+        for other in [
+            &b"cmp: EOF on /dev/fd/51 after byte 7\n"[..],
+            b"cmp: EOF on /work/case-two/bu-pipe-41-0/pipe after byte 8\n",
+        ] {
+            assert_ne!(pipes(expected, other, scratch).unwrap(), other);
+        }
+        assert!(pipes(b"{pipe:}", b"/dev/fd/5", scratch).is_err());
     }
 
     #[test]
