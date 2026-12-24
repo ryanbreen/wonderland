@@ -234,7 +234,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             format!("syntax error: unexpected argument {}", quote(&args[p.pos])),
             2,
         ),
-        Ok(v) => match bu_io::stdout(|w| {
+        Ok(v) => match bu_diag::stdout(|w| {
             w.write_all(&v)?;
             writeln!(w)
         }) {

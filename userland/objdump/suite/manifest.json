@@ -467,6 +467,9 @@
         "bare.o"
       ],
       "fixture": "debuglink"
-    }
+    },
+    {"id": "small-class", "argv": ["-h", "small.o"], "source": "manual", "fixture": "small-class"},
+    {"id": "not-elf", "argv": ["-h", "text"], "fixture": "not-elf", "source": "gnu"},
+    {"id": "wrong-target", "argv": ["-h", "--target=bogus", "none", "text"], "fixture": "wrong-target", "source": "gnu"}
   ]
 }

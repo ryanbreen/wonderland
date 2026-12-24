@@ -3,7 +3,7 @@
 The daily forms are `on`, `off`, and a file. Full coverage adds `-h -V`.
 See [acct(2)](https://man7.org/linux/man-pages/man2/acct.2.html) and
 [acct(5)](https://man7.org/linux/man-pages/man5/acct.5.html). Breenix
-serves acct(2) and writes version 3 records through K55.
+serves acct(2) and writes version 3 records.
 
 Changing accounting needs privilege, so the suite is privileged: every case
 sets `BTEST_ROOT`, and btest runs it as root. bcapture gives the

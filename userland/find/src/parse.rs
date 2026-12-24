@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
     }
     fn warning(&self, text: &str) {
         if self.warn {
-            eprintln!("find: warning: {text}")
+            DIAG.error(format!("warning: {text}"), 1);
         }
     }
     /// The message for an expression that ends where a term should be.
@@ -206,71 +206,11 @@ impl<'a> Parser<'a> {
             }
             "-regextype" => {
                 self.syntax = self.take(op)?;
-                const SYNTAXES: [&str; 13] = [
-                    "findutils-default",
-                    "ed",
-                    "emacs",
-                    "gnu-awk",
-                    "grep",
-                    "posix-awk",
-                    "awk",
-                    "posix-basic",
-                    "posix-egrep",
-                    "egrep",
-                    "posix-extended",
-                    "posix-minimal-basic",
-                    "sed",
-                ];
-                if !SYNTAXES.contains(&self.syntax) {
-                    return Err(format!(
-                        "Unknown regular expression type ‘{}’; valid types are ‘{}’.",
-                        self.syntax,
-                        SYNTAXES.join("’, ‘")
-                    ));
-                }
+                bu_regex::known_syntax(self.syntax)?;
             }
             "-regex" | "-iregex" => {
                 let typed = self.operand(op)?.as_bytes();
-                let mut pattern = typed.to_vec();
-                let basic = matches!(
-                    self.syntax,
-                    "emacs"
-                        | "findutils-default"
-                        | "grep"
-                        | "posix-basic"
-                        | "sed"
-                        | "ed"
-                        | "posix-minimal-basic"
-                );
-                if matches!(self.syntax, "emacs" | "findutils-default") {
-                    pattern = emacs(&pattern)
-                }
-                if self.syntax == "posix-minimal-basic" {
-                    let mut source = pattern.into_iter();
-                    pattern = Vec::new();
-                    while let Some(c) = source.next() {
-                        if c == b'\\' {
-                            if let Some(next) = source.next() {
-                                if !matches!(next, b'+' | b'?' | b'|') {
-                                    pattern.push(c);
-                                }
-                                pattern.push(next);
-                                continue;
-                            }
-                        }
-                        pattern.push(c);
-                    }
-                }
-                let re = bu_regex::Regex::new_bytes(
-                    &pattern,
-                    bu_regex::Options {
-                        extended: !basic,
-                        icase: op == "-iregex",
-                        sed: self.syntax == "sed",
-                        ..Default::default()
-                    },
-                )
-                .map_err(|e| {
+                let re = bu_regex::in_syntax(self.syntax, typed, op == "-iregex").map_err(|e| {
                     format!(
                         "failed to compile regular expression '{}': {}",
                         typed.diagnostic(),
@@ -630,39 +570,6 @@ fn cost(x: &Expr, level: u8) -> Option<u8> {
         _ => None,
     }
 }
-// Emacs grouping and alternation use BRE backslashes, but + and ? do not.
-fn emacs(pattern: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut bracket = false;
-    let mut chars = pattern.iter().copied();
-    while let Some(c) = chars.next() {
-        if c == b'\\' {
-            if let Some(next) = chars.next() {
-                if !matches!(next, b'+' | b'?') {
-                    out.push(c)
-                }
-                out.push(next);
-                continue;
-            }
-        }
-        if bracket && c == b'[' && matches!(chars.clone().next(), Some(b':' | b'.' | b'=')) {
-            // Inside a BRE set a backslash is itself a member. Spell the
-            // literal opening bracket as a single collating element.
-            out.extend_from_slice(b"[.[.]");
-            continue;
-        }
-        if c == b'[' {
-            bracket = true
-        } else if c == b']' {
-            bracket = false
-        }
-        if !bracket && matches!(c, b'+' | b'?') {
-            out.push(b'\\')
-        }
-        out.push(c)
-    }
-    out
-}
 fn timezone() -> Zone {
     let tz = env::var_os("TZ");
     if let Some(raw) = tz.as_deref().filter(|s| s.to_str().is_none()) {
@@ -722,7 +629,9 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                         "all" | "exec" | "opt" | "rates" | "search" | "stat" | "time" | "tree" => {
                             plan.debug.insert(category.into());
                         }
-                        _ => eprintln!("find: Ignoring unrecognised debug flag ‘{category}’"),
+                        _ => {
+                            DIAG.error(format!("Ignoring unrecognised debug flag ‘{category}’"), 1);
+                        }
                     }
                 }
             }

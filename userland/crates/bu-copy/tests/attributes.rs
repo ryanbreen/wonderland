@@ -174,3 +174,63 @@ fn a_refused_attribute_of_a_program_keeps_the_source() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// macOS has lists of its own kind, which no reference on Linux can show.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_list_of_macos_goes_with_the_mode() {
+    let run = |program: &str, args: &[&str], path: &Path| {
+        let command = std::process::Command::new(program)
+            .args(args)
+            .arg(path)
+            .output();
+        String::from_utf8(command.unwrap().stdout).unwrap()
+    };
+    // The lines after the first are the list.
+    let list = |path: &Path| {
+        let text = run("/bin/ls", &["-lde"], path);
+        text.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let dir = std::env::temp_dir().join(format!("bu-copy-list-{}", std::process::id()));
+    let [source, dest] = ["source", "dest"].map(|n| dir.join(n));
+    fs::create_dir_all(source.join("inner")).unwrap();
+    fs::write(source.join("inner/file"), "text").unwrap();
+    // The first rule would stop the changes that come before the list.
+    for (rule, name) in [
+        ("everyone deny writeattr,writeextattr,delete", "inner/file"),
+        ("everyone deny add_file", "inner"),
+        ("everyone allow list,file_inherit", ""),
+    ] {
+        run("/bin/chmod", &["+a", rule], &source.join(name));
+    }
+    let names = ["", "inner", "inner/file"];
+    let copy = |options: Options, moving: bool| {
+        let mut engine = Engine::new(options);
+        if moving {
+            return engine.cross_device(&source, &dest, |_| Ok(true)).map(|_| ());
+        }
+        engine.run(&source, &dest, |_| Ok(true)).map(|_| ())
+    };
+    let lists = names.map(|name| list(&source.join(name)));
+    assert!(lists.iter().all(|list| list.len() == 1), "{lists:?}");
+    let options = |preserve| Options {
+        preserve,
+        ..Options::recursive()
+    };
+    copy(options(Preserve::BASIC), false).unwrap();
+    assert_eq!(names.map(|name| list(&dest.join(name))), lists);
+    run("/bin/chmod", &["-RN"], &dest);
+    run("/bin/chmod", &["-RN"], &source);
+    run("/bin/chmod", &["+a", "everyone allow read"], &dest);
+    copy(options(Preserve::default()), false).unwrap();
+    assert_eq!(list(&dest).len(), 1);
+    // A list that the source lacks does not stay on an old destination.
+    copy(options(Preserve::BASIC), false).unwrap();
+    assert_eq!(list(&dest).len(), 0);
+    fs::remove_dir_all(&dest).unwrap();
+    run("/bin/chmod", &["+a", "everyone allow read,file_inherit"], &source);
+    copy(Options::moving(), true).unwrap();
+    assert_eq!(list(&dest).len(), 1);
+    assert!(!source.exists());
+    fs::remove_dir_all(&dir).unwrap();
+}

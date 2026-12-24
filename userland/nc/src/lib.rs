@@ -175,7 +175,7 @@ fn resolve(
     }
     let mut list = bu_inet::endpoints(host, port).map_err(|e| {
         // No name server answered. Each C library has its own words for that.
-        let text = e.to_string();
+        let text = bu_diag::file_error(&e);
         if text.contains("Try again") || text.contains("Temporary failure") {
             "Temporary failure in name resolution"
         } else {
@@ -744,7 +744,7 @@ mod tests {
     use super::*;
 
     // Every port operand is checked before any connection, in the
-    // reference's words (#4351).
+    // reference's words.
     #[test]
     fn port_operands_are_checked_first() {
         let words = |list: &[&str]| -> Vec<Vec<u8>> {

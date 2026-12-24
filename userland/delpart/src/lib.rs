@@ -1,9 +1,8 @@
 //! delpart(8): tell the kernel to forget a disk's partition, with BLKPG's
-//! delete request (Breenix need K42). Breenix takes the request from root on
-//! a whole-disk node, refuses a mounted or busy partition (EBUSY), and
-//! answers ENXIO for a number it does not have. The disk itself is not
-//! written. Messages follow util-linux 2.41.6's delpart as observed in the
-//! pinned Fedora capture image.
+//! delete request. Breenix takes the request from root on a whole-disk node,
+//! refuses a mounted or busy partition (EBUSY), and answers ENXIO for a number
+//! it does not have. The disk itself is not written. Messages follow util-linux
+//! 2.41.6's delpart as observed in the pinned Fedora capture image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

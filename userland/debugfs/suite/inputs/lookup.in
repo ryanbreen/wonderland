@@ -1,0 +1,12 @@
+icheck 1 12 40 35 0x29 46 47 48 79 80
+icheck 5000
+ncheck 12 17 19
+ncheck -c <17> 14 2 18
+imap note
+imap <2>
+bmap big 0
+bmap big 13
+bmap big 14
+bmap holes 0
+bmap holes 19
+testb 47 3

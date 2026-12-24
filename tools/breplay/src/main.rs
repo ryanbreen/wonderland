@@ -1,7 +1,8 @@
-//! Run one suite against a verified, prebuilt command.
+//! Run one suite, or every suite, against verified, prebuilt commands.
 #[cfg(test)]
 mod backlog;
 mod capture;
+mod every;
 #[cfg(target_os = "freebsd")]
 #[path = "freebsd.rs"]
 mod host;
@@ -177,6 +178,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("tar", "filter") => names.push("gzip"),
         ("tar", "lzop") => names.push("lzop"),
         ("split", "filter" | "verbose-filter") => names.push("cat"),
+        ("diff3" | "sdiff", id) if id.starts_with("program") => {
+            names.extend(["diff", "echo", "false", "true"]);
+        }
         ("zcmp" | "bzcmp" | "xzcmp" | "lzcmp", _) => names.push("cmp"),
         ("zdiff" | "bzdiff" | "xzdiff" | "lzdiff", _) => names.push("diff"),
         ("zstdless", _) => names.extend(["less", "zstd"]),
@@ -289,7 +293,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
-            "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),
+            "env" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
@@ -711,8 +715,7 @@ fn run_case(
         file.write_all(&fuzz.input(&input)?)
             .op("write fuzz input")?;
         file.rewind().op("rewind scratch file")?;
-        cmd.stdin(file)
-            .env("BTEST_STEP_LIMIT", fuzz.steps.to_string());
+        cmd.stdin(file);
     } else if raw || case.script.is_some() {
         if input.try_exists().op("stat case input")? {
             bytes = Some(fs::read(input).op("read case input")?);
@@ -924,12 +927,14 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
 
 // renice -u reaches the account's other processes that the caller can see.
 // Run it only where the host shows that the suite has the account to itself.
+// A user that does not exist has no processes to reach.
 fn shared_account(
     program: &str,
     case: &Case,
     private: impl FnOnce() -> io::Result<bool>,
 ) -> io::Result<bool> {
-    Ok(program == "renice" && case.argv.iter().any(|a| a == "-u" || a == "--user") && !private()?)
+    let reaches = |w: &[OsString]| (w[0] == "-u" || w[0] == "--user") && w[1] != "no-such-user";
+    Ok(program == "renice" && case.argv.windows(2).any(reaches) && !private()?)
 }
 
 fn root_suite(suite: &Suite, package: Option<&str>) -> Result<()> {
@@ -1180,7 +1185,8 @@ fn run() -> Result<bool> {
     let rooted = host::contained_root()?;
     let mut args = env::args_os().skip(1);
     const USAGE: &str =
-        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]";
+        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
+       breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT";
     let mut first = args.next().ok_or(USAGE)?;
     if first == "--nice" {
         let value = args
@@ -1237,6 +1243,14 @@ fn run() -> Result<bool> {
         (None, first)
     };
     let binary = PathBuf::from(binary);
+    if binary == Path::new("--all") {
+        let mut path = || args.next().map(PathBuf::from).ok_or(USAGE);
+        let (binaries, suites, root) = (path()?, path()?, path()?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        return every::replay(package.as_deref(), &binaries, &suites, &root);
+    }
     if rooted && binary == Path::new("__pty-job") {
         return Err("PTY supervision requires an unprivileged account".into());
     }

@@ -35,13 +35,25 @@ for cores, c for arguments, k to send a signal and r to adjust niceness.
 .TP
 .B Views
 Use f for fields, A for multiple windows, V for a tree, Y to inspect a
-process and Z to edit colors. W saves the settings. The line of a thread shows
+process and Z to edit colors. The line of a thread shows
 what the thread itself has, such as its user, I/O, and namespaces.
+.SH FILES
+W saves the settings in wonderland/toprc, below $XDG_CONFIG_HOME or else below
+~/.config, and names the file. The original keeps its settings in a format of its
+own, in ~/.toprc or procps/toprc, and those files are never changed. While
+wonderland/toprc does not exist, the inspect entries in the original's file count, but none of
+its other settings do. /etc/topdefaultrc gives settings to those who have
+none, in the format that W writes, and /etc/toprc can restrict ordinary users.
 .SH LIMITS
+Settings are not shared with the original in either direction. The keys 2 and 3 say
+that there is no display by memory node, whether or not the system has several, and
+Ctrl\-R says that an autogroup cannot be reniced.
+.PP
 The Docker field is not available and cannot be the sort key. Fields that the
 system does not have, such as control groups, namespaces, and login users
 outside Linux, show a hyphen, or \-1 for a number. A placeholder in a column is
-not a measurement.
+not a measurement. The number of users is that of the login sessions, as uptime(1)
+counts them, or a question mark when they cannot be read.
 .SH HOSTS
 On macOS and FreeBSD top reads the system without proc(5). On FreeBSD buffers
 are the buffer cache, the cache is the inactive pages, and the kernel's idle

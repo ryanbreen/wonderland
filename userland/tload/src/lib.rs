@@ -141,7 +141,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("tload: {e}");
+            eprintln!("tload: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

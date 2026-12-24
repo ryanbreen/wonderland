@@ -12,6 +12,7 @@ bu-locale = { path = "../crates/bu-locale" }
 bu-time = { path = "../crates/bu-time" }
 bu-screen = { path = "../crates/bu-screen" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-utmp = { path = "../crates/bu-utmp" }
 
 [lints]
 workspace = true

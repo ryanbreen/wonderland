@@ -46,3 +46,35 @@ fn edits_need_uppercase_write_and_confirmation() {
     fs::remove_file(image).unwrap();
     fs::remove_dir(root).unwrap();
 }
+
+/// A disk with a logical partition is shown, and no key changes it.
+#[test]
+fn logical_partitions_stay_as_they_are() {
+    let image = std::env::temp_dir().join(format!("cfdisk-logical-{}", std::process::id()));
+    let mut disk = vec![0; 128 * 512];
+    let mut entry = |sector: usize, slot: usize, kind, start: u32, size: u32| {
+        let at = sector * 512 + 446 + slot * 16;
+        disk[at + 4] = kind;
+        disk[at + 8..at + 12].copy_from_slice(&start.to_le_bytes());
+        disk[at + 12..at + 16].copy_from_slice(&size.to_le_bytes());
+        disk[sector * 512 + 510..sector * 512 + 512].copy_from_slice(&[0x55, 0xaa]);
+    };
+    entry(0, 0, 0x83, 1, 20);
+    entry(0, 1, 5, 24, 104);
+    entry(24, 0, 0x83, 1, 30);
+    fs::write(&image, &disk).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cfdisk"))
+        .arg(&image)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut keys = child.stdin.take().unwrap();
+    keys.write_all(b"dbsn\nt82\nr1K\nWyes\nq").unwrap();
+    drop(keys);
+    let done = child.wait_with_output().unwrap();
+    let after = fs::read(&image).unwrap();
+    fs::remove_file(&image).unwrap();
+    assert!(after == disk, "{done:?}");
+}

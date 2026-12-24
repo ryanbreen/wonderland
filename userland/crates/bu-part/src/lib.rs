@@ -1,6 +1,8 @@
 //! UEFI 2.10 chapter 5. Classic four-slot MBR and mirrored GPT with
 //! 128 entries. Validate both copies before editing. Sectors are 512 bytes.
+//! The logical partitions of an MBR are read, and never changed.
 #![forbid(unsafe_code)]
+mod dos;
 pub mod list;
 pub mod types;
 pub mod units;
@@ -47,6 +49,16 @@ pub fn random() -> Result<Uuid> {
     }
     Ok(Uuid::v4(b))
 }
+/// Whether sector AT has a GPT header that belongs there and is undamaged.
+fn intact(f: &mut File, at: usize) -> Result<bool> {
+    let mut h = read(f, at * 512, 512)?;
+    let (size, check) = (long(&h, 12), long(&h, 16));
+    put32(&mut h, 16, 0);
+    Ok(&h[..8] == b"EFI PART"
+        && (92..=512).contains(&size)
+        && crc32(0, &h[..size]) as usize == check
+        && quad(&h, 24) == at)
+}
 fn invalid() -> Error {
     Error::other("invalid or unsupported partition table")
 }
@@ -59,6 +71,19 @@ pub struct Partition {
     pub uuid: Uuid,
     pub name: String,
     pub attributes: usize,
+    /// Where a DOS entry on the disk puts the partition, and how it says so
+    /// in cylinders, heads, and sectors.
+    pub entry: Option<dos::Entry>,
+}
+impl Partition {
+    /// Whether this DOS partition holds logical ones.
+    pub fn extended(&self) -> bool {
+        matches!(self.kind.as_str(), "5" | "f" | "85")
+    }
+    /// The last sector, or the first one of a partition without any.
+    pub fn last(&self) -> usize {
+        self.start + self.size.saturating_sub(1)
+    }
 }
 pub struct Table {
     pub sectors: usize,
@@ -66,7 +91,19 @@ pub struct Table {
     pub id: String,
     pub first: usize,
     pub last: usize,
+    /// On a DOS disk, the logical partitions follow the four primary ones.
     pub slots: Vec<Option<Partition>>,
+    /// The sectors of the boot records of the logical partitions.
+    pub records: Vec<usize>,
+    /// What is odd about the table that was read.
+    pub notes: Vec<String>,
+    /// The table is one that `load` read.
+    loaded: bool,
+    /// A boot record of an extended partition holds something, even if no
+    /// logical partition can be made out.
+    chained: bool,
+    /// The disk has a GPT that its MBR hides.
+    hidden: bool,
 }
 impl Table {
     pub fn new(sectors: usize, gpt: bool) -> Result<Self> {
@@ -98,6 +135,11 @@ impl Table {
             },
             last: sectors - if gpt { 34 } else { 1 },
             slots: vec![None; if gpt { 128 } else { 4 }],
+            records: Vec::new(),
+            notes: Vec::new(),
+            loaded: false,
+            chained: false,
+            hidden: false,
         })
     }
     /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
@@ -137,7 +179,30 @@ impl Table {
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
     }
+    /// Refuse to change a table with logical partitions, or one that stands in
+    /// the way of a GPT.
+    pub fn changeable(&self) -> Result<()> {
+        if self.hidden {
+            return Err(Error::other(
+                "the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed",
+            ));
+        }
+        if !self.chained {
+            return Ok(());
+        }
+        Err(Error::other(
+            "a table with logical partitions can only be shown or replaced, not changed",
+        ))
+    }
+    /// Delete every partition.
+    pub fn clear(&mut self) {
+        self.slots = vec![None; if self.gpt { 128 } else { 4 }];
+        self.records.clear();
+        self.chained = false;
+    }
+    /// What `save` requires of a table.
     pub fn validate(&self) -> Result<()> {
+        self.changeable()?;
         if self.first < if self.gpt { 34 } else { 1 }
             || self.last > self.sectors - if self.gpt { 34 } else { 1 }
             || self.last < self.first
@@ -161,15 +226,12 @@ impl Table {
                     return Err(invalid());
                 }
             } else if p.start.max(p.size) > u32::MAX as usize
-                || matches!(
-                    u8::from_str_radix(&p.kind, 16),
-                    Err(_) | Ok(0 | 15 | 0x85 | 0xee)
-                )
+                || matches!(u8::from_str_radix(&p.kind, 16), Err(_) | Ok(0 | 0xee))
             {
                 return Err(invalid());
             }
             for (_, q) in self.parts().take_while(|(j, _)| *j < i) {
-                if (!self.gpt && p.kind == "5" && q.kind == "5")
+                if (!self.gpt && p.extended() && q.extended())
                     || (self.gpt && p.uuid == q.uuid)
                     || (q.start < p.start + p.size && p.start < q.start + q.size)
                 {
@@ -187,30 +249,25 @@ impl Table {
         }
         let m = read(f, 0, 512)?;
         let h = read(f, 512, 512)?;
-        let gpt = &h[..8] == b"EFI PART";
+        let protective = m[446..510].chunks_exact(16).any(|e| e[4] == 0xee);
+        let gpt = &h[..8] == b"EFI PART" && (protective || m[510..] != [85, 170]);
         if m[510..] != [85, 170] {
             return if gpt { Err(invalid()) } else { Ok(None) };
         }
         let mut t = Self::empty(sectors, gpt)?;
+        t.loaded = true;
         if !gpt {
-            t.id = format!("0x{:08x}", long(&m, 440));
-            for (slot, e) in t.slots.iter_mut().zip(m[446..510].chunks_exact(16)) {
-                if e[4] == 0 {
-                    continue;
-                }
-                if !matches!(e[0], 0 | 128) {
-                    return Err(invalid());
-                }
-                *slot = Some(Partition {
-                    start: long(e, 8),
-                    size: long(e, 12),
-                    kind: format!("{:x}", e[4]),
-                    boot: e[0] == 128,
-                    uuid: Uuid([0; 16]),
-                    name: String::new(),
-                    attributes: 0,
-                })
+            dos::load(f, &m, &mut t)?;
+            // The protective entry with a damaged type, without its entry, or
+            // before a damaged header. A DOS table that took the place of a
+            // GPT has partitions elsewhere.
+            t.hidden = (protective || t.parts().all(|(_, p)| p.start == 1))
+                && (intact(f, 1)? || intact(f, sectors - 1)?);
+            if t.hidden {
+                let note = "The disk has a GPT that its MBR does not show, or whose first header is damaged.";
+                t.notes.push(note.into());
             }
+            return Ok(Some(t));
         } else {
             // Replacing a hybrid MBR would silently discard its other slots.
             if m[450] != 238 || m[462..510].iter().any(|&v| v != 0) {
@@ -275,16 +332,11 @@ impl Table {
                     name,
                     attributes: quad(e, 48),
                     boot: false,
+                    entry: None,
                 })
             }
         }
         t.validate()?;
-        // Never expose an incomplete logical partition list to an editor.
-        for (_, p) in t.parts().filter(|(_, p)| p.kind == "5") {
-            if read(f, p.start * 512 + 446, 64)?.iter().any(|&v| v != 0) {
-                return Err(invalid());
-            }
-        }
         Ok(Some(t))
     }
     /// Whether `save` can write this table here, before anything is changed.
@@ -296,11 +348,7 @@ impl Table {
         if bu_probe::sector(f)? != 512 {
             return Err(Error::other("only 512-byte sectors are supported"));
         }
-        for (_, p) in self.parts().filter(|(_, p)| !self.gpt && p.kind == "5") {
-            if read(f, p.start * 512 + 446, 64)?.iter().any(|&v| v != 0) {
-                return Err(invalid());
-            }
-        }
+        dos::check(f, self)?;
         Ok(())
     }
     pub fn save(&self, f: &mut File) -> Result<()> {
@@ -353,34 +401,27 @@ impl Table {
             put32(&mut m, 440, id as usize);
             for (i, p) in self.parts() {
                 let e = &mut m[446 + (i - 1) * 16..];
+                let [first, last] = dos::positions(p);
                 e[0] = if p.boot { 128 } else { 0 };
-                e[1..4].copy_from_slice(&chs(p.start));
+                e[1..4].copy_from_slice(&first);
                 e[4] = u8::from_str_radix(&p.kind, 16).map_err(|_| invalid())?;
-                e[5..8].copy_from_slice(&chs(p.start + p.size - 1));
+                e[5..8].copy_from_slice(&last);
                 put32(e, 8, p.start);
                 put32(e, 12, p.size)
             }
-            for (_, p) in self.parts().filter(|(_, p)| p.kind == "5") {
-                write(f, p.start * 512 + 510, &[85, 170])?;
+            for (_, p) in self.parts().filter(|(_, p)| p.extended() && !p.kept()) {
+                // An empty boot record, whatever the disk had there before.
+                let mut record = [0; 72];
+                record[70..].copy_from_slice(&[85, 170]);
+                write(f, p.start * 512 + 440, &record)?;
             }
-            if read(f, 512, 8)? == b"EFI PART" {
-                write(f, (n - 1) * 512, &[0; 8])?;
-                write(f, 512, &[0; 8])?
+            for at in [n - 1, 1] {
+                if !self.loaded && read(f, at * 512, 8)? == b"EFI PART" {
+                    write(f, at * 512, &[0; 8])?
+                }
             }
         }
         write(f, 0, &m)?;
         f.sync_all()
-    }
-}
-fn chs(lba: usize) -> [u8; 3] {
-    let cyl = lba / (255 * 63);
-    if cyl > 1023 {
-        [254, 255, 255]
-    } else {
-        [
-            (lba / 63 % 255) as u8,
-            ((lba % 63 + 1) | ((cyl >> 2) & 192)) as u8,
-            cyl as u8,
-        ]
     }
 }

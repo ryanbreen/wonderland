@@ -1,0 +1,11 @@
+POST /echo HTTP/1.1
+Content-Length: 149
+Content-Type: multipart/form-data; boundary=BOUNDARY
+Host: {loopback}:29416
+User-Agent: t
+
+--BOUNDARY
+Content-Disposition: form-data; name="a"
+
+1
+--BOUNDARY--

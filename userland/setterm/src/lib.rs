@@ -79,7 +79,7 @@ enum Setting {
 struct Failure(Vec<u8>);
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Self {
-        Self(e.to_string().into_bytes())
+        Self(bu_diag::file_error(&e).into_bytes())
     }
 }
 fn text(parts: &[&[u8]]) -> Failure {
@@ -305,13 +305,8 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
                 write!(out, "\x1b[{code};{n}]")?;
             }
             Setting::Plain(key @ ("reset" | "initialize")) => {
-                for i in 1..=3 {
-                    if let Some(t) =
-                        db.text(&format!("{}{i}", if key == "reset" { "rs" } else { "is" }))
-                    {
-                        out.extend(t)
-                    }
-                }
+                // The original sends one string of each set of three.
+                out.extend(db.text(if key == "reset" { "rs1" } else { "is2" }).unwrap_or_default())
             }
             Setting::Plain("default") => out.extend(cap("sgr0")?),
             Setting::Plain("store") => out.extend(b"\x1b[8]"),
@@ -334,7 +329,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
     Ok(io::stdout().write_all(&bu_terminfo::unpadded(&out))?)
 }
 
-/// TIOCLINUX on standard input: Breenix's K71 and Linux. macOS has no
+/// TIOCLINUX on standard input, on Breenix and Linux. macOS has no
 /// console, so the request is refused there.
 fn console_blank(action: Blank) -> io::Result<i32> {
     use std::os::fd::AsFd;

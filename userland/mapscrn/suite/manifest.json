@@ -2,7 +2,7 @@
   "format": 1,
   "program": "mapscrn",
   "binary": "mapscrn",
-  "provenance": "mapscrn(8), ioctl_kd(2) (GIO_SCRNMAP, PIO_SCRNMAP, GIO_UNISCRNMAP, and PIO_UNISCRNMAP), and Breenix's K59.",
+  "provenance": "mapscrn(8) and ioctl_kd(2) (GIO_SCRNMAP, PIO_SCRNMAP, GIO_UNISCRNMAP, and PIO_UNISCRNMAP).",
   "cases": [
     {"id": "no-console", "argv": [], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "map", "argv": ["text.map"], "source": "gnu", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}, "fixture": "maps"},

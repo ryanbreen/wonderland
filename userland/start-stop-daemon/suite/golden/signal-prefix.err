@@ -1,0 +1,2 @@
+{prog}: signal value must be numeric or name of signal (KILL, INT, ...)
+Try '{prog} --help' for more information.

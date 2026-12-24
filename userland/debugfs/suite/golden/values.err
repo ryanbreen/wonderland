@@ -1,0 +1,8 @@
+debugfs 1.47.2 (1-Jan-2025)
+Couldn't parse 'abc' for field uid.
+Value '4294967296' exceeds field uid maximum 4294967295.
+Value '65536' exceeds field links_count maximum 65535.
+Value '-1' exceeds field generation maximum 4294967295.
+Couldn't parse 'abc' for field mnt_count.
+Value '70000' exceeds field mnt_count maximum 65535.
+Error maximum size for volume_name is 16.

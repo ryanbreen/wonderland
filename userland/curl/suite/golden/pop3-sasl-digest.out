@@ -1,0 +1,8 @@
+1 40
+2 60
+CAPA
+AUTH DIGEST-MD5
+(the right digest)
+
+LIST
+XLOG

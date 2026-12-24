@@ -244,7 +244,7 @@ pub fn run_with_args(
     if visual {
         if files.len() > 1 {
             if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
-                return diag.error(format_args!("write error: {}", bu_diag::file_error(&e)), 1);
+                return diag.error(bu_diag::write_error(&e), 1);
             }
         }
         for line in initial.drain(..) {

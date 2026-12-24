@@ -1,0 +1,17 @@
+debugfs 1.47.2 (1-Jan-2025)
+note: Ext2 inode is not a directory 
+nosuch: File not found by ext2_lookup 
+note: Ext2 inode is not a directory 
+<33>: File not found by ext2_lookup 
+<33>: File not found by ext2_lookup 
+testb: Invalid block number 0
+testb: Bad block number - x
+testb: Bad count - x
+icheck: Bad block number - x
+ncheck: Invalid inode number - 'x'
+0: Illegal inode number while reading inode 0
+bmap: Bad logical block - x
+nosuch: File not found by ext2_lookup 
+sif: Filesystem opened read/only
+ssv: Filesystem opened read/only
+{prog}: Unbalanced quotes in command line

@@ -77,7 +77,7 @@ enum Refusal {
 }
 impl From<io::Error> for Refusal {
     fn from(e: io::Error) -> Self {
-        Self::Reason(e.to_string().into())
+        Self::Reason(bu_diag::file_error(&e).into())
     }
 }
 

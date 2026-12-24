@@ -36,8 +36,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let path = parsed.operands.first().copied().unwrap_or(OsStr::new("-"));
     let mut data = Vec::new();
-    if let Err(e) = bu_io::input(path).and_then(|mut f| f.read_to_end(&mut data)) {
-        return diag.operand(path, bu_diag::file_error(&e));
+    let name = bu_diag::input_name(path);
+    let reading = format!("{name}: read error");
+    let mut input = match bu_io::input(path) {
+        Ok(input) => input,
+        Err(e) if path == "-" => return diag.error(bu_diag::labeled(reading, e), 1),
+        Err(e) => return diag.error(bu_diag::labeled(name, e), 1),
+    };
+    if let Err(e) = input.read_to_end(&mut data) {
+        return diag.error(bu_diag::labeled(reading, e), 1);
     }
     let mut graph = BTreeMap::<&[u8], Node>::new();
     let mut words = data
@@ -65,7 +72,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .map(|(&k, _)| k)
         .collect();
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         while !graph.is_empty() {
             while let Some(key) = ready.pop_front() {
                 let node = graph.remove(key).unwrap();

@@ -225,7 +225,7 @@ fn start(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<u8, OsString>
         return Ok(0);
     };
     let logs = Logs::open(&opts)?;
-    run(opts, logs).map_err(|e| e.to_string().into())
+    run(opts, logs).map_err(|e| bu_diag::file_error(&e).into())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match start(argv) {

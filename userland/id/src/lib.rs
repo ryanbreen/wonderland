@@ -184,7 +184,7 @@ pub fn run_with_args(
         None
     };
     let mut failed = false;
-    let output = bu_io::stdout(|out| {
+    let output = bu_diag::stdout(|out| {
         for index in 0..operands.len().max(1) {
             let (uid, euid, gid, egid, supplementary) = if let Some(arg) = operands.get(index) {
                 let key = arg.as_encoded_bytes();

@@ -401,7 +401,7 @@ fn entry(name: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if let Err(e) = parse(top, args.into_iter()).and_then(run) {
-        eprintln!("{name}: {e}");
+        eprintln!("{name}: {}", bu_diag::file_error(&e));
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

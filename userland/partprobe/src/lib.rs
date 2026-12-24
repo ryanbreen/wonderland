@@ -61,6 +61,13 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         return Err(io::Error::other("expected an image or block device"));
     }
     let table = bu_part::Table::load(&mut f)?;
+    let problems = table.iter().flat_map(|t| match t.gpt {
+        true => Vec::new(),
+        false => t.problems(),
+    });
+    if let Some(problem) = problems.into_iter().next() {
+        return Err(io::Error::other(problem));
+    }
     if ty.is_block_device() && !dry {
         Block::Reread.apply(f.as_fd())?;
     }
@@ -71,8 +78,17 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
             ": {} partitions",
             if table.gpt { "gpt" } else { "msdos" }
         )?;
-        for (i, _) in table.parts() {
+        // A protective entry covers the disk, and one of type 0 is empty.
+        let shown = |&(i, p): &(usize, &bu_part::Partition)| {
+            table.gpt || i <= 4 && !matches!(p.kind.as_str(), "0" | "ee")
+        };
+        for (i, p) in table.parts().filter(shown) {
             write!(out, " {i}")?;
+            if table.gpt || !p.extended() || table.records.is_empty() {
+                continue;
+            }
+            let logical: Vec<_> = (5..=table.slots.len()).map(|i| i.to_string()).collect();
+            write!(out, " <{}>", logical.join(" "))?;
         }
         writeln!(out)?;
     }

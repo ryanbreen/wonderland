@@ -494,7 +494,7 @@ fn deliver(
             return false;
         }
         if let Err(e) = send_signal(row.pid as i32, sig) {
-            eprintln!("pkill: {}: {e}", row.pid);
+            eprintln!("pkill: {}: {}", row.pid, bu_diag::file_error(&e));
             return false;
         }
         true

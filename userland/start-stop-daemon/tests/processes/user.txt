@@ -1,0 +1,164 @@
+== start
+$ -S -p pid -x nap -b -m -- 60
+= 0
+running
+$ -T -p pid
+= 0
+$ -T -x nap
+= 0
+$ -T -n nap -u USER -p pid
+= 0
+$ -T --pid PID -n other
+= 3
+$ -S -p pid -x nap -b -m -- 60
+nap already running.
+= 1
+$ -S -q -o -p pid -x nap
+= 0
+$ -K -t -p pid -s HUP -R 5
+Ignoring --retry in test mode
+Would send signal 1 to PID.
+= 0
+$ -K -p pid -x nap -v --remove-pidfile
+Stopped nap (pid PID).
+= 0
+gone
+$ -T -p pid
+= 3
+== signals
+$ -K -s USR1 -v -p pid -n stubborn
+Stopped stubborn (pid PID).
+= 0
+running
+USR1 
+$ -K -s 1 -p pid
+= 0
+running
+USR1 HUP 
+$ -K -s KILL --pid PID --ppid PARENT
+= 0
+gone
+USR1 HUP 
+$ -T -p pid -n stubborn
+= 1
+$ -T -p absent -n stubborn
+= 3
+== retry
+$ -K -v -R 5 -p pid
+Stopped process in pidfile 'pid' (pid PID).
+= 0
+gone
+$ -K -v -R TERM/1/HUP/1 -p pid --remove-pidfile
+Stopped process in pidfile 'pid' (pid PID).
+Stopped process in pidfile 'pid' (pid PID), retry #1.
+Program process in pidfile 'pid', 1 process(es), refused to die.
+= 2
+running
+TERM HUP 
+the PID file is left
+$ -K -v -R 1 -s USR1 -p pid -n stubborn
+Stopped stubborn (pid PID).
+Stopped stubborn (pid PID), retry #1.
+= 0
+gone
+USR1 
+$ -K -R forever/TERM/1 -p pid -n stubborn
+= 0
+gone
+TERM TERM TERM 
+$ -K -R TERM/5 -p pid -n stubborn
+No stubborn found running; none killed.
+= 1
+== PID files
+$ -K -p pid
+start-stop-daemon: matching on world-writable pidfile pid is insecure
+= 2
+running
+$ -K -p pid
+No process in pidfile 'pid' found running; none killed.
+= 1
+$ -T -p pid
+= 4
+$ -K -p pid
+No process in pidfile 'pid' found running; none killed.
+= 1
+$ -T -p pid
+= 4
+$ -K -p pid
+No process in pidfile 'pid' found running; none killed.
+= 1
+$ -T -p pid
+= 4
+$ -K -p pid
+= 0
+gone
+== the program's surroundings
+$ -S -n none -a show -- a b  c
+2 arguments: a b  c
+directory /, mask 0022, nice 0
+session led: 0
+error
+= 0
+$ -S -n none -a files
+= 0
+0: /dev/null
+1: HERE/open
+2: HERE/err
+7: HERE/seven
+$ -S -n none -k 027 -d . -N 3 -a show
+0 arguments: 
+directory HERE, mask 0027, nice 3
+session led: 0
+error
+= 0
+$ -S -n none -b -O log -a show -- a
+= 0
+1 arguments: a
+directory /, mask 0022, nice 0
+session led: 0
+error
+$ -S -n none -b -O log -a files
+= 0
+0: /dev/null
+1: HERE/open
+2: HERE/log
+$ -S -n none -b -a files
+= 0
+0: /dev/null
+1: HERE/open
+2: /dev/null
+$ -S -n none -b -C -a files
+= 0
+0: /dev/null
+1: HERE/open
+2: HERE/err
+7: HERE/seven
+$ -S -n none -m -p pid -a show
+0 arguments: 
+directory /, mask 0077, nice 0
+session led: 0
+error
+= 0
+-rw-------
+$ -S -n none -b -m -p pid -a show
+= 0
+-rw-r--r--
+== programs that cannot start
+$ -S -x absent
+start-stop-daemon: unable to stat absent (No such file or directory)
+= 2
+$ -S -n none -a absent
+start-stop-daemon: unable to start absent (No such file or directory)
+= 2
+$ -S -n none -a .
+start-stop-daemon: unable to start . (Permission denied)
+= 2
+$ -S -n none -a nap
+start-stop-daemon: unable to start nap (No such file or directory)
+= 2
+$ -S -n none -d absent -a nap
+start-stop-daemon: unable to chdir() to absent (No such file or directory)
+= 2
+$ -S -n none -b -O absent/log -a nap
+start-stop-daemon: unable to open 'absent/log' (No such file or directory)
+= 0

@@ -1,6 +1,6 @@
 //! Text keyboard commands' shared parts. Modes and wire fields from
-//! ioctl_kd(2); Breenix's action values from docs/console/contract.md
-//! §§4.1, 9.3. The requests are bu_sys::console's.
+//! ioctl_kd(2). The action values are the ones Breenix's console takes. The
+//! requests are bu_sys::console's.
 #![forbid(unsafe_code)]
 use bu_sys::console;
 use std::{
@@ -22,7 +22,7 @@ pub const K_MEDIUMRAW: u8 = 2;
 pub const K_UNICODE: u8 = 3;
 pub const K_OFF: u8 = 4;
 
-// Breenix action values, contract §9.3. Names and modifier order from keymaps(5).
+// Breenix's action values. Names and modifier order from keymaps(5).
 pub const HOLE: u16 = 0xd800;
 pub const SHIFT: u16 = 0xd801;
 // Consecutive actions in order of increasing modifier weight.
@@ -87,7 +87,7 @@ impl Console {
     pub fn assign(&self, scan: u8, code: u8) -> io::Result<()> {
         console::set_keycode(&self.0, scan.into(), code.into())
     }
-    // VT_GETSTATE, TIOCLINUX (contract §4.1).
+    // VT_GETSTATE and TIOCLINUX.
     pub fn state(&self) -> io::Result<[u16; 3]> {
         let state = console::state(&self.0)?;
         Ok([state.active, state.signal, state.mask])
@@ -289,7 +289,7 @@ pub fn command(
             let mut err = io::stderr().lock();
             let _ = match e.get_ref().and_then(|e| e.downcast_ref::<Unreachable>()) {
                 Some(missing) => err.write_all(&[missing.message(), b"\n".to_vec()].concat()),
-                None => writeln!(err, "{name}: {e}"),
+                None => writeln!(err, "{name}: {}", bu_diag::file_error(&e)),
             };
             ExitCode::FAILURE
         }

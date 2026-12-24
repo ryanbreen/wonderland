@@ -1,8 +1,7 @@
 //! Starting a session as an account, shared by login, su, runuser, sulogin,
-//! vlock, and sudo (`docs/users/design.md`, section 3, "Identity, PAM-free").
-//! There is no pluggable module layer: each program authenticates its own way,
-//! then reads the account files through these checks and becomes the account
-//! through bu-sys.
+//! vlock, and sudo. There is no pluggable module layer: each program
+//! authenticates its own way, then reads the account files through these checks
+//! and becomes the account through bu-sys.
 //!
 //! 1. `inspect` and `validate`: a strict passwd entry, a shadow line, not
 //!    expired, and a shell listed in `/etc/shells`.
@@ -23,7 +22,7 @@ use std::{
     path::Path,
 };
 
-/// The group that owns terminals (`docs/users/design.md`, section 4).
+/// The group that owns terminals, tty.
 pub const TTY_GROUP: u32 = 5;
 /// The PATH an administrative command receives (sudo resets to it).
 pub const SECURE_PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
@@ -285,10 +284,10 @@ pub fn return_terminal(fd: BorrowedFd<'_>) -> Result<()> {
 }
 
 fn set_terminal(fd: BorrowedFd<'_>, uid: u32) -> Result<()> {
-    fchown(fd, Some(uid), Some(TTY_GROUP)).map_err(|e| format!("fchown terminal: {e}"))?;
-    let file = fs::File::from(fd.try_clone_to_owned().map_err(|e| e.to_string())?);
+    fchown(fd, Some(uid), Some(TTY_GROUP)).map_err(|e| format!("fchown terminal: {}", bu_diag::file_error(&e)))?;
+    let file = fs::File::from(fd.try_clone_to_owned().map_err(|e| bu_diag::file_error(&e))?);
     file.set_permissions(fs::Permissions::from_mode(0o620))
-        .map_err(|e| format!("fchmod terminal: {e}"))
+        .map_err(|e| format!("fchmod terminal: {}", bu_diag::file_error(&e)))
 }
 
 /// The owner of the terminal on `fd`.
@@ -327,7 +326,7 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
 pub fn enter_home(account: &Account) -> Result<()> {
     if std::env::set_current_dir(&account.home).is_err() {
         eprintln!("home directory {} is not available; starting in /", account.home);
-        std::env::set_current_dir("/").map_err(|e| e.to_string())?;
+        std::env::set_current_dir("/").map_err(|e| bu_diag::file_error(&e))?;
     }
     Ok(())
 }

@@ -10,6 +10,6 @@ fn unwritable_stdout_reports_the_descriptor_error() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         output.stderr,
-        b"yes: The file descriptor is invalid (os error 9)\n"
+        b"yes: standard output: Bad file descriptor\n"
     );
 }

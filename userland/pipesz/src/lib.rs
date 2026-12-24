@@ -1,6 +1,6 @@
 //! pipesz(1): set or report the buffer sizes of pipes and FIFOs, through
 //! fcntl(2) F_SETPIPE_SZ and F_GETPIPE_SZ, with ioctl(2) FIONREAD for the
-//! unread bytes (Breenix K45), and optionally run a command afterwards.
+//! unread bytes, and optionally run a command afterwards.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::*, Spec};
 use std::{

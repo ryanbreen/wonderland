@@ -234,6 +234,32 @@ impl Connection {
             _ => Ok(both[0].ready),
         }
     }
+    /// Let reads take only what is there already, or wait again.
+    pub(crate) fn glance(&self, on: bool) {
+        self.glance.set(on);
+    }
+    /// See whether there is room to write, if that matters, and whether `other`
+    /// has something. With `wait`, that takes until one of these is so or the
+    /// server sends something.
+    pub(crate) fn watch(
+        &self,
+        wait: bool,
+        write: bool,
+        other: Option<BorrowedFd>,
+    ) -> io::Result<(bool, bool)> {
+        let left = self.remaining()?;
+        let time = if wait { left } else { Some(Duration::ZERO) };
+        let fd = self.socket.fd();
+        let mut all = vec![Ready::new(fd, true, false), Ready::new(fd, false, write)];
+        all.extend(other.map(|other| Ready::new(other, true, false)));
+        match wait_ready(&mut all, time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+            Err(_) => return Ok((false, false)),
+            Ok(_) => {}
+        }
+        let other = all.get(2).is_some_and(|other| other.ready);
+        Ok((write && all[1].ready, other))
+    }
     /// Set another time limit, and give the one so far.
     pub(crate) fn until(&self, deadline: Option<Instant>) -> Option<Instant> {
         self.deadline.replace(deadline)
@@ -1033,7 +1059,8 @@ pub(crate) fn reach(
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        let leads = !matches!(info.scheme, Some("ftp" | "smtp"));
+        let waits = ["ftp", "imap", "pop3", "smtp", "telnet"];
+        let leads = !info.scheme.is_some_and(|name| waits.contains(&name));
         let stream = open(opts, shared, server, leads, unknown(&host), end, info)?;
         info.connects += 1;
         return Ok(Reached {
@@ -1133,6 +1160,8 @@ pub(crate) enum Speech {
     Two,
     /// HTTP/2 from the first byte.
     OnlyTwo,
+    /// HTTP/1.1, which TLS does not hear about.
+    Bare,
 }
 impl Speech {
     pub(crate) fn read(opts: &Options) -> Self {
@@ -1147,6 +1176,7 @@ impl Speech {
     fn protocols(self, opts: &Options) -> &'static [&'static [u8]] {
         match self {
             _ if opts.lacks("alpn") => &[],
+            Self::Bare => &[],
             Self::One | Self::Old => &[b"http/1.1"],
             Self::OnlyTwo => &[b"h2"],
             Self::Auto | Self::Two => &[b"h2", b"http/1.1"],
@@ -1269,7 +1299,10 @@ impl Place {
             let counts = |name: &str| name.starts_with("proxy-") || BARE.contains(&name);
             all.filter(|given| counts(given.name)).collect()
         };
-        self.path == other.path && self.server == other.server && shape(self) == shape(other)
+        self.path == other.path
+            && self.server == other.server
+            && self.own == other.own
+            && shape(self) == shape(other)
     }
     pub(crate) fn new(opts: &Options, url: &Url, path: Path, own: bool) -> Result<Self> {
         let server = match path.reader() {
@@ -1324,6 +1357,8 @@ pub(crate) struct Line {
     pub(crate) owner: Option<door::Owner>,
     /// The handshake waits for the first request.
     ahead: Option<Rc<Ahead>>,
+    /// A reply with the status 101 is one for the caller.
+    pub(crate) switches: bool,
 }
 
 /// The body of a request, and how it goes out.
@@ -1434,6 +1469,7 @@ impl Line {
             entry: Handshake::default(),
             owner: None,
             ahead,
+            switches: false,
         })
     }
     /// The two ends of the connection, the server's first.
@@ -1600,7 +1636,7 @@ impl Line {
                 }
                 let reply = Response::read_switch(input, head, headers);
                 let reply = reply.map_err(no)?;
-                if reply.status != 101 {
+                if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
                         trace::info(&format!(
@@ -1678,6 +1714,14 @@ impl Line {
         info.told = first;
         reply
     }
+    /// Send bytes that belong to no request, over HTTP/1.1.
+    pub(crate) fn give(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let Talk::One(input) = &mut self.talk else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let stream = input.get_mut();
+        stream.write_all(bytes).and_then(|()| stream.flush())
+    }
     /// The bytes from here on are those of a body, which the trace shows.
     pub(crate) fn body(&mut self) {
         self.told = Some(0);
@@ -1736,9 +1780,9 @@ fn upload(
     info: &mut Report,
 ) -> std::result::Result<bool, (Again, Error)> {
     let mut look = |input: &mut BufReader<Wire>| {
-        connection.glance.set(true);
+        connection.glance(true);
         let found = verdict(input, early);
-        connection.glance.set(false);
+        connection.glance(false);
         found
     };
     // The size of a record of TLS. With room for some, there is room for one.

@@ -1,11 +1,10 @@
-//! POSIX ACLs (acl(5)) as Linux and Breenix keep them: the extended
-//! attributes `system.posix_acl_access` and `system.posix_acl_default`, whose
-//! value is the published layout (version 2, then one `{u16 tag, u16 perm,
-//! u32 id}` record per entry; Breenix PR #4422 takes the same layout). bu-acl
-//! encodes and decodes the value; this module moves it, by name or, with
-//! `get_open`, `set_open`, and `remove_open`, through an open file, which a
-//! link put in the place of one of its names cannot redirect. `Held` is one
-//! file held for reading and changing its owner, mode, and ACLs.
+//! POSIX ACLs (acl(5)) as Linux and Breenix keep them: the extended attributes
+//! `system.posix_acl_access` and `system.posix_acl_default`, whose value is the
+//! published layout (version 2, then one `{u16 tag, u16 perm, u32 id}` record
+//! per entry). bu-acl encodes and decodes the value; this module moves it, by
+//! name or, with `get_open`, `set_open`, and `remove_open`, through an open
+//! file, which a link put in the place of one of its names cannot redirect.
+//! `Held` is one file held for reading and changing its owner, mode, and ACLs.
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
@@ -32,62 +31,8 @@ fn name(default: bool) -> &'static [u8] {
     }
 }
 
-#[cfg(target_os = "linux")]
-use crate::xattr::path as attr;
-
-#[cfg(target_os = "breenix")]
-mod attr {
-    use libbreenix::{error::Error, fs};
-    use std::{fs::File, io, os::fd::AsRawFd, os::unix::ffi::OsStrExt, path::Path};
-
-    fn error(Error::Os(errno): Error) -> io::Error {
-        io::Error::from_raw_os_error(errno as i32)
-    }
-    pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lgetxattr(path, name, buf)
-        } else {
-            fs::getxattr(path, name, buf)
-        }
-        .map_err(error)
-    }
-    pub fn set(path: &Path, no_follow: bool, name: &[u8], value: &[u8]) -> io::Result<()> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lsetxattr(path, name, value, 0)
-        } else {
-            fs::setxattr(path, name, value, 0)
-        }
-        .map_err(error)
-    }
-    pub fn remove(path: &Path, no_follow: bool, name: &[u8]) -> io::Result<()> {
-        let path = path.as_os_str().as_bytes();
-        if no_follow {
-            fs::lremovexattr(path, name)
-        } else {
-            fs::removexattr(path, name)
-        }
-        .map_err(error)
-    }
-    fn fd(file: &File) -> libbreenix::types::Fd {
-        libbreenix::types::Fd::from_raw(file.as_raw_fd() as u64)
-    }
-    pub fn file_get(file: &File, name: &[u8], buf: &mut [u8]) -> io::Result<usize> {
-        fs::fgetxattr(fd(file), name, buf).map_err(error)
-    }
-    pub fn file_set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
-        fs::fsetxattr(fd(file), name, value, 0).map_err(error)
-    }
-    pub fn file_remove(file: &File, name: &[u8]) -> io::Result<()> {
-        fs::fremovexattr(fd(file), name).map_err(error)
-    }
-}
-
-#[cfg(target_os = "linux")]
-use crate::xattr::{get as file_get, remove as file_remove, set as file_set};
-#[cfg(target_os = "breenix")]
-use attr::{file_get, file_remove, file_set};
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+use crate::xattr::{get as file_get, path as attr, remove as file_remove, set as file_set};
 
 /// The stored value of the access or default ACL, or `None` when the file
 /// has none.
@@ -188,6 +133,65 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
         std::fs::symlink_metadata(path)?;
     }
     Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+}
+
+/// macOS keeps one list for each file, of its own kind (acl(3)). `to` gets the
+/// list of `from`, and loses its own when `from` has none.
+#[cfg(target_os = "macos")]
+pub fn copy_extended(from: &Path, to: &Path) -> io::Result<()> {
+    use std::{
+        ffi::{c_char, c_void, CString},
+        os::unix::ffi::OsStrExt,
+    };
+    extern "C" {
+        fn acl_get_file(path: *const c_char, kind: i32) -> *mut c_void;
+        fn acl_set_file(path: *const c_char, kind: i32, acl: *mut c_void) -> i32;
+        fn acl_init(count: i32) -> *mut c_void;
+        fn acl_free(acl: *mut c_void) -> i32;
+    }
+    /// ACL_TYPE_EXTENDED in <sys/acl.h>.
+    const EXTENDED: i32 = 0x100;
+    /// The list of a file, or null for a file that has none.
+    fn list(path: &CString) -> io::Result<*mut c_void> {
+        // SAFETY: the call reads one terminated name, and returns null or a
+        // list for acl_free. Std has no access lists.
+        let acl = unsafe { acl_get_file(path.as_ptr(), EXTENDED) };
+        if acl.is_null() {
+            let e = io::Error::last_os_error();
+            // A file without a list answers ENOENT.
+            if e.kind() != io::ErrorKind::NotFound && e.raw_os_error() != Some(EOPNOTSUPP) {
+                return Err(e);
+            }
+        }
+        Ok(acl)
+    }
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    let mut acl = list(&from)?;
+    if acl.is_null() {
+        let old = list(&to)?;
+        if old.is_null() {
+            return Ok(());
+        }
+        // SAFETY: old came from acl_get_file and is not used after this. An
+        // empty list, which takes the old one away, has no other needs.
+        acl = unsafe {
+            acl_free(old);
+            acl_init(0)
+        };
+        if acl.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    // SAFETY: the name is terminated, and acl is a list from the calls above.
+    let set = unsafe { acl_set_file(to.as_ptr(), EXTENDED, acl) };
+    let result = match set {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    };
+    // SAFETY: nothing uses the list after this.
+    unsafe { acl_free(acl) };
+    result
 }
 
 /// One file, looked up once: every call reaches the file found then,

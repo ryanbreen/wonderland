@@ -11,3 +11,6 @@ bu-hash = { path = "../bu-hash" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bu-case = { path = "../bu-case" }

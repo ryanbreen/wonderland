@@ -57,6 +57,8 @@ pub use tables::*;
 type Result<T> = std::result::Result<T, &'static str>;
 /// The diagnostic for a file that is not a little-endian ELF64 object.
 pub const FORMAT: &str = "file format not recognized";
+/// An ELF file, but of 32 bits or with its high bytes first.
+pub const CLASS: &str = "only little-endian 64-bit ELF files are supported";
 const BAD: &str = "invalid ELF table";
 fn region(b: &[u8], off: u64, len: u64) -> Result<&[u8]> {
     let end = off.checked_add(len).ok_or(BAD)?;
@@ -78,6 +80,9 @@ fn long(b: &[u8], i: usize) -> u64 {
 }
 impl<'a> Elf<'a> {
     pub fn parse(b: &'a [u8]) -> Result<Self> {
+        if b.starts_with(b"\x7fELF") && b.len() >= 52 && b[4..6] != [2, 1] {
+            return Err(CLASS);
+        }
         if b.len() < 64
             || !b.starts_with(b"\x7fELF\x02\x01\x01")
             || word(b, 20) != 1

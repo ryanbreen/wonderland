@@ -89,7 +89,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                     vec!["shm", "msg", "sem"]
                 };
                 for t in tags {
-                    for (id, _) in ipc_entries(kind(t)).map_err(|e| e.to_string())? {
+                    for (id, _) in ipc_entries(kind(t)).map_err(|e| bu_diag::file_error(&e))? {
                         failed |= !remove(out, verbose, t, id);
                     }
                 }
@@ -108,7 +108,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
                         return Err("illegal key (0)".into());
                     }
                     let Some((id, _)) = ipc_entries(kind(tag))
-                        .map_err(|e| e.to_string())?
+                        .map_err(|e| bu_diag::file_error(&e))?
                         .into_iter()
                         .find(|(_, r)| ipc_key(r) == n as u64 & u64::MAX >> (64 - bits))
                     else {
@@ -137,7 +137,7 @@ fn remove(out: &mut bu_diag::Reports, verbose: bool, tag: &str, id: i32) -> bool
         if bu_sys::sysinfo::ipc_missing(&e) {
             eprintln!("ipcrm: invalid id ({id})")
         } else {
-            eprintln!("ipcrm: {id}: {e}")
+            eprintln!("ipcrm: {id}: {}", bu_diag::file_error(&e))
         }
         false
     } else {

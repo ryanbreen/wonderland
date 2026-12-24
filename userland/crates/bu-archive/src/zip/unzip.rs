@@ -369,11 +369,8 @@ pub fn zipinfo(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode 
 }
 
 fn finish(program: &str, options: Result<Option<Options>>) -> ExitCode {
-    let limit = std::env::var("BTEST_STEP_LIMIT")
-        .ok()
-        .and_then(|s| s.parse().ok());
     let mut work = Work {
-        limit: limit.unwrap_or(u64::MAX),
+        limit: u64::MAX,
         steps: 0,
     };
     let result = options.and_then(|opts| opts.map_or(Ok(0), |mut o| run(&mut o, &mut work)));
@@ -389,8 +386,15 @@ fn finish(program: &str, options: Result<Option<Options>>) -> ExitCode {
             }
         },
     };
-    if limit.is_some() {
-        eprintln!("BTEST_STEPS={}", work.steps);
-    }
     status.into()
+}
+
+/// Run unzip on a damaged archive, and return the steps that it took.
+#[cfg(test)]
+pub fn steps(argv: impl Iterator<Item = OsString>, limit: u64) -> u64 {
+    let args = argv.skip(1).map(OsString::into_vec).collect();
+    let mut options = Options::parse("", args).unwrap().unwrap();
+    let mut work = Work { limit, steps: 0 };
+    assert_ne!(run(&mut options, &mut work).unwrap(), 0);
+    work.steps
 }

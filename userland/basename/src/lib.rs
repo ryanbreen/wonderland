@@ -83,7 +83,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for path in paths {
                 out.write_all(component(path.as_bytes(), suffix.as_bytes()))?;
                 out.write_all(if zero { b"\0" } else { b"\n" })?;

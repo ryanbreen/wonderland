@@ -1,7 +1,6 @@
 //! chcpu(8): enable, disable, configure, and deconfigure CPUs through sysfs's
-//! `devices/system/cpu` (the kernel's CPU hotplug guide, as Breenix PR #4412
-//! lays it out): `cpuN/online`, and on machines that have them
-//! `cpuN/configure`, `dispatching`, and `rescan`.
+//! `devices/system/cpu` (the kernel's CPU hotplug guide): `cpuN/online`, and on
+//! machines that have them `cpuN/configure`, `dispatching`, and `rescan`.
 //!
 //! Breenix has no CPU hotplug and refuses a write to `online` with
 //! EOPNOTSUPP, and it has none of the other files.
@@ -207,7 +206,7 @@ pub fn run(args: &[OsString], root: &Path, out: &mut dyn Write, err: &mut dyn Wr
     };
     match result.and_then(|status| out.flush().map(|()| status)) {
         Ok(status) => status,
-        Err(e) => fail(err, format_args!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

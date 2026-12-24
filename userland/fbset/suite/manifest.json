@@ -2,7 +2,7 @@
   "format": 1,
   "program": "fbset",
   "binary": "fbset",
-  "provenance": "fbset(1) and fb.modes(5). See docs/console/contract.md section 1.5.",
+  "provenance": "fbset(1) and fb.modes(5).",
   "cases": [
     {
       "id": "info",

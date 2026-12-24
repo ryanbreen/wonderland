@@ -1,5 +1,5 @@
 //! A privileged parent records the session. The child handles file commands
-//! after C3 sets supplementary groups, group IDs, and user IDs.
+//! after it takes the user's supplementary groups, group IDs, and user IDs.
 use super::{transfer, Options};
 use bu_accounts::{self as accounts, parse::PasswordAge, Account};
 use bu_login::session::{self, LoginDefs, Secret};
@@ -42,7 +42,7 @@ pub(super) fn run(opts: Options) -> io::Result<()> {
         let _ = bu_syslog::local(
             91,
             b"ftpd",
-            format!("cannot listen on port {port}: {e}").as_bytes(),
+            format!("cannot listen on port {port}: {}", bu_diag::file_error(&e)).as_bytes(),
         );
     })?;
     signal::sigaction(SIGCHLD, Some(&Sigaction::default_action()), None)?;

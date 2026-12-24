@@ -183,7 +183,7 @@ fn run(parsed: bu_opt::Parsed<'_>) -> io::Result<u8> {
                     b"time: cannot run ".as_slice(),
                     program.as_bytes(),
                     b": ",
-                    e.to_string().as_bytes(),
+                    bu_diag::file_error(&e).as_bytes(),
                     b"\n",
                 ]
                 .concat(),
@@ -254,7 +254,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             continue;
         }
         if let Err(e) = bu_sys::default_sigpipe() {
-            eprintln!("time: {e}");
+            eprintln!("time: {}", bu_diag::file_error(&e));
             return ExitCode::FAILURE;
         }
         let mut reports = bu_diag::Reports::default();
@@ -271,7 +271,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     match run(parsed) {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
-            eprintln!("time: {e}");
+            eprintln!("time: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

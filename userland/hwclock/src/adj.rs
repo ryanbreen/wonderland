@@ -22,7 +22,7 @@ impl Adj {
         let data = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            Err(e) => return Err(format!("--adjfile: {e}").into()),
+            Err(e) => return Err(format!("--adjfile: {}", bu_diag::file_error(&e)).into()),
         };
         let bad = "invalid --adjfile";
         let mut words = data.split_whitespace();
@@ -102,7 +102,7 @@ impl Adj {
             out.bytes(&[data.as_bytes()]);
             return Ok(());
         }
-        fs::write(path, data).map_err(|e| format!("--adjfile: {e}").into())
+        fs::write(path, data).map_err(|e| format!("--adjfile: {}", bu_diag::file_error(&e)).into())
     }
 }
 

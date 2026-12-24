@@ -1,5 +1,5 @@
 //! Breenix backend: the kernel's own system calls, which take Linux's numbers
-//! and layouts for these interfaces (Breenix #4389: K45, K47, K55, and K61).
+//! and layouts for these interfaces.
 use super::{fcntl, reboot};
 use libbreenix::io::{poll_events::POLLIN, PollFd};
 use libbreenix::syscall::{

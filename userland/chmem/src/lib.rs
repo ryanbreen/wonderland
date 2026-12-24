@@ -1,8 +1,7 @@
 //! chmem(8): set memory blocks online or offline through sysfs's
-//! `devices/system/memory` (the kernel's memory-hotplug guide, as Breenix PR
-//! #4412 lays it out): each `memoryN/state` takes `online`, `online_kernel`,
-//! `online_movable`, or `offline`, and `valid_zones` names the zones a block
-//! can join.
+//! `devices/system/memory` (the kernel's memory-hotplug guide): each
+//! `memoryN/state` takes `online`, `online_kernel`, `online_movable`, or
+//! `offline`, and `valid_zones` names the zones a block can join.
 //!
 //! Breenix has no memory hotplug and refuses each write with EOPNOTSUPP,
 //! which is reported block by block, or as a size that could not be reached.
@@ -341,7 +340,7 @@ pub fn run(args: &[OsString], root: &Path, out: &mut dyn Write, err: &mut dyn Wr
     };
     match result.and_then(|status| out.flush().map(|()| status)) {
         Ok(status) => status,
-        Err(e) => fail(err, format_args!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

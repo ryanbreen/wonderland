@@ -7,7 +7,7 @@ use bu_filter::Filter;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_table::{Column, Format, Group, Kind, Table, Tree};
 use device::{Device, Method, System};
-use rows::{Found, Row, Walk};
+use rows::{Found, Place, Row, Walk};
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
@@ -391,12 +391,16 @@ fn counters<'a>(p: &'a Parsed<'a>) -> Result<Vec<Counter<'a>>, Stop> {
 }
 
 /// Whether a device passes a filter. Without one, all do.
-fn passes(report: &Report<'_>, filter: &Option<Filter>, row: &Row) -> Result<bool, Stop> {
+fn passes(
+    report: &Report<'_>,
+    filter: &Option<Filter>,
+    (device, above): Place,
+) -> Result<bool, Stop> {
     let Some(filter) = filter else {
         return Ok(true);
     };
-    let d = &report.system.devices[row.device];
-    let get = |name: &str| report.value(d, row.above, name).plain();
+    let d = &report.system.devices[device];
+    let get = |name: &str| report.value(d, above, name).plain();
     match filter.test(&get) {
         Ok(yes) => Ok(yes),
         Err(_) => stop("failed to apply filter: Invalid argument"),
@@ -406,7 +410,7 @@ fn passes(report: &Report<'_>, filter: &Option<Filter>, row: &Row) -> Result<boo
 fn summary(
     out: &mut impl Write,
     report: &Report<'_>,
-    rows: &[Row],
+    places: &[Place],
     counters: &[Counter<'_>],
 ) -> Result<(), Stop> {
     writeln!(out, "\nSummary:")?;
@@ -420,15 +424,16 @@ fn summary(
         let mut seen = HashSet::new();
         let mut count = 0;
         let mut values = Vec::new();
-        for row in rows {
-            if seen.contains(&row.device) || !passes(report, &filter, row)? {
+        for &place in places {
+            let (device, above) = place;
+            if seen.contains(&device) || !passes(report, &filter, place)? {
                 continue;
             }
-            seen.insert(row.device);
+            seen.insert(device);
             count += 1;
             if let Some(name) = counter.column {
-                let d = &report.system.devices[row.device];
-                let value = report.value(d, row.above, name).plain();
+                let d = &report.system.devices[device];
+                let value = report.value(d, above, name).plain();
                 values.extend(String::from_utf8_lossy(&value).parse::<u64>());
             }
         }
@@ -624,11 +629,15 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
     // --inverse puts the same disk below each of its partitions. It is shown at
     // the first place that matches the filter.
     let mut seen = HashSet::new();
+    let mut places = Vec::new();
     for (n, row) in found.rows.iter().enumerate() {
-        let again = listed && !inverse && !flat && seen.contains(&row.device);
-        if !again && passes(&report, &shown, row)? {
+        if passes(&report, &shown, row.place())? {
+            let again = listed && !inverse && !flat && seen.contains(&row.device);
+            if !again {
+                order.push(n)
+            }
             seen.insert(row.device);
-            order.push(n)
+            places.push(row.place());
         }
     }
     let list = stem.is_none() && !flat;
@@ -659,7 +668,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
         let d = &system.devices[row.device];
         let cells = columns.iter().map(|c| report.value(d, row.above, c.name));
         table.rows.push(cells.map(|cell| cell.text).collect());
-        if marked.is_some() && passes(&report, &marked, row)? {
+        if marked.is_some() && passes(&report, &marked, row.place())? {
             table.marked.push(n)
         }
     }
@@ -684,7 +693,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
         table.print(out, format, !has("noheadings"))?;
     }
     if has("ct") || has("ct-filter") {
-        summary(out, &report, &found.rows, &counters)?;
+        summary(out, &report, &places, &counters)?;
     }
     Ok(match (missing, failed) {
         (true, _) => 32,

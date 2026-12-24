@@ -1,0 +1,11 @@
+changequote(<,>)dnl
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[[.x.]]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[[:alpha:]]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[[=x=]]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[\]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <a\{2\}>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[[:]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[]+]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[^]x]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <[\+]>, <#>)
+patsubst(<aab x+a:b [y] \ {2} aa{2}>, <a[a+]+>, <#>)

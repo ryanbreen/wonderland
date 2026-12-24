@@ -69,10 +69,16 @@ fn parse_rows(
     if data.len() > LIMIT as usize {
         return Err(invalid());
     }
+    // The kernel writes a carriage return or a form feed in a path as it is.
+    let kernel = info && cfg!(not(target_os = "breenix"));
+    let separator = |b: &u8| match kernel {
+        true => matches!(b, b' ' | b'\t'),
+        false => b.is_ascii_whitespace(),
+    };
     let mut out = Vec::new();
     for (index, line) in data.split(|&c| c == 10).enumerate() {
         let mut f: Vec<_> = line
-            .split(u8::is_ascii_whitespace)
+            .split(separator)
             .filter(|s| !s.is_empty())
             .take_while(|s| info || !s.starts_with(b"#"))
             .take(1025)
@@ -94,7 +100,7 @@ fn parse_rows(
                 continue;
             }
         }
-        if out.len() == 16384 || f.len() < 4 || f.len() > 1024 {
+        if f.len() < 4 || f.len() > 1024 {
             return Err(invalid());
         }
         let row = if info {
@@ -170,7 +176,9 @@ fn parse_rows(
     }
     Ok(out)
 }
-const LIMIT: u64 = 1024 * 1024;
+/// For a file that never ends. The kernel keeps 100,000 mounts by default, and
+/// writes several hundred bytes for some.
+const LIMIT: u64 = 1 << 28;
 pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
     read_fstab_with(path, &mut |line| {
         eprintln!("mount: parse error at line {line} -- ignored")
@@ -335,6 +343,20 @@ pub fn mounted(path: &Path) -> io::Result<Option<(u64, u64)>> {
     }
     let parent = fs::metadata(full.join(".."))?;
     Ok((meta.dev() != parent.dev() || meta.ino() == parent.ino()).then_some(dev))
+}
+
+/// A table that a command takes for empty can cost a file system.
+#[test]
+fn a_long_table_is_read_whole() {
+    let mut table = Vec::new();
+    for n in 0..40000 {
+        let place = if n == 7 { "a\rb\x0cc" } else { "d" };
+        table.extend(format!("{n} 1 7:3 / /mnt/{place}/{n} rw - ext4 /dev/loop3 rw\n").bytes());
+    }
+    let rows = parse(&table, true).unwrap();
+    assert_eq!(rows.len(), 40000);
+    #[cfg(not(target_os = "breenix"))]
+    assert_eq!(rows[7].target, "/mnt/a\rb\x0cc/7");
 }
 
 #[test]

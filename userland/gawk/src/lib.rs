@@ -90,11 +90,15 @@ enum Flow {
 enum Failure {
     Error(String),
     Open(Vec<u8>, String),
+    /// Output that is lost, which ends the program wherever it is found.
+    Write(String),
+    /// Standard output that could not be written at the end.
+    Stdout(String),
 }
 impl Failure {
     fn text(&self) -> &str {
         match self {
-            Self::Error(s) | Self::Open(_, s) => s,
+            Self::Error(s) | Self::Open(_, s) | Self::Write(s) | Self::Stdout(s) => s,
         }
     }
 }
@@ -125,7 +129,7 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("{e}");
+        eprintln!("{}", bu_diag::file_error(&e));
         return 2.into();
     }
     let cfg = match cli::parse(version, argv) {
@@ -144,7 +148,10 @@ pub fn run_with_args(
     };
     let program = match parser::compile(&cfg, cfg.pot || cfg.pretty.is_some()) {
         Ok(p) => p,
-        Err(e) => return failed(if e.contains(": fatal: ") { 2 } else { 1 }, &e),
+        Err(e) => {
+            let fatal = e.starts_with("fatal: ") || e.contains(": fatal: ");
+            return failed(if fatal { 2 } else { 1 }, &e);
+        }
     };
     let written = if cfg.pot {
         let messages = report::messages(&cfg, &program);
@@ -171,19 +178,24 @@ pub fn run_with_args(
         Err((status, e)) => return failed(status, &e),
     };
     let result = if listed { vm.assign() } else { vm.execute() };
+    let ended = result.is_ok();
     let finish = vm.streams.finish();
     vm.abandon();
     if let Err(f) = result.and(finish) {
-        let mut message = vm.fatal().into_bytes();
+        let mut message = vm.fatal(ended).into_bytes();
         match f {
             Flow::Fail(f) => match *f {
+                Failure::Stdout(why) => {
+                    vm.lost_output(&why);
+                    return if vm.status == 0 { 1 } else { vm.status }.into();
+                }
                 Failure::Open(path, why) => {
                     for part in [b"cannot open file `", &*path, b"' for reading: "] {
                         message.extend_from_slice(part);
                     }
                     message.extend_from_slice(why.as_bytes());
                 }
-                Failure::Error(e) => message.extend_from_slice(e.as_bytes()),
+                Failure::Error(e) | Failure::Write(e) => message.extend_from_slice(e.as_bytes()),
             },
             _ => message.extend_from_slice(b"invalid control transfer"),
         }

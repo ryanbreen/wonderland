@@ -1,4 +1,5 @@
-//! Process and I/O support for Breenix userland commands.
+//! What the commands need from the system. It is the only crate with unsafe code,
+//! and it settles most differences between Linux, macOS, FreeBSD, and Breenix.
 
 /// Overwrite secret bytes or words even when the buffer is about to be freed.
 pub fn wipe<T: Copy + Default>(buffer: &mut [T]) {
@@ -89,13 +90,13 @@ mod stdio;
 mod trust;
 #[cfg(target_os = "macos")]
 pub use trust::system_trusts;
-#[cfg(not(target_os = "breenix"))]
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
+#[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
-pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdout_ready};
+pub use stdio::{preserve_sigpipe, restore_sigpipe, stderr, stdin, stdin_file, stdout_ready};
 
 mod pipe;
 pub use pipe::{descriptor_path, inherit_pipe, PipeOperand};
@@ -186,7 +187,7 @@ pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> Exit
             if let Ok(mut out) = stderr() {
                 let _ = out
                     .write_all(name.as_ref().as_encoded_bytes())
-                    .and_then(|()| writeln!(out, ": {error}"));
+                    .and_then(|()| writeln!(out, ": {}", errno::reason(&error)));
             }
             ExitCode::FAILURE
         }
@@ -266,6 +267,24 @@ pub fn nonblocking(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
     let fd = fd.as_raw_fd();
     let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
     flag_word(fd, FlagWord::SetStatus, flags | O_NONBLOCK).map(|_| ())
+}
+
+/// Set and clear status flags of an open file, such as O_APPEND. The result
+/// holds those it has afterward: a system may leave out one that it lacks.
+pub fn change_status(
+    fd: std::os::fd::BorrowedFd<'_>,
+    set: i32,
+    clear: i32,
+) -> io::Result<i32> {
+    use std::os::fd::AsRawFd;
+    let fd = fd.as_raw_fd();
+    let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
+    let wanted = flags & !clear | set;
+    if wanted == flags {
+        return Ok(flags);
+    }
+    flag_word(fd, FlagWord::SetStatus, wanted)?;
+    flag_word(fd, FlagWord::GetStatus, 0)
 }
 
 /// Lock or unlock a numeric descriptor, which may be closed.

@@ -20,6 +20,21 @@
       "fixture": "disk",
       "source": "gnu"
     },
-    {"id": "missing", "argv": ["missing"], "source": "gnu"}
+    {
+      "id": "missing",
+      "argv": [
+        "missing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "logical",
+      "argv": [
+        "-s",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    }
   ]
 }

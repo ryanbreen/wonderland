@@ -1,0 +1,13 @@
+pwd
+cd docs
+pwd
+cd old
+pwd
+cd ..
+pwd
+ls
+cd /
+pwd
+cd docs/old
+quit
+pwd

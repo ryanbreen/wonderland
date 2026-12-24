@@ -2,20 +2,21 @@
 //! reply.
 use super::{
     address::{self, Parts},
-    connect, console,
+    connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, login, message,
+    file, ftp, gopher, imap, login, message,
     meter::{self, Board, Look},
     options::{Options, Output},
     output::{How, Sink, FULL},
     plan::Job,
-    reason,
+    pop3, reason,
     report::Report,
     request::{self, Ask},
     route, sign, smtp, split,
     store::{self, Strict},
+    telnet,
     tls::{self, Sessions},
-    trace, Error, Payload, Result, BAD,
+    trace, ws, Error, Payload, Result, BAD,
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
 use bu_http::{
@@ -111,7 +112,7 @@ pub(crate) fn lower_escapes(query: &mut [u8]) {
         }
     }
 }
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
@@ -269,6 +270,7 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
             put: upload.is_some(),
             alone: board.is_none(),
             deadline: None,
+            away: false,
         };
         let mut result = this.run();
         info.total = info.start.elapsed();
@@ -364,14 +366,19 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
     let opts = &job.plan.opts;
     let mut upload = None;
     if let Some(name) = &job.upload {
-        let Ok(bytes) = read(name) else {
+        // A conversation takes standard input as it comes, and every byte of a
+        // file as it is.
+        let talks = telnet::talks(opts, &job.url);
+        let live = talks && telnet::typed(name);
+        let bytes = if live { Ok(Vec::new()) } else { read(name) };
+        let Ok(bytes) = bytes else {
             let name = String::from_utf8_lossy(name);
             console::say(format!("curl: cannot open '{name}'\n").as_bytes());
             console::hint();
             return Err(UNREAD);
         };
         let typed = matches!(&name[..], b"-" | b".");
-        let bytes = if opts.has("crlf") {
+        let bytes = if opts.has("crlf") && !talks {
             lines(&bytes)
         } else {
             bytes
@@ -409,6 +416,15 @@ fn prepare(job: &Job) -> Result<Option<(Option<Payload>, Sink<'_>)>> {
             b"-" => length().unwrap_or(0),
             _ => opts.number("continue-at").unwrap_or(0),
         });
+        let posts = [
+            ("--data", opts.data.is_some() && !opts.has("get")),
+            ("--form", opts.has("form") || opts.has("form-string")),
+        ];
+        let posts = posts.iter().find(|(_, given)| *given);
+        if let Some((name, _)) = posts.filter(|_| resume > Some(0) && value != b"-") {
+            console::detail(&format!("cannot mix --continue-at with {name}"));
+            return Err((2, "Failed initialization"));
+        }
     }
     let how = match resume {
         Some(offset) => How::Resume(offset),
@@ -470,7 +486,10 @@ fn timed(error: Error, info: &Report) -> Error {
     let spent = info.start.elapsed().as_millis();
     let connects = !matches!(info.scheme, Some("tftp" | "file"));
     // The first connection is not there before its TLS is.
-    let secure = matches!(info.scheme, Some("https" | "ftps" | "smtps")) && !info.proxied;
+    let secure = matches!(
+        info.scheme,
+        Some("https" | "ftps" | "gophers" | "imaps" | "pop3s" | "smtps" | "wss")
+    ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     if connects && (info.connects == 0 || half) && info.asked == 0 {
         return message(
@@ -607,8 +626,22 @@ pub(crate) struct Try<'a, 'o> {
     /// Whether the transfer has a meter of its own.
     alone: bool,
     pub(crate) deadline: Option<Instant>,
+    /// A redirect led to another server than the one that the user named.
+    pub(crate) away: bool,
 }
 impl Try<'_, '_> {
+    /// The user and the password for a server.
+    pub(crate) fn login(&self, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        match self.away {
+            true => login::other(self.opts, url),
+            false => login::find(self.opts, url),
+        }
+    }
+    /// Whether the server gets what the user says about the first one, such as a
+    /// token.
+    pub(crate) fn trusted(&self) -> bool {
+        !self.away || self.opts.has("location-trusted")
+    }
     fn run(&mut self) -> Result<()> {
         let opts = self.opts;
         self.info.start = Instant::now();
@@ -629,8 +662,7 @@ impl Try<'_, '_> {
         }
         let (parts, mut url) = address::read(opts, text)?;
         let name = String::from_utf8_lossy(&parts.scheme);
-        let known = address::SCHEMES.iter().find(|known| **known == name);
-        let known = *known.unwrap_or(&"http");
+        let known = address::known(name.as_bytes()).map_or("http", |(name, _)| name);
         route::permitted(opts, known, false)?;
         self.query(&mut url)?;
         self.info.scheme = Some(known);
@@ -639,10 +671,29 @@ impl Try<'_, '_> {
         self.begin();
         connect::announce(opts);
         match known {
-            "tftp" => ftp::tftp(self, &url),
-            "ftp" | "ftps" => ftp::ftp(self, &url),
-            "smtp" | "smtps" => smtp::smtp(self, &url, known),
-            _ => self.http(&parts, url),
+            "http" | "https" => self.http(&parts, url),
+            _ => self.other(known, &url),
+        }
+    }
+    /// Transfer with a protocol that is not HTTP.
+    fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
+        // A server that cannot begin in the middle sends all of it. FTP can, and
+        // the other two hold a conversation, which has no start to leave out.
+        let whole = !matches!(name, "ftp" | "ftps" | "telnet" | "ws" | "wss");
+        self.sink.skip = match self.sink.how {
+            How::Resume(offset) if whole && !self.put => offset,
+            _ => 0,
+        };
+        match name {
+            "dict" => dict::dict(self, url),
+            "gopher" | "gophers" => gopher::gopher(self, url, name),
+            "telnet" => telnet::telnet(self, url),
+            "tftp" => ftp::tftp(self, url),
+            "ftp" | "ftps" => ftp::ftp(self, url),
+            "imap" | "imaps" => imap::imap(self, url, name),
+            "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "ws" | "wss" => ws::ws(self, url, name),
+            _ => smtp::smtp(self, url, name),
         }
     }
     /// Start the meter.
@@ -754,6 +805,7 @@ impl Try<'_, '_> {
             How::Resume(offset) => offset,
             _ => 0,
         };
+        let mut put = self.put;
         // An upload starts at the offset of -C.
         let all = self.body.map_or(&b""[..], |body| &body.bytes);
         let own = match self.body {
@@ -766,7 +818,6 @@ impl Try<'_, '_> {
             _ => None,
         };
         let mut body = own.as_ref().or(self.body);
-        let mut put = self.put;
         let (mut referer, auto) = match opts.get("referer") {
             Some(text) => match text.strip_suffix(b";auto") {
                 Some(text) => (Some(text.to_vec()), true),
@@ -899,6 +950,7 @@ impl Try<'_, '_> {
                 trusted,
                 proxy: line.place.path.reader(),
                 tunneled,
+                socket: None,
                 upgrade: speech == Speech::Two && !tls && line.old() && !proxied,
                 verb,
                 body: sends,
@@ -1049,13 +1101,58 @@ impl Try<'_, '_> {
                 self.over(line, reply, needed)?;
                 continue;
             }
+            // A POST turns into a GET, and an upload does after a 303.
+            let keeps = |put: bool| match status {
+                301 => put || opts.has("post301"),
+                302 => put || opts.has("post302"),
+                303 => !put && opts.has("post303"),
+                _ => true,
+            };
+            if let Some(name) = reply
+                .header(b"location")
+                .filter(|_| next.is_some())
+                .and_then(address::absolute)
+                .filter(|name| !matches!(&name[..], b"http" | b"https"))
+            {
+                let location = reply.header(b"location").unwrap_or_default().to_vec();
+                let Some((name, _)) = address::known(&name) else {
+                    let text =
+                        "The redirect target URL could not be parsed: Unsupported URL scheme";
+                    return Err((1, text));
+                };
+                let (parts, next) = match name {
+                    "file" => (Parts::read(Some(opts), &location), url.clone()),
+                    _ => address::read(opts, &location)?,
+                };
+                // What drops the body for a web server does so here, now or at
+                // an earlier redirect.
+                if body.is_none() || !keeps(put) {
+                    self.body = None;
+                    self.put = false;
+                }
+                self.info.referer = auto.then(|| from(moves)).or(referer);
+                self.info.effective = match name {
+                    "file" => parts.whole(&parts.path),
+                    _ => parts.whole(&next.target),
+                };
+                self.over(line, reply, false)?;
+                route::permitted(opts, name, true)?;
+                // Another protocol is another server, wherever it is.
+                self.away = true;
+                self.info.uploaded = 0;
+                self.info.scheme = Some(name);
+                self.info.expected = None;
+                self.info.url = Some(next.clone());
+                self.sink.before = waiting;
+                if name == "file" {
+                    return file::fetch(self, &parts);
+                }
+                return self.other(name, &next);
+            }
             if let Some(next) = next {
                 let mut next =
                     next.map_err(|_| (3, "URL rejected: Malformed input to a URL function"))?;
                 route::permitted(opts, address::word(next.scheme), true)?;
-                if next.scheme == Scheme::Ftp {
-                    return Err((1, "Protocol \"ftp\" not supported"));
-                }
                 self.secured(&mut next);
                 if !url.allows(&next, false) {
                     known = if origin.allows(&next, false) {
@@ -1072,14 +1169,7 @@ impl Try<'_, '_> {
                 url = next;
                 self.info.effective = shown(&url);
                 trusted = opts.has("location-trusted") || origin.allows(&url, false);
-                // A POST turns into a GET, and an upload does after a 303.
-                let keeps = match status {
-                    301 => put || opts.has("post301"),
-                    302 => put || opts.has("post302"),
-                    303 => !put && opts.has("post303"),
-                    _ => true,
-                };
-                if !keeps {
+                if !keeps(put) {
                     body = None;
                     put = false;
                 }
@@ -1177,7 +1267,7 @@ impl Try<'_, '_> {
     }
 
     /// Tell who the request says the user is.
-    fn identify(&self, header: &[u8], known: bool) {
+    pub(crate) fn identify(&self, header: &[u8], known: bool) {
         for (name, whose) in [
             (&b"Authorization"[..], "Server"),
             (b"Proxy-Authorization", "Proxy"),
@@ -1213,7 +1303,7 @@ impl Try<'_, '_> {
         }
     }
     /// Take what a reply says about itself.
-    fn note(&mut self, reply: &Response, headers: &[u8]) {
+    pub(crate) fn note(&mut self, reply: &Response, headers: &[u8]) {
         let info = &mut *self.info;
         info.status = reply.status;
         info.version = reply.version;
@@ -1239,7 +1329,7 @@ impl Try<'_, '_> {
         meter::expect(known.or(info.expected).filter(|_| !failing));
     }
     /// Show the header of a reply. `over` tells that its body does not matter.
-    fn tell(&self, headers: &[u8], over: bool, sends: bool) {
+    pub(crate) fn tell(&self, headers: &[u8], over: bool, sends: bool) {
         if !trace::on() {
             return;
         }

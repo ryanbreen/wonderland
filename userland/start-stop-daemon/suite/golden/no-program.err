@@ -1,0 +1,2 @@
+{prog}: --start needs --exec or --startas
+Try '{prog} --help' for more information.

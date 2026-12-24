@@ -5,7 +5,7 @@
 //! SHARE_TO 2, SHARE_FROM 3), a PID, a scope (thread 0, thread group 1,
 //! process group 2), and for GET the address of a 64-bit cookie. The numbers
 //! are the rust-lang libc crate's. A kernel without core scheduling, Breenix
-//! among them (Breenix PR #4413), answers EINVAL, and one without SMT ENODEV.
+//! among them, answers EINVAL, and one without SMT ENODEV.
 //!
 //! struct sched_attr is sched_setattr(2)'s, with the two utilization fields
 //! that bring it to 56 bytes. The flags and system call numbers are the libc

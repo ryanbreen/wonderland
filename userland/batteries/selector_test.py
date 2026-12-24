@@ -119,8 +119,8 @@ class SelectTest(unittest.TestCase):
 
 class CommittedTest(unittest.TestCase):
     def test_battery_files_are_tracked(self):
-        """A battery's inputs, fixture, and goldens must reach the repository and
-        bdev's sync, which carry tracked files alone. An ignored file (the root
+        """A battery's inputs, fixture, and goldens must reach the repository,
+        which carries tracked files alone. An ignored file (the root
         .gitignore has *.log) stays behind without a word from git add."""
         here = pathlib.Path(__file__).resolve().parent
         out = subprocess.run(

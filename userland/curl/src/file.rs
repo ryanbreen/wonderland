@@ -2,7 +2,7 @@
 use super::{
     address::Parts,
     meter,
-    output::How,
+    output::{How, BEYOND},
     split, trace,
     transfer::{duration, Counted, Try, UNREAD},
     Result, BAD,
@@ -154,9 +154,8 @@ fn seconds(meta: &Metadata) -> Option<i64> {
 
 /// The first byte to read, and how many.
 fn span(this: &Try, length: u64) -> Result<(u64, u64)> {
-    const RESUME: super::Error = (36, "Offset is beyond the end of the file");
     if let How::Resume(offset) = this.sink.how {
-        let left = length.checked_sub(offset).ok_or(RESUME)?;
+        let left = length.checked_sub(offset).ok_or(BEYOND)?;
         return Ok((offset, left));
     }
     let Some(range) = this.opts.get("range") else {
@@ -169,7 +168,7 @@ fn span(this: &Try, length: u64) -> Result<(u64, u64)> {
         return Ok((length - count, count));
     }
     let first = number(first).ok_or(BAD)?;
-    let left = length.checked_sub(first).ok_or(RESUME)?;
+    let left = length.checked_sub(first).ok_or(BEYOND)?;
     if last.is_empty() {
         return Ok((first, left));
     }

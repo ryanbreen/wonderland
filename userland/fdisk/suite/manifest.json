@@ -288,6 +288,24 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "logical",
+      "argv": [
+        "-l",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
+    },
+    {
+      "id": "logical-details",
+      "argv": [
+        "-x",
+        "disk"
+      ],
+      "fixture": "logical",
+      "source": "gnu"
     }
   ]
 }

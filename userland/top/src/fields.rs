@@ -142,8 +142,8 @@ impl Shared {
 impl Process {
     fn counter(&self, p: &Proc, name: &str) -> Option<u64> {
         let get = |key: &[u8], i| value(&self.status, key, i);
-        // proc_pid_statm(5) page counts, 4 KiB on both Breenix targets.
-        let pages = |i: usize| self.pages.get(i)?.checked_mul(4);
+        // proc_pid_statm(5) counts pages.
+        let pages = |i: usize| Some(self.pages.get(i)?.checked_mul(p.page())? / 1024);
         let total = |key: &str| self.maps.get_or_init(|| self.totals(p)).get(key).copied();
         match name {
             "UID" => get(b"Uid", 1),
@@ -282,7 +282,11 @@ impl Row {
         // The one in proc_pid_status(5) is exact.
         let rss = value(&self.process.status, b"VmRSS", 0)
             .map(i128::from)
-            .or_else(|| self.stat.field(24).map(|n| n.max(0) * 4));
+            .or_else(|| {
+                self.stat
+                    .field(24)
+                    .map(|n| n.max(0) * i128::from(p.page()) / 1024)
+            });
         let process = &self.process;
         match name {
             "PID" => stat(1),

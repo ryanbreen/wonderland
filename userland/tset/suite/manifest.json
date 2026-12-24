@@ -5,8 +5,16 @@
   "provenance": "The shared bare goldens record Breenix's own sequence on the terminal. Those under hosts come from ncurses-bin 6.5+20250216-2 in the pinned Linux container.",
   "cases": [
     {"id":"query","argv":["-q"],"env":{"TERM":"xterm-256color"},"source":"gnu"},
-    {"id":"bad-key","argv":["-e","abc"],"env":{},"source":"manual"},
+    {"id":"bad-key","argv":["-e","abc"],"env":{},"source":"gnu"},
     {"id": "native-name", "argv": ["-q", {"hex": "61ff62e9"}], "source": "gnu", "env": {}},
-    {"id": "bare", "argv": [], "env": {"TERM": "xterm-256color"}, "source": "manual", "steps": [{"exit": true}]}
+    {"id": "bare", "argv": [], "env": {"TERM": "xterm-256color"}, "source": "gnu", "steps": [{"exit": true}]},
+    {"id": "own-strings", "argv": [], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "init-in-place", "argv": ["plain"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "nothing-to-send", "argv": [], "env": {"TERMINFO": ".", "TERM": "paper"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "keys", "argv": ["-e", "a", "-i", "^X", "-r"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "default-key", "argv": ["-e"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "usual-backspace", "argv": ["-e", "^H"], "env": {"TERMINFO": ".", "TERM": "plain"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "csh", "argv": ["-s"], "env": {"TERMINFO": ".", "TERM": "sample", "SHELL": "csh"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"},
+    {"id": "mapped", "argv": ["-m", "other:paper", "-m", "plain", "-r"], "env": {"TERMINFO": ".", "TERM": "sample"}, "fixture": "terms", "steps": [{"exit": true, "output": true}], "source": "gnu"}
   ]
 }

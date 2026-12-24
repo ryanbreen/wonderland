@@ -2,7 +2,7 @@
 
 Capture with `bcapture --linux --cross-decode lzop userland/lzop/suite`, with
 the image ID in `golden/ORACLE`. The reference is lzop 1.04-2+b1. Its file
-format is described in [Breenix's docs/lzop-format.md](https://github.com/ryanbreen/breenix/blob/e06739edccea6a7ce45b5af9dfafafaf80095038/docs/lzop-format.md).
+format is described in [docs/lzop-format.md](../../../docs/lzop-format.md).
 
 The 13 rows with the fixture `compressed-member` run our encoder on a file of
 275,000 bytes, so a second block starts inside it. The reference has to decode

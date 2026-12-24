@@ -86,7 +86,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     if p.operands.is_empty() {
         for line in io::stdin().lock().split(b'\n') {
-            let line = line.unwrap_or_else(|e| fail(e.to_string()));
+            let line = line.unwrap_or_else(|e| fail(bu_diag::file_error(&e)));
             if !line.is_empty() {
                 apply(&line)
             }

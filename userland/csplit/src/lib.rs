@@ -2,6 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_regex::{Options, Regex};
+use bu_sys::ScratchFile;
 use std::{
     collections::VecDeque,
     fs::{self, File},
@@ -10,7 +11,7 @@ use std::{
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     process::ExitCode,
 };
 
@@ -151,6 +152,9 @@ struct Outputs<'a> {
     quiet: bool,
     suppress: bool,
     created: usize,
+    /// Those to remove after an error or a signal.
+    pieces: Vec<ScratchFile>,
+    keep: bool,
 }
 impl Outputs<'_> {
     fn path(&self, i: usize) -> OsString {
@@ -176,22 +180,35 @@ impl Outputs<'_> {
             return action(&mut io::sink());
         }
         let path = self.path(self.created);
-        let mut f = BufWriter::new(File::create(&path).map_err(|e| {
-            io::Error::other(format!(
-                "{}: {}",
-                bu_quote::diagnostic(&path),
-                bu_diag::file_error(&e)
-            ))
-        })?);
+        let named = |e| bu_diag::labeled(bu_diag::input_name(&path), e);
+        let mut f = BufWriter::new(if self.keep {
+            File::create(&path).map_err(named)?
+        } else {
+            let (piece, file) = ScratchFile::overwrite(path.clone().into()).map_err(named)?;
+            self.pieces.push(piece);
+            file
+        });
         self.created += 1;
         let result = action(&mut f);
         f.flush()?;
-        let len = f.get_ref().metadata()?.len();
-        drop(f);
+        let written = f.get_ref().metadata()?;
+        let len = written.len();
         if len == 0 && self.elide {
-            fs::remove_file(path)?;
+            // Another program's file at the path stays.
+            let now = fs::symlink_metadata(&path);
+            let id = |m: &fs::Metadata| (m.dev(), m.ino());
+            if now.is_ok_and(|now| now.is_symlink() || id(&now) == id(&written)) {
+                fs::remove_file(path)?;
+            }
             self.created -= 1;
-        } else if !self.quiet {
+            self.pieces.pop();
+            return result;
+        }
+        drop(f);
+        if let Some(piece) = self.pieces.last() {
+            piece.settle()?;
+        }
+        if !self.quiet {
             writeln!(counts, "{len}")?;
         }
         result
@@ -201,7 +218,7 @@ impl Outputs<'_> {
 // Retain only the lookbehind required by a negative offset. The next
 // search may start beyond the first line still waiting to be written.
 struct Input {
-    reader: Box<dyn BufRead>,
+    reader: bu_diag::Labeled<Box<dyn BufRead>>,
     pending: VecDeque<Vec<u8>>,
     first: usize,
     search: usize,
@@ -343,8 +360,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         quiet: false,
         suppress: false,
         created: 0,
+        pieces: Vec::new(),
+        keep: false,
     };
-    let mut keep = false;
     for o in parsed.options {
         match o.name {
             "prefix" => files.prefix = o.value.unwrap(),
@@ -366,7 +384,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 files.digits = n;
             }
             "quiet" | "silent" => files.quiet = true,
-            "keep-files" => keep = true,
+            "keep-files" => files.keep = true,
             "elide-empty-files" => files.elide = true,
             "suppress-matched" => files.suppress = true,
             _ => unreachable!(),
@@ -378,15 +396,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let reader = match bu_io::input(file) {
         Ok(r) => r,
-        Err(e) => return diag.operand(file, bu_diag::file_error(&e)),
+        Err(e) if *file == "-" => return diag.error(bu_diag::labeled("read error", e), 1),
+        Err(e) => {
+            let name = bu_quote::diagnostic(file);
+            return diag.error(
+                bu_diag::labeled(format!("cannot open {name} for reading"), e),
+                1,
+            );
+        }
     };
     let mut input = Input {
-        reader,
+        reader: bu_diag::Labeled::new("read error", reader),
         pending: VecDeque::new(),
         first: 1,
         search: 1,
     };
-    let result = bu_io::stdout(|counts| {
+    let result = bu_diag::stdout(|counts| {
         for pattern in cuts {
             for rep in 0..=pattern.repeats.unwrap_or(usize::MAX) {
                 let mut more = true;
@@ -407,12 +432,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         files.piece(false, |out| input.rest(out), counts)
     });
     if let Err(e) = result {
-        if !keep {
-            for i in 0..files.created {
-                let _ = fs::remove_file(files.path(i));
-            }
-        }
+        // This removes the pieces.
+        drop(files);
         return diag.error(e, 1);
+    }
+    for piece in files.pieces.into_iter().rev() {
+        if let Err(e) = piece.keep() {
+            return diag.error(e, 1);
+        }
     }
     ExitCode::SUCCESS
 }

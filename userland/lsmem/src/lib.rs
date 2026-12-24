@@ -1,8 +1,8 @@
 //! lsmem(1): list the ranges of memory blocks and their state, from sysfs's
-//! `devices/system/memory` (the kernel's memory-hotplug guide, as Breenix PR
-//! #4412 lays it out): `block_size_bytes` in bare hexadecimal, and one
-//! `memoryN` directory per block with `state`, `removable`, `valid_zones`,
-//! and a `nodeM` link to its NUMA node.
+//! `devices/system/memory` (the kernel's memory-hotplug guide):
+//! `block_size_bytes` in bare hexadecimal, and one `memoryN` directory per
+//! block with `state`, `removable`, `valid_zones`, and a `nodeM` link to its
+//! NUMA node.
 //!
 //! The table's layout (widths, alignment, the summary's columns, and the
 //! JSON, pairs, and raw forms) is util-linux 2.41.5's lsmem's, observed as a
@@ -447,7 +447,7 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     })();
     match result {
         Ok(()) => 0,
-        Err(e) => fail(err, format!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

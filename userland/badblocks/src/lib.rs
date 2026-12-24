@@ -32,7 +32,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             if !e.get_ref().is_some_and(|r| r.is::<InUse>()) {
-                let _ = writeln!(io::stderr(), "badblocks: {e}");
+                let _ = writeln!(io::stderr(), "badblocks: {}", bu_diag::file_error(&e));
             }
             ExitCode::FAILURE
         }
@@ -203,7 +203,7 @@ impl Scan {
                     }
                     let restored = restored.and(self.disk.sync_data());
                     previous.restore()?;
-                    restored.map_err(|e| Error::other(format!("image restoration failed: {e}")))?;
+                    restored.map_err(|e| Error::other(format!("image restoration failed: {}", bu_diag::file_error(&e))))?;
                 }
                 flushed?;
             }

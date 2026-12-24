@@ -215,7 +215,7 @@ pub fn open(root: &Path, hook: Hook) -> std::result::Result<PathBuf, Unopened> {
             if e.kind() == io::ErrorKind::AlreadyExists {
                 Unopened::Busy
             } else {
-                Unopened::Failed(format!("cannot acquire {name}: {e}"))
+                Unopened::Failed(format!("cannot acquire {name}: {}", bu_sys::errno::reason(&e)))
             }
         })?;
     }

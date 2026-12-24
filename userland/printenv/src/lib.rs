@@ -37,7 +37,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     let mut status = 0;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         if parsed.operands.is_empty() {
             for (key, value) in env::vars_os() {
                 out.write_all(key.as_bytes())?;

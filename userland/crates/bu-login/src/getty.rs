@@ -1,12 +1,11 @@
 //! getty and agetty: ask for a login name on a terminal, then become login.
 //!
-//! Before the prompt a terminal that the last session left owned by its
-//! account is returned to root (mode 0620, group tty) and the logout is
-//! recorded (`docs/users/design.md`, section 3). Then the terminal is revoked
-//! from the descriptions still open on it (vhangup), so a process left from
-//! the last session cannot read the next login's input. The first prompt is
-//! drawn on a cleared screen. The acquisition marker goes to the service log,
-//! not to the terminal.
+//! Before the prompt a terminal that the last session left owned by its account
+//! is returned to root (mode 0620, group tty) and the logout is recorded. Then
+//! the terminal is revoked from the descriptions still open on it (vhangup), so
+//! a process left from the last session cannot read the next login's input. The
+//! first prompt is drawn on a cleared screen. The acquisition marker goes to
+//! the service log, not to the terminal.
 use super::{
     bytes, complain,
     config::Config,
@@ -365,7 +364,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
         ..Origin::local(setup.line)
     };
     if let Err(e) = Store(root()).waiting(&origin, std::process::id()) {
-        logs.warn("login records", &e.to_string());
+        logs.warn("login records", &bu_diag::file_error(&e));
     }
     if let Some(root) = value(parsed, "chroot") {
         let path = check(CString::new(root.as_bytes()))?;
@@ -489,7 +488,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
             .write(true)
             .custom_flags(O_NOCTTY)
             .open(&path)
-            .map_err(|e| format!("{path}: {e}"))
+            .map_err(|e| format!("{path}: {}", bu_diag::file_error(&e)))
     };
     // Init detached its session before spawning us. Repeating this on a
     // respawn also acquires the terminal after the previous session leader
@@ -497,7 +496,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     let sid = std::process::id() as i32;
     if let Err(e) = bu_sys::process::setsid() {
         if !bu_sys::launch::group_leader().unwrap_or(false) {
-            return Err(e.to_string().into());
+            return Err(bu_diag::file_error(&e).into());
         }
     }
     let line = open()?;
@@ -512,7 +511,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     return_terminal(line.as_fd(), logs)?;
     // The hangup also sends SIGHUP to this session.
     let ignored = check(Held::set(&[SIGHUP], Sigaction::ignore()))?;
-    check(sys::hang_up().map_err(|e| format!("revoke {path}: {e}")))?;
+    check(sys::hang_up().map_err(|e| format!("revoke {path}: {}", bu_diag::file_error(&e))))?;
     drop(line);
     let line = open()?;
     drop(ignored);
@@ -625,7 +624,7 @@ fn set_speed(t: &mut Termios, speed: u32) {
 }
 fn change(edit: impl FnOnce(&mut Termios)) -> Result<(), Stop> {
     let stdin = std::io::stdin();
-    let failed = |e: std::io::Error| Stop::Failed(format!("terminal: {e}"));
+    let failed = |e: std::io::Error| Stop::Failed(format!("terminal: {}", bu_diag::file_error(&e)));
     let mut t = bu_sys::terminal_attributes(stdin.as_fd()).map_err(failed)?;
     edit(&mut t);
     bu_sys::set_terminal_attributes(stdin.as_fd(), TCSADRAIN, &t).map_err(failed)

@@ -433,7 +433,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
         name = path.file_name().ok_or_else(denied)?.to_owned();
         allowed(uid, &name)?;
         owner = spool::installed()
-            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", spool::ROOT)))?
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {}", spool::ROOT, bu_diag::file_error(&e))))?
             .map(|group| (account, group));
         path
     };

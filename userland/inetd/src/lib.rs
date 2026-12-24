@@ -112,7 +112,7 @@ fn reload(paths: &[&OsStr], active: &mut Vec<Listener>, debug: bool) -> io::Resu
             let socket = match Socket::bind(s) {
                 Ok(socket) => socket,
                 Err(e) => {
-                    report(&format!("bind {}: {e}", s.address));
+                    report(&format!("bind {}: {}", s.address, bu_diag::file_error(&e)));
                     continue;
                 }
             };
@@ -188,7 +188,7 @@ fn serve(paths: &[&OsStr], debug: bool, once: bool) -> io::Result<()> {
         if generation != bu_sys::handlers::caught(SIGHUP) {
             generation = bu_sys::handlers::caught(SIGHUP);
             if let Err(e) = reload(paths, &mut listeners, debug) {
-                report(&format!("reload: {e}"))
+                report(&format!("reload: {}", bu_diag::file_error(&e)))
             }
         }
         for i in (0..children.len()).rev() {
@@ -228,7 +228,7 @@ fn serve(paths: &[&OsStr], debug: bool, once: bool) -> io::Result<()> {
                 Ok(child) => children.push((l.key(), child)),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => l.starts -= 1,
                 Err(e) if once => return Err(e),
-                Err(e) => eprintln!("inetd: dispatch: {e}"),
+                Err(e) => eprintln!("inetd: dispatch: {}", bu_diag::file_error(&e)),
             }
         }
     }
@@ -240,7 +240,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         // Standard error is the peer socket. Do not leak local errors.
         if let Err(e) = worker::run(&args[1..]) {
             let program = args.get(3).map_or(OsStr::new("?"), OsString::as_os_str);
-            let msg = format!("dispatch {program:?}: {e}");
+            let msg = format!("dispatch {program:?}: {}", bu_diag::file_error(&e));
             let _ = bu_syslog::local(27, b"inetd", msg.as_bytes());
             return ExitCode::FAILURE;
         }

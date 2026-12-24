@@ -1,0 +1,10 @@
+aab #+a:b [y] \ {2} aa{2}
+aab x+a:b [y] \ {2} aa{2}
+aab #+a:b [y] \ {2} aa{2}
+aab x+a:b [y] # {2} aa{2}
+aab x+a:b [y] \ {2} a#
+aab x+a#b #y] \ {2} aa{2}
+aab x#a:b [y# \ {2} aa{2}
+####x#######]############
+aab x#a:b [y] # {2} aa{2}
+#b x+a:b [y] \ {2} #{2}

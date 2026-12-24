@@ -47,7 +47,7 @@ fn bad(value: &OsStr) -> OsString {
     s
 }
 fn info(text: std::fmt::Arguments<'_>) -> Result<(), OsString> {
-    bu_diag::stdout(|out| writeln!(out, "{text}")).map_err(|e| e.to_string().into())
+    bu_diag::stdout(|out| writeln!(out, "{text}")).map_err(|e| bu_diag::file_error(&e).into())
 }
 // watch(1), --interval and WATCH_INTERVAL.
 fn interval(value: &OsStr) -> Result<Duration, OsString> {

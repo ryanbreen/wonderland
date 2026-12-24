@@ -577,6 +577,19 @@
     {"id": "hex-fraction-posix", "argv": ["--posix", "BEGIN{printf \"%.17g %.17g %.17g %.17g\\n\", \"0x1.00000000000000p-1022\", \"0x1.fffffffffffff8p0\", \"0x.00000000000000000001p80\", \"0x1p-1074\"}"], "source": "gnu"},
     {"id": "infinity-posix", "argv": ["--posix", "BEGIN{x=\"inf\"; printf \"%f %F %g %G %e %E\\n\",x,x,x,x,x,x}"], "source": "gnu"},
     {"id": "positions-old", "argv": ["--traditional", "BEGIN{printf \"%*2$d|\\n\",1,4}"], "source": "gnu"},
-    {"id": "stacked-intervals", "argv": ["{ n = gsub(/a{2,3}?/, \"<&>\"); print n, $0 }"], "source": "gnu"}
+    {"id": "stacked-intervals", "argv": ["{ n = gsub(/a{2,3}?/, \"<&>\"); print n, $0 }"], "source": "gnu"},
+    {"id": "lint-no-effect", "argv": ["--lint", "BEGIN { x = 1; a[1] = 1\n x\n 5; \"a\"\n x + 1; x == 1; -x; !x; x && x; a[1]; x ~ /a/; 1 in a; /a/\n 3 4\n x++; (x); x \" \" 1; x ? 1 : 2; NR; f(); 1 + f()\n} function f() {}"], "source": "gnu"},
+    {"id": "lint-conditions", "argv": ["--lint", "BEGIN { y = 1\n if (x = 1) y = 1\n while (x = 0) y = 1\n for (; x = 0;) y = 1\n do y = 1; while (x = 0)\n if ((x = 1)) y = 1\n if (x += 1) y = 1\n if (a[1] = 1) y = 1\n y = (x = 1) ? 1 : 2\n for (i = 0; i < 2; i++) if ($1 = 1) y = 1 }"], "source": "gnu"},
+    {"id": "lint-conditions-fatal", "argv": ["--lint=fatal", "BEGIN { print 1; if (x = 1) print 2 }"], "source": "gnu"},
+    {"id": "lint-conditions-variable", "argv": ["BEGIN { if (x = 1) print 1; LINT = 1; if (x = 1) print 2 }"], "source": "gnu"},
+    {"id": "lint-no-effect-fatal", "argv": ["--lint=fatal", "BEGIN { x = 1; x }"], "source": "gnu"},
+    {"id": "lint-length", "argv": ["--lint", "{ print length; x = length }"], "source": "gnu"},
+    {"id": "lint-not-called", "argv": ["--lint", "function b() {} function a() { a() } function c() {} BEGIN { }"], "source": "gnu"},
+    {"id": "lint-not-called-fatal", "argv": ["--lint=fatal", "function b() {} BEGIN { print 1 }"], "source": "gnu"},
+    {"id": "lint-power", "argv": ["--lint", "BEGIN { x = 2 ** 3; x **= 2; print x }"], "source": "gnu"},
+    {"id": "assign-right", "argv": ["BEGIN { x = y = 1; if (x == 1 && y = 5) print x, y; z = x || y = 7; print y, z; print (x < y = 3), y; x ~ a[1] = 1; print a[1]; x && $1 += 2; print; x && y = 0 || z = 5; print y, z }"], "source": "gnu"},
+    {"id": "assign-right-pretty", "argv": ["-o-", "BEGIN { x && y = 3; x == y = z = 3; if (x && y += 3) z = 1 }"], "source": "gnu"},
+    {"id": "assign-right-sum", "argv": ["BEGIN { 1 + y = 3 }"], "source": "gnu"},
+    {"id": "assign-right-group", "argv": ["BEGIN { x && (y) = 3 }"], "source": "gnu"}
   ]
 }

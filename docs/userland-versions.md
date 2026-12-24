@@ -40,9 +40,7 @@ The release page's artifact list has the SHA-256 of `bu` and of each core comman
 ## The version table
 
 `crates/bu-versions` runs `NAME --version` for the installed Wonderland names
-in its table and compares the first line with the name's manifest. Breenix's own
-programs (the members of `userland/Cargo.breenix.toml`) are left out of its table
-and its dependencies, so Wonderland's workspace resolves without them. Run
+in its table and compares the first line with the name's manifest. Run
 `python3 crates/bu-versions/generate.py` in `userland/` after adding, removing, or
 renaming a command.
 
@@ -54,8 +52,6 @@ the patch version by one for each command with a changed file in one of these:
 
 - its own package, including its tests and suite
 - a package it is built from, at any depth, for any target
-- a file that `EMBEDDED` in the tool lists for either of those, such as the two
-  `setfont` fonts inside `btest`
 
 Development dependencies do not count, because they are not in the program.
 `bu` counts as a command. The other `bu-*` crates and libbreenix keep their
@@ -87,7 +83,8 @@ a blob it must read, or if rustup lacks the pinned toolchain.
 - `base COMMIT`, the commit the comparison started from
 - `target COMMIT`, the commit the versions now cover
 
-The next run starts at `target`. These runs leave the versions as they are:
+Both start out as this repository's first commit. The next run starts at `target`.
+These runs leave the versions as they are:
 
 - the same `BASE` and `TARGET` again
 - a run after the commit that raised the versions, with no other change

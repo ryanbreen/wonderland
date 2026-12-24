@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The experiments behind Breenix's docs/lzop-format.md, run on the lzop binary.
+"""The experiments behind docs/lzop-format.md, run on the lzop binary.
 
     reference.py IMAGE
 

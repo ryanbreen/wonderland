@@ -1,6 +1,6 @@
-//! waitpid(1): wait for processes that are not the caller's children to
-//! exit, through pidfd_open(2) and poll(2) (Breenix K47). Hosts without
-//! process descriptors probe each process with kill(2) instead (bu-sys).
+//! waitpid(1): wait for processes that are not the caller's children to exit,
+//! through pidfd_open(2) and poll(2). Hosts without process descriptors probe
+//! each process with kill(2) instead (bu-sys).
 #![forbid(unsafe_code)]
 use bu_intarg::Bad;
 use bu_opt::{Arg::*, Spec};

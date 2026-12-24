@@ -5,6 +5,8 @@ mod directory;
 pub mod tools;
 mod unzip;
 
+#[cfg(test)]
+pub use unzip::steps;
 pub use unzip::{run_with_args, zipinfo};
 
 use super::{bad, bytes, extract, path, DIR, FILE, PATH_LIMIT, SYM, TYPE};

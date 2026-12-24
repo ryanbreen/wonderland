@@ -260,6 +260,11 @@
         "kinds.o"
       ],
       "fixture": "kinds"
-    }
+    },
+    {"id": "small-class", "argv": ["small.o"], "source": "manual", "fixture": "small-class"},
+    {"id": "not-elf", "argv": ["text"], "fixture": "not-elf", "source": "gnu"},
+    {"id": "two-files", "argv": ["text", "none", "text"], "fixture": "two-files", "source": "gnu"},
+    {"id": "archive-and-file", "argv": ["pair.a", "pair.a"], "fixture": "archive", "source": "gnu"},
+    {"id": "archive-names", "argv": ["-j", "pair.a", "pair.a"], "fixture": "archive", "source": "gnu"}
   ]
 }

@@ -1,0 +1,19 @@
+ls note
+ls nosuch
+cd note
+stat <33>
+testi <33>
+testb 0
+testb x
+testb 1 x
+icheck x
+ncheck x
+ncheck 0
+bmap note x
+dump nosuch out
+sif note uid 1
+ssv volume_name x
+ls "open
+
+# a comment
+stat "docs/two words"

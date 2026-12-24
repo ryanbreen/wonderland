@@ -9,7 +9,7 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::PathBuf,
     process::{Command, Output, Stdio},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -532,4 +532,164 @@ fn each_operation_asks_for_cookies() {
     let log = log.lock().unwrap();
     let sent: Vec<_> = log.iter().map(|h| h.contains("Cookie: s=1")).collect();
     assert_eq!(sent, [false, false, true]);
+}
+
+#[test]
+fn a_redirect_from_http_to_ftp_keeps_what_the_first_one_settled() {
+    let dir = Dir::new("ftp");
+    let to = ftp(b"0123456789", true) + "/f";
+    let (url, log) = site(move |head| match head.contains(" /first ") {
+        true => reply("303 See Other", "Location: /second\r\n", ""),
+        false => reply("307 Temporary Redirect", &format!("Location: {to}\r\n"), ""),
+    });
+    dir.write("m", "upload");
+    // A 303 ends the upload, so what follows is a download over any protocol.
+    let out = dir.curl(&["-L", "-T", "m", &format!("{url}/first")]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"0123456789");
+    assert!(log.lock().unwrap()[1].contains("GET /second "));
+    // The headers of the redirect are a part of the output, but not of the file
+    // whose size the FTP server told.
+    let url = format!("{url}/second");
+    let head = |text: &[u8]| {
+        let text = String::from_utf8_lossy(text).into_owned();
+        assert!(text.starts_with("HTTP/1.1 307 "), "{text}");
+        text.split_once("\r\n\r\n").unwrap().1.to_owned()
+    };
+    let write = ["-L", "-i", "-w", "%{size_download}"];
+    let out = dir.curl(&[&write[..], &[&url]].concat());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(head(&out.stdout), "012345678910");
+    let out = dir.curl(&[&write[..], &["-o", "f", &url]].concat());
+    assert_eq!(out.stdout, b"10", "{out:?}");
+    assert_eq!(head(&dir.read("f")), "0123456789");
+}
+
+/// An IMAP server with one message, and what it hears.
+fn imap() -> (String, Log) {
+    let log = Log::default();
+    let seen = log.clone();
+    let port = listen(move |stream| {
+        let mut out = &stream;
+        out.write_all(b"* OK ready\r\n").unwrap();
+        for line in BufReader::new(&stream).lines() {
+            let Ok(line) = line else { return };
+            let (tag, command) = line.split_once(' ').unwrap();
+            let more = match command.split(' ').next().unwrap() {
+                "CAPABILITY" => "* CAPABILITY IMAP4rev1 AUTH=XOAUTH2 AUTH=PLAIN\r\n",
+                "UID" => {
+                    "* 7 FETCH (FLAGS (\\Seen))\r\n\
+                     * 1 FETCH (UID 1 BODY[] {10}\r\n0123456789)\r\n"
+                }
+                "AUTHENTICATE" => "+ \r\n",
+                _ => "",
+            };
+            let login = command.starts_with("AUTHENTICATE");
+            seen.lock().unwrap().push(command.into());
+            let end = match login {
+                true => String::new(),
+                false => format!("{tag} OK done\r\n"),
+            };
+            if out.write_all((more.to_owned() + &end).as_bytes()).is_err() {
+                return;
+            }
+            if login {
+                // One login is enough to see what it would tell.
+                return;
+            }
+        }
+    });
+    (format!("127.0.0.1:{port}"), log)
+}
+
+#[test]
+fn a_mailbox_is_the_one_of_the_url() {
+    let dir = Dir::new("mailbox");
+    let (server, log) = imap();
+    let url = format!("imap://{server}/INBOX");
+    let out = dir.curl(&[
+        &url,
+        "-X",
+        "SELECT Archive",
+        "--next",
+        "-sS",
+        &url,
+        "-X",
+        "EXPUNGE",
+        "--next",
+        "-sS",
+        &url,
+        "-X",
+        "NOOP",
+    ]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let log = log.lock().unwrap();
+    let want = [
+        "CAPABILITY",
+        "SELECT INBOX",
+        "SELECT Archive",
+        "SELECT INBOX",
+        "EXPUNGE",
+        "NOOP",
+    ];
+    assert_eq!(log[..6], want);
+}
+
+#[test]
+fn a_mail_goes_on_where_the_file_ends() {
+    let dir = Dir::new("mail");
+    let (server, _) = imap();
+    let url = format!("imap://{server}/INBOX;UID=1");
+    // The server also tells about a message that no one asked for.
+    for (had, status, has) in [
+        ("0123", 0, "0123456789"),
+        ("0123456789", 0, "0123456789"),
+        ("0123456789ab", 36, "0123456789ab"),
+    ] {
+        dir.write("mail", had);
+        let out = dir.curl(&["-C", "-", "-o", "mail", &url]);
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(dir.read("mail"), has.as_bytes());
+    }
+}
+
+#[test]
+fn a_redirect_takes_no_token_to_a_mailbox() {
+    let dir = Dir::new("token");
+    let (server, log) = imap();
+    let to = format!("Location: imap://ann@{server}/INBOX\r\n");
+    let (url, _) = site(move |_| reply("302 Found", &to, ""));
+    let common = ["--proto-redir", "=all", "--oauth2-bearer", "tok"];
+    for (option, tells) in [("-L", false), ("--location-trusted", true)] {
+        log.lock().unwrap().clear();
+        let out = dir.curl(&[&[option][..], &common, &[&url]].concat());
+        assert_ne!(out.status.code(), Some(0), "{out:?}");
+        let log = log.lock().unwrap();
+        let told = log.iter().any(|line| line.starts_with("AUTHENTICATE"));
+        assert_eq!(told, tells, "{option} {log:?}");
+    }
+}
+
+#[test]
+fn a_websocket_ends_on_both_sides() {
+    let dir = Dir::new("socket");
+    let (seen, heard) = mpsc::channel();
+    let port = listen(move |stream| {
+        let mut input = BufReader::new(&stream);
+        head(&mut input);
+        let start = b"HTTP/1.1 101 Go on\r\n\r\n\x81\x02hi\x88\x05\x03\xe8bye";
+        (&stream).write_all(start).unwrap();
+        // This server waits for the client to end the connection too.
+        let mut frame = [0; 8];
+        input.read_exact(&mut frame).unwrap();
+        seen.send(frame).unwrap();
+        let _ = input.read(&mut [0]);
+    });
+    let out = dir.curl(&[&format!("ws://127.0.0.1:{port}/")]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, b"hi\x03\xe8bye");
+    let heard = heard.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert_eq!(heard[..2], [0x88, 0x82]);
+    let code = [heard[6] ^ heard[2], heard[7] ^ heard[3]];
+    assert_eq!(code, [3, 0xe8]);
 }

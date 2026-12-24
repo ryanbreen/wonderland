@@ -956,7 +956,7 @@ impl Zip {
                 Ok(()) => {}
                 Err(cause) => {
                     good = false;
-                    let cause = format!("  {cause}\n");
+                    let cause = format!("  {}\n", bu_diag::file_error(&cause));
                     self.report.show(&[&e.name, &pad, cause.as_bytes()])?;
                 }
             }

@@ -434,7 +434,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     });
     let mounts = match bu_sys::mounts() {
         Ok(m) => m,
-        Err(e) => return DIAG.error(format!("cannot read table of mounted file systems: {e}"), 1),
+        Err(e) => return DIAG.error(format!("cannot read table of mounted file systems: {}", bu_diag::file_error(&e)), 1),
     };
     let mut status = 0;
     let mut rows = vec![settings
@@ -512,7 +512,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         rows.push(total.row(&settings, &unit, &label, std::ffi::OsStr::new("-")));
     }
     DIAG.finish(
-        bu_io::stdout(|out| table(out, &settings.fields, &rows)),
+        bu_diag::stdout(|out| table(out, &settings.fields, &rows)),
         status,
     )
 }

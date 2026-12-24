@@ -237,7 +237,6 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     if a.last(&REPORTS).is_none() && !links {
         return Err(bad("select at least one operation"));
     }
-    target(a)?;
     if a.has("endian") && !matches!(a.get("endian"), Some(b"big" | b"little")) {
         return Err(refused(a, "endian", "unrecognized type"));
     }

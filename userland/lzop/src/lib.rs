@@ -1,5 +1,5 @@
 //! lzop. The interface comes from the option list and the observed behavior
-//! of lzop 1.04. Breenix's docs/lzop-format.md describes the file format.
+//! of lzop 1.04. docs/lzop-format.md describes the file format.
 #![forbid(unsafe_code)]
 mod options;
 mod output;
@@ -937,10 +937,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let limit = std::env::var_os("BTEST_STEP_LIMIT").and_then(|n| n.to_str()?.parse().ok());
     let mut run = Run {
         opts,
-        work: limit.map(Work::limited).unwrap_or_default(),
+        work: Work::default(),
         status: Status::Success,
         totals: Totals::default(),
         tested: 0,
@@ -954,9 +953,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     run.all(&files);
     if let Err(e) = run.total() {
         run.error(b"<stdout>", &file_error(&e));
-    }
-    if limit.is_some() {
-        print(&[format!("BTEST_STEPS={}\n", run.work.steps).as_bytes()]);
     }
     match run.status {
         Status::Success => ExitCode::SUCCESS,

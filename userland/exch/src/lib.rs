@@ -1,6 +1,6 @@
-//! exch(1): exchange two paths atomically with renameat2(2)'s
-//! RENAME_EXCHANGE (Breenix need K46). The diagnostics follow util-linux
-//! 2.41.5's exch as observed in the pinned capture image.
+//! exch(1): exchange two paths atomically with renameat2(2)'s RENAME_EXCHANGE.
+//! The diagnostics follow util-linux 2.41.5's exch as observed in the pinned
+//! capture image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};

@@ -12,29 +12,35 @@ use std::{
             net::{UnixListener, UnixStream},
         },
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     time::{Duration, Instant},
 };
 #[cfg(test)]
 mod tests;
 
-const HELP:&str="Usage: shutdown [-k] [-r | -h [-H | -P]] TIME [MESSAGE...]\n       shutdown -c [MESSAGE...]\nUse now, +minutes, +hours:mm, or local hh:mm. Default to maintenance.\n-r restarts, -h halts, -H keeps power on, and -P turns it off.\n-k only broadcasts warnings. -c cancels a countdown.\n-q reduces notices and -Q leaves only the last one.";
+const HELP:&str="Usage: shutdown [-k] [-r | -h [-H | -P]] TIME [MESSAGE...]\n       shutdown -c [MESSAGE...]\nUse now, minutes, +minutes, +hours:mm, or local hh:mm. Default to maintenance.\n-r restarts, -h halts, -H keeps power on, and -P turns it off.\n-k only broadcasts warnings. -c cancels a countdown.\n-q reduces notices and -Q leaves only the last one.";
+/// Where a countdown keeps its lock and the socket that cancels it. Its parent
+/// exists on every system this runs on.
+#[cfg(target_os = "breenix")]
 const DIR: &str = "/run/breenix/shutdown";
-const SOCKET: &str = "/run/breenix/shutdown/cancel";
+#[cfg(target_os = "linux")]
+const DIR: &str = "/run/shutdown";
+#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+const DIR: &str = "/var/run/shutdown";
 const NOLOGIN: &str = "/run/nologin";
 /// A refusal that the reference follows with its usage; ours follows it with
 /// the help text.
 #[derive(Debug)]
-struct Usage(&'static str);
+struct Usage(String);
 impl std::fmt::Display for Usage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
+        f.write_str(&self.0)
     }
 }
 impl std::error::Error for Usage {}
-fn usage(message: &'static str) -> io::Error {
-    io::Error::other(Usage(message))
+fn usage(message: impl Into<String>) -> io::Error {
+    io::Error::other(Usage(message.into()))
 }
 fn number(s: &[u8]) -> Option<u32> {
     if s.is_empty() || !s.iter().all(u8::is_ascii_digit) {
@@ -48,23 +54,20 @@ fn minutes(time: &[u8], now: u32) -> Option<u32> {
     }
     let relative = time.starts_with(b"+");
     let rest = time.strip_prefix(b"+").unwrap_or(time);
-    if let Some(i) = rest.iter().position(|&b| b == b':') {
-        let h = number(&rest[..i])?;
-        let m = number(&rest[i + 1..])?;
-        if rest.len() != i + 3 || m >= 60 || (!relative && (i > 2 || h >= 24)) {
-            return None;
-        }
-        let when = h.checked_mul(60)?.checked_add(m)?;
-        Some(if relative {
-            when
-        } else {
-            (1440 + when - now) % 1440
-        })
-    } else if relative {
-        number(rest)
-    } else {
-        None
+    let Some(i) = rest.iter().position(|&b| b == b':') else {
+        return number(rest);
+    };
+    let h = number(&rest[..i])?;
+    let m = number(&rest[i + 1..])?;
+    if m >= 60 || (!relative && h >= 24) {
+        return None;
     }
+    let when = h.checked_mul(60)?.checked_add(m)?;
+    Some(if relative {
+        when
+    } else {
+        (1440 + when - now) % 1440
+    })
 }
 #[derive(Default)]
 struct Options {
@@ -77,25 +80,37 @@ struct Options {
     message: Vec<u8>,
 }
 impl Options {
-    fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Self> {
+    /// Options may stand anywhere, so that `shutdown now -k` only warns.
+    fn parse(args: impl Iterator<Item = OsString>) -> io::Result<Self> {
         let mut opts = Self::default();
-        let mut words = args.by_ref().peekable();
-        while words.peek().is_some_and(|a| a.as_bytes().starts_with(b"-")) {
-            let arg = words.next().unwrap();
-            if arg == "--" {
-                break;
+        let mut words = Vec::new();
+        let mut ended = false;
+        for arg in args {
+            let flags = match arg.as_bytes().strip_prefix(b"-") {
+                Some(flags) if !ended && !flags.is_empty() => flags,
+                _ => {
+                    words.push(arg);
+                    continue;
+                }
+            };
+            if flags == b"-" {
+                ended = true;
+                continue;
             }
-            if arg == "-" {
-                return Err(io::Error::other("invalid option"));
-            }
-            for &f in &arg.as_bytes()[1..] {
+            for &f in flags {
                 match f {
-                    b'h' | b'r' if opts.action.is_none_or(|a| a == f) => opts.action = Some(f),
-                    b'P' | b'H' if opts.power.is_none_or(|p| p == f) => opts.power = Some(f),
+                    b'h' | b'r' => opts.action = Some(f),
+                    b'P' | b'H' => opts.power = Some(f),
                     b'k' => opts.warn = true,
                     b'c' => opts.cancel = true,
                     b'q' | b'Q' => opts.quiet = f,
-                    _ => return Err(io::Error::other("invalid or conflicting option")),
+                    b'a' | b'f' | b'F' | b'n' | b't' => {
+                        return Err(io::Error::other(format!(
+                            "option -{} is not supported",
+                            char::from(f)
+                        )));
+                    }
+                    _ => return Err(usage(format!("invalid option -- '{}'", f.escape_ascii()))),
                 }
             }
         }
@@ -104,11 +119,12 @@ impl Options {
                 "-H and -P flags can only be used along with -h flag.",
             ));
         }
+        let mut words = words.into_iter();
         if !opts.cancel {
-            let time = words.next().ok_or(io::Error::other("time required"))?;
+            let time = words.next().ok_or_else(|| usage("time required"))?;
             let now = bu_utmp::date(&bu_utmp::zone(), bu_utmp::now(), "%H:%M");
             let clock = minutes(now.as_bytes(), 0).ok_or(io::Error::other("cannot read clock"))?;
-            opts.delay = minutes(time.as_bytes(), clock).ok_or(io::Error::other("invalid time"))?;
+            opts.delay = minutes(time.as_bytes(), clock).ok_or_else(|| usage("invalid time"))?;
         }
         for arg in words {
             if !opts.message.is_empty() {
@@ -148,33 +164,62 @@ impl Options {
             eprintln!("shutdown: could not broadcast warning")
         }
     }
-    fn run(&self) -> io::Result<()> {
+    fn run(&self, system: &mut System) -> io::Result<()> {
+        let socket = system.dir.join("cancel");
         if self.cancel {
-            let mut cancel = UnixStream::connect(SOCKET)
+            let mut cancel = UnixStream::connect(socket)
                 .map_err(|_| io::Error::other("cannot find pid of running shutdown."))?;
             let mut ack = [0];
             std::io::Read::read_exact(&mut cancel, &mut ack)?;
-            self.broadcast(0);
+            (system.broadcast)(self, 0);
             return Ok(());
         }
-        if (!self.warn || self.delay != 0) && bu_sys::user_ids().1 != 0 {
+        if (!self.warn || self.delay != 0) && !system.root {
             return Err(usage("you must be root to do that!"));
         }
-        if self.delay != 0
-            && wait_for_cancel(
-                self,
-                Path::new(DIR),
-                Path::new(SOCKET),
-                Path::new(NOLOGIN),
-                |left| self.broadcast(left),
-            )?
-        {
-            return Ok(());
+        // Nobody is told about a stop that no init would carry out.
+        if self.request().is_some() {
+            (system.ready)()?;
         }
-        self.broadcast(0);
+        if self.delay != 0
+            && wait_for_cancel(self, &system.dir, &socket, &system.nologin, |left| {
+                (system.broadcast)(self, left)
+            })?
+        {
+            return cancelled();
+        }
+        (system.broadcast)(self, 0);
         match self.request() {
-            Some(line) => bu_initctl::send(line),
-            None => io::stdout().write_all(b"\r\nShutdown cancelled.\r\n"),
+            Some(line) => (system.send)(line),
+            None => cancelled(),
+        }
+    }
+}
+
+fn cancelled() -> io::Result<()> {
+    io::stdout().write_all(b"\r\nShutdown cancelled.\r\n")
+}
+
+/// What a shutdown reaches outside this process.
+struct System {
+    dir: PathBuf,
+    nologin: PathBuf,
+    root: bool,
+    /// Whether an init that takes requests is there.
+    ready: fn() -> io::Result<()>,
+    send: fn(&str) -> io::Result<()>,
+    broadcast: Broadcast,
+}
+type Broadcast = Box<dyn FnMut(&Options, u32)>;
+impl System {
+    fn this() -> Self {
+        Self {
+            dir: DIR.into(),
+            nologin: NOLOGIN.into(),
+            root: bu_sys::user_ids().1 == 0,
+            ready: bu_initctl::ready,
+            send: bu_initctl::send,
+            broadcast: Box::new(Options::broadcast),
         }
     }
 }
@@ -207,7 +252,10 @@ fn wait_for_cancel(
         .create(true)
         .truncate(false)
         .open(dir.join("lock"))?;
-    bu_sys::lock_exclusive(lock.as_fd())?;
+    bu_sys::lock_exclusive(lock.as_fd()).map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => io::Error::other("already running."),
+        _ => error,
+    })?;
     let _ = fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
     use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM};
@@ -257,8 +305,13 @@ fn wait_for_cancel(
             return Ok(true);
         }
         let next = Duration::from_secs(total - u64::from(left - 1) * 60);
-        if bu_sys::screen::poll_input(Some(listener.as_fd()), next.saturating_sub(start.elapsed()))?
-        {
+        let wait = next.saturating_sub(start.elapsed());
+        let asked = match bu_sys::screen::poll_input(Some(listener.as_fd()), wait) {
+            // The signal is looked at above.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => false,
+            result => result?,
+        };
+        if asked {
             let (mut peer, _) = listener.accept()?;
             drop(state);
             peer.write_all(b"1")?;
@@ -277,7 +330,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             bu_diag::print_version("shutdown", env!("CARGO_PKG_VERSION")),
         );
     }
-    let result = Options::parse(args).and_then(|o| o.run());
+    let result = Options::parse(args).and_then(|o| o.run(&mut System::this()));
     if let Some(Usage(message)) = result
         .as_ref()
         .err()

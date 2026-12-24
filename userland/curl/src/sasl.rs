@@ -1,6 +1,6 @@
 //! Logins over SASL (RFC 4422) for the mail protocols: which mechanism to use,
 //! and what it says. Debian's curl has no SCRAM, so this one has none either.
-use super::{login, options::Options, split, talk, trace, Error, Result};
+use super::{split, talk, trace, transfer::Try, Error, Result};
 use bu_http::{
     auth::{base64, unbase64},
     url::{decode, Url},
@@ -53,9 +53,9 @@ pub(crate) struct Login {
     /// The mechanisms that the user leaves.
     allowed: Vec<&'static str>,
     /// What "AUTH=+X" names, which is no mechanism of SASL.
-    pub(crate) own: Option<&'static str>,
-    /// Whether anything but the login of `own` is allowed.
-    pub(crate) sasl: bool,
+    own: Option<&'static str>,
+    /// Whether the protocol can use any login of its own.
+    any: bool,
     host: String,
     port: u16,
     service: &'static str,
@@ -86,20 +86,24 @@ impl Login {
     /// The login of the options or of the URL. `own` are the logins that the
     /// protocol has without SASL, for "AUTH=+X".
     pub(crate) fn read(
-        opts: &Options,
+        this: &Try,
         url: &Url,
         options: Option<&[u8]>,
         service: &'static str,
         own: &[&'static str],
     ) -> Result<Self> {
-        let found = login::find(opts, url)?;
+        let opts = this.opts;
+        let found = this.login(url)?;
         let given = found.is_some();
         let (user, password) = found.unwrap_or_default();
         if user.contains(&0) || password.contains(&0) {
             return Err(talk::URL);
         }
-        let bearer = opts.get("oauth2-bearer").map(<[u8]>::to_vec);
-        let usual: Vec<_> = if bearer.is_some() {
+        // With a token, nothing else serves as a login, even where a redirect
+        // leads to a server that does not get it.
+        let token = opts.get("oauth2-bearer");
+        let bearer = token.filter(|_| this.trusted()).map(<[u8]>::to_vec);
+        let usual: Vec<_> = if token.is_some() {
             BEARERS.to_vec()
         } else {
             NAMES[1..].to_vec()
@@ -108,11 +112,11 @@ impl Login {
             user,
             password,
             given,
+            any: token.is_none(),
             bearer,
             other: opts.get("sasl-authzid").unwrap_or_default().to_vec(),
             allowed: usual.clone(),
             own: None,
-            sasl: true,
             host: String::from_utf8_lossy(&url.host).into_owned(),
             port: url.port,
             service,
@@ -126,7 +130,7 @@ impl Login {
             }
             if std::mem::take(&mut first) {
                 login.allowed.clear();
-                login.sasl = false;
+                login.any = false;
             }
             let plus = value.strip_prefix(b"+");
             let plus = plus.and_then(|word| own.iter().find(|own| own.as_bytes() == word));
@@ -134,9 +138,11 @@ impl Login {
                 login.own = Some(plus);
                 continue;
             }
-            login.sasl = true;
             match known(value) {
-                _ if value == b"*" => login.allowed.extend(&usual),
+                _ if value == b"*" => {
+                    login.allowed.extend(&usual);
+                    login.any = token.is_none();
+                }
                 Some(name) => login.allowed.push(name),
                 None => return Err(talk::URL),
             }
@@ -146,6 +152,20 @@ impl Login {
     /// Whether there is something to prove.
     pub(crate) fn wanted(&self) -> bool {
         self.given || self.allowed.contains(&"EXTERNAL")
+    }
+
+    /// The user and the password, for a login without SASL.
+    pub(crate) fn pair(&self) -> (&[u8], &[u8]) {
+        (&self.user, &self.password)
+    }
+    /// Whether the options leave this login of the protocol's own.
+    pub(crate) fn falls(&self, name: &str) -> bool {
+        self.own.map_or(self.any, |own| own == name)
+    }
+    /// Whether one of the mechanisms that the server offers can serve.
+    pub(crate) fn able(&self, offered: &[&'static str]) -> bool {
+        let fits = |name: &&&str| self.allowed.contains(*name) && self.lacks(name).is_none();
+        offered.iter().any(|name| fits(&name))
     }
 
     /// Prove who the user is with the best mechanism of those that the server
@@ -403,7 +423,7 @@ mod tests {
             other: Vec::new(),
             allowed: Vec::new(),
             own: None,
-            sasl: true,
+            any: true,
             host: host.into(),
             port: 0,
             service,

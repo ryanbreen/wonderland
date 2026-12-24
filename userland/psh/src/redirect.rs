@@ -90,7 +90,7 @@ impl Shell {
             }
             Err((name, error)) => {
                 let reason = if error.get_ref().is_some() {
-                    error.to_string()
+                    bu_diag::file_error(&error)
                 } else {
                     file_error(&error)
                 };

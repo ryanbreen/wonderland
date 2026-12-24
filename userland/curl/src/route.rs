@@ -270,9 +270,14 @@ pub(crate) fn direct(opts: &Options, url: &Url) -> Result<(Vec<u8>, u16)> {
     Ok((url.host.clone(), url.port))
 }
 
-/// The protocols that a list such as "=https" or "-all,http" leaves.
-fn listed(list: &[u8], name: &str) -> bool {
-    let mut allowed = true;
+/// The protocols that a redirect can lead to without --proto-redir. Whoever
+/// writes one is not the user, and most of the others can tell a server on the
+/// network of the user to do something.
+const REDIRECTS: [&str; 4] = ["ftp", "ftps", "http", "https"];
+
+/// The protocols that a list such as "=https" or "-all,http" leaves of those
+/// that are `allowed` without it.
+fn listed(list: &[u8], name: &str, mut allowed: bool) -> bool {
     for entry in list.split(|b| *b == b',') {
         let entry = entry.trim_ascii();
         let (sign, word) = match entry.split_first() {
@@ -289,8 +294,8 @@ fn listed(list: &[u8], name: &str) -> bool {
     allowed
 }
 pub(crate) fn permitted(opts: &Options, name: &str, redirect: bool) -> Result<()> {
-    let fits = |key| opts.get(key).is_none_or(|list| listed(list, name));
-    if fits("proto") && (!redirect || fits("proto-redir")) {
+    let fits = |key, usual| listed(opts.get(key).unwrap_or_default(), name, usual);
+    if fits("proto", true) && (!redirect || fits("proto-redir", REDIRECTS.contains(&name))) {
         return Ok(());
     }
     let place = if redirect { " (in redirect)" } else { "" };
@@ -326,8 +331,8 @@ fn protocols() {
         ("=bogus", false, false),
         ("ftp", true, true),
     ] {
-        assert_eq!(listed(list.as_bytes(), "http"), http, "{list}");
-        assert_eq!(listed(list.as_bytes(), "https"), https, "{list}");
+        assert_eq!(listed(list.as_bytes(), "http", true), http, "{list}");
+        assert_eq!(listed(list.as_bytes(), "https", true), https, "{list}");
     }
 }
 #[test]

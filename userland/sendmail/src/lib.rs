@@ -223,7 +223,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv.skip(1)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("sendmail: {e}");
+            eprintln!("sendmail: {}", bu_diag::file_error(&e));
             ExitCode::from(match e.kind() {
                 io::ErrorKind::InvalidInput => 64,
                 io::ErrorKind::Other => 69,

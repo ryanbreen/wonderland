@@ -33,6 +33,9 @@ Use \-T to drop form feeds too.
 .B \-F
 End each formatted page with a form feed instead of blank lines.
 .TP
+.B \-\-pages=FIRST[:LAST], +FIRST[:LAST]
+Print only the pages from FIRST to LAST, or to the last page.
+.TP
 .B \-n[SEP[DIGITS]]
 Prefix lines with a decimal number. The defaults are a tab separator
 and a five-digit field. Use \-N N to start at N.
@@ -45,9 +48,30 @@ Add \-a to fill rows across the page.
 Print files side by side, sharing one line number per row. Dashes given more
 than once take turns reading lines from standard input.
 .TP
+.B \-s[CHAR]
+Put CHAR, or a tab, between columns and let them take the room they need.
+With \-w the columns keep their width.
+.TP
+.B \-S[STRING]
+Put STRING between columns that keep their width. Without STRING they touch.
+.TP
+.B \-J
+Let full lines run on, without cutting or aligning columns.
+.TP
+.B \-c, \-v
+Show control characters as ^X, and other bytes that are not printable ASCII in
+octal, such as \e303. With \-v control characters are in octal too.
+.TP
 .B \-w N
 Use width N for headings and multiple columns. The default is 72.
 Use \-W N to limit a single column too.
 .TP
 .B \-r
 Suppress messages for inputs that cannot be opened.
+.SH LIMITS
+In every locale pr counts the columns that UTF\-8 text takes on a terminal. The pr
+of GNU Coreutils 9.7 gives the bytes of characters outside ASCII no width, so its
+columns do not line up after such text.
+.PP
+With both \-J and \-n, a tab follows each number. The GNU program can write
+spaces there from the second column on.

@@ -28,3 +28,6 @@ libbreenix = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bu-case = { path = "../bu-case" }

@@ -414,6 +414,9 @@
     {"id": "modifier-listed", "argv": ["-j", "-o", "pid"], "source": "gnu"},
     {"id": "threads-both", "argv": ["-L", "-T"], "source": "gnu"},
     {"id": "threads-mixed", "argv": ["m", "H"], "source": "gnu"},
-    {"id": "list-and-more", "argv": ["L", "u"], "source": "gnu"}
+    {"id": "list-and-more", "argv": ["L", "u"], "source": "gnu"},
+    {"id": "unknown-capabilities", "argv": ["-o", "pcap"], "source": "gnu"},
+    {"id": "unknown-container", "argv": ["-eo", "pid,docker"], "source": "gnu"},
+    {"id": "unfilled", "argv": ["-o", "machine,seat,alarm,tmout", "-p", "99999999"], "source": "gnu"}
   ]
 }

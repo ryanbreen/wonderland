@@ -235,7 +235,7 @@ impl Call<'_> {
     }
     /// Run the mailer from a process that has nothing else to do.
     fn deliver(&self, mut command: Command, message: &[u8]) -> Result<(), String> {
-        let text = |e: io::Error| e.to_string();
+        let text = |e: io::Error| bu_diag::file_error(&e);
         // Away from the keys of the caller's terminal, and from the caller's
         // open files and directory. Whoever reads what sudo prints waits for
         // the last writer to go.

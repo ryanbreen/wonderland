@@ -1,10 +1,9 @@
-//! setvtrgb(8): load the 16 console colours with PIO_CMAP (Breenix's K58;
-//! ioctl_kd(2) gives the 48-byte record, red, green, and blue for each
-//! colour in turn). The colours come from `vga`, a file, or standard input,
-//! in the decimal or the hexadecimal form setvtrgb(8) describes. The file is
-//! read before the console is looked up. How the reference reads each form
-//! and words each error is recorded in suite/README.md; the parser below
-//! follows those observations.
+//! setvtrgb(8): load the 16 console colours with PIO_CMAP (ioctl_kd(2) gives
+//! the 48-byte record, red, green, and blue for each colour in turn). The
+//! colours come from `vga`, a file, or standard input, in the decimal or the
+//! hexadecimal form setvtrgb(8) describes. The file is read before the console
+//! is looked up. How the reference reads each form and words each error is
+//! recorded in suite/README.md; the parser below follows those observations.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Spec};
 use bu_sys::console::{self, PALETTE};
@@ -323,7 +322,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         // The console lookup's own words carry no command name.
         Err(e) => {
-            let _ = writeln!(err, "{e}");
+            let _ = writeln!(err, "{}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

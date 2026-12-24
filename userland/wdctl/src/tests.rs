@@ -219,7 +219,7 @@ fn the_default_device_is_watchdog0_then_watchdog() {
 
 #[test]
 fn a_device_without_sysfs_cannot_be_read() {
-    // Breenix's /dev/watchdog before its watchdog class lands in sysfs.
+    // A machine such as Breenix, with /dev/watchdog but no watchdog class in sysfs.
     let mut bare = Fake::default().device("/dev/watchdog", Some((10, 130)));
     let expected = (1, String::new(), "wdctl: cannot read information about /dev/watchdog: No such file or directory\n".into());
     assert_eq!(call(&mut bare, &[]), expected);

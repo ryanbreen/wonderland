@@ -1,0 +1,5 @@
+{prog}: invalid argument ‘x’ for ‘--format’
+Valid arguments are:
+  - ‘roff’
+  - ‘tex’
+Try '{prog} --help' for more information.

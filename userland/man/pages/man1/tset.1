@@ -1,26 +1,45 @@
 .TH TSET 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-tset \- select a terminal type and initialize its settings
+tset \- select a terminal type and initialize the terminal
 .SH SYNOPSIS
 .B tset [OPTION]... [TERM]
 .SH DESCRIPTION
-Set terminal modes and window size for the selected terminal. Supply TERM
-explicitly to choose the type.
+Set the control keys and the window size, and send the strings that initialize
+this kind of terminal to standard error. They come from the description of TERM,
+or of $TERM, in the terminfo database. reset(1) does the same and restores the
+modes first.
+.PP
+The terminal is the first of standard error, standard output, standard input,
+and /dev/tty that is one. An unknown terminal type is asked for.
 .SH OPTIONS
 .TP
-.B \-q, \-, \-r, \-s
-Query without setup using -q or a lone dash. Use -r for a report on
-standard error or -s to print a TERM assignment.
+.B \-q, \-
+Print the terminal type that would be used, and change nothing.
 .TP
-.B \-c, \-w, \-I, \-Q
-Select mode or size setup. Skip display initialization with -I or omit
-control key reports with -Q.
+.B \-r, \-s
+Report the terminal type on standard error with -r. Print a shell command that
+sets TERM with -s, in the syntax of csh when $SHELL ends in csh.
+.TP
+.B \-c, \-w
+Set only the modes and the keys, or only the window size, which is set when the
+terminal gives none. Without either option, both are set.
+.TP
+.B \-I, \-Q
+Send no strings with -I. Do not report the keys with -Q.
 .TP
 .B \-e KEY, \-i KEY, \-k KEY
-Choose erase, interrupt and line kill characters.
+Choose the erase, interrupt, and line kill keys, as a character or as ^X. A key
+that is left out is ^H, ^C, or ^U.
 .TP
-.B \-m MAP
-Map a terminal type with [TYPE:]TERM. Serial speed tests are unavailable.
+.B \-m [TYPE:]TERM
+When $TERM is TYPE, or whatever it is without TYPE, use TERM instead. The first
+that applies counts. A question mark before TERM asks, and offers TERM.
+.TP
+.B \-V
+Print the version.
+.SH LIMITS
+A -m mapping by line speed is an error. The delays that some old terminals ask
+for are not sent, and a program that a description names (iprog) is not run.
 .SH EXAMPLE
 .EX
 tset -q

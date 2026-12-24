@@ -1,11 +1,11 @@
 //! resizecons(8): change the size of the consoles. The kernel learns the new
-//! rows and columns through VT_RESIZE (Breenix's K60), which on Breenix also
-//! lays the consoles out again and tells their programs (SIGWINCH), so
-//! nothing else is needed there. Elsewhere VT_RESIZE changes only the
-//! kernel's idea of the size: the reference first programs the video card
-//! from a videomode file COLSxROWS that restoretextmode(8) wrote. Wonderland
-//! does not program video cards, so there it looks for the file as the
-//! reference does and then leaves the console as it is.
+//! rows and columns through VT_RESIZE, which on Breenix also lays the consoles
+//! out again and tells their programs (SIGWINCH), so nothing else is needed
+//! there. Elsewhere VT_RESIZE changes only the kernel's idea of the size: the
+//! reference first programs the video card from a videomode file COLSxROWS that
+//! restoretextmode(8) wrote. Wonderland does not program video cards, so there
+//! it looks for the file as the reference does and then leaves the console as
+//! it is.
 //!
 //! The operands are read as the reference reads them (suite/README.md):
 //! COLSxROWS splits at the first x, each side read as atoi(3) reads it, and
@@ -173,7 +173,7 @@ pub fn resize<C: Consoles>(
         (None, Some(open)) => match open() {
             Ok(consoles) => consoles,
             // The console lookup's own words carry no command name.
-            Err(e) => return failed(e.to_string()),
+            Err(e) => return failed(bu_diag::file_error(&e)),
         },
         // -lines found no console, so its columns were 0 and refused above.
         (None, None) => unreachable!("-lines without a console has no columns"),

@@ -63,6 +63,10 @@ pub(crate) fn find(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>
         let (user, secret) = split(user, b':');
         return Ok(Some((user.to_vec(), secret.to_vec())));
     }
+    unasked(opts, url)
+}
+/// The same without -u: what the URL or the .netrc file has.
+fn unasked(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let own = url.login.as_deref().map(|login| {
         let decode = bu_http::url::decode;
         let (user, secret) = split(login, b':');
@@ -102,6 +106,13 @@ pub(crate) fn beyond(opts: &Options, url: &Url) -> Result<Option<Login>> {
         return login(opts, url);
     }
     Ok(None)
+}
+/// The same for a server of another protocol, where a URL can have a login.
+pub(crate) fn other(opts: &Options, url: &Url) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+    match opts.has("location-trusted") {
+        true => find(opts, url),
+        false => unasked(opts, url),
+    }
 }
 fn made(found: Option<(Vec<u8>, Vec<u8>)>) -> Result<Option<Login>> {
     let Some((user, secret)) = found else {

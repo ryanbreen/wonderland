@@ -211,7 +211,7 @@ pub fn run<K: Kernel>(args: &[OsString], kernel: &mut K, out: &mut dyn Write, er
         };
         let written = if print_pid { writeln!(out, "{pid}:{inode}") } else { writeln!(out, "{inode}") };
         if let Err(e) = written {
-            return fail(format!("write error: {}", bu_diag::file_error(&e)));
+            return fail(bu_diag::write_error(&e));
         }
     }
     0

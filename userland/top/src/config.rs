@@ -1,5 +1,6 @@
 //! top(1) §6 paths, precedence and inspect records. The settings encoding
-//! is this program's own. No rc input is interpreted as a sequence of keys.
+//! is private to Wonderland, so it has a file of its own and the reference's file
+//! is never written. No rc input is interpreted as a sequence of keys.
 use super::{delay, number, parse_with, window, Options, Predicate, Window};
 use std::{
     env, fs,
@@ -9,22 +10,30 @@ use std::{
     time::Duration,
 };
 
-fn personal() -> Option<PathBuf> {
-    let home = env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
-    if let Some(old) = home
-        .as_ref()
-        .map(|p| p.join(".toprc"))
-        .filter(|p| p.is_file())
-    {
-        return Some(old);
+/// Where a user's settings are.
+#[derive(Default)]
+pub(super) struct Personal {
+    /// This top's own file, which W writes.
+    pub own: Option<PathBuf>,
+    /// The reference's file. Its inspect entries, which are written by hand, count
+    /// while there is no file of our own.
+    pub reference: Option<PathBuf>,
+}
+impl Personal {
+    fn find() -> Self {
+        let absolute = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let home = absolute("HOME");
+        let config = absolute("XDG_CONFIG_HOME").or_else(|| Some(home.as_ref()?.join(".config")));
+        let old = home.map(|p| p.join(".toprc")).filter(|p| p.is_file());
+        Self {
+            own: config.as_ref().map(|p| p.join("wonderland/toprc")),
+            reference: old.or_else(|| Some(config?.join("procps/toprc"))),
+        }
     }
-    let dir = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| Some(home?.join(".config")))?;
-    Some(dir.join("procps/toprc"))
 }
 
 impl Options {
@@ -38,18 +47,22 @@ impl Options {
     }
 
     pub fn startup(args: &[&[u8]], privileged: bool) -> Result<Self, Vec<u8>> {
-        Self::load(args, personal(), Path::new("/etc"), privileged)
+        Self::load(args, Personal::find(), Path::new("/etc"), privileged)
     }
     pub(super) fn load(
         args: &[&[u8]],
-        path: Option<PathBuf>,
+        personal: Personal,
         etc: &Path,
         privileged: bool,
     ) -> Result<Self, Vec<u8>> {
         let mut o = Self::defaults();
         if !matches!(args, [b"-A" | b"--apply-defaults"]) {
             let default = etc.join("topdefaultrc");
-            for source in path.iter().chain([&default]) {
+            for source in [&personal.own, &personal.reference]
+                .into_iter()
+                .flatten()
+                .chain([&default])
+            {
                 if let Ok(bytes) = fs::read(source) {
                     o = Self::decode(&bytes).ok_or_else(|| {
                         [
@@ -62,7 +75,7 @@ impl Options {
                 }
             }
         }
-        o.path = path;
+        o.path = personal.own;
         if !privileged {
             if let Ok(raw) = fs::read(etc.join("toprc")) {
                 // top(1) §6d permits trailing comments on both lines.
@@ -79,7 +92,8 @@ impl Options {
         }
         parse_with(args, o)
     }
-    pub fn save(&self) -> io::Result<()> {
+    /// Write the settings, and return where they are.
+    pub fn save(&self) -> io::Result<&Path> {
         let path = self.path.as_deref().ok_or(io::ErrorKind::NotFound)?;
         let dir = path.parent().ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(dir)?;
@@ -98,7 +112,7 @@ impl Options {
             let _ = fs::remove_file(temp);
             return Err(e);
         }
-        Ok(())
+        Ok(path)
     }
     fn encode(&self) -> Vec<u8> {
         let mut out = format!(
