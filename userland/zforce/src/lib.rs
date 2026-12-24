@@ -34,7 +34,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("missing file operand", 1);
     }
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         for name in parsed.operands {
             match restore(Path::new(name)) {
                 Ok(Some(dst)) => {

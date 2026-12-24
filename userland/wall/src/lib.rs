@@ -333,7 +333,7 @@ fn run(
             let open = |record: &db::Record| tty::terminal(record, true).map(|(file, _)| file);
             let timeout = Duration::from_secs(seconds.into());
             for e in broadcast(&records, open, &bytes, timeout) {
-                writeln!(io::stderr(), "wall: {e}")?;
+                writeln!(io::stderr(), "wall: {}", bu_sys::errno::reason(&e))?;
             }
             Ok(())
         },

@@ -10,3 +10,6 @@ bu-crc = { path = "../bu-crc" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bu-case = { path = "../bu-case" }

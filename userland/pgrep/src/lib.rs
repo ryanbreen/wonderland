@@ -190,7 +190,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         // The reader, such as head(1), has enough.
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("{name}: {e}");
+            eprintln!("{name}: {}", bu_diag::file_error(&e));
             ExitCode::from(if all {
                 1
             } else if e.kind() == io::ErrorKind::InvalidInput {

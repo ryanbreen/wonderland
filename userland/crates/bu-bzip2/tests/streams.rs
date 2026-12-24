@@ -77,3 +77,13 @@ fn bounded_runs_and_periodic_blocks() {
     decode(&stream[..], &mut out, &mut Meter::default()).unwrap();
     assert_eq!(out, data);
 }
+
+#[test]
+fn damaged_streams_end_within_their_steps() {
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bzip2/suite");
+    for (case, bytes) in bu_case::damaged(suite).unwrap() {
+        let mut meter = Meter::limited(case.fuzz.unwrap().steps);
+        let error = decode(&bytes[..], std::io::sink(), &mut meter).unwrap_err();
+        assert!(!matches!(error, DecodeError::Limit), "{}", case.id);
+    }
+}

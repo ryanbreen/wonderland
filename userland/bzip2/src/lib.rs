@@ -247,7 +247,19 @@ impl Options {
                 Status::Success
             }
             Err(DecodeError::Io(e)) => {
-                self.message(&[name, b": ", file_error(&e).as_bytes()]);
+                let target = target.unwrap_or(b"(stdout)");
+                eprintln!();
+                self.message(&[
+                    b"I/O or other error, bailing out.  Possible reason follows.\nbzip2: ",
+                    file_error(&e).as_bytes(),
+                    b"\n\tInput file = ",
+                    name,
+                    b", output file = ",
+                    target,
+                ]);
+                if target != b"(stdout)" {
+                    self.message(&[b"Deleting output file ", target, b", if it exists."]);
+                }
                 Status::FileError
             }
             Err(DecodeError::Randomised) => {
@@ -324,7 +336,7 @@ impl Options {
             Err(e) => return self.open_error(name, e),
         };
         if !replace {
-            return self.stream(Some(name), None, input, io::stdout().lock());
+            return self.stream(Some(name), None, input, bu_sys::Stdout);
         }
         let Some(dest) = self.output(path) else {
             return Status::FileError;
@@ -514,7 +526,7 @@ impl Options {
                 return 1;
             }
             return self
-                .stream(None, None, io::stdin().lock(), io::stdout().lock())
+                .stream(None, None, io::stdin().lock(), bu_sys::Stdout)
                 .code();
         }
         let mut status = Status::Success;
@@ -612,10 +624,6 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
-    let limit = env::var_os("BTEST_STEP_LIMIT")
-        .as_deref()
-        .and_then(OsStr::to_str)
-        .and_then(|s| s.parse().ok());
     let mut opts = Options {
         name,
         version,
@@ -632,14 +640,11 @@ pub fn run_with_args(
         keep: false,
         small: false,
         level: 9,
-        meter: limit.map(Meter::limited).unwrap_or_default(),
+        meter: Meter::default(),
     };
     let status = opts.process(argv);
     if opts.mode == Mode::Test && !opts.quiet && status == 2 {
         eprintln!("\n{RECOVERY}");
-    }
-    if limit.is_some() {
-        eprintln!("BTEST_STEPS={}", opts.meter.steps);
     }
     status.into()
 }

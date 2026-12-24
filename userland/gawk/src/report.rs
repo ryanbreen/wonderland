@@ -17,7 +17,7 @@ use Value::*;
 /// Write to a file, or to standard output for "-".
 pub(super) fn write(path: &OsStr, text: &[u8]) -> Result<(), String> {
     if path == "-" || path == "/dev/stdout" {
-        return bu_io::stdout(|out| out.write_all(text))
+        return bu_diag::stdout(|out| out.write_all(text))
             .map_err(|e| bu_diag::file_error(&e).to_string());
     }
     fs::write(path, text).map_err(|e| {

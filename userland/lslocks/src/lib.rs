@@ -339,9 +339,9 @@ fn run(parsed: Parsed) -> Result<(), OsString> {
     }
     let proc = Proc::new("/");
     let data =
-        read(&proc.procfs().join("locks"), 1 << 20).map_err(|e| format!("/proc/locks: {e}"))?;
+        read(&proc.procfs().join("locks"), 1 << 20).map_err(|e| format!("/proc/locks: {}", bu_diag::file_error(&e)))?;
     report(&data, &proc, &options, &cols, &mut io::stdout().lock())
-        .map_err(|e| e.to_string().into())
+        .map_err(|e| bu_diag::file_error(&e).into())
 }
 
 const HELP: &str = "Usage: lslocks [OPTIONS]
@@ -372,7 +372,7 @@ const OPTIONS: &[Spec] = &[
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        eprintln!("lslocks: {e}");
+        eprintln!("lslocks: {}", bu_diag::file_error(&e));
         return ExitCode::FAILURE;
     }
     let diag = bu_diag::Diagnostics("lslocks");

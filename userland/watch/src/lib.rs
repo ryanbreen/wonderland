@@ -239,7 +239,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(Some((opts, words))) => match run(opts, &words) {
             Ok(n) => ExitCode::from(n),
             Err(e) => {
-                eprintln!("watch: {e}");
+                eprintln!("watch: {}", bu_diag::file_error(&e));
                 ExitCode::from(2)
             }
         },

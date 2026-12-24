@@ -29,6 +29,8 @@ pub fn compile(pattern: &[u8]) -> Result<Regex> {
         widths: vec![None],
         highest_ref: 0,
     };
+    // The text is UTF-8 in any case.
+    let _ = p.eat("(*UTF8)") || p.eat("(*UTF)");
     let mut branches = p.branches()?;
     if !p.rest.is_empty() {
         return Err(Syntax("unmatched closing parenthesis"));
@@ -160,6 +162,17 @@ impl<'a> Parser<'a> {
         self.rest = &self.rest[i + 1..];
         Ok(s)
     }
+    /// Drop a comment, if one is next and it ends.
+    fn comment(&mut self) -> bool {
+        let Some(text) = self.rest.strip_prefix(b"(?#") else {
+            return false;
+        };
+        let end = text.iter().position(|&b| b == b')');
+        if let Some(end) = end {
+            self.rest = &text[end + 1..];
+        }
+        end.is_some()
+    }
     // Quoting changes tokenization, so a following quantifier still binds
     // just the last quoted character. Extended mode never strips class text.
     fn skip(&mut self, in_class: bool) {
@@ -170,6 +183,7 @@ impl<'a> Parser<'a> {
                 break;
             } else if self.eat("\\Q") {
                 self.quoted = true
+            } else if !in_class && self.comment() {
             } else if !in_class && self.flags.x {
                 while self
                     .rest
@@ -184,7 +198,11 @@ impl<'a> Parser<'a> {
                         .splitn(2, |&b| b == b'\n')
                         .nth(1)
                         .unwrap_or_default()
-                } else if !self.rest.starts_with(b"\\Q") && !self.rest.starts_with(b"\\E") {
+                } else if ![b"\\Q".as_slice(), b"\\E", b"(?#"]
+                    .iter()
+                    .any(|next| self.rest.starts_with(next))
+                    || self.rest.starts_with(b"(?#") && !self.rest.contains(&b')')
+                {
                     break;
                 }
             } else {
@@ -302,8 +320,21 @@ impl<'a> Parser<'a> {
         let mut atomic = false;
         let mut capture = true;
         let mut name = None;
+        if self.rest.first() == Some(&b'*') && self.rest.get(1).is_some_and(u8::is_ascii_alphabetic) {
+            return Err(Syntax("(*VERB) items are not supported"));
+        }
         if self.eat("?") {
             capture = false;
+            // What the original has and this matcher has not.
+            match self.rest {
+                [b'R' | b'&' | b'0'..=b'9', ..] | [b'P', b'>', ..] | [b'+' | b'-', b'0'..=b'9', ..] => {
+                    return Err(Syntax("recursion and subroutine calls are not supported"))
+                }
+                [b'(', ..] => return Err(Syntax("conditional groups are not supported")),
+                [b'|', ..] => return Err(Syntax("branch reset groups are not supported")),
+                [b'#', ..] => return Err(Syntax("missing ) after (?# comment")),
+                _ => {}
+            }
             if self.eat("P=") {
                 let s = self.until(')')?;
                 return self.reference(s).map(Some);
@@ -444,7 +475,15 @@ impl<'a> Parser<'a> {
             'A' | 'G' | 'Z' | 'z' | 'b' | 'B' => Ok(Atom::Anchor(c, false)),
             'K' if self.assertions == 0 => Ok(Atom::Reset),
             'R' => Ok(Atom::Newline),
-            'N' => Ok(self.single(Part::Kind('n'))),
+            'N' if !self.rest.starts_with(b"{")
+                || self.rest.get(1).is_some_and(|b| b.is_ascii_digit() || b", ".contains(b)) =>
+            {
+                Ok(self.single(Part::Kind('n')))
+            }
+            '1'..='7' if self.octal(start) => {
+                let part = self.escaped_part(c)?;
+                Ok(self.single(part))
+            }
             '1'..='9' => {
                 while self.rest.first().is_some_and(u8::is_ascii_digit) {
                     self.rest = &self.rest[1..];
@@ -472,6 +511,13 @@ impl<'a> Parser<'a> {
             }
         }
     }
+    /// Whether digits after a backslash are a character's number and not a group's: two
+    /// or more of them, with fewer groups than that before them.
+    fn octal(&self, digits: &[u8]) -> bool {
+        let len = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+        let number = syntax(&digits[..len]).ok().and_then(|s| s.parse().ok());
+        len > 1 && number.unwrap_or(usize::MAX) >= self.widths.len()
+    }
     fn single(&self, part: Part) -> Atom {
         Atom::Char(Set {
             parts: vec![part],
@@ -489,6 +535,33 @@ impl<'a> Parser<'a> {
             'r' => '\r',
             'f' => '\x0c',
             'e' => '\x1b',
+            'N' if self.eat("{U+") => {
+                let scalar = u32::from_str_radix(self.until('}')?, 16).ok();
+                let scalar = scalar.and_then(char::from_u32);
+                scalar.ok_or(Syntax("invalid code point"))?
+            }
+            'F' | 'L' | 'l' | 'N' | 'U' | 'u' => {
+                return Err(Syntax("PCRE2 does not support \\F, \\L, \\l, \\N{name}, \\U, or \\u"))
+            }
+            'c' => {
+                let c = self.bump()?;
+                if !c.is_ascii() || c.is_ascii_control() {
+                    return Err(Syntax("\\c must be followed by a printable ASCII character"));
+                }
+                char::from(c.to_ascii_uppercase() as u8 ^ 0x40)
+            }
+            // Up to three octal digits.
+            '1'..='7' => {
+                let mut value = c as u32 - '0' as u32;
+                for _ in 0..2 {
+                    let Some(digit @ b'0'..=b'7') = self.rest.first() else {
+                        break;
+                    };
+                    value = value * 8 + u32::from(digit - b'0');
+                    self.rest = &self.rest[1..];
+                }
+                char::from_u32(value).ok_or(Syntax("invalid code point"))?
+            }
             'x' | 'o' | '0' => {
                 let radix = if c == 'x' { 16 } else { 8 };
                 let digits = if c != '0' && self.eat("{") {

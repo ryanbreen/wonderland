@@ -14,6 +14,10 @@ Leave tabs after the first nonblank unchanged.
 .B \-t LIST
 Give one spacing or a list of increasing stops. End with /N to continue at
 multiples of N or +N to measure from the last stop.
+.SH LIMITS
+In every locale expand counts the columns that UTF\-8 text takes on a terminal, so
+that the text after a tab lines up. The expand of GNU Coreutils 9.7 counts each
+byte as a column, and puts in fewer spaces after accented or East Asian text.
 .SH EXAMPLE
 .EX
 expand -t 4 source

@@ -232,7 +232,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         paths.push((input, result));
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             for (input, result) in paths {
                 listing.print(out, input, &result)?;
             }

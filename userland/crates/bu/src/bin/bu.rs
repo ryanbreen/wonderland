@@ -252,7 +252,7 @@ fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::
 
 fn report(result: io::Result<()>) -> ExitCode {
     if let Err(error) = result {
-        let _ = writeln!(io::stderr(), "bu: {error}");
+        let _ = writeln!(io::stderr(), "bu: {}", bu_diag::file_error(&error));
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

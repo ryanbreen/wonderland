@@ -39,3 +39,10 @@ Indent report lines with a tab.
 .TP
 .B \-a, \-\-text
 Compare binary input as lines.
+.TP
+.B \-\-diff\-program=PROGRAM
+Find the changes with PROGRAM, which must list them as diff does. It is run
+once for each of the two comparisons, as PROGRAM [\-a] [\-\-strip\-trailing\-cr]
+\-\-horizon\-lines=100 \-\- FILE FILE. In place of a pipe or another FILE that
+can be read only once, PROGRAM gets a temporary copy, where the original can
+wait forever. A list that does not fit the files is refused.

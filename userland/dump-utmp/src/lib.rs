@@ -188,13 +188,13 @@ pub fn run(args: &[OsString], zone: &Zone, out: &mut dyn Write, err: &mut dyn Wr
             left -= 1;
             let written = if raw { out.write_all(record) } else { out.write_all(&line(&Record::decode(record, layout), zone)) };
             if let Err(e) = written {
-                return fail(err, format_args!("write error: {}", bu_diag::file_error(&e)));
+                return fail(err, bu_diag::write_error(&e));
             }
         }
     }
     match out.flush() {
         Ok(()) => 0,
-        Err(e) => fail(err, format_args!("write error: {}", bu_diag::file_error(&e))),
+        Err(e) => fail(err, bu_diag::write_error(&e)),
     }
 }
 

@@ -27,11 +27,10 @@ fn non_utf8_names_keep_their_bytes() {
     assert_eq!(quoted_name(ShellEscape, name), br"'child'$'\377'");
 }
 
-fn kind(m: &Metadata) -> (&'static str, &'static str) {
-    let mode = m.mode();
-    let t = m.file_type();
-    if t.is_dir() {
-        (
+/// The key of a file's color, and its mark.
+fn kind(mode: u32) -> (&'static str, &'static str) {
+    match mode & KIND {
+        DIRECTORY => (
             match mode & 0o1002 {
                 0o1002 => "tw",
                 0o1000 => "st",
@@ -39,30 +38,16 @@ fn kind(m: &Metadata) -> (&'static str, &'static str) {
                 _ => "di",
             },
             "/",
-        )
-    } else if t.is_symlink() {
-        ("ln", "@")
-    } else if t.is_socket() {
-        ("so", "=")
-    } else if t.is_fifo() {
-        ("pi", "|")
-    } else if t.is_char_device() {
-        ("cd", "")
-    } else if t.is_block_device() {
-        ("bd", "")
-    } else if mode & 0o111 != 0 {
-        (
-            if mode & 0o4000 != 0 {
-                "su"
-            } else if mode & 0o2000 != 0 {
-                "sg"
-            } else {
-                "ex"
-            },
-            "*",
-        )
-    } else {
-        ("fi", "")
+        ),
+        SYMLINK => ("ln", "@"),
+        0o140000 => ("so", "="),
+        0o010000 => ("pi", "|"),
+        0o020000 => ("cd", ""),
+        0o060000 => ("bd", ""),
+        _ if mode & 0o111 == 0 => ("fi", ""),
+        _ if mode & 0o4000 != 0 => ("su", "*"),
+        _ if mode & 0o2000 != 0 => ("sg", "*"),
+        _ => ("ex", "*"),
     }
 }
 
@@ -79,15 +64,53 @@ impl Cell {
 }
 
 impl Listing<'_> {
+    /// What starts a terminal's link to a file, with every symbolic link in
+    /// the path followed. None without --hyperlink.
+    pub(super) fn link_start(&self, path: &Path) -> Option<Vec<u8>> {
+        use std::os::unix::ffi::OsStrExt;
+        if !self.o.hyperlink {
+            return None;
+        }
+        let mut path = std::path::absolute(path).ok()?;
+        // The last name may be missing, or be a link to a missing one.
+        for _ in 0..40 {
+            if let Ok(found) = fs::canonicalize(&path) {
+                path = found;
+                break;
+            }
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                break;
+            };
+            let parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.into());
+            path = match fs::read_link(&path) {
+                Ok(target) => parent.join(target),
+                Err(_) => {
+                    path = parent.join(name);
+                    break;
+                }
+            };
+        }
+        let mut start = b"\x1b]8;;file://".to_vec();
+        start.extend_from_slice(self.host.as_encoded_bytes());
+        for &b in path.as_os_str().as_bytes() {
+            if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+                start.push(b)
+            } else {
+                let _ = write!(start, "%{b:02X}");
+            }
+        }
+        start.push(b'\x07');
+        Some(start)
+    }
     fn name(
         &mut self,
         c: &mut Cell,
         name: &std::ffi::OsStr,
-        m: Option<&Metadata>,
+        mode: Option<u32>,
         entry: Option<&Entry>,
     ) {
         let path = entry.map(|e| e.path.as_path());
-        let (key, mark) = m.map_or(("mi", ""), kind);
+        let (key, mark) = mode.map_or(("mi", ""), kind);
         let mut quoted = quoted_name(self.o.quote, name);
         if self.o.mask {
             quoted = quoted
@@ -98,27 +121,19 @@ impl Listing<'_> {
                 .into_bytes()
         }
         let mut color = key;
-        if key == "ln" && self.link_target {
-            color = entry
+        if key == "ln" && self.check_links {
+            let target = entry
                 .and_then(|e| e.link.as_deref())
-                .and_then(|link| link.meta.as_ref())
-                .map_or("or", |m| kind(m).0);
+                .and_then(|link| link.meta.as_ref());
+            color = match target {
+                None if self.orphan_color => "or",
+                Some(m) if self.link_target => kind(m.mode()).0,
+                _ => color,
+            };
         }
-        let link = path
-            .filter(|_| self.o.hyperlink)
-            .and_then(|p| std::path::absolute(p).ok());
-        if let Some(p) = &link {
-            use std::os::unix::ffi::OsStrExt;
-            c.append(b"\x1b]8;;file://", 0);
-            c.append(self.host.as_encoded_bytes(), 0);
-            for &b in p.as_os_str().as_bytes() {
-                if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
-                    c.bytes.push(b)
-                } else {
-                    let _ = write!(c.bytes, "%{b:02X}");
-                }
-            }
-            c.append(b"\x07", 0);
+        let link = path.and_then(|p| self.link_start(p));
+        if let Some(start) = &link {
+            c.append(start, 0);
         }
         let painted = self.colors.paint(color, &quoted);
         if self.o.dired && path.is_some() {
@@ -143,9 +158,43 @@ impl Listing<'_> {
             c.append(mark.as_bytes(), mark.len())
         }
     }
+    /// The fields of a file that cannot be looked at.
+    fn unknown(&self, mode: u32) -> Vec<(OsString, bool)> {
+        let o = self.o;
+        let long = o.format == Format::Long;
+        let mut fields = Vec::new();
+        let mut unknown = |shown: bool, left: bool| {
+            if shown {
+                fields.push(("?".into(), left));
+            }
+        };
+        unknown(o.inode, false);
+        unknown(o.show_blocks, false);
+        unknown(long, false);
+        unknown(long, false);
+        unknown(long && o.owner, true);
+        unknown(long && o.group, true);
+        unknown(long && o.author, true);
+        unknown(o.context, true);
+        unknown(long, false);
+        if long {
+            fields[usize::from(o.inode) + usize::from(o.show_blocks)] = (
+                format!("{}?????????", &bu_sys::mode_string(mode)[..1]).into(),
+                true,
+            );
+            // The space that the time of the epoch takes, with ? at its end.
+            let epoch = Timestamp::new(0, 0).ok();
+            let text = epoch.and_then(|t| self.time_text(t)).unwrap_or_default();
+            let room = width(text.as_encoded_bytes());
+            fields.push((format!("{:>room$}", "?").into(), true));
+        }
+        fields
+    }
     fn fields(&self, e: &Entry) -> Vec<(OsString, bool)> {
         let o = self.o;
-        let m = &e.meta;
+        let Some(m) = &e.meta else {
+            return self.unknown(e.mode);
+        };
         let mut fields = Vec::new();
         if o.inode {
             fields.push((m.ino().to_string().into(), false))
@@ -193,44 +242,37 @@ impl Listing<'_> {
                 o.size.format(m.len().into())
             };
             fields.push((size.into(), false));
-            let time = e
-                .timestamp(o.time)
-                .and_then(|t| {
-                    if let Some(raw) = o.style.as_ref().filter(|s| s.to_str().is_none()) {
-                        use std::os::unix::ffi::OsStringExt;
-                        let fmt = raw.as_encoded_bytes().strip_prefix(b"+")?;
-                        let mut formats = fmt.splitn(2, |&b| b == b'\n');
-                        let old = formats.next()?;
-                        // Same half-year interval as TimeStyle, including subsecond boundaries.
-                        let age = (i128::from(self.now.seconds()) - i128::from(t.seconds()))
-                            * 1_000_000_000
-                            + i128::from(self.now.nanoseconds())
-                            - i128::from(t.nanoseconds());
-                        let recent = (0..15_778_476_000_000_000).contains(&age);
-                        let pattern = if recent {
-                            formats.next().unwrap_or(old)
-                        } else {
-                            old
-                        };
-                        let mut value = Vec::new();
-                        for chunk in pattern.utf8_chunks() {
-                            value.extend_from_slice(
-                                self.zone.format(t, chunk.valid()).ok()?.as_bytes(),
-                            );
-                            value.extend_from_slice(chunk.invalid());
-                        }
-                        Some(OsString::from_vec(value))
-                    } else {
-                        self.style
-                            .format(&self.zone, t, self.now)
-                            .ok()
-                            .map(Into::into)
-                    }
-                })
-                .unwrap_or_else(|| "-".into());
+            let time = e.timestamp(o.time).and_then(|t| self.time_text(t));
+            let time = time.unwrap_or_else(|| "-".into());
             fields.push((time, true))
         }
         fields
+    }
+    fn time_text(&self, t: Timestamp) -> Option<OsString> {
+        let Some(raw) = self.o.style.as_ref().filter(|s| s.to_str().is_none()) else {
+            let text = self.style.format(&self.zone, t, self.now).ok()?;
+            return Some(text.into());
+        };
+        use std::os::unix::ffi::OsStringExt;
+        let fmt = raw.as_encoded_bytes().strip_prefix(b"+")?;
+        let mut formats = fmt.splitn(2, |&b| b == b'\n');
+        let old = formats.next()?;
+        // Same half-year interval as TimeStyle, including subsecond boundaries.
+        let age = (i128::from(self.now.seconds()) - i128::from(t.seconds())) * 1_000_000_000
+            + i128::from(self.now.nanoseconds())
+            - i128::from(t.nanoseconds());
+        let recent = (0..15_778_476_000_000_000).contains(&age);
+        let pattern = if recent {
+            formats.next().unwrap_or(old)
+        } else {
+            old
+        };
+        let mut value = Vec::new();
+        for chunk in pattern.utf8_chunks() {
+            value.extend_from_slice(self.zone.format(t, chunk.valid()).ok()?.as_bytes());
+            value.extend_from_slice(chunk.invalid());
+        }
+        Some(OsString::from_vec(value))
     }
     pub(super) fn render(
         &mut self,
@@ -242,7 +284,8 @@ impl Listing<'_> {
         if dir && (o.format == Format::Long || o.show_blocks) {
             let bytes = entries
                 .iter()
-                .map(|e| u128::from(e.meta.blocks()) * 512)
+                .filter_map(|e| e.meta.as_ref())
+                .map(|m| u128::from(m.blocks()) * 512)
                 .sum();
             let total = format!(
                 "{}total {}",
@@ -263,7 +306,7 @@ impl Listing<'_> {
         let align = matches!(o.format, Format::Columns | Format::Across | Format::Long)
             && matches!(
                 o.quote,
-                bu_quote::Style::Shell | bu_quote::Style::ShellEscape
+                bu_quote::Style::Shell | bu_quote::Style::ShellEscape | bu_quote::Style::CMaybe
             )
             && entries
                 .iter()
@@ -278,8 +321,11 @@ impl Listing<'_> {
             if o.dired {
                 c.append(b"  ", 2)
             }
-            for ((value, left), w) in fields.iter().zip(&widths) {
-                let pad = " ".repeat(w - width(value.as_encoded_bytes()));
+            for (i, ((value, left), w)) in fields.iter().zip(&widths).enumerate() {
+                // The time comes last and is as wide as it is.
+                let time = o.format == Format::Long && i + 1 == fields.len();
+                let room = w - width(value.as_encoded_bytes());
+                let pad = " ".repeat(if time { 0 } else { room });
                 if !left {
                     c.append(pad.as_bytes(), pad.len())
                 }
@@ -292,14 +338,19 @@ impl Listing<'_> {
             if align && quoted_name(o.quote, &entry.name) == entry.name.as_encoded_bytes() {
                 c.append(b" ", 1);
             }
-            self.name(&mut c, &entry.name, Some(&entry.meta), Some(entry));
+            self.name(&mut c, &entry.name, Some(entry.mode), Some(entry));
             if let Some(Link {
                 target: Some(target),
                 meta,
             }) = entry.link.as_deref()
             {
                 c.append(b" -> ", 4);
-                self.name(&mut c, target.as_os_str(), meta.as_ref(), None)
+                self.name(
+                    &mut c,
+                    target.as_os_str(),
+                    meta.as_ref().map(MetadataExt::mode),
+                    None,
+                )
             }
             cells.push(c);
         }

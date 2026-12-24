@@ -199,7 +199,10 @@ fn help(name: &str) -> String {
 }
 
 fn output(s: impl AsRef<[u8]>) -> Result<Option<Config>, Vec<u8>> {
-    bu_io::stdout(|out| out.write_all(s.as_ref())).map_err(|e| bu_diag::file_error(&e))?;
+    bu_diag::stdout(|out| out.write_all(s.as_ref())).map_err(|e| {
+        let why = bu_diag::write_reason(&e).unwrap_or_default();
+        format!("warning: error writing standard output: {why}")
+    })?;
     Ok(None)
 }
 
@@ -275,7 +278,8 @@ fn locate(name: &OsStr, traditional: bool) -> PathBuf {
             let mut file = name.to_owned();
             file.push(suffix);
             let path = dir.join(file);
-            if path.is_file() {
+            // A pipe can hold a program, and reading a directory says what is wrong.
+            if path.exists() {
                 return path;
             }
         }
@@ -335,20 +339,23 @@ impl Sources {
             return Err("fatal: too many nested includes".into());
         }
         let mut src = Vec::new();
-        let result = if stdin {
-            io::stdin().read_to_end(&mut src)
-        } else {
-            fs::File::open(&path).and_then(|mut file| file.read_to_end(&mut src))
+        let failed = |before: &[&[u8]], after: &str, e: io::Error| {
+            let mut text = before.concat();
+            text.extend([b"\x60", name.as_bytes(), b"'", after.as_bytes()].concat());
+            text.extend([b": ", bu_diag::file_error(&e).as_bytes()].concat());
+            text
         };
-        result.map_err(|e| {
-            [
-                b"fatal: cannot open source file \x60".as_slice(),
-                name.as_bytes(),
-                b"' for reading: ",
-                bu_diag::file_error(&e).as_bytes(),
-            ]
-            .concat()
-        })?;
+        let unreadable = |e| {
+            let at = [name.as_bytes(), b":1: error: cannot read source file "];
+            failed(&at, "", e)
+        };
+        let mut file: Box<dyn io::Read> = if stdin {
+            Box::new(bu_sys::stdin().map_err(unreadable)?)
+        } else {
+            let open = |e| failed(&[b"fatal: cannot open source file "], " for reading", e);
+            Box::new(fs::File::open(&path).map_err(open)?)
+        };
+        file.read_to_end(&mut src).map_err(unreadable)?;
         self.files.push(name.as_bytes().diagnostic().to_string());
         self.append(&syntax(&src), self.files.len() - 1, depth)
     }
@@ -602,8 +609,9 @@ fn parse_options(
                     }
                 }
                 "gen-pot" => config.pot = true,
-                // Intervals are always enabled. The single Breenix locale
-                // uses a decimal point, and evaluation has no optimizer.
+                // Intervals are always enabled, numbers are read and written
+                // with a decimal point in every locale, and evaluation has no
+                // optimizer. The manual page says so.
                 "re-interval" | "use-lc-numeric" | "optimize" | "no-optimize" => {}
                 _ => unreachable!(),
             }

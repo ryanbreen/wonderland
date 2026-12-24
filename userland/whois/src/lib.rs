@@ -221,11 +221,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(&argv.skip(1).collect::<Vec<_>>()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.get_ref().is_some_and(|d| d.is::<Refused>()) => {
-            eprintln!("{e}");
+            eprintln!("{}", bu_diag::file_error(&e));
             ExitCode::from(2)
         }
         Err(e) => {
-            eprintln!("whois: {e}");
+            eprintln!("whois: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
     }

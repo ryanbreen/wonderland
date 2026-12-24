@@ -70,7 +70,7 @@ fn data(path: &OsStr) -> Result<BufReader<File>, OsString> {
     let mut file = open(path)?;
     // The initial "Script started" line isn't included in timing lengths.
     file.skip_until(b'\n')
-        .map_err(|e| OsString::from(e.to_string()))?;
+        .map_err(|e| OsString::from(bu_diag::file_error(&e)))?;
     Ok(file)
 }
 
@@ -273,14 +273,14 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), OsString> {
         let v = opt.value.unwrap_or_default();
         match opt.name {
             "help" => {
-                bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| e.to_string())?;
+                bu_diag::stdout(|out| writeln!(out, "{HELP}")).map_err(|e| bu_diag::file_error(&e))?;
                 return Ok(());
             }
             "version" => {
                 bu_diag::stdout(|out| {
                     writeln!(out, "{}", bu_diag::version_line("scriptreplay", env!("CARGO_PKG_VERSION")))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| bu_diag::file_error(&e))?;
                 return Ok(());
             }
             "timing" | "log-timing" => timing = Some(v),
@@ -352,7 +352,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), OsString> {
         )
     };
     let tty = if !summary && io::stdin().is_terminal() {
-        Some(Terminal::open_input(InputMode::Cbreak).map_err(|e| OsString::from(e.to_string()))?)
+        Some(Terminal::open_input(InputMode::Cbreak).map_err(|e| OsString::from(bu_diag::file_error(&e)))?)
     } else {
         None
     };
@@ -371,7 +371,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<(), OsString> {
         },
         summary,
     )
-    .map_err(|e| e.to_string().into())
+    .map_err(|e| bu_diag::file_error(&e).into())
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(msg) = run(argv) {

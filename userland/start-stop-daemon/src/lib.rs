@@ -94,7 +94,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
             let usage = e.get_ref().is_some_and(|e| e.is::<Usage>());
-            let _ = writeln!(io::stderr(), "start-stop-daemon: {e}");
+            let _ = writeln!(io::stderr(), "start-stop-daemon: {}", bu_diag::file_error(&e));
             if usage {
                 let _ = writeln!(
                     io::stderr(),

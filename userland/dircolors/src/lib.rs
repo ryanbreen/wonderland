@@ -227,7 +227,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     if display {
         return diag.finish(
-            bu_io::stdout(|out| {
+            bu_diag::stdout(|out| {
                 for (k, v) in entries {
                     out.write_all(
                         &[b"\x1b[".as_slice(), &v, b"m", &k, b"\t", &v, b"\x1b[0m\n"].concat(),
@@ -259,7 +259,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         spec.push(b':');
     }
     diag.finish(
-        bu_io::stdout(|out| {
+        bu_diag::stdout(|out| {
             out.write_all(if csh {
                 b"setenv LS_COLORS '"
             } else {

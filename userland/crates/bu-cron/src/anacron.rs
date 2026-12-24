@@ -345,7 +345,7 @@ impl Options<'_> {
             if to.is_empty() {
                 how.push_str(" (output discarded)");
             } else if let Err(e) = deliver(job, output, to, &user) {
-                how.push_str(&format!(" (cannot mail output: {e})"));
+                how.push_str(&format!(" (cannot mail output: {})", bu_diag::file_error(&e)));
             } else {
                 how.push_str(" (mailing output)");
             }

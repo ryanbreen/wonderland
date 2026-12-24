@@ -63,7 +63,7 @@ impl Terminal {
         if std::env::var_os("TERM").is_some_and(|term| {
             term.to_str()
                 .and_then(super::entry)
-                .is_some_and(|entry| entry.init.is_empty())
+                .is_some_and(|entry| entry.is_dumb())
         }) {
             return Err(io::Error::other(
                 "dumb terminal: cursor addressing unavailable",

@@ -88,7 +88,7 @@ fn set(tid: u32, mask: u64) -> Result<(), OsString> {
     if mask == 0 {
         return Err(error("Invalid argument"));
     }
-    sched_setaffinity(tid, &mask.to_ne_bytes()).map_err(|e| error(&e.to_string()))
+    sched_setaffinity(tid, &mask.to_ne_bytes()).map_err(|e| error(&bu_diag::file_error(&e)))
 }
 // sched_setaffinity(2): Breenix exposes one native word.
 fn parse(arg: &OsStr, list: bool) -> Result<u64, OsString> {
@@ -136,7 +136,7 @@ fn report(
     // sched_getaffinity(2) refuses a buffer shorter than the kernel's own mask,
     // so there is room for 8192 processors, the most that Linux takes.
     let mut bytes = [0; 1024];
-    let len = sched_getaffinity(tid, &mut bytes).map_err(|e| e.to_string())?;
+    let len = sched_getaffinity(tid, &mut bytes).map_err(|e| bu_diag::file_error(&e))?;
     let text = show(&bytes[..len], list);
     let what = if list { "list" } else { "mask" };
     out.line(format_args!("pid {id}'s {when} affinity {what}: {text}"));

@@ -39,10 +39,11 @@ move across filesystems copies with plain reads and writes, so that line always 
 A directory that moves is one operation, without that line.
 .SH LIMITS
 There is no --exchange.
-A move to another file system copies extended attributes and access control lists, but
-on macOS it does not copy the lists.
-Where the other one keeps no extended attributes, they are dropped without a word, as
-the original does. When one cannot be copied for another reason, such as a full file
+A move to another file system copies extended attributes and access control lists. On
+FreeBSD it does not copy the lists, and only the extended attributes of the user
+namespace go along. File flags, chflags(1), are not copied on any system.
+Where the other one keeps no extended attributes, mv says that they are lost and goes
+on; the original says nothing. When one cannot be copied for another reason, such as a full file
 system or a directory that refuses attributes, mv fails and the source stays; the original
 gives a message and removes it. Only an attribute that the system keeps for itself, such
 as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the

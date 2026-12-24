@@ -1,0 +1,2 @@
+{prog}: invalid output flag: ‘fullblock’
+Try '{prog} --help' for more information.

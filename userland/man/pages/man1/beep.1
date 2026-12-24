@@ -4,12 +4,15 @@ beep \- ring the terminal bell
 .SH SYNOPSIS
 .B beep [\-f HZ] [\-l MS] [\-r COUNT] [\-d MS | \-D MS]
 .SH DESCRIPTION
-Request a tone with \-f and a duration in milliseconds with \-l.
-On a console without speaker control the command emits BEL on standard
-output. The terminal determines the audible pitch and duration.
+Write BEL, the bell character, to standard output for each repetition. The
+terminal decides how it sounds, if it sounds at all.
 .PP
+Set the length of each repetition in milliseconds with \-l.
 Use \-r for the repetition count. Each bell occupies the requested time
 slot. Use \-d for the gap between slots, or \-D to include a final gap.
-Defaults are 440 Hz, 200 milliseconds, one repetition, and a 100 millisecond gap.
+Defaults are 200 milliseconds, one repetition, and a 100 millisecond gap.
+.SH LIMITS
+The command does not drive a speaker. The frequency of \-f is checked, and
+nothing else is done with it: the pitch is the terminal's.
 .SH SEE ALSO
 console_ioctl(2)

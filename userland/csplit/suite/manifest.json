@@ -75,6 +75,8 @@
         "xx00",
         "xx01"
       ]
-    }
+    },
+    {"id": "signal", "argv": ["-", "/b/", "/zz/"], "steps": [{"send": "a\rb\r"}, {"wait": "2", "row": 3, "col": 1}, {"signal": 2}, {"exit": true}], "tree": ["xx00", "xx01"], "source": "gnu"},
+    {"id": "signal-keep", "argv": ["-k", "-", "/b/", "/zz/"], "steps": [{"send": "a\rb\r"}, {"wait": "2", "row": 3, "col": 1}, {"signal": 15}, {"exit": true}], "tree": ["xx00"], "source": "gnu"}
   ]
 }

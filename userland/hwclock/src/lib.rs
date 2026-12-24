@@ -202,10 +202,10 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let device = value("rtc").unwrap_or_else(|| std::ffi::OsStr::new("/dev/rtc0"));
     let file = File::open(device).map_err(|e| {
         let mut msg = device.to_owned();
-        msg.push(format!(": {e}"));
+        msg.push(format!(": {}", bu_diag::file_error(&e)));
         msg
     })?;
-    let read = || rtc_read(file.as_fd()).map_err(|e| e.to_string());
+    let read = || rtc_read(file.as_fd()).map_err(|e| bu_diag::file_error(&e));
     let sample = |wait: bool| -> Result<_, OsString> {
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut t = read()?;
@@ -316,7 +316,7 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let value = calendar(scale, target)?;
     if !dry {
         std::thread::sleep(due.saturating_sub(fraction + anchor.elapsed()));
-        rtc_set(file.as_fd(), &value).map_err(|e| e.to_string())?;
+        rtc_set(file.as_fd(), &value).map_err(|e| bu_diag::file_error(&e))?;
     }
     if let Some(path) = path {
         adj.save(path, Some(target), dry, out)?

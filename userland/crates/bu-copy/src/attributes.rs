@@ -153,7 +153,30 @@ impl Engine {
             )
             .map_err(|e| failed(e, || format!("preserving times for {}", self.shown(dst))))?;
         }
+        // A list of macOS can forbid all of the changes above, so it is last.
+        #[cfg(target_os = "macos")]
+        if mode.is_some()
+            && !m.is_symlink()
+            && !matches!(self.options.operation, Operation::Install { .. })
+        {
+            if let Err(e) = acl::copy_extended(src, dst) {
+                result = result.and(self.without_list(e, dst));
+            }
+        }
         result
+    }
+
+    /// A move to a file system without ACLs, or with ones of another kind, says
+    /// so and goes on. Any other error keeps the source, which has the only copy.
+    fn without_list(&self, e: io::Error, dst: &Path) -> io::Result<()> {
+        let kept = unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput;
+        let name = bu_quote::locale(self.name(dst));
+        let problem = failed(e, || format!("preserving permissions for {name}"));
+        if self.stage.is_some() && kept {
+            self.warn(&problem);
+            return Ok(());
+        }
+        Err(problem)
     }
 
     /// The mode, and the ACL (acl(5)) that goes with it. The group bits of a
@@ -194,16 +217,7 @@ impl Engine {
         }
         fs::set_permissions(dst, fs::Permissions::from_mode(bits))
             .map_err(|e| failed(e, || format!("{action} permissions for {}", name())))?;
-        let Some(e) = refused else { return Ok(()) };
-        // A move to a file system without ACLs, or with ones of another kind,
-        // goes on. Any other error keeps the source, which has the only copy.
-        let kept = unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput;
-        let problem = failed(e, || format!("preserving permissions for {}", name()));
-        if self.stage.is_some() && kept {
-            self.warn(&problem);
-            return Ok(());
-        }
-        Err(problem)
+        refused.map_or(Ok(()), |e| self.without_list(e, dst))
     }
 
     fn warn(&self, problem: &io::Error) {
@@ -268,9 +282,11 @@ impl Engine {
             };
             match native::set(dst, link, name, &value) {
                 Ok(()) => (),
-                // It may have no attributes, or none of this kind.
+                // It may have no attributes, or none of this kind. A move says
+                // so, for the source goes away; the reference says nothing.
                 Err(e) if unsupported(&e) => {
-                    if level == Xattr::Require && !std::mem::replace(&mut none, true) {
+                    let said = level == Xattr::Require || self.stage.is_some();
+                    if said && !std::mem::replace(&mut none, true) {
                         let what = || format!("setting attributes for {}", self.shown(dst));
                         problems.push(failed(e, what));
                     }

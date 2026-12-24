@@ -476,7 +476,7 @@ pub fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) 
                     }
                     err.write_all(&text)
                 }
-                None => writeln!(err, "{name}: {e}"),
+                None => writeln!(err, "{name}: {}", bu_diag::file_error(&e)),
             };
             ExitCode::FAILURE
         }

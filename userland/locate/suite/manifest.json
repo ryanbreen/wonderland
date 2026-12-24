@@ -87,8 +87,36 @@
         "db",
         "a"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2001-1036-offset"
-    }
+    },
+    {"id": "statistics", "argv": ["-d", "db", "--max-database-age", "-1", "-S"], "fixture": "statistics", "source": "gnu"},
+    {"id": "statistics-pattern", "argv": ["-d", "db", "--max-database-age", "-1", "--statistics", "o"], "fixture": "statistics-pattern", "source": "gnu"},
+    {"id": "statistics-print-count", "argv": ["-d", "db", "--max-database-age", "-1", "-Spc", "o"], "fixture": "statistics-print-count", "source": "gnu"},
+    {"id": "statistics-none", "argv": ["-d", "db", "--max-database-age", "-1", "-S", "zzz"], "fixture": "statistics-none", "source": "gnu"},
+    {"id": "statistics-empty", "argv": ["-d", "db", "--max-database-age", "-1", "-S"], "fixture": "statistics-empty", "source": "gnu"},
+    {"id": "statistics-existing", "argv": ["-d", "db", "--max-database-age", "-1", "-S", "-e"], "fixture": "statistics-existing", "source": "gnu"},
+    {"id": "statistics-limit", "argv": ["-d", "db", "--max-database-age", "-1", "-S", "-l", "2"], "fixture": "statistics-limit", "source": "gnu"},
+    {"id": "link-followed", "argv": ["-d", "db", "--max-database-age", "-1", "-e", "-L", "e"], "fixture": "link-followed", "source": "gnu"},
+    {"id": "link-itself", "argv": ["-d", "db", "--max-database-age", "-1", "-e", "-P", "e"], "fixture": "link-itself", "source": "gnu"},
+    {"id": "link-itself-absent", "argv": ["-d", "db", "--max-database-age", "-1", "-E", "-H", "o"], "fixture": "link-itself-absent", "source": "gnu"},
+    {"id": "link-absent", "argv": ["-d", "db", "--max-database-age", "-1", "-E", "--follow", "o"], "fixture": "link-absent", "source": "gnu"},
+    {"id": "link-last", "argv": ["-d", "db", "--max-database-age", "-1", "-e", "--nofollow", "--follow", "e"], "fixture": "link-last", "source": "gnu"},
+    {"id": "ignored", "argv": ["-d", "db", "--max-database-age", "-1", "-m", "-s", "--mmap", "--stdio", "one"], "fixture": "ignored", "source": "gnu"},
+    {"id": "regextype-extended", "argv": ["-d", "db", "--max-database-age", "-1", "--regextype", "posix-extended", "-r", "(one|two)[.](c|h)$"], "fixture": "regextype-extended", "source": "gnu"},
+    {"id": "regextype-minimal", "argv": ["-d", "db", "--max-database-age", "-1", "--regextype=posix-minimal-basic", "-r", "e\\.c\\|two"], "fixture": "regextype-minimal", "source": "gnu"},
+    {"id": "regextype-unknown", "argv": ["-d", "db", "--max-database-age", "-1", "--regextype=perl", "-r", "x"], "fixture": "regextype-unknown", "source": "gnu"},
+    {"id": "set-backslash", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "[\\+]x"], "fixture": "set-backslash", "source": "gnu"},
+    {"id": "set-class", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "[[:alpha:]]"], "fixture": "set-class", "source": "gnu"},
+    {"id": "set-first", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "[]o]ne"], "fixture": "set-first", "source": "gnu"},
+    {"id": "braces", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "o\\{1\\}"], "fixture": "braces", "source": "gnu"},
+    {"id": "regex-parenthesis", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "\\("], "fixture": "regex-parenthesis", "source": "gnu"},
+    {"id": "regex-bracket", "argv": ["-d", "db", "--max-database-age", "-1", "-r", "a["], "fixture": "regex-bracket", "source": "gnu"},
+    {"id": "limit-prefix", "argv": ["-d", "db", "--max-database-age", "-1", "-l", "2x", "d"], "fixture": "limit-prefix", "source": "gnu"},
+    {"id": "limit-wrong", "argv": ["-d", "db", "--max-database-age", "-1", "-l", "x", "d"], "fixture": "limit-wrong", "source": "gnu"},
+    {"id": "age-wrong", "argv": ["-d", "db", "--max-database-age", "3.5", "d"], "fixture": "age-wrong", "source": "gnu"},
+    {"id": "age-empty", "argv": ["-d", "db", "--max-database-age=", "d"], "fixture": "age-empty", "source": "gnu"},
+    {"id": "age-range", "argv": ["-d", "db", "--max-database-age=99999999999999999999", "d"], "fixture": "age-range", "source": "gnu"},
+    {"id": "no-pattern", "argv": ["-d", "db"], "fixture": "no-pattern", "source": "gnu"}
   ]
 }

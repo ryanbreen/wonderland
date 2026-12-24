@@ -126,7 +126,7 @@ fn fail(message: &str, value: &OsStr) -> ! {
     bu_run::fail("fbset", msg, 1)
 }
 fn modes() -> Display {
-    console::display().unwrap_or_else(|e| bu_run::fail("fbset", e.to_string(), 1))
+    console::display().unwrap_or_else(|e| bu_run::fail("fbset", bu_diag::file_error(&e), 1))
 }
 fn output(text: &str) {
     if let Err(e) = io::stdout().lock().write_all(text.as_bytes()) {
@@ -189,11 +189,11 @@ fn run(argv: impl Iterator<Item = OsString>) {
             }
             b"-h" | b"--help" => {
                 return bu_diag::stdout(|out| out.write_all(HELP.as_bytes()))
-                    .unwrap_or_else(|e| bu_run::fail("fbset", e.to_string(), 1))
+                    .unwrap_or_else(|e| bu_run::fail("fbset", bu_diag::file_error(&e), 1))
             }
             b"--version" => {
                 return bu_diag::print_version("fbset", env!("CARGO_PKG_VERSION"))
-                    .unwrap_or_else(|e| bu_run::fail("fbset", e.to_string(), 1))
+                    .unwrap_or_else(|e| bu_run::fail("fbset", bu_diag::file_error(&e), 1))
             }
             b"-t" | b"--timings" | b"-pixclock" | b"-left" | b"-right" | b"-upper" | b"-lower"
             | b"-hslen" | b"-vslen" | b"-hsync" | b"-vsync" | b"-csync" | b"-gsync"
@@ -248,7 +248,7 @@ fn run(argv: impl Iterator<Item = OsString>) {
                 })
                 .unwrap_or_else(|| fail(UNKNOWN, key));
             if let Err(e) = console::set_display_mode(index) {
-                bu_run::fail("fbset", e.to_string(), 1)
+                bu_run::fail("fbset", bu_diag::file_error(&e), 1)
             }
             list = modes();
             if list.current != index {

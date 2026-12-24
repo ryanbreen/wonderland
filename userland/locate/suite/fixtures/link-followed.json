@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "db", "kind": "file", "mode": "0644", "hex": "004c4f434154453032000062726f6b656e0000676f6e650000746865726500", "mtime": 1700000000},
+  {"path": "broken", "kind": "symlink", "target": "nowhere"},
+  {"path": "there", "kind": "file", "mode": "0644", "text": ""}
+]}

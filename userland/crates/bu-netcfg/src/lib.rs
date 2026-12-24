@@ -170,7 +170,7 @@ pub fn entry(
             let _ = io::stderr().lock().write_all(&r.text);
             return std::process::ExitCode::from(r.status);
         }
-        eprintln!("{cmd}: {e}");
+        eprintln!("{cmd}: {}", bu_diag::file_error(&e));
         return std::process::ExitCode::from(if cmd == "ip" && e.raw_os_error().is_some() {
             2
         } else {

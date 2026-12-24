@@ -52,11 +52,7 @@ fn message(code: u8, text: String) -> Error {
     (code, text.leak())
 }
 /// The system's words for an error.
-fn reason(error: &io::Error) -> String {
-    let text = bu_diag::file_error(error);
-    let end = text.find(" (os error").unwrap_or(text.len());
-    text[..end].to_owned()
-}
+use bu_diag::file_error as reason;
 
 /// What a request sends, and its media type. An upload has none.
 struct Payload {

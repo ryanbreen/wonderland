@@ -10,3 +10,6 @@ workspace = true
 
 [dependencies]
 bu-crc = { path = "../bu-crc" }
+
+[dev-dependencies]
+bu-case = { path = "../bu-case" }

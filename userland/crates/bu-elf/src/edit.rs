@@ -353,8 +353,9 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
     match execute(cmd, version, argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if !e.to_string().is_empty() {
-                let _ = writeln!(std::io::stderr().lock(), "{cmd}: {e}");
+            let text = bu_diag::file_error(&e);
+            if !text.is_empty() {
+                let _ = writeln!(std::io::stderr().lock(), "{cmd}: {text}");
             }
             ExitCode::FAILURE
         }

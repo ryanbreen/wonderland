@@ -136,7 +136,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let mut out = io::BufWriter::new(file);
             tree.list(&mut out, &roots).and_then(|()| out.flush())
         }
-        None => bu_io::stdout(|out| tree.list(out, &roots)),
+        None => bu_diag::stdout(|out| tree.list(out, &roots)),
     };
     diag.finish(result, if tree.reader.errors == 0 { 0 } else { 2 })
 }

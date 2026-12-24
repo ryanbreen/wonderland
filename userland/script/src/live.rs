@@ -151,7 +151,7 @@ fn transfer(
 struct Failure(Vec<u8>);
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Self {
-        Self(e.to_string().into_bytes())
+        Self(bu_diag::file_error(&e).into_bytes())
     }
 }
 fn quoted(what: &[u8], v: &OsStr) -> Failure {

@@ -152,7 +152,7 @@ impl Settings {
             if self.argv0.is_some() {
                 return DIAG.usage("must specify command with --argv0 (-a)", INTERNAL_ERROR);
             }
-            let result = bu_io::stdout(|out| {
+            let result = bu_diag::stdout(|out| {
                 for (name, value) in vars {
                     out.write_all(name.as_bytes())?;
                     if let Some(value) = value {
@@ -177,7 +177,7 @@ impl Settings {
             }
             if let Err(e) = env::set_current_dir(dir) {
                 return DIAG.error(
-                    format!("cannot change directory to {}: {}", locale(dir), reason(e)),
+                    format!("cannot change directory to {}: {}", locale(dir), bu_diag::file_error(&e)),
                     INTERNAL_ERROR,
                 );
             }
@@ -203,14 +203,8 @@ impl Settings {
         } else {
             CANNOT_EXECUTE
         };
-        DIAG.error(format!("{}: {}", locale(program), reason(error)), status)
+        DIAG.error(format!("{}: {}", locale(program), bu_diag::file_error(&error)), status)
     }
-}
-
-// Use bu-diag's short errno text; Breenix libc's own sentences differ.
-fn reason(error: io::Error) -> String {
-    let text = bu_diag::file_error(&error);
-    text.split(" (os error ").next().unwrap_or(&text).to_owned()
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {

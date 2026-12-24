@@ -58,7 +58,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(parsed, &args) {
         Ok(n) => ExitCode::from(n),
         Err(e) => {
-            let _ = writeln!(io::stderr(), "syslogd: {e}");
+            let _ = writeln!(io::stderr(), "syslogd: {}", bu_diag::file_error(&e));
             ExitCode::from(64)
         }
     }
@@ -316,11 +316,11 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
             generation = current;
             match config(file) {
                 Ok(new) => rules = new,
-                Err(e) => eprintln!("syslogd: {e}"),
+                Err(e) => eprintln!("syslogd: {}", bu_diag::file_error(&e)),
             }
         }
         if let Err(e) = route(&rules, &msg, remote, sync) {
-            eprintln!("syslogd: {e}")
+            eprintln!("syslogd: {}", bu_diag::file_error(&e))
         }
     }
     Err(bad("listener closed"))

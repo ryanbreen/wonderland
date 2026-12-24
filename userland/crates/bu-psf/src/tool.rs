@@ -90,7 +90,7 @@ impl Tool {
     pub fn answer(&self, request: Request) -> ExitCode {
         let printed = |result: io::Result<()>| match result {
             Ok(()) => 0,
-            Err(e) => self.report((IO, e.to_string())),
+            Err(e) => self.report((IO, bu_diag::file_error(&e))),
         };
         ExitCode::from(match request {
             Request::Help => printed(bu_diag::stdout(|out| writeln!(out, "{}", self.help))),
@@ -387,7 +387,7 @@ fn finish(out: Option<File>, path: &OsStr, bytes: &[u8]) -> Result<(), Failure> 
     let reason = match out {
         Some(mut file) => file.write_all(bytes).map_err(|e| bu_diag::file_error(&e)),
         None => {
-            return bu_diag::stdout(|out| out.write_all(bytes)).map_err(|e| (IO, e.to_string()))
+            return bu_diag::stdout(|out| out.write_all(bytes)).map_err(|e| (IO, bu_diag::file_error(&e)))
         }
     };
     reason.map_err(|reason| {

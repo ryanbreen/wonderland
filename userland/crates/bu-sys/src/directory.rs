@@ -7,7 +7,7 @@ use libbreenix::fs::{
 };
 use libbreenix::syscall::{nr, raw};
 use std::{
-    ffi::{CString, OsStr, OsString},
+    ffi::{CStr, CString, OsStr, OsString},
     fs::File,
     io,
     os::{
@@ -40,6 +40,16 @@ impl Entry<'_> {
 
     pub fn status(&self) -> io::Result<crate::Status> {
         let (dir, name) = self.parts()?;
+        Self::look_up(dir, &name)
+    }
+
+    /// The status of a path, without following a final link. This allocates
+    /// nothing, so a signal handler can call it.
+    pub(crate) fn status_of(path: &CStr) -> io::Result<crate::Status> {
+        Self::look_up(AT_FDCWD as i64 as u64, path)
+    }
+
+    fn look_up(dir: u64, name: &CStr) -> io::Result<crate::Status> {
         let mut status = Stat::new();
         // SAFETY: the kernel reads the terminated name and writes one Stat to
         // the exclusive record. Both outlive the call. Std has no stat

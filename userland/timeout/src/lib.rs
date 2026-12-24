@@ -128,9 +128,11 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
             let label = signame(send).trim_start_matches("SIG");
             let _ = io::stderr().lock().write_all(
                 &[
-                    format!("timeout: sending signal {label} to command ‘").as_bytes(),
+                    format!("timeout: sending signal {label} to command ").as_bytes(),
+                    bu_quote::marks("‘").as_bytes(),
                     words[0].as_encoded_bytes(),
-                    "’\n".as_bytes(),
+                    bu_quote::marks("’").as_bytes(),
+                    b"\n",
                 ]
                 .concat(),
             );

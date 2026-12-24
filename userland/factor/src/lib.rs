@@ -72,7 +72,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     let powers = !parsed.options.is_empty();
     let mut failed = false;
-    let result = bu_io::stdout(|out| {
+    let result = bu_diag::stdout(|out| {
         let mut print = |token: &[u8]| -> io::Result<()> {
             if token.len() > LIMIT {
                 failed = true;
@@ -108,7 +108,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             writeln!(out)
         };
         if parsed.operands.is_empty() {
-            tokens(bu_io::stdin()?, print)?;
+            let reading = |e| bu_diag::labeled("error reading input", e);
+            let input = bu_io::stdin().map_err(reading)?;
+            tokens(bu_diag::Labeled::new("error reading input", input), print)?;
         } else {
             for n in parsed.operands {
                 print(n.as_bytes())?;
