@@ -8,8 +8,10 @@ mod capture;
 mod compile;
 mod dfa;
 mod prefix;
+mod scanner;
 mod separator;
 mod union;
+pub use scanner::Scanner;
 pub use separator::Separator;
 pub use union::Union;
 
