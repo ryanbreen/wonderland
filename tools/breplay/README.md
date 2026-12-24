@@ -143,6 +143,8 @@ port on loopback. On macOS that is the runner. On Linux a command cannot read th
 descriptors of the runner, which is outside its Landlock domain, so a worker inside
 the domain holds a copy of the socket.
 
+A fixture file with `"parts"`, a list of `{"at": OFFSET, "hex": BYTES}`, has those
+bytes over its repeated contents, so a disk image lists only what is not zero.
 A fixture file with `"owner_ids": true` has `{uid}` and `{gid}` in its `text`
 replaced by the IDs of the file's owner, the account that runs the case. bu-case
 makes the replacement, so breplay, btest, and bcapture all do it.
