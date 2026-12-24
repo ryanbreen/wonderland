@@ -190,7 +190,7 @@ pub fn check(
     if !(11..=LIMIT).contains(&nodes)
         || blocks < 8
         || blocks * size > 1usize << 32
-        || blocks * size > f.metadata()?.len() as usize
+        || blocks * size > bu_probe::size(f)? as usize
         || first != usize::from(size == 1024)
         || !(8..=size * 8).contains(&per)
         || !(8..=size * 8).contains(&ipg)
@@ -210,6 +210,8 @@ pub fn check(
             blocks,
             free: long(&sb, 12),
             unused: long(&sb, 16),
+            reserved: long(&sb, 8),
+            groups,
         },
         skipped: false,
         lost: false,

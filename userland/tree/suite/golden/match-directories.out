@@ -1,0 +1,10 @@
+p
+├── empty
+└── sub
+    ├── deep
+    ├── keep.o
+    ├── main.c
+    ├── up -> ..
+    └── x.o
+
+5 directories, 3 files

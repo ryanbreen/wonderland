@@ -1,18 +1,134 @@
 .TH FDISK 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-fdisk \- edit a partition table in a disk image
+fdisk \- show or edit the partition table of a disk
 .SH SYNOPSIS
-.B fdisk [\-l] IMAGE
+.B fdisk [OPTIONS] DISK
+.br
+.B fdisk \-l [OPTIONS] [DISK...]
+.br
+.B fdisk \-s DISK...
 .SH DESCRIPTION
-Edit a regular file with 512-byte sectors.
+Edit the partition table of DISK, a block device or an image file, by commands of
+one letter. The changes stay in memory: w writes them and leaves, and q leaves
+without writing. A disk without a table starts with a new, empty DOS one.
+.PP
+After a write to a device, the kernel reads the new table. If a partition of the
+disk is in use, fdisk warns at the start, and the kernel keeps the old table
+until partprobe(8) or partx(8) is run or the system starts again; the exit status
+is then 1.
+.PP
+A disk without a table may hold a file system or something else of its own.
+fdisk names it at the start. A write from a terminal erases its signature, and a
+write from a script leaves it; use wipefs(8) to remove it.
+.SH OPTIONS
+.TP
+.B \-b, \-\-sector\-size 512
+The size of a sector; no other is supported
+.TP
+.B \-B, \-\-protect\-boot
+Keep the boot code in the first sector, as is always done
+.TP
+.B \-\-bytes
+Show sizes in bytes
+.TP
+.B \-c, \-\-compatibility[=nondos]
+Accepted; the DOS mode is refused
+.TP
+.B \-L, \-\-color[=auto|never]
+Accepted; nothing is shown in color, and always is refused
 .TP
 .B \-l, \-\-list
-Show image geometry and partitions
+Show the partitions of each DISK, or of every disk
+.TP
+.B \-o, \-\-output LIST
+Show these columns, separated by commas; +LIST adds to the usual ones
+.TP
+.B \-s, \-\-getsz
+Show the size of each DISK in units of 1024 bytes
+.TP
+.B \-t, \-\-type dos|gpt
+Recognize only this kind of table. The editor refuses a disk with the other kind
+.TP
+.B \-u, \-\-units[=sectors|cylinders]
+List positions in sectors, the default, or in cylinders of 255 heads and 63
+sectors
+.TP
+.B \-x, \-\-list\-details
+Like \-l, with more columns
 .TP
 .B \-h, \-\-help
-Show this guide
-In the editor, use o or g to replace the table with MBR or GPT.
-Use n to add, d to delete, p to list, and t to change a type.
-Write with w or quit without saving with q.
+Show a guide
+.TP
+.B \-V, \-\-version
+Show the version
+.PP
+The columns of a GPT are Device, Start, End, Sectors, Size, Type, Type\-UUID,
+Attrs, Name, and UUID. Those of a DOS table are Device, Boot, Start, End, Sectors,
+Cylinders, Size, Id, Type, Start\-C/H/S, End\-C/H/S, and Attrs.
+.SH COMMANDS
+.TP
+.B a
+Turn the bootable flag of a partition on or off (DOS)
+.TP
+.B d
+Delete a partition
+.TP
+.B e
+Resize a partition. The size is in bytes, or ends in K, M, G, T, or P, or in S for
+sectors. The data in the partition is not moved, and what lies past a smaller size
+is no longer in it
+.TP
+.B F
+Show the free areas
+.TP
+.B g, o
+Start a new, empty GPT or DOS table
+.TP
+.B i
+Show everything about a partition
+.TP
+.B I, O
+Load the table from a script of sfdisk(8), or save it as one
+.TP
+.B l
+List the partition types and their aliases
+.TP
+.B m
+Show the menu
+.TP
+.B n
+Add a partition. The last sector may be a number, +SECTORS or \-SECTORS, or +SIZE
+or \-SIZE with K, M, G, T, or P; a size ends at the closest multiple of 1 MiB
+.TP
+.B p
+Show the table
+.TP
+.B t
+Change the type of a partition: a hexadecimal code in a DOS table, a number from
+the list or a UUID in a GPT, or an alias
+.TP
+.B v
+Check the table
+.TP
+.B x
+Open the expert menu, which r leaves
+.PP
+The expert menu has i for the disk identifier, f to number the partitions in disk
+order, and p, which shows more columns. For a GPT it also has n for the name of a
+partition, u for its UUID, and A, B, R, and S for its attributes.
 .SH LIMITS
-Only regular files with 512-byte sectors are accepted. DOS supports four primary slots. GPT uses two checked copies of 128 entries. An input line may contain up to 4096 bytes. The editor does not move data.
+Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of
+which one may be extended, but logical partitions are neither shown nor made. An
+extended partition that holds logical ones is refused, so that they are not lost.
+A GPT has 128 entries, and both of its copies must be sound. SGI, Sun, and BSD
+labels, hybrid tables, the editing of positions in cylinders, and the discarding
+of sectors are not supported, and neither are \-\-wipe, \-\-wipe\-partitions, and
+\-\-noauto\-pt.
+.PP
+A type that is not known leaves the partition as it was, where the reference may
+set type 0, which stands for no partition. A UUID that another partition has is
+refused. fdisk does not look for old signatures inside a new partition.
+\-\-list without a DISK leaves out RAM disks. Cylinder, head, and sector values
+are worked out from the sector numbers, not read from the table. A line of input may have 4096 bytes.
+.SH SEE ALSO
+blkid(8), cfdisk(1), lsblk(1), partx(8), sfdisk(1), wipefs(8)

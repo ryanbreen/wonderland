@@ -16,7 +16,8 @@ file. Single-indirect addressing is the largest supported mapping.
 Use stats to inspect filesystem parameters, testb to inspect a block
 bit, and testi to inspect an inode bit. End the session with quit.
 .SH EDITING
-Use \-w only with an offline regular image. Use \-z LOG to save the
+The image may be a file or a block device. \-w refuses one that is mounted or in
+use, where the reference writes to it. Use \-z LOG to save the
 original blocks to a new undo file. Edits are staged until exit.
 The set_super_value request accepts volume_name, last_mounted,
 mnt_count, and max_mnt_count. The set_inode_field request takes a file,

@@ -89,7 +89,7 @@ pub fn format(
             "Attempting to create a too small or a too large filesystem",
         ));
     }
-    if total as u64 > f.metadata()?.len() / 512
+    if total as u64 > bu_probe::size(f)? / 512
         || label.len() > 11
         || label
             .iter()

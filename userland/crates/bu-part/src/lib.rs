@@ -2,6 +2,7 @@
 //! 128 entries. Validate both copies before editing. Sectors are 512 bytes.
 #![forbid(unsafe_code)]
 pub mod list;
+pub mod types;
 pub mod units;
 use bu_crc::crc32;
 use bu_uuid::Uuid;
@@ -87,7 +88,7 @@ impl Table {
             gpt,
             id: String::new(),
             first: if gpt {
-                if sectors >= 8192 {
+                if sectors > 8192 {
                     2048
                 } else {
                     34
@@ -98,6 +99,30 @@ impl Table {
             last: sectors - if gpt { 34 } else { 1 },
             slots: vec![None; if gpt { 128 } else { 4 }],
         })
+    }
+    /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
+    /// disk of at most 4 MiB.
+    pub fn grain(&self) -> usize {
+        if self.sectors > 8192 {
+            2048
+        } else {
+            1
+        }
+    }
+    /// Take a disk identifier: a GUID, or 32 bits in hexadecimal after 0x and
+    /// in decimal otherwise.
+    pub fn set_id(&mut self, id: &str) -> Result<()> {
+        self.id = if self.gpt {
+            let id = Uuid::parse(id.as_bytes()).ok_or_else(invalid)?;
+            id.to_string().to_ascii_uppercase()
+        } else {
+            let number = match id.strip_prefix("0x").or_else(|| id.strip_prefix("0X")) {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => id.parse(),
+            };
+            format!("0x{:08x}", number.map_err(|_| invalid())?)
+        };
+        Ok(())
     }
     pub fn label(&self) -> &'static str {
         if self.gpt {
@@ -155,17 +180,7 @@ impl Table {
         Ok(())
     }
     pub fn load(f: &mut File) -> Result<Option<Self>> {
-        let meta = f.metadata()?;
-        let bytes = meta.len();
-        #[cfg(any(target_os = "breenix", target_os = "linux"))]
-        let bytes = {
-            use std::os::{fd::AsFd, unix::fs::FileTypeExt};
-            if meta.file_type().is_block_device() {
-                bu_sys::disk::Block::Size.apply(f.as_fd())?
-            } else {
-                bytes
-            }
-        };
+        let bytes = bu_probe::size(f)?;
         let sectors = (bytes / 512) as usize;
         if sectors < 2 {
             return Err(invalid());
@@ -272,12 +287,25 @@ impl Table {
         }
         Ok(Some(t))
     }
-    pub fn save(&self, f: &mut File) -> Result<()> {
+    /// Whether `save` can write this table here, before anything is changed.
+    pub fn check(&self, f: &mut File) -> Result<()> {
         self.validate()?;
-        let n = self.sectors;
-        if f.metadata()?.len() / 512 != n as u64 {
+        if bu_probe::size(f)? / 512 != self.sectors as u64 {
             return Err(invalid());
         }
+        if bu_probe::sector(f)? != 512 {
+            return Err(Error::other("only 512-byte sectors are supported"));
+        }
+        for (_, p) in self.parts().filter(|(_, p)| !self.gpt && p.kind == "5") {
+            if read(f, p.start * 512 + 446, 64)?.iter().any(|&v| v != 0) {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+    pub fn save(&self, f: &mut File) -> Result<()> {
+        self.check(f)?;
+        let n = self.sectors;
         let mut m = read(f, 0, 512)?;
         m[440..].fill(0);
         m[510..].copy_from_slice(&[85, 170]);
@@ -333,11 +361,7 @@ impl Table {
                 put32(e, 12, p.size)
             }
             for (_, p) in self.parts().filter(|(_, p)| p.kind == "5") {
-                let offset = p.start * 512;
-                if read(f, offset + 446, 64)?.iter().any(|&v| v != 0) {
-                    return Err(invalid());
-                }
-                write(f, offset + 510, &[85, 170])?;
+                write(f, p.start * 512 + 510, &[85, 170])?;
             }
             if read(f, 512, 8)? == b"EFI PART" {
                 write(f, (n - 1) * 512, &[0; 8])?;

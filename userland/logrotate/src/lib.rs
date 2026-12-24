@@ -7,7 +7,7 @@ use std::{
 };
 
 const NAME: &str = "logrotate";
-const HELP:&str="Usage: logrotate [-fdv] [-s STATE] [-l LOG] [--skip-state-lock | --wait-for-state-lock] CONFIG ...\nRotate numbered logs. -f forces rotation, -v explains decisions, and -d previews without changing files.";
+const HELP:&str="Usage: logrotate [-dfv] [-s STATE] [-l LOG] [-m COMMAND] [--skip-state-lock | --wait-for-state-lock] CONFIG ...\nRotate logs, and compress, mail, or remove the old ones. -f forces rotation, -v explains decisions, and -d previews without changing files.";
 const OPTIONS: &[Spec] = &[
     Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("debug", Some('d'), Arg::Flag),
@@ -30,7 +30,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let _ = write!(err, "{NAME}: ");
             let _ = err.write_all(e.as_encoded_bytes());
             let _ = writeln!(err);
-            return ExitCode::FAILURE;
+            return ExitCode::from(2);
         }
     };
     for o in &p.options {
@@ -56,10 +56,11 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     };
 
     if p.operands.is_empty() {
-        return Err(io::Error::other("expected a configuration file"));
-    }
-    if has("mail") {
-        return Err(io::Error::other("mail delivery unavailable"));
+        writeln!(
+            io::stderr(),
+            "{NAME}: expected a configuration file\n{HELP}"
+        )?;
+        return Ok(1);
     }
     let opts = bu_cron::rotate::Options {
         state: std::path::Path::new(
@@ -71,12 +72,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         wait: has("wait-for-state-lock"),
         skip: has("skip-state-lock"),
         log: value("log"),
+        mail: value("mail").unwrap_or(OsStr::new("/usr/bin/mail")),
     };
-    match opts.execute(&p.operands) {
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-            writeln!(io::stderr(), "error: state file is already locked")?;
-            Ok(3)
-        }
-        result => result.map(|_| 0),
-    }
+    Ok(opts.execute(&p.operands))
 }

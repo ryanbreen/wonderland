@@ -4,31 +4,115 @@ lsof \- list open files and sockets by process
 .SH SYNOPSIS
 .B lsof [OPTION]... [FILE]...
 .SH DESCRIPTION
-Inspect open descriptors and other process references. A file operand
-matches the object even through another name. Positive selectors are
-alternatives. Exclusions take priority.
-.SH OPTIONS
+Inspect open descriptors and other process references. With nothing to look
+for, every file of every process and thread is listed. Otherwise a process or
+file that any one of the options names is listed, or with \-a only what all of
+them name. A ^ before an item leaves it out, and that always wins. Options end
+at the first FILE.
+.PP
+A FILE matches the object even through another name. The directory where a file
+system is mounted, or its device, stands for all of the files on it.
+.SH WHAT TO LIST
 .TP
 .B \-a
-Require every given selection list to match instead of any one of them.
+Require every given selection to match instead of any one of them.
 .TP
-.B \-p LIST, \-u LIST
-Select process IDs or accounts. Prefix a list member with ^ to exclude it.
+.B \-p LIST, \-u LIST, \-g [LIST]
+Select process IDs, accounts by name or number, or process groups. \-g also
+adds the PGID column.
 .TP
-.B +D DIR
-Include entries below a directory. A non-directory is an error.
+.B \-c NAME, \-c /PATTERN/[bix]
+Select commands that start with NAME, or that match an extended regular
+expression: b makes it a basic one, and i ignores case.
 .TP
-.B \-i [ADDRESS]
-Select IPv4 sockets. Limit by TCP or UDP, a host after an at sign or ports
-after a colon. Separate ports with commas and use a dash for a range.
+.B \-d LIST
+Select descriptors: numbers, ranges such as 0\-2, fd for all numbers, or cwd,
+rtd, txt, mem, and DEL.
 .TP
-.B \-n, \-P, \-t
-Keep addresses or ports numeric, or print only distinct process IDs.
+.B \-i [4|6][PROTOCOL][@HOST][:PORT,...]
+Select Internet sockets: IPv4 or IPv6, TCP or UDP, a host by name or address,
+with an IPv6 address in brackets, and ports by name, number, or range.
+.TP
+.B \-s TCP:STATE,...
+List only TCP sockets in these states, such as LISTEN or ESTABLISHED.
+.TP
+.B \-U, \-N
+Select UNIX domain sockets, or files on NFS.
+.TP
+.B +L COUNT
+Select files with fewer links than COUNT: +L1 finds deleted files that are
+still open. It also adds the NLINK column, as +L alone does.
+.TP
+.B +d DIR, +D DIR
+Select a directory with its entries, or with everything below it. \-x f crosses
+into other file systems, \-x l follows symbolic links, and \-x does both.
+.TP
+.B \-K, \-K i
+Select processes with threads and list the threads too, or never list threads.
+.TP
+.B \-f, +f
+Take each FILE as a plain file, even where a file system is mounted, or refuse
+one that is not a file system. Follow it with another option or with \-\-.
+.SH WHAT TO SHOW
+.TP
+.B \-t
+Print only distinct process IDs.
+.TP
+.B \-F [LETTERS]
+Print fields for a program to read, each on a line that starts with its letter.
+0 ends a field with a null instead. \-F ? lists the letters.
+.TP
+.B \-n, \-P, \-l
+Keep addresses, ports, or accounts numeric.
+.TP
+.B \-R
+Add the PPID column.
+.TP
+.B \-s, \-o, \-o DIGITS
+Show only sizes or only offsets, or show offsets of up to DIGITS digits in
+decimal, where 0 means all of them. Longer ones are in hexadecimal.
+.TP
+.B \-T [qs]
+Show the queues of a socket (q), its state (s), both, or neither.
+.TP
+.B +c WIDTH
+Show up to WIDTH characters of the command, at least 7, instead of 9. 0 shows
+all.
+.TP
+.B \-r, +r [SECONDS][cCOUNT][mFORMAT]
+List again every 15 or SECONDS seconds, COUNT times or until interrupted, with
+a line of equals signs or a strftime(3) FORMAT after each listing. +r stops once
+nothing is listed.
+.TP
+.B \-V, \-Q
+Say what was not found, or do not fail because of it.
+.TP
+.B \-w, +w
+Leave out warnings, or show them, as is the default.
+.TP
+.B \-X
+Do not read the tables of Internet sockets.
+.SH COLUMNS
+After its number a descriptor has r, w, or u for reading, writing, or both, and
+then a lock: R or W for a whole file, and r or w for a part. DEVICE of an
+Internet socket is its inode, and of a UNIX domain socket the kernel's address.
+.SH EXIT STATUS
+0 if everything asked for was found, and 1 if not or after an error. A process,
+user, command, or file name that selects nothing was not found. Descriptors that
+nothing has open do not count, as in other versions.
+.SH LIMITS
+Host names come from hosts(5) alone, without a query to a name server.
+The options \-b, \-e, \-E, \-S, and \-O, and the letters of \-f and +f that show the
+kernel's file structure, are not known. With \-r and a count every listing is
+printed. A name that a UNIX domain socket is bound to is shown whole, spaces
+included, and a byte outside ASCII as it is.
 .SH HOSTS
 On macOS and FreeBSD the addresses of a socket are known for IPv4 only.
 .SH EXAMPLE
 .EX
-lsof -nP -p 1
+lsof \-nP \-iTCP \-sTCP:LISTEN
+lsof \-a \-c sshd \-d cwd
+lsof +L1
 .EE
 .SH SEE ALSO
-fuser(1), ps(1)
+fuser(1), ps(1), ss(8)

@@ -55,12 +55,28 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             .and_then(|o| o.value)
     };
 
-    let jobs = bu_cron::anacron::parse(&std::fs::read(
-        value("t").unwrap_or(OsStr::new("/etc/anacrontab")),
-    )?)?;
-    if has("T") {
-        return Ok(0);
+    let table = value("t").unwrap_or(OsStr::new("/etc/anacrontab"));
+    let name = table.display().to_string();
+    let data = std::fs::read(table).map_err(|e| {
+        let why = bu_diag::file_error(&e);
+        io::Error::other(format!("Error opening {name}: {why}\n{NAME}: Aborted"))
+    })?;
+    let (jobs, complaints) = bu_cron::anacron::parse(&data, &name);
+    if has("T") || has("d") || has("u") {
+        for line in &complaints {
+            // LOG_CRON | LOG_ERR
+            let _ = bu_syslog::local(75, NAME.as_bytes(), line.as_bytes());
+            let _ = writeln!(io::stderr(), "{NAME}: {line}");
+        }
     }
+    if has("T") {
+        return Ok(u8::from(!complaints.is_empty()));
+    }
+    let spool = std::path::Path::new(value("S").unwrap_or(OsStr::new("/var/spool/anacron")));
+    std::fs::read_dir(spool).map_err(|e| {
+        let why = bu_diag::file_error(&e);
+        io::Error::other(format!("Can't chdir to {}: {why}", spool.display()))
+    })?;
     if !has("d") && !has("u") {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
@@ -76,13 +92,14 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         return Ok(0);
     }
     let opts = bu_cron::anacron::Options {
-        spool: std::path::Path::new(value("S").unwrap_or(OsStr::new("/var/spool/anacron"))),
+        spool,
         patterns: &p.operands,
         update: has("u"),
         force: has("f"),
         serial: has("s") || has("n"),
         now: has("n"),
         quiet: has("q"),
+        version: env!("CARGO_PKG_VERSION"),
     };
     opts.execute(jobs)?;
     Ok(0)

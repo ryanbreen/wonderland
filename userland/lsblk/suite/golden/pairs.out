@@ -1,0 +1,2 @@
+NAME="vda" MAJ:MIN="8:0" SIZE="8M" TYPE="disk"
+NAME="vda1" MAJ:MIN="8:1" SIZE="2M" TYPE="part"

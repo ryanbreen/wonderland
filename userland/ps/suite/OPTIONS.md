@@ -18,8 +18,10 @@ q -q --quick-pid -F l -l -O -P s v X -D --date-format e --signames H m -m -T
 
 The board stops at 80. Other supported forms include BSD `O`, `-c`,
 `-y` and the field list `L`. The local help summary does not implement
-the separate procps help topics. SELinux (`-M`, `Z`, `-Z`, `--context`,
-`label` and `context`), cgroup and namespace requests fail without credit.
+the separate procps help topics. The label columns (`-M`, `Z`, `-Z`,
+`--context`, `label`, and `context`) read `/proc/PID/attr/current`, and the
+cgroup and namespace columns read `/proc/PID/cgroup` and `/proc/PID/ns`. Where
+the kernel has none of these, they show a hyphen.
 
 Field names, presets and selection rules follow [ps(1)](https://man7.org/linux/man-pages/man1/ps.1.html).
 The pinned reference predates `fds` and `environ`. The host fixture checks
@@ -30,9 +32,9 @@ span from virtual size before conversion to KiB. Breenix currently reports
 zero for both bounds, so `trs` is zero and `drs` equals VSZ. Listing multiple tasks reads these files once per selected PID.
 
 A missing value prints `-`. In particular, Breenix reserves the stat slots
-for flags, registers, stack address and wait channel. It lacks autogroup,
-container, service manager, NUMA, huge page, OOM and capability reports.
-These fields do not count toward coverage. The X preset displays the
+for flags, registers, stack address, and wait channel. It lacks autogroup,
+container, service manager, NUMA, huge page, OOM, and capability reports, which
+have values on Linux. These fields do not count toward coverage. The X preset displays the
 available identity, state, terminal, time and command alongside placeholders.
 
 Linux captures use absent targets so the headers, diagnostics and status

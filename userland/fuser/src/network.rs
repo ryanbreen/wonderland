@@ -4,7 +4,7 @@ use bu_holds::{
 };
 use std::{
     io::{self, Write},
-    net::Ipv4Addr,
+    net::IpAddr,
 };
 
 pub fn namespace(s: &[u8]) -> io::Result<Option<Protocol>> {
@@ -20,7 +20,7 @@ pub fn namespace(s: &[u8]) -> io::Result<Option<Protocol>> {
 pub struct Query {
     protocol: Protocol,
     local: Option<u16>,
-    hosts: Vec<Ipv4Addr>,
+    hosts: Vec<IpAddr>,
     remote: Option<u16>,
 }
 impl Query {
