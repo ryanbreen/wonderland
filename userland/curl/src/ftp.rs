@@ -847,7 +847,10 @@ fn session(this: &mut Try, url: &Url, c: &mut Control) -> Result<()> {
 fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control) -> Result<()> {
     let failed = |c: &Control| message(25, format!("Failed FTP upload: {}", c.code));
     let opts = this.opts;
-    let all = this.body.map_or(&b""[..], |body| &body.bytes);
+    let all = match this.body {
+        Some(body) => body.bytes.whole()?,
+        None => Default::default(),
+    };
     if opts.has("remote-time") {
         // As the original does it, though nothing here depends on the answer.
         c.send(b"MDTM", Some(file))?;
@@ -859,7 +862,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
     c.quote(opts, Some(b'+'))?;
     let mut lines = Vec::new();
     if ascii {
-        bu_ftp::ascii(all, &mut lines, true).map_err(transport)?;
+        bu_ftp::ascii(&all[..], &mut lines, true).map_err(transport)?;
     }
     let (mut data, mut offset) = (data, offset);
     let mut rest = None;
@@ -872,7 +875,7 @@ fn upload(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Control
         if looks {
             // Servers keep the end of a line in a text as one byte or as two, so
             // the size alone can stand for two places in this file.
-            rest = behind(this, file, all, &lines, c)?;
+            rest = behind(this, file, &all, &lines, c)?;
             if rest.is_none() {
                 trace::info("The file at the server does not tell where to resume in this one");
             }
@@ -1281,7 +1284,10 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         Ok(socket)
     };
     let binary = !opts.has("use-ascii");
-    let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
+    let bytes = match this.body {
+        Some(body) => body.bytes.whole()?,
+        None => Default::default(),
+    };
     // The time to connect, or all the time, has room for some requests, and the
     // server gets as long as one of them to send again what is lost. These shares
     // are those of the original.
@@ -1326,7 +1332,7 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
         other => other,
     };
     if this.put {
-        bu_tftp::put(&addresses, &name, binary, bytes, terms, patience)
+        bu_tftp::put(&addresses, &name, binary, &bytes[..], terms, patience)
             .map_err(|e| quiet(tftp_error(e)))?;
         this.info.uploaded = bytes.len() as u64;
         return this.sink.finish();

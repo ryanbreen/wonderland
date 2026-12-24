@@ -96,6 +96,15 @@ pub(crate) fn asked(opts: &Options) -> Result<Option<Vec<u8>>> {
         None => Err((26, ".netrc error: no such file")),
     }
 }
+/// Refuse a URL whose login has control characters, as the original does for some protocols.
+/// Where -u counts instead, it goes out as it is.
+pub(crate) fn printable(opts: &Options, url: &Url) -> Result<()> {
+    let own = url.login.as_deref().filter(|_| !opts.has("user"));
+    match own.is_some_and(|own| bu_http::url::decode(own).iter().any(|b| *b < b' ')) {
+        true => Err(super::talk::URL),
+        false => Ok(()),
+    }
+}
 pub(crate) fn login(opts: &Options, url: &Url) -> Result<Option<Login>> {
     made(find(opts, url)?)
 }

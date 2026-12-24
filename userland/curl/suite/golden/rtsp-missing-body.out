@@ -1,0 +1,8 @@
+RTSP/1.0 404 Not Found
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: missing
+Content-Type: application/sdp
+Content-Length: 13
+
