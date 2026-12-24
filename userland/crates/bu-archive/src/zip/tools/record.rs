@@ -539,7 +539,6 @@ fn stream_entry(
         // target of a link is always stored.
         let streamed = job.form.descriptors && e.kind != DIR;
         if e.kind == SYM || e.compressed >= plain && !streamed {
-
             store(e);
             e.compressed = plain;
             packed = prefix;

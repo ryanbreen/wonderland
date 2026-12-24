@@ -66,8 +66,7 @@ impl Args {
                         }
                         break;
                     }
-                    ("zipnote", b'w')
-                    | ("zipsplit", b't' | b's' | b'q') => a.flags.push(flag),
+                    ("zipnote", b'w') | ("zipsplit", b't' | b's' | b'q') => a.flags.push(flag),
                     _ => return Err(bad("invalid command arguments")),
                 }
             }

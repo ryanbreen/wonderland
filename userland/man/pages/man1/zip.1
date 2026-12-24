@@ -58,6 +58,7 @@ Descend from the current directory, and take the files that match the patterns.
 .TP
 .B \-i, \-\-include, \-x, \-\-exclude
 Take only the names that match a pattern, or leave them out.
+A name with @ in front is a file of patterns, one on each line.
 The list ends at the next option or at a separate @.
 .TP
 .B \-@, \-\-names\-stdin
@@ -210,6 +211,9 @@ The test of the new archive failed.
 .TP
 .B 12
 There was nothing to do.
+.TP
+.B 14
+The archive could not be written, as on a full disk.
 .TP
 .B 15
 The archive cannot be put in its place.

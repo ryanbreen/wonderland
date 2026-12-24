@@ -241,8 +241,10 @@ impl Options {
                         [] => args.next(),
                         _ => Some(rest.to_vec()),
                     };
-                    self.password =
-                        Some(value.ok_or_else(|| refuse("unzip", &[b"-P needs a password behind it"]))?);
+                    self.password = Some(
+                        value
+                            .ok_or_else(|| refuse("unzip", &[b"-P needs a password behind it"]))?,
+                    );
                     return Ok(());
                 }
                 b'd' => {
@@ -250,13 +252,24 @@ impl Options {
                     return Ok(());
                 }
                 b'Z' => return Err(refuse("unzip", &[b"-Z has to be the first option"])),
-                b'M' => return Err(refuse("unzip", &[b"-M is not supported; use a pipe to more(1)"])),
-                b':' => {
-                    return Err(refuse("unzip", &[
-                        b"-: is not supported; no member leaves the directory it goes into",
-                    ]))
+                b'M' => {
+                    return Err(refuse(
+                        "unzip",
+                        &[b"-M is not supported; use a pipe to more(1)"],
+                    ))
                 }
-                _ => return Err(refuse("unzip", &[b"invalid option -- '", &shown(&[b], true), b"'"])),
+                b':' => {
+                    return Err(refuse(
+                        "unzip",
+                        &[b"-: is not supported; no member leaves the directory it goes into"],
+                    ))
+                }
+                _ => {
+                    return Err(refuse(
+                        "unzip",
+                        &[b"invalid option -- '", &shown(&[b], true), b"'"],
+                    ))
+                }
             }
         }
         Ok(())

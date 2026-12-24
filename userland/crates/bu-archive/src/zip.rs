@@ -187,4 +187,3 @@ fn line(out: &mut impl Write, data: &[u8]) -> Result<()> {
     out.write_all(data)?;
     writeln!(out)
 }
-

@@ -289,7 +289,11 @@ fn columns(info: &Info, f: &Found) -> String {
     let _ = match info.format {
         Format::Medium => {
             // It rounds the tenths, and so loses some below zero.
-            write!(text, "{:3}%", (listing::saving(e.size.into(), stored(e)) + 5) / 10)
+            write!(
+                text,
+                "{:3}%",
+                (listing::saving(e.size.into(), stored(e)) + 5) / 10
+            )
         }
         Format::Long => write!(text, " {:8}", e.compressed),
         _ => Ok(()),
@@ -327,7 +331,11 @@ fn method(e: &Member) -> String {
 /// A date that the archive has as such is shown as it is, even if there is no
 /// such day.
 fn date(e: &Member, decimal: bool) -> String {
-    let format = if decimal { "%Y%m%d.%H%M%S" } else { "%y-%b-%d %H:%M" };
+    let format = if decimal {
+        "%Y%m%d.%H%M%S"
+    } else {
+        "%y-%b-%d %H:%M"
+    };
     let local = e.modified.and_then(|t| Timestamp::new(t, 0).ok());
     if let Some(text) = local.and_then(|t| zone().format(t, format).ok()) {
         return text;
@@ -340,7 +348,9 @@ fn date(e: &Member, decimal: bool) -> String {
     }
     let names = "JanFebMarAprMayJunJulAugSepOctNovDec";
     let at = (month as usize * 3).wrapping_sub(3);
-    let name = names.get(at..at.wrapping_add(3)).map_or(format!("{month:03}"), str::to_string);
+    let name = names
+        .get(at..at.wrapping_add(3))
+        .map_or(format!("{month:03}"), str::to_string);
     format!("{:02}-{name}-{day:02} {hour:02}:{minute:02}", year % 100)
 }
 
@@ -364,7 +374,9 @@ fn permissions(e: &Member) -> String {
             let class = |shift: u32| {
                 let bits = mode >> shift;
                 let parts = [(4, "R"), (2, "W"), (1, "E"), (2, "D")];
-                parts.map(|(bit, c)| if bits & bit != 0 { c } else { "" }).concat()
+                parts
+                    .map(|(bit, c)| if bits & bit != 0 { c } else { "" })
+                    .concat()
             };
             return format!("{},{},{}", class(6), class(3), class(0));
         }
@@ -375,7 +387,11 @@ fn permissions(e: &Member) -> String {
             let wanted = 0o400 | if fixed { 0 } else { 0o200 } | if folder { 0o100 } else { 0 };
             if e.creator >> 8 != 0 || mode & 0o700 != wanted {
                 let set = |on: bool, c: char| if on { c } else { '-' };
-                let start = e.name.iter().rposition(|&b| b == b'.').map_or(e.name.len(), |i| i + 1);
+                let start = e
+                    .name
+                    .iter()
+                    .rposition(|&b| b == b'.')
+                    .map_or(e.name.len(), |i| i + 1);
                 let program = [&b"exe"[..], b"com", b"bat", b"cmd", b"btm"]
                     .iter()
                     .any(|end| e.name[start..].eq_ignore_ascii_case(end));
@@ -408,11 +424,17 @@ fn permissions(e: &Member) -> String {
         12 => 's',
         _ => '?',
     };
-    let mut text: Vec<char> = format!("{kind}{}", letters("rwxrwxrwx", 256)).chars().collect();
+    let mut text: Vec<char> = format!("{kind}{}", letters("rwxrwxrwx", 256))
+        .chars()
+        .collect();
     for (bit, place, letter) in [(0o4000, 3, 's'), (0o2000, 6, 's'), (0o1000, 9, 't')] {
         if mode & bit != 0 {
             let plain = text[place] == '-';
-            text[place] = if plain { letter.to_ascii_uppercase() } else { letter };
+            text[place] = if plain {
+                letter.to_ascii_uppercase()
+            } else {
+                letter
+            };
         }
     }
     text.into_iter().collect()

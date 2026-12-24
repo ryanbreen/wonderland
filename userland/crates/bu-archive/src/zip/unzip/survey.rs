@@ -12,7 +12,8 @@ use std::io::SeekFrom;
 /// The version of the format that a member may ask for, times ten.
 const VERSION: u16 = 63;
 /// An archive without its last record is none, or not whole.
-pub(super) const NO_END: &[u8] = b"  End-of-central-directory signature not found.  Either this file is not
+pub(super) const NO_END: &[u8] =
+    b"  End-of-central-directory signature not found.  Either this file is not
   a zipfile, or it constitutes one disk of a multi-part archive.  In the
   latter case the central directory and zipfile comment will be found on
   the last disk(s) of this archive.
@@ -92,8 +93,14 @@ impl<'a> Fields<'a> {
                 // header has; a central one has at most the first.
                 (0x5455, 1..) => {
                     let mut times = v[1..].chunks_exact(4);
-                    f.modified = (v[0] & 1 != 0).then(|| times.next()).flatten().map(|t| time(t, 0));
-                    f.accessed = (v[0] & 2 != 0).then(|| times.next()).flatten().map(|t| time(t, 0));
+                    f.modified = (v[0] & 1 != 0)
+                        .then(|| times.next())
+                        .flatten()
+                        .map(|t| time(t, 0));
+                    f.accessed = (v[0] & 2 != 0)
+                        .then(|| times.next())
+                        .flatten()
+                        .map(|t| time(t, 0));
                 }
                 // Info-ZIP's old Unix field, and the one after it.
                 (0x5855, 8..) => {
@@ -129,7 +136,10 @@ fn owner(mut v: &[u8]) -> Option<(u32, u32)> {
     let mut id = || {
         let len = take(&mut v, 1).ok()?[0];
         let digits = take(&mut v, len.into()).ok()?;
-        let n = digits.iter().rev().try_fold(0u64, |n, &b| Some(n.checked_mul(256)? | u64::from(b)));
+        let n = digits
+            .iter()
+            .rev()
+            .try_fold(0u64, |n, &b| Some(n.checked_mul(256)? | u64::from(b)));
         u32::try_from(n?).ok()
     };
     Some((id()?, id()?))
@@ -167,7 +177,9 @@ fn checked<'a>(
     };
     let name = field.split_at_checked(5).and_then(|(head, name)| {
         let good = head[0] == 1 && long(head, 1) == bu_crc::crc32(0, raw);
-        name.split(|&b| b == 0).next().filter(|s| good && !s.is_empty())
+        name.split(|&b| b == 0)
+            .next()
+            .filter(|s| good && !s.is_empty())
     });
     let text = b"\nwarning:  Unicode Path checksum invalid\n";
     name.map(Some).ok_or_else(|| Note(text.to_vec(), 0))
@@ -367,7 +379,9 @@ impl Survey {
         let shift = i128::from(end) - i128::from(start) - i128::from(size);
         let place = i128::from(start) + shift;
         let signed = |r: &mut _, at: i128| -> Result<bool> {
-            let at = u64::try_from(at).ok().filter(|n| n.saturating_add(4) <= end);
+            let at = u64::try_from(at)
+                .ok()
+                .filter(|n| n.saturating_add(4) <= end);
             at.map_or(Ok(false), |at| Ok(&self::at::<4>(r, at)? == b"PK\x01\x02"))
         };
         let there = shift != 0 && (signed(r, place)? || !signed(r, start.into())?);
@@ -418,7 +432,8 @@ impl Survey {
             };
             self.entries.push(found);
         }
-        if self.entries.len() as u16 != count || !rest.is_empty() && !rest.starts_with(b"PK\x05\x05")
+        if self.entries.len() as u16 != count
+            || !rest.is_empty() && !rest.starts_with(b"PK\x05\x05")
         {
             let text = format!(
                 "error:  expected central file header signature not found (file #{}).
@@ -527,9 +542,7 @@ impl Found {
             let mut text = shown(&e.name, terminal);
             text.extend_from_slice(b":  mismatching \"local\" filename (");
             text.extend(shown(&name, terminal));
-            text.extend_from_slice(
-                b"),\n         continuing with \"central\" filename version\n",
-            );
+            text.extend_from_slice(b"),\n         continuing with \"central\" filename version\n");
             self.notes.push(Note(text, 1));
         }
         // Whether the data are encrypted is for the directory to say.
@@ -552,7 +565,11 @@ impl Found {
         if e.compressed > boundary - start {
             return Ok(false);
         }
-        let head = if e.flags & crypt::ENCRYPTED != 0 { crypt::HEADER } else { 0 };
+        let head = if e.flags & crypt::ENCRYPTED != 0 {
+            crypt::HEADER
+        } else {
+            0
+        };
         let packed = e.compressed.saturating_sub(head);
         if e.method == 0 && e.size != packed && self.unsupported.is_none() {
             let mut text = shown(&e.name, terminal);

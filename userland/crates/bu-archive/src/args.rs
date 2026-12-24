@@ -35,9 +35,7 @@ fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
                     _ => (at - 1, 3, 8),
                 };
                 let digits = text[from..].iter().take(most);
-                let count = digits
-                    .take_while(|&&b| (b as char).is_digit(base))
-                    .count();
+                let count = digits.take_while(|&&b| (b as char).is_digit(base)).count();
                 let code = std::str::from_utf8(&text[from..from + count]).unwrap_or_default();
                 if let Ok(code) = u32::from_str_radix(code, base) {
                     word.push(code as u8);
@@ -62,10 +60,8 @@ fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
         }
     }
     if quote.is_some() {
-        return Err(bad(
-            "cannot split TAR_OPTIONS: missing closing quote\n\
-             tar: Error is not recoverable: exiting now",
-        ));
+        return Err(bad("cannot split TAR_OPTIONS: missing closing quote\n\
+             tar: Error is not recoverable: exiting now"));
     }
     words.extend(word);
     Ok(words)
@@ -73,7 +69,6 @@ fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
 
 #[derive(Default)]
 pub struct Options {
-
     pub version: &'static str,
     pub xattrs: tar::xattrs::Policy,
     pub labels: tar::acls::Policy,
