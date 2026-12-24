@@ -2,6 +2,7 @@
 //! binds before launching the client. Replies stay on loopback. The ports lie below
 //! those that Linux and macOS take for outgoing connections.
 mod advisory;
+mod broker;
 mod clients;
 mod download;
 mod early;
@@ -190,6 +191,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("gopher-") => 29479,
         ("curl", id) if id.starts_with("gophers-") => 29480,
         ("curl", id) if id.starts_with("telnet-") => 29481,
+        ("curl", id) if id.starts_with("mqtt-") => 29483,
+        ("curl", id) if id.starts_with("rtsp-") => 29484,
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
@@ -261,7 +264,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29455 | 29470..=29481)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29455 | 29470..=29481 | 29483 | 29484)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -294,7 +297,7 @@ impl Peer {
                     29410 => bu_tls::fixture::serve_retry(stream, 32).map(drop),
                     29363..=29365 => submission::ftp(stream, port),
                     29451 => submission::ftp_remove(stream),
-                    29470..=29481 => mail::serve(stream, &listener, &id),
+                    29470..=29481 | 29483 | 29484 => mail::serve(stream, &listener, &id),
                     29453 => clients::telnet_silent(stream),
                     29454 => clients::telnet_hangup(stream),
                     29366..=29368 => submission::smtp(stream, port),

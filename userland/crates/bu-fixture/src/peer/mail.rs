@@ -1,7 +1,7 @@
 //! Mail servers for curl's cases. The name in EHLO says what the server can
 //! do, one word after another with dots between them, and HELP answers with
 //! every line that the server got, on any connection.
-use super::{early, mailbox, socket, TIME};
+use super::{broker, early, mailbox, socket, TIME};
 use bu_http::auth::{base64, unbase64};
 use bu_mac::{digest, hex, hmac, same};
 use std::{
@@ -276,6 +276,8 @@ fn session(link: &mut Link, id: &str) -> io::Result<()> {
     match kind {
         "dict" => early::dict(link, id),
         "gopher" | "gophers" => early::gopher(link, id),
+        "mqtt" => broker::mqtt(link, id),
+        "rtsp" => broker::rtsp(link, id),
         "telnet" => early::telnet(link, id),
         "imap" | "imaps" => mailbox::imap(link, id),
         "pop3" | "pop3s" => mailbox::pop3(link, id),

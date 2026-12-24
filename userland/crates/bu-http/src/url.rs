@@ -241,7 +241,8 @@ impl Url {
     }
     pub fn dir(&self) -> &[u8] {
         let p = self.path();
-        &p[..=p.iter().rposition(|b| *b == b'/').unwrap()]
+        // The target "*" is about the server and has no directory.
+        &p[..p.iter().rposition(|b| *b == b'/').map_or(0, |at| at + 1)]
     }
     pub fn filename(&self) -> Result<Vec<u8>> {
         let mut name = match &self.path()[self.dir().len()..] {

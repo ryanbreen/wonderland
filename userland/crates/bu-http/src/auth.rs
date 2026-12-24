@@ -458,7 +458,7 @@ impl Auth {
     /// As [`Auth::start_basic`], with any user name. The server cannot tell a
     /// colon in the name from the one after it.
     pub fn send_basic(&mut self) {
-        self.session = Some((b"/".to_vec(), Method::Basic));
+        self.session = Some((Vec::new(), Method::Basic));
     }
     pub fn request_field(&mut self, url: &Url, verb: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         if !self.covers(url) {

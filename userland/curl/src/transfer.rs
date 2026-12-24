@@ -6,6 +6,7 @@ use super::{
     door::{Door, Pass, Way, Ways},
     file, ftp, gopher, imap, login, message,
     meter::{self, Board, Look},
+    mqtt,
     options::{Options, Output},
     output::{self, How, Sink, FULL},
     plan::Job,
@@ -14,7 +15,7 @@ use super::{
     reason,
     report::Report,
     request::{self, Ask},
-    route,
+    route, rtsp,
     sample::{Case, Depth, Sample},
     services::{authority, Services},
     sign, smtp, split,
@@ -768,7 +769,7 @@ fn complete(reply: &Response, offset: u64) -> bool {
         _ => reply.status != 206 && reply.length() == Some(offset),
     }
 }
-fn check_range(reply: &Response, offset: u64) -> Result<()> {
+pub(crate) fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");
     let (unit, span) = split(fields.next().ok_or(RANGE)?, b' ');
     let (bounds, total) = split(span, b'/');
@@ -795,6 +796,16 @@ fn check_range(reply: &Response, offset: u64) -> Result<()> {
         return Err(RANGE);
     }
     Ok(())
+}
+
+/// The most requests after the first one, whether a redirect or a login needs
+/// them.
+pub(crate) fn hops(opts: &Options) -> u64 {
+    match opts.get("max-redirs") {
+        None => DEFAULT_REDIRECTS as u64,
+        Some(b"-1") => u64::MAX,
+        Some(_) => opts.number("max-redirs").unwrap_or(0),
+    }
 }
 
 /// One try of a transfer.
@@ -874,8 +885,11 @@ impl Try<'_, '_> {
     fn other(&mut self, name: &'static str, url: &Url) -> Result<()> {
         let opts = self.opts;
         // A server that cannot begin in the middle sends all of it. FTP can, and
-        // the other two hold a conversation, which has no start to leave out.
-        let whole = !matches!(name, "ftp" | "ftps" | "telnet" | "ws" | "wss");
+        // the others hold a conversation, which has no start to leave out.
+        let whole = !matches!(
+            name,
+            "ftp" | "ftps" | "mqtt" | "rtsp" | "telnet" | "ws" | "wss"
+        );
         self.sink.skip = match self.sink.how {
             How::Resume(offset) if whole && !self.put => offset,
             _ => 0,
@@ -891,7 +905,9 @@ impl Try<'_, '_> {
             }
             "ftp" | "ftps" => ftp::ftp(self, url, name),
             "imap" | "imaps" => imap::imap(self, url, name),
+            "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
+            "rtsp" => rtsp::rtsp(self, url),
             "ws" | "wss" => ws::ws(self, url, name),
             _ => smtp::smtp(self, url, name),
         }
@@ -952,13 +968,7 @@ impl Try<'_, '_> {
         let mut trusted = self.trusted();
         let head = opts.has("head");
         let include = head || opts.has("include");
-        // The requests after the first one, whether a redirect or a login
-        // needs them.
-        let limit = match opts.get("max-redirs") {
-            None => DEFAULT_REDIRECTS as u64,
-            Some(b"-1") => u64::MAX,
-            Some(_) => opts.number("max-redirs").unwrap_or(0),
-        };
+        let limit = hops(opts);
         let login = match self.away {
             true => login::strange(opts, &origin)?,
             false => login::login(opts, &origin)?,
@@ -1509,6 +1519,11 @@ impl Try<'_, '_> {
 
     /// Tell who the request says the user is.
     pub(crate) fn identify(&self, header: &[u8], known: bool) {
+        let user = || {
+            let own = self.info.url.as_ref();
+            let own = own.and_then(|url| login::find(self.opts, url).ok()?);
+            own.map_or(Vec::new(), |(user, _)| user)
+        };
         for (name, whose) in [
             (&b"Authorization"[..], "Server"),
             (b"Proxy-Authorization", "Proxy"),
@@ -1517,7 +1532,10 @@ impl Try<'_, '_> {
                 let (own, value) = split(line, b':');
                 own.eq_ignore_ascii_case(name).then(|| value.trim_ascii())
             });
-            let Some(value) = value else {
+            let digest = || Ways::server(self.opts).only() == Some(Way::Digest);
+            // Digest is the way from the start, with an answer or without.
+            let own = value.or((whose == "Server" && known && digest()).then_some(b"Digest"));
+            let Some(value) = own else {
                 continue;
             };
             let kind = String::from_utf8_lossy(split(value, b' ').0);
@@ -1526,11 +1544,7 @@ impl Try<'_, '_> {
                     let login = bu_http::auth::unbase64(split(value, b' ').1).unwrap_or_default();
                     split(&login, b':').0.to_vec()
                 }
-                ("Server", "Digest") if known => {
-                    let own = self.info.url.as_ref();
-                    let own = own.and_then(|url| login::find(self.opts, url).ok()?);
-                    own.map_or(Vec::new(), |(user, _)| user)
-                }
+                ("Server", "Digest") if known => user(),
                 ("Proxy", "Digest") => {
                     let own = self.opts.get("proxy-user").unwrap_or_default();
                     split(own, b':').0.to_vec()
@@ -1599,14 +1613,14 @@ impl Try<'_, '_> {
         }
     }
     /// A header as a terminal shows it, with the names in bold.
-    fn styled(&self, headers: &[u8]) -> Vec<u8> {
+    pub(crate) fn styled(&self, headers: &[u8]) -> Vec<u8> {
         if !self.sink.shown() || self.opts.lacks("styled-output") {
             return headers.to_vec();
         }
         let mut out = Vec::new();
         for line in headers.split_inclusive(|b| *b == b'\n') {
             let (name, value) = split(line, b':');
-            if value.is_empty() || line.starts_with(b"HTTP/") {
+            if value.is_empty() || line.starts_with(b"HTTP/") || line.starts_with(b"RTSP/") {
                 out.extend(line);
             } else {
                 out.extend([b"\x1b[1m", name, b"\x1b[0m:", value].concat());

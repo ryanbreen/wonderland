@@ -240,7 +240,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   one for 256 of 269, and `wget` for 151 of 154. But `e2fsck` has one for only 4 of 22, and
   `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no
-  Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` has
+  Kerberos logins, and does not speak SFTP, SCP, SMB, LDAP, or RTMP. `wget` has
   no logins with NTLM, and reads links in UTF-8 or a single-byte encoding only. `sudo`, `su`,
   and `login` check the yescrypt password hashes that Debian makes only on Linux, with the
   system's libcrypt, and not in a [static build](#a-static-linux-binary). `e2fsck` checks only

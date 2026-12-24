@@ -8,7 +8,7 @@ const HOST: Error = (3, "URL rejected: Bad hostname");
 
 /// What this curl transfers with, and the port of each. IPFS goes through a
 /// gateway over HTTP.
-pub(crate) const SCHEMES: [(&str, u16); 18] = [
+pub(crate) const SCHEMES: [(&str, u16); 20] = [
     ("dict", 2628),
     ("file", 0),
     ("ftp", 21),
@@ -19,8 +19,10 @@ pub(crate) const SCHEMES: [(&str, u16); 18] = [
     ("https", 443),
     ("imap", 143),
     ("imaps", 993),
+    ("mqtt", 1883),
     ("pop3", 110),
     ("pop3s", 995),
+    ("rtsp", 554),
     ("smtp", 25),
     ("smtps", 465),
     ("telnet", 23),

@@ -7,7 +7,7 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-ws, wss, dict, gopher, gophers, telnet, file, ipfs, and ipns. A URL without one uses
+ws, wss, dict, gopher, gophers, telnet, mqtt, rtsp, file, ipfs, and ipns. A URL without one uses
 HTTP, or DICT, FTP, IMAP, POP3, or SMTP when the first name of its host is dict, ftp, imap,
 pop3, or smtp.
 .PP
@@ -1022,6 +1022,62 @@ No proxy can read these protocols, so an HTTP proxy makes a tunnel for them.
 and
 .B \-\-speed\-limit
 do nothing for telnet, as in the original.
+.SH MQTT
+.B mqtt://HOST/TOPIC
+names a topic of a server of MQTT 3.1.1 on port 1883. An escape such as %20 in the topic stands for its
+character, and the topic starts after the first slash.
+.PP
+With
+.B \-d
+or one of its relatives, the data go to the topic as one message, and the transfer ends. Nothing tells
+whether the server got it. Without them, the command subscribes to the topic, and each message is a part
+of the output until the server leaves or
+.B \-m
+ends the wait. As in the original, the output has the length of the topic in two bytes, the topic, and
+then the message, with nothing between it and the next one.
+.B \-u
+or the URL gives a login, which goes out as it is.
+.PP
+After a minute without a word, the command asks whether the server is still there. As in the original,
+.B \-\-limit\-rate
+and
+.B \-\-speed\-limit
+do nothing here,
+.B \-I
+ends with status 8 at the first message,
+.B \-F
+and
+.B \-T
+send nothing, and %{size_download} is the size of the last message. Debian's curl has no mqtts, and
+this one has none either.
+.SH RTSP
+.B rtsp://HOST/PATH
+asks a server of RTSP (RFC 2326) on port 554 what it can do. As with the original command, the request
+is always
+.BR "OPTIONS *" ,
+whatever the path is, so no stream starts, and the reply is its header.
+.BR \-i ,
+.BR \-I ,
+and
+.B \-D
+write it. A body goes by unseen, and the connection ends after it.
+.PP
+.BR \-r ,
+.BR \-H ,
+.BR \-A ,
+.BR \-e ,
+and the options for logins count, and
+.B \-r
+goes out as you give it, so it needs its unit, as in npt=0-.
+.B \-X
+only changes %{method}. The data of
+.B \-d
+and its relatives do not go out, and neither do cookies.
+.B \-C
+ends with status 33, as there is nothing to go on with. A reply to another request than this one ends
+with status 85, and so does a field CSeq of
+.BR \-H ,
+which numbers the requests.
 .SH HOSTS
 A host in a URL can have letters that are not ASCII, in UTF\-8 whatever the locale is, and DNS gets
 the name in its ASCII form (RFC 3492). The case of the letters does not count, but nothing composes
@@ -1353,8 +1409,22 @@ carriage return counts, and is not a part of the output. In the parameters of an
 .B \-v
 shows a dot for each control character.
 .PP
-The original has more protocols: ldap, ldaps, mqtt, rtmp, rtsp, scp, sftp, smb, and smbs. A URL
+The original has more protocols: ldap, ldaps, rtmp, scp, sftp, smb, and smbs. A URL
 with one of them ends with status 1.
+.PP
+A reply of an MQTT server that is no reply ends with status 8. The original takes some of them as good
+ones, waits for ever after others, or loses messages and ends with status 0. A message of 256 MiB or more, which
+MQTT does not have, ends with status 55 before it goes out.
+.PP
+For RTSP, a field Transport of
+.B \-H
+goes out once, where the original also puts it in front of the next field without the end of its line.
+The requests over one connection have the numbers 1, 2, 3, and so on, where the original gives 0 to
+each one of another URL. A Content-Length of
+.B \-H
+does not go out, as no body follows it. Media that come before a reply are not taken for one.
+.B \-\-aws\-sigv4
+signs with the names that you give, which the original does not look at here.
 .PP
 .B \-\-interface
 refuses a value with an empty name, such as "host!", with status 2. The original
@@ -1436,10 +1506,10 @@ Change nothing.
 Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
-RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
+RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
 RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC
 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
-RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, and Microsoft's
+RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, the OASIS standard MQTT 3.1.1, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)
