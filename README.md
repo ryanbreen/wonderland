@@ -6,7 +6,7 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 
 - **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **511,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **513,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 11,900 test cases.** For more than 10,800 of them, the expected output was
   recorded by running the real tool.
@@ -167,8 +167,8 @@ Some of these names are large programs in their own right:
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
-  recovery of edits that were never saved. It has no windows, folds, syntax colors, or
-  scripts.
+  recovery of edits that were never saved. It has no windows, folds, syntax colors, or Vim
+  scripts, and some commands are missing, such as `gq` and `:sort`.
 - **`nano`** has undo, regular expression search, syntax colors that nanorc files define, a
   file browser, and several open files at once, and it replaces a file only after the new
   text is safely on disk.
@@ -243,9 +243,10 @@ Wonderland is pre-release, and being on the list does not mean that every option
   change them. `objdump` disassembles AArch64 only. `man` and `nroff` do not format equations
   or pictures. `sshd` and `ftpd` accept connections only on Breenix, where `sshd` takes only
   public-key logins and forwards no ports. Elsewhere `sshd` checks its keys and its
-  configuration, which can have every keyword of OpenSSH 10.0, and `ftpd` checks its command
-  line. `shutdown`, `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and
-  refuse to on other systems. The manual pages in
+  configuration, and `ftpd` its command line. `sshd` knows every keyword of OpenSSH 10.0, but
+  warns about settings that it cannot carry out, or refuses to start with them. `shutdown`,
+  `reboot`, `halt`, and `poweroff` can stop or restart only Breenix, and refuse to on other
+  systems. The manual pages in
   [`userland/man/pages`](userland/man/pages) state limits like these.
 - **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
   FreeBSD. `ps` and `top` work on both, while `free`, `ss`, and `vmstat` work on FreeBSD but
