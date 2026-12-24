@@ -655,7 +655,7 @@ impl Troff<'_> {
                 Item::Node(node) => line.push((*node).clone()),
                 Item::Char('\n') => lines.push(std::mem::take(&mut line)),
                 Item::Vertical(n) => {
-                    for _ in 0..quantum(n, VERTICAL) / VERTICAL {
+                    for _ in 0..quantum(n.min(MOST * VERTICAL), VERTICAL) / VERTICAL {
                         lines.push(vec![]);
                     }
                 }

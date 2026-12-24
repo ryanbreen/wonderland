@@ -116,7 +116,7 @@ impl Options {
     }
     fn encode(&self) -> Vec<u8> {
         let mut out = format!(
-            "Breenix top 1\n{} {} {} {} {} {} {} {}\n",
+            "Wonderland top 1\n{} {} {} {} {} {} {} {}\n",
             self.current,
             self.alternate,
             self.solaris,
@@ -191,7 +191,7 @@ impl Options {
     fn decode(raw: &[u8]) -> Option<Self> {
         let mut o = Self::defaults();
         let mut lines = raw.split(|&b| b == b'\n').peekable();
-        if lines.peek() == Some(&b"Breenix top 1".as_slice()) {
+        if lines.peek() == Some(&b"Wonderland top 1".as_slice()) {
             lines.next();
             let mut parts = lines.next()?.split(|&b| b == b' ');
             o.current = number(parts.next()?)?;

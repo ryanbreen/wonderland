@@ -704,7 +704,7 @@ fn bad_inspect_lines_do_not_discard_settings_or_other_entries() {
         o.entries,
         [b"pipe\tA\techo\tx".as_slice(), b"file\tB\t/proc/%d/io"]
     );
-    fs::write(&path, b"Breenix top 1\nbad settings\n").unwrap();
+    fs::write(&path, b"Wonderland top 1\nbad settings\n").unwrap();
     let error = Options::load(&[], Personal::default(), etc, false)
         .err()
         .unwrap();

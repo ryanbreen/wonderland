@@ -1,1 +1,3 @@
-{prog}: inconsistent ZIP sizes
+aÿ:  ucsize 640 <> csize 628 for STORED entry
+         continuing with "compressed" size value
+   skipping: aÿ                      unable to get password

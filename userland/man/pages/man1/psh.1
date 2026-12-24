@@ -270,7 +270,9 @@ could not read its commands.
 .SH EXAMPLE
 Count the lines that three files have together.
 .EX
-psh \-c 'cat "$@" | { n=0; while read \-r l; do n=$((n+1)); done; echo $n; }' psh a b c
+psh \-c 'cat "$@" | {
+    n=0; while read \-r line; do n=$((n+1)); done; echo $n
+}' psh a b c
 .EE
 .SH SEE ALSO
 .BR env (1),

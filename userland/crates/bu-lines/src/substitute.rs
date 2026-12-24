@@ -4,7 +4,7 @@ use super::{
     address::{number, take},
     buffer::Text,
     commands::ed_suffix,
-    read_line, Editor, Result, WRITE,
+    read_line, seen, Editor, Result, NO_MATCH, WRITE,
 };
 use bu_bytes::{ByteString, Charset, Unit::Scalar};
 use bu_regex::{Captures, Regex};
@@ -19,7 +19,8 @@ pub(crate) struct Substitution {
     global: bool,
     confirm: bool,
     which: usize,
-    icase: bool,
+    /// Whether case counts, if a flag says so.
+    icase: Option<bool>,
     print: Option<u8>,
 }
 impl Substitution {
@@ -197,15 +198,18 @@ impl Confirmation<'_> {
             }
             Ok(col)
         };
+        let (hit, rest) = rest.split_at(matched);
+        let [prefix, hit, rest] = [prefix, hit, rest].map(seen);
         let tail = prefix.rsplit(|&b| b == b'\n').next().unwrap_or_default();
         let start = columns(tail, 0)?;
-        let end = columns(&rest[..matched], start)?;
+        let end = columns(&hit, start)?;
         let mut indicator = Vec::new();
         indicator.try_reserve(end).map_err(|_| WRITE)?;
         indicator.resize(start, b' ');
         indicator.resize(end, b'^');
-        self.out.write_all(prefix).map_err(|_| WRITE)?;
-        self.out.write_all(rest).map_err(|_| WRITE)?;
+        for part in [prefix, hit, rest] {
+            self.out.write_all(&part).map_err(|_| WRITE)?;
+        }
         writeln!(self.out).map_err(|_| WRITE)?;
         self.out.write_all(&indicator).map_err(|_| WRITE)?;
         writeln!(self.out).map_err(|_| WRITE)?;
@@ -243,7 +247,7 @@ impl Substitution {
                 }
                 b'p' | b'l' | b'n' if !repeat => b,
                 b'i' | b'I' if !repeat => {
-                    self.icase = true;
+                    self.icase = Some(true);
                     b'I'
                 }
                 _ => return Err(INVALID),
@@ -294,7 +298,8 @@ impl Editor {
                 ),
                 b'&' if !special => result.extend_from_slice(b"\\&"),
                 b'&' | b'~' => result.push(c),
-                b'\r' if quoted => result.push(b'\n'),
+                b'\r' | b'r' if quoted => result.push(b'\n'),
+                b't' if quoted => result.push(b'\t'),
                 _ => {
                     if quoted {
                         result.push(b'\\');
@@ -304,6 +309,47 @@ impl Editor {
             }
         }
         Ok(result)
+    }
+
+    /// Say how many matches a substitution would replace.
+    fn count_matches(
+        &mut self,
+        re: &Regex,
+        lo: usize,
+        hi: usize,
+        all: bool,
+        quiet: bool,
+        out: &mut dyn Write,
+    ) -> Result<Option<u8>> {
+        let (mut matches, mut lines) = (0, 0);
+        for row in lo..=hi {
+            let text = self.buffer.line(row).unwrap_or_default();
+            let mut at = 0;
+            let mut found = 0;
+            while let Some(hit) = re.find_at_bytes(text, at).map_err(|_| "Invalid pattern")? {
+                found += 1;
+                let step = self.options.charset.first(&text[hit.end..]);
+                at = hit.end + if hit.is_empty() { step } else { 0 };
+                if !all || at >= text.len() {
+                    break;
+                }
+            }
+            matches += found;
+            lines += usize::from(found > 0);
+        }
+        if matches == 0 {
+            return if quiet { Ok(None) } else { Err(NO_MATCH) };
+        }
+        let plural =
+            |n: usize, one: &'static str, more: &'static str| if n == 1 { one } else { more };
+        writeln!(
+            out,
+            "{matches} {} on {lines} {}",
+            plural(matches, "match", "matches"),
+            plural(lines, "line", "lines")
+        )
+        .map_err(|_| WRITE)?;
+        Ok(None)
     }
 
     pub(crate) fn substitute(
@@ -372,13 +418,14 @@ impl Editor {
             sub.global = remembered.is_some_and(|prev| prev.global);
             sub.confirm = remembered.is_some_and(|prev| prev.confirm);
             sub.print = None;
-            sub.icase = false;
+            sub.icase = None;
         }
         let (mut lo, mut hi) = (lo, hi);
         if !ex {
             sub.suffixes(s, repeat)?;
             s = b"";
         }
+        let (mut count_only, mut quiet) = (false, false);
         while !s.is_empty() {
             match s[0] {
                 b'0'..=b'9' => {
@@ -393,10 +440,13 @@ impl Editor {
                 b' ' | b'\t' => {}
                 b'c' => sub.confirm = !sub.confirm,
                 b'g' => sub.global = !sub.global,
-                b'i' | b'I' => sub.icase = true,
-                b'p' | b'n' | b'l' | b'#' => sub.print = Some(s[0]),
+                b'I' => sub.icase = Some(false),
+                b'i' => sub.icase = Some(true),
+                // Vim's reference manual, s_flags: only count, and no error without a match.
+                b'n' => count_only = true,
+                b'e' => quiet = true,
+                b'p' | b'l' | b'#' => sub.print = Some(s[0]),
                 b'r' => sub.pattern.clear(),
-                b'e' => {}
                 _ => return Err("Invalid command suffix"),
             }
             s = &s[1..];
@@ -408,6 +458,9 @@ impl Editor {
         };
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());
+        if count_only {
+            return self.count_matches(&re, lo, hi, sub.global, quiet, out);
+        }
         let mut changes = Vec::new();
         let mut prompt = Confirmation {
             input,
@@ -437,10 +490,10 @@ impl Editor {
             }
         }
         if changes.is_empty() && prompt.error.is_none() {
-            return if self.in_global {
+            return if self.in_global || quiet {
                 Ok(None)
             } else {
-                Err("No match")
+                Err(NO_MATCH)
             };
         }
         let mut offset = 0;

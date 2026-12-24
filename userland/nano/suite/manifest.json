@@ -377,6 +377,49 @@
       ]
     },
     {
+      "id": "bad-option",
+      "argv": [
+        "-lZ9",
+        "text"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-long-option",
+      "argv": [
+        "--nosuch=3"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-short-name",
+      "argv": [
+        "--bo"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-value-missing",
+      "argv": [
+        "-T"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-value-absent",
+      "argv": [
+        "--fill"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-value-extra",
+      "argv": [
+        "--mouse=3"
+      ],
+      "source": "manual"
+    },
+    {
       "id": "bad-tabsize",
       "argv": [
         "-T",

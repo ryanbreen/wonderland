@@ -294,9 +294,14 @@ impl Troff<'_> {
             self.say("error: output above first line discarded");
             return;
         }
+        let column = (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0);
+        if column >= super::tty::COLUMNS {
+            self.say("error: character with ridiculous horizontal position discarded");
+            return;
+        }
         self.top.cells.push(Cell {
             row,
-            column: (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0),
+            column,
             text,
             style,
             link,
@@ -314,7 +319,7 @@ impl Troff<'_> {
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number));
         if wanted {
             cells.sort_by_key(|c| (c.row, c.column));
-            let rows = self.top.length / VERTICAL;
+            let rows = self.top.length.min(i64::from(i32::MAX)) / VERTICAL;
             super::tty::render(&cells, rows, self.settings, &mut self.out);
         }
     }

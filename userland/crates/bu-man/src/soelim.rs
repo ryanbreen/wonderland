@@ -11,8 +11,22 @@ use std::{
 /// How deep files may include each other.
 const DEPTH: usize = 10;
 
-/// Too many files are open inside one another.
-pub struct TooDeep;
+/// Why the text of a page has no end.
+pub enum Endless {
+    /// Too many files are open inside one another.
+    Deep,
+    /// The files hold too much text.
+    Large,
+}
+
+impl Endless {
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Deep => "too many nested .so requests",
+            Self::Large => "its .so requests make a page over 64 MiB",
+        }
+    }
+}
 
 pub struct Expander<'a> {
     pub command: &'a str,
@@ -43,7 +57,7 @@ impl Expander<'_> {
     }
 
     /// Append `text`, the contents of `name`, to `out`.
-    pub fn expand(&self, name: &OsStr, text: &[u8], out: &mut Vec<u8>) -> Result<(), TooDeep> {
+    pub fn expand(&self, name: &OsStr, text: &[u8], out: &mut Vec<u8>) -> Result<(), Endless> {
         self.level(name, text, out, 1)
     }
 
@@ -53,7 +67,7 @@ impl Expander<'_> {
         text: &[u8],
         out: &mut Vec<u8>,
         depth: usize,
-    ) -> Result<(), TooDeep> {
+    ) -> Result<(), Endless> {
         let mut name: OsString = name.to_owned();
         let mut line = 1;
         let mark = |out: &mut Vec<u8>, line: usize, name: &OsStr| {
@@ -71,6 +85,13 @@ impl Expander<'_> {
             line = 2;
         }
         mark(out, line, &name);
+        // The limit is for text that files put together.
+        let mut joined = depth > 1;
+        let large = |name: &OsStr, line| {
+            let problem = "the page and the files that it includes hold too much text";
+            self.warn(name.as_bytes(), line, problem);
+            Err(Endless::Large)
+        };
         let mut definition = false;
         while let Some(row) = lines.next() {
             if row.is_empty() && lines.peek().is_none() {
@@ -111,11 +132,15 @@ impl Expander<'_> {
                         line - 1,
                         ".so requests nested too deeply or are recursive",
                     );
-                    return Err(TooDeep);
+                    return Err(Endless::Deep);
                 } else {
                     let target = OsStr::from_bytes(target);
                     match self.included(target) {
                         Ok(text) => {
+                            if out.len() + text.len() > page::MOST {
+                                return large(&name, line - 1);
+                            }
+                            joined = true;
                             self.level(target, &text, out, depth + 1)?;
                             mark(out, line, &name);
                         }
@@ -130,6 +155,9 @@ impl Expander<'_> {
                 }
             }
             if keep {
+                if joined && out.len() + row.len() >= page::MOST {
+                    return large(&name, line - 1);
+                }
                 out.extend_from_slice(row);
                 out.push(b'\n');
             }
