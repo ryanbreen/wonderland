@@ -40,7 +40,9 @@ A listing prefers /proc/self/mountinfo and falls back to /proc/mounts.
 LIBMOUNT_MTAB selects a mountinfo fixture for listings.
 Tables are limited to 1 MiB and 16384 records each.
 The daemon handshake is limited to 4096 bytes.
-Mount flags, bind, move, and tmpfs depend on kernel support (KI-1).
+The kernel of Breenix binds and moves directories, but not files, and it refuses
+rbind, the shared and unbindable types, sync, dirsync, and every access-time option but
+relatime.
 .SH OPTIONS
 .SS "What to attach"
 .TP
