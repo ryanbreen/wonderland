@@ -3823,6 +3823,7 @@ name = "ifconfig"
 version = "0.1.1"
 dependencies = [
  "bu-case",
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
  "libbreenix",

@@ -8,8 +8,7 @@ The private DHCP operations are Breenix's own. All programs run with caller
 credentials.
 
 BU_NETCFG_ROOT selects offline replay. Its presence disables live control,
-even on missing files and malformed replies. Files are limited to 1 MiB each,
-with at most 4096 rows per network table. Paths below are relative to the root.
+even on missing files and malformed replies. Paths below are relative to the root.
 
 - proc/net contains ordinary text snapshots.
 - ioctl holds decoded replies in columns for device, index, hexadecimal
@@ -23,7 +22,10 @@ with at most 4096 rows per network table. Paths below are relative to the root.
   request, and each line `< HEX` after it is a message of the answer. A line
   `= ID PATH` names a control group. bcapture writes this file
   with the examples `ip-record` and `ss-record`, from what the capture
-  container's kernel answers.
+  container's kernel answers. The example `ifconfig-record` writes there too,
+  where the replay reads the interfaces and changes them: `> OP HEX` is an
+  interface request with its number and its bytes, and `< HEX` what the kernel
+  wrote over them, or the four bytes of its errno.
   A question may repeat, and a change must come in its recorded turn. Without
   this file, ip and ss read the tables and ioctl replies, as they do on Breenix.
 

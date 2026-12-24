@@ -319,8 +319,6 @@ The names of tables, protocols, scopes, groups, and realms come from
 /etc/iproute2 or /usr/share/iproute2. /run/netns holds the names of namespaces,
 and /etc/netns/NAME the files that stand in for those in /etc.
 .SH LIMITS
-Input files are limited to 1 MiB each and network tables to 4096 rows.
-.PP
 A batch that runs with \-n in a namespace that has files in /etc/netns cannot
 add or attach a name, because no other process would see it.
 .PP

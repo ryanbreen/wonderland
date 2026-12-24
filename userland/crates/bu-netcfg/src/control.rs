@@ -2,6 +2,7 @@ use super::*;
 use std::{
     net::{IpAddr, Ipv6Addr},
     path::PathBuf,
+    sync::Mutex,
 };
 
 pub struct Link {
@@ -10,8 +11,22 @@ pub struct Link {
     pub kind: u16,
     pub mtu: u32,
     pub mac: Vec<u8>,
+    /// The first bytes of the hardware address, as many as a request holds.
+    pub hardware: [u8; 14],
     pub address: Option<Cidr>,
+    /// The broadcast address, and the address at the other end of the link.
+    pub broadcast: Option<Ip>,
+    pub destination: Option<Ip>,
     pub queue: u32,
+    pub resources: Resources,
+}
+/// What a device occupies: struct ifmap of netdevice(7).
+#[derive(Default)]
+pub struct Resources {
+    pub memory: (u64, u64),
+    pub base: u16,
+    pub irq: u8,
+    pub dma: u8,
 }
 pub struct Net {
     pub root: PathBuf,
@@ -21,7 +36,7 @@ pub(crate) struct Replay {
     links: Vec<u8>,
     requests: Vec<u8>,
     netlink: Vec<u8>,
-    pub(crate) kernel: Option<kernel::Transcript>,
+    pub(crate) kernel: Option<Mutex<kernel::Transcript>>,
 }
 impl Net {
     pub fn open() -> Result<Self> {
@@ -35,7 +50,7 @@ impl Net {
                 links: optional(root.join("ioctl"))?,
                 requests: optional(root.join("requests"))?,
                 netlink: optional(root.join("netlink"))?,
-                kernel: kernel::Transcript::open(root.join("kernel"))?,
+                kernel: kernel::Transcript::open(root.join("kernel"))?.map(Mutex::new),
             })
         } else {
             None
@@ -90,7 +105,9 @@ impl Net {
         if self.replay.as_ref().is_some_and(|r| {
             !r.requests.is_empty()
                 || !r.netlink.is_empty()
-                || r.kernel.as_ref().is_some_and(|k| !k.complete())
+                || r.kernel
+                    .as_ref()
+                    .is_some_and(|k| !k.lock().unwrap().complete())
         }) {
             return Err(io::Error::other("missing network operation"));
         }
@@ -100,11 +117,7 @@ impl Net {
         if !self.fixture() {
             live()?;
         }
-        let v = read(self.root.join("proc/net").join(file))?;
-        if lines(&v).take(4097).count() > 4096 {
-            return Err(io::Error::other("too many network records"));
-        }
-        Ok(v)
+        read(self.root.join("proc/net").join(file))
     }
     /// The IPv6 addresses of an interface, each with the length of its
     /// prefix, its scope, and its flags.
@@ -125,7 +138,7 @@ impl Net {
     }
     pub fn link(&self, dev: &[u8]) -> Result<Link> {
         name(dev)?;
-        if let Some(r) = &self.replay {
+        if let Some(r) = self.replay.as_ref().filter(|r| !r.recorded()) {
             for row in lines(&r.links) {
                 let f: Vec<_> = fields(row).take(10).collect();
                 if f.len() != 9 {
@@ -142,7 +155,15 @@ impl Net {
                             .ok_or_else(invalid)?,
                     )
                 };
+                let mut hardware = [0; 14];
+                for (b, digits) in hardware.iter_mut().zip(f[5].split(|&b| b == b':')) {
+                    *b = hex(digits)? as u8
+                }
                 return Ok(Link {
+                    hardware,
+                    broadcast: address.and_then(Cidr::broadcast),
+                    destination: None,
+                    resources: Resources::default(),
                     index: num(f[1])?,
                     flags: hex(f[2])?,
                     kind: num(f[3])?,
@@ -154,10 +175,9 @@ impl Net {
             }
             return Err(io::Error::from_raw_os_error(19));
         }
-        live()?;
         let get = |op| -> Result<[u8; 40]> {
             let mut buf = ifreq(dev)?;
-            bu_sys::netcfg::interface(op, &mut buf)?;
+            self.request(op, &mut buf)?;
             Ok(buf)
         };
         let int =
@@ -169,15 +189,28 @@ impl Net {
             .collect::<Vec<_>>()
             .join(":")
             .into_bytes();
+        let ip = |v: [u8; 40]| Ip::new(v[20], v[21], v[22], v[23]);
         let address = match get(0x8915) {
-            Ok(a) => {
-                let ip = |v: [u8; 40]| Ip::new(v[20], v[21], v[22], v[23]);
-                Some(Cidr::from_netmask(ip(a), ip(get(0x891b)?)).ok_or_else(invalid)?)
-            }
+            Ok(a) => Some(Cidr::from_netmask(ip(a), ip(get(0x891b)?)).ok_or_else(invalid)?),
             Err(e) if e.raw_os_error() == Some(99) => None,
             Err(e) => return Err(e),
         };
+        // A kernel can lack the requests below, and Breenix does.
+        let other = |op, spare: Option<Ip>| address.and(get(op).ok().map(ip).or(spare));
+        let resources = get(0x8970).map(|v| Resources {
+            memory: (
+                u64::from_ne_bytes(v[16..24].try_into().unwrap()),
+                u64::from_ne_bytes(v[24..32].try_into().unwrap()),
+            ),
+            base: u16::from_ne_bytes([v[32], v[33]]),
+            irq: v[34],
+            dma: v[35],
+        });
         Ok(Link {
+            hardware: hw[18..32].try_into().unwrap(),
+            broadcast: other(0x8919, address.and_then(Cidr::broadcast)),
+            destination: other(0x8917, None),
+            resources: resources.unwrap_or_default(),
             index: int(0x8933)?,
             flags: int(0x8913)? & 65535,
             kind: u16::from_ne_bytes([hw[16], hw[17]]),
@@ -187,6 +220,58 @@ impl Net {
             queue: int(0x8942)?,
         })
     }
+    /// The names that have an IPv4 address, aliases such as eth0:1 among them.
+    pub fn addressed(&self) -> Result<Vec<Vec<u8>>> {
+        let whole = |r: &[u8]| r.split(|&b| b == 0).next().unwrap_or_default().to_vec();
+        if let Some(r) = &self.replay {
+            if let Some(kernel) = r.kernel.as_ref().filter(|_| r.recorded()) {
+                let names = kernel.lock().unwrap().answer(kernel::ADDRESSED, &[0])?;
+                return Ok(names.chunks(16).map(whole).collect());
+            }
+            let rows = lines(&r.links).map(|row| fields(row).collect::<Vec<_>>());
+            return Ok(rows
+                .filter(|f| f.get(6).is_some_and(|&a| a != b"-"))
+                .map(|f| f[0].to_vec())
+                .collect());
+        }
+        live()?;
+        // Breenix has no aliases, and lacks the request.
+        let list = bu_sys::netcfg::addressed().unwrap_or_default();
+        kernel::note(kernel::ADDRESSED, &[0], &list.concat())?;
+        Ok(list.iter().map(|r| whole(r)).collect())
+    }
+    /// Make one request about an interface. What it asks for, or the change
+    /// that it makes, is in the ifreq after the name.
+    fn request(&self, op: u32, buf: &mut [u8; 40]) -> Result<()> {
+        self.exchange(op, buf, |b| bu_sys::netcfg::interface(op, b))
+    }
+    /// Take the answer from the transcript, or from the kernel through `call`.
+    /// The error number of a refusal stands for the answer.
+    fn exchange<const N: usize>(
+        &self,
+        op: u32,
+        buf: &mut [u8; N],
+        call: impl FnOnce(&mut [u8; N]) -> Result<()>,
+    ) -> Result<()> {
+        let asked = *buf;
+        if let Some(r) = &self.replay {
+            let kernel = r.kernel.as_ref().ok_or_else(invalid)?;
+            let answer = kernel.lock().unwrap().answer(op, &asked)?;
+            if let Ok(errno) = <[u8; 4]>::try_from(&answer[..]) {
+                return Err(io::Error::from_raw_os_error(i32::from_le_bytes(errno)));
+            }
+            *buf = answer.try_into().map_err(|_| invalid())?;
+            return Ok(());
+        }
+        live()?;
+        let result = call(buf);
+        let answer = match &result {
+            Ok(()) => buf.to_vec(),
+            Err(e) => e.raw_os_error().unwrap_or(0).to_le_bytes().to_vec(),
+        };
+        kernel::note(op, &asked, &answer)?;
+        result
+    }
     /// Replay one request, or make it live through `call`.
     fn send<const N: usize>(
         &mut self,
@@ -194,6 +279,9 @@ impl Net {
         buf: &mut [u8; N],
         call: impl FnOnce(&mut [u8; N]) -> Result<()>,
     ) -> Result<()> {
+        if self.replay.as_ref().is_none_or(Replay::recorded) {
+            return self.exchange(op, buf, call);
+        }
         if let Some(r) = &mut self.replay {
             let mut expected = op.to_le_bytes().to_vec();
             expected.extend((N as u32).to_le_bytes());
@@ -207,19 +295,66 @@ impl Net {
             if errno != 0 {
                 return Err(io::Error::from_raw_os_error(errno));
             }
-            return Ok(());
         }
-        live()?;
-        call(buf)
+        Ok(())
     }
     fn interface(&mut self, op: u32, buf: &mut [u8; 40]) -> Result<()> {
         self.send(op, buf, |b| bu_sys::netcfg::interface(op, b))
     }
-    pub fn up(&mut self, dev: &[u8], on: bool) -> Result<()> {
+    /// The flags of an interface, as its requests carry them.
+    pub fn flags(&self, dev: &[u8]) -> Result<u16> {
+        if self.replay.as_ref().is_some_and(|r| !r.recorded()) {
+            return Ok(self.link(dev)?.flags as u16);
+        }
         let mut buf = ifreq(dev)?;
-        let flags = (self.link(dev)?.flags as u16 & !1) | u16::from(on);
+        self.request(0x8913, &mut buf)?;
+        Ok(u16::from_ne_bytes([buf[16], buf[17]]))
+    }
+    pub fn set_flags(&mut self, dev: &[u8], flags: u16) -> Result<()> {
+        let mut buf = ifreq(dev)?;
         buf[16..18].copy_from_slice(&flags.to_ne_bytes());
         self.interface(0x8914, &mut buf)
+    }
+    /// SIOCSIFTXQLEN: the most packets that wait to leave.
+    pub fn set_queue(&mut self, dev: &[u8], length: u32) -> Result<()> {
+        let mut buf = ifreq(dev)?;
+        buf[16..20].copy_from_slice(&length.to_ne_bytes());
+        self.interface(0x8943, &mut buf)
+    }
+    /// SIOCSIFHWADDR, for the Ethernet type.
+    pub fn set_hardware(&mut self, dev: &[u8], mac: [u8; 6]) -> Result<()> {
+        let mut buf = ifreq(dev)?;
+        buf[16..18].copy_from_slice(&1u16.to_ne_bytes());
+        buf[18..24].copy_from_slice(&mac);
+        self.interface(0x8924, &mut buf)
+    }
+    pub fn rename(&mut self, dev: &[u8], new: &[u8]) -> Result<()> {
+        let mut buf = ifreq(dev)?;
+        buf[16..16 + name(new)?.len()].copy_from_slice(new);
+        self.interface(0x8923, &mut buf)
+    }
+    /// SIOCSIFBRDADDR.
+    pub fn set_broadcast(&mut self, dev: &[u8], ip: Ip) -> Result<()> {
+        self.interface(0x891a, &mut addressing(dev, ip)?)
+    }
+    /// SIOCSIFDSTADDR: the address at the other end of the link.
+    pub fn set_destination(&mut self, dev: &[u8], ip: Ip) -> Result<()> {
+        self.interface(0x8918, &mut addressing(dev, ip)?)
+    }
+    /// Add or delete an IPv6 address: ipv6(7)'s in6_ifreq.
+    pub fn address6(&mut self, dev: &[u8], add: bool, ip: Ipv6Addr, length: u8) -> Result<()> {
+        let mut index = ifreq(dev)?;
+        self.request(0x8933, &mut index)?;
+        let mut record = [0; bu_sys::netcfg::IN6_IFREQ];
+        record[..16].copy_from_slice(&ip.octets());
+        record[16..20].copy_from_slice(&u32::from(length).to_ne_bytes());
+        record[20..].copy_from_slice(&index[16..20]);
+        let op = if add { 0x8916 } else { 0x8936 };
+        self.exchange(op, &mut record, |r| bu_sys::netcfg::address6(add, r))
+    }
+    pub fn up(&mut self, dev: &[u8], on: bool) -> Result<()> {
+        let flags = (self.flags(dev)? & !1) | u16::from(on);
+        self.set_flags(dev, flags)
     }
     pub fn mtu(&mut self, dev: &[u8], mtu: u32) -> Result<()> {
         let mut buf = ifreq(dev)?;
@@ -227,20 +362,14 @@ impl Net {
         self.interface(0x8922, &mut buf)
     }
     pub fn set_address(&mut self, dev: &[u8], ip: Ip, mask: Option<Ip>) -> Result<()> {
-        let mut buf = ifreq(dev)?;
-        buf[16..18].copy_from_slice(&2u16.to_ne_bytes());
-        buf[20..24].copy_from_slice(&ip.octets());
-        self.interface(0x8916, &mut buf)?;
+        self.interface(0x8916, &mut addressing(dev, ip)?)?;
         if let Some(m) = mask {
             self.set_mask(dev, m)?;
         }
         Ok(())
     }
     pub fn set_mask(&mut self, dev: &[u8], mask: Ip) -> Result<()> {
-        let mut buf = ifreq(dev)?;
-        buf[16..18].copy_from_slice(&2u16.to_ne_bytes());
-        buf[20..24].copy_from_slice(&mask.octets());
-        self.interface(0x891c, &mut buf)
+        self.interface(0x891c, &mut addressing(dev, mask)?)
     }
     pub fn dhcp(&mut self, dev: &[u8], renew: bool) -> Result<()> {
         // Breenix's device-private requests must never go to another OS. bu-sys
@@ -321,6 +450,20 @@ pub(crate) fn live() -> Result<()> {
             "network configuration is not supported on this host",
         ))
     }
+}
+impl Replay {
+    /// Whether the transcript holds the interface requests too: a fixture that
+    /// bcapture filled has no decoded files for them.
+    fn recorded(&self) -> bool {
+        self.kernel.is_some() && self.links.is_empty() && self.requests.is_empty()
+    }
+}
+/// An ifreq that holds an IPv4 address.
+fn addressing(dev: &[u8], ip: Ip) -> Result<[u8; 40]> {
+    let mut buf = ifreq(dev)?;
+    buf[16..18].copy_from_slice(&2u16.to_ne_bytes());
+    buf[20..24].copy_from_slice(&ip.octets());
+    Ok(buf)
 }
 fn ifreq(dev: &[u8]) -> Result<[u8; 40]> {
     let mut v = [0; 40];

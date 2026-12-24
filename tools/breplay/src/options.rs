@@ -263,11 +263,17 @@ impl Inventory {
                 // accton(8) and ctrlaltdel(8) take one keyword operand.
                 "@on" | "@off" if program == "accton" => plain && case.argv == [&form[1..]],
                 "@hard" | "@soft" if program == "ctrlaltdel" => plain && case.argv == [&form[1..]],
-                "@up" | "@down" if program == "ifconfig" => {
-                    plain && case.argv.len() > 1 && case.argv[1..].iter().any(|w| w == &form[1..])
-                }
                 "@address-netmask" if program == "ifconfig" => {
                     plain && case.argv.len() == 4 && case.argv[2] == "netmask"
+                }
+                // These are refused, so a case that names one shows no more.
+                "@irq" | "@io_addr" | "@mem_start" | "@media" | "@tunnel"
+                    if program == "ifconfig" =>
+                {
+                    false
+                }
+                _ if program == "ifconfig" && form.starts_with('@') => {
+                    plain && case.argv.iter().skip(1).any(|w| w == &form[1..])
                 }
                 // ss(8): a state filter names a state or a group after state.
                 "@state" if program == "ss" => case

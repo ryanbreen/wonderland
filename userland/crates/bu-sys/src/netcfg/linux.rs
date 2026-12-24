@@ -27,6 +27,7 @@ extern "C" {
 }
 
 const AF_INET: i32 = 2;
+const AF_INET6: i32 = 10;
 const AF_NETLINK: i32 = 16;
 const SOCK_DGRAM: i32 = 2;
 const SOCK_RAW: i32 = 3;
@@ -49,10 +50,14 @@ fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
 }
 
 /// The caller passes one of the requests that mod.rs admits, each of which
-/// reads and writes at most the record it names: an ifreq, an arpreq, or an
-/// rtentry whose device pointer mod.rs has set.
-pub fn ioctl(request: u32, record: &mut [u8]) -> Result<()> {
-    let socket = open(AF_INET, SOCK_DGRAM, 0)?;
+/// reads and writes at most the record it names: an ifreq, an in6_ifreq, an
+/// arpreq, or an rtentry or ifconf whose pointer mod.rs has set.
+pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<()> {
+    let domain = match family {
+        super::Family::Inet => AF_INET,
+        super::Family::Inet6 => AF_INET6,
+    };
+    let socket = open(domain, SOCK_DGRAM, 0)?;
     // SAFETY: the record is exclusive, writable, and at least as large as the
     // structure the request names, and it outlives this synchronous call.
     if unsafe { c_ioctl(socket.as_raw_fd(), request as usize, record.as_mut_ptr()) } < 0 {

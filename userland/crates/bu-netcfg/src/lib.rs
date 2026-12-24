@@ -1,10 +1,12 @@
 //! IPv4 configuration through the kernel's requests and /proc tables. A fixture
 //! root replaces all kernel I/O. No failed replay ever falls through to a
-//! socket operation. Each file is limited to 1 MiB and each table to 4096 rows.
+//! socket operation.
 #![forbid(unsafe_code)]
 mod control;
+mod interfaces;
 pub mod kernel;
 mod routes;
+pub use interfaces::Listing;
 pub use routes::*;
 mod wire;
 use bu_inet::Cidr;
@@ -66,14 +68,7 @@ pub fn family(word: &[u8]) -> Result<()> {
     }
 }
 pub fn read(p: impl AsRef<Path>) -> Result<Vec<u8>> {
-    let mut v = vec![];
-    std::fs::File::open(p)?
-        .take(1_048_577)
-        .read_to_end(&mut v)?;
-    if v.len() > 1_048_576 {
-        return Err(io::Error::other("network input exceeds 1 MiB"));
-    }
-    Ok(v)
+    std::fs::read(p)
 }
 pub fn optional(p: impl AsRef<Path>) -> Result<Vec<u8>> {
     match read(p) {
@@ -265,35 +260,6 @@ impl<'a> Neighbor<'a> {
             dev: name(next()?)?,
         })
     }
-}
-pub fn flag_names(flags: u32, ip: bool) -> Vec<&'static str> {
-    let mut v = vec![];
-    if !ip && flags & 1 != 0 {
-        v.push("UP")
-    }
-    for (bit, s) in [
-        (8, "LOOPBACK"),
-        (2, "BROADCAST"),
-        (16, "POINTOPOINT"),
-        (64, "RUNNING"),
-        (128, "NOARP"),
-        (256, "PROMISC"),
-        (512, "ALLMULTI"),
-        (4096, "MULTICAST"),
-    ] {
-        if flags & bit != 0 && !(ip && bit == 64) {
-            v.push(s)
-        }
-    }
-    if ip {
-        if flags & 1 != 0 {
-            v.push("UP")
-        }
-        if flags & 0x10040 != 0 {
-            v.push("LOWER_UP")
-        }
-    }
-    v
 }
 /// Match a shell pattern: `*`, `?`, and `[...]`. ip-address(8) and ss(8).
 pub fn glob(pattern: &[u8], text: &[u8]) -> bool {

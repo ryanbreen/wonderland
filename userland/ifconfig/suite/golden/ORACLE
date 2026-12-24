@@ -1,5 +1,32 @@
-missing	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifconfig	net-tools 2.10-1.3
-set	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifconfig test0 ADDR netmask MASK	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400); it printed nothing and exited 0, as the golden does
-lower	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifconfig test0 down	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400); it printed nothing and exited 0, as the golden does
-unassigned	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifconfig test0	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN and no test interface, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy test0 (lladdr 02:00:00:00:00:03, mtu 1400) with no address, after a few packets; the golden keeps the reference's layout, with the fixture's values in place of the host's
-bytes	sha256:2311c9eba5a0a33c418e10e7df9e5395f46015d988fa71adbf70fa77d52d47d2 ifconfig NAME up	net-tools 2.10-1.3; manual: bcapture has no CAP_NET_ADMIN, so a replay fixture stands in for the kernel; run in the image as root with NET_ADMIN on a dummy device whose name is the case's non-UTF-8 argument; it printed nothing and exited 0, as the golden does
+up	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+short-all	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+one	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+alias	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+short-alias	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+stopped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+short-stopped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+host	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+ether	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+inet6	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+set	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+lower	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+words	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+clear	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+rename	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+alias-add	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+alias-delete	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+alias-start	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+alias-clear	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+inet6-add	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+refused	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+nosuch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3
+refuse-number	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 up mtu 14x	net-tools 2.10-1.3; manual: the reference starts the link and then sets the number that the digits before the x make
+refuse-short-ether	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 down hw ether 02:00:00:00:00	net-tools 2.10-1.3; manual: the reference stops the link and then sets the address with a zero byte in place of the missing one
+refuse-mask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 127.5.0.1 netmask 255.0.255.0	net-tools 2.10-1.3; manual: the reference prints the same, after it has set the address
+refuse-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 irq 5	net-tools 2.10-1.3; manual: ours leaves the word out, and says so
+no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3; manual: the kernel's own table cannot be taken away in a capture; the reference printed this layout with an empty directory bound over /proc/net
