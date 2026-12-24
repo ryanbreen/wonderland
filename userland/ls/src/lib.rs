@@ -332,7 +332,7 @@ impl Listing<'_> {
         let mut open = Directory::new(open);
         let read = match &mut open {
             Err(_) => Ok(()),
-            Ok(open) => open.visit(|name, kind| {
+            Ok(open) => open.visit(|name, kind, _| {
                 let is_dot = name == "." || name == "..";
                 if (self.o.all || !is_dot) && self.o.visible(name) {
                     names.push(name, kind);

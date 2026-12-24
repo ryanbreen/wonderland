@@ -200,9 +200,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         },
     )
 }
-use bu_sys::{directory_names, Entry, Status};
+use bu_sys::{Child, Entry, Status};
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs::{self, File},
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -244,7 +244,7 @@ struct Remover<'a> {
 struct Level {
     path_len: usize,
     status: Status,
-    names: std::vec::IntoIter<OsString>,
+    children: std::vec::IntoIter<Child>,
     /// An entry stays, so the directory must too.
     kept: bool,
 }
@@ -286,8 +286,26 @@ impl Remover<'_> {
         let mut levels: Vec<Level> = Vec::new();
         let mut open = None;
         let mut path = operand.to_owned();
+        let mut kind = 0;
         loop {
-            let visit = self.visit(entry(open.as_ref(), &path), &path, &levels, &ancestors);
+            let at = entry(open.as_ref(), &path);
+            // To look at each file takes longer than to read the directory.
+            // Only questions and the check of the device need more than its kind.
+            let is_enough = !matches!(kind, 0 | bu_sys::S_IFDIR)
+                && !(self.guard || self.ask == "always" || self.one_file_system);
+            let visit = if is_enough {
+                let status = Status {
+                    st_mode: kind as _,
+                    ..Default::default()
+                };
+                self.remove(at, &path, &status)
+                    .map(|removed| match removed {
+                        true => Visit::Removed,
+                        false => Visit::Kept,
+                    })
+            } else {
+                self.visit(at, &path, &levels, &ancestors)
+            };
             let mut kept = match visit {
                 Ok(Visit::Removed) => false,
                 Ok(Visit::Kept) => true,
@@ -310,8 +328,9 @@ impl Remover<'_> {
                     path.pop();
                 }
                 level.kept |= kept;
-                if let Some(name) = level.names.next() {
-                    path.push(name);
+                if let Some(child) = level.children.next() {
+                    path.push(child.name);
+                    kind = child.kind;
                     break;
                 }
                 let Some(done) = levels.pop() else { return };
@@ -396,33 +415,32 @@ impl Remover<'_> {
                     Err(e) => return Err(error(e)),
                 };
                 bu_walk::verify_directory(&dir, id(&status)).map_err(error)?;
-                let names = directory_names(&dir).map_err(error)?;
-                contents = (!names.is_empty()).then_some((dir, names));
+                let children = bu_sys::children(&dir).map_err(error)?;
+                contents = (!children.is_empty()).then_some((dir, children));
             }
         }
-        let Some((dir, mut names)) = contents else {
+        let Some((dir, children)) = contents else {
             let removed = self.remove(at, path, &status)?;
             return Ok(if removed { Visit::Removed } else { Visit::Kept });
         };
         if self.ask == "always" && !confirm(format!("descend into directory {}", quote(path))) {
             return Ok(Visit::Kept);
         }
-        names.sort_unstable();
         // Without search permission neither the entries nor dot-dot can be reached.
         let here = Entry {
             parent: Some(&dir),
             name: Path::new("."),
         };
         if let Err(e) = here.status() {
-            for name in names {
-                self.report(failure(&path.join(name), &e));
+            for child in children {
+                self.report(failure(&path.join(child.name), &e));
             }
             return Ok(Visit::Kept);
         }
         let level = Level {
             path_len: path.as_os_str().len(),
             status,
-            names: names.into_iter(),
+            children: children.into_iter(),
             kept: false,
         };
         Ok(Visit::Descend(dir, Box::new(level)))

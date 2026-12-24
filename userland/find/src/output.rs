@@ -72,6 +72,10 @@ impl Output {
     }
     /// A file that cannot be written is named in place of the entry.
     pub fn write(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
+        if self.file.is_some() && !matches!(self.style, Style::Print(_)) {
+            // An error of the entry is none of the file.
+            e.meta()?;
+        }
         let result = self.put(e, s);
         match (&self.file, result) {
             (Some(_), Err(err)) => {
@@ -110,7 +114,7 @@ impl Output {
                                 diag().error(text, 1);
                                 s.failed = true;
                             }
-                            let mut value = value(e, s.plan, *code, *time);
+                            let mut value = value(e, s.plan, *code, *time)?;
                             if terminal && "fhlpP".contains(*code) {
                                 value = OsString::from_vec(
                                     bu_quote::Style::ShellEscape.quote_bytes(value.as_bytes()),
@@ -281,19 +285,23 @@ fn owner(m: &Metadata) -> OsString {
 fn group(m: &Metadata) -> OsString {
     bu_sys::group_name(m.gid()).unwrap_or_else(|| m.gid().to_string().into())
 }
-fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> OsString {
-    match k {
+fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> io::Result<OsString> {
+    Ok(match k {
         'p' => e.path.into(),
         'F' => e.filesystem(),
-        'g' => group(&e.meta),
-        'u' => owner(&e.meta),
+        'g' => group(e.meta()?),
+        'u' => owner(e.meta()?),
         'f' => e.display_leaf(),
         'h' => e.folder().into(),
         'H' => e.root.into(),
         'P' => e.path.strip_prefix(e.root).unwrap_or(e.path).into(),
         'l' => e.link(),
-        _ => OsString::from_vec(attribute(e, p, k, time)),
-    }
+        'd' => e.depth.to_string().into(),
+        'y' => kind(e.kind).to_string().into(),
+        'Y' => e.kind(true).to_string().into(),
+        'Z' => OsString::new(),
+        _ => OsString::from_vec(attribute(e.meta()?, p, k, time)),
+    })
 }
 /// The time of the locale with a fraction after its seconds.
 fn clock(times: &Times) -> Vec<u8> {
@@ -311,10 +319,8 @@ fn clock(times: &Times) -> Vec<u8> {
     }
     format.to_vec()
 }
-fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
-    let m = &e.meta;
+fn attribute(m: &Metadata, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
     let text = match k {
-        'd' => e.depth.to_string(),
         's' => m.len().to_string(),
         'D' => m.dev().to_string(),
         'G' => m.gid().to_string(),
@@ -323,8 +329,6 @@ fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
         'n' => m.nlink().to_string(),
         'm' => format!("{:o}", m.mode() & 0o7777),
         'M' => bu_sys::mode_string(m.mode()),
-        'y' => kind(m).to_string(),
-        'Y' => e.kind(true).to_string(),
         'b' => m.blocks().to_string(),
         'k' => m.blocks().div_ceil(2).to_string(),
         'S' => {
@@ -335,7 +339,6 @@ fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
                 bu_fmt::number("%g", &v.to_string()).unwrap_or_else(|| v.to_string())
             }
         }
-        'Z' => String::new(),
         _ => {
             let Some(t) = stamp(
                 m,
@@ -370,7 +373,7 @@ fn attribute(e: &Entry, p: &Plan, k: char, time: Option<char>) -> Vec<u8> {
     text.into_bytes()
 }
 fn list(out: &mut dyn Write, e: &Entry, p: &Plan) -> io::Result<()> {
-    let m = &e.meta;
+    let m = e.meta()?;
     let blocks = if env::var_os("POSIXLY_CORRECT").is_some() {
         m.blocks()
     } else {

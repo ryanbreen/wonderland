@@ -9,7 +9,7 @@
 use std::{
     collections::HashSet,
     fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 mod pattern;
@@ -90,9 +90,12 @@ impl FileSystem for Disk {
         })
     }
     fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        fs::read_dir(path)?
-            .map(|entry| entry.map(|e| e.path()))
-            .collect()
+        let dir = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(bu_sys::OpenFlags::DIRECTORY as i32)
+            .open(path)?;
+        let children = bu_sys::children(&dir)?.into_iter();
+        Ok(children.map(|child| path.join(child.name)).collect())
     }
 }
 

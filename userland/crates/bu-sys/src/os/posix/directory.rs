@@ -358,7 +358,7 @@ pub fn visit_directory(
     copy: File,
     mut visit: impl FnMut(&OsStr) -> io::Result<bool>,
 ) -> io::Result<()> {
-    Directory::new(copy)?.visit(|name, _| Ok(name == "." || name == ".." || visit(name)?))
+    Directory::new(copy)?.visit(|name, _, _| Ok(name == "." || name == ".." || visit(name)?))
 }
 
 /// A directory that stays open after its names are read.
@@ -378,11 +378,12 @@ impl Directory {
     }
 
     /// Consume the names, stopping when the visitor returns false. It gets .
-    /// and .. where the directory has them, and the kind of each file: the bits
-    /// of its mode that say it, or 0 where the file system does not.
+    /// and .. where the directory has them, the kind of each file, which is the
+    /// bits of its mode that say it, or 0 where the file system does not, and
+    /// the number of the file.
     pub fn visit(
         &mut self,
-        mut visit: impl FnMut(&OsStr, u32) -> io::Result<bool>,
+        mut visit: impl FnMut(&OsStr, u32, u64) -> io::Result<bool>,
     ) -> io::Result<()> {
         let Stream(stream) = self.0;
         loop {
@@ -407,7 +408,10 @@ impl Directory {
             // the name.
             let kind = unsafe { *record.add(abi::KIND_OFFSET).cast::<u8>() };
             let kind = u32::from(kind) << 12;
-            if !visit(OsStr::from_bytes(name), kind)? {
+            // SAFETY: the same record starts with the 64 bits of d_ino on each of
+            // these systems. The read asks for no alignment.
+            let inode = unsafe { record.cast::<u64>().read_unaligned() };
+            if !visit(OsStr::from_bytes(name), kind, inode)? {
                 return Ok(());
             }
         }

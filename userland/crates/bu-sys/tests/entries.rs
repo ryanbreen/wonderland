@@ -268,8 +268,10 @@ fn remaining_names() -> io::Result<()> {
     bu_sys::make_node(&root.join("pipe"), bu_sys::S_IFIFO | 0o600, 0)?;
     let mut dots = 0;
     let mut kinds = Vec::new();
-    Directory::new(File::open(root)?)?.visit(|name, kind| {
-        let mode = fs::symlink_metadata(root.join(name))?.mode();
+    Directory::new(File::open(root)?)?.visit(|name, kind, inode| {
+        let found = fs::symlink_metadata(root.join(name))?;
+        assert!(name == ".." || inode == found.ino(), "{name:?}");
+        let mode = found.mode();
         dots += usize::from(name == "." || name == "..");
         // A file system may leave the kind out.
         kinds.push((name.to_owned(), kind == 0 || kind == mode & 0o170000));
@@ -278,7 +280,7 @@ fn remaining_names() -> io::Result<()> {
     assert_eq!((dots, kinds.len()), (2, expected.len() + 5));
     assert!(kinds.iter().all(|kind| kind.1), "{kinds:?}");
     let mut seen = 0;
-    Directory::new(File::open(root)?)?.visit(|_, _| {
+    Directory::new(File::open(root)?)?.visit(|_, _, _| {
         seen += 1;
         Ok(seen < 3)
     })?;
