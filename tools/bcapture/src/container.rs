@@ -206,6 +206,9 @@ impl Cell {
         {
             return Err("the container ended before the case did".into());
         }
+        if !answer.trim().is_empty() {
+            return Err(format!("the container could not copy: {}", answer.trim()).into());
+        }
         let elapsed = start.elapsed();
         let stderr = fs::read(at.join("err"))?;
         let code: i32 = fs::read_to_string(at.join("status"))

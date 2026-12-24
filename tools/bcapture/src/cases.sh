@@ -1,6 +1,7 @@
 # PID 1 of the one container of a run. bcapture writes a line for each case: its directory below /mnt, its limit in
-# seconds, and how much to keep of its two output streams. The answer is an empty line, when the case has left its
-# results in that directory. The container ends with its standard input, which closes when bcapture ends, however it ends.
+# seconds, and how much to keep of its two output streams. The answer is a line, when the case has left its results
+# in that directory. It names the streams that could not be copied, and is empty if all were. The container ends with
+# its standard input, which closes when bcapture ends, however it ends.
 set -eu
 groups=/sys/fs/cgroup
 
@@ -56,11 +57,18 @@ one() {
 
 mkfifo /dev/cases
 {
+    trap 'kill -9 -1 2> /dev/null' EXIT
     while read -r name limit out err; do
         cd "/mnt/$name"
-        { cat input | one "$limit" 2>&3 3>&- | head -c "$out" > out 3>&-; } 3>&1 | head -c "$err" > err
-        echo
+        # A pipeline hides what fails in it, so its ends name themselves. A case may leave input unread: SIGPIPE.
+        failed=$({
+            {
+                { cat input || [ $? = 141 ] || echo input >&4; } |
+                    one "$limit" 2>&3 3>&- 4>&- |
+                    { head -c "$out" > out || echo out >&4; } 3>&-
+            } 3>&1 | { head -c "$err" > err || echo err >&4; }
+        } 4>&1)
+        echo $failed
     done
-    kill -9 -1 2> /dev/null
 } < /dev/cases &
 cat > /dev/cases

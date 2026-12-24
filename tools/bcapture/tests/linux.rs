@@ -153,6 +153,24 @@ fn a_case_sees_nothing_of_the_one_before() {
     );
 }
 
+// A root case of su has a host name of its own. It must be in /etc/hostname too, which Docker wrote for the container.
+#[test]
+fn a_root_case_reads_its_own_host_name() {
+    let suite = tempfile::tempdir().unwrap();
+    fs::write(
+        suite.path().join("manifest.json"),
+        r#"{"format":1,"program":"su","binary":"su","cases":[
+        {"id":"host","source":"gnu","env":{"BTEST_ROOT":"1"},"argv":["-s","/bin/sh","-c","hostname; cat /etc/hostname","root"]}]}"#,
+    )
+    .unwrap();
+    let run = capture(suite.path());
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(
+        fs::read_to_string(suite.path().join("golden/host.out")).unwrap(),
+        "localhost\nlocalhost\n"
+    );
+}
+
 #[test]
 fn a_case_that_never_ends_is_named() {
     let suite = tempfile::tempdir().unwrap();

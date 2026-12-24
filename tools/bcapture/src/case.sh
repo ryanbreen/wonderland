@@ -13,17 +13,28 @@ cp -ax /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/core
     /dev/pts /dev/shm /dev/mqueue /work
 umount -l /dev
 mount -n --move /work /dev
-if [ -n "$host" ]; then echo "$host" > /proc/sys/kernel/hostname; fi
+if [ -n "$host" ]; then
+    echo "$host" > /proc/sys/kernel/hostname
+    echo "$host" > hostname
+    mount -n -o bind,ro "$PWD/hostname" /etc/hostname
+fi
 # Docker lets every user of a container do these two.
 echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
 echo 0 2147483647 > /proc/sys/net/ipv4/ping_group_range
-if command -v ip > /dev/null; then ip link set lo up; fi
+# Docker brings the loopback interface up. This needs no program that an image may lack.
+mount -n -t sysfs sysfs /sys
+echo 0x9 > /sys/class/net/lo/flags
+umount /sys
 read -r name < /proc/sys/kernel/hostname
+exec 3> /proc/sys/kernel/ns_last_pid  # The mounts below make /proc/sys read-only.
 mount -n -a -T /mnt/fstab
 mount -n -a -T fstab
 # This directory stays the current one without a name, until env leaves it.
 umount -l /mnt
 : > ready
+# The commands above took process IDs. Count on from where a new container usually does: runc takes a few.
+echo 6 >&3
+exec 3>&-
 exec setsid setpriv $ids --inh-caps=-all --bounding-set="$caps" $FILTER \
     env -i --chdir=/work HOME="$home" HOSTNAME="$name" \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
