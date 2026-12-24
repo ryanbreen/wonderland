@@ -4,28 +4,103 @@ pstree \- display process families as a tree
 .SH SYNOPSIS
 .B pstree [OPTION]... [PID | USER]
 .SH DESCRIPTION
-Start at a process or select an account's trees. Branches connect parents
-with their children.
+Draw the tree of processes below init, below the process PID, or below each process of
+USER whose parent belongs to someone else. Branches connect parents with their children.
+Threads are children of their process, with their name in braces. Equal branches are drawn
+once, with their number, as in 3*[sleep]. A process whose parent cannot be seen stands
+under a question mark. Children are in the order of their names.
 .SH OPTIONS
+.SS What a label shows
 .TP
-.B \-p, \-a, \-u, \-g
-Add process IDs, arguments, changes of user or process group IDs.
+.B \-a, \-\-arguments
+Show command lines. A process without one, such as one that was swapped out, stands in
+parentheses. Equal processes stay apart; equal threads do not.
 .TP
-.B \-s, \-h, \-n, \-c
-Trace ancestors, highlight the caller, order by PID or expand identical
-branches.
+.B \-p, \-\-show\-pids
+Show PIDs in parentheses. Nothing is drawn as one any more.
 .TP
-.B \-A, \-U
-Choose plain ASCII or Unicode branches.
+.B \-g, \-\-show\-pgids
+Show process group IDs in parentheses.
+.TP
+.B \-u, \-\-uid\-changes
+Show the user of each process that runs as another user than its parent.
+.TP
+.B \-S, \-\-ns\-changes
+Name the kinds of namespace in which a process differs from its parent.
+.TP
+.B \-Z, \-\-security\-context
+Show the security label of each process, or empty quotes where it has none.
+.TP
+.B \-t, \-\-thread\-names
+Show the names that threads gave themselves, not their process's.
+.SS Which processes, and in which order
+.TP
+.B \-c, \-\-compact\-not
+Draw equal branches one by one.
+.TP
+.B \-n, \-\-numeric\-sort
+Order children by PID.
+.TP
+.B \-N TYPE, \-\-ns\-sort=TYPE
+Draw the trees of each namespace of TYPE, under the number of the namespace. TYPE is
+cgroup, ipc, mnt, net, pid, time, user, or uts. PID and USER are not looked at.
+.TP
+.B \-s, \-\-show\-parents
+Show the ancestors of PID above it.
+.TP
+.B \-T, \-\-hide\-threads
+Leave threads out.
+.SS How it is drawn
+.TP
+.B \-A, \-\-ascii
+.TQ
+.B \-G, \-\-vt100
+.TQ
+.B \-U, \-\-unicode
+Draw branches with ASCII, with the line set of a VT100, or with Unicode. Without one of
+these, a terminal whose locale is UTF-8 gets Unicode, and all else gets ASCII.
+.TP
+.B \-C age, \-\-color=age
+Color labels by the time since the process started: green below a minute, yellow below an
+hour, and red after that.
+.TP
+.B \-h, \-\-highlight\-all
+.TQ
+.B \-H PID, \-\-highlight\-pid=PID
+Highlight pstree or PID, with its ancestors, in bold. \-H is an error where TERM does not
+name a terminal that can do so.
+.TP
+.B \-l, \-\-long
+Do not cut lines. Without it a line ends with a + in the last column, which is that of
+COLUMNS, of the terminal, or 132.
+.TP
+.B \-\-help, \-V, \-\-version
+Show the options or the version.
 .SH LIMITS
-The -T option is accepted without changing the display. The reader refuses
-thread names (-t), security labels (-Z) and namespace views (-N and -S).
+These differ from the original on purpose.
+.IP \(bu 2
+With \-g, \-H, or \-C, branches that show different things stay apart. The original draws
+them as one, with the group or the color of the first.
+.IP \(bu 2
+An argument that does not fit is cut with a +. The original leaves out the space before
+it, or ends with dots.
+.IP \(bu 2
+Empty arguments are shown as a space.
+.IP \(bu 2
+With \-N, processes whose namespace may not be read are under [0], for unknown.
+.IP \(bu 2
+A cut never splits a character, and turns bold, colors, and the VT100's line set off.
 .SH HOSTS
+Threads are shown on Linux and Breenix only. On FreeBSD and macOS there are no
+namespaces, so \-N fails and \-S shows nothing, and there are no labels for \-Z.
+.PP
 On FreeBSD the kernel is process 0 and the parent of init, so \-s starts there.
 Without an operand the tree still starts at init.
 .SH EXAMPLE
 .EX
 pstree -p 1
+pstree -sau 4711
+pstree -TC age
 .EE
 .SH SEE ALSO
-ps(1), pgrep(1)
+ps(1), pgrep(1), lsns(8)
