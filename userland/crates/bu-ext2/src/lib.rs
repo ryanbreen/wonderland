@@ -82,7 +82,16 @@ fn directory(size: usize, n: usize) -> Vec<u8> {
 pub struct Format<'a> {
     pub size: usize,
     pub blocks: usize,
+    /// The number of inodes, or else one for every `ratio` bytes.
     pub count: Option<usize>,
+    pub ratio: usize,
+    /// What the kernel does on an error, and the system that made this.
+    pub errors: usize,
+    pub creator: usize,
+    /// Where it was last mounted.
+    pub mounted: &'a [u8],
+    /// Whether to work out the layout alone.
+    pub dry: bool,
     pub percent: f64,
     pub label: &'a [u8],
     pub uuid: Uuid,
@@ -93,6 +102,8 @@ pub struct Stats {
     pub inodes: usize,
     pub free: usize,
     pub unused: usize,
+    pub reserved: usize,
+    pub groups: usize,
 }
 const LIMIT: usize = 262144;
 pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
@@ -100,28 +111,35 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
         size,
         mut blocks,
         count,
+        ratio,
+        errors,
+        creator,
+        mounted,
+        dry,
         percent,
         label,
         uuid,
         time,
     } = opt;
+    if blocks > (1usize << 32) / size {
+        return Err(Error::other("file systems are limited to 4 GiB"));
+    }
+    if blocks < 32 {
+        return Err(Error::other(
+            "Not enough space to build proposed filesystem",
+        ));
+    }
     if !matches!(size, 1024 | 2048 | 4096)
-        || !(32..=(1usize << 32) / size).contains(&blocks)
-        || blocks * size > bu_probe::size(f)? as usize
+        || !dry && blocks * size > bu_probe::size(f)? as usize
         || !(0.0..=50.0).contains(&percent)
     {
         return Err(bad());
     }
     let first = usize::from(size == 1024);
     let per = size * 8;
-    let ratio = if blocks * size < 512 << 20 {
-        4096
-    } else {
-        16384
-    };
     let want = count.unwrap_or(blocks * size / ratio).max(16);
     if want > LIMIT {
-        return Err(bad());
+        return Err(Error::other("file systems are limited to 262144 inodes"));
     }
     let mut groups = (blocks - first).div_ceil(per);
     let (ipg, desc, table) = loop {
@@ -130,13 +148,15 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
         let desc = (groups * 32).div_ceil(size);
         let table = ipg * 128 / size;
         if ipg > per || ipg * groups > LIMIT || table + 4 + desc >= per {
-            return Err(bad());
+            return Err(Error::other("too many inodes for this many blocks"));
         }
         if blocks - first - (groups - 1) * per >= table + 5 + desc {
             break (ipg, desc, table);
         }
         if groups == 1 {
-            return Err(bad());
+            return Err(Error::other(
+                "Not enough space to build proposed filesystem",
+            ));
         }
         groups -= 1;
         blocks = first + groups * per;
@@ -144,12 +164,24 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
     let meta = 3 + desc + table;
     let inodes = ipg * groups;
     let free = blocks - first - meta * groups - 2;
+    let reserved = (blocks as f64 * percent / 100.) as usize;
+    let stats = Stats {
+        blocks,
+        inodes,
+        free,
+        unused: inodes - 11,
+        reserved,
+        groups,
+    };
+    if dry {
+        return Ok(stats);
+    }
     let mut sb = [0; 1024];
     let log = size.trailing_zeros() as usize - 10;
     for (pos, v) in [
         (0, inodes),
         (4, blocks),
-        (8, (blocks as f64 * percent / 100.) as usize),
+        (8, reserved),
         (12, free),
         (16, inodes - 11),
         (20, first),
@@ -160,18 +192,21 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
         (40, ipg),
         (48, time),
         (64, time),
+        (72, creator),
         (76, 1),
         (84, 11),
         (96, 2),
     ] {
         put32(&mut sb, pos, v)
     }
-    for (pos, v) in [(54, 65535), (56, 0xef53), (58, 1), (60, 1), (88, 128)] {
+    for (pos, v) in [(54, 65535), (56, 0xef53), (58, 1), (60, errors), (88, 128)] {
         put(&mut sb, pos, v)
     }
     sb[104..120].copy_from_slice(&uuid.0);
     let len = label.len().min(16);
     sb[120..120 + len].copy_from_slice(&label[..len]);
+    let len = mounted.len().min(64);
+    sb[136..136 + len].copy_from_slice(&mounted[..len]);
     let mut descriptors = vec![0; desc * size];
     // The whole of the first blocks, so that no older signature is left there.
     write(f, 0, &vec![0; size.max(2048)])?;
@@ -213,12 +248,7 @@ pub fn format(f: &mut File, opt: Format<'_>) -> Result<Stats> {
         write(f, if g == 0 { 1024 } else { base * size }, &sb)?;
     }
     f.sync_all()?;
-    Ok(Stats {
-        blocks,
-        inodes,
-        free,
-        unused: inodes - 11,
-    })
+    Ok(stats)
 }
 
 mod check;

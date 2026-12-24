@@ -46,7 +46,12 @@ fn open(
     device: impl Fn(FileType) -> bool,
 ) -> io::Result<File> {
     let accepted = |meta: &Metadata| meta.is_file() || device(meta.file_type());
-    let reject = || io::Error::new(io::ErrorKind::InvalidInput, "expected a regular image file");
+    let reject = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a device or an image file",
+        )
+    };
     let before = fs::metadata(path)?;
     if !accepted(&before) {
         return Err(reject());

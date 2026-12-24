@@ -210,6 +210,8 @@ pub fn check(
             blocks,
             free: long(&sb, 12),
             unused: long(&sb, 16),
+            reserved: long(&sb, 8),
+            groups,
         },
         skipped: false,
         lost: false,

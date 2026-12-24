@@ -115,9 +115,13 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let mut operands = rest.as_slice();
     while let [flag, tail @ ..] = operands {
         let takes_value = match (kind.as_bytes(), flag.as_bytes()) {
-            (b"ext2", b"-L" | b"-b" | b"-i" | b"-I" | b"-m" | b"-N" | b"-O" | b"-U")
+            (
+                b"ext2",
+                b"-L" | b"-M" | b"-T" | b"-b" | b"-e" | b"-i" | b"-I" | b"-m" | b"-N" | b"-o"
+                | b"-U",
+            )
             | (b"fat" | b"vfat", b"-F" | b"-n" | b"-i" | b"-s" | b"-S") => true,
-            (_, b"-c" | b"-v") | (b"ext2", b"-F" | b"-q") => false,
+            (_, b"-c" | b"-v") | (b"ext2", b"-F" | b"-n" | b"-q") => false,
             (_, s) if s.starts_with(b"-") => {
                 return Err(io::Error::other("unsupported helper option"))
             }
@@ -129,16 +133,18 @@ fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     }
     let path = match operands {
         [path] => path,
-        [path, count] if !count.is_empty() && count.as_bytes().iter().all(u8::is_ascii_digit) => {
-            path
-        }
+        // mke2fs takes a unit after the number as well.
+        [path, count] if count.as_bytes().first().is_some_and(u8::is_ascii_digit) => path,
         _ => {
             return Err(io::Error::other(
                 "expected an image and optional block count",
             ))
         }
     };
-    bu_probe::image(Path::new(path), false)?;
+    // mke2fs makes an image that does not exist when it is given a size.
+    if kind != "ext2" || Path::new(path).exists() {
+        bu_probe::image(Path::new(path), false)?;
+    }
     Ok(Command::new(tool)
         .args(&rest[..rest.len() - operands.len()])
         .arg("--")
