@@ -1,11 +1,54 @@
 //! Each open input owns its read-ahead so a change to RS between records
 //! also affects data already read from a file or coprocess.
-use super::*;
+use super::{
+    code::{Dest, Source},
+    pattern::{Pattern, Subject},
+    value::Value,
+    ByteSlice, Flow, OsStr, OsStrExt, Res,
+};
 use std::{
     fs::OpenOptions,
     io::{self, BufRead, BufReader, IsTerminal, Write},
     process::{Child, Command, Stdio},
+    rc::Rc,
+    sync::OnceLock,
 };
+
+/// What ends a record, by RS.
+pub(super) enum Separator {
+    Byte(u8),
+    Char(Vec<u8>),
+    Paragraph,
+    Regex(Rc<Pattern>),
+    Csv,
+}
+
+fn terminal() -> bool {
+    static TERMINAL: OnceLock<bool> = OnceLock::new();
+    *TERMINAL.get_or_init(|| io::stdout().is_terminal())
+}
+
+/// The place of B in S. Whole blocks are compared at a time.
+fn find_byte(s: &[u8], b: u8) -> Option<usize> {
+    let mut at = 0;
+    for block in s.chunks_exact(32) {
+        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
+            break;
+        }
+        at += block.len();
+    }
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    while let Some(word) = s[at..].first_chunk::<8>() {
+        // The lowest byte that is zero is also the lowest that borrows.
+        let diff = u64::from_le_bytes(*word) ^ (ONES * u64::from(b));
+        let hits = diff.wrapping_sub(ONES) & !diff & (ONES << 7);
+        if hits != 0 {
+            return Some(at + hits.trailing_zeros() as usize / 8);
+        }
+        at += word.len();
+    }
+    s[at..].iter().position(|&x| x == b).map(|i| at + i)
+}
 
 pub(super) struct Reader {
     source: Box<dyn BufRead>,
@@ -50,7 +93,7 @@ impl Reader {
             self.start = keep;
         }
         // A prompt may have no newline when getline blocks on a tty.
-        if io::stdout().is_terminal() {
+        if terminal() {
             io::stdout().flush()?;
         }
         let chunk = self.source.fill_buf()?;
@@ -72,20 +115,19 @@ impl Reader {
         self.source.consume(n);
         Ok(())
     }
-    pub(super) fn next(&mut self, vm: &Vm) -> Res<Option<(Vec<u8>, Vec<u8>)>> {
+    /// Read a record into OUT and return the text that ended it.
+    pub(super) fn next(
+        &mut self,
+        separator: &Separator,
+        bytes: bool,
+        out: &mut Vec<u8>,
+    ) -> Res<Option<Value>> {
+        out.clear();
         if self.whole {
-            let mut data = Vec::new();
-            let read = io::Read::read_to_end(&mut self.source, &mut data)?;
-            return Ok((read > 0).then_some((data, Vec::new())));
+            let read = io::Read::read_to_end(&mut self.source, out)?;
+            return Ok((read > 0).then(|| Value::text(b"")));
         }
-        let rs = vm.get("RS").text();
-        let csv = vm.cfg.csv;
-        let paragraph = !csv && rs.is_empty();
-        let regex = if !csv && !vm.cfg.traditional && units(&rs, vm.cfg.bytes).nth(1).is_some() {
-            Some(vm.regex(&rs)?)
-        } else {
-            None
-        };
+        let paragraph = matches!(separator, Separator::Paragraph);
         let mut paragraph_end = None;
         let (mut scanned, mut quoted, mut field_start) = (0, false, true);
         loop {
@@ -93,130 +135,169 @@ impl Reader {
                 self.start += skip_newlines(&self.buf[self.start..]);
             }
             let text = &self.buf[self.start..];
-            let sep = if csv {
-                csv_end(text, &mut scanned, &mut quoted, &mut field_start, self.eof)
-                    .map(|i| i..i + 1)
-            } else if paragraph {
-                // A newline pair can straddle a refill. Once found, only
-                // extend RT over newly arrived newlines.
-                if paragraph_end.is_none() {
-                    paragraph_end = text[scanned..]
-                        .windows(2)
-                        .position(|w| w == b"\n\n")
-                        .map(|i| scanned + i);
-                    scanned = paragraph_end
-                        .unwrap_or_else(|| text.len() - usize::from(text.ends_with(b"\n")));
+            // Whether more input could make the separator longer.
+            let mut open = false;
+            let sep = match separator {
+                Separator::Byte(b) => {
+                    let at = find_byte(&text[scanned..], *b).map(|i| scanned + i);
+                    scanned = text.len();
+                    at.map(|i| i..i + 1)
                 }
-                paragraph_end.map(|start| {
-                    scanned += skip_newlines(&text[scanned..]);
-                    start..scanned
-                })
-            } else if let Some(rx) = &regex {
-                // In -b mode project only the unscanned suffix, retaining
-                // one preceding byte for anchor and word assertions.
-                let from = self.start + scanned;
-                let base = if vm.cfg.bytes {
-                    from.saturating_sub(1)
-                } else {
-                    0
-                };
-                let subject = Subject::new(&self.buf[base..], vm.cfg.bytes);
-                let (span, live) = rx
-                    .separator_at_bytes(&subject.text, subject.start(from - base))
-                    .map_err(|e| e.to_string())?;
-                scanned = base + subject.original(live) - self.start;
-                span.filter(|m| self.eof || m.start < live)
-                    .map(|m| subject.span(m))
-                    .map(|m| base + m.start - self.start..base + m.end - self.start)
-            } else {
-                let width = units(&rs, vm.cfg.bytes).next().unwrap().width();
-                let pos = text[scanned..]
-                    .windows(width)
-                    .enumerate()
-                    .find(|(i, w)| {
-                        *w == &rs[..width]
-                            && (vm.cfg.bytes
-                                || text.is_boundary(scanned + *i)
-                                    && text.is_boundary(scanned + *i + width))
+                Separator::Csv => {
+                    csv_end(text, &mut scanned, &mut quoted, &mut field_start, self.eof)
+                        .map(|i| i..i + 1)
+                }
+                Separator::Paragraph => {
+                    open = true;
+                    // A newline pair can straddle a refill. Once found, only
+                    // extend RT over newly arrived newlines.
+                    if paragraph_end.is_none() {
+                        let mut at = scanned;
+                        while let Some(i) = find_byte(&text[at..], b'\n') {
+                            at += i;
+                            if text.get(at + 1).is_none_or(|&b| b == b'\n') {
+                                break;
+                            }
+                            at += 1;
+                        }
+                        if text.get(at..at + 2) == Some(b"\n\n") {
+                            paragraph_end = Some(at);
+                            scanned = at;
+                        } else {
+                            scanned = text.len() - usize::from(text.ends_with(b"\n"));
+                        }
+                    }
+                    paragraph_end.map(|start| {
+                        scanned += skip_newlines(&text[scanned..]);
+                        start..scanned
                     })
-                    .map(|(i, _)| scanned + i);
-                scanned = text.len();
-                pos.map(|i| i..i + width)
+                }
+                Separator::Regex(rx) => {
+                    open = true;
+                    // In -b mode project only the unscanned suffix, retaining
+                    // one preceding byte for anchor and word assertions.
+                    let from = self.start + scanned;
+                    let base = if bytes { from.saturating_sub(1) } else { 0 };
+                    let subject = Subject::new(&self.buf[base..], bytes);
+                    let (span, live) =
+                        rx.separator_at(&subject.text, subject.start(from - base))?;
+                    scanned = base + subject.original(live) - self.start;
+                    span.filter(|m| self.eof || m.start < live)
+                        .map(|m| subject.span(m))
+                        .map(|m| base + m.start - self.start..base + m.end - self.start)
+                }
+                Separator::Char(rs) => {
+                    let width = rs.len();
+                    let pos = text[scanned..]
+                        .windows(width)
+                        .enumerate()
+                        .find(|(i, w)| {
+                            *w == rs.as_slice()
+                                && (bytes
+                                    || text.is_boundary(scanned + *i)
+                                        && text.is_boundary(scanned + *i + width))
+                        })
+                        .map(|(i, _)| scanned + i);
+                    scanned = text.len();
+                    pos.map(|i| i..i + width)
+                }
             };
             // A variable-length separator can continue in the next buffer.
-            if let Some(span) =
-                sep.filter(|s| self.eof || s.end < text.len() || (!paragraph && regex.is_none()))
-            {
+            if let Some(span) = sep.filter(|s| !open || self.eof || s.end < text.len()) {
                 let data = &text[..span.start];
-                let record = if csv {
-                    csv_record(data.strip_suffix(b"\r").unwrap_or(data))
+                if matches!(separator, Separator::Csv) {
+                    csv_record(data.strip_suffix(b"\r").unwrap_or(data), out);
                 } else {
-                    data.to_owned()
-                };
-                let rt = text[span.clone()].to_owned();
+                    out.extend_from_slice(data);
+                }
+                let rt = Value::text(&text[span.clone()]);
                 self.start += span.end;
-                return Ok(Some((record, rt)));
+                return Ok(Some(rt));
             }
             if self.eof {
                 if text.is_empty() {
                     return Ok(None);
                 }
+                let data = match separator {
+                    Separator::Paragraph => {
+                        let blank = text.iter().rev().take_while(|&&b| b == b'\n').count();
+                        &text[..text.len() - blank]
+                    }
+                    _ => text,
+                };
+                let rt = Value::text(&text[data.len()..]);
+                if matches!(separator, Separator::Csv) {
+                    csv_record(text, out);
+                } else {
+                    out.extend_from_slice(data);
+                }
                 self.start = self.buf.len();
-                let record = if paragraph {
-                    text[..text.len() - text.iter().rev().take_while(|&&b| b == b'\n').count()]
-                        .to_vec()
-                } else if csv {
-                    csv_record(text)
-                } else {
-                    text.to_owned()
-                };
-                let rt = if paragraph {
-                    text[record.len()..].to_vec()
-                } else {
-                    Vec::new()
-                };
-                return Ok(Some((record, rt)));
+                return Ok(Some(rt));
             }
-            self.refill(vm.cfg.bytes)?;
+            self.refill(bytes)?;
         }
     }
 }
 
+#[cfg(test)]
+fn records(rs: &str, size: usize, data: &'static [u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut reader = Reader::new(Box::new(BufReader::with_capacity(size, data)));
+    let separator = match rs {
+        "" => Separator::Paragraph,
+        _ => Separator::Regex(Rc::new(
+            Pattern::new(rs.as_bytes(), Default::default()).unwrap(),
+        )),
+    };
+    let (mut all, mut out) = (Vec::new(), Vec::new());
+    while let Some(rt) = reader.next(&separator, false, &mut out).unwrap() {
+        all.push((out.clone(), rt.plain().to_vec()));
+    }
+    all
+}
+
 #[test]
 fn earlier_separator_can_win_after_refill() {
-    let mut vm = Vm::new(Default::default(), Program::default());
-    vm.set("RS", Str("abcde|b".into()));
-    let mut r = Reader::new(Box::new(BufReader::with_capacity(4, &b"xabcde!"[..])));
-    assert_eq!(r.next(&vm).unwrap(), Some(("x".into(), "abcde".into())));
+    assert_eq!(
+        records("abcde|b", 4, b"xabcde!"),
+        [("x".into(), "abcde".into()), ("!".into(), "".into())]
+    );
 }
 
 #[test]
 fn malformed_byte_before_split_separator() {
-    let mut vm = Vm::new(Default::default(), Program::default());
-    vm.set("RS", Str("é+".into()));
-    let mut reader = Reader::new(Box::new(BufReader::with_capacity(
-        2,
-        &b"\xff\xc3\xa9\xc3\xa9!\xe2\x82"[..],
-    )));
-    assert_eq!(reader.next(&vm).unwrap(), Some((vec![0xff], "éé".into())));
     assert_eq!(
-        reader.next(&vm).unwrap(),
-        Some((b"!\xe2\x82".to_vec(), Vec::new()))
+        records("é+", 2, b"\xff\xc3\xa9\xc3\xa9!\xe2\x82"),
+        [
+            (vec![0xff], "éé".into()),
+            (b"!\xe2\x82".to_vec(), Vec::new())
+        ]
     );
+}
+
+#[test]
+fn paragraphs_do_not_depend_on_the_buffer() {
+    for size in 1..12 {
+        assert_eq!(
+            records("", size, b"\n\na\nb\n\n\nc\n\nd\n"),
+            [
+                ("a\nb".into(), "\n\n\n".into()),
+                ("c".into(), "\n\n".into()),
+                ("d".into(), "\n".into())
+            ]
+        );
+    }
 }
 
 fn skip_newlines(s: &[u8]) -> usize {
     s.iter().take_while(|&&b| b == b'\n').count()
 }
-fn csv_record(s: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(s.len());
+fn csv_record(s: &[u8], out: &mut Vec<u8>) {
     for &b in s {
         if b == b'\n' && out.last() == Some(&b'\r') {
             out.pop();
         }
         out.push(b);
     }
-    out
 }
 fn csv_end(
     bytes: &[u8],
@@ -245,8 +326,16 @@ pub(super) struct Streams {
     open: Vec<Channel>,
     stdout: Option<Box<dyn Write>>,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Input,
+    Output,
+    PipeInput,
+    PipeOutput,
+    Coprocess,
+}
 struct Channel {
-    kind: &'static str,
+    kind: Kind,
     path: Vec<u8>,
     input: Option<Reader>,
     output: Option<Box<dyn Write>>,
@@ -258,7 +347,7 @@ fn shell(cmd: &[u8]) -> Command {
     sh
 }
 impl Channel {
-    fn open(kind: &'static str, path: &[u8], append: bool) -> Res<Self> {
+    fn open(kind: Kind, path: &[u8], append: bool) -> Res<Self> {
         let mut channel = Self {
             kind,
             path: path.to_owned(),
@@ -267,8 +356,8 @@ impl Channel {
             child: None,
         };
         match kind {
-            "<" => channel.input = Some(Reader::open(path)?),
-            ">" => {
+            Kind::Input => channel.input = Some(Reader::open(path)?),
+            Kind::Output => {
                 channel.output = Some(match path {
                     // Track close() by path, but share the ordinary stdout writer.
                     b"-" | b"/dev/stdout" | b"/dev/fd/1" => return Ok(channel),
@@ -285,10 +374,10 @@ impl Channel {
             }
             _ => {
                 let mut command = shell(path);
-                if kind != "|in" {
+                if kind != Kind::PipeInput {
                     command.stdin(Stdio::piped());
                 }
-                if kind != "|out" {
+                if kind != Kind::PipeOutput {
                     command.stdout(Stdio::piped());
                 }
                 let mut child = command.spawn()?;
@@ -327,7 +416,7 @@ impl Channel {
 }
 
 impl Streams {
-    fn channel(&mut self, kind: &'static str, path: &[u8], append: bool) -> Res<&mut Channel> {
+    fn channel(&mut self, kind: Kind, path: &[u8], append: bool) -> Res<&mut Channel> {
         if let Some(i) = self
             .open
             .iter()
@@ -335,43 +424,52 @@ impl Streams {
         {
             return Ok(&mut self.open[i]);
         }
-        if kind.starts_with('|') {
+        if !matches!(kind, Kind::Input | Kind::Output) {
             self.flush(b"/dev/stdout")?;
         }
-        self.open.push(Channel::open(kind, path, append)?);
+        let channel = Channel::open(kind, path, append).map_err(|e| match e {
+            Flow::Fail(e) if kind == Kind::Output => {
+                format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
+            }
+            e => e,
+        })?;
+        self.open.push(channel);
         Ok(self.open.last_mut().unwrap())
     }
-    pub(super) fn reader(&mut self, op: &str, path: &[u8]) -> Res<&mut Reader> {
-        let kind = match op {
-            "|" => "|in",
-            "|&" => "|&",
-            _ => "<",
+    pub(super) fn reader(&mut self, source: Source, path: &[u8]) -> Res<&mut Reader> {
+        let kind = match source {
+            Source::Pipe => Kind::PipeInput,
+            Source::Coprocess => Kind::Coprocess,
+            _ => Kind::Input,
         };
         self.channel(kind, path, false)?
             .input
             .as_mut()
             .ok_or_else(|| "input end already closed".into())
     }
-    pub(super) fn output(&mut self, dest: Option<(&str, &[u8])>, data: &[u8]) -> Res<()> {
-        if let Some((op, path)) = dest {
-            let kind = match op {
-                "|" => "|out",
-                "|&" => "|&",
-                _ => ">",
-            };
-            let c = self.channel(kind, path, op == ">>")?;
-            if let Some(out) = &mut c.output {
-                out.write_all(data)?;
-                return Ok(());
-            }
-            if kind != ">" {
-                return Err("output end already closed".into());
-            }
+    pub(super) fn output(&mut self, dest: Dest, path: &[u8], data: &[u8]) -> Res<()> {
+        let kind = match dest {
+            Dest::Pipe => Kind::PipeOutput,
+            Dest::Coprocess => Kind::Coprocess,
+            _ => Kind::Output,
+        };
+        let c = self.channel(kind, path, dest == Dest::Append)?;
+        if let Some(out) = &mut c.output {
+            out.write_all(data)?;
+            return Ok(());
         }
-        // Implicit close at exit drains pipes before buffered stdout.
+        if kind != Kind::Output {
+            return Err("output end already closed".into());
+        }
+        self.print(data)
+    }
+    /// Write to standard output. It is the last to be closed at the end, so
+    /// that the output of pipes comes first.
+    #[inline]
+    pub(super) fn print(&mut self, data: &[u8]) -> Res<()> {
         self.stdout
             .get_or_insert_with(|| {
-                if io::stdout().is_terminal() && std::env::var_os("_STDBUF_O").is_none() {
+                if terminal() && std::env::var_os("_STDBUF_O").is_none() {
                     Box::new(io::stdout())
                 } else {
                     Box::new(bu_io::Output::stdout(bu_sys::Stdout))
@@ -385,11 +483,9 @@ impl Streams {
             return Err("close: expected to or from".into());
         }
         // Explicit close publishes a heading before a child emits its results.
-        if self
-            .open
-            .iter()
-            .any(|c| c.path == path && (c.child.is_some() || c.kind == ">" && c.output.is_none()))
-        {
+        if self.open.iter().any(|c| {
+            c.path == path && (c.child.is_some() || c.kind == Kind::Output && c.output.is_none())
+        }) {
             self.flush(b"/dev/stdout")?;
         }
         let mut status = -1;
@@ -397,7 +493,11 @@ impl Streams {
         while i < self.open.len() {
             let c = &mut self.open[i];
             if c.path == path {
-                status = c.close(if c.kind == "|&" { direction } else { b"" })?;
+                status = c.close(if c.kind == Kind::Coprocess {
+                    direction
+                } else {
+                    b""
+                })?;
                 if c.input.is_none() && c.output.is_none() {
                     self.open.remove(i);
                     continue;
