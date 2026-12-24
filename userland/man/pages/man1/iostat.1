@@ -2,24 +2,75 @@
 .SH NAME
 iostat \- sample processor and device activity
 .SH SYNOPSIS
-.B iostat [\-cdxkyz] [DEVICE ...] [INTERVAL [COUNT]]
+.B iostat [OPTION ...] [DEVICE ...] [INTERVAL [COUNT]]
 .SH DESCRIPTION
 The first reading covers time since boot. Later rows use counter changes
 over the elapsed interval in seconds. Use \-y to start at the first interval.
 .PP
-Select CPU percentages with \-c and device transfers with \-d.
-Use \-x for separate read, write, discard, and flush rates, including
-mean latency in milliseconds, mean queue length, and utilization.
-Use \-s for a narrow report, \-z to hide idle devices, and \-p with
-an optional comma list to include partitions. Use \-g NAME to total
-the selected devices and \-H to print only that group.
-.PP
-Choose KiB, MiB, or GiB with \-k, \-m, or \-G. Use \-h for scaled
-amounts with the device on the right. Use \-t for the time or \-U
-for epoch seconds. Use \-\-dec=N for zero to two decimal places.
-.PP
-Read a diskstats file under DIR with \-f DIR. Use +f DIR to include
-the system devices too.
+With no DEVICE the report has every device that has been used. Name devices to
+have those alone, or ALL for every one, used or not.
+.SH OPTIONS
+.TP
+.B \-c, \-d
+Report processor percentages alone, or devices alone.
+.TP
+.B \-x
+Report reads, writes, discards, and flushes apart, with merged requests, mean
+latency in milliseconds, mean request size, mean queue length, and utilization.
+.TP
+.B \-s
+Report a few columns that fit in 80. With \-x they include the latency, the
+queue, and the utilization.
+.TP
+.B \-k, \-m, \-G
+Show amounts in KiB, MiB, or GiB.
+.TP
+.B \-h
+Scale the amounts and put the device last: the same as \-\-human \-\-pretty.
+.TP
+.B \-\-human, \-\-pretty
+Scale the amounts to what is easy to read, or only put the device last.
+.TP
+.B \-\-compact
+Put all of the devices in one table with \-x, reads and writes together.
+.TP
+.B \-\-dec=0, \-\-dec=1, \-\-dec=2
+Choose the number of decimal places.
+.TP
+.B \-p [DEVICE,... | ALL]
+Include the partitions of the named devices, or of all.
+.TP
+.B \-g NAME DEVICE ... , \-H
+Add a line that totals the devices that follow. \-g may be given more than
+once. \-H shows only the totals.
+.TP
+.B \-j ID | LABEL | PATH | UUID | TYPE
+Take and print names from that directory of /dev/disk.
+.TP
+.B \-N
+Print the names that the device mapper gives.
+.TP
+.B \-o JSON
+Write JSON.
+.TP
+.B \-t, \-U
+Print the time before each report, as a date or as seconds since 1970.
+.TP
+.B \-y
+Leave out the first report, since boot.
+.TP
+.B \-z
+Leave out devices that were idle in the interval.
+.TP
+.B \-f DIR, +f DIR
+Read the counters from DIR in place of the system's, or in addition to them.
+.TP
+.B \-V
+Print the version.
+.SH LIMITS
+\-G and \-U are additions. S_COLORS, S_TIME_FORMAT, and S_REPEAT_HEADER have
+no effect: the report has no colors, and its date is always month, day, and
+year.
 .SH HOSTS
 On FreeBSD the disks are those of iostat(8) there, without partitions. FreeBSD
 does not count merged requests, discards, flushes, or time waiting for a disk,

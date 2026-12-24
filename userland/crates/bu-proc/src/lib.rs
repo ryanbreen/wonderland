@@ -16,6 +16,8 @@ use std::{
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod native;
+mod task;
+pub use task::{container, memory_node};
 
 /// Ticks a second in the time fields of proc_pid_stat(5) and proc_stat(5):
 /// USER_HZ on Linux and Breenix, and what the native records are written in.

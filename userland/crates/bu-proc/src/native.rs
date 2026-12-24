@@ -401,7 +401,11 @@ fn system_stat() -> Result<Vec<u8>> {
 /// other. A row has a `physical id` only where the socket is known.
 #[cfg(target_os = "freebsd")]
 fn cpuinfo(p: &host::Processors) -> Vec<u8> {
-    let socket = if p.one_socket { "physical id\t: 0\n" } else { "" };
+    let socket = if p.one_socket {
+        "physical id\t: 0\n"
+    } else {
+        ""
+    };
     let mut out = Vec::new();
     for n in 0..p.count {
         out.extend_from_slice(format!("processor\t: {n}\nmodel name\t: ").as_bytes());
@@ -443,9 +447,8 @@ fn diskstats() -> Result<Vec<u8>> {
     for d in host::disks()? {
         out.extend_from_slice(b"   0       0 ");
         out.extend_from_slice(&d.name);
-        let [reads, writes] = [0, 1].map(|n| {
-            format!(" {} 0 {} {}", d.operations[n], d.bytes[n] / 512, d.spent[n])
-        });
+        let [reads, writes] =
+            [0, 1].map(|n| format!(" {} 0 {} {}", d.operations[n], d.bytes[n] / 512, d.spent[n]));
         let spent = d.spent[0] + d.spent[1];
         out.extend_from_slice(
             format!("{reads}{writes} {} {} {spent}\n", d.waiting, d.busy).as_bytes(),
@@ -493,7 +496,10 @@ fn sockets(name: &[u8]) -> Result<Vec<u8>> {
             SocketAddr::V6(a) => a.ip().octets().to_vec(),
         };
         for w in octets.chunks_exact(4) {
-            out.push_str(&format!("{:08X}", u32::from_ne_bytes([w[0], w[1], w[2], w[3]])));
+            out.push_str(&format!(
+                "{:08X}",
+                u32::from_ne_bytes([w[0], w[1], w[2], w[3]])
+            ));
         }
         format!("{out}:{:04X}", a.port())
     };

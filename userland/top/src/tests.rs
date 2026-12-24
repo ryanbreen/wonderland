@@ -225,8 +225,8 @@ fn sort_by_proc_fields_and_distinguish_unavailable_data() {
         assert_eq!(frame.first(), Some(9), "{field}");
     }
     assert_eq!(
-        parse(&[b"-onsIPC"]).err().unwrap(),
-        b"unsupported field name 'nsIPC'"
+        parse(&[b"-oDocker"]).err().unwrap(),
+        b"unsupported field name 'Docker'"
     );
     assert_eq!(
         parse(&[b"-oNLWP"]).err().unwrap(),

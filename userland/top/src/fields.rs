@@ -190,6 +190,17 @@ impl Process {
                 .collect::<Vec<_>>()
                 .join(&b','),
             "ENVIRON" => self.environ(p).join(&b' '),
+            "CGROUPS" => p.control_groups(self.pid).unwrap_or_default().join(&b','),
+            "CGNAME" => p
+                .control_groups(self.pid)
+                .ok()
+                .and_then(|mut groups| groups.pop())
+                .unwrap_or_default(),
+            "LXC" => p
+                .control_groups(self.pid)
+                .ok()
+                .and_then(|groups| Some(bu_proc::container(groups.last()?)?.to_vec()))
+                .unwrap_or_default(),
             "EXE" => self
                 .exe
                 .get_or_init(|| {
@@ -227,7 +238,11 @@ impl Row {
     pub fn value(&self, p: &Proc, w: &Window, name: &str) -> Value {
         use Value::*;
         let stat = |i| self.stat.field(i).map_or(Missing, Number);
-        let rss = self.stat.field(24).map(|n| n.max(0) * 4);
+        // Linux keeps the count of proc_pid_stat(5) in batches for each processor.
+        // The one in proc_pid_status(5) is exact.
+        let rss = value(&self.process.status, b"VmRSS", 0)
+            .map(i128::from)
+            .or_else(|| self.stat.field(24).map(|n| n.max(0) * 4));
         let process = &self.process;
         match name {
             "PID" => stat(1),
@@ -249,6 +264,26 @@ impl Row {
             "TGID" => Number(process.pid.into()),
             "vMn" => Number(self.faults[0].into()),
             "vMj" => Number(self.faults[1].into()),
+            "WCHAN" => {
+                let task = (self.stat.pid != process.pid).then_some(self.stat.pid);
+                Text(p.wait_channel(process.pid, task))
+            }
+            "NU" => self
+                .stat
+                .field(39)
+                .filter(|_| !p.native())
+                .map_or(Missing, |cpu| Number(bu_proc::memory_node(cpu))),
+            "OOMa" => p
+                .integer(process.pid, "oom_score_adj")
+                .map_or(Missing, Number),
+            "OOMs" => p.integer(process.pid, "oom_score").map_or(Missing, Number),
+            "AGID" => p
+                .autogroup(process.pid)
+                .map_or(Missing, |(id, _)| Number(id)),
+            "AGNI" => p.autogroup(process.pid).map_or(Missing, |(_, n)| Number(n)),
+            "LOGID" => p
+                .login_user(process.pid)
+                .map_or(Missing, |id| Number(id.into())),
             "nDRT" => Number(0), // top(1) §3a: obsolete, always zero.
             "S" => Number(self.stat.state.into()),
             "TIME" | "TIME+" => Number(
@@ -279,6 +314,9 @@ impl Row {
             } else {
                 self.stat.comm.clone()
             }),
+            name if name.starts_with("ns") => p
+                .namespace(process.pid, &name[2..].to_ascii_lowercase())
+                .map_or(Missing, |id| Number(id.into())),
             name if window::text(name) => Text(process.bytes(p, name)),
             _ => process
                 .counter(p, name)

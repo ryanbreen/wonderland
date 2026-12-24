@@ -360,7 +360,7 @@ impl Table {
             };
             let variable = matches!(
                 name,
-                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS"
+                "COMMAND" | "EXE" | "ENVIRON" | "SUPGIDS" | "SUPGRPS" | "CGROUPS" | "CGNAME"
             );
             let n = if adjustable > 0 {
                 if o.extra_width >= 0 {
@@ -387,12 +387,16 @@ impl Table {
                 name.len().min(room)
             } else {
                 match name {
-                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" => 7,
-                    "PR" | "NI" | "CLS" => 3,
+                    "PID" | "PPID" | "PGRP" | "TPGID" | "TGID" | "SID" | "VIRT" | "DATA" => 7,
+                    "STARTED" | "ELAPSED" | "%CUC" => 7,
+                    "PR" | "NI" | "CLS" | "nTH" | "vMj" | "vMn" => 3,
+                    "P" | "NU" => 2,
+                    "nMaj" | "nMin" | "nDRT" | "OOMs" | "AGNI" => 4,
+                    "OOMa" | "AGID" | "ioRop" | "ioWop" => 5,
                     "S" => 1,
                     "%CPU" | "%MEM" => 5,
                     "TIME+" => 9,
-                    "Flags" | "TIME" | "STARTED" | "ELAPSED" => 8,
+                    "Flags" => 8,
                     _ => 6,
                 }
             };
