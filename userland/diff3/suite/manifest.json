@@ -106,6 +106,16 @@
     {"id": "program-same", "argv": ["--diff-program=true", "m", "b", "t"], "fixture": "program-same", "source": "gnu"},
     {"id": "program-absent", "argv": ["--diff-program=./list", "m", "b", "t"], "fixture": "program-absent", "source": "gnu"},
     {"id": "program-directory", "argv": ["--diff-program=.", "m", "b", "t"], "fixture": "program-directory", "source": "gnu"},
-    {"id": "program-strip-stdin", "argv": ["-m", "--strip-trailing-cr", "--diff-program=diff", "m", "b", "-"], "fixture": "program-strip-stdin", "source": "gnu"}
+    {"id": "program-strip-stdin", "argv": ["-m", "--strip-trailing-cr", "--diff-program=diff", "m", "b", "-"], "fixture": "program-strip-stdin", "source": "gnu"},
+    {"id": "equal-scripts", "argv": ["a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "equal-scripts"},
+    {"id": "equal-scripts-merge", "argv": ["-m", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "equal-scripts-merge"},
+    {"id": "label-without-merge", "argv": ["-L", "x", "a", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "label-without-merge"},
+    {"id": "too-many-labels", "argv": ["-m", "-Lx", "-Ly", "-Lz", "-Lw", "a", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "too-many-labels"},
+    {"id": "merge-and-quit", "argv": ["-m", "-i", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-and-quit"},
+    {"id": "two-overlap-modes", "argv": ["-x", "-X", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-overlap-modes"},
+    {"id": "script-incomplete", "argv": ["-A", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-incomplete"},
+    {"id": "script-last-newline", "argv": ["-e", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-last-newline"},
+    {"id": "script-dots", "argv": ["-A", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "script-dots"},
+    {"id": "bad-option", "argv": ["-q", "a", "b", "c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-option"}
   ]
 }

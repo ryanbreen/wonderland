@@ -16,7 +16,7 @@ mod substitute;
 #[cfg(test)]
 mod tests;
 
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::{ByteSlice, Charset, Unit};
 pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
@@ -88,6 +88,8 @@ pub struct Options {
     pub prompt: Option<Vec<u8>>,
     pub window: Option<usize>,
     pub initial_address: Option<Vec<u8>>,
+    /// The characters of patterns and replacements.
+    pub charset: Charset,
 }
 
 #[derive(Default)]

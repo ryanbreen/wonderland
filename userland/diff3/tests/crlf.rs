@@ -35,7 +35,12 @@ fn strip_trailing_cr_matches_the_reference_on_crlf_inputs() {
             case.id
         );
         assert_eq!(output.stderr, golden.err, "{}", case.id);
-        assert_eq!(output.status.code().unwrap().to_string(), golden.status, "{}", case.id);
+        assert_eq!(
+            output.status.code().unwrap().to_string(),
+            golden.status,
+            "{}",
+            case.id
+        );
         checked += 1;
     }
     assert_eq!(checked, 4);

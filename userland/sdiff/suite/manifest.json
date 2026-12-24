@@ -52,6 +52,16 @@
     {"id": "program-output-absent", "argv": ["--diff-program=./list", "-o", "out", "m", "t"], "fixture": "program-output-absent", "source": "gnu"},
     {"id": "program-folders", "argv": ["-w", "40", "-s", "l", "r"], "source": "gnu", "fixture": "program-folders"},
     {"id": "program-folder-and-file", "argv": ["l", "r/f"], "source": "gnu", "fixture": "program-folders"},
-    {"id": "program-folders-merged", "argv": ["-o", "out", "l", "r"], "source": "gnu", "fixture": "program-folders"}
+    {"id": "program-folders-merged", "argv": ["-o", "out", "l", "r"], "source": "gnu", "fixture": "program-folders"},
+    {"id": "edit-both-headers", "argv": ["-o", "out", "a", "b"], "source": "gnu", "env": {"EDITOR": "true", "LC_ALL": "C"}, "fixture": "edit-both-headers", "tree": ["out"]},
+    {"id": "editor-missing", "argv": ["-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C", "EDITOR": "none"}, "fixture": "editor-missing"},
+    {"id": "editor-fails", "argv": ["-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C", "EDITOR": "false"}, "fixture": "editor-fails"},
+    {"id": "edit-added", "argv": ["-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C", "EDITOR": "true"}, "fixture": "edit-added", "tree": ["out"]},
+    {"id": "merge-input", "argv": ["-o", "out", "-", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-input"},
+    {"id": "merge-missing", "argv": ["-o", "out", "zz", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-missing"},
+    {"id": "merge-last-newline", "argv": ["-Z", "-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-last-newline", "tree": ["out"]},
+    {"id": "merge-ignored-space", "argv": ["-b", "-o", "out", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "merge-ignored-space", "tree": ["out"]},
+    {"id": "bad-option", "argv": ["-q", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-option"},
+    {"id": "question", "argv": ["-o", "out", "a", "b"], "env": {"LC_ALL": "C"}, "fixture": "question", "tree": ["out"], "source": "manual"}
   ]
 }

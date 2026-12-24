@@ -1,0 +1,5 @@
+patsubst(`a
+b
+',`^',`// ')regexp(`a
+b',`^b') regexp(`a
+b',`a$')

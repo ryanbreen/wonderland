@@ -1,5 +1,5 @@
 use crate::options::Options;
-use bu_bytes::ByteSlice;
+use bu_bytes::{Charset, Unit};
 use std::ops::Range;
 
 enum Pattern {
@@ -84,7 +84,8 @@ impl Notes {
         // At the start of a branch, or after what no longer is but has
         // nothing to repeat: an interval that was dropped, or an anchor.
         let (mut start, mut dropped) = (true, false);
-        let mut anchor = false;
+        // The length of an anchor just before.
+        let mut anchor = 0;
         let mut rest = raw;
         while let Some(&byte) = rest.first() {
             if start || dropped {
@@ -107,8 +108,8 @@ impl Notes {
                             self.warn(char::from(byte).encode_utf8(&mut [0; 4]));
                         }
                         self.too_big |= high.is_some_and(|n| n > REPEAT_MAX);
-                        if low == 0 && std::mem::take(&mut anchor) {
-                            out.pop();
+                        if low == 0 {
+                            out.truncate(out.len() - std::mem::take(&mut anchor));
                         }
                         if byte == b'{' {
                             (start, dropped) = (false, true);
@@ -120,9 +121,13 @@ impl Notes {
                 }
             }
             let (this, after) = rest.split_at(symbol(rest));
-            anchor = matches!(byte, b'^' | b'$');
-            start = start && anchor || matches!(byte, b'(' | b'|');
-            dropped = anchor && !start;
+            let anchors = matches!(byte, b'^' | b'$')
+                || matches!(this, [b'\\', b'b' | b'B' | b'<' | b'>' | b'`' | b'\'']);
+            // The original holds a pattern to a \b or a \< whatever follows it.
+            let word = matches!(this, [b'\\', b'b' | b'B' | b'<' | b'>']);
+            anchor = if anchors && !word { this.len() } else { 0 };
+            start = start && anchors || matches!(byte, b'(' | b'|');
+            dropped = anchors && !start;
             out.extend_from_slice(this);
             rest = after;
         }
@@ -159,9 +164,14 @@ fn anchored_operators(raw: &[u8]) -> Vec<u8> {
 }
 
 impl Pattern {
-    fn find(&self, bytes: &[u8], mut from: usize) -> Result<Option<Range<usize>>, String> {
+    fn find(
+        &self,
+        charset: Charset,
+        bytes: &[u8],
+        mut from: usize,
+    ) -> Result<Option<Range<usize>>, String> {
         // A preceding literal can end inside a valid scalar.
-        while !matches!(self, Self::Fragments(_)) && !bytes.is_boundary(from) {
+        while !matches!(self, Self::Fragments(_)) && !charset.is_boundary(bytes, from) {
             from += 1;
         }
         match self {
@@ -177,12 +187,13 @@ impl Pattern {
     fn is_match(&self, bytes: &[u8]) -> Result<bool, String> {
         match self {
             Self::Posix(re) | Self::Fragments(re) => re.is_match_bytes(bytes).map_err(diagnostic),
-            Self::Perl(_) => Ok(self.find(bytes, 0)?.is_some()),
+            Self::Perl(re) => re.is_match_bytes(bytes).map_err(|e| e.to_string()),
         }
     }
 }
 
 pub struct Search {
+    charset: Charset,
     literals: crate::literals::Trie,
     regex: Vec<Pattern>,
     prefixes: Option<crate::literals::Trie>,
@@ -190,24 +201,19 @@ pub struct Search {
     exact: bool,
 }
 
-fn word(c: char) -> bool {
-    c == '_' || bu_locale::Class::Alnum.matches(c)
+fn word(unit: Unit) -> bool {
+    let class = bu_locale::Class::Alnum;
+    unit.scalar().is_some_and(|c| c == '_' || class.matches(c))
 }
 
-pub(super) fn starts_word(s: &[u8]) -> bool {
-    bu_locale::units(&s[..s.len().min(4)])
-        .next()
-        .is_some_and(|(c, _)| word(c))
+pub(super) fn starts_word(charset: Charset, s: &[u8]) -> bool {
+    charset.units(s).next().is_some_and(word)
 }
-pub(super) fn ends_word(s: &[u8]) -> bool {
-    bu_locale::units(&s[s.len().saturating_sub(4)..])
-        .last()
-        .is_some_and(|(c, _)| word(c))
+pub(super) fn ends_word(charset: Charset, s: &[u8]) -> bool {
+    charset.units(s).next_back().is_some_and(word)
 }
-pub(super) fn advance(s: &[u8], pos: usize) -> Option<usize> {
-    bu_locale::units(&s[pos..s.len().min(pos + 4)])
-        .next()
-        .map(|(_, b)| pos + b.len())
+pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
+    charset.units(&s[pos..]).next().map(|c| pos + c.width())
 }
 
 impl Search {
@@ -215,17 +221,19 @@ impl Search {
         if o.mode == 'P' && o.patterns.len() > 1 {
             return Err("the -P option only supports a single pattern".into());
         }
-        let mut literals = crate::literals::Trie::new(o.fold);
+        let mut literals = crate::literals::Trie::new(o.fold, o.charset);
         let mut regex = Vec::new();
         let mut arms = Vec::new();
         let mut fragments = Vec::new();
-        let mut prefixes = Some(crate::literals::Trie::new(o.fold));
+        let mut prefixes = Some(crate::literals::Trie::new(o.fold, o.charset));
         let mut notes = Notes::default();
         for raw in &o.patterns {
             let plain = !raw.iter().any(|b| br"\.^$[](){}*+?|".contains(b));
             // Text that folding or splitting can turn into something else
             // needs the literal trie, and so does a large set.
-            let safe = raw.is_ascii() || !o.fold && std::str::from_utf8(raw).is_ok();
+            let safe = raw.is_ascii()
+                || o.charset == Charset::Bytes
+                || !o.fold && std::str::from_utf8(raw).is_ok();
             if o.mode != 'P'
                 && (plain || o.mode == 'F')
                 && safe
@@ -243,6 +251,7 @@ impl Search {
                     bu_regex::Regex::new_bytes(
                         &key,
                         bu_regex::Options {
+                            charset: o.charset,
                             extended: false,
                             word_edges: bu_regex::WordEdges::Grep,
                             icase: o.fold,
@@ -270,7 +279,7 @@ impl Search {
                 let expr = [flags, left, raw, right].concat();
                 prefixes = None;
                 regex.push(Pattern::Perl(
-                    bu_pcre::Regex::new_bytes(&expr).map_err(|e| e.to_string())?,
+                    bu_pcre::Regex::in_charset(&expr, o.charset).map_err(|e| e.to_string())?,
                 ));
                 continue;
             }
@@ -287,6 +296,7 @@ impl Search {
             let arm = bu_regex::Regex::new_bytes(
                 raw,
                 bu_regex::Options {
+                    charset: o.charset,
                     extended: o.mode == 'E',
                     word_edges: bu_regex::WordEdges::Grep,
                     icase: o.fold,
@@ -302,7 +312,7 @@ impl Search {
             } else if let Some(trie) = &mut prefixes {
                 trie.insert(key.as_bytes());
             }
-            let fragment = std::str::from_utf8(raw).is_err();
+            let fragment = o.charset == Charset::Utf8 && std::str::from_utf8(raw).is_err();
             if arm.has_backrefs() {
                 // Keep the backtracking budget local to this pattern. A
                 // singleton union applies the same -w/-x assertions.
@@ -341,6 +351,7 @@ impl Search {
             ));
         }
         Ok(Self {
+            charset: o.charset,
             literals,
             prefixes,
             regex,
@@ -392,7 +403,7 @@ impl Search {
                     *slot = if i == 0 {
                         self.literals.find(bytes, pos, self.word, self.exact, ascii)
                     } else {
-                        regex[i - 1].find(bytes, pos)?
+                        regex[i - 1].find(self.charset, bytes, pos)?
                     };
                 }
             }
@@ -409,7 +420,7 @@ impl Search {
             if !r.is_empty() {
                 pos = r.end;
                 hits.push(r);
-            } else if let Some(next) = advance(bytes, r.end) {
+            } else if let Some(next) = advance(self.charset, bytes, r.end) {
                 pos = next;
             } else {
                 break;

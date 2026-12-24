@@ -1,12 +1,14 @@
 //! The same byte escapes occur in three contexts. Only printf interprets
 //! Unicode, and its format counts the leading zero as an octal digit.
+use bu_bytes::Charset;
 use std::io::{self, Write};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Echo,
-    Format,
-    Argument,
+    /// A Unicode character that the characters of output lack is written as its escape.
+    Format(Charset),
+    Argument(Charset),
 }
 
 fn digits(input: &mut &[u8], base: u32, limit: usize) -> (u32, usize) {
@@ -40,7 +42,7 @@ pub fn one(out: &mut impl Write, input: &mut &[u8], mode: Mode) -> io::Result<bo
         b'v' => 11,
         b'\\' => code,
         b'"' if mode != Mode::Echo => code,
-        b'0' if mode != Mode::Format => digits(input, 8, 3).0 as u8,
+        b'0' if !matches!(mode, Mode::Format(_)) => digits(input, 8, 3).0 as u8,
         b'0'..=b'7' => {
             let (tail, count) = digits(input, 8, 2);
             ((u32::from(code - b'0') << (count * 3)) + tail) as u8
@@ -68,8 +70,16 @@ pub fn one(out: &mut impl Write, input: &mut &[u8], mode: Mode) -> io::Result<bo
                     "missing hexadecimal number in escape",
                 ));
             }
+            let bytes = matches!(
+                mode,
+                Mode::Format(Charset::Bytes) | Mode::Argument(Charset::Bytes)
+            );
             if let Some(ch) = char::from_u32(value) {
-                write!(out, "{ch}")?;
+                match value {
+                    128..=0xffff if bytes => write!(out, "\\u{value:04X}")?,
+                    128.. if bytes => write!(out, "\\U{value:08X}")?,
+                    _ => write!(out, "{ch}")?,
+                }
             } else {
                 out.write_all(&[b'\\', code])?;
                 out.write_all(&original[..len])?;

@@ -145,6 +145,10 @@ Omit the block count.
 Ask on the terminal for a new name for each member. An empty answer
 skips the member.
 .TP
+.B \-\-rename\-batch\-file=FILE
+Take the new names from FILE, a line for each member that is selected. An empty
+line, or the end of FILE, skips the member.
+.TP
 .B \-R USER[:GROUP], \-\-owner=USER[:GROUP]
 Set the owner on copy-out, copy-pass, or privileged copy-in. Names and
 numbers both work, and a dot can stand for the colon. A colon with no
@@ -196,6 +200,13 @@ Unless \-\-absolute\-filenames is given, copy-in writes only below the
 destination: it removes leading slashes, rejects parent components, and
 creates symbolic links last. Copy-pass refuses names that lead out of its
 directory, and names below a symbolic link in it. GNU cpio follows such a link.
+.PP
+A file whose checksum is wrong is extracted and reported, and cpio ends with
+status 2. GNU cpio ends with status 0.
+.PP
+Copy-out leaves out a file that it cannot read, whatever the format. GNU cpio can
+store such a file with several links as an empty one. Time stamps before 1970 do
+not fit the formats, and copy-out refuses them.
 .PP
 Copy-pass refuses to copy a file onto itself and leaves it alone. GNU cpio
 removes the file.

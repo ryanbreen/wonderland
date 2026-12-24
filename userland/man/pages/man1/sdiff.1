@@ -11,7 +11,11 @@ are compared one pair of files after the other, by diff.
 With an output file, which two folders cannot have, type l or r at each prompt to copy the left
 or right change. Type s to hide common lines, v to show them, or q
 to quit. Use e followed by l, r, or b to edit a side or both sides
-in EDITOR. Exit status is 1 for differences and 2 for trouble.
+in EDITOR, d to edit both with a line above each that names its file and its
+lines, or nothing to start with an empty file. Any other answer lists these on
+standard error. An answer needs the newline that ends it. EDITOR is the name of
+one program, without arguments. Exit status is 1 for differences and 2 for
+trouble.
 .SH OPTIONS
 .TP
 .B \-w, \-\-width N
@@ -24,7 +28,10 @@ Show matching text on the left only.
 Hide unchanged lines.
 .TP
 .B \-o, \-\-output FILE
-Prompt for changes and write the result to FILE.
+Prompt for changes and write the result to FILE. Neither input can be standard
+input, which has the answers. FILE cannot be one of the inputs, which the
+original empties before it reads them. Where the inputs are the same binary
+file, FILE gets a copy of it, and stays empty with the original.
 .TP
 .B \-i, \-\-ignore\-case
 Disregard differences in letter case.

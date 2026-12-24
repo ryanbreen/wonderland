@@ -585,7 +585,19 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
             data.try_reserve_exact(n)
                 .map_err(|_| error("Memory allocation failed"))?;
             data.resize(n, 0);
-            i.fill(&mut data)?;
+            let from = i.pos;
+            if let Err(end) = i.fill(&mut data) {
+                // Give out the part of the block that came before the end of the input.
+                data.truncate(i.pos - from);
+                drain(&mut batch, out, opt, id, i.meter)?;
+                let mut rest = Input {
+                    r: BufReader::new(data.as_slice()),
+                    pos: 0,
+                    end: usize::MAX,
+                    meter: &mut *i.meter,
+                };
+                return payload(&mut rest, out, opt, id, desc).and(Err(end));
+            }
             padding = (desc.packed.unwrap() as usize).wrapping_neg() & 3;
             unpacked = expanded as u64;
             batch.push(Job {
@@ -774,8 +786,9 @@ pub(super) fn read(
     if format == Format::Lzma {
         return legacy(&mut i, &mut out, opt, b);
     }
+    let mut result = stream(&mut i, &mut out, opt);
     loop {
-        stream(&mut i, &mut out, opt)?;
+        result?;
         if opt.single {
             return Ok(());
         }
@@ -784,13 +797,23 @@ pub(super) fn read(
                 None => return Ok(()),
                 Some(0) => {
                     for _ in 0..3 {
-                        require(i.byte()? == 0)?
+                        require(i.maybe()? == Some(0))?
                     }
                 }
                 Some(x) if x == MAGIC[0] => break,
-                _ => return Err(error(BAD)),
+                Some(_) => {
+                    // What is shorter than a header can be the start of one.
+                    i.fill(&mut [0; 11])?;
+                    return Err(error(BAD));
+                }
             }
         }
+        result = stream(&mut i, &mut out, opt).map_err(|e| {
+            if e.to_string() == FORMAT {
+                return error(BAD);
+            }
+            e
+        });
     }
 }
 #[test]

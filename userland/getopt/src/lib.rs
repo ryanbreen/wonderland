@@ -44,6 +44,7 @@ fn quoted(text: &mut Vec<u8>, s: &[u8], raw: bool, csh: bool) {
         match c {
             b'\'' => text.extend_from_slice(b"'\\''"),
             b'!' if csh => text.extend_from_slice(b"'\\!'"),
+            b'\\' if csh => text.extend_from_slice(b"\\\\"),
             b'\n' if csh => text.extend_from_slice(b"\\n"),
             c if csh && c.is_ascii_whitespace() => text.extend([b'\'', b'\\', c, b'\'']),
             _ => text.push(c),

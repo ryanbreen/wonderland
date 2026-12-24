@@ -4,7 +4,6 @@
 //! back-references, so the earliest start wins and each PC is visited once.
 //! Cache eviction costs at most another closure per input scalar.
 use super::{Context, Inst, Prog};
-use bu_bytes::ByteSlice;
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
 // Instructions reached from the same start share a single register.
@@ -19,13 +18,13 @@ pub(super) fn fragments(p: &Prog, text: &[u8], from: usize) -> Option<Range<usiz
     let mut stack = Vec::new();
     let mut best: Option<Range<usize>> = None;
     for pos in from..=text.len() {
-        let cx = Context::at(text, pos, p.word_edges);
+        let cx = Context::at(text, pos, p);
         stack.append(&mut pending[pos % 4]);
         // Earliest start reaches each PC first, including when a one-byte
         // path rejoins a multi-byte path. Later starts cannot improve it.
         // Folding constrains only the start. A pending raw path can
         // still consume or finish partway through a scalar.
-        if best.is_none() && (!p.icase || text.is_boundary(pos)) {
+        if best.is_none() && (!p.icase || p.charset.is_boundary(text, pos)) {
             stack.push((pos, 0));
         }
         stack.sort_unstable_by_key(|&(start, _)| std::cmp::Reverse(start));
@@ -332,7 +331,7 @@ pub(super) fn cached(
         let edge = if slot != 0 {
             &memo.edges[usize::from(slot) - 1]
         } else {
-            memo.edge(p, state, Context::at(text, pos, p.word_edges), edges)
+            memo.edge(p, state, Context::at(text, pos, p), edges)
         };
         let next = edge.key.1.next;
         if edge.next == 0 && edge.accept.is_none() && best.is_none() {

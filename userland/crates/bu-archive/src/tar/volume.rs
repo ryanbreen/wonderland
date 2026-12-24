@@ -534,7 +534,7 @@ impl Writer<'_> {
         if self.media.name == b"-" {
             Stdout::archive(true).write_all(&prefix)?;
         } else {
-            o.backup.archive(path(&self.media.name))?;
+            o.backup.archive(o, path(&self.media.name))?;
             let mut f = output(path(&self.media.name))?;
             o.volume
                 .output

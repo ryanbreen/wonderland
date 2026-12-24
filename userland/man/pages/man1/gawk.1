@@ -74,8 +74,18 @@ A name after @ holds the name of the function to call: f = "tolower";
 print @f(x). @/re/ is a pattern to keep in a variable. SYMTAB holds the
 global variables by name, and FUNCTAB the functions. PROCINFO describes the
 process. @namespace "ns" puts the names that follow it in ns, and ns::name
-reaches them from elsewhere. Parameters and names in capitals stay outside. In
+reaches them from elsewhere. Parameters and names in capitals stay outside. The
+functions that gawk adds to awk, such as strftime() and gensub(), are called
+awk::strftime() there, because strftime alone is a name of the program's own. In
 _"text" the quote must follow at once, or _ is a variable.
+.PP
+ENVIRON is the environment of system(), pipes, and coprocesses, and its TZ is
+the time zone of strftime() and mktime(). With \-\-posix a change to it stays
+in the program. /dev/fd/N is the descriptor N that the program was started with.
+.PP
+A getline from "\-" or /dev/stdin and the main input each read ahead on their
+own, so after a getline from "\-" the rules see what is behind the first
+4 KiB. Read a heading with a plain getline instead.
 .SH MODULES
 .TP
 .B ordchr
@@ -114,6 +124,9 @@ itself. A program to print keeps comments, but not a line broken inside a
 statement, and a library read with \-i appears as part of it. typeof() calls
 @/re/ a string.
 .PP
+A number in ENVIRON reaches a command as its text, where the original gives an
+empty value.
+.PP
 Numbers are read and written with a decimal point in every locale. The
 original uses the locale's own mark under \-N and \-P.
 .PP
@@ -138,6 +151,11 @@ Text that is not valid in the locale keeps its bytes. toupper(), tolower(), and
 a precision or width in printf can replace or drop such a byte in the original.
 In gsub(), gensub(), and split(), a pattern that matches an empty string
 matches between characters, and not inside one as in the original.
+An RS that can match an empty string separates records only where it matches
+some text. The original loses text there.
+.PP
+\e<, \e>, \ey, and \eB take no operator such as +. The original accepts one, and
+then finds nothing.
 .PP
 Calls that wait for one another can hold 512 MiB of values and strings. A
 program that needs more stops with an error.

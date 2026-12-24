@@ -93,7 +93,8 @@ static BUILTINS: [Builtin; 40] = [
     regular("kill", jobs::kill),
     regular("local", local),
     regular("printf", |shell, args| {
-        utility(shell, args, printf::builtin)
+        let charset = shell.charset();
+        utility(shell, args, |argv| printf::builtin(argv, charset))
     }),
     regular("pwd", directory::pwd),
     regular("read", read),

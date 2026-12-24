@@ -1,45 +1,10 @@
-//! Shell patterns, POSIX.1-2024 XCU 2.14. Text matches by character, and a
-//! byte that is not valid UTF-8 is a character of its own.
+//! Shell patterns, POSIX.1-2024 XCU 2.14. Text matches by character of the
+//! locale, and a byte that is not valid UTF-8 is a character of its own.
 use crate::expand::Text;
-use bu_bytes::{ByteSlice, Unit};
+pub use bu_bytes::Charset;
+use bu_bytes::Unit;
 use bu_locale::Class;
 use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path};
-
-/// The characters of the locale.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Charset {
-    Utf8,
-    Bytes,
-}
-
-impl Charset {
-    pub fn units(self, text: &[u8]) -> impl DoubleEndedIterator<Item = Unit> + '_ {
-        let (text, bytes) = match self {
-            Self::Utf8 => (text, &text[..0]),
-            Self::Bytes => (&text[..0], text),
-        };
-        text.units().chain(bytes.iter().map(|&b| {
-            if b.is_ascii() {
-                Unit::Scalar(b.into())
-            } else {
-                Unit::Invalid(b)
-            }
-        }))
-    }
-
-    pub fn unit_indices(self, text: &[u8]) -> impl Iterator<Item = (usize, Unit)> + '_ {
-        self.units(text).scan(0, |next, unit| {
-            let start = *next;
-            *next += unit.width();
-            Some((start, unit))
-        })
-    }
-
-    /// The width of the first character, or 0 without one.
-    pub fn first(self, text: &[u8]) -> usize {
-        self.units(text).next().map_or(0, Unit::width)
-    }
-}
 
 enum Token {
     One(Unit),

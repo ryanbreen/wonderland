@@ -1,0 +1,3 @@
+{prog}: cannot make directory `p': Permission denied
+{prog}: p/a: Cannot open: No such file or directory
+1 block

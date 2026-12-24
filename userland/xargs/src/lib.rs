@@ -621,10 +621,12 @@ impl Batch<'_, '_> {
                 return Ok(());
             }
         }
-        if let Some(q) = quote {
-            return Err(unmatched(q));
-        }
-        if started && (!escaped || !word.is_empty()) {
+        // An empty last word counts for nothing without a newline or blank after it, also
+        // when a quotation mark is all that is left of it.
+        if !word.is_empty() {
+            if let Some(q) = quote {
+                return Err(unmatched(q));
+            }
             self.item(word)?;
         }
         if self.words.len() > o.cmd.len() || (!self.seen && !o.skip && !replace) {

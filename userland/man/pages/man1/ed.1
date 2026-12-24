@@ -20,11 +20,30 @@ Use a to add lines after the address, i to insert before it or c to
 replace the selected lines. Finish input with a line containing only a
 period. Use p to print, d to delete and u to undo a change.
 .PP
-Run a shell command with ! followed by its text. Write the buffer with w
+Run a shell command with ! followed by its text. A % in it is the name of the
+file, in single quotes where the shell would split the name or act on it, as it
+does with a number in front of > or <; the original puts the bare name there. Write the buffer with w
 and leave with q. An unwritten change causes a warning on the first q.
 .PP
 Commands in a file stop at the first error, and those from a pipe go on after
 it. Either way ed then ends with status 1.
+s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each
+once. A match of no characters does not move on, so s/x*/-/g is refused as an
+infinite loop on a line where one stands before the end. s alone repeats the last
+substitution, and there g and p turn those suffixes around.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first one that is not empty sets what a character is. In
+.B C
+and
+.BR POSIX ,
+and without any of them, each byte is one, and those outside ASCII are in no class.
+Otherwise text is UTF-8, also under a name that the original does not find
+installed and reads as C.
+.SH LIMITS
+u and e cannot be used in the command list of g. A file that e cannot read
+leaves the buffer as it is, where the original empties it.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

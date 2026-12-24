@@ -2,14 +2,18 @@
 //! also affects data already read from a file or coprocess.
 use super::{
     code::{Dest, Source},
-    pattern::{Pattern, Subject},
-    value::Value,
+    pattern::Pattern,
+    table::{Look, Table},
+    value::{Text, Value},
     ByteSlice, Flow, OsStr, OsStrExt, Res,
 };
 use bu_regex::find_byte;
 use std::{
-    fs::OpenOptions,
-    io::{self, BufRead, BufReader, IsTerminal, Write},
+    cell::RefCell,
+    ffi::OsString,
+    fs::{File, OpenOptions},
+    io::{self, BufRead, BufReader, IsTerminal, Read, Write},
+    os::unix::{ffi::OsStringExt, process::CommandExt},
     process::{Child, Command, Stdio},
     rc::Rc,
     sync::OnceLock,
@@ -29,6 +33,63 @@ fn terminal() -> bool {
     *TERMINAL.get_or_init(|| io::stdout().is_terminal())
 }
 
+/// The open descriptor that a name such as /dev/fd/3 stands for. Another open
+/// of the name would start at the beginning of the file and could empty it.
+fn descriptor(path: &[u8]) -> Option<File> {
+    let digits = path.strip_prefix(b"/dev/fd/")?;
+    let digits = digits.iter().all(u8::is_ascii_digit).then_some(digits)?;
+    let n = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    bu_sys::shell::duplicate_number(n).ok().map(File::from)
+}
+
+/// Input from a descriptor that others may read too: the main input, a getline
+/// from "-", and the commands that the program starts. Each has a buffer of its
+/// own, so the first reads take little and leave the rest to the others.
+struct Shared {
+    file: File,
+    buf: Vec<u8>,
+    at: usize,
+    end: usize,
+}
+
+impl Shared {
+    /// What the original takes at a time.
+    const FIRST: usize = 4096;
+    const MOST: usize = 64 * 1024;
+    fn new(file: File) -> Self {
+        let (buf, at, end) = (Vec::new(), 0, 0);
+        Self { file, buf, at, end }
+    }
+}
+
+impl Read for Shared {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.fill_buf()?.read(out)?;
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl BufRead for Shared {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.at == self.end {
+            let size = (self.buf.len() * 2).clamp(Self::FIRST, Self::MOST);
+            self.buf.resize(size, 0);
+            self.end = loop {
+                match self.file.read(&mut self.buf) {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    n => break n?,
+                }
+            };
+            self.at = 0;
+        }
+        Ok(&self.buf[self.at..self.end])
+    }
+    fn consume(&mut self, n: usize) {
+        self.at += n;
+    }
+}
+
 pub(super) struct Reader {
     source: Box<dyn BufRead>,
     buf: Vec<u8>,
@@ -44,10 +105,16 @@ impl Reader {
         if network(path) {
             return Err(NO_NETWORK.into());
         }
-        let name = if path == b"/dev/stdin" { b"-" } else { path };
-        Ok(Self::new(
-            bu_io::input(OsStr::from_bytes(name)).map_err(|e| bu_diag::file_error(&e))?,
-        ))
+        let file = if matches!(path, b"-" | b"/dev/stdin") {
+            bu_sys::stdin_file().map(Some)
+        } else {
+            Ok(descriptor(path))
+        };
+        let source = file.and_then(|file| match file {
+            Some(file) => Ok(Box::new(Shared::new(file)) as Box<dyn BufRead>),
+            None => bu_io::input(OsStr::from_bytes(path)),
+        });
+        Ok(Self::new(source.map_err(|e| bu_diag::file_error(&e))?))
     }
     /// Read text that is at hand.
     pub(super) fn memory(data: Vec<u8>) -> Self {
@@ -106,7 +173,7 @@ impl Reader {
     ) -> Res<Option<Value>> {
         out.clear();
         if self.whole {
-            let read = io::Read::read_to_end(&mut self.source, out)?;
+            let read = self.source.read_to_end(out)?;
             return Ok((read > 0).then(|| Value::text(b"")));
         }
         let paragraph = matches!(separator, Separator::Paragraph);
@@ -156,17 +223,10 @@ impl Reader {
                 }
                 Separator::Regex(rx) => {
                     open = true;
-                    // In -b mode project only the unscanned suffix, retaining
-                    // one preceding byte for anchor and word assertions.
-                    let from = self.start + scanned;
-                    let base = if bytes { from.saturating_sub(1) } else { 0 };
-                    let subject = Subject::new(&self.buf[base..], bytes);
-                    let (span, live) =
-                        rx.separator_at(&subject.text, subject.start(from - base))?;
-                    scanned = base + subject.original(live) - self.start;
+                    let (span, live) = rx.separator_at(&self.buf, self.start + scanned)?;
+                    scanned = live - self.start;
                     span.filter(|m| self.eof || m.start < live)
-                        .map(|m| subject.span(m))
-                        .map(|m| base + m.start - self.start..base + m.end - self.start)
+                        .map(|m| m.start - self.start..m.end - self.start)
                 }
                 Separator::Char(rs) => {
                     let width = rs.len();
@@ -303,10 +363,61 @@ fn csv_end(
     None
 }
 
+/// What ENVIRON holds for these when the environment does not have them.
+pub(super) const DEFAULTS: [(&str, &str); 2] =
+    [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")];
+
+/// The environment of commands and of the time zone, which is ENVIRON.
+/// With --posix it stays what it was at the start.
+#[derive(Default)]
+pub(super) struct Environment {
+    pub(super) table: Option<Rc<RefCell<Table>>>,
+    /// The values of DEFAULTS, which children do not see.
+    pub(super) defaults: Vec<Rc<[u8]>>,
+}
+
+/// The text of an element of ENVIRON. One that was only read has none, and
+/// one that is an array has an empty one.
+fn exported(value: &Value) -> Option<Text<'_>> {
+    match value {
+        Value::Unset | Value::Pending(_) if value.array().is_none() => None,
+        _ => Some(value.plain()),
+    }
+}
+
+impl Environment {
+    pub(super) fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
+        match &self.table {
+            Some(table) => Some(exported(table.borrow().get(Look::Bytes(name))?)?.to_vec()),
+            None => std::env::var_os(OsStr::from_bytes(name)).map(OsString::into_vec),
+        }
+    }
+    fn apply(&self, command: &mut Command) {
+        let Some(table) = &self.table else {
+            return;
+        };
+        command.env_clear();
+        for (key, value) in table.borrow().iter() {
+            let Some(text) = exported(value) else {
+                continue;
+            };
+            let key = key.text();
+            let default = matches!(value, Value::Whole { buf, .. }
+                if self.defaults.iter().any(|d| Rc::ptr_eq(d, buf)));
+            let named = !key.is_empty() && !key.contains(&b'=');
+            let whole = !key.contains(&0) && !text.contains(&0);
+            if named && whole && !default {
+                command.env(OsStr::from_bytes(&key), OsStr::from_bytes(&text));
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Streams {
     open: Vec<Channel>,
     stdout: Option<Box<dyn Write>>,
+    pub(super) environ: Environment,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -335,9 +446,10 @@ fn network(path: &[u8]) -> bool {
         .any(|start| path.starts_with(start))
 }
 const NO_NETWORK: &str = "network files are not supported";
-fn shell(cmd: &[u8]) -> Command {
+fn shell(cmd: &[u8], environ: &Environment) -> Command {
     let mut sh = Command::new("/bin/sh");
-    sh.arg("-c").arg(OsStr::from_bytes(cmd));
+    sh.arg0("sh").arg("-c").arg(OsStr::from_bytes(cmd));
+    environ.apply(&mut sh);
     sh
 }
 /// Output that did not reach PATH, or standard output if that is empty.
@@ -353,7 +465,7 @@ fn unwritten(action: &str, path: &[u8]) -> impl Fn(io::Error) -> Flow {
     }
 }
 impl Channel {
-    fn open(kind: Kind, path: &[u8], append: bool) -> Res<Self> {
+    fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
         let mut channel = Self {
             kind,
             path: path.to_owned(),
@@ -368,19 +480,20 @@ impl Channel {
                 channel.output = Some(match path {
                     // Track close() by path, but share the ordinary stdout writer.
                     b"-" | b"/dev/stdout" | b"/dev/fd/1" => return Ok(channel),
-                    b"/dev/stderr" => Box::new(io::stderr()),
-                    _ => Box::new(io::BufWriter::new(
-                        OpenOptions::new()
+                    b"/dev/stderr" | b"/dev/fd/2" => Box::new(io::stderr()),
+                    _ => Box::new(io::BufWriter::new(match descriptor(path) {
+                        Some(file) => file,
+                        None => OpenOptions::new()
                             .create(true)
                             .write(true)
                             .append(append)
                             .truncate(!append)
                             .open(OsStr::from_bytes(path))?,
-                    )),
+                    })),
                 });
             }
             _ => {
-                let mut command = shell(path);
+                let mut command = shell(path, environ);
                 if kind != Kind::PipeInput {
                     command.stdin(Stdio::piped());
                 }
@@ -439,7 +552,7 @@ impl Streams {
         if !matches!(kind, Kind::Input | Kind::Output) {
             self.flush(b"/dev/stdout")?;
         }
-        let channel = Channel::open(kind, path, append).map_err(|e| match e {
+        let channel = Channel::open(kind, path, append, &self.environ).map_err(|e| match e {
             Flow::Fail(e) if kind == Kind::Output => {
                 format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
             }
@@ -563,7 +676,7 @@ impl Streams {
             return Ok(0);
         }
         use std::os::unix::process::ExitStatusExt;
-        let status = shell(cmd).status()?;
+        let status = shell(cmd, &self.environ).status()?;
         Ok(status
             .code()
             .unwrap_or_else(|| status.signal().map_or(-1, |sig| 256 + sig)))
@@ -573,8 +686,9 @@ impl Streams {
         for mut c in self.open.drain(..) {
             result = result.and(c.close(b"").map(|_| ()));
         }
-        result.and(self.flush_stdout().map_err(|e| {
-            Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))
-        }))
+        result.and(
+            self.flush_stdout()
+                .map_err(|e| Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))),
+        )
     }
 }

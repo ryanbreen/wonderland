@@ -16,7 +16,7 @@ fn closed_pipe_stops_the_producer_silently() {
 }
 
 #[test]
-fn special_bits_prevent_replacement_but_allow_stdout() {
+fn special_bits_and_links_prevent_replacement_but_allow_stdout() {
     let dir = std::env::temp_dir().join(format!("gzip-modes-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let run = |args: &[&str]| {
@@ -43,6 +43,14 @@ fn special_bits_prevent_replacement_but_allow_stdout() {
             mode
         );
         assert!(!archive.exists());
+    }
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    for (name, links) in [("b", "1 other link"), ("c", "2 other links")] {
+        fs::hard_link(&file, dir.join(name)).unwrap();
+        let output = run(&["a"]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let message = format!("gzip: a has {links} -- file ignored\n");
+        assert_eq!(output.stderr, message.as_bytes());
     }
     let encoded = run(&["-c", "a"]);
     assert!(encoded.status.success());

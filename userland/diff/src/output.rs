@@ -30,7 +30,8 @@ fn label(file: &Path, context: bool) -> std::ffi::OsString {
     );
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
         .unwrap_or_else(|_| bu_time::Zone::utc());
-    let format = if context && traditional_dates() {
+    // Context output has the traditional date in the POSIX locale only.
+    let format = if context && super::posix_locale("LC_TIME") {
         "%a %b %e %T %Y"
     } else {
         "%Y-%m-%d %H:%M:%S.%N %z"
@@ -39,14 +40,6 @@ fn label(file: &Path, context: bool) -> std::ffi::OsString {
         file.push(format!("\t{s}"));
     }
     file
-}
-/// Context output has the traditional date in the POSIX locale only.
-fn traditional_dates() -> bool {
-    ["LC_ALL", "LC_TIME", "LANG"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .find(|value| !value.is_empty())
-        .is_none_or(|value| value == "C" || value == "POSIX")
 }
 /// The group format that `-D name` gives to a kind of group.
 pub(super) fn ifdef(kind: &str, name: &[u8]) -> Vec<u8> {
@@ -175,7 +168,11 @@ impl Job<'_> {
             d.render(self.format, [&x, &y], self.color)
                 .expect("a script has complete lines")
         };
-        let mut edits = d.edits().peekable();
+        let context = match self.format {
+            Format::Context(n) | Format::Unified(n) => n,
+            _ => 0,
+        };
+        let mut starts = d.hunk_starts(context);
         for line in raw.split_inclusive(|&c| c == b'\n') {
             let mut line = line;
             let colored;
@@ -203,27 +200,13 @@ impl Job<'_> {
             }
             let hunk = line.starts_with(b"@@ ") || line.starts_with(b"***************");
             if hunk && !self.functions.is_empty() {
-                let n = match self.format {
-                    Format::Context(n) | Format::Unified(n) => n,
-                    _ => 0,
-                };
-                if let Some((l, _)) = edits.next() {
-                    let mut end = l.end;
-                    while let Some((next, _)) =
-                        edits.next_if(|(x, _)| x.start.saturating_sub(end) <= n.saturating_mul(2))
-                    {
-                        end = next.end;
-                    }
-                    if let Some(s) = d.lines(true)[..l.start.saturating_sub(n)]
-                        .iter()
-                        .rev()
-                        .find(|s| {
-                            self.functions.iter().any(|re| {
-                                re.is_match_bytes(s.strip_suffix(b"\n").unwrap_or(s))
-                                    .unwrap_or(false)
-                            })
+                if let Some(start) = starts.next() {
+                    if let Some(s) = d.lines(true)[..start].iter().rev().find(|s| {
+                        self.functions.iter().any(|re| {
+                            re.is_match_bytes(s.strip_suffix(b"\n").unwrap_or(s))
+                                .unwrap_or(false)
                         })
-                    {
+                    }) {
                         out.extend_from_slice(line.strip_suffix(b"\n").unwrap_or(line));
                         out.push(b' ');
                         out.extend(s.iter().copied().take_while(|&c| c != b'\n').take(40));
@@ -245,8 +228,16 @@ impl Job<'_> {
                 _ => 0,
             };
             let data = &line[prefix..];
-            if prefix > 0 && self.has("suppress-blank-empty") && data == b"\n" && line[0] == b' ' {
-                out.push(b'\n');
+            let blank = || {
+                data == b"\n"
+                    || self.color
+                        && data == [b"\x1b[", self.color_code(b"rs", b"0"), b"m\n"].concat()
+            };
+            if prefix > 0 && self.has("suppress-blank-empty") && blank() {
+                if line[0] != b' ' {
+                    out.push(line[0]);
+                }
+                out.extend_from_slice(data);
                 continue;
             }
             if prefix > 0 && self.has("initial-tab") {
@@ -260,22 +251,25 @@ impl Job<'_> {
             if self.has("expand-tabs")
                 && (prefix > 0 || matches!(self.format, Format::Ed | Format::ForwardEd))
             {
-                let mut col = 0;
-                for &c in data {
-                    if c == b'\t' {
-                        let pad = self.tab - col % self.tab;
-                        out.resize(out.len() + pad, b' ');
-                        col += pad;
-                    } else {
-                        out.push(c);
-                        col += usize::from(c.is_ascii_graphic() || c == b' ');
-                    }
-                }
+                self.expand_tabs(data, &mut out);
             } else {
                 out.extend_from_slice(data)
             }
         }
         out
+    }
+    fn expand_tabs(&self, line: &[u8], out: &mut Vec<u8>) {
+        let mut col = 0;
+        for &c in line {
+            if c == b'\t' {
+                let pad = self.tab - col % self.tab;
+                out.resize(out.len() + pad, b' ');
+                col += pad;
+            } else {
+                out.push(c);
+                col += usize::from(c.is_ascii_graphic() || c == b' ');
+            }
+        }
     }
     pub(super) fn paginate(&self, bytes: &[u8], a: &[u8], b: &[u8]) -> Result<Vec<u8>> {
         let now = std::time::SystemTime::now()
@@ -359,7 +353,13 @@ impl Job<'_> {
                 .find(|o| o.name == "line-format" || o.name == format!("{kind}-line-format"))
                 .and_then(|o| o.value.map(OsStrExt::as_bytes));
             for i in range.clone() {
-                let s = &d.lines(old)[i];
+                let mut expanded = Vec::new();
+                let s = if self.has("expand-tabs") {
+                    self.expand_tabs(&d.lines(old)[i], &mut expanded);
+                    &expanded
+                } else {
+                    &*d.lines(old)[i]
+                };
                 let Some(line) = line else {
                     // Without a format of its own, each line is a whole one.
                     out.extend_from_slice(s);
