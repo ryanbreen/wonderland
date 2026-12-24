@@ -2,11 +2,13 @@
 can see.
 
 Run as root in a throwaway container that has the LINUX_IMMUTABLE and SYS_ADMIN
-capabilities, with the directory of the standalone binaries as the first argument.
+capabilities and can use a loop device, with the directory of the standalone
+binaries as the first argument.
 """
 import fcntl
 import os
 from pathlib import Path
+import socket
 import struct
 import subprocess
 import sys
@@ -199,6 +201,92 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             assert ids(prey) == (0, 1500) and swap.poll() is None
         swap.kill()
     run("usermod", "-d", "/linked/l", "-g", "crew", "l")
+
+    # usermod -m copies a home to another file system, and removes the old one.
+    run("useradd", "-u", "1320", "-g", "crew", "-m", "-k", "/skel", "-d", "/srv/homes/m", "m")
+    far = root / "far"
+    far.mkdir()
+    # Not each tmpfs has ACLs.
+    disk = root / "disk"
+    with disk.open("wb") as file:
+        file.truncate(3 << 20)
+    subprocess.run(["mkfs.ext2", "-q", "-F", disk], check=True, capture_output=True)
+    subprocess.run(["mount", "-o", "loop", disk, far], check=True)
+    (far / "lost+found").rmdir()
+    try:
+        old = root / "srv/homes/m"
+        os.link(old / "dir/file", old / "again")
+        os.setxattr(old / "dir/file", "trusted.kind", b"v")
+        os.setxattr(old / "dir", "trusted.kind", b"v")
+        # An ACL that lets the group 8 read.
+        rows = ((1, 6, -1), (4, 4, -1), (8, 4, 8), (16, 4, -1), (32, 0, -1))
+        rules = struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *row) for row in rows)
+        os.setxattr(old / "dir/file", "system.posix_acl_access", rules)
+        os.mkfifo(old / "pipe", 0o620)
+        with socket.socket(socket.AF_UNIX) as made:
+            made.bind(str(old / "socket"))
+        os.mknod(old / "null", 0o020666, os.makedev(1, 3))
+        os.symlink(root / "etc/shadow", old / "away")
+        put("srv/homes/m/tool", b"text", owner=(1320, 0), mode=0o6755)
+        for path in (old / "pipe", old / "away", old / "again"):
+            os.lchown(path, 1320, 1500)
+        for number, path in enumerate(sorted(old.rglob("*"), reverse=True) + [old]):
+            os.utime(path, (number, 10**9 + number), follow_symlinks=False)
+
+        def tree(top):
+            """Everything about each file below a directory that a copy keeps."""
+            found = {}
+            for path in [top, *top.rglob("*")]:
+                status = path.lstat()
+                text = os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+                names = [name for name in os.listxattr(path, follow_symlinks=False) if name != "security.selinux"]
+                more = {name: os.getxattr(path, name, follow_symlinks=False) for name in names}
+                links = 0 if path.is_dir() else status.st_nlink
+                found[path.relative_to(top)] = (status.st_mode, status.st_uid, status.st_gid, status.st_mtime_ns,
+                                                status.st_rdev, links, text, more)
+            return found
+
+        def homes():
+            return [line.split(b":")[5] for line in (root / "etc/passwd").read_bytes().splitlines()
+                    if line.startswith(b"m:")]
+
+        before = tree(old)
+        assert len(before[Path("dir/file")][-1]) == 2 and before[Path("tool")][0] & 0o7777 == 0o6755
+        # Without room for all of it, everything stays as it was.
+        big = put("srv/homes/m/big", b"\1" * (4 << 20))
+        run("usermod", "-m", "-d", "/far/m", "m", status=12, says=b"big: No space left on device")
+        assert not list(far.iterdir()) and homes() == [b"/srv/homes/m"]
+        big.unlink()
+        os.utime(old, (1, before[Path(".")][3] / 10**9))
+        assert tree(old) == before
+        # What is mounted in it does not move.
+        subprocess.run(["mount", "--bind", prey.parent, old / "dir"], check=True)
+        try:
+            run("usermod", "-m", "-d", "/far/m", "m", status=12, says=b"/srv/homes/m/dir is a mount point")
+        finally:
+            subprocess.run(["umount", old / "dir"], check=True)
+        assert tree(old) == before and prey.exists() and not list(far.iterdir())
+        # New IDs and a new name go with it.
+        run("usermod", "-m", "-d", "/far/n", "-l", "n", "m")
+        assert not old.exists() and tree(root / "far/n") == before
+        run("usermod", "-m", "-d", "/srv/homes/m", "-l", "m", "-u", "1321", "n")
+        after = {name: (entry[0], {1320: 1321}.get(entry[1], entry[1]), *entry[2:]) for name, entry in before.items()}
+        now = tree(old)
+        assert not list(far.iterdir()) and now.keys() == after.keys()
+        for name in now:
+            # The new owner takes the set-ID bits away.
+            assert now[name][1:] == after[name][1:], (name, now[name], after[name])
+        # A file that cannot go stays, and the account has its new home.
+        immutable(old / "again", True)
+        try:
+            run("usermod", "-m", "-d", "/far/m", "m", says=b"m/again: Operation not permitted")
+        finally:
+            immutable(old / "again", False)
+        assert homes() == [b"/far/m"] and (far / "m/again").read_bytes() == b"text"
+        assert sorted(path.name for path in old.iterdir()) == ["again", "dir"] and ids(old) == (1321, 1500)
+        run("userdel", "-r", "m")
+    finally:
+        subprocess.run(["umount", far], check=True)
 
     # userdel -r and deluser --remove-home leave what is somebody else's by a
     # bind mount, whose names say nothing. The account and its mailbox stay too.
