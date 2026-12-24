@@ -39,6 +39,14 @@ impl Revocations {
         }
         answer.unwrap_or(Err(3))
     }
+    /// Whether any list has this certificate, by its issuer and its number. The
+    /// dates of a list and who signed it do not matter, as in GnuTLS.
+    pub(super) fn has(&self, own: &Certificate) -> bool {
+        let lists = self.0.iter().filter_map(|raw| List::parse(raw));
+        lists
+            .filter(|list| list.issuer == own.issuer)
+            .any(|list| list.names(own) != Some(false))
+    }
 }
 
 /// What a list covers (section 5.2.5).
@@ -154,14 +162,20 @@ impl<'a> List<'a> {
         if !issuer.key.verifies(algorithm, self.signed, self.signature) {
             return Err(8);
         }
+        match self.names(own).ok_or(8)? {
+            true => Err(23),
+            false => Ok(()),
+        }
+    }
+    /// Whether the entries have this certificate, and None if they are broken.
+    fn names(&self, own: &Certificate) -> Option<bool> {
         let mut entries = Der(self.entries);
         while entries.peek().is_some() {
-            let mut entry = entries.seq().ok_or(8)?;
-            if entry.read(2).ok_or(8)? == own.serial {
-                return Err(23);
+            if entries.seq()?.read(2)? == own.serial {
+                return Some(true);
             }
         }
-        Ok(())
+        Some(false)
     }
 }
 fn scope(value: &[u8]) -> Option<Scope<'_>> {

@@ -1,0 +1,212 @@
+//! Text in other letters than those of ASCII: the encodings of pages, lists,
+//! and arguments, and the names of hosts. A URL holds UTF-8 (RFC 3987 section
+//! 3.1), with the names that DNS knows (RFC 5890).
+use super::*;
+use bu_locale::charset::Charset;
+use std::borrow::Cow;
+
+/// The encoding that a name stands for, if it is one that has a byte for each
+/// character, or UTF-8.
+pub(super) fn named(name: &[u8]) -> Option<Charset> {
+    let charset = Charset::parse(std::str::from_utf8(name).ok()?)?;
+    match charset {
+        Charset::Utf8 | Charset::Ascii | Charset::Single(..) => Some(charset),
+        Charset::Utf16(_) | Charset::Utf32(_) => None,
+    }
+}
+
+/// The encoding of a document.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Letters {
+    /// None leaves the bytes alone, as it does for UTF-8.
+    charset: Option<Charset>,
+    /// What the document says of itself does not count.
+    settled: bool,
+}
+impl Letters {
+    /// What --remote-encoding says, or else the Content-Type field of a reply.
+    pub fn remote(opt: &Options, field: Option<&[u8]>) -> Self {
+        let field = field.and_then(charset);
+        let (charset, settled) = match opt.remote_letters {
+            _ if opt.no_iri => (None, true),
+            Some(charset) => (Some(charset), true),
+            None => (field.and_then(named), field.is_some()),
+        };
+        Self { charset, settled }
+    }
+    /// The encoding of what the user wrote.
+    pub fn local(opt: &Options) -> Self {
+        Self {
+            charset: opt.names.letters,
+            settled: true,
+        }
+    }
+    /// The encoding of where a redirect leads. Its Content-Type field does not
+    /// count, as in the original.
+    pub fn moved(opt: &Options) -> Self {
+        let charset = opt.remote_letters.or(opt.names.letters);
+        Self {
+            charset: charset.filter(|_| !opt.no_iri),
+            settled: true,
+        }
+    }
+    /// Read the content of a meta that stands for a Content-Type field.
+    pub fn meta(&mut self, content: &[u8]) {
+        if !self.settled {
+            if let Some(name) = charset(content) {
+                (self.charset, self.settled) = (named(name), true);
+            }
+        }
+    }
+    /// The text in UTF-8. A byte that is no character stays.
+    pub fn text<'a>(&self, raw: &'a [u8]) -> Cow<'a, [u8]> {
+        let Some(charset @ Charset::Single(..)) = self.charset.filter(|_| !raw.is_ascii()) else {
+            return raw.into();
+        };
+        let mut out = Vec::with_capacity(raw.len() * 2);
+        for byte in raw {
+            match charset.decode(&[*byte]) {
+                Ok((char, _)) => out.extend(char.encode_utf8(&mut [0; 4]).as_bytes()),
+                Err(_) => out.push(*byte),
+            }
+        }
+        out.into()
+    }
+}
+/// The charset of a media type (RFC 9110 section 8.3.2).
+fn charset(field: &[u8]) -> Option<&[u8]> {
+    field.split(|b| *b == b';').skip(1).find_map(|part| {
+        let (key, value) = split(part.trim_ascii(), b'=');
+        let value = value.trim_ascii();
+        let quoted = value.strip_prefix(b"\"");
+        let value = quoted.map_or(value, |value| split(value, b'"').0);
+        key.trim_ascii()
+            .eq_ignore_ascii_case(b"charset")
+            .then_some(value)
+    })
+}
+
+/// A name in the encoding of the user, or as it is when it has a character that
+/// the encoding lacks.
+pub(super) fn kept(name: Vec<u8>, letters: Option<Charset>) -> Vec<u8> {
+    let Some(charset @ Charset::Single(..)) = letters.filter(|_| !name.is_ascii()) else {
+        return name;
+    };
+    let own = std::str::from_utf8(&name).ok().and_then(|text| {
+        let mut out = Vec::with_capacity(text.len());
+        for char in text.chars() {
+            out.extend(charset.encode(char, &mut [0; 4])?);
+        }
+        Some(out)
+    });
+    own.unwrap_or(name)
+}
+
+/// A reference with the name of its host as DNS spells it. One that cannot be
+/// spelled stays, and is no name of a host then.
+pub(super) fn spelled<'a>(text: &'a [u8], opt: &Options) -> Cow<'a, [u8]> {
+    let scheme = |b: &u8| b.is_ascii_alphanumeric() || b"+-.".contains(b);
+    let start = match text.windows(3).position(|w| w == b"://") {
+        Some(at) if text[..at].iter().all(scheme) => at + 3,
+        _ if text.starts_with(b"//") => 2,
+        _ => return text.into(),
+    };
+    let rest = &text[start..];
+    let end = rest.iter().position(|b| b"/?#".contains(b));
+    let place = &rest[..end.unwrap_or(rest.len())];
+    let login = place
+        .iter()
+        .rposition(|b| *b == b'@')
+        .map_or(0, |at| at + 1);
+    let start = start + login;
+    let host = split(&place[login..], b':').0;
+    match name(host).filter(|_| !opt.no_iri) {
+        Some(name) => [&text[..start], &name, &text[start + host.len()..]]
+            .concat()
+            .into(),
+        None => text.into(),
+    }
+}
+/// The name for DNS of a host with other letters than those of ASCII.
+fn name(host: &[u8]) -> Option<Vec<u8>> {
+    let host = url::decode(host);
+    if host.is_ascii() {
+        return None;
+    }
+    // A letter and a mark that has to join it are another name than the one
+    // letter that they show as, and nothing here joins them.
+    let small = std::str::from_utf8(&host).ok()?.to_lowercase();
+    if small.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
+        return None;
+    }
+    let name = bu_http::idn::ascii(&host)?;
+    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
+    name.iter().all(fits).then_some(name)
+}
+
+#[test]
+fn names_of_hosts() {
+    let mut opt = Options::default();
+    for (text, wanted) in [
+        (
+            "http://b\u{fc}cher.test/\u{e9}",
+            "http://xn--bcher-kva.test/\u{e9}",
+        ),
+        (
+            "ftp://u:\u{e9}@B%C3%9CCHER.test:21/",
+            "ftp://u:\u{e9}@xn--bcher-kva.test:21/",
+        ),
+        ("//b\u{fc}cher.test?a@b", "//xn--bcher-kva.test?a@b"),
+        ("http://\u{e9}", "http://xn--9ca"),
+        // Nothing but a host changes.
+        (
+            "a?u=http://b\u{fc}cher.test/",
+            "a?u=http://b\u{fc}cher.test/",
+        ),
+        ("http://a.test/@\u{e9}", "http://a.test/@\u{e9}"),
+        ("http://a%2Fb.test/", "http://a%2Fb.test/"),
+        // What decodes to more than a name must not move the end of the host.
+        ("http://\u{e9}%2F@a.test/", "http://\u{e9}%2F@a.test/"),
+        ("http://\u{e9}%2F.test/", "http://\u{e9}%2F.test/"),
+        ("http://bu\u{308}cher.test/", "http://bu\u{308}cher.test/"),
+    ] {
+        assert_eq!(spelled(text.as_bytes(), &opt), wanted.as_bytes());
+    }
+    opt.no_iri = true;
+    let text = "http://\u{e9}.test/".as_bytes();
+    assert_eq!(spelled(text, &opt), text);
+}
+#[test]
+fn encodings_of_pages() {
+    let mut opt = Options::default();
+    let field = |text: &'static str| Some(text.as_bytes());
+    let latin = field("text/html; Charset=\"ISO-8859-1\"");
+    assert_eq!(
+        *Letters::remote(&opt, latin).text(b"\xe9"),
+        *"\u{e9}".as_bytes()
+    );
+    // The field counts before the page.
+    let mut letters = Letters::remote(&opt, field("text/html; charset=utf-8"));
+    letters.meta(b"text/html; charset=KOI8-R");
+    assert_eq!(*letters.text(b"\xc1"), *b"\xc1");
+    let mut letters = Letters::remote(&opt, field("text/html"));
+    letters.meta(b"text/html; charset=KOI8-R");
+    assert_eq!(*letters.text(b"\xc1"), *"\u{430}".as_bytes());
+    // A redirect goes by the options alone.
+    assert_eq!(*Letters::moved(&opt).text(b"\xe9"), *b"\xe9");
+    opt.names.letters = named(b"latin1");
+    assert_eq!(*Letters::moved(&opt).text(b"\xe9"), *"\u{e9}".as_bytes());
+    opt.remote_letters = named(b"windows-1252");
+    assert_eq!(*Letters::moved(&opt).text(b"\x80"), *b"\xe2\x82\xac");
+    assert_eq!(
+        *Letters::remote(&opt, latin).text(b"\x80\x81"),
+        *b"\xe2\x82\xac\x81"
+    );
+    assert!(named(b"UTF-16").is_none());
+    let latin = named(b"latin1");
+    assert_eq!(kept("\u{e9}".into(), latin), b"\xe9");
+    assert_eq!(
+        kept("\u{e9}\u{20ac}".into(), latin),
+        "\u{e9}\u{20ac}".as_bytes()
+    );
+}

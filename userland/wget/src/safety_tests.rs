@@ -263,7 +263,9 @@ fn a_part_is_as_long_as_the_server_said() {
 }
 
 /// An FTP server, which has every file that a client asks for. What the client
-/// said comes when it is gone.
+/// said comes when it is gone. `lost` comes whole, but the server calls it a
+/// failure, `short` lacks bytes that the server counted, `halves` comes in two
+/// parts, of `none` nothing does, and `empty` has no bytes.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -296,7 +298,26 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
                         let row = "-rw-r--r-- 1 0 0 4 Jan 01 2025";
                         send(&format!("{row} a?b\r\n{row} a%20b\r\n{row} a#b\r\n"))
                     }
+                    "RETR" if seen.ends_with("lost\r\n") => {
+                        send("file");
+                        "150 file\r\n426 lost"
+                    }
+                    "RETR" if seen.ends_with("none\r\n") => {
+                        send("");
+                        "150 file\r\n426 lost"
+                    }
+                    "RETR" if seen.ends_with("empty\r\n") => send(""),
+                    "RETR" if seen.ends_with("REST 2\r\nRETR halves\r\n") => send("le"),
+                    "RETR" if seen.ends_with("halves\r\n") => {
+                        send("fi");
+                        "150 file\r\n426 lost"
+                    }
                     "RETR" => send("file"),
+                    "REST" => "350 go on",
+                    "SIZE" if seen.ends_with("lost\r\n") => "213 4",
+                    "SIZE" if seen.ends_with("halves\r\n") => "213 4",
+                    "SIZE" if seen.ends_with("none\r\n") => "213 4",
+                    "SIZE" if seen.ends_with("short\r\n") => "213 9",
                     _ => "200 ok",
                 };
                 stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
@@ -304,6 +325,97 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
         }
     });
     (origin, said)
+}
+
+#[test]
+fn the_size_of_a_file_over_ftp_tells_whether_it_is_whole() {
+    let (origin, server) = files();
+    let place = Place::new("sizes");
+    let dir = format!("-P{}", place.path(""));
+    let get = |name: &str| {
+        let url = format!("ftp://{origin}/{name}");
+        let status = wget(&["-qt2", "-T4", "--waitretry=0", &dir, &url]);
+        let said = server.recv_timeout(Duration::from_secs(10)).unwrap();
+        (status, said.matches("RETR").count())
+    };
+    // Every byte came, so the second try has nothing to ask for.
+    assert_eq!(get("lost"), (0, 1));
+    assert_eq!(get("short"), (4, 2));
+}
+
+#[test]
+fn a_file_stays_when_ftp_brings_none_in_its_place() {
+    let (other, _server) = files();
+    let site = Site::new(move |line, _| {
+        let name = match line {
+            "GET /rejected" => "file",
+            "GET /emptied" => "empty",
+            _ => "none",
+        };
+        status("302 Found", &format!("Location: ftp://{other}/{name}\r\n"))
+    });
+    let place = Place::new("stays");
+    let dir = format!("-P{}", place.path(""));
+    let get = |name: &str, args: &[&str]| {
+        place.put(name, "mine");
+        let url = format!("http://{}/{name}", site.origin);
+        let usual = ["-qr", "-nH", "-t2", "-T4", "--waitretry=0", &dir, &url];
+        let status = wget(&[&usual, args].concat());
+        (status, place.read(name))
+    };
+    // What comes for a name that -A rejects goes again, and not the file here.
+    assert_eq!(get("rejected", &["-A*.txt"]), (0, "mine".into()));
+    assert_eq!(get("kept", &[]), (4, "mine".into()));
+    // Nothing is what the server has here.
+    assert_eq!(get("emptied", &[]), (0, String::new()));
+    assert_eq!(place.names(), ["emptied", "kept", "rejected"]);
+}
+
+#[test]
+fn an_archive_has_what_all_tries_over_ftp_got() {
+    let (origin, _server) = files();
+    let place = Place::new("tries");
+    let dir = format!("-P{}", place.path(""));
+    for name in ["lost", "halves"] {
+        let url = format!("ftp://{origin}/{name}");
+        let file = format!("--warc-file={}", place.path(name));
+        let plain = ["-qt2", "-T4", "--waitretry=0", "--no-warc-compression"];
+        assert_eq!(wget(&[&plain[..], &[&file, &dir, &url]].concat()), 0);
+        assert_eq!(place.read(name), "file");
+        let text = place.read(&format!("{name}.warc"));
+        let (_, record) = text.split_once(&format!("<{url}>")).unwrap();
+        let (_, block) = record.split_once("\r\n\r\n").unwrap();
+        assert!(block.starts_with("file\r\n\r\nWARC/1.0\r\n"), "{block}");
+    }
+}
+
+#[test]
+fn a_file_that_stays_takes_no_listing() {
+    let (origin, server) = files();
+    let place = Place::new("listing");
+    place.put("f", "mine");
+    let dir = format!("-P{}", place.path(""));
+    let args = ["-q", "-nc", "--preserve-permissions", "-T4", &dir];
+    let url = format!("ftp://{origin}/f");
+    assert_eq!(wget(&[&args[..], &[&url]].concat()), 0);
+    assert!(server.try_recv().is_err());
+    assert_eq!(place.read("f"), "mine");
+}
+
+#[test]
+fn a_directory_among_the_backups_stays() {
+    let site = Site::new(|_, fields| digits(fields));
+    let url = format!("http://{}/f", site.origin);
+    let place = Place::new("backups");
+    let dir = format!("-P{}", place.path(""));
+    std::fs::create_dir(place.path("f.1")).unwrap();
+    let args = ["-q", "--backups=2", &dir, &url];
+    // With no older file nothing has to move.
+    assert_eq!(wget(&["-q", "--backups=1", &dir, &url]), 0);
+    place.put("f", "mine");
+    assert_eq!(wget(&args), 3);
+    assert_eq!(place.names(), ["f", "f.1"]);
+    assert_eq!(place.read("f"), "mine");
 }
 
 #[test]

@@ -1,0 +1,20 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftps://127.0.0.1:29445/a
+           => ‘a’
+Connecting to 127.0.0.1:29445... connected.
+WARNING: The certificate of ‘127.0.0.1’ is not trusted.
+WARNING: The certificate of ‘127.0.0.1’ doesn't have a known issuer.
+Logging in as anonymous ... Logged in!
+==> PBSZ 0 ... done.  ==> PROT P ... done.
+==> SYST ... done.    ==> PWD ... done.
+==> TYPE I ... done.  ==> CWD not needed.
+==> SIZE a ... 2
+==> PASV ... done.    ==> RETR a ... done.
+Length: 2 (unauthoritative)
+Resuming SSL session in data connection.
+WARNING: The certificate of ‘127.0.0.1’ is not trusted.
+WARNING: The certificate of ‘127.0.0.1’ doesn't have a known issuer.
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2]
+
