@@ -36,6 +36,7 @@ impl PromptInfo<'_> {
             .copied()
             .unwrap_or(self.page.below);
         let known = !src.pipe || src.eof;
+        let height = self.height.saturating_sub(self.page.header).max(1);
         Ok(match kind {
             b'f' if name != b"-" => Some(name.to_vec()),
             b'F' if name != b"-" => name.rsplit(|&b| b == b'/').next().map(<[u8]>::to_vec),
@@ -71,7 +72,7 @@ impl PromptInfo<'_> {
             }
             b'D' if known && !self.opt.no_lines => {
                 src.count_lines()?;
-                src.total.and_then(|n| numeric(n.div_ceil(self.height)))
+                src.total.and_then(|n| numeric(n.div_ceil(height)))
             }
             b'l' | b'd' | b'P' if !self.opt.no_lines && src.len > 0 => {
                 // Below the end stands the last line.
@@ -85,7 +86,7 @@ impl PromptInfo<'_> {
                     return Ok(None);
                 };
                 match kind {
-                    b'd' => numeric(n.div_ceil(self.height)),
+                    b'd' => numeric(n.div_ceil(height)),
                     b'P' if known => {
                         src.count_lines()?;
                         // The place where the line starts, among all that

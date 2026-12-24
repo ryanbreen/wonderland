@@ -1,10 +1,11 @@
 //! File names that someone types: patterns, the home folder, and completion.
 use bu_regex::Regex;
 use std::{
+    collections::BTreeSet,
     env,
     ffi::{OsStr, OsString},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// The characters that a backslash keeps out of the syntax of a command.
@@ -12,6 +13,24 @@ const SPECIAL: &[u8] = b" \t\n\\'\"$;|&<>()*?[]{}!~#%\x60";
 
 pub fn is_pattern(name: &[u8]) -> bool {
     name.iter().any(|c| b"*?[".contains(c))
+}
+
+/// The file that a name leads to, also through a link.
+fn target(name: &OsStr) -> PathBuf {
+    let path = Path::new(name);
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
+
+/// Leave out the names of files that are on the list already, as less does.
+pub fn once(names: &mut Vec<OsString>) {
+    let mut seen = BTreeSet::new();
+    names.retain(|name| seen.insert(target(name)));
+}
+
+/// The place of a file on a list.
+pub fn find(names: &[OsString], name: &OsStr) -> Option<usize> {
+    let file = target(name);
+    names.iter().position(|name| target(name) == file)
 }
 
 /// One part of a path as a regular expression, which has to match all of a name.

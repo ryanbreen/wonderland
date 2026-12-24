@@ -437,6 +437,8 @@ fn view(
     // The row of the line that the mouse marked.
     let mut clicked = 0;
     let mut filtered = !opt.filters.is_empty();
+    // The place of the first row when a filter was typed.
+    let mut covered = None;
     // What an option became is told under the screen as it was before.
     let mut painted = Vec::new();
     let mut still = false;
@@ -456,7 +458,7 @@ fn view(
             .max(1);
         let header_rows = opt.header.min(full.saturating_sub(1));
         let height = full - header_rows;
-        let step = opt.step(rows, height);
+        let step = opt.step(rows.saturating_sub(header_rows), height);
         if following && opt.follow_name && src.rotated(name) {
             *src = Source::new(InputFile::open(name, opt)?, opt)?;
             // A new descriptor already has its current size. An equal-length
@@ -576,17 +578,31 @@ fn view(
             }
         }
         if std::mem::take(&mut filtered) {
+            let below = covered.is_some();
+            top = covered.take().unwrap_or(top);
             // The first line goes on to the next one that is not hidden.
-            top = layout.visible(src, top)?
+            if top.lead > 0 {
+                // The start of the text is on the screen.
+                top.byte = body
+            }
+            let shown = layout.visible(src, Position { row: 0, ..top })?;
+            if shown.byte != top.byte {
+                top = shown
+            }
+            if below {
+                top = layout.uncovered(src, top)?
+            }
         }
         if let Some(at) = initial_target.take() {
             top = layout.place(src, at)?
         }
         if let Some(low) = visit.marked.take_if(|_| setup) {
             top = layout.locate(src, top.byte)?;
-            if low {
+            top = if low {
                 let end = layout.page(src, top, 1)?.next;
-                top = layout.back(src, end, height)?
+                layout.back(src, end, height)?
+            } else {
+                layout.uncovered(src, top)?
             }
         }
         if waiting_end || (following && arrived) {
@@ -883,6 +899,10 @@ fn view(
                 }
                 continue;
             }
+            // A space only takes the message away. Any other key is a command.
+            if key == Key::Byte(b' ') && !opt.more {
+                continue;
+            }
         }
         let mut new_search = editing.is_some();
         let mut repeat = None;
@@ -949,7 +969,7 @@ fn view(
                         let line = shell::with_names(&line, &here, before);
                         let files = opt.examine(&line);
                         if let Some(path) = files.first() {
-                            if let Some(i) = opt.files.iter().position(|f| f == path) {
+                            if let Some(i) = names::find(&opt.files, path) {
                                 if i == index {
                                     filename |= files.len() > 1;
                                     continue;
@@ -959,7 +979,8 @@ fn view(
                             match InputFile::examine(path, opt) {
                                 Ok(input) => {
                                     let mut new = files.clone();
-                                    new.retain(|file| !opt.files.contains(file));
+                                    new.retain(|file| names::find(&opt.files, file).is_none());
+                                    names::once(&mut new);
                                     return Ok(Action::Examine(new, input));
                                 }
                                 Err(e) => {
@@ -971,8 +992,10 @@ fn view(
                         continue;
                     }
                     Ask::Filter => {
+                        unread = None;
                         bottom_align = false;
                         number.clear();
+                        let first = layout.covered(src, top)?;
                         if line.is_empty() {
                             opt.filters.clear();
                         } else {
@@ -988,8 +1011,8 @@ fn view(
                             }
                         }
                         opt.filters_changed += 1;
-                        top.row = 0;
                         filtered = true;
+                        covered = Some(first);
                         continue;
                     }
                     Ask::First => {
@@ -1303,12 +1326,13 @@ fn view(
                         }
                     }
                 },
+                (Wait::Mark(cmd), Key::Escape) => waiting = Some(Wait::Mark(cmd)),
                 (Wait::Mark(cmd @ (b'm' | b'M' | b'u')), Key::Byte(id))
-                    if id.is_ascii_alphabetic() =>
+                    if id.is_ascii_alphabetic() || id == b'#' =>
                 {
                     bottom_align = false;
                     let row = match cmd {
-                        b'm' => Some(top),
+                        b'm' => Some(layout.covered(src, top)?),
                         b'M' => Some(layout.back(src, page.next, 1)?),
                         _ => None,
                     };
@@ -1323,19 +1347,27 @@ fn view(
                 (Wait::Mark(cmd), Key::Byte(id)) => {
                     let before = top;
                     match (cmd, id) {
+                        (b'm' | b'M', b'\'') => {
+                            last = top;
+                            continue;
+                        }
+                        (b'u', b'\'') | (b'\'', b'.') => (),
                         (b'\'', b'\'') => top = last,
                         (b'\'', b'^') => top = Position::at(body),
                         (b'\'', b'$') => {
                             waiting_end = true;
                             last = top;
                         }
-                        (b'\'', b'a'..=b'z' | b'A'..=b'Z') => match marks.get(&id) {
+                        (b'\'', b'a'..=b'z' | b'A'..=b'Z' | b'#') => match marks.get(&id) {
                             Some(&(at, true)) => {
                                 let row = layout.locate(src, at)?;
                                 let end = layout.page(src, row, 1)?.next;
                                 top = layout.back(src, end, height)?
                             }
-                            Some(&(at, false)) => top = layout.locate(src, at)?,
+                            Some(&(at, false)) => {
+                                let at = layout.locate(src, at)?;
+                                top = layout.uncovered(src, at)?
+                            }
                             None => {
                                 let other = visit.marks.get(&id).and_then(|(file, at, low)| {
                                     let i = opt.files.iter().position(|f| f == file)?;
@@ -1371,7 +1403,7 @@ fn view(
                         }
                     }
                     if top != before {
-                        if id == b'\'' || !near(&layout, src, &page, before, top)? {
+                        if !near(&layout, src, &page, before, top)? {
                             last = before
                         }
                     } else if cmd == b'\'' && message.is_none() && !waiting_end {
@@ -1386,6 +1418,9 @@ fn view(
                     } else {
                         opt.shift.size(width, width / 2)
                     };
+                    if matches!(key, Key::Byte(b'(' | b')' | b'{' | b'}')) {
+                        unread = None
+                    }
                     let command = match key {
                         Key::Byte(b')') => {
                             shift = shift.saturating_add(amount);
@@ -1400,7 +1435,7 @@ fn view(
                             None
                         }
                         Key::Byte(b'}') => {
-                            shift = layout.widest(src, &page)?.saturating_sub(layout.columns());
+                            shift = layout.widest(src, top)?.saturating_sub(layout.columns());
                             None
                         }
                         Key::Byte(b'n' | b'N') => {
@@ -1601,6 +1636,7 @@ fn view(
                     };
                     std::mem::swap(&mut inner.history, &mut visit.history);
                     let filters = std::mem::take(&mut opt.filters);
+                    unread = None;
                     let help = &mut Source::text_of(options::HELP.as_bytes(), opt)?;
                     let header = std::mem::take(&mut opt.header);
                     let columns = std::mem::take(&mut opt.columns);
@@ -1621,6 +1657,7 @@ fn view(
                     adapt = true;
                 }
                 Key::Byte(b'=' | 7) if !opt.more && !help => {
+                    unread = None;
                     message = say(position(opt, &page, index, shift, full, src)?)
                 }
                 Key::Byte(b'n' | b'N') => {
@@ -1642,7 +1679,7 @@ fn view(
                             // Without a number, -j has no part in it.
                             layout.visible(src, Position::at(body))?
                         } else {
-                            layout.place(src, at)?
+                            layout.named(src, &page, at)?
                         };
                         if top == before && !opt.more {
                             display.bell(opt, true)?
@@ -1661,8 +1698,8 @@ fn view(
                         share(&typed, src.len)
                     };
                     let at = src.prev((at + 1).min(src.len), false)?;
-                    top = layout.place(src, at)?;
-                    unread = None;
+                    top = layout.named(src, &page, at)?;
+                    unread = opt.unread.then_some(at);
                     if top == before {
                         display.bell(opt, true)?;
                     } else if !near(&layout, src, &page, before, Position::at(at))? {
@@ -1679,6 +1716,7 @@ fn view(
                     last = before;
                 }
                 Key::Right | Key::Left => {
+                    unread = None;
                     if n != 0 {
                         opt.shift = Amount::Fixed(isize::try_from(n).unwrap_or(isize::MAX))
                     }
@@ -1701,7 +1739,7 @@ fn view(
                                     half = n
                                 }
                                 default(if half == 0 {
-                                    (height + 1).div_ceil(2)
+                                    (full + 1).div_ceil(2)
                                 } else {
                                     half
                                 })
@@ -1783,7 +1821,7 @@ fn view(
                                 half = n
                             }
                             default(if half == 0 {
-                                (height + 1).div_ceil(2)
+                                (full + 1).div_ceil(2)
                             } else {
                                 half
                             })
@@ -1828,8 +1866,14 @@ fn view(
                         Err(why) => message = say(why),
                     }
                 }
-                Key::Byte(12) => display.repaint(),
-                Key::Byte(b'r' | 18) if !opt.more => display.repaint(),
+                Key::Byte(12) => {
+                    unread = None;
+                    display.repaint()
+                }
+                Key::Byte(b'r' | 18) if !opt.more => {
+                    unread = None;
+                    display.repaint()
+                }
                 Key::Byte(b'R') if !opt.more => {
                     src.reload();
                     display.repaint()
@@ -1897,14 +1941,16 @@ fn view(
             if search.is_none() {
                 *search = visit.last_search(opt);
             }
-            let nothing_left = |src: &mut Source| {
-                Ok::<_, io::Error>(
-                    !opt.filters.is_empty()
-                        && filter::forward(opt, src, body)? >= src.len
-                        && src.eof,
-                )
+            let backwards = search.as_ref().is_some_and(|query| query.backwards) ^ repeat.reverse;
+            // Nothing is below the screen, or a filter hides every line.
+            let start = if backwards || new_search && !(opt.skip_screen || opt.skip_target) {
+                0
+            } else if opt.skip_screen && page.next.byte >= src.len || top.byte >= src.len {
+                src.len
+            } else {
+                filter::forward(opt, src, body)?
             };
-            if !new_search && nothing_left(src)? {
+            if !backwards && start >= src.len && src.eof {
                 message = say("Nothing to search")
             } else if let Some(mut query) = search.take() {
                 let layout = Layout {
@@ -1921,10 +1967,11 @@ fn view(
                     marks: &marks,
                     highlight: None,
                 };
+                unread = None;
                 let alone = query.across;
                 query.across |= repeat.across;
                 query.hidden = false;
-                query.cleared = false;
+                let cleared = std::mem::take(&mut query.cleared) || new_search;
                 let before = top;
                 let shown = layout.frame(src, top)?;
                 let mut found = None;
@@ -1957,10 +2004,9 @@ fn view(
                             // From the first file, or the last one, on.
                             filename |= query.begin && new_search;
                             if !query.keep || turn + 1 < repeat.count {
-                                top = if top.row > 0 && pos > top.byte && new_search && {
-                                    pos < src.next(top.byte, false)?
-                                } {
-                                    layout.target(src, top)?
+                                let row = layout.locate(src, pos)?;
+                                top = if row.row > 0 {
+                                    layout.target(src, row)?
                                 } else {
                                     layout.place(src, pos)?
                                 };
@@ -1991,7 +2037,9 @@ fn view(
                     None => {
                         top = before;
                         if editing.is_none() && pending_input.is_none() {
-                            message = say("Pattern not found")
+                            message = say("Pattern not found");
+                            // ESC-u has nothing to show.
+                            query.cleared = cleared;
                         }
                     }
                 }
@@ -2201,6 +2249,9 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
     }
     if opt.files.is_empty() {
         opt.files.push("-".into())
+    }
+    if !opt.more {
+        names::once(&mut opt.files);
     }
     if interactive {
         visit.history = History::open(&opt);

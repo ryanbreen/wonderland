@@ -44,6 +44,8 @@ pub(crate) struct Page {
     pub short: bool,
     /// Whether the first row of the text lies above the start of it.
     pub lead: usize,
+    /// How many of the rows are the header.
+    pub header: usize,
 }
 impl Page {
     /// The first line of text below the header, and the last one, where the
@@ -293,12 +295,12 @@ impl Layout<'_, '_> {
         let mut limit = width;
         let mut colored = false;
         let mut link = false;
-        // The colors and fonts in effect. They end before a margin, and the
-        // row takes them up again after it.
+        // The colors and fonts in effect. They end with a row, which can be the
+        // last one on the screen, and the next row takes them up again.
         let mut pen = Pen::default();
         let end_row = |line: &mut Vec<u8>, pen: &Pen| {
             let mut row = std::mem::replace(line, margin.clone());
-            if (size > 0 || !margin.is_empty()) && !pen.0.is_empty() {
+            if !pen.0.is_empty() {
                 row.extend_from_slice(b"\x1b[m");
                 line.extend(pen.bytes());
             }
@@ -352,7 +354,7 @@ impl Layout<'_, '_> {
                     part = Cow::Owned(part[skip..].to_vec());
                 } else if !tab {
                     part = Cow::Borrowed(b" ");
-                    effect = Some(b's');
+                    effect = Some(b'R');
                 }
                 cols -= skip;
                 skip = 0;
@@ -455,7 +457,11 @@ impl Layout<'_, '_> {
             }
             line.extend_from_slice(&part);
             if effect.is_some() {
-                line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" })
+                line.extend_from_slice(if standout { b"\x1b[27m" } else { b"\x1b[m" });
+                if !standout {
+                    // The text's own colors go on after it.
+                    line.extend(pen.bytes());
+                }
             }
             cell += cols;
             if tail[0] == 8 && bs == Processing::Raw {
@@ -545,6 +551,13 @@ impl Layout<'_, '_> {
             // Nothing of the line is on the screen.
             return None;
         }
+        if !self.opt.chops() {
+            // Only -S says where the matches off the screen are.
+            let shown = found.iter().any(|r| {
+                ruler.columns(text, r.start) < right && ruler.columns(text, r.end) > self.shift
+            });
+            return shown.then_some(b'*');
+        }
         Some(match (before, after) {
             (true, true) => b'=',
             (true, false) => b'<',
@@ -574,11 +587,21 @@ impl Layout<'_, '_> {
         let mut page = self.page(src, top, self.height)?;
         if self.body > self.header_start {
             let last = src.prev(self.body, false)?;
+            let first = self.visible(src, Position::at(self.body))?;
             let head = Layout {
-                underline: Some(last).filter(|_| top.lead == 0 && top != Position::at(self.body)),
+                underline: Some(last).filter(|_| top.lead == 0 && top != first),
                 ..*self
             };
             let mut head = head.head(src)?;
+            page.header = head.rows.len();
+            if top.lead == 0 {
+                // A prompt counts from the rows that the header covers.
+                let whole = self.whole();
+                let covered = whole.back_over(src, top, self.header_rows)?;
+                if covered.lead == 0 {
+                    head.starts = whole.page(src, covered, self.header_rows)?.starts;
+                }
+            }
             head.rows.append(&mut page.rows);
             head.offsets.append(&mut page.offsets);
             head.starts.append(&mut page.starts);
@@ -587,6 +610,38 @@ impl Layout<'_, '_> {
             page.starts = head.starts;
         }
         Ok(page)
+    }
+
+    /// The same text without a header that stays.
+    fn whole(&self) -> Self {
+        Layout {
+            body: self.header_start,
+            ..*self
+        }
+    }
+
+    /// The place that the first row of the screen has in the text, below the
+    /// header. Marks and filters go by it.
+    pub fn covered(&self, src: &mut Source, top: Position) -> io::Result<Position> {
+        if self.header_rows == 0 || top.lead > 0 {
+            return Ok(top);
+        }
+        self.whole().back(src, top, self.header_rows)
+    }
+
+    /// The top of the text when the header covers the rows from a place on.
+    pub fn uncovered(&self, src: &mut Source, at: Position) -> io::Result<Position> {
+        if self.header_rows == 0 || at.lead > 0 {
+            return Ok(at);
+        }
+        let next = self.whole().page(src, at, self.header_rows)?.next;
+        Ok(if next.byte < self.body {
+            Position::at(self.body)
+        } else if next.byte >= src.len {
+            at
+        } else {
+            next
+        })
     }
 
     /// The header lines, which a filter does not hide.
@@ -604,12 +659,29 @@ impl Layout<'_, '_> {
         self.target(src, at)
     }
 
+    /// The same for a line that a command names. Where a filter hides it, the
+    /// next line counts, or the row before if the line would be on this page.
+    pub fn named(&self, src: &mut Source, page: &Page, at: usize) -> io::Result<Position> {
+        let on = page.offsets.first().is_some_and(|&first| first < at) && at < page.next.byte;
+        if on && filter::forward(self.opt, src, at)? != at {
+            let shown = self.back(src, Position::at(at), 1)?;
+            if shown.byte < at {
+                return self.target(src, shown);
+            }
+        }
+        self.place(src, at)
+    }
+
     /// The top of a screen that has `at` where -j wants it.
     pub fn target(&self, src: &mut Source, at: Position) -> io::Result<Position> {
         let target = self
             .opt
             .target(self.height.saturating_add(self.header_rows))
             .saturating_sub(self.header_rows);
+        if self.header_rows > 0 {
+            // Nothing stands between the header and the start of the text.
+            return self.back(src, at, target);
+        }
         self.back_over(src, at, target)
     }
 
@@ -752,6 +824,7 @@ impl Layout<'_, '_> {
             pause,
             short: false,
             lead: top.lead,
+            header: 0,
         })
     }
 
@@ -873,10 +946,17 @@ impl Layout<'_, '_> {
         Ok(Err("No matching bracket"))
     }
 
-    /// The columns of the longest line on a page.
-    pub fn widest(&self, src: &mut Source, page: &Page) -> io::Result<usize> {
+    /// The columns of the longest line on the page that starts at a place when
+    /// every line has one row, as it is with a shift, and of the line below it.
+    pub fn widest(&self, src: &mut Source, top: Position) -> io::Result<usize> {
         let mut most = 0;
         let ruler = self.ruler();
+        let page = Layout {
+            shift: 1,
+            height: self.height + 1,
+            ..*self
+        }
+        .frame(src, top)?;
         for &at in &page.offsets {
             let end = src.next(at, true)?;
             let text = src.text(at, end)?;

@@ -220,7 +220,7 @@ impl Search {
             Ok(0)
         } else if col < shift.saturating_add(opt.columns) || last >= shift.saturating_add(room) {
             let ahead = match opt.match_shift {
-                Amount::Default => opt.shift.size(width, width / 2),
+                Amount::Default => width / 2,
                 amount => amount.size(width, 0),
             };
             let line = text.strip_suffix(b"\n").unwrap_or(&text);
@@ -302,11 +302,10 @@ impl Search {
         } else {
             src.next(page.next.byte, false)?
         };
-        let target = page
-            .offsets
-            .get(opt.target(layout.height + layout.header_rows))
-            .copied()
-            .unwrap_or(top.byte);
+        let row = opt.target(layout.height + layout.header_rows);
+        let target = page.offsets.get(row).copied().unwrap_or(top.byte);
+        // Where the search starts in the middle of a long line.
+        let mut rest = None;
         let at = if opt.more {
             if backwards {
                 top.byte
@@ -321,32 +320,36 @@ impl Search {
             }
         } else if opt.skip_screen {
             if backwards {
-                top.byte
+                layout.covered(src, top)?.byte
             } else {
+                rest = Some(page.next);
                 edge
             }
         } else if new_search && !opt.skip_target {
             if backwards {
                 edge
-            } else if opt.header > 0 && !opt.skip_lines && top == Position::at(layout.body) {
-                layout.header_start
+            } else if opt.header > 0 && !opt.skip_lines {
+                // The lines that the header covers come first.
+                layout.covered(src, top)?.byte
             } else if top.row > 0 {
-                // The rest of a line whose first rows are above the screen.
-                let end = src.next(top.byte, false)?;
-                let start = layout.start(src, top)?;
-                let text = src.text(start, end)?;
-                if self.range(&text, 0)?.is_some() != self.invert {
-                    return Ok(Some((index, start)));
-                }
-                end
+                rest = Some(top);
+                src.next(top.byte, false)?
             } else {
                 top.byte
             }
-        } else if backwards {
+        } else if backwards || row < page.lead {
             target
         } else {
             src.next(target, false)?
         };
+        if let Some(place) = rest.filter(|place| place.row > 0) {
+            let start = layout.start(src, place)?;
+            let end = src.next(place.byte, false)?;
+            let text = src.text(start, end)?;
+            if self.range(&text, 0)?.is_some() != self.invert {
+                return Ok(Some((index, start)));
+            }
+        }
         // The part of a line whose first rows are above the place to start at.
         if backwards && !opt.more && !(self.begin && new_search) && at < src.len {
             let place = if at == page.next.byte {
