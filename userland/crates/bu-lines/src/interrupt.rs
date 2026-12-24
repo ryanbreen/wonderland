@@ -1,0 +1,69 @@
+//! Ctrl-C while a command or a search takes long.
+use bu_sys::{
+    handlers::guard,
+    isatty,
+    screen::ISIG,
+    set_terminal_attributes,
+    terminal::{Termios, TCSANOW},
+    terminal_attributes,
+};
+use std::{
+    cell::Cell,
+    fs::File,
+    io,
+    os::fd::{AsFd, BorrowedFd},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy)]
+enum Work {
+    None,
+    /// Short so far. Later than this it is long.
+    Short(Instant),
+    /// The terminal makes a signal of Ctrl-C.
+    Long,
+}
+thread_local! {
+    static WORK: Cell<Work> = const { Cell::new(Work::None) };
+}
+/// Keys that come sooner than this after another stay keys, in their order.
+const LONG: Duration = Duration::from_millis(100);
+
+/// The screen editor reads Ctrl-C as a key, and what takes long reads no keys. Some time
+/// after this call the terminal makes a signal of it, when the work looks for one.
+pub fn begin_work() {
+    WORK.set(Work::Short(Instant::now() + LONG));
+}
+
+/// Whether the work changed the terminal's modes.
+pub fn end_work() -> bool {
+    matches!(WORK.replace(Work::None), Work::Long)
+}
+
+/// Whether a signal asks the editor to stop what it does.
+pub fn interrupted() -> bool {
+    if matches!(WORK.get(), Work::Short(end) if end <= Instant::now()) {
+        WORK.set(Work::Long);
+        // Without a terminal there is no Ctrl-C, and the work goes on.
+        let _ = allow_signals();
+    }
+    guard::stopping()
+}
+
+fn allow_signals() -> io::Result<()> {
+    let allow = |tty: BorrowedFd<'_>| {
+        let modes = terminal_attributes(tty)?;
+        let modes = Termios {
+            c_lflag: modes.c_lflag | ISIG,
+            ..modes
+        };
+        set_terminal_attributes(tty, TCSANOW, &modes)
+    };
+    // The keys come from here (bu_screen::Terminal).
+    let stdin = io::stdin();
+    if isatty(stdin.as_fd()) {
+        return allow(stdin.as_fd());
+    }
+    let tty = File::options().read(true).write(true).open("/dev/tty")?;
+    allow(tty.as_fd())
+}

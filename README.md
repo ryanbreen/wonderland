@@ -249,7 +249,7 @@ Wonderland is pre-release, and being on the list does not mean that every option
   `curl` has one for 258 of 269. But `e2fsck` has one for only 8 of 22, and `fdisk` for 8 of
   20. An option without a case may work, may be missing, or may be wrong.
 - **Limits.** Some commands do much less than their namesakes. `curl` has no Kerberos logins,
-  and does not speak SFTP, SCP, SMB, LDAP, MQTT, RTSP, or RTMP. `wget` reads links in UTF-8 or a
+  and does not speak SFTP, SCP, SMB, or RTMP. `wget` reads links in UTF-8 or a
   single-byte encoding only. `sudo`, `su`, and `login` check the yescrypt password hashes that
   Debian makes only on Linux, with the system's libcrypt, and not in a [static
   build](#a-static-linux-binary). `e2fsck` replays journals, and checks and repairs ext2,
@@ -457,13 +457,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,774 cases. bcapture records the 11,723 marked
-`"source":"gnu"`, and the 1,051 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 12,208 rows, for 579 commands: 12,095 name a pinned reference
-program (416 of them with a `manual:` note, for a case bcapture did not record), 101
-record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 601 of 12,774
-cases have no ORACLE row (601 of the 1,051 marked `manual`).
+The suites' manifests hold 12,876 cases. bcapture records the 11,811 marked
+`"source":"gnu"`, and the 1,065 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 12,301 rows, for 579 commands: 12,184 name a pinned reference
+program (417 of them with a `manual:` note, for a case bcapture did not record), 101
+record our own build's output checked by decoding it with the reference, and 16 name
+no reference (`none`): Breenix-only cases with no reference golden. 610 of 12,876
+cases have no ORACLE row (610 of the 1,065 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

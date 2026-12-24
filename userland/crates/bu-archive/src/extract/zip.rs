@@ -62,6 +62,16 @@ pub(crate) fn trouble(what: &str, name: &[u8], err: &io::Error) -> Note {
     )
 }
 
+/// A directory can't be made, so the member `whole` stays away.
+fn no_directory(shown: &[u8], whole: &[u8], err: &io::Error) -> Note {
+    let [shown, whole] = [shown, whole].map(reporting::named);
+    let start = [b"checkdir error:  cannot create ", &shown[..], b"\n                 "];
+    let mut note = because(&start, err, 2);
+    let end = [b"                 unable to process ", &whole[..], b".\n"];
+    note.0.extend(end.concat());
+    note
+}
+
 impl Destination {
     /// Only the last part of `base` is made, as in the reference.
     pub fn new(base: &[u8]) -> Outcome<Self> {
@@ -112,7 +122,7 @@ impl Destination {
                 Err(err) if self.blocked(&dir, &name, &err) => {
                     return Err(in_the_way(&shown, whole))
                 }
-                Err(err) => return Err(trouble("cannot create", &shown, &err)),
+                Err(err) => return Err(no_directory(&shown, whole, &err)),
             };
             shown.push(b'/');
         }
@@ -146,7 +156,7 @@ impl Destination {
                 Present::Directory => Ok(false),
                 _ => Err(in_the_way(&self.named(name), whole)),
             },
-            Err(err) => Err(trouble("cannot create", &self.named(name), &err)),
+            Err(err) => Err(no_directory(&self.named(name), whole, &err)),
         }
     }
 

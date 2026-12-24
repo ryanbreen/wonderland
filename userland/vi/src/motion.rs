@@ -1,10 +1,9 @@
 //! The motions of POSIX.1-2024 vi, and those that Vim adds (its reference manual,
 //! motion.txt). Where the two differ, Vim's are followed; tests/keys.py records them.
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
-use crate::classes::class;
-use crate::edit::{Result, Visual};
+use crate::edit::{Result, Visual, NOT_HERE};
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::Regex;
+use bu_lines::{classes::class, Pattern};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pos {
@@ -534,6 +533,24 @@ impl Visual {
         Ok((p, Exclusive))
     }
 
+    /// How many lines scrolloff keeps in view above and below the cursor.
+    fn around(&self) -> usize {
+        let most = self.height.saturating_sub(1) / 2;
+        self.editor.num("scrolloff").min(most)
+    }
+
+    /// The nearest line that the cursor can be on where the screen is now. The first line
+    /// and the last one need no others around them.
+    fn within(&self, row: usize) -> usize {
+        let (around, bottom) = (self.around(), self.bottom());
+        let low = if self.top == 1 { 1 } else { self.top + around };
+        let high = match bottom == self.end() {
+            true => bottom,
+            false => bottom.saturating_sub(around),
+        };
+        row.min(high).max(low).min(bottom)
+    }
+
     fn bottom(&self) -> usize {
         (self.top + self.height.saturating_sub(1)).min(self.end())
     }
@@ -543,12 +560,13 @@ impl Visual {
     pub(crate) fn follow(&mut self, here: Pos) {
         let height = self.height.max(1);
         let end = self.end();
-        // scrolloff keeps lines in view above and below the cursor.
-        let around = self.editor.num("scrolloff").min((height - 1) / 2);
+        let around = self.around();
         let above = here.row.saturating_sub(around).max(1);
         let below = (here.row + around).min(end);
         let bottom = self.top + height - 1;
-        if above < self.top {
+        // The last line can be alone on the screen.
+        let alone = self.top == end && here.row == end;
+        if above < self.top && !alone {
             self.top = if self.top - above > (height / 2).saturating_sub(2).max(1) {
                 here.row.saturating_sub((height - 1) / 2).max(1)
             } else {
@@ -619,6 +637,7 @@ impl Visual {
 
     // ASCII Ctrl-B/F (pages), D/U (scroll count), E/Y (lines).
     fn scroll_screen(&mut self, key: u8, count: usize) -> Result<Pos> {
+        self.say("");
         self.follow(self.pos);
         let height = self.height.max(1);
         let end = self.end();
@@ -639,7 +658,7 @@ impl Visual {
                     .unwrap_or_else(|| columns.column(self.line(row), self.pos.col));
                 self.goal = Some(goal);
                 self.top = top;
-                let there = row.clamp(top, self.bottom());
+                let there = self.within(row);
                 if there == row {
                     return Ok(self.pos);
                 }
@@ -669,6 +688,7 @@ impl Visual {
                     row = row.saturating_sub(distance).max(1);
                     self.top = self.top.saturating_sub(distance).max(1);
                 }
+                row = self.within(row);
             }
             _ => {
                 // Two lines of the last page stay in view.
@@ -688,6 +708,7 @@ impl Visual {
                     self.top = self.top.saturating_sub(page.saturating_mul(n)).max(1);
                     row = self.bottom();
                 }
+                row = self.within(row);
             }
         }
         Ok(Pos::new(row, first(self.line(row))))
@@ -706,7 +727,7 @@ impl Visual {
             (0 | b'g', b'0') => p.col = 0,
             (0 | b'g', b'^') => p.col = first(line),
             (0, b'|') => p.col = self.columns().at_column(line, n - 1),
-            (b'g', b'm') => p.col = self.columns().at_column(line, self.cols / 2),
+            (b'g', b'm') => p.col = self.columns().at_column(line, self.width() / 2),
             (0, b'%') if count > 0 => {
                 if count > 100 {
                     return Err("No such percentage");
@@ -876,8 +897,14 @@ impl Visual {
                     b'g' | b'G' => n,
                     b'-' => p.row.saturating_sub(n),
                     b'_' => p.row.saturating_add(n - 1),
-                    b'H' => self.top.saturating_add(n - 1).min(self.bottom()),
-                    b'L' => self.bottom().saturating_sub(n - 1).max(self.top),
+                    b'H' => {
+                        let row = self.top.saturating_add(n - 1).min(self.bottom());
+                        op.map_or_else(|| self.within(row), |_| row)
+                    }
+                    b'L' => {
+                        let row = self.bottom().saturating_sub(n - 1).max(self.top);
+                        op.map_or_else(|| self.within(row), |_| row)
+                    }
                     b'M' => self.top + self.bottom().saturating_sub(self.top) / 2,
                     _ => p.row.saturating_add(n),
                 }
@@ -898,6 +925,7 @@ impl Visual {
                 let pattern = self.word_pattern(keys.0 == 0)?;
                 self.backward = keys.1 == b'#';
                 self.offset = Offset::default();
+                self.offset_text.clear();
                 // The search starts at the word, not inside it.
                 let from = self.word_start();
                 if op.is_none() {
@@ -905,9 +933,54 @@ impl Visual {
                 }
                 p = self.search_from(from, &pattern, self.backward, n)?.0;
             }
-            _ => return Err("Unknown motion"),
+            (0, 15 | 9) => {
+                (p, shape) = (
+                    self.jump(if keys.1 == 15 {
+                        n as isize
+                    } else {
+                        -(n as isize)
+                    })?,
+                    Exclusive,
+                )
+            }
+            (b'g', b';' | b',') => {
+                let back = keys.1 == b';';
+                p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
+            }
+            (b'g', b'n' | b'N') => return self.next_match(keys.1 == b'N', op.is_some()),
+            _ => return Err(NOT_HERE),
         }
         Ok((p, shape))
+    }
+
+    /// The match at the cursor, or the one after it, and with N the one before. It becomes the selection,
+    /// or the text that an operator takes.
+    fn next_match(&mut self, back: bool, operating: bool) -> Result<(Pos, Shape)> {
+        self.locate();
+        let re = self.editor.pattern(b"", None)?;
+        let mut found = None;
+        // One that has started counts in both directions.
+        let mut offset = 0;
+        while let Some((at, to, after)) = self.match_in(&re, self.pos.row, offset, true)? {
+            if to >= self.pos {
+                found = Some(at).filter(|&at| at <= self.pos);
+                break;
+            }
+            offset = after;
+        }
+        let start = match found {
+            Some(at) => at,
+            None => self.search_with(&re, self.pos, back, false, 1)?,
+        };
+        let (_, end, _) = self
+            .match_in(&re, start.row, start.col, true)?
+            .ok_or("Pattern not found")?;
+        if operating {
+            self.pos = start;
+        } else if self.anchor.is_none() {
+            self.anchor = Some((if back { end } else { start }, Inclusive));
+        }
+        Ok((if back && !operating { start } else { end }, Inclusive))
     }
 
     /// Where the word at or after the cursor on its line starts: one that * looks for.
@@ -945,9 +1018,9 @@ impl Visual {
         let mut pattern = Vec::new();
         for &b in &line[col..end] {
             let special: &[u8] = if self.editor.flag("magic") {
-                br"\/?.*$^~[]"
+                br"\.*$^~[]"
             } else {
-                br"\/?$^"
+                br"\$^"
             };
             if special.contains(&b) {
                 pattern.push(b'\\');
@@ -978,18 +1051,15 @@ impl Visual {
         let mut kind = kind;
         let mut from = self.behind(self.pos, kind == b'?');
         loop {
-            let mut end = 0;
-            while end < line.len() && line[end] != kind {
-                end += if line[end] == b'\\' { 2 } else { 1 };
-            }
-            let end = end.min(line.len());
-            let pattern = &line[..end];
-            let mut rest = line.get(end + 1..).unwrap_or_default();
-            if end < line.len() || !pattern.is_empty() {
+            let mut rest = line;
+            let (pattern, closed) = self.editor.pattern_field(&mut rest, kind)?;
+            if closed || !pattern.is_empty() {
+                let text = rest;
                 self.offset = Offset::parse(&mut rest)?;
+                self.offset_text = text[..text.len() - rest.len()].to_vec();
             }
             self.backward = kind == b'?';
-            let found = self.search_from(from, pattern, self.backward, n)?;
+            let found = self.search_from(from, &pattern, self.backward, n)?;
             match rest {
                 [b';', next @ (b'/' | b'?'), tail @ ..] => {
                     (kind, line, from, n) = (*next, tail, found.0, 1);
@@ -1023,28 +1093,57 @@ impl Visual {
         n: usize,
     ) -> Result<(Pos, Shape)> {
         self.unlit = false;
-        let re = self.editor.regex(pattern, None)?;
+        self.locate();
+        let re = self.editor.pattern(pattern, None)?;
+        let sign = if back { b'?' } else { b'/' };
+        let mut echo = [&[sign], self.editor.last_pattern()].concat();
+        if !self.offset_text.is_empty() {
+            echo.push(sign);
+            echo.extend_from_slice(&self.offset_text);
+        }
+        self.say(echo);
         let offset = self.offset;
-        let found = self.search_with(&re, from, back, n)?;
-        let line = self.line(found.row);
-        let shift = |mut col: usize, n: isize| {
+        let ends = matches!(offset, Offset::End(_));
+        // The search starts where the cursor would be without the offset, which can be
+        // before the text or after it.
+        let mut from = from;
+        if let Offset::Start(n) | Offset::End(n) = offset {
             for _ in 0..n.unsigned_abs() {
-                col = if n < 0 {
-                    prev(line, col)
-                } else {
-                    next(line, col)
-                };
+                match self.step(from, n > 0) {
+                    Some(p) => from = p,
+                    None if n > 0 => from = Pos::new(0, 0),
+                    None => from = Pos::new(from.row, usize::MAX),
+                }
+                if from.row == 0 || from.col == usize::MAX {
+                    break;
+                }
             }
-            col
-        };
+        }
+        let found = self.search_with(&re, from, back, ends, n)?;
+        match back {
+            true if found > from || found == from && !ends => {
+                self.say("search hit TOP, continuing at BOTTOM");
+            }
+            false if found < from && !ends || found == from => {
+                self.say("search hit BOTTOM, continuing at TOP");
+            }
+            _ => {}
+        }
         Ok(match offset {
-            Offset::Start(0) => (found, Exclusive),
-            Offset::Start(n) => (Pos::new(found.row, shift(found.col, n)), Exclusive),
+            Offset::Start(n) => (self.shifted(found, n), Exclusive),
             Offset::End(n) => {
-                let hit = re.find_at_bytes(line, found.col).ok().flatten();
-                let end = hit.map_or(found.col, |hit| hit.end.max(next(line, hit.start)));
-                let last = prev(line, end);
-                (Pos::new(found.row, shift(last, n)), Inclusive)
+                let hit = re.find_from(&self.editor.buffer, found.row, found.col);
+                let mut end = hit.ok().flatten().map_or(found, |hit| {
+                    let to = hit.to();
+                    Pos::new(to.row, to.col)
+                });
+                if end.col == 0 && end.row > found.row {
+                    // The end of a line is the last character of the match.
+                    end = Pos::new(end.row - 1, self.line(end.row - 1).len());
+                }
+                let line = self.line(end.row);
+                let end = Pos::new(end.row, prev(line, end.col)).max(found);
+                (self.shifted(end, n), Inclusive)
             }
             Offset::Line(n) => {
                 let row = found.row.saturating_add_signed(n).clamp(1, self.end());
@@ -1053,57 +1152,112 @@ impl Visual {
         })
     }
 
-    /// Where the nth match of a pattern in a direction starts.
+    /// The place some characters on in its line, or back.
+    fn shifted(&self, mut p: Pos, n: isize) -> Pos {
+        let line = self.line(p.row);
+        for _ in 0..n.unsigned_abs() {
+            p.col = if n < 0 {
+                prev(line, p.col)
+            } else {
+                next(line, p.col)
+            };
+        }
+        p
+    }
+
+    /// Tell the editor where the cursor is and what is selected, which a pattern can name.
+    pub(crate) fn locate(&mut self) {
+        self.editor.buffer.focus(self.pos.row);
+        self.editor.cursor = self.pos.col;
+        self.editor.area = self.selected_area();
+    }
+
+    /// The next match in a line: where it is, which is its start, or with `ends` its last
+    /// character, and where to look for the one after it.
+    fn match_in(
+        &self,
+        re: &Pattern,
+        row: usize,
+        from: usize,
+        ends: bool,
+    ) -> Result<Option<(Pos, Pos, usize)>> {
+        let Some(hit) = re.find_from(&self.editor.buffer, row, from)? else {
+            return Ok(None);
+        };
+        let place = |row: usize, col: usize| {
+            // The end of the text, and the end of a line, are where the last character is.
+            let row = row.min(self.end());
+            let line = self.line(row);
+            let col = col.min(line.len());
+            let past = col > 0 && col == line.len();
+            Pos::new(row, if past { prev(line, col) } else { col })
+        };
+        let (start, end) = (hit.from(), hit.to());
+        let at = place(start.row, start.col);
+        let line = self.line(row);
+        let after = if end.row > row {
+            line.len() + 1
+        } else if end.col > start.col {
+            end.col
+        } else if end.col < line.len() {
+            next(line, end.col)
+        } else {
+            line.len() + 1
+        };
+        let to = if !ends {
+            at
+        } else if end.col == 0 && end.row > start.row {
+            let row = end.row - 1;
+            place(row, self.line(row).len())
+        } else {
+            let line = self.line(end.row);
+            Pos::new(end.row, prev(line, end.col.min(line.len()))).max(at)
+        };
+        Ok(Some((at, to, after)))
+    }
+
+    /// Where the nth match of a pattern in a direction starts. With `ends` its last
+    /// character is what has to be beyond the cursor. As in Vim, the matches of a line are
+    /// found one after the other, and none starts inside another.
     pub(crate) fn search_with(
         &self,
-        re: &Regex,
-        mut p: Pos,
+        re: &Pattern,
+        from: Pos,
         back: bool,
+        ends: bool,
         count: usize,
     ) -> Result<Pos> {
         let wrap = self.editor.flag("wrapscan");
+        let mut p = from;
+        let mut start = p;
         for _ in 0..count {
             let mut found = None;
-            let mut row = p.row;
-            // Start beyond the cursor. After wrapping, the other half of
-            // the starting line is eligible up to the original cursor.
+            let mut row = p.row.max(1);
+            // After wrapping, the starting line counts once more, up to the cursor.
             let visits = if wrap {
                 self.end() + 1
             } else if back {
                 p.row
             } else {
-                self.end() - p.row + 1
+                self.end() - row + 1
             };
             for visit in 0..visits {
-                let line = self.line(row);
-                let mut offset = if !back && visit == 0 {
-                    next(line, p.col)
-                } else {
-                    0
-                };
-                while let Some(hit) = re
-                    .find_at_bytes(line, offset)
-                    .map_err(|_| "Invalid pattern")?
-                {
-                    if back && visit == 0 && hit.start >= p.col {
+                let width = self.line(row).len();
+                let mut offset = 0;
+                while offset <= width {
+                    let Some((at, to, after)) = self.match_in(re, row, offset, ends)? else {
                         break;
-                    }
-                    if !back && visit == self.end() && hit.start > p.col {
-                        break;
-                    }
-                    // A match at the cursor is found last, after all the others. The end
-                    // of a line is where its last character is.
-                    let last = hit.start == line.len() && prev(line, hit.start) == p.col;
-                    if visit > 0 || hit.start != p.col && !last {
-                        found = Some(Pos::new(row, hit.start));
+                    };
+                    let beyond = if back { to < p } else { to > p };
+                    if visit > 0 || beyond {
+                        found = Some((at, to));
                         if !back {
                             break;
                         }
-                    }
-                    if hit.start == line.len() {
+                    } else if back {
                         break;
                     }
-                    offset = next(line, hit.start);
+                    offset = after;
                 }
                 if found.is_some() {
                     break;
@@ -1118,9 +1272,13 @@ impl Visual {
                     row % self.end() + 1
                 };
             }
-            p = found.ok_or("Pattern not found")?;
+            (start, p) = found.ok_or(match (wrap, back) {
+                (true, _) => "Pattern not found",
+                (_, true) => "Hit the top",
+                _ => "Hit the bottom",
+            })?;
         }
-        Ok(p)
+        Ok(start)
     }
 }
 

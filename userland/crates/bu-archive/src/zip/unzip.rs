@@ -14,6 +14,7 @@ mod survey;
 use extraction::Extraction;
 use options::{Existing, Mode, Options, Text};
 use survey::{Found, Survey, NO_END};
+use tools::volumes::{volume, Source};
 
 /// Standard output, messages, and the status that they lead to.
 struct Talk {
@@ -130,7 +131,7 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
             return Err(bad("the archive on standard input is over 256 MiB"));
         }
         work.charge(data.len() as u64)?;
-        let status = archive(o, talk, &mut io::Cursor::new(data), &given, work)?;
+        let status = archive(o, talk, &mut io::Cursor::new(data), vec![0], &given, work)?;
         return Ok(status.unwrap_or(9));
     }
     let names = spellings(&given);
@@ -141,7 +142,7 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
     let mut opened = false;
     // The first of these that is an archive is the one.
     for name in exact {
-        let mut file = match File::open(path(name)) {
+        let mut file = match open(o, talk, name)? {
             Ok(file) => file,
             Err(err) => {
                 let name = talk.shown(name);
@@ -152,7 +153,8 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
             }
         };
         opened = true;
-        if let Some(status) = archive(o, talk, &mut file, name, work)? {
+        let starts = file.starts();
+        if let Some(status) = archive(o, talk, &mut file, starts, name, work)? {
             return Ok(status);
         }
     }
@@ -178,8 +180,11 @@ fn archives(o: &mut Options, talk: &mut Talk, work: &mut Work) -> Result<u8> {
         if apart && o.quiet == 0 && !matches!(o.mode, Mode::Pipe | Mode::Stamp) {
             talk.say(&[b"\n"])?;
         }
-        let status = match File::open(path(name)) {
-            Ok(mut file) => archive(o, talk, &mut file, name, work)?,
+        let status = match open(o, talk, name)? {
+            Ok(mut file) => {
+                let starts = file.starts();
+                archive(o, talk, &mut file, starts, name, work)?
+            }
             Err(err) => {
                 let text = bu_diag::file_error(&err);
                 let name = talk.shown(name);
@@ -251,11 +256,33 @@ fn summary(talk: &mut Talk, count: &Archives) -> Result<()> {
     Ok(())
 }
 
-/// Work on one archive. None: it is none.
+/// Open an archive, with the other volumes if it is split. zipinfo looks at the
+/// last one only.
+fn open(o: &Options, talk: &mut Talk, name: &[u8]) -> Result<Result<Source>> {
+    let name = path(name);
+    let alone = || File::open(name).and_then(Source::new);
+    if o.mode == Mode::Info {
+        return Ok(alone());
+    }
+    let missing = match Source::open(name) {
+        Err((missing, _)) if missing != name => missing,
+        result => return Ok(result.map_err(|(_, err)| err)),
+    };
+    // Without the first one it is just the last volume of an archive.
+    if missing != volume(name, 1) {
+        let missing = talk.shown(missing.as_os_str().as_encoded_bytes());
+        let end = b"\n          Only the last part of the archive can be used.\n";
+        talk.warn(&[b"warning:  cannot open ", &missing, end])?;
+    }
+    Ok(alone())
+}
+
+/// Work on one archive. None: it is none. `starts` has the volumes in `r`.
 fn archive(
     o: &mut Options,
     talk: &mut Talk,
     r: &mut (impl Read + Seek),
+    starts: Vec<u64>,
     name: &[u8],
     work: &mut Work,
 ) -> Result<Option<u8>> {
@@ -269,7 +296,7 @@ fn archive(
         let name = shown(name, io::stdout().is_terminal());
         talk.say(&[b"Archive:  ", &name, b"\n"])?;
     }
-    let Some(mut survey) = Survey::read(r, work, &named, o)? else {
+    let Some(mut survey) = Survey::read(r, work, &named, starts, o)? else {
         if o.quiet > 0 || o.mode == Mode::Pipe {
             talk.warn(&[b"[", &named, b"]\n"])?;
         }
@@ -284,7 +311,7 @@ fn archive(
     if o.mode == Mode::Comment {
         return Ok(Some(0));
     }
-    if survey.volumes.0 != 0 {
+    if survey.volumes.0 != 0 && survey.starts.len() < 2 {
         let text = b"]:  zipfile claims to be last disk of a multi-part archive;
   attempting to process anyway, assuming all parts have been concatenated
   together in order.  Expect \"errors\" and warnings...true multi-part support

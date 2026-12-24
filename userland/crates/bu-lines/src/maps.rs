@@ -1,0 +1,450 @@
+//! Mappings and abbreviations: Vim's reference manual, map.txt.
+use super::{seen, Editor, Result, WRITE};
+use std::{any::Any, collections::BTreeMap, io::Write};
+
+/// Types keys as a screen editor does, for :normal. The editor owns it while a command runs.
+pub trait Typist {
+    /// Type keys in the line where the editor is: at its start, or where the cursor is.
+    fn type_keys(
+        &mut self,
+        editor: &mut Editor,
+        keys: &[u8],
+        start: bool,
+        mapped: bool,
+        out: &mut dyn Write,
+    );
+    fn into_any(self: Box<Self>) -> Box<dyn Any>;
+}
+
+/// The keys that take the place of others.
+#[derive(Clone, Debug)]
+pub struct Mapping {
+    pub keys: Vec<u8>,
+    /// Whether they can be mapped again.
+    pub again: bool,
+}
+
+type Table = BTreeMap<Vec<u8>, Mapping>;
+
+/// The modes that have mappings: normal, visual, after an operator, insert, and the command
+/// line.
+const MODES: &[u8] = b"nvoic";
+
+#[derive(Default)]
+pub(crate) struct Maps {
+    tables: [Table; MODES.len()],
+    /// Abbreviations of insert mode and of the command line.
+    short: [Table; 2],
+    /// What <Leader> and <LocalLeader> stand for.
+    leaders: [Option<Vec<u8>>; 2],
+}
+
+/// Special keys in the form in which Vim's registers show one: the byte 0x80 and the key's
+/// terminfo capability.
+pub const SPECIAL: &[(&str, &[u8; 2])] = &[
+    ("up", b"ku"),
+    ("down", b"kd"),
+    ("left", b"kl"),
+    ("right", b"kr"),
+    ("home", b"kh"),
+    ("end", b"@7"),
+    ("del", b"kD"),
+    ("delete", b"kD"),
+    ("insert", b"kI"),
+    ("pageup", b"kP"),
+    ("pagedown", b"kN"),
+    ("bs", b"kb"),
+    ("backspace", b"kb"),
+    ("s-tab", b"kB"),
+    ("f1", b"k1"),
+    ("f2", b"k2"),
+    ("f3", b"k3"),
+    ("f4", b"k4"),
+    ("f5", b"k5"),
+    ("f6", b"k6"),
+    ("f7", b"k7"),
+    ("f8", b"k8"),
+    ("f9", b"k9"),
+    ("f10", b"k;"),
+    ("f11", b"F1"),
+    ("f12", b"F2"),
+];
+
+/// The keys that a name between < and > stands for.
+fn named(name: &str) -> Option<Vec<u8>> {
+    let lower = name.to_ascii_lowercase();
+    let byte = match lower.as_str() {
+        "cr" | "enter" | "return" => 13,
+        "nl" | "lf" => 10,
+        "esc" => 27,
+        "tab" => 9,
+        "space" => b' ',
+        "bar" => b'|',
+        "bslash" => b'\\',
+        "lt" => b'<',
+        "nop" => return Some(Vec::new()),
+        "c-space" => 0,
+        _ => match lower.strip_prefix("c-").map(str::as_bytes) {
+            Some([b'h']) => return Some(b"\x80kb".to_vec()),
+            Some([b'?']) => return Some(b"\x80kb".to_vec()),
+            Some([b @ (b'a'..=b'z' | b'@' | b'[' | b'\\' | b']' | b'^' | b'_')]) => b & 0x1f,
+            _ => {
+                let (_, key) = SPECIAL.iter().find(|(known, _)| *known == lower)?;
+                return Some(vec![0x80, key[0], key[1]]);
+            }
+        },
+    };
+    Some(vec![byte])
+}
+
+impl Maps {
+    /// The keys that a text of a :map command stands for.
+    fn keys(&self, text: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some((&b, tail)) = rest.split_first() {
+            if b == 22 && !tail.is_empty() {
+                out.push(tail[0]);
+                rest = &tail[1..];
+                continue;
+            }
+            let end = tail.iter().take(16).position(|&b| b == b'>');
+            let name = end.filter(|_| b == b'<').map(|end| &tail[..end]);
+            if let Some(name) = name.and_then(|name| std::str::from_utf8(name).ok()) {
+                let leader = match name.to_ascii_lowercase().as_str() {
+                    "leader" => Some(&self.leaders[0]),
+                    "localleader" => Some(&self.leaders[1]),
+                    _ => None,
+                };
+                let keys = match leader {
+                    Some(leader) => Some(leader.clone().unwrap_or_else(|| b"\\".to_vec())),
+                    None => named(name),
+                };
+                if let Some(keys) = keys {
+                    out.extend(keys);
+                    rest = &tail[name.len() + 1..];
+                    continue;
+                }
+            }
+            out.push(b);
+            rest = tail;
+        }
+        out
+    }
+}
+
+/// Keys as a listing shows them.
+fn shown(keys: &[u8]) -> Vec<u8> {
+    if keys.is_empty() {
+        return b"<Nop>".to_vec();
+    }
+    let mut out = Vec::new();
+    let mut rest = keys;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        if let ([a, c, after @ ..], 0x80) = (tail, b) {
+            if let Some((name, _)) = SPECIAL.iter().find(|(_, key)| **key == [*a, *c]) {
+                let mut name: Vec<u8> = name.bytes().collect();
+                name[0] = name[0].to_ascii_uppercase();
+                out.extend([b"<", &name[..], b">"].concat());
+                rest = after;
+                continue;
+            }
+        }
+        match b {
+            b' ' => out.extend(b"<Space>"),
+            13 => out.extend(b"<CR>"),
+            9 => out.extend(b"<Tab>"),
+            27 => out.extend(b"<Esc>"),
+            0..=31 => out.extend([b'<', b'C', b'-', b | 0x40, b'>']),
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
+/// What a command of the :map or the :abbreviate family does.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapCommand {
+    short: bool,
+    modes: &'static [u8],
+    remove: bool,
+    clear: bool,
+    again: bool,
+}
+
+/// Read the name of a command of these families, such as nnoremap or iabbrev, with the !
+/// after it.
+pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
+    // A name, and how short it can be.
+    let is = |name: &[u8], full: &[u8], least: usize| name.len() >= least && full.starts_with(name);
+    let kinds: [(&[u8], &'static [u8], [usize; 3]); 7] = [
+        (b"", b"nvo", [3, 2, 3]),
+        (b"n", b"n", [2, 2, 3]),
+        (b"v", b"v", [2, 2, 3]),
+        (b"x", b"v", [2, 2, 3]),
+        (b"o", b"o", [2, 2, 3]),
+        (b"i", b"i", [2, 3, 3]),
+        (b"c", b"c", [2, 3, 3]),
+    ];
+    for (prefix, modes, [map, noremap, unmap]) in kinds {
+        let Some(rest) = name.strip_prefix(prefix) else {
+            continue;
+        };
+        let modes = if bang && prefix.is_empty() {
+            b"ic"
+        } else {
+            modes
+        };
+        if bang && !prefix.is_empty() {
+            continue;
+        }
+        let map_command = |remove, clear, again| MapCommand {
+            short: false,
+            modes,
+            remove,
+            clear,
+            again,
+        };
+        if is(rest, b"map", map) {
+            return Some(map_command(false, false, true));
+        }
+        if is(rest, b"noremap", noremap) {
+            return Some(map_command(false, false, false));
+        }
+        if is(rest, b"unmap", unmap) {
+            return Some(map_command(true, false, false));
+        }
+        if is(rest, b"mapclear", 4) {
+            return Some(map_command(false, true, false));
+        }
+    }
+    let kinds: [(&[u8], &'static [u8], [usize; 3]); 3] = [
+        (b"", b"ic", [2, 5, 3]),
+        (b"i", b"i", [1, 5, 3]),
+        (b"c", b"c", [1, 5, 3]),
+    ];
+    for (prefix, modes, [ab, noreab, una]) in kinds {
+        let Some(rest) = name.strip_prefix(prefix).filter(|_| !bang) else {
+            continue;
+        };
+        let short = |remove, clear, again| MapCommand {
+            short: true,
+            modes,
+            remove,
+            clear,
+            again,
+        };
+        if is(rest, b"abclear", 3) {
+            return Some(short(false, true, false));
+        }
+        if is(rest, b"abbreviate", ab) {
+            return Some(short(false, false, true));
+        }
+        if is(rest, b"noreabbrev", noreab) {
+            return Some(short(false, false, false));
+        }
+        if is(rest, b"unabbreviate", una) {
+            return Some(short(true, false, false));
+        }
+    }
+    None
+}
+
+impl Editor {
+    /// Whether longer keys than these have a mapping in a mode, and the mapping of the most
+    /// of the first of them, with how many it takes.
+    pub fn mapping(&self, mode: u8, keys: &[u8]) -> (bool, Option<(usize, Mapping)>) {
+        let Some(table) = MODES.iter().position(|&m| m == mode) else {
+            return (false, None);
+        };
+        let table = &self.maps.tables[table];
+        let longer = table
+            .range(keys.to_vec()..)
+            .take_while(|(from, _)| from.starts_with(keys))
+            .any(|(from, _)| from.len() > keys.len());
+        let ends = (1..=keys.len()).rev();
+        let found = ends
+            .filter(|&n| whole(keys, n))
+            .find_map(|n| Some((n, table.get(&keys[..n])?.clone())));
+        (longer, found)
+    }
+
+    /// What a word is short for: in insert mode, or on the command line.
+    pub fn abbreviation(&self, command: bool, word: &[u8]) -> Option<Mapping> {
+        self.maps.short[usize::from(command)].get(word).cloned()
+    }
+
+    pub(crate) fn map_command(
+        &mut self,
+        how: MapCommand,
+        args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        const TABLE: &str = "No such mode";
+        let mut s = args.trim_ascii_start();
+        while s.starts_with(b"<") && !how.short {
+            let end = s.iter().position(|&b| b == b'>').map_or(0, |at| at + 1);
+            match &s[..end].to_ascii_lowercase()[..] {
+                b"<silent>" | b"<nowait>" | b"<special>" => s = s[end..].trim_ascii_start(),
+                b"<expr>" => return Err("<expr> needs Vim's script language, which is not here"),
+                b"<buffer>" | b"<unique>" | b"<script>" => {
+                    return Err("<buffer>, <unique>, and <script> are not available");
+                }
+                _ => break,
+            }
+        }
+        let place = |mode: &u8| {
+            if how.short {
+                Some(usize::from(*mode == b'c'))
+            } else {
+                MODES.iter().position(|m| m == mode)
+            }
+        };
+        let places: Vec<usize> = how.modes.iter().filter_map(place).collect();
+        let end = s.iter().position(|b| matches!(b, b' ' | b'\t'));
+        let (from, to) = s.split_at(end.unwrap_or(s.len()));
+        let (from, to) = (self.maps.keys(from), to.trim_ascii_start());
+        let keys = Mapping {
+            keys: self.maps.keys(to),
+            again: how.again,
+        };
+        let tables = if how.short {
+            &mut self.maps.short[..]
+        } else {
+            &mut self.maps.tables[..]
+        };
+        if how.clear {
+            for place in places {
+                tables[place].clear();
+            }
+            return Ok(());
+        }
+        if how.remove {
+            let mut known = false;
+            for &place in &places {
+                let table = tables.get_mut(place).ok_or(TABLE)?;
+                known |= table.remove(&from).is_some();
+            }
+            if !known {
+                // The name can also have become its keys as it was typed.
+                for &place in &places {
+                    let before = tables[place].len();
+                    tables[place].retain(|_, to| to.keys != from);
+                    known |= tables[place].len() < before;
+                }
+            }
+            return match (known, how.short) {
+                (true, _) => Ok(()),
+                (false, false) => Err("No such mapping"),
+                (false, true) => Err("No such abbreviation"),
+            };
+        }
+        if to.is_empty() {
+            return self.show_maps(how, &places, &from, out);
+        }
+        for place in places {
+            tables[place].insert(from.clone(), keys.clone());
+        }
+        Ok(())
+    }
+
+    fn show_maps(
+        &self,
+        how: MapCommand,
+        places: &[usize],
+        start: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let tables = if how.short {
+            &self.maps.short[..]
+        } else {
+            &self.maps.tables[..]
+        };
+        let names = if how.short { &b"ic"[..] } else { MODES };
+        let mut lines: BTreeMap<(&[u8], Vec<u8>, bool), Vec<u8>> = BTreeMap::new();
+        for &place in places {
+            for (from, to) in &tables[place] {
+                if from.starts_with(start) {
+                    let key = (&from[..], shown(&to.keys), to.again);
+                    lines.entry(key).or_default().push(names[place]);
+                }
+            }
+        }
+        if lines.is_empty() {
+            let what: &[u8] = if how.short {
+                b"No abbreviation found\n"
+            } else {
+                b"No mapping found\n"
+            };
+            return out.write_all(what).map_err(|_| WRITE);
+        }
+        for ((from, to, again), modes) in lines {
+            let modes = match &modes[..] {
+                b"nvo" => &b""[..],
+                b"ic" => &b"!"[..],
+                modes => modes,
+            };
+            let mut line = modes.to_vec();
+            line.resize(3, b' ');
+            line.extend(shown(from));
+            line.resize(line.len().max(15), b' ');
+            line.extend(if again { &b" "[..] } else { b"* " });
+            line.extend(to);
+            line.push(b'\n');
+            out.write_all(&seen(&line)).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    /// :let, which sets what <Leader> stands for and nothing else.
+    pub(crate) fn let_leader(&mut self, args: &[u8]) -> Result<()> {
+        const SCRIPT: &str = "Vim's script language is not here";
+        let (name, value) = args
+            .iter()
+            .position(|&b| b == b'=')
+            .map(|at| (args[..at].trim_ascii(), args[at + 1..].trim_ascii()))
+            .ok_or(SCRIPT)?;
+        let which = match name.strip_prefix(b"g:").unwrap_or(name) {
+            b"mapleader" => 0,
+            b"maplocalleader" => 1,
+            _ => return Err(SCRIPT),
+        };
+        let quote = *value.first().ok_or(SCRIPT)?;
+        let text = value
+            .get(1..value.len().saturating_sub(1))
+            .filter(|_| {
+                matches!(quote, b'"' | b'\'') && value.len() > 1 && value.ends_with(&[quote])
+            })
+            .ok_or(SCRIPT)?;
+        // Between double quotes a backslash starts a special character: "\<Space>" or "\\".
+        let mut plain = Vec::new();
+        let mut rest = text;
+        while let Some((&b, tail)) = rest.split_first() {
+            rest = tail;
+            if quote == b'"' && b == b'\\' {
+                if let Some((&next, after)) = tail.split_first().filter(|(b, _)| **b != b'<') {
+                    plain.push(next);
+                    rest = after;
+                }
+                continue;
+            }
+            plain.push(b);
+        }
+        self.maps.leaders[which] = Some(if quote == b'"' {
+            self.maps.keys(&plain)
+        } else {
+            plain
+        });
+        Ok(())
+    }
+}
+
+/// Whether a piece of encoded keys can end at a place, and not inside a special key.
+fn whole(keys: &[u8], at: usize) -> bool {
+    let mut end = 0;
+    while end < at {
+        end += if keys[end] == 0x80 { 3 } else { 1 };
+    }
+    end == at
+}

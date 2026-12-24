@@ -3,6 +3,7 @@
 //! 8446 section 4.2.10). So the handshake waits until the request, and as much
 //! of its body as fits, is there to go with it.
 use super::*;
+use crate::body::Body;
 use crate::connect::{Stream, Wire};
 use crate::report::Report;
 use crate::tls::{self, Early, Peer, Sessions, Side, Terms};
@@ -28,7 +29,7 @@ pub(crate) struct Ahead {
 /// The header of a request, and the body if all of it goes ahead.
 struct Said {
     header: Vec<u8>,
-    body: Option<Vec<u8>>,
+    body: Option<Body>,
 }
 /// How the handshake ended, and how many bytes the server took ahead of it, or
 /// refused, which is less than 0.
@@ -63,9 +64,9 @@ impl Ahead {
         *held(&self.said) = Some(Said { header, body: None });
     }
     /// The same for a body that goes ahead in whole.
-    pub(crate) fn add(&self, body: &[u8]) {
+    pub(crate) fn add(&self, body: &Body) {
         if let Some(said) = &mut *held(&self.said) {
-            said.body = Some(body.to_vec());
+            said.body = Some(body.clone());
         }
     }
     fn show(&self) {
@@ -92,11 +93,19 @@ impl Ahead {
     }
 }
 /// Show that the whole body of a request over HTTP/2 went out.
-pub(crate) fn loaded(body: &[u8]) {
-    if !body.is_empty() {
-        trace::sent(body);
-    }
+pub(crate) fn loaded(body: &Body) {
     let count = body.len();
+    let (mut at, mut room) = (0, Vec::new());
+    // A file comes again in pieces, and without a dump, the first one tells enough.
+    while trace::on() && at < count && (at == 0 || trace::dumps()) {
+        match body.piece(at, usize::MAX, &mut room) {
+            Ok(bytes) if !bytes.is_empty() => {
+                trace::sent(bytes);
+                at += bytes.len() as u64;
+            }
+            _ => break,
+        }
+    }
     trace::info(&format!("upload completely sent off: {count} bytes"));
 }
 

@@ -18,24 +18,6 @@ fn skip(input: &mut impl Read, n: u64, work: &mut Work) -> io::Result<()> {
 }
 
 pub fn unzip(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) -> io::Result<Stats> {
-    read_zip(input, out, work, false)
-}
-
-/// funzip stops after the first payload and its data descriptor.
-pub fn first_member(
-    input: &mut impl BufRead,
-    out: &mut impl Write,
-    work: &mut Work,
-) -> io::Result<Stats> {
-    read_zip(input, out, work, true)
-}
-
-fn read_zip(
-    input: &mut impl BufRead,
-    out: &mut impl Write,
-    work: &mut Work,
-    first_only: bool,
-) -> io::Result<Stats> {
     let h = read::<30>(input)?;
     if long(&h, 0) != 0x04034b50 {
         return Err(corrupt());
@@ -65,10 +47,8 @@ fn read_zip(
     let mut payload = input.by_ref().take(u64::MAX);
     match method {
         8 => inflate::Inflater::new().inflate(&mut payload, &mut checked, WINDOW, work)?,
-        // funzip can use matching local lengths to delimit stored data.
-        // Verify the following descriptor against the bytes actually read.
-        // gzip's single-file conversion rejects stored descriptors.
-        0 if (!descriptor || first_only) && length == compressed => {
+        // Nothing delimits stored data in front of a descriptor.
+        0 if !descriptor && length == compressed => {
             work.charge(length.into())?;
             if io::copy(&mut payload.by_ref().take(length.into()), &mut checked)?
                 != u64::from(length)
@@ -84,18 +64,6 @@ fn read_zip(
         if crc == 0x08074b50 {
             crc = u32::from_le_bytes(read(input)?);
         }
-        // APPNOTE §§4.3.9 and 4.5.3. A streamed ZIP64 local header
-        // reserves both sizes. funzip must consume both 64-bit fields
-        // before looking for the next local signature.
-        if first_only && compressed == u32::MAX && length == u32::MAX {
-            let packed = u64::from_le_bytes(read(input)?);
-            let size = u64::from_le_bytes(read(input)?);
-            if packed != consumed || size != checked.stats.size {
-                return Err(corrupt());
-            }
-            checked.stats.verify(crc, size as u32)?;
-            return Ok(checked.stats);
-        }
         // gzip 1.13 interprets a streaming descriptor as 32-bit even
         // with ZIP64 sentinels (gzip/suite/inputs/zip.in).
         let fields = read::<8>(input)?;
@@ -105,9 +73,6 @@ fn read_zip(
     checked.stats.verify(crc, length)?;
     if u64::from(compressed) != consumed {
         return Err(corrupt());
-    }
-    if first_only {
-        return Ok(checked.stats);
     }
     let multiple = || invalid("has more than one entry -- unchanged");
     let signature = u32::from_le_bytes(read(input)?);

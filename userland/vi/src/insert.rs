@@ -53,6 +53,8 @@ struct Quote {
     radix: u32,
     digits: usize,
     value: u32,
+    /// Whether a digit came, and not only the letter before them.
+    given: bool,
 }
 
 impl Quote {
@@ -85,6 +87,7 @@ impl Quote {
             return false;
         }
         self.value = value;
+        self.given = true;
         self.digits += 1;
         true
     }
@@ -103,6 +106,11 @@ impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
     pub(crate) fn quoting(&self) -> bool {
         self.quote.is_some() || self.register.is_some()
+    }
+    /// The key that waits for the next one: Ctrl-V, or Ctrl-R.
+    pub(crate) fn waiting(&self) -> Option<u8> {
+        let register = self.register.map(|_| 18);
+        self.quote.as_ref().map(|_| 22).or(register)
     }
     pub(crate) fn replacing(&self) -> bool {
         self.replace
@@ -233,12 +241,17 @@ impl Visual {
     }
 
     fn smart(&self) -> bool {
-        self.editor.flag("smartindent") && self.editor.flag("autoindent")
+        self.editor.flag("smartindent") && self.indents()
+    }
+
+    /// Whether a new line starts with the indent of the one it comes from.
+    fn indents(&self) -> bool {
+        self.editor.flag("autoindent") || self.editor.flag("smartindent")
     }
 
     /// The indent of a new line next to this text, and with `below` after it.
     fn indent_after(&self, line: &[u8], below: bool) -> Vec<u8> {
-        if !self.editor.flag("autoindent") {
+        if !self.indents() {
             return vec![];
         }
         let blanks = line.iter().take_while(|b| blank(b)).count();
@@ -415,7 +428,7 @@ impl Visual {
 
     /// Say why a key does nothing, and stay in insert mode.
     fn refuse(&mut self, why: &str) -> Result<()> {
-        self.message = why.as_bytes().to_vec();
+        self.say(why);
         self.alert = self.editor.flag("errorbells");
         Ok(())
     }
@@ -456,7 +469,7 @@ impl Visual {
                 return Ok(());
             }
         }
-        let number = quote.radix > 0;
+        let number = quote.given;
         if number {
             let text = quote.text()?;
             self.wrap(&text)?;
@@ -607,8 +620,8 @@ impl Visual {
         }
         let margin = self.editor.num("wrapmargin");
         let limit = match self.editor.num("textwidth") {
-            0 if margin == 0 || self.cols <= margin => return Ok(()),
-            0 => self.cols - margin,
+            0 if margin == 0 || self.width() <= margin => return Ok(()),
+            0 => self.width() - margin,
             width => width,
         };
         loop {
@@ -633,7 +646,7 @@ impl Visual {
             }
             let Some(at) = found else { return Ok(()) };
             let mut after = at + line[at..].iter().take_while(|b| blank(b)).count();
-            if !self.editor.flag("autoindent") {
+            if !self.indents() {
                 after = after.min(p.col);
             }
             let indent = self.indent_after(&line[..at], true);
@@ -661,7 +674,7 @@ impl Visual {
         if indented && head.iter().all(blank) {
             head = b"";
         }
-        if self.editor.flag("autoindent") {
+        if self.indents() {
             tail = &tail[tail.iter().take_while(|b| blank(b)).count()..];
         }
         let lines = vec![
@@ -745,7 +758,7 @@ impl Visual {
         let line = self.line(p.row);
         let limit = if start.row == p.row && start.col < p.col {
             start.col
-        } else if !one && (start.row < p.row || self.editor.flag("autoindent")) {
+        } else if !one && (start.row < p.row || self.indents()) {
             // The indent of a new line was not typed.
             let blanks = line.iter().take_while(|b| blank(b)).count();
             if blanks < p.col {
@@ -843,11 +856,12 @@ impl Visual {
             start -= 1;
         }
         let name = line[start..p.col].to_vec();
-        if let Some(value) = self.editor.abbreviation(&name) {
+        if let Some(mapping) = self.editor.abbreviation(false, &name) {
             self.erase(Pos::new(p.row, start), p)?;
             self.insertion.forget(&name);
-            self.insert(&value)?;
-            self.insertion.typed.extend_from_slice(&value);
+            let text: Vec<u8> = mapping.keys;
+            let lines = text.iter().map(|&b| if b == b'\r' { b'\n' } else { b });
+            self.type_text(&lines.collect::<Vec<u8>>())?;
         }
         Ok(())
     }
@@ -862,7 +876,7 @@ impl Visual {
         if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
         }
-        let indents = self.editor.flag("autoindent") || self.editor.num("softtabstop") > 0;
+        let indents = self.indents() || self.editor.num("softtabstop") > 0;
         let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
         let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
         if copies > 0 && plain && (!text.is_empty() || self.insertion.open) {
@@ -899,6 +913,10 @@ impl Visual {
             }
         }
         let _ = self.editor.buffer.mark(b'^', self.pos.row, self.pos.col);
+        let start = self.insertion.start.min(self.pos);
+        self.editor
+            .buffer
+            .span((start.row, start.col), (self.pos.row, self.pos.col));
         if !text.is_empty() {
             self.insertion.last = text;
         }
@@ -911,7 +929,7 @@ impl Visual {
     fn trim_indent(&mut self) -> Result<()> {
         let p = self.pos;
         if std::mem::take(&mut self.insertion.indented)
-            && self.editor.flag("autoindent")
+            && self.indents()
             && self.line(p.row).iter().all(blank)
         {
             self.erase(Pos::new(p.row, 0), Pos::new(p.row, self.line(p.row).len()))?;

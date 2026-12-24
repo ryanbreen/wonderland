@@ -160,7 +160,7 @@ class ReleasePageTest(unittest.TestCase):
         cells, met = measured("ex", ["-s", "-v"])
         self.assertFalse(met)
         self.assertEqual(cells[2:4], ["0/1", "2/3"])
-        self.assertEqual(measured("vi", [])[0][3], "0/10")
+        self.assertEqual(measured("vi", [])[0][3], "0/11")
         measured("chown", ["--from"])
         self.assertEqual(measured("chgrp", ["@group"])[0][2], "1/2")
         measured("readlink", ["-e", "-m"])

@@ -315,8 +315,15 @@ impl Door {
             ..Pass::default()
         })
     }
-    /// Take a refusal, and tell whether another request can do better.
-    pub(crate) fn refused(&mut self, shake: &mut Handshake, url: &Url, reply: &Response) -> bool {
+    /// Take a refusal, and tell whether another request can do better. `lasts` tells whether
+    /// the connection takes one.
+    pub(crate) fn refused(
+        &mut self,
+        shake: &mut Handshake,
+        url: &Url,
+        reply: &Response,
+        lasts: bool,
+    ) -> bool {
         if self.open || !self.covers(url) {
             return false;
         }
@@ -338,7 +345,7 @@ impl Door {
         if self.ntlm {
             let step = token.as_ref().is_some_and(|token| shake.refused(token));
             // The handshake is about the connection, which has to stay.
-            if step && token.is_some_and(|token| !token.is_empty()) && !reply.lasts() {
+            if step && token.is_some_and(|token| !token.is_empty()) && !lasts {
                 trace::info("Connection closure while negotiating auth (HTTP 1.0?)");
                 return false;
             }

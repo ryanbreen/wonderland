@@ -8,8 +8,10 @@ cursor a known place.
 [`../tests/keys.tsv`](../tests/keys.tsv) holds thousands of commands with what Vim leaves:
 the text, the cursor, and the register. `cargo test -p vi` compares them all.
 [`../tests/keys.py`](../tests/keys.py) records them, and its `--all` option records every
-combination of operator, motion, count, and place. It lists the few commands that vi
-answers differently on purpose, and vi's manual page names them.
+combination of operator, motion, count, and place.
+[`../tests/typed.tsv`](../tests/typed.tsv) has the cases with texts of their own, among them
+patterns, :s, :g, :sort, mappings, macros, gq, and the marks that a command leaves. keys.py
+lists the few commands that vi answers differently on purpose, and vi's manual page names them.
 
 These cases have expectations that Vim did not give:
 

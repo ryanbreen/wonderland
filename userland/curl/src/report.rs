@@ -291,9 +291,11 @@ impl Report {
             (name, value.trim_ascii())
         })
     }
-    /// Those that a server sent. A file only has fields to count.
+    /// Those that a server sent. A file only has fields to count, and the
+    /// reference counts those of RTSP too, but does not show them.
     fn told(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
-        self.fields().filter(|_| self.scheme != Some("file"))
+        self.fields()
+            .filter(|_| !matches!(self.scheme, Some("file" | "rtsp")))
     }
     fn value(&self, name: &str) -> Option<Value> {
         if let Some(name) = name.strip_prefix("url.") {

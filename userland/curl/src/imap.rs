@@ -558,7 +558,7 @@ fn append(this: &mut Try, url: &Url, talk: &mut Talk) -> Result<Result<()>> {
     if place.folder.is_empty() {
         return Err(failed(3, "Cannot APPEND without a mailbox.".into()));
     }
-    let bytes = &body.bytes;
+    let bytes = body.bytes.whole()?;
     if this.put && body.asks {
         let text = "Cannot APPEND with unknown input file size";
         return Err(failed(25, text.into()));
