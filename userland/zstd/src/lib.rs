@@ -90,14 +90,11 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     if o.display >= 3 {
         eprintln!("{}", bu_diag::version_line(name, version));
     }
-    let trace = match &o.trace {
-        Some(path) => Some(report::Trace::new(path, version).map_err(|e| {
-            let reason = format!(": {}\n", bu_diag::file_error(&e));
-            refuse(1, [b"zstd: ", path.as_bytes(), reason.as_bytes()].concat())
-        })?),
-        None => None,
-    };
-    Ok(convert::Run::new(&o, dictionary, trace).all(&files))
+    let mut run = convert::Run::new(&o, dictionary);
+    if let Some(path) = &o.trace {
+        run.trace(path, version, &files)?;
+    }
+    Ok(run.all(&files))
 }
 
 fn warn(o: &Options, file: &OsStr, end: &str) {
