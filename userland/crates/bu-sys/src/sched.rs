@@ -86,13 +86,7 @@ pub fn getattr(pid: u32) -> io::Result<SchedAttr> {
 
 /// sched_setattr(2); a `pid` of 0 is the caller.
 pub fn setattr(pid: u32, attr: &SchedAttr) -> io::Result<()> {
-    host::sched_setattr(
-        pid,
-        &SchedAttr {
-            size: SIZE,
-            ..*attr
-        },
-    )
+    host::sched_setattr(pid, &SchedAttr { size: SIZE, ..*attr })
 }
 
 #[cfg(target_os = "linux")]
@@ -126,41 +120,20 @@ mod host {
         // SAFETY: only GET writes, one 64-bit cookie at an exclusive borrow
         // that lives through the call; the other operations take null.
         result(c_long::from(unsafe {
-            prctl(
-                62,
-                c_ulong::from(op),
-                c_ulong::from(pid),
-                scope as c_ulong,
-                address,
-            )
+            prctl(62, c_ulong::from(op), c_ulong::from(pid), scope as c_ulong, address)
         }))
     }
 
     pub fn sched_getattr(pid: u32, attr: &mut SchedAttr) -> io::Result<()> {
         // SAFETY: the kernel writes at most SIZE bytes, the whole of the
         // exclusively borrowed structure, whose fields admit any bits.
-        result(unsafe {
-            syscall(
-                GETATTR,
-                c_long::from(pid),
-                attr as *mut SchedAttr,
-                c_long::from(SIZE),
-                0 as c_long,
-            )
-        })
+        result(unsafe { syscall(GETATTR, c_long::from(pid), attr as *mut SchedAttr, c_long::from(SIZE), 0 as c_long) })
     }
 
     pub fn sched_setattr(pid: u32, attr: &SchedAttr) -> io::Result<()> {
         // SAFETY: the kernel reads the SIZE bytes the structure's own size
         // field gives, from a borrow that lives through the call.
-        result(unsafe {
-            syscall(
-                SETATTR,
-                c_long::from(pid),
-                attr as *const SchedAttr,
-                0 as c_long,
-            )
-        })
+        result(unsafe { syscall(SETATTR, c_long::from(pid), attr as *const SchedAttr, 0 as c_long) })
     }
 }
 
@@ -194,31 +167,19 @@ mod host {
         let address = cookie.map_or(0, |c| c as *mut u64 as u64);
         // SAFETY: only GET writes, one 64-bit cookie at an exclusive borrow
         // that lives through the call; the other operations take 0.
-        result(unsafe {
-            raw::syscall5(nr::PRCTL, 62, op.into(), pid.into(), scope as u64, address)
-        })
+        result(unsafe { raw::syscall5(nr::PRCTL, 62, op.into(), pid.into(), scope as u64, address) })
     }
 
     pub fn sched_getattr(pid: u32, attr: &mut SchedAttr) -> io::Result<()> {
         // SAFETY: the kernel writes at most SIZE bytes, the whole of the
         // exclusively borrowed structure, whose fields admit any bits.
-        result(unsafe {
-            raw::syscall4(
-                nr::GETATTR,
-                pid.into(),
-                attr as *mut SchedAttr as u64,
-                SIZE.into(),
-                0,
-            )
-        })
+        result(unsafe { raw::syscall4(nr::GETATTR, pid.into(), attr as *mut SchedAttr as u64, SIZE.into(), 0) })
     }
 
     pub fn sched_setattr(pid: u32, attr: &SchedAttr) -> io::Result<()> {
         // SAFETY: the kernel reads the SIZE bytes the structure's own size
         // field gives, from a borrow that lives through the call.
-        result(unsafe {
-            raw::syscall3(nr::SETATTR, pid.into(), attr as *const SchedAttr as u64, 0)
-        })
+        result(unsafe { raw::syscall3(nr::SETATTR, pid.into(), attr as *const SchedAttr as u64, 0) })
     }
 }
 

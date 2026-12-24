@@ -36,7 +36,6 @@ pub mod errno;
 mod file_status;
 #[cfg(target_os = "linux")]
 pub use file_status::birth_time;
-pub mod acl;
 pub mod handlers;
 pub mod icmp;
 pub mod icmp6;
@@ -46,6 +45,7 @@ pub mod loopdev;
 pub mod namespace;
 pub mod netcfg;
 pub mod nis;
+pub mod acl;
 pub mod persona;
 pub mod privilege;
 pub mod procctl;
@@ -81,12 +81,12 @@ mod residency;
 pub use residency::resident_pages;
 mod scratch;
 pub mod screen;
+pub mod storage;
 pub mod server;
 pub mod sha;
 pub mod shell;
 pub mod socket;
 mod stdio;
-pub mod storage;
 #[cfg(target_os = "macos")]
 mod trust;
 #[cfg(target_os = "macos")]
@@ -272,7 +272,11 @@ pub fn nonblocking(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
 
 /// Set and clear status flags of an open file, such as O_APPEND. The result
 /// holds those it has afterward: a system may leave out one that it lacks.
-pub fn change_status(fd: std::os::fd::BorrowedFd<'_>, set: i32, clear: i32) -> io::Result<i32> {
+pub fn change_status(
+    fd: std::os::fd::BorrowedFd<'_>,
+    set: i32,
+    clear: i32,
+) -> io::Result<i32> {
     use std::os::fd::AsRawFd;
     let fd = fd.as_raw_fd();
     let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
@@ -321,11 +325,7 @@ pub fn reboot_probe() -> i64 {
 pub fn watchdog_ioctl(fd: std::os::fd::BorrowedFd<'_>, timeout: Option<i32>) -> io::Result<i32> {
     use std::os::fd::AsRawFd;
     let mut seconds = timeout.unwrap_or_default();
-    let request: u64 = if timeout.is_some() {
-        0xc0045706
-    } else {
-        0x80045705
-    };
+    let request: u64 = if timeout.is_some() { 0xc0045706 } else { 0x80045705 };
     #[cfg(target_os = "breenix")]
     {
         use libbreenix::syscall::{nr, raw};

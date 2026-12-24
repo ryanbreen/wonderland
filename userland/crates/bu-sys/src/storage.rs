@@ -90,9 +90,9 @@ fn control<T>(file: &File, request: Request<T>, object: &mut T) -> io::Result<()
     {
         // SAFETY: the pointer is to a live, exclusive object of the type that
         // the request has in the list above, so the kernel stays inside it.
-        let ret =
-            unsafe { raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request.0, arg as u64) }
-                as i64;
+        let ret = unsafe {
+            raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request.0, arg as u64)
+        } as i64;
         if ret < 0 {
             return Err(io::Error::from_raw_os_error(-ret as i32));
         }
@@ -161,10 +161,10 @@ mod bsd {
 /// The three flags the host keeps in st_flags, as inode flags.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn flags(file: &File) -> io::Result<u32> {
-    #[cfg(target_os = "freebsd")]
-    use std::os::freebsd::fs::MetadataExt;
     #[cfg(target_os = "macos")]
     use std::os::macos::fs::MetadataExt;
+    #[cfg(target_os = "freebsd")]
+    use std::os::freebsd::fs::MetadataExt;
     let st = file.metadata()?.st_flags() as bsd::Word;
     let mut out = 0;
     for (host, inode) in [
@@ -183,10 +183,10 @@ pub fn flags(file: &File) -> io::Result<u32> {
 /// flags are used, since clearing a system flag can need single-user mode.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn set_flags(file: &File, flags: u32) -> io::Result<()> {
-    #[cfg(target_os = "freebsd")]
-    use std::os::freebsd::fs::MetadataExt;
     #[cfg(target_os = "macos")]
     use std::os::macos::fs::MetadataExt;
+    #[cfg(target_os = "freebsd")]
+    use std::os::freebsd::fs::MetadataExt;
     if flags & !(flag::NODUMP | flag::IMMUTABLE | flag::APPEND) != 0 {
         return Err(io::Error::from_raw_os_error(bsd::EOPNOTSUPP));
     }
@@ -321,11 +321,7 @@ pub fn map_extents(
 
 /// The same map from ext4's extent status cache (filefrag -E), a request
 /// with FIEMAP's layout.
-pub fn map_status_cache(
-    file: &File,
-    start: u64,
-    count: u32,
-) -> io::Result<(u32, u32, Vec<Extent>)> {
+pub fn map_status_cache(file: &File, start: u64, count: u32) -> io::Result<(u32, u32, Vec<Extent>)> {
     fiemap(file, EXT4_IOC_GET_ES_CACHE, start, 0, count)
 }
 
@@ -444,13 +440,7 @@ struct BlkpgPartition {
 
 /// Ask the kernel to add, delete, or resize partition `number` of the disk
 /// open as `disk`, with its start and length in bytes (ignored by Delete).
-pub fn partition(
-    disk: &File,
-    op: Partition,
-    number: i32,
-    start: i64,
-    length: i64,
-) -> io::Result<()> {
+pub fn partition(disk: &File, op: Partition, number: i32, start: i64, length: i64) -> io::Result<()> {
     let mut part = BlkpgPartition {
         start,
         length,
@@ -533,11 +523,8 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
 #[cfg(target_os = "macos")]
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     extern "C" {
-        fn renamex_np(
-            old: *const std::ffi::c_char,
-            new: *const std::ffi::c_char,
-            flags: u32,
-        ) -> i32;
+        fn renamex_np(old: *const std::ffi::c_char, new: *const std::ffi::c_char, flags: u32)
+            -> i32;
     }
     const RENAME_SWAP: u32 = 2;
     // SAFETY: both terminated names outlive the call, which only reads them.
@@ -552,8 +539,13 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     use std::ffi::c_char;
     extern "C" {
-        fn renameat2(from: i32, old: *const c_char, to: i32, new: *const c_char, flags: u32)
-            -> i32;
+        fn renameat2(
+            from: i32,
+            old: *const c_char,
+            to: i32,
+            new: *const c_char,
+            flags: u32,
+        ) -> i32;
     }
     const AT_FDCWD: i32 = -100;
     const AT_RENAME_EXCHANGE: u32 = 2;

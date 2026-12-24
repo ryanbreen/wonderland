@@ -84,14 +84,7 @@ fn control(file: &File, request: u64, arg: &mut i32) -> io::Result<()> {
 fn control(file: &File, request: u64, arg: &mut i32) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw};
     // SAFETY: as above; the int outlives the synchronous call.
-    let ret = unsafe {
-        raw::syscall3(
-            nr::IOCTL,
-            file.as_raw_fd() as u64,
-            request,
-            arg as *mut i32 as u64,
-        )
-    } as i64;
+    let ret = unsafe { raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request, arg as *mut i32 as u64) } as i64;
     if ret < 0 {
         return Err(io::Error::from_raw_os_error(-ret as i32));
     }

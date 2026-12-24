@@ -28,15 +28,9 @@ pub const DIRECT_IO: u32 = 16;
 
 /// The libc crate's O_DIRECT, to open a backing file for direct I/O. Hosts
 /// without loop devices open it as usual.
-#[cfg(all(
-    any(target_os = "linux", target_os = "breenix"),
-    target_arch = "aarch64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "aarch64"))]
 pub const OPEN_DIRECT: i32 = 0x1_0000;
-#[cfg(all(
-    any(target_os = "linux", target_os = "breenix"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64"))]
 pub const OPEN_DIRECT: i32 = 0x4000;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub const OPEN_DIRECT: i32 = 0;
@@ -95,18 +89,8 @@ pub struct Status {
 pub fn status(device: &File) -> io::Result<Status> {
     let mut record = EMPTY;
     // SAFETY: the request writes one struct loop_info64 to the live record.
-    unsafe {
-        ioctl(
-            device.as_fd(),
-            LOOP_GET_STATUS64,
-            &mut record as *mut Record as usize,
-        )
-    }?;
-    let end = record
-        .file_name
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(record.file_name.len());
+    unsafe { ioctl(device.as_fd(), LOOP_GET_STATUS64, &mut record as *mut Record as usize) }?;
+    let end = record.file_name.iter().position(|&b| b == 0).unwrap_or(record.file_name.len());
     Ok(Status {
         device: record.device,
         inode: record.inode,
@@ -155,14 +139,7 @@ pub fn attach(device: &File, backing: &File, setup: &Setup) -> io::Result<()> {
     };
     // SAFETY: the request reads one live struct loop_config. The kernel takes
     // its own reference to the backing file.
-    unsafe {
-        ioctl(
-            device.as_fd(),
-            LOOP_CONFIGURE,
-            &config as *const Config as usize,
-        )
-    }
-    .map(drop)
+    unsafe { ioctl(device.as_fd(), LOOP_CONFIGURE, &config as *const Config as usize) }.map(drop)
 }
 
 /// Detach the backing file: LOOP_CLR_FD. A device in use detaches when its

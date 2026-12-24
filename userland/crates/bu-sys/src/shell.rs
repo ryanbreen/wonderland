@@ -99,11 +99,7 @@ pub fn fork() -> io::Result<Fork> {
 /// Replace the process. Std's exec would also reset the signal mask and
 /// SIGPIPE. This returns only on failure.
 pub fn execute(path: &CStr, args: &[CString], env: &[CString]) -> io::Error {
-    replace_program(
-        path,
-        &Strings::new(args.to_vec()),
-        &Strings::new(env.to_vec()),
-    )
+    replace_program(path, &Strings::new(args.to_vec()), &Strings::new(env.to_vec()))
 }
 
 /// Terminated strings with the null-terminated array of pointers to them that
@@ -116,15 +112,8 @@ struct Strings {
 }
 impl Strings {
     fn new(owned: Vec<CString>) -> Self {
-        let pointers = owned
-            .iter()
-            .map(|s| s.as_ptr())
-            .chain([ptr::null()])
-            .collect();
-        Self {
-            pointers,
-            _owned: owned,
-        }
+        let pointers = owned.iter().map(|s| s.as_ptr()).chain([ptr::null()]).collect();
+        Self { pointers, _owned: owned }
     }
 }
 
@@ -164,10 +153,7 @@ impl Environment {
         };
         Self {
             strings: Strings::new(entries.iter().filter_map(string).collect()),
-            path: entries
-                .iter()
-                .find(|(name, _)| name == "PATH")
-                .map(|(_, value)| value.clone()),
+            path: entries.iter().find(|(name, _)| name == "PATH").map(|(_, value)| value.clone()),
         }
     }
 
@@ -189,13 +175,7 @@ impl Environment {
                 .as_ref()
                 .map_or(&b"/bin:/usr/bin"[..], |path| path.as_encoded_bytes())
                 .split(|&b| b == b':')
-                .map(|dir| {
-                    if dir.is_empty() {
-                        name.to_vec()
-                    } else {
-                        [dir, b"/", name].concat()
-                    }
-                })
+                .map(|dir| if dir.is_empty() { name.to_vec() } else { [dir, b"/", name].concat() })
                 .collect(),
         };
         self.exec_first(&paths, words)
@@ -206,10 +186,7 @@ impl Environment {
     /// only on failure.
     pub fn exec_first(&self, paths: &[Vec<u8>], words: &[&std::ffi::OsStr]) -> io::Error {
         let string = |bytes: &[u8]| CString::new(bytes).map_err(io::Error::from);
-        let args: io::Result<Vec<CString>> = words
-            .iter()
-            .map(|word| string(word.as_encoded_bytes()))
-            .collect();
+        let args: io::Result<Vec<CString>> = words.iter().map(|word| string(word.as_encoded_bytes())).collect();
         let args = match args {
             Ok(args) => Strings::new(args),
             Err(e) => return e,

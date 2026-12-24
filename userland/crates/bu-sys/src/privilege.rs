@@ -34,11 +34,7 @@ const PR_CAP_AMBIENT_LOWER: usize = 3;
 const PR_SET_PTRACER: usize = 0x5961_6d61;
 
 /// ENOSYS: 38 on Linux and Breenix, and 78 on macOS and FreeBSD.
-const ENOSYS: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    38
-} else {
-    78
-};
+const ENOSYS: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 38 } else { 78 };
 
 /// A prctl(2) operation whose arguments are all integers.
 fn attribute(operation: usize, a: usize, b: usize) -> io::Result<i32> {
@@ -80,24 +76,13 @@ pub fn ambient(capability: u32) -> io::Result<bool> {
     attribute(PR_CAP_AMBIENT, PR_CAP_AMBIENT_IS_SET, capability as usize).map(|on| on != 0)
 }
 pub fn set_ambient(capability: u32, on: bool) -> io::Result<()> {
-    let change = if on {
-        PR_CAP_AMBIENT_RAISE
-    } else {
-        PR_CAP_AMBIENT_LOWER
-    };
+    let change = if on { PR_CAP_AMBIENT_RAISE } else { PR_CAP_AMBIENT_LOWER };
     attribute(PR_CAP_AMBIENT, change, capability as usize).map(drop)
 }
 /// The signal this process gets when its parent dies, or 0.
 pub fn death_signal() -> io::Result<i32> {
     let mut signal = 0i32;
-    let args = [
-        PR_GET_PDEATHSIG,
-        &mut signal as *mut i32 as usize,
-        0,
-        0,
-        0,
-        0,
-    ];
+    let args = [PR_GET_PDEATHSIG, &mut signal as *mut i32 as usize, 0, 0, 0, 0];
     // SAFETY: the operation writes one int to the live local.
     unsafe { call(number::PRCTL, args) }?;
     Ok(signal)
@@ -115,19 +100,8 @@ pub fn set_tracer(pid: i32) -> io::Result<()> {
 pub fn ids(group: bool) -> io::Result<[u32; 3]> {
     let mut ids = [0u32; 3];
     let [real, effective, saved] = &mut ids;
-    let args = [
-        real as *mut u32 as usize,
-        effective as *mut u32 as usize,
-        saved as *mut u32 as usize,
-        0,
-        0,
-        0,
-    ];
-    let number = if group {
-        number::GETRESGID
-    } else {
-        number::GETRESUID
-    };
+    let args = [real as *mut u32 as usize, effective as *mut u32 as usize, saved as *mut u32 as usize, 0, 0, 0];
+    let number = if group { number::GETRESGID } else { number::GETRESUID };
     // SAFETY: getresuid(2) and getresgid(2) write one ID to each of three
     // distinct live locals. Std does not report the IDs.
     unsafe { call(number, args) }?;
@@ -164,48 +138,22 @@ struct Header {
 
 /// The capability sets of this process.
 pub fn capabilities() -> io::Result<Capabilities> {
-    let header = Header {
-        version: CAPABILITY_VERSION_3,
-        pid: 0,
-    };
+    let header = Header { version: CAPABILITY_VERSION_3, pid: 0 };
     let mut words = [[0u32; 3]; 2];
-    let args = [
-        &header as *const Header as usize,
-        words.as_mut_ptr() as usize,
-        0,
-        0,
-        0,
-        0,
-    ];
+    let args = [&header as *const Header as usize, words.as_mut_ptr() as usize, 0, 0, 0, 0];
     // SAFETY: capget(2) reads the live 8-byte header, and version 3 writes two
     // 12-byte records to the live array.
     unsafe { call(number::CAPGET, args) }?;
     let set = |i: usize| u64::from(words[0][i]) | u64::from(words[1][i]) << 32;
-    Ok(Capabilities {
-        effective: set(0),
-        permitted: set(1),
-        inheritable: set(2),
-    })
+    Ok(Capabilities { effective: set(0), permitted: set(1), inheritable: set(2) })
 }
 
 /// Replace the capability sets of this process.
 pub fn set_capabilities(sets: Capabilities) -> io::Result<()> {
-    let header = Header {
-        version: CAPABILITY_VERSION_3,
-        pid: 0,
-    };
-    let word = |shift: u32| {
-        [sets.effective, sets.permitted, sets.inheritable].map(|set| (set >> shift) as u32)
-    };
+    let header = Header { version: CAPABILITY_VERSION_3, pid: 0 };
+    let word = |shift: u32| [sets.effective, sets.permitted, sets.inheritable].map(|set| (set >> shift) as u32);
     let words = [word(0), word(32)];
-    let args = [
-        &header as *const Header as usize,
-        words.as_ptr() as usize,
-        0,
-        0,
-        0,
-        0,
-    ];
+    let args = [&header as *const Header as usize, words.as_ptr() as usize, 0, 0, 0, 0];
     // SAFETY: capset(2) reads the live 8-byte header and, for version 3, two
     // 12-byte records from the live array.
     unsafe { call(number::CAPSET, args) }.map(drop)
@@ -252,38 +200,17 @@ pub fn filter_system_calls(program: &[Instruction]) -> io::Result<()> {
         filter: *const Instruction,
     }
     let len = u16::try_from(program.len()).map_err(|_| io::Error::from_raw_os_error(22))?;
-    let record = Program {
-        len,
-        filter: program.as_ptr(),
-    };
+    let record = Program { len, filter: program.as_ptr() };
     let program = &record as *const Program as usize;
     // SAFETY: the call reads the live record and the `len` instructions it
     // points to. The filter only makes later system calls fail, which every
     // caller in this program handles as an error.
-    let result = unsafe {
-        call(
-            number::SECCOMP,
-            [
-                SECCOMP_SET_MODE_FILTER,
-                SECCOMP_FILTER_FLAG_SPEC_ALLOW,
-                program,
-                0,
-                0,
-                0,
-            ],
-        )
-    };
+    let result = unsafe { call(number::SECCOMP, [SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, program, 0, 0, 0]) };
     match result {
         Err(e) if e.kind() == io::ErrorKind::Unsupported || e.raw_os_error() == Some(ENOSYS) => {
             const SECCOMP_MODE_FILTER: usize = 2;
             // SAFETY: as above, with the same record.
-            unsafe {
-                call(
-                    number::PRCTL,
-                    [PR_SET_SECCOMP, SECCOMP_MODE_FILTER, program, 0, 0, 0],
-                )
-            }
-            .map(drop)
+            unsafe { call(number::PRCTL, [PR_SET_SECCOMP, SECCOMP_MODE_FILTER, program, 0, 0, 0]) }.map(drop)
         }
         result => result.map(drop),
     }
@@ -458,14 +385,7 @@ impl Ruleset {
         let mut record = [0u8; 12];
         record[..8].copy_from_slice(&access.to_ne_bytes());
         record[8..].copy_from_slice(&beneath.as_raw_fd().to_ne_bytes());
-        let args = [
-            self.0.as_raw_fd() as usize,
-            LANDLOCK_RULE_PATH_BENEATH,
-            record.as_ptr() as usize,
-            0,
-            0,
-            0,
-        ];
+        let args = [self.0.as_raw_fd() as usize, LANDLOCK_RULE_PATH_BENEATH, record.as_ptr() as usize, 0, 0, 0];
         // SAFETY: the call reads the live 12-byte record.
         unsafe { call(shared::LANDLOCK_ADD_RULE, args) }.map(drop)
     }
@@ -473,13 +393,7 @@ impl Ruleset {
     /// Hold this process to the ruleset: landlock_restrict_self(2).
     pub fn enforce(&self) -> io::Result<()> {
         // SAFETY: the call takes a live descriptor and a flag word, no pointer.
-        unsafe {
-            call(
-                shared::LANDLOCK_RESTRICT_SELF,
-                [self.0.as_raw_fd() as usize, 0, 0, 0, 0, 0],
-            )
-        }
-        .map(drop)
+        unsafe { call(shared::LANDLOCK_RESTRICT_SELF, [self.0.as_raw_fd() as usize, 0, 0, 0, 0, 0]) }.map(drop)
     }
 }
 
@@ -532,9 +446,6 @@ mod tests {
     fn other_hosts_refuse() {
         assert_eq!(set_no_new_privs().unwrap_err().raw_os_error(), Some(78));
         assert_eq!(capabilities().unwrap_err().raw_os_error(), Some(78));
-        assert_eq!(
-            filter_system_calls(&[]).unwrap_err().raw_os_error(),
-            Some(78)
-        );
+        assert_eq!(filter_system_calls(&[]).unwrap_err().raw_os_error(), Some(78));
     }
 }

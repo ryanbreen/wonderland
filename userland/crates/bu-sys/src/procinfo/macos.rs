@@ -963,7 +963,10 @@ mod tests {
         assert_eq!(entry.kind, "vnode");
         use std::os::unix::fs::MetadataExt;
         let meta = file.metadata().unwrap();
-        assert_eq!((entry.device, entry.inode), (meta.dev() as u64, meta.ino()));
+        assert_eq!(
+            (entry.device, entry.inode),
+            (meta.dev() as u64, meta.ino())
+        );
         assert_eq!(entry.flags & 3, 1);
         let pipe = find(reader.as_raw_fd());
         assert_eq!(pipe.kind, "pipe");

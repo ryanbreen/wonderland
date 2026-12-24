@@ -145,11 +145,7 @@ fn request(device: &str, tunnel: &Tunnel, request: usize) -> io::Result<Tunnel> 
     let fd = unsafe { call(number::SOCKET, [2, 2 | 0x80000, 0, 0, 0, 0]) }?;
     // SAFETY: the call returned this new descriptor, so nothing else owns it.
     let socket = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-    let mut ifreq = Request {
-        name,
-        data: &mut record,
-        rest: [0; 2],
-    };
+    let mut ifreq = Request { name, data: &mut record, rest: [0; 2] };
     // SAFETY: a tunnel driver reads and writes the 52-byte record that the
     // live ifreq points to, and the kernel writes at most the 40 bytes of the
     // ifreq. The numbers are among the four above.

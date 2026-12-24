@@ -341,13 +341,7 @@ fn descriptor_of(r: &[u8], states: &HashMap<u64, i32>) -> Descriptor {
     };
     match d.kind {
         // Both ends of a pipe show the same number.
-        "pipe" => {
-            d.handle = file::ENDS
-                .map(|at| u64_at(r, at))
-                .into_iter()
-                .min()
-                .unwrap()
-        }
+        "pipe" => d.handle = file::ENDS.map(|at| u64_at(r, at)).into_iter().min().unwrap(),
         "socket" => {
             d.handle = handle(u64_at(r, file::BLOCK));
             d.inode = d.handle;
@@ -736,14 +730,7 @@ pub fn device_name(device: u64) -> Option<Vec<u8>> {
     let mut buffer = [0u8; 256];
     // SAFETY: devname_r(3) writes at most the size passed, with a terminator,
     // to the private buffer. Std has no device names.
-    unsafe {
-        devname_r(
-            device,
-            S_IFCHR,
-            buffer.as_mut_ptr().cast(),
-            buffer.len() as i32,
-        )
-    };
+    unsafe { devname_r(device, S_IFCHR, buffer.as_mut_ptr().cast(), buffer.len() as i32) };
     // An unknown device is a number after a #.
     Some(text(&buffer)).filter(|name| !name.is_empty() && !name.starts_with(b"#"))
 }
@@ -801,20 +788,14 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         assert_eq!(executable(me).unwrap(), exe.as_os_str().as_encoded_bytes());
         let cwd = std::env::current_dir().unwrap();
-        assert_eq!(
-            directories(me).unwrap().0,
-            cwd.as_os_str().as_encoded_bytes()
-        );
+        assert_eq!(directories(me).unwrap().0, cwd.as_os_str().as_encoded_bytes());
         let meta = exe.metadata().unwrap();
         let regions = regions(me).unwrap();
         assert!(regions.windows(2).all(|w| w[0].end <= w[1].start));
         assert!(regions
             .iter()
             .any(|r| (r.device, r.inode) == (meta.dev(), meta.ino()) && !r.shared));
-        assert_eq!(
-            task(99_999_999).err().unwrap().kind(),
-            io::ErrorKind::NotFound
-        );
+        assert_eq!(task(99_999_999).err().unwrap().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
@@ -862,33 +843,20 @@ mod tests {
         client.write_all(b"hello").unwrap();
         let _waiting = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let (tcp, datagram) = (
-            internet_sockets(true).unwrap(),
-            internet_sockets(false).unwrap(),
-        );
+        let (tcp, datagram) = (internet_sockets(true).unwrap(), internet_sockets(false).unwrap());
         let find = |fd: i32| {
             let d = descriptor(me, fd).unwrap();
             assert_eq!(d.kind, "socket");
-            let s = tcp
-                .iter()
-                .chain(&datagram)
-                .find(|s| s.handle == d.handle)
-                .unwrap();
+            let s = tcp.iter().chain(&datagram).find(|s| s.handle == d.handle).unwrap();
             if let Some(i) = d.internet {
-                assert_eq!(
-                    (SocketAddr::V4(i.local), SocketAddr::V4(i.peer)),
-                    (s.local, s.peer)
-                );
+                assert_eq!((SocketAddr::V4(i.local), SocketAddr::V4(i.peer)), (s.local, s.peer));
                 assert_eq!(i.state, s.state);
             }
             (s.local, s.peer, s.state, s.received)
         };
         let any = SocketAddr::from(([0, 0, 0, 0], 0));
         let server_at = listener.local_addr().unwrap();
-        assert_eq!(
-            find(udp.as_raw_fd()),
-            (udp.local_addr().unwrap(), any, 0, 0)
-        );
+        assert_eq!(find(udp.as_raw_fd()), (udp.local_addr().unwrap(), any, 0, 0));
         assert_eq!(find(listener.as_raw_fd()), (server_at, any, 1, 1));
         let ours = client.local_addr().unwrap();
         assert_eq!(find(client.as_raw_fd()), (ours, server_at, 4, 0));
@@ -947,10 +915,7 @@ mod tests {
         assert!(m.total > 0 && m.available <= m.total && m.free <= m.available);
         assert!(m.swap_free <= m.swap_total && m.shared <= m.total);
         let cpus = processor_ticks().unwrap();
-        assert_eq!(
-            cpus.len(),
-            std::thread::available_parallelism().unwrap().get()
-        );
+        assert_eq!(cpus.len(), std::thread::available_parallelism().unwrap().get());
         let p = processors().unwrap();
         assert_eq!(p.count as usize, cpus.len());
         assert!(!p.model.is_empty());

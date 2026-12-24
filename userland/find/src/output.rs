@@ -111,8 +111,7 @@ impl Output {
                         } => {
                             if *code == 'Z' {
                                 let name = e.path.as_os_str().as_bytes().diagnostic();
-                                let text =
-                                    format!("getfilecon failed: ‘{name}’: No data available");
+                                let text = format!("getfilecon failed: ‘{name}’: No data available");
                                 DIAG.error(text, 1);
                                 s.failed = true;
                             }

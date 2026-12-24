@@ -3,10 +3,10 @@
 
 #[cfg(target_os = "breenix")]
 mod breenix;
-#[cfg(target_os = "freebsd")]
-mod freebsd;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "freebsd")]
+mod freebsd;
 // The XSI calls that create and remove are the same on FreeBSD. The memory and
 // boot-time readers are macOS's own.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
@@ -14,14 +14,14 @@ mod macos;
 
 #[cfg(target_os = "breenix")]
 use breenix as backend;
-#[cfg(target_os = "breenix")]
-pub use breenix::{cpu_affinity, set_cpu_affinity};
-#[cfg(target_os = "freebsd")]
-use freebsd as backend;
 #[cfg(target_os = "linux")]
 use linux as backend;
+#[cfg(target_os = "freebsd")]
+use freebsd as backend;
 #[cfg(target_os = "macos")]
 use macos as backend;
+#[cfg(target_os = "breenix")]
+pub use breenix::{cpu_affinity, set_cpu_affinity};
 #[cfg(target_os = "macos")]
 pub use macos::{boot_time, memory};
 

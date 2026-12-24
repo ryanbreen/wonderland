@@ -80,11 +80,7 @@ pub fn acct(path: Option<&CStr>) -> Result<()> {
 }
 
 pub fn ctrl_alt_del(hard: bool) -> Result<()> {
-    let command = if hard {
-        reboot::CAD_ON
-    } else {
-        reboot::CAD_OFF
-    };
+    let command = if hard { reboot::CAD_ON } else { reboot::CAD_OFF };
     // SAFETY: the Ctrl-Alt-Del commands take the two magic numbers and a
     // command word; the fourth argument is unused and NULL.
     result(unsafe {

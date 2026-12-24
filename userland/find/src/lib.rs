@@ -686,10 +686,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.pop();
             }
             if bytes.is_empty() {
-                DIAG.error(
-                    format!("‘{label}’:{record}: invalid zero-length file name"),
-                    1,
-                );
+                DIAG.error(format!("‘{label}’:{record}: invalid zero-length file name"), 1);
                 s.failed = true;
                 continue;
             }

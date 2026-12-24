@@ -22,14 +22,7 @@ pub(crate) fn read(mib: &[i32]) -> io::Result<Vec<u8>> {
         // bytes at `old`, which is null or a private buffer of that size. A
         // null new value changes nothing.
         let status = unsafe {
-            sysctl(
-                mib.as_ptr(),
-                mib.len() as u32,
-                old,
-                len,
-                std::ptr::null(),
-                0,
-            )
+            sysctl(mib.as_ptr(), mib.len() as u32, old, len, std::ptr::null(), 0)
         };
         if status < 0 {
             return Err(io::Error::last_os_error());

@@ -60,9 +60,7 @@ fn value(mut get: impl FnMut(&mut [u8]) -> io::Result<usize>) -> io::Result<Opti
                 return Ok(Some(buf));
             }
             Err(e) if e.raw_os_error() == Some(ENODATA) => return Ok(None),
-            Err(e) if e.raw_os_error() == Some(34) && buf.len() < 1 << 20 => {
-                buf.resize(buf.len() * 4, 0)
-            }
+            Err(e) if e.raw_os_error() == Some(34) && buf.len() < 1 << 20 => buf.resize(buf.len() * 4, 0),
             Err(e) => return Err(e),
         }
     }
@@ -221,10 +219,7 @@ impl Held {
             format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(file)).into()
         });
         #[cfg(not(target_os = "linux"))]
-        Ok(Held {
-            file: entry.open_read(follow, directory)?,
-            name: None,
-        })
+        Ok(Held { file: entry.open_read(follow, directory)?, name: None })
     }
 
     #[cfg(target_os = "linux")]
@@ -239,16 +234,9 @@ impl Held {
             let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
             matches!((std::fs::metadata(name), file.metadata()), (Ok(a), Ok(b)) if id(&a) == id(&b))
         };
-        let root = crate::Entry {
-            parent: None,
-            name: Path::new("/"),
-        }
-        .pin(true, true);
+        let root = crate::Entry { parent: None, name: Path::new("/") }.pin(true, true);
         if !root.is_ok_and(|root| leads_to(&name(&root), &root)) {
-            return Ok(Held {
-                file: entry.open_read(follow, directory)?,
-                name: None,
-            });
+            return Ok(Held { file: entry.open_read(follow, directory)?, name: None });
         }
         let file = entry.pin(follow, directory)?;
         if file.metadata()?.is_symlink() {
@@ -256,14 +244,9 @@ impl Held {
         }
         let name = name(&file);
         if !leads_to(&name, &file) {
-            return Err(io::Error::other(
-                "Cannot use the open file through /proc/self/fd",
-            ));
+            return Err(io::Error::other("Cannot use the open file through /proc/self/fd"));
         }
-        Ok(Held {
-            file,
-            name: Some(name),
-        })
+        Ok(Held { file, name: Some(name) })
     }
 
     pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
@@ -347,10 +330,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bu-sys-held-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let report = dir.join("report");
-        let entry = crate::Entry {
-            parent: None,
-            name: &report,
-        };
+        let entry = crate::Entry { parent: None, name: &report };
         // Whether handles can be used by name at all, and whether the
         // file's own handle can.
         for (names, own) in [(false, false), (true, false), (true, true)] {
@@ -361,11 +341,7 @@ mod tests {
                 // Another file takes the name as soon as the first is open.
                 let name = |file: &File| -> PathBuf {
                     if file.metadata().unwrap().ino() != first {
-                        return if names {
-                            "/".into()
-                        } else {
-                            dir.join("missing")
-                        };
+                        return if names { "/".into() } else { dir.join("missing") };
                     }
                     fs::rename(&report, dir.join("kept")).unwrap();
                     fs::write(&report, "second").unwrap();
@@ -382,23 +358,9 @@ mod tests {
             // A link is not followed unless asked, and not held itself.
             let link = dir.join("link");
             std::os::unix::fs::symlink(&report, &link).unwrap();
-            let entry = crate::Entry {
-                parent: None,
-                name: &link,
-            };
-            let error = Held::open_named(&entry, false, false, |_| {
-                if names {
-                    "/".into()
-                } else {
-                    dir.join("missing")
-                }
-            })
-            .err();
-            assert_eq!(
-                error.and_then(|e| e.raw_os_error()),
-                Some(crate::errno::ELOOP),
-                "names {names}"
-            );
+            let entry = crate::Entry { parent: None, name: &link };
+            let error = Held::open_named(&entry, false, false, |_| if names { "/".into() } else { dir.join("missing") }).err();
+            assert_eq!(error.and_then(|e| e.raw_os_error()), Some(crate::errno::ELOOP), "names {names}");
             fs::remove_file(&link).unwrap();
         }
         fs::remove_dir_all(&dir).unwrap();

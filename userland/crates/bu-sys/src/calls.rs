@@ -10,10 +10,7 @@
 //! x86_64 and aarch64.
 use std::io;
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "breenix"),
-    target_arch = "x86_64"
-))]
+#[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64"))]
 pub(crate) mod number {
     pub const IOCTL: usize = 16;
     pub const SOCKET: usize = 41;
@@ -37,10 +34,7 @@ pub(crate) mod number {
 
 /// aarch64's numbers. The architectures this crate does not run on, which
 /// only `cargo check` reaches, share them.
-#[cfg(not(all(
-    any(target_os = "linux", target_os = "breenix"),
-    target_arch = "x86_64"
-)))]
+#[cfg(not(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64")))]
 pub(crate) mod number {
     pub const IOCTL: usize = 29;
     pub const FSTATFS: usize = 44;
@@ -104,8 +98,7 @@ pub(crate) unsafe fn call(number: usize, args: [usize; 6]) -> io::Result<usize> 
     let [a, b, c, d, e, f] = args.map(|arg| arg as u64);
     // SAFETY: the caller vouches for the arguments. A call that takes fewer
     // ignores the rest.
-    let result =
-        unsafe { libbreenix::syscall::raw::syscall6(number as u64, a, b, c, d, e, f) } as i64;
+    let result = unsafe { libbreenix::syscall::raw::syscall6(number as u64, a, b, c, d, e, f) } as i64;
     if (-4095..0).contains(&result) {
         return Err(io::Error::from_raw_os_error(-result as i32));
     }
@@ -126,20 +119,11 @@ pub(crate) unsafe fn call(_: usize, _: [usize; 6]) -> io::Result<usize> {
 ///
 /// `argument` must be what the request takes: an integer, or a pointer to a
 /// live record that the kernel may read, and write when the request says so.
-pub(crate) unsafe fn ioctl(
-    file: std::os::fd::BorrowedFd<'_>,
-    request: usize,
-    argument: usize,
-) -> io::Result<usize> {
+pub(crate) unsafe fn ioctl(file: std::os::fd::BorrowedFd<'_>, request: usize, argument: usize) -> io::Result<usize> {
     use std::os::fd::AsRawFd;
     if cfg!(not(any(target_os = "linux", target_os = "breenix"))) {
         return Err(io::Error::from_raw_os_error(crate::errno::ENOTTY));
     }
     // SAFETY: the caller vouches for the argument, and the descriptor is live.
-    unsafe {
-        call(
-            number::IOCTL,
-            [file.as_raw_fd() as usize, request, argument, 0, 0, 0],
-        )
-    }
+    unsafe { call(number::IOCTL, [file.as_raw_fd() as usize, request, argument, 0, 0, 0]) }
 }

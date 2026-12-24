@@ -68,24 +68,18 @@ pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Res
     #[cfg(target_os = "linux")]
     let getxattr = if no_follow { lgetxattr } else { getxattr };
     // SAFETY: both terminated strings stay live. The kernel writes at most buf.len() bytes.
-    let read = |buf: &mut [u8]| {
-        count(unsafe {
-            getxattr(
-                path.as_ptr(),
-                name.as_ptr(),
-                if buf.is_empty() {
-                    std::ptr::null_mut()
-                } else {
-                    buf.as_mut_ptr()
-                },
-                buf.len(),
-                #[cfg(target_os = "macos")]
-                0,
-                #[cfg(target_os = "macos")]
-                no_follow.into(),
-            )
-        })
-    };
+    let read = |buf: &mut [u8]| count(unsafe {
+        getxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            if buf.is_empty() { std::ptr::null_mut() } else { buf.as_mut_ptr() },
+            buf.len(),
+            #[cfg(target_os = "macos")]
+            0,
+            #[cfg(target_os = "macos")]
+            no_follow.into(),
+        )
+    });
     super::whole(read, buf)
 }
 pub fn set(path: &Path, no_follow: bool, name: &[u8], buf: &[u8]) -> io::Result<()> {
