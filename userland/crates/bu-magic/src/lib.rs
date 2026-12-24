@@ -2,7 +2,9 @@
 //! names its specification. They are listed in docs/file-formats.md. Other input
 //! is text or `data`. Pattern files of the caller can take the place of the list.
 #![forbid(unsafe_code)]
+mod archive;
 mod compound;
+mod disk;
 mod elf;
 mod image;
 mod macho;
@@ -247,12 +249,23 @@ pub fn identify(input: &Input, tests: Tests, limits: &Limits) -> Report {
                 .or_else(|| picture::identify(head))
                 .or_else(|| video::identify(head))
                 .or_else(|| sound::identify(head))
+                .or_else(|| archive::identify(head))
+                .or_else(|| disk::identify(head))
                 .or_else(|| pe::object(start))
                 .or_else(|| picture::guess(head))
-                .or_else(|| pack::zip_behind(input)),
+                .or_else(|| pack::zip_behind(input))
+                .or_else(|| archive::zlib(head).filter(|_| text.is_none())),
         );
     }
     if tests.text {
+        // What has no type of its own is text when it can be read.
+        if let Some(only) = report.matches.first_mut() {
+            if only.mime == DATA.as_bytes()
+                && (text.is_some() || text::padded(sample, cut).is_some())
+            {
+                only.mime = b"text/plain"[..].into();
+            }
+        }
         if tests.formats && report.matches.is_empty() {
             let text = text.as_ref().filter(|_| tests.encoding);
             report.matches.extend(script::identify(head, text));

@@ -247,6 +247,21 @@ fn method(id: u16) -> String {
     name.to_owned()
 }
 
+/// The date and time words of MS-DOS, which APPNOTE section 4.4.6 uses too.
+pub fn dos_date(day: u16, time: u16) -> String {
+    const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    let month = usize::from(day >> 5 & 15).wrapping_sub(1).saturating_mul(3);
+    format!(
+        "{} {:02} {} {:02}:{:02}:{:02}",
+        MONTHS.get(month..month.saturating_add(3)).unwrap_or("?"),
+        day & 31,
+        1980 + (day >> 9),
+        time >> 11,
+        time >> 5 & 63,
+        2 * (time & 31),
+    )
+}
+
 /// APPNOTE sections 4.3.7 (local header), 4.3.12 (central directory), and
 /// 4.3.16 (end record). The directory describes the first member in full.
 pub fn zip(input: &Input) -> Option<Match> {
@@ -302,21 +317,12 @@ pub fn zip(input: &Input) -> Option<Match> {
             " OS X",
         ];
         let system = SYSTEMS.get(usize::from(word(4)? >> 8)).unwrap_or(&"");
-        // Section 4.4.6 uses the date and time words of MS-DOS.
-        let (time, day) = (word(12)?, word(14)?);
-        const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
-        let month = usize::from(day >> 5 & 15).wrapping_sub(1).saturating_mul(3);
-        let month = MONTHS.get(month..month.saturating_add(3)).unwrap_or("?");
         return Some(describe(format!(
             "Zip archive data, made by {}{system}, extract using at least {}, last modified \
-             {month} {:02} {} {:02}:{:02}:{:02}, uncompressed size {}, method={}",
+             {}, uncompressed size {}, method={}",
             version(word(4)?),
             version(word(6)?),
-            day & 31,
-            1980 + (day >> 9),
-            time >> 11,
-            time >> 5 & 63,
-            2 * (time & 31),
+            dos_date(word(14)?, word(12)?),
             le32(&entry, 24)?,
             method(word(10)?),
         )));
