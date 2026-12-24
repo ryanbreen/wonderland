@@ -389,7 +389,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         // Sections are slices of the input, in order.
         let begin = chunk.as_ptr() as usize - data.as_ptr() as usize;
         let mut delta = Cow::Borrowed(chunk);
-        let mut mode = None;
+        // The mode that the patch gives when applied forward, and in reverse.
+        let mut modes = [None; 2];
         let mut git_target = None;
         let mut file_change = None;
         let mut prefix = 0;
@@ -407,9 +408,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                     git_target = relative(Path::new(OsStr::from_bytes(name)), strip, true);
                 }
                 if let Some((bits, reverse)) = git_mode(row)? {
-                    if reverse == has("reverse") {
-                        mode = Some(bits);
-                    }
+                    modes[usize::from(reverse)] = Some(bits);
                     if row.starts_with(b"new file mode ") || row.starts_with(b"deleted file mode ")
                     {
                         file_change = Some(reverse);
@@ -418,6 +417,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 prefix += row.len();
             }
             delta = Cow::Borrowed(&chunk[prefix..]);
+            let mode = modes[usize::from(has("reverse"))];
             if delta.is_empty() && mode.is_none() && file_change.is_none() {
                 return Err(invalid(GARBAGE));
             }
@@ -744,6 +744,8 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
         }
         let mut mismatch = false;
         let mut failed = false;
+        // Whether the file took any of the patch.
+        let mut taken = true;
         let bytes = if bare {
             if creating && exists {
                 s.progress(&[b"Skipping existing file ", &shown, b"."])?;
@@ -769,6 +771,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 bu_diff::merge(&source, delta, opt.reverse, has("ignore-whitespace"), diff3)
                     .map_err(|_| invalid(GARBAGE))?;
             mismatch = merged.moved;
+            let conflict = |o: &Outcome| matches!(o, Outcome::Conflict(..));
+            taken = merged
+                .hunks
+                .iter()
+                .any(|outcomes| outcomes.is_empty() || !outcomes.iter().all(conflict));
             for (n, outcomes) in (1..).zip(&merged.hunks) {
                 let mut report = format!("Hunk #{n}");
                 let mut last = "";
@@ -834,6 +841,7 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 result.endings.clear();
             }
             let total = result.ranges.len();
+            taken = result.rejected.len() < total;
             let mut placements = result.applied.hunks.iter();
             for (i, range) in result.ranges.iter().enumerate() {
                 let n = i + 1;
@@ -1001,8 +1009,11 @@ pub(crate) fn run(p: &Parsed) -> io::Result<u8> {
                 publish(&path, &source, exists.then_some(&target), time)?;
             }
         }
-        // A mode applies also when hunks are rejected, as in the reference.
-        let mut mode = mode.filter(|_| !dest_null && (exists || !failed));
+        // The mode comes with the direction that was applied, which may not be the one
+        // asked for. One hunk is enough for it, but unlike the reference, a file that
+        // took none keeps its mode, so a refused patch cannot open a private file.
+        let mut mode =
+            modes[usize::from(opt.reverse)].filter(|_| taken && !dest_null && (exists || !failed));
         if bytes.is_empty() && (has("remove-empty-files") || dest_null && removes) && !failed {
             mode = None;
             if exists {

@@ -175,3 +175,52 @@ fn an_output_that_stays() {
     assert_eq!((status, kept.as_str()), (Some(0), "new\n"));
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The mode belongs to the direction that was applied, and to a file that took some of
+/// the patch. The reference sets one in every run here except the skipped one.
+#[test]
+fn a_mode_needs_an_applied_hunk() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("patch-mode-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let run = |delta: &str, text: Option<&str>, args: &str| {
+        let _ = fs::remove_file(root.join("f"));
+        if let Some(text) = text {
+            fs::write(root.join("f"), text).unwrap();
+            fs::set_permissions(root.join("f"), fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fs::write(root.join("delta"), format!("diff --git a/f b/f\n{delta}")).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["-p1", "-i", "delta"])
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        let mode = fs::metadata(root.join("f")).unwrap().permissions().mode();
+        mode & 0o777
+    };
+    let edit =
+        "old mode 100644\nnew mode 100755\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-old\n+new\n";
+    let made = "new file mode 100644\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+new\n";
+    let gone = "deleted file mode 100755\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n";
+    for (delta, text, args, mode) in [
+        // Nothing was applied.
+        (edit, Some("other\n"), "-f", 0o600),
+        (edit, Some("other\n"), "-R", 0o600),
+        (edit, Some("a\nnew\n"), "-N", 0o600),
+        (edit, Some("other\n"), "--merge", 0o600),
+        (made, Some("other\n"), "-f", 0o600),
+        (gone, Some("other\n"), "-f -R", 0o600),
+        // Applied as asked, or found in place.
+        (edit, Some("a\nold\n"), "", 0o755),
+        (edit, Some("a\nnew\n"), "-R", 0o644),
+        (edit, Some("a\nnew\n"), "--merge", 0o755),
+        // Turned around.
+        (edit, Some("a\nnew\n"), "-t", 0o644),
+        (edit, Some("a\nold\n"), "-t -R", 0o755),
+        (gone, None, "-t", 0o755),
+    ] {
+        assert_eq!(run(delta, text, args), mode, "{delta}{text:?} {args}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}

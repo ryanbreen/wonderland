@@ -19,8 +19,8 @@ Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
 Accept only unified, context, normal, or ed input. Git-style text patches can
-carry file modes, and a change of the mode alone needs no hunks. The mode changes even
-when hunks are rejected.
+carry file modes, and a change of the mode alone needs no hunks. The mode changes when
+some hunks are rejected, but not when all are.
 .TP
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
@@ -119,6 +119,10 @@ With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit
 status is then 1. GNU patch 2.7.6 leaves the file empty, and returns 0 when a change
 of the mode alone names a file that is not there.
+.PP
+A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
+every hunk as a conflict. GNU patch 2.7.6 sets the mode that the patch gives, which
+can let others read a private file.
 .SH EXAMPLE
 .EX
 patch --dry-run -p1 -i changes.diff
