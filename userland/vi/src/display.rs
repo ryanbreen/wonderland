@@ -7,7 +7,8 @@ use bu_lines::coded;
 use std::io::Write;
 
 // POSIX.1-2024 ex, tabstop and list. Keep status and prompts independent
-// of the representation selected for buffer lines.
+// of the representation selected for buffer lines. As in Vim, list only
+// changes how a tab and the end of a line look.
 #[derive(Clone, Copy)]
 pub(crate) struct Columns {
     tabstop: usize,
@@ -17,23 +18,6 @@ const PLAIN: Columns = Columns {
     tabstop: 8,
     list: false,
 };
-
-// POSIX ex Print (l) and the visual ^I convention described under
-// wrapmargin. Other ASCII controls use a backslash and three octal digits.
-fn list_escape(c: char) -> Option<&'static [u8]> {
-    Some(match c {
-        '\t' => b"^I",
-        '\x07' => br"\a",
-        '\x08' => br"\b",
-        '\x0b' => br"\v",
-        '\x0c' => br"\f",
-        '\r' => br"\r",
-        '\n' => br"\n",
-        '$' => br"\$",
-        '\\' => br"\\",
-        _ => return None,
-    })
-}
 
 /// How a character stands out.
 #[derive(Clone, Copy, PartialEq)]
@@ -67,8 +51,6 @@ impl Columns {
         match unit {
             _ if coded(unit).is_some() => 4,
             Unit::Scalar('\t') if !self.list => self.tabstop - col % self.tabstop,
-            Unit::Scalar(c) if self.list && list_escape(c).is_some() => 2,
-            Unit::Scalar(c) if self.list && c.is_ascii_control() => 4,
             Unit::Scalar(c) if c.is_ascii_control() => 2,
             Unit::Scalar(c) => bu_locale::wcwidth(c).max(0) as usize,
             Unit::Invalid(_) => 4,
@@ -160,15 +142,6 @@ impl Columns {
             }
             match u {
                 Unit::Scalar('\t') if !self.list => out.resize(out.len() + n, b' '),
-                Unit::Scalar(c) if self.list => {
-                    if let Some(escape) = list_escape(c) {
-                        out.extend_from_slice(escape);
-                    } else if c.is_ascii_control() {
-                        let _ = write!(out, "\\{:03o}", c as u8);
-                    } else {
-                        out.extend_from_slice(&line[i..i + u.width()]);
-                    }
-                }
                 // ASCII caret notation.
                 Unit::Scalar(c) if c.is_ascii_control() => out.extend([b'^', c as u8 ^ 0x40]),
                 _ => out.extend_from_slice(&line[i..i + u.width()]),
