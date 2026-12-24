@@ -7,7 +7,7 @@ bcapture checks the installed package against it, and breplay checks the
 recorded versions before replay. The Debian revision and image ID stay
 in each ORACLE row for reproducibility. When upgrading, check the version
 banner in the image, update the reference file, rebuild both tools, and
-recapture the affected rows together.
+recapture the affected rows together, with `--all`.
 
 Use `--linux` for the other commands too. Its image has the packages of
 the current Debian stable, whose versions the suites follow, and
@@ -50,6 +50,19 @@ The `psh` suite runs `bash --posix` from the image, and the `bash` suite runs
 `bash`. Their scripts write files and then run them, so for bash alone the
 scratch copy permits execution. psh follows POSIX where bash differs, and those
 cases are manual. See the [suite's README](../../userland/psh/suite/README.md).
+
+## Which cases a run captures
+
+`bcapture --linux SUITE` captures the cases that have no row in `golden/ORACLE` yet, and those
+whose manifest row, input, or fixture differs from the last commit. It names them at the
+end. The other goldens and their rows stay as they are.
+
+    bcapture --linux userland/file/suite                 new and changed cases
+    bcapture --linux userland/file/suite text scripts    these cases
+    bcapture --linux userland/file/suite --all           every case, such as for a new image
+
+Outside a Git checkout every case is new. Cases that share a private network (below) record it
+together, so one of them brings the others.
 
 ## One container for each run
 
@@ -271,7 +284,7 @@ file system. For the cases listed in `src/tokens.rs`, bcapture writes a token
 in place of each such field, `{time}` for a number or `{uname:n}` for the host
 name, and refuses a capture without the field.
 
-Each run stages the suite's GNU cases before replacing files in
+Each run stages its cases before replacing files in
 `golden/`. Review the byte streams, normalized `{prog}:` diagnostics,
 newline-terminated status and `ORACLE` together. The latter maps each
 case ID to the oracle and version in tab-separated fields.
