@@ -140,11 +140,11 @@ impl Input {
     }
     /// Commands from the history, for `fc`. Each of `saved` is one command
     /// where it still stands in the text.
-    pub fn again(data: Bytes, saved: Vec<Bytes>) -> Self {
+    pub fn again(data: Bytes, saved: Vec<Bytes>, line: usize) -> Self {
         Self {
             again: true,
             saved,
-            ..Self::text(data, 1)
+            ..Self::text(data, line)
         }
     }
     pub fn fragment(data: Bytes, line: usize) -> Self {

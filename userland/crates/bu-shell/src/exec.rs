@@ -73,7 +73,7 @@ impl Shell {
                 recorded = 0;
             }
             self.count_turn();
-            if typed && self.bash {
+            if self.bash && (typed || self.option(Opt::HistExpand)) {
                 self.line = input.line.saturating_sub(1);
             }
             let command = Parser::new(input, self).complete_command();

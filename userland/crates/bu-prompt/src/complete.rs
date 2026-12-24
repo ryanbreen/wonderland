@@ -92,15 +92,17 @@ fn common(names: &[Vec<u8>], any_case: bool) -> Vec<u8> {
     first[..len].to_vec()
 }
 
-/// Names in columns, sorted down each one or across the rows.
-pub fn columns(names: &[Vec<u8>], width: usize, most: i64, across: bool) -> Vec<Vec<u8>> {
+/// Names in columns, sorted down each one or across the rows. The mark after
+/// a name, which its flag says that it has, does not make the columns wider.
+fn columns(names: &[(Vec<u8>, bool)], width: usize, most: i64, across: bool) -> Vec<Vec<u8>> {
     let size = |name: &[u8]| -> usize {
         let characters = bu_locale::units(name);
         characters
             .map(|(c, _)| bu_locale::wcwidth(c).max(0) as usize)
             .sum()
     };
-    let each = names.iter().map(|name| size(name)).max().unwrap_or(0) + 2;
+    let own = |(name, marked): &(Vec<u8>, bool)| size(name) - usize::from(*marked);
+    let each = names.iter().map(own).max().unwrap_or(0) + 2;
     let mut count = (width / each).max(1);
     // A name can reach the edge without the blanks after it.
     if count > 1 && count * each >= width {
@@ -121,9 +123,10 @@ pub fn columns(names: &[Vec<u8>], width: usize, most: i64, across: bool) -> Vec<
             (row..names.len()).step_by(rows).collect()
         };
         for (i, &place) in places.iter().enumerate() {
-            text.extend(&names[place]);
+            let name = &names[place].0;
+            text.extend(name);
             if i + 1 < places.len() {
-                text.extend(std::iter::repeat_n(b' ', each - size(&names[place])));
+                text.extend(std::iter::repeat_n(b' ', each - size(name)));
             }
         }
         out.push(text);
@@ -329,17 +332,21 @@ impl Editor {
         let start = common(&matches.names, false).len();
         let shown = matches.names.iter().map(|name| {
             let mut text = name.clone();
+            // The name of a user has its slash already.
+            let mut marked = text.starts_with(b"~") && text.ends_with(b"/");
             if matches.files {
                 let slash = text.iter().rposition(|&b| b == b'/');
                 text.drain(..slash.map_or(0, |i| i + 1));
                 let kind = host.kind_of(&[&matches.directory[..], name].concat());
-                text.extend(kind.filter(|kind| marks || *kind == b'/'));
+                let kind = kind.filter(|kind| marks || *kind == b'/');
+                marked = kind.is_some();
+                text.extend(kind);
             } else if let Ok(most @ 1..) = usize::try_from(self.settings.prefix_length) {
                 if start > most {
                     text.splice(..start, *b"...");
                 }
             }
-            text
+            (text, marked)
         });
         let shown: Vec<_> = shown.collect();
         let across = self.settings.is(Switch::PrintCompletionsHorizontally);

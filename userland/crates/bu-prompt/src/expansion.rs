@@ -579,8 +579,8 @@ impl Reader<'_> {
         Ok(match quoted {
             b'q' => single_quoted(&text),
             b'x' => {
-                let words = text.split(|&b| is_blank(b)).filter(|word| !word.is_empty());
-                let words: Vec<_> = words.map(single_quoted).collect();
+                // Each blank ends a word here, which can be empty.
+                let words: Vec<_> = text.split(|&b| is_blank(b)).map(single_quoted).collect();
                 words.join(&b' ')
             }
             _ => text,

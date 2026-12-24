@@ -834,6 +834,9 @@ pub fn bind(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let mut shown = Vec::new();
     let mut named: Vec<(u8, Bytes)> = Vec::new();
     let mut rest = &args[1..];
+    if !shell.keeps_keys() {
+        shell.error(b"bind: warning: line editing not enabled");
+    }
     while let Some(mut group) = rest.first().and_then(|word| word.strip_prefix(b"-")) {
         if group.is_empty() {
             break;
@@ -864,9 +867,6 @@ pub fn bind(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             };
             named.push((letter, value));
         }
-    }
-    if !shell.keeps_keys() {
-        shell.error(b"bind: warning: line editing not enabled");
     }
     shell.prepare_keys();
     let before = shell.typing.editor.target;
@@ -961,18 +961,31 @@ fn bind_with(shell: &mut Shell, shown: &[u8], named: &[(u8, Bytes)], rest: &[Byt
                 ": first non-whitespace character is not `\"'",
             );
         };
-        let mut end = 0;
-        while end < quoted.len() && quoted[end] != b'"' {
-            end += if quoted[end] == b'\\' { 2 } else { 1 };
-        }
-        if end >= quoted.len() {
-            return refuse(shell, b"", text, ": no closing `\"' in key binding");
-        }
+        // Where a quote ends, past the characters after a backslash.
+        let closing = |text: &[u8], quote: u8| {
+            let mut end = 0;
+            while end < text.len() && text[end] != quote {
+                end += if text[end] == b'\\' { 2 } else { 1 };
+            }
+            Some(end).filter(|&end| end < text.len())
+        };
+        let Some(end) = closing(quoted, b'"') else {
+            return refuse(shell, b"no closing `\"' in ", text, "");
+        };
         let (keys, after) = (&quoted[..end], quoted[end + 1..].trim_ascii_start());
         let Some(command) = after.strip_prefix(b":") else {
             return refuse(shell, b"", text, ": missing colon separator");
         };
-        let command = command.trim_ascii_start().to_vec();
+        // The command can be in quotes, and what is inside stays as it is.
+        let mut command = command.trim_ascii_start();
+        if let Some((&quote @ (b'"' | b'\''), inside)) = command.split_first() {
+            let Some(end) = closing(inside, quote) else {
+                let reason = format!("no closing `{}' in ", char::from(quote));
+                return refuse(shell, reason.as_bytes(), text, "");
+            };
+            command = &inside[..end];
+        }
+        let command = command.to_vec();
         let keys = [target.start, &keys::parse(keys, convert)].concat();
         let map = shell.typing.editor.map_mut(target.mode);
         map.bind(&keys, Binding::Command(command));

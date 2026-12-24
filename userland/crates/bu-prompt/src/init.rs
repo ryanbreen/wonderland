@@ -139,7 +139,7 @@ fn read_file(
                     }
                 }
                 b"include" => {}
-                _ => say(&[word, b": unknown parser directive"].concat()),
+                _ => out.extend([b"readline: ", word, b": unknown parser directive\n"].concat()),
             }
             continue;
         }
@@ -407,7 +407,8 @@ pub fn commands(editor: &Editor, target: Target) -> Vec<u8> {
     for (keys, binding) in editor.map(target.mode).list(target.start) {
         if let Binding::Command(text) = binding {
             let keys = editor.shown_keys(target, keys).into_bytes();
-            out.extend([b"\"", &keys[..], b"\": \"", text, b"\"\n"].concat());
+            let text = keys::show_macro(text);
+            out.extend([b"\"", &keys[..], b"\": \"", &text, b"\"\n"].concat());
         }
     }
     out

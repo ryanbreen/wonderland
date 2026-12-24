@@ -475,7 +475,10 @@ impl Shell {
         let found = match expansion::expand(text, &past.list, place, &mut past.memory, rules) {
             Ok(found) => found,
             Err(message) => {
+                // The line has not been counted yet.
+                self.line += 1;
                 self.error(&message);
+                self.line -= 1;
                 return Err(text.to_vec());
             }
         };
@@ -685,7 +688,7 @@ fn list(shell: &mut Shell, rest: &[Bytes]) -> Flow<i32> {
         };
         if rest.len() > 1 {
             shell.error(b"history: too many arguments");
-            return Ok(FAILURE.into());
+            return Err(shell.discard());
         }
         count = number.unsigned_abs() as usize;
     }
@@ -861,7 +864,7 @@ fn again(shell: &mut Shell, operands: &[Bytes], count: usize) -> Flow<i32> {
 /// Run commands that go in the history in place of this one.
 fn run_again(shell: &mut Shell, text: Bytes) -> Flow<i32> {
     let line = shell.line;
-    let result = shell.run(&mut Input::again(text, Vec::new()), "");
+    let result = shell.run(&mut Input::again(text, Vec::new(), line), "");
     shell.line = line;
     result?;
     Ok(shell.status)

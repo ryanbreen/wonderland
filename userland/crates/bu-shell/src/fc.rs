@@ -268,7 +268,7 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn run(shell: &mut Shell, text: Bytes, saved: Vec<Bytes>) -> Flow<i32> {
     shell.forget_current();
     let line = shell.line;
-    let result = shell.run(&mut Input::again(text, saved), "");
+    let result = shell.run(&mut Input::again(text, saved, 1), "");
     shell.line = line;
     result?;
     Ok(shell.status)
