@@ -17,6 +17,7 @@ mod stamp;
 use bu_accounts::{self as accounts, parse::PasswordAge, policy, Account, Database};
 use bu_login::{
     input::{self, Held, Input, Stop},
+    job,
     launch::{self, Limits, Session, Start},
     session::{self, LoginDefs},
     su,
@@ -421,7 +422,8 @@ impl Call<'_> {
         let (path, args, arg0) = match request.shell {
             None => {
                 let (found, args) = self.program()?;
-                let arg0 = found.real.clone().into_os_string();
+                // The command sees its name as it was typed.
+                let arg0 = request.command[0].clone();
                 (found.real, args, arg0)
             }
             Some(kind) => {
@@ -532,9 +534,15 @@ impl Call<'_> {
             args,
             greet: None,
         };
-        // This returns only when the command could not start.
-        start.run(Session::Same);
-        Ok(1)
+        let wanted = self.policy.defaults.use_pty;
+        match job::terminal().filter(|_| wanted) {
+            Some(tty) => Ok(start.run(Session::Job(tty, !request.background))),
+            None => {
+                // This returns only when the command could not start.
+                start.run(Session::Same);
+                Ok(1)
+            }
+        }
     }
 
     /// Make sure the caller is the account's owner, unless `needed` is false.

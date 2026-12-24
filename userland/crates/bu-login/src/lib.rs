@@ -6,6 +6,7 @@
 mod config;
 pub mod getty;
 pub mod input;
+pub mod job;
 mod issue;
 pub mod launch;
 pub mod session;

@@ -332,18 +332,17 @@ fn defaults_apply_in_order() {
     assert_eq!(d.shown[2], b"env_keep+=\"EDITOR A_*\"");
 }
 
-/// mail_badpass reads. use_pty refuses the file, as any setting this sudo
-/// does not carry out does: accepting it would run the command on the
-/// caller's own terminal after the policy asked for a pseudoterminal.
+/// The settings that Debian ships. A setting that this sudo does not carry out
+/// refuses the file.
 #[test]
 fn a_distribution_policy_reads() {
     let rules = policy(
-        "Defaults\tenv_reset\nDefaults\tmail_badpass\n\
+        "Defaults\tenv_reset\nDefaults\tmail_badpass\nDefaults\tuse_pty\n\
          Defaults\tsecure_path=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\n\
          root\tALL=(ALL:ALL) ALL\n",
     );
-    assert!(rules.defaults.mail_badpass);
-    assert!(read(b"Defaults\tuse_pty\nroot\tALL=(ALL:ALL) ALL\n").is_err());
+    assert!(rules.defaults.mail_badpass && rules.defaults.use_pty);
+    assert!(!policy("Defaults !use_pty\n").defaults.use_pty);
     assert!(read(b"Defaults insults\n").is_err());
 }
 

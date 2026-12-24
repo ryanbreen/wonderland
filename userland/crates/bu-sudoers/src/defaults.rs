@@ -20,6 +20,8 @@ pub struct Defaults {
     pub env_keep: Vec<Vec<u8>>,
     pub env_editor: bool,
     pub setenv: bool,
+    /// Run commands on a pseudoterminal of their own.
+    pub use_pty: bool,
     pub secure_path: Option<Vec<u8>>,
     /// The absolute paths that visudo may run.
     pub editor: Vec<u8>,
@@ -40,6 +42,8 @@ impl Default for Defaults {
             env_keep: KEEP.iter().map(|name| name.as_bytes().to_vec()).collect(),
             env_editor: true,
             setenv: false,
+            // Not tried on Breenix yet.
+            use_pty: !cfg!(target_os = "breenix"),
             secure_path: None,
             editor: b"/bin/vi".to_vec(),
             timestamp_timeout: 5.0,
@@ -69,6 +73,7 @@ impl Defaults {
             "env_reset" => Some(&mut self.env_reset),
             "env_editor" => Some(&mut self.env_editor),
             "setenv" => Some(&mut self.setenv),
+            "use_pty" => Some(&mut self.use_pty),
             "mail_badpass" => Some(&mut self.mail_badpass),
             _ => None,
         };

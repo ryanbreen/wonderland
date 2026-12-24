@@ -31,9 +31,7 @@ def policy(text, mode=0o440):
 
 
 def install():
-    # Off Breenix the account store expects files of the effective group, so
-    # sudo is also set-group-ID here. Breenix installs it as mode 4755.
-    for name, path, mode in (("sudo", SUDO, 0o6755), ("visudo", "/usr/sbin/visudo", 0o755)):
+    for name, path, mode in (("sudo", SUDO, 0o4755), ("visudo", "/usr/sbin/visudo", 0o755)):
         shutil.copy(BINS / name, path)
         os.chown(path, 0, 0)
         os.chmod(path, mode)
@@ -261,8 +259,8 @@ def test_listing():
     out = out.decode()
     assert "(root) ALL\n" in out and 'NOPASSWD: /bin/true, PASSWD: /usr/bin/id ""\n' in out, out
     assert "(ua : tty) " in out and "SETENV: /bin/ls /srv\n" in out, out
-    assert plain("-l", "true", uid=2002, groups=(2002, 10))[:2] == (0, b"/usr/bin/true\n")
-    assert plain("-l", "-U", "ub", "id", "-u", uid=0, groups=())[:2] == (0, b"/usr/bin/id -u\n")
+    assert plain("-l", "true", uid=2002, groups=(2002, 10))[:2] == (0, b"/bin/true\n")
+    assert plain("-l", "-U", "ub", "id", "-u", uid=0, groups=())[:2] == (0, b"/bin/id -u\n")
     assert b"not allowed to run sudo" in plain("-l", "-U", "ua", uid=0, groups=())[1]
     status, out, err = plain("-l", "-U", "root", "-n", uid=2002, groups=(2002, 10))
     assert status == 0 or b"not allowed to list" in err, err
@@ -298,6 +296,51 @@ def test_background():
     child.stdin.close()
     assert os.read(read, 64) == b"later\n"
     os.close(read)
+
+
+def test_commands_get_their_own_terminal():
+    rule = "ua ALL=(root) NOPASSWD: ALL\n"
+    policy("Defaults !use_pty\n" + rule)
+    t = Terminal(SUDO, "tty", uid=2001)
+    assert t.slave.encode() in t.end(0)
+    policy(rule)
+    # The command has another terminal of the same size, and a mode that it
+    # changes does not leak. A pipe goes to the command as it is.
+    t = Terminal("/bin/sh", "-c", "stty rows 33 cols 77; sudo tty; sudo stty size; sudo stty raw; stty -a | grep -o .icanon;"
+                 "echo in | sudo sh -c 'cat; tty' | sed s/^/out:/", uid=2001)
+    seen = t.end(0)
+    assert b"/dev/pts/" in seen and t.slave.encode() + b"\r" not in seen, seen
+    assert b"33 77\r\n" in seen and b" icanon\r\n" in seen and b"out:in\r\nout:not a tty\r\n" in seen, seen
+    # Keys, the end of the input, and the interrupt character reach the command.
+    Terminal(SUDO, "cat", uid=2001).send(b"typed\n").expect(b"typed\r\ntyped\r\n").send(b"\x04").end(0)
+    Terminal(SUDO, "sh", "-c", "trap 'exit 3' INT; echo ready; while :; do sleep 0.1; done", uid=2001)\
+        .expect(b"ready").send(b"\x03").end(3)
+    # sudo ends as the command did, and passes a signal on.
+    Terminal(SUDO, "sh", "-c", "kill -KILL $$", uid=2001).end(-signal.SIGKILL)
+    t = Terminal(SUDO, "sh", "-c", "trap 'echo hangup; exit 5' HUP; echo ready; while :; do sleep 0.1; done", uid=2001)
+    t.expect(b"ready").child.send_signal(signal.SIGHUP)
+    assert b"hangup" in t.end(5)
+    # Without its first process the command ends too.
+    t = Terminal(SUDO, "sh", "-c", "echo ready $$.; sleep 100", uid=2001).expect(b"ready ").expect(b".")
+    pid = int(t.seen.split(b"ready ")[1].split(b".")[0])
+    t.child.kill()
+    t.end(-signal.SIGKILL)
+    end = time.monotonic() + 20
+    while Path(f"/proc/{pid}/status").exists() and "\nState:\tZ" not in Path(f"/proc/{pid}/status").read_text():
+        assert time.monotonic() < end, "the command goes on"
+        time.sleep(0.05)
+
+
+def test_a_stopped_command_is_a_job():
+    policy("ua ALL=(root) NOPASSWD: ALL\n")
+    t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
+    t.send(b"sudo cat\n").send(b"one\n").expect(b"one\r\none\r\n").send(b"\x1a").expect(b"Stopped")
+    t.send(b"stty -a | grep -o .icanon\n").expect(b" icanon").send(b"fg\n").expect(b"sudo cat\r\n")
+    t.send(b"two\n").expect(b"two\r\ntwo\r\n").send(b"\x04").expect(b"> ")
+    # In the background a read stops the job, and in the foreground it goes on.
+    t.send(b"sudo cat &\n").expect(b"> ").send(b"sleep 1; jobs\n").expect(b"Stopped").send(b"fg\n")
+    t.expect(b"sudo cat\r\n").send(b"three\n").expect(b"three\r\nthree\r\n").send(b"\x04").expect(b"> ")
+    t.send(b"exit 4\n").end(4)
 
 
 def test_the_old_policy_is_migrated():

@@ -70,6 +70,9 @@ Directories separated by colons. sudo looks for commands there, and gives comman
 .B setenv
 Let every caller choose the environment, as the SETENV tag does. Off by default.
 .TP
+.B use_pty
+Run the command on a pseudo\-terminal of its own, when the caller has a terminal. The command then cannot push input into the caller's terminal, and nothing that it leaves in the background keeps that terminal. sudo(8) describes this under TERMINALS. On by default, except on Breenix, where it has not been tried.
+.TP
 .B mail_badpass
 Accepted, for the sudoers files that distributions ship. This sudo sends no mail; a wrong password goes to the authentication log either way.
 .TP
@@ -87,7 +90,7 @@ Let visudo use the editor that the environment names. On by default.
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error, and a missing file is.
 .SH LIMITS
-The following parts of the sudoers language are errors here: aliases, hosts other than ALL, Defaults for one user, host, command, or runas user, netgroups, digests, regular expressions, sudoedit, the list command, the options before a command, and every tag and setting that this page does not name. Commands do not run in a pseudo\-terminal of their own.
+The following parts of the sudoers language are errors here: aliases, hosts other than ALL, Defaults for one user, host, command, or runas user, netgroups, digests, regular expressions, sudoedit, the list command, the options before a command, and every tag and setting that this page does not name.
 .SH FILES
 .TP
 .I /etc/sudoers

@@ -159,9 +159,7 @@ def log():
 
 def install():
     put("/etc/profile", "")
-    # Off Breenix the account store expects files of the effective group, so
-    # su is also set-group-ID here. Breenix installs it as mode 4755.
-    for name, mode in (("su", 0o6755), ("login", 0o755), ("true", 0o755)):
+    for name, mode in (("su", 0o4755), ("login", 0o755), ("true", 0o755)):
         if (BINS / name).exists():
             Path("/bin", name).unlink(missing_ok=True)
             shutil.copy(BINS / name, f"/bin/{name}")
