@@ -157,6 +157,7 @@ class Record(unittest.TestCase):
         text = "iface t0 inet manual\niface other inet manual\n"
         record = self.work / "state"
         for unread, args, status in (("other", ["t0"], 0), ("other", ["-X", "other", "-a"], 0), ("other", ["-a"], 1),
+                                     ("other", ["-a", "-n"], 1),
                                      ("t0.5", ["-X", "t0.5", "t0"], 0), ("t0.5", ["t0"], 1)):
             with self.subTest(unread=unread, args=args):
                 (record / "ifstate").write_text(f"t0=t0\n{unread}={unread}\n")
@@ -165,7 +166,7 @@ class Record(unittest.TestCase):
                 got, out = self.go(IFDOWN, text, *args)
                 self.assertEqual(got, status, out)
                 self.assertEqual(f"ifstate.{unread}" in out, status == 1, out)
-                self.assertEqual("t0=t0" in self.state(), args == ["t0"] and status == 1)
+                self.assertEqual("t0=t0" in self.state(), "-n" in args or args == ["t0"] and status == 1)
                 (record / f"ifstate.{unread}").rmdir()
 
 

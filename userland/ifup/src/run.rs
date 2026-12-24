@@ -819,7 +819,10 @@ impl Runner<'_> {
                 None => return false,
             },
         };
-        let state = self.state(dev);
+        let Some(state) = self.recorded(self.marker(dev)) else {
+            return false;
+        };
+        let state = first(&state);
         if !self.force && state.is_some() == self.up {
             if named {
                 let text: &[u8] = match self.up {
