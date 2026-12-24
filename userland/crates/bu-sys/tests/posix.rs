@@ -149,6 +149,9 @@ fn timestamps() -> io::Result<()> {
 #[test]
 fn scratch_cleanup() -> io::Result<()> {
     if let Some(path) = std::env::var_os("BU_RUN") {
+        let mut kept = path.clone();
+        kept.push(".kept");
+        bu_sys::ScratchFile::create(kept.into())?.0.keep()?;
         let (_run, _file) = bu_sys::ScratchFile::create(path.into())?;
         bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGTERM)?;
         panic!("SIGTERM returned");
@@ -160,7 +163,7 @@ fn scratch_cleanup() -> io::Result<()> {
         .status()?;
     assert_eq!(status.signal(), Some(bu_sys::signal::SIGTERM));
     assert!(!path.try_exists()?);
-    Ok(())
+    fs::remove_file(path.with_extension("kept"))
 }
 
 #[test]

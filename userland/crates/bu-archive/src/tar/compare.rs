@@ -169,7 +169,7 @@ pub(crate) fn verify(o: &Options, file: &mut File) -> Result<ExitCode> {
     // Verification continues the checkpoint sequence, but its reads
     // must not contribute to the final write total, even on error.
     let written = o.progress.bytes.get();
-    let result = read_archive(o, file, None, &mut None);
+    let result = read_archive(o, file, None);
     o.progress.bytes.set(written);
     result
 }

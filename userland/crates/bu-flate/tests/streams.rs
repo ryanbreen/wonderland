@@ -360,3 +360,22 @@ fn reference_sizes_and_level_headers() {
         );
     }
 }
+
+#[test]
+fn damaged_streams_end_within_their_steps() {
+    for suite in ["gzip", "gunzip"] {
+        let suite = format!("{}/../../{suite}/suite", env!("CARGO_MANIFEST_DIR"));
+        for (case, bytes) in bu_case::damaged(suite).unwrap() {
+            let steps = case.fuzz.unwrap().steps;
+            let mut work = Work::limited(steps);
+            let result = decode(
+                &mut &bytes[..],
+                &mut std::io::sink(),
+                Format::Gzip,
+                &mut work,
+            );
+            assert!(result.is_err(), "{}", case.id);
+            assert!(work.steps <= steps, "{}: {}", case.id, work.steps);
+        }
+    }
+}

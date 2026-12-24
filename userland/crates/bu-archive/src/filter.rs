@@ -104,17 +104,13 @@ impl Codec {
     fn decode(&self, r: impl Read, w: impl Write) -> Result<()> {
         let mut r = BufReader::new(r);
         let mut w = BufWriter::new(w);
-        let limit = std::env::var("BTEST_STEP_LIMIT")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(u64::MAX);
         match self {
             Gzip => {
                 let stats = bu_flate::decode(
                     &mut r,
                     &mut w,
                     bu_flate::Format::Gzip,
-                    &mut bu_flate::Work::limited(limit),
+                    &mut bu_flate::Work::default(),
                 )
                 .map_err(|e| decoder_error("\ngzip: stdin", e))?;
                 if stats.trailing {
@@ -125,7 +121,7 @@ impl Codec {
             }
             Zstd => bu_zstd::decode(r, &mut w)?,
             Bzip => {
-                let trailing = bu_bzip2::decode(r, &mut w, &mut bu_bzip2::Meter::limited(limit))
+                let trailing = bu_bzip2::decode(r, &mut w, &mut bu_bzip2::Meter::default())
                     .map_err(bzip_error)?;
                 if trailing {
                     eprintln!("\nbzip2: (stdin): trailing garbage after EOF ignored");
@@ -137,12 +133,12 @@ impl Codec {
                 let mut opts = self.xz_options();
                 opts.format = bu_xz::Format::Auto;
 
-                bu_xz::decode(r, &mut w, opts, &mut bu_xz::Meter::new(limit)).map_err(|e| {
-                    match self {
+                bu_xz::decode(r, &mut w, opts, &mut bu_xz::Meter::default()).map_err(
+                    |e| match self {
                         Lzip => lzip::error(e),
                         _ => decoder_error("xz: (stdin)", e),
-                    }
-                })?;
+                    },
+                )?;
             }
             Compress => {
                 // Distinguish a missing compress header from corrupt LZW codes.
@@ -155,14 +151,8 @@ impl Codec {
                         return Err(child_error(1));
                     }
                 }
-                let mut remaining = limit;
-                bu_lzw::decode(&mut header.as_slice().chain(r), &mut w, |n| {
-                    remaining = remaining
-                        .checked_sub(n)
-                        .ok_or_else(|| bad("decoder step limit exceeded"))?;
-                    Ok(())
-                })
-                .map_err(|e| decoder_error("stdin", e))?;
+                bu_lzw::decode(&mut header.as_slice().chain(r), &mut w, |_| Ok(()))
+                    .map_err(|e| decoder_error("stdin", e))?;
             }
             Program(_) => return Err(bad("expected an internal decompressor")),
         }

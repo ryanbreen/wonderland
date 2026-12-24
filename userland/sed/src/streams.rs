@@ -60,7 +60,7 @@ impl<'a> Input<'a> {
         let file = if stdin {
             bu_sys::stdin_file().map_err(unreadable_stdin)?
         } else {
-            File::open(path)?
+            File::open(target(path, self.config.follow)?)?
         };
         Ok(if self.config.unbuffered {
             BufReader::with_capacity(1, file)

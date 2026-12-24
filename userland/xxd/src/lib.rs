@@ -706,12 +706,11 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         }
         return bu_diag::stdout(|out| cfg.reverse(input, out, file.as_mut()));
     }
-    let sink: Box<dyn Write> = if let Some(f) = file {
-        Box::new(f)
-    } else {
-        Box::new(bu_sys::Stdout)
-    };
-    bu_io::buffered(sink, |out| cfg.dump(input.by_ref().take(limit), out))
+    let input = input.by_ref().take(limit);
+    match file {
+        Some(file) => bu_io::buffered(file, |out| cfg.dump(input, out)),
+        None => bu_diag::stdout(|out| cfg.dump(input, out)),
+    }
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {

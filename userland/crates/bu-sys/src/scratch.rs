@@ -1,4 +1,4 @@
-//! Named temporary files for a single-process external sort.
+//! Files that an error, or a signal that ends the program, removes again.
 use super::{
     set_disposition,
     signal::{sigaction, Sigaction, SIG_DFL, SIG_IGN},
@@ -118,6 +118,13 @@ impl ScratchFile {
         Self::register(path, |_| entry.create_new(0o600))
     }
 
+    /// Open `path` for writing as File::create does, whatever it holds.
+    pub fn overwrite(path: PathBuf) -> io::Result<(Self, File)> {
+        // To open a FIFO can wait for its reader, and a signal must end that.
+        let file = File::create(&path)?;
+        Self::register(path, |_| Ok(file))
+    }
+
     fn register(
         path: PathBuf,
         open: impl FnOnce(&Path) -> io::Result<File>,
@@ -133,19 +140,30 @@ impl ScratchFile {
     pub fn path(&self) -> &Path {
         &self.0
     }
+
+    /// The file is complete, and stays.
+    pub fn keep(self) -> io::Result<()> {
+        edit(|paths| {
+            self.forget(paths);
+            Ok(())
+        })
+    }
+
+    /// Say whether the file was still to be removed. The newest is found first.
+    fn forget(&self, paths: &mut Vec<CString>) -> bool {
+        let name = self.0.as_os_str().as_bytes();
+        let known = paths.iter().rposition(|p| p.as_bytes() == name);
+        known.map(|i| paths.swap_remove(i)).is_some()
+    }
 }
 
 impl Drop for ScratchFile {
     fn drop(&mut self) {
         let _ = edit(|paths| {
-            let result = std::fs::remove_file(&self.0);
-            if let Some(i) = paths
-                .iter()
-                .position(|p| p.as_bytes() == self.0.as_os_str().as_bytes())
-            {
-                paths.swap_remove(i);
+            if self.forget(paths) {
+                std::fs::remove_file(&self.0)?;
             }
-            result
+            Ok(())
         });
     }
 }

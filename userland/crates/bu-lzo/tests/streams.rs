@@ -1,6 +1,6 @@
 //! Hand-built blocks for each rule of Breenix's docs/lzop-format.md. reference.py has
 //! the same cases run by the reference.
-use bu_lzo::{compress, decompress, Error, Work, WINDOW};
+use bu_lzo::{compress, decompress, After, Error, Reader, Sums, Work, WINDOW};
 
 const END: [u8; 3] = [0x11, 0, 0];
 
@@ -188,5 +188,27 @@ fn encoder_and_decoder_agree_at_every_edge() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn damaged_archives_end_within_their_steps() {
+    let suite = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lzop/suite");
+    for (case, bytes) in bu_case::damaged(suite).unwrap() {
+        let mut work = Work::limited(case.fuzz.unwrap().steps);
+        let mut reader = Reader::new(&bytes[..], Sums::Check);
+        let mut run = || {
+            reader.first()?;
+            loop {
+                while reader.block(&mut work)?.is_some() {}
+                match reader.after()? {
+                    After::Member(_) => {}
+                    After::End => return Ok(true),
+                    After::Garbage { .. } => return Ok(false),
+                }
+            }
+        };
+        let end: Result<bool, Error> = run();
+        assert!(!matches!(end, Ok(true) | Err(Error::Limit)), "{}", case.id);
     }
 }

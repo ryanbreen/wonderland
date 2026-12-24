@@ -2,6 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use bu_regex::{Options, Regex};
+use bu_sys::ScratchFile;
 use std::{
     collections::VecDeque,
     fs::{self, File},
@@ -151,6 +152,9 @@ struct Outputs<'a> {
     quiet: bool,
     suppress: bool,
     created: usize,
+    /// Those to remove after an error or a signal.
+    pieces: Vec<ScratchFile>,
+    keep: bool,
 }
 impl Outputs<'_> {
     fn path(&self, i: usize) -> OsString {
@@ -176,9 +180,14 @@ impl Outputs<'_> {
             return action(&mut io::sink());
         }
         let path = self.path(self.created);
-        let mut f = BufWriter::new(File::create(&path).map_err(|e| {
-            bu_diag::labeled(bu_diag::input_name(&path), e)
-        })?);
+        let named = |e| bu_diag::labeled(bu_diag::input_name(&path), e);
+        let mut f = BufWriter::new(if self.keep {
+            File::create(&path).map_err(named)?
+        } else {
+            let (piece, file) = ScratchFile::overwrite(path.clone().into()).map_err(named)?;
+            self.pieces.push(piece);
+            file
+        });
         self.created += 1;
         let result = action(&mut f);
         f.flush()?;
@@ -187,6 +196,7 @@ impl Outputs<'_> {
         if len == 0 && self.elide {
             fs::remove_file(path)?;
             self.created -= 1;
+            self.pieces.pop();
         } else if !self.quiet {
             writeln!(counts, "{len}")?;
         }
@@ -339,8 +349,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         quiet: false,
         suppress: false,
         created: 0,
+        pieces: Vec::new(),
+        keep: false,
     };
-    let mut keep = false;
     for o in parsed.options {
         match o.name {
             "prefix" => files.prefix = o.value.unwrap(),
@@ -362,7 +373,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 files.digits = n;
             }
             "quiet" | "silent" => files.quiet = true,
-            "keep-files" => keep = true,
+            "keep-files" => files.keep = true,
             "elide-empty-files" => files.elide = true,
             "suppress-matched" => files.suppress = true,
             _ => unreachable!(),
@@ -410,12 +421,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         files.piece(false, |out| input.rest(out), counts)
     });
     if let Err(e) = result {
-        if !keep {
-            for i in 0..files.created {
-                let _ = fs::remove_file(files.path(i));
-            }
-        }
+        // This removes the pieces.
+        drop(files);
         return diag.error(e, 1);
+    }
+    for piece in files.pieces.into_iter().rev() {
+        if let Err(e) = piece.keep() {
+            return diag.error(e, 1);
+        }
     }
     ExitCode::SUCCESS
 }

@@ -710,8 +710,7 @@ fn run_case(
         file.write_all(&fuzz.input(&input)?)
             .op("write fuzz input")?;
         file.rewind().op("rewind scratch file")?;
-        cmd.stdin(file)
-            .env("BTEST_STEP_LIMIT", fuzz.steps.to_string());
+        cmd.stdin(file);
     } else if raw || case.script.is_some() {
         if input.try_exists().op("stat case input")? {
             bytes = Some(fs::read(input).op("read case input")?);

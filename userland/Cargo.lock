@@ -918,6 +918,7 @@ dependencies = [
  "bu-acl",
  "bu-bytes",
  "bu-bzip2",
+ "bu-case",
  "bu-crc",
  "bu-diag",
  "bu-flate",
@@ -942,6 +943,7 @@ version = "0.1.0"
 name = "bu-bzip2"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-crc",
 ]
 
@@ -1121,6 +1123,7 @@ dependencies = [
 name = "bu-flate"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-crc",
 ]
 
@@ -1258,6 +1261,7 @@ dependencies = [
 name = "bu-lzo"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-crc",
 ]
 
@@ -2201,6 +2205,7 @@ dependencies = [
 name = "bu-xz"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-crc",
  "bu-hash",
 ]
@@ -6818,6 +6823,7 @@ dependencies = [
 name = "uuencode"
 version = "0.1.5"
 dependencies = [
+ "bu-case",
  "bu-diag",
  "bu-opt",
  "bu-sys",

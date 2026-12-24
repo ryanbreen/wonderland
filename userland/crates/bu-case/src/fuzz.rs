@@ -1,5 +1,5 @@
 //! One deterministic mutation per case. Capture and replay share this code.
-use super::{Fields, Json, MAX_OUTPUT};
+use super::{Case, Fields, Json, Suite, MAX_OUTPUT};
 use std::{fs::File, io::Read, path::Path};
 
 #[derive(Clone, Copy)]
@@ -15,6 +15,7 @@ pub struct Fuzz {
     mutation: Mutation,
     pub(crate) count: u64,
     pub status: u8,
+    /// The most work a decoder may spend on the input, in steps of its meter.
     pub steps: u64,
     pub memory: u64,
 }
@@ -90,23 +91,41 @@ impl Fuzz {
         Ok(bytes)
     }
 
-    /// Require the decoder to account for its work even on a format error.
-    /// The final meter line is separate from the reference diagnostic.
-    pub fn check<'a>(&self, status: &str, stderr: &'a [u8]) -> Result<&'a [u8], String> {
+    pub fn check(&self, status: &str) -> Result<(), String> {
         if status != self.status.to_string() {
             return Err(format!("expected fuzz exit {}, got {status}", self.status));
         }
-        let lines = stderr.strip_suffix(b"\n").ok_or("missing fuzz meter")?;
-        let end = lines.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-        let steps = lines[end..]
-            .strip_prefix(b"BTEST_STEPS=")
-            .and_then(|s| std::str::from_utf8(s).ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .filter(|&n| n > 0)
-            .ok_or("missing or invalid fuzz meter")?;
-        if steps > self.steps {
-            return Err(format!("decoder used {steps} steps, limit {}", self.steps));
-        }
-        Ok(&stderr[..end])
+        Ok(())
     }
+}
+
+/// A reader for tests that panics when it is read more than the given times, as
+/// by a decoder that does not notice the end of its input.
+pub struct Rationed<R>(pub R, pub u64);
+
+impl<R: Read> Read for Rationed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.1 = self.1.checked_sub(1).expect("read too many times");
+        self.0.read(buf)
+    }
+}
+
+/// The damaged inputs of a suite, each with its case. A decoder's own tests run
+/// them with `Fuzz::steps` as the most work that one may take.
+pub fn damaged(suite: impl AsRef<Path>) -> Result<Vec<(Case, Vec<u8>)>, String> {
+    let suite = suite.as_ref();
+    let manifest = suite.join("manifest.json");
+    let text = std::fs::read_to_string(&manifest).map_err(|e| format!("{manifest:?}: {e}"))?;
+    let mut inputs = Vec::new();
+    for case in Suite::parse(&text)?.cases {
+        if let Some(fuzz) = &case.fuzz {
+            let name = format!("inputs/{}.in", case.input_id());
+            let bytes = fuzz.input(&suite.join(name))?;
+            inputs.push((case, bytes));
+        }
+    }
+    if inputs.is_empty() {
+        return Err(format!("{manifest:?} has no damaged inputs"));
+    }
+    Ok(inputs)
 }

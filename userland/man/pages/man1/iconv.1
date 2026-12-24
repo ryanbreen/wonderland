@@ -46,6 +46,23 @@ Identify inputs on standard error.
 .TP
 .B \-?, \-\-help, \-\-usage, \-V, \-\-version
 Show the option summary, synopsis, or release.
+.SH LIMITS
+Only the encodings that \-l lists are here: ASCII, UTF\-8, UTF\-16, UTF\-32,
+ISO 8859, Windows code pages 1250 to 1258, IBM code pages 437, 850, and 866,
+KOI8\-R, and KOI8\-U. The GNU C library converts some two hundred more. Any
+other name is refused as not supported. Missing are
+.IP \(bu 2
+every East Asian encoding, such as EUC\-JP, EUC\-KR, EUC\-CN, EUC\-TW,
+Shift_JIS, ISO\-2022\-JP, GB2312, GBK, GB18030, Big5, and Johab;
+.IP \(bu
+UTF\-7 and UCS\-2;
+.IP \(bu
+EBCDIC, and the other IBM code pages, such as 852, 855, and 862;
+.IP \(bu
+the character sets of the Macintosh, KOI8\-T, TIS\-620, TCVN, VISCII, ARMSCII\-8,
+and the national variants of ISO 646.
+.PP
+Only the more common other names of an encoding are known.
 .SH EXIT STATUS
 Zero indicates success. Failure includes an incomplete character at end
 of input and a conversion that discarded data.

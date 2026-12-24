@@ -221,12 +221,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         files.push(ByteString(b"-".to_vec()));
     }
-    // Every name is resolved before the first file is read.
-    let result = files
-        .iter()
-        .filter(|name| config.follow && name.as_slice() != b"-")
-        .try_for_each(|name| streams::target(name, true).map(drop))
-        .and_then(|()| process(&config, &program, &files));
+    let result = process(&config, &program, &files);
     if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
         let action = match bu_sys::stdout_ready() {
             Ok(()) => "flush",

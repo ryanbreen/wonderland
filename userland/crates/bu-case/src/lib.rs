@@ -7,7 +7,7 @@ mod golden;
 pub mod json;
 mod steps;
 mod tree;
-pub use fuzz::Fuzz;
+pub use fuzz::{damaged, Fuzz, Rationed};
 pub use steps::{Script, Step};
 
 pub use fixture::Fixture;

@@ -42,8 +42,6 @@ fn input<R: Read>(source: R) -> Input<R> {
     Input {
         inner: source,
         pos: 0,
-        steps: 0,
-        limit: None,
     }
 }
 

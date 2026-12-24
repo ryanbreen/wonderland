@@ -4,11 +4,11 @@
 use bu_flate::{Format, Stats, Work};
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, Metadata, OpenOptions, Permissions},
+    fs::{self, File, Metadata, Permissions},
     io::{self, BufReader, BufWriter, IsTerminal, Read, Write},
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::{MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
     process::ExitCode,
@@ -228,8 +228,14 @@ impl Run {
             // The output is at fault, and with -c that is no file.
             Ok(Unwritten(e)) => {
                 let _ = bu_sys::stderr().and_then(|mut err| writeln!(err));
-                let target = self.opts.target(Path::new(name)).filter(|_| !self.opts.stdout);
-                Self::report_error(target.as_deref().map_or("stdout".as_ref(), Path::as_os_str), e)
+                let target = self
+                    .opts
+                    .target(Path::new(name))
+                    .filter(|_| !self.opts.stdout);
+                Self::report_error(
+                    target.as_deref().map_or("stdout".as_ref(), Path::as_os_str),
+                    e,
+                )
             }
             Err(e) => Self::report_error(name, e),
         }
@@ -245,7 +251,8 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        if name == "stdin"
+        // Our own refusals, of a format or a terminal, have no line before them.
+        if name == "stdin" && e.kind() != io::ErrorKind::Other
             || matches!(
                 e.kind(),
                 io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData
@@ -469,19 +476,15 @@ impl Run {
         } else {
             dest.clone()
         };
-        let mut out = match OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&output)
-        {
-            Ok(file) => file,
+        let (guard, mut out) = match bu_sys::ScratchFile::create(output) {
+            Ok(pair) => pair,
             Err(e) if !staged && e.kind() == io::ErrorKind::AlreadyExists => {
                 self.exists(&dest);
                 return Ok(());
             }
             Err(e) => return Err(e),
         };
+        let output = guard.path();
         let created = out.metadata()?;
         let result = (|| {
             let conversion = self.convert(input, &mut out, Some(path), Some(meta))?;
@@ -506,7 +509,7 @@ impl Run {
             if self.opts.synchronous {
                 out.sync_all()?;
             }
-            if !same(&created, &fs::symlink_metadata(&output)?) {
+            if !same(&created, &fs::symlink_metadata(output)?) {
                 return Err(io::Error::other("output changed"));
             }
             if staged {
@@ -516,11 +519,11 @@ impl Run {
                     return Err(io::Error::other("input and output are the same file"));
                 }
                 if self.opts.force {
-                    fs::rename(&output, &dest)?;
+                    fs::rename(output, &dest)?;
                 } else {
                     // Link publishes without clobbering even a dangling symlink.
-                    fs::hard_link(&output, &dest)?;
-                    fs::remove_file(&output)?;
+                    fs::hard_link(output, &dest)?;
+                    fs::remove_file(output)?;
                 }
             }
             Ok(conversion)
@@ -528,8 +531,8 @@ impl Run {
         let conversion = match result {
             Ok(c) => c,
             Err(e) => {
-                if fs::symlink_metadata(&output).is_ok_and(|m| same(&created, &m)) {
-                    fs::remove_file(&output)?;
+                if !fs::symlink_metadata(output).is_ok_and(|m| same(&created, &m)) {
+                    guard.keep()?;
                 }
                 if e.kind() == io::ErrorKind::AlreadyExists {
                     self.exists(&dest);
@@ -538,6 +541,7 @@ impl Run {
                 return Err(e);
             }
         };
+        guard.keep()?;
         if !same(&created, &fs::symlink_metadata(&dest)?) {
             return Err(io::Error::other("output changed"));
         }
@@ -622,10 +626,9 @@ pub fn run_with_args(
         Ok(parsed) => parsed,
         Err(code) => return code,
     };
-    let limit = std::env::var_os("BTEST_STEP_LIMIT").and_then(|n| n.to_str()?.parse().ok());
     let mut state = Run {
         opts,
-        work: limit.map(Work::limited).unwrap_or_default(),
+        work: Work::default(),
         totals: Totals::default(),
         status: 0,
     };
@@ -651,11 +654,6 @@ pub fn run_with_args(
         }
         if let Err(e) = Totals::line(t.compressed, t.plain, t.overhead, OsStr::new("(totals)")) {
             state.error(OsStr::new("stdout"), e)
-        }
-    }
-    if limit.is_some() {
-        if let Ok(mut err) = bu_sys::stderr() {
-            let _ = writeln!(err, "BTEST_STEPS={}", state.work.steps);
         }
     }
     ExitCode::from(state.status)

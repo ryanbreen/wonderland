@@ -528,25 +528,27 @@ fn line(out: &mut impl Write, data: &[u8]) -> Result<()> {
 
 /// unzip; `version` is the command's own.
 pub fn run_with_args(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
-    let limit = std::env::var("BTEST_STEP_LIMIT")
-        .ok()
-        .and_then(|s| s.parse().ok());
     let mut work = Work {
-        limit: limit.unwrap_or(u64::MAX),
+        limit: u64::MAX,
         steps: 0,
     };
     let result =
         Options::parse(version, argv).and_then(|opts| opts.map_or(Ok(()), |o| o.run(&mut work)));
-    let status = match result {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         // Say nothing when the reader, such as head(1), has enough.
         Err(err) => match reason(&err).filter(|_| err.kind() != io::ErrorKind::BrokenPipe) {
             Some(text) => bu_diag::Diagnostics("unzip").error(text, bu_diag::TROUBLE),
             None => bu_diag::TROUBLE.into(),
         },
-    };
-    if limit.is_some() {
-        eprintln!("BTEST_STEPS={}", work.steps);
     }
-    status
+}
+
+/// Run unzip on a damaged archive, and return the steps that it took.
+#[cfg(test)]
+pub fn steps(argv: impl Iterator<Item = OsString>, limit: u64) -> u64 {
+    let mut work = Work { limit, steps: 0 };
+    let options = Options::parse("", argv).unwrap().unwrap();
+    assert!(options.run(&mut work).is_err());
+    work.steps
 }
