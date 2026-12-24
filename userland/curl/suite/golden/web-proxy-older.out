@@ -1,0 +1,6 @@
+connection 2, TLS 1.3, ALPN none, request 1
+GET http://h.test/older HTTP/1.1
+Host: h.test
+Accept: */*
+Proxy-Connection: Keep-Alive
+
