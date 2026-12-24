@@ -4,7 +4,8 @@
 //! per entry). bu-acl encodes and decodes the value; this module moves it, by
 //! name or, with `get_open`, `set_open`, and `remove_open`, through an open
 //! file, which a link put in the place of one of its names cannot redirect.
-//! `Held` is one file held for reading and changing its owner, mode, and ACLs.
+//! `Held` is one file held for reading and changing its owner, mode, and ACLs,
+//! and for changing its times and extended attributes.
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
@@ -136,63 +137,116 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
     Err(io::Error::from_raw_os_error(EOPNOTSUPP))
 }
 
-/// macOS keeps one list for each file, of its own kind (acl(3)). `to` gets the
-/// list of `from`, and loses its own when `from` has none.
+/// macOS keeps one list for each file, of its own kind (acl(3)). Std has no
+/// access lists.
 #[cfg(target_os = "macos")]
-pub fn copy_extended(from: &Path, to: &Path) -> io::Result<()> {
+mod extended {
+    use super::{File, Path, EOPNOTSUPP};
     use std::{
         ffi::{c_char, c_void, CString},
-        os::unix::ffi::OsStrExt,
+        io,
+        os::{fd::AsRawFd, unix::ffi::OsStrExt},
     };
     extern "C" {
         fn acl_get_file(path: *const c_char, kind: i32) -> *mut c_void;
-        fn acl_set_file(path: *const c_char, kind: i32, acl: *mut c_void) -> i32;
+        fn acl_get_fd_np(fd: i32, kind: i32) -> *mut c_void;
+        fn acl_set_fd_np(fd: i32, acl: *mut c_void, kind: i32) -> i32;
         fn acl_init(count: i32) -> *mut c_void;
         fn acl_free(acl: *mut c_void) -> i32;
+        fn acl_size(acl: *mut c_void) -> isize;
+        fn acl_copy_ext_native(buf: *mut u8, acl: *mut c_void, size: isize) -> isize;
+        fn acl_get_entry(acl: *mut c_void, index: i32, entry: *mut *mut c_void) -> i32;
+        fn acl_get_tag_type(entry: *mut c_void, tag: *mut i32) -> i32;
+        fn acl_delete_entry(acl: *mut c_void, entry: *mut c_void) -> i32;
     }
-    /// ACL_TYPE_EXTENDED in <sys/acl.h>.
+    /// ACL_TYPE_EXTENDED and ACL_EXTENDED_ALLOW in <sys/acl.h>.
     const EXTENDED: i32 = 0x100;
-    /// The list of a file, or null for a file that has none.
-    fn list(path: &CString) -> io::Result<*mut c_void> {
-        // SAFETY: the call reads one terminated name, and returns null or a
-        // list for acl_free. Std has no access lists.
-        let acl = unsafe { acl_get_file(path.as_ptr(), EXTENDED) };
-        if acl.is_null() {
-            let e = io::Error::last_os_error();
-            // A file without a list answers ENOENT.
-            if e.kind() != io::ErrorKind::NotFound && e.raw_os_error() != Some(EOPNOTSUPP) {
-                return Err(e);
+    const ALLOW: i32 = 1;
+
+    /// A list that is not null.
+    pub struct List(*mut c_void);
+    impl Drop for List {
+        fn drop(&mut self) {
+            // SAFETY: a List owns what one of the calls below allocated.
+            unsafe { acl_free(self.0) };
+        }
+    }
+
+    /// The list that a call found. A file without one answers ENOENT.
+    fn found(acl: *mut c_void) -> io::Result<Option<List>> {
+        if !acl.is_null() {
+            return Ok(Some(List(acl)));
+        }
+        let e = io::Error::last_os_error();
+        match e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(EOPNOTSUPP) {
+            true => Ok(None),
+            false => Err(e),
+        }
+    }
+
+    impl List {
+        pub fn of_path(path: &Path) -> io::Result<Option<List>> {
+            let path = CString::new(path.as_os_str().as_bytes())?;
+            // SAFETY: the call reads one terminated name, and returns null or a
+            // list for acl_free.
+            found(unsafe { acl_get_file(path.as_ptr(), EXTENDED) })
+        }
+
+        pub fn of(file: &File) -> io::Result<Option<List>> {
+            // SAFETY: the descriptor is open, and the call returns null or a
+            // list for acl_free.
+            found(unsafe { acl_get_fd_np(file.as_raw_fd(), EXTENDED) })
+        }
+
+        /// A list with no entries, which takes the list of a file away.
+        pub fn empty() -> io::Result<List> {
+            // SAFETY: the call returns null or a list for acl_free.
+            let acl = unsafe { acl_init(0) };
+            match acl.is_null() {
+                true => Err(io::Error::last_os_error()),
+                false => Ok(List(acl)),
             }
         }
-        Ok(acl)
-    }
-    let from = CString::new(from.as_os_str().as_bytes())?;
-    let to = CString::new(to.as_os_str().as_bytes())?;
-    let mut acl = list(&from)?;
-    if acl.is_null() {
-        let old = list(&to)?;
-        if old.is_null() {
-            return Ok(());
+
+        pub fn give(&self, file: &File) -> io::Result<()> {
+            // SAFETY: the descriptor is open, and the call only reads the list.
+            crate::os::posix::checked(unsafe { acl_set_fd_np(file.as_raw_fd(), self.0, EXTENDED) })
         }
-        // SAFETY: old came from acl_get_file and is not used after this. An
-        // empty list, which takes the old one away, has no other needs.
-        acl = unsafe {
-            acl_free(old);
-            acl_init(0)
-        };
-        if acl.is_null() {
-            return Err(io::Error::last_os_error());
+
+        /// The external form, which is the same for two lists that are.
+        pub fn bytes(&self) -> io::Result<Vec<u8>> {
+            let error = |_| io::Error::last_os_error();
+            // SAFETY: the list is alive.
+            let size = unsafe { acl_size(self.0) };
+            let mut bytes = vec![0; usize::try_from(size).map_err(error)?];
+            // SAFETY: the call writes at most size bytes, which bytes has.
+            let written = unsafe { acl_copy_ext_native(bytes.as_mut_ptr(), self.0, size) };
+            bytes.truncate(usize::try_from(written).map_err(error)?);
+            Ok(bytes)
+        }
+
+        /// Take out each entry that allows something.
+        pub fn deny_only(&mut self) -> io::Result<()> {
+            let mut index = 0;
+            loop {
+                let (mut entry, mut tag) = (std::ptr::null_mut(), 0);
+                // SAFETY: the list is alive and nothing else uses it. The call
+                // writes one pointer, and fails after the last entry.
+                if unsafe { acl_get_entry(self.0, index, &mut entry) } != 0 {
+                    return Ok(());
+                }
+                // SAFETY: the entry is one of the list, and the call writes one
+                // integer, the size of the C enumeration.
+                crate::os::posix::checked(unsafe { acl_get_tag_type(entry, &mut tag) })?;
+                if tag == ALLOW {
+                    // SAFETY: as above. The entry is not used after this.
+                    crate::os::posix::checked(unsafe { acl_delete_entry(self.0, entry) })?;
+                } else {
+                    index += 1;
+                }
+            }
         }
     }
-    // SAFETY: the name is terminated, and acl is a list from the calls above.
-    let set = unsafe { acl_set_file(to.as_ptr(), EXTENDED, acl) };
-    let result = match set {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    };
-    // SAFETY: nothing uses the list after this.
-    unsafe { acl_free(acl) };
-    result
 }
 
 /// One file, looked up once: every call reaches the file found then,
@@ -209,6 +263,13 @@ pub struct Held {
     file: File,
     /// The handle's name in /proc/self/fd, where the calls go through it.
     name: Option<std::path::PathBuf>,
+}
+
+/// A file that is already open, whatever it is open for.
+impl From<File> for Held {
+    fn from(file: File) -> Held {
+        Held { file, name: None }
+    }
 }
 
 impl Held {
@@ -254,6 +315,12 @@ impl Held {
         self.file.metadata()
     }
 
+    /// The open file, which reads and writes only if it was open for that when
+    /// it became a `Held`.
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
     pub fn get(&self, default: bool) -> io::Result<Option<Vec<u8>>> {
         match &self.name {
             Some(name) => get(name, default, true),
@@ -288,6 +355,57 @@ impl Held {
             Some(name) => std::fs::set_permissions(name, mode),
             None => self.file.set_permissions(mode),
         }
+    }
+
+    /// Set both times, as seconds and nanoseconds since the epoch.
+    pub fn set_times(&self, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
+        match &self.name {
+            Some(name) => crate::set_file_times(name, accessed, modified, false),
+            None => {
+                let fd = std::os::fd::AsRawFd::as_raw_fd(&self.file);
+                crate::datetime::set_fd_times(fd, accessed, modified)
+            }
+        }
+    }
+
+    /// Create or replace one extended attribute.
+    pub fn set_attribute(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
+        match &self.name {
+            Some(path) => crate::xattr::path::set(path, false, name, value),
+            None => crate::xattr::set(&self.file, name, value),
+        }
+    }
+}
+
+/// The lists of macOS.
+#[cfg(target_os = "macos")]
+impl Held {
+    /// Give the file the list of `from`. It loses its own when `from` has none,
+    /// or is None.
+    pub fn copy_extended(&self, from: Option<&Path>) -> io::Result<()> {
+        use extended::List;
+        match from.map(List::of_path).transpose()?.flatten() {
+            Some(list) => list.give(&self.file),
+            None if List::of(&self.file)?.is_some() => List::empty()?.give(&self.file),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the file has the same list as `other`, or neither has one.
+    pub fn same_extended(&self, other: &Path) -> io::Result<bool> {
+        use extended::List;
+        let bytes = |list: Option<List>| list.map(|list| list.bytes()).transpose();
+        Ok(bytes(List::of(&self.file)?)? == bytes(List::of_path(other)?)?)
+    }
+
+    /// Leave only the entries that deny something in the file's list, so that
+    /// it lets nobody in, and what is made in it still inherits a refusal.
+    pub fn deny_extended(&self) -> io::Result<()> {
+        let Some(mut list) = extended::List::of(&self.file)? else {
+            return Ok(());
+        };
+        list.deny_only()?;
+        list.give(&self.file)
     }
 }
 
