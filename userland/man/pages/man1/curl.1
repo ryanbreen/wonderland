@@ -358,7 +358,8 @@ no_proxy and NO_PROXY.
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
 Limit TCP and TLS setup time or total transfer time, respectively. For FTP and
 mail, the setup lasts until the server knows the user. With FTP over TLS, the
-handshake on each data connection then has as much time once more. A handshake
+handshake on each data connection then has as much time once more. A TFTP server has that time
+to answer the request, which goes out again now and then. A handshake
 that waits for data to send ahead with
 .B \-\-tls\-earlydata
 has only the limit of

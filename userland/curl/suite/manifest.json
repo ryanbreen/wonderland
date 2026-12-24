@@ -4645,6 +4645,19 @@
       }
     },
     {
+      "id": "tftp-silent",
+      "argv": [
+        "--no-progress-meter",
+        "--connect-timeout",
+        "1",
+        "tftp://127.0.0.1:29380/x"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "refused-quiet",
       "argv": [
         "--no-progress-meter",
