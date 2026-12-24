@@ -1,0 +1,5 @@
+connection 2, request 1
+GET /x HTTP/1.1
+Host: alias.test:29433
+Accept: */*
+

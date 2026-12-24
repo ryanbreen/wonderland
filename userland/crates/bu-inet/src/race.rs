@@ -77,7 +77,7 @@ pub fn race_by<T, F>(
 ) -> io::Result<T>
 where
     T: Send + 'static,
-    F: Fn(SocketAddr, Option<Duration>) -> io::Result<T> + Copy + Send + 'static,
+    F: Fn(SocketAddr, Option<Duration>) -> io::Result<T> + Clone + Send + 'static,
 {
     if let [only] = addresses {
         return connect(*only, limit);
@@ -94,8 +94,9 @@ where
         }
         if let Some(address) = addresses.next() {
             let (send, time) = (send.clone(), left());
+            let own = connect.clone();
             let attempt = move || {
-                let _ = send.send(connect(address, time));
+                let _ = send.send(own(address, time));
             };
             match thread::Builder::new().spawn(attempt) {
                 Ok(_) => waiting += 1,

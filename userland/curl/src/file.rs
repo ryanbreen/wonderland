@@ -1,7 +1,7 @@
 //! file:// URLs, which read and write files of this computer.
 use super::{
-    address::Parts,
-    meter,
+    address::{self, Parts},
+    login, meter,
     output::{How, BEYOND},
     split, trace,
     transfer::{duration, Counted, Try, UNREAD},
@@ -13,35 +13,44 @@ use std::{
     ffi::OsStr,
     fs::{File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::OpenOptionsExt,
+    },
     time::SystemTime,
 };
 
+/// The file of an upload takes no more bytes.
+pub(crate) const UNSENT: super::Error = (55, "Failed sending data to the peer");
+
 pub(crate) fn fetch(this: &mut Try, parts: &Parts) -> Result<()> {
-    if !matches!(&parts.host[..], b"" | b"localhost" | b"127.0.0.1") {
-        return Err((3, "URL rejected: Bad file:// URL"));
-    }
     let _ = duration(this.opts.get("max-time"))?;
-    this.info.effective = parts.whole(&parts.path);
+    let mut parts = parts.clone();
+    let target = address::local(this.opts, &mut parts)?;
+    if !this.opts.has("user") {
+        login::asked(this.opts)?;
+    }
+    this.info.effective = parts.whole(&target);
     let id = this.shared.connection();
     trace::connection(id);
-    let path = bu_http::url::decode(&parts.path);
+    let path = bu_http::url::decode(split(&target, b'?').0);
+    if path.contains(&0) {
+        return Err((3, "URL using bad/illegal format or missing URL"));
+    }
     let name = OsStr::from_bytes(&path);
     let result = if this.put {
         put(this, name)
     } else {
         get(this, name)
     };
+    this.info.connection = Some(id);
     if result.is_ok() {
         trace::info(&format!("shutting down connection #{id}"));
-    } else {
-        this.info.connection = Some(id);
     }
     result
 }
 
 fn put(this: &mut Try, name: &OsStr) -> Result<()> {
-    const FAILED: super::Error = (23, "Failed writing body");
     let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
@@ -50,18 +59,24 @@ fn put(this: &mut Try, name: &OsStr) -> Result<()> {
     let bytes = bytes.get(offset as usize..).unwrap_or_default();
     let mut how = File::options();
     let more = offset > 0;
+    let mode = this
+        .opts
+        .get("create-file-mode")
+        .map(String::from_utf8_lossy);
+    let mode = mode.and_then(|mode| u32::from_str_radix(&mode, 8).ok());
     how.write(true).create(true).append(more).truncate(!more);
+    how.mode(mode.unwrap_or(0o644));
     let Ok(mut file) = how.open(name) else {
         let name = name.to_string_lossy();
         return Err(super::message(
-            26,
+            23,
             format!("cannot open {name} for writing"),
         ));
     };
     this.begin();
     meter::upload(Some(bytes.len() as u64));
     this.info.reached = true;
-    file.write_all(bytes).map_err(|_| FAILED)?;
+    file.write_all(bytes).map_err(|_| UNSENT)?;
     meter::sent(bytes.len());
     this.info.uploaded = bytes.len() as u64;
     Ok(())
@@ -93,16 +108,18 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
             format!("{name} is the output too, which would destroy it"),
         ));
     }
-    if opts.has("head") || opts.has("include") {
-        let mut text = Vec::new();
-        if meta.is_file() {
-            text.extend(format!("Content-Length: {}\r\n", meta.len()).bytes());
-        }
+    let mut text = Vec::new();
+    if meta.is_file() {
+        text.extend(format!("Content-Length: {}\r\n", meta.len()).bytes());
         text.extend(b"Accept-ranges: bytes\r\n");
-        if let Some(at) = modified {
-            text.extend(format!("Last-Modified: {}\r\n", date::format(at)).bytes());
-        }
-        text.extend(b"\r\n");
+    }
+    if let Some(at) = modified {
+        text.extend(format!("Last-Modified: {}\r\n", date::format(at)).bytes());
+    }
+    text.extend(b"\r\n");
+    // There is no status line.
+    this.info.header = [b"\n", &text[..]].concat();
+    if opts.has("head") || opts.has("include") {
         this.put(&text)?;
         if opts.has("head") {
             meter::expect(Some(meta.len()));
@@ -119,7 +136,9 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
         for name in names {
             text.extend([&name[..], b"\n"].concat());
         }
+        trace::got(&text);
         this.put(&text)?;
+        this.info.size = text.len() as u64;
         meter::got(text.len());
         return this.sink.finish();
     }

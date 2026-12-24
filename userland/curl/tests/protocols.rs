@@ -1,7 +1,8 @@
-//! Uploads with -T, and the ftp:// and tftp:// schemes (#4340, #4341).
-//! Each peer records what curl sends. The expected FTP command sequences
-//! are the reference's, recorded with -v against the net-edit fixture; -v
-//! leaves out the QUIT that ends each one, so the peer stops there.
+//! Uploads with -T, and the ftp:// and tftp:// schemes, which need servers that
+//! keep what a client sends and that stop in the middle of a transfer. The
+//! expected FTP command sequences are the reference's, recorded with -v against
+//! the net-edit fixture; -v leaves out the QUIT that ends each one, so the peer
+//! stops there.
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, UdpSocket},
