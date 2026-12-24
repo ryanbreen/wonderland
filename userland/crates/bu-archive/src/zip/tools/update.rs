@@ -6,7 +6,8 @@ use super::record::{Output, Verb};
 use super::report::{Progress, Report};
 use super::volumes::{Pause, Source, Volumes};
 use super::*;
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashMap};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -71,6 +72,10 @@ pub(super) struct Zip {
     existed: bool,
     /// Names of new entries and the files behind them.
     chosen: BTreeMap<Vec<u8>, PathBuf>,
+    /// Where the entries of the archive that was read stand, by name.
+    old: HashMap<Vec<u8>, usize>,
+    /// The file that the target names, by device and inode, once it matters.
+    replaced: OnceCell<Option<(u64, u64)>>,
     directories: BTreeSet<(u64, u64)>,
     missing: Vec<Vec<u8>>,
     /// The walk began at a bare dot, which messages leave out.
@@ -251,6 +256,8 @@ impl Zip {
             archive: Archive::default(),
             existed: false,
             chosen: BTreeMap::new(),
+            old: HashMap::new(),
+            replaced: OnceCell::new(),
             directories: BTreeSet::new(),
             here: false,
             missing: Vec::new(),
@@ -361,7 +368,12 @@ impl Zip {
         }
         match self.o.mode {
             Mode::Delete | Mode::Copy => self.select()?,
-            _ => self.scan()?,
+            _ => {
+                for (i, item) in self.archive.items.iter().enumerate() {
+                    self.old.entry(item.entry.name.clone()).or_insert(i);
+                }
+                self.scan()?
+            }
         }
         self.finish()
     }
@@ -391,7 +403,7 @@ impl Zip {
                     continue;
                 }
                 found = true;
-                let time = e.timestamp(&zone).map_or(0, Timestamp::seconds);
+                let time = e.timestamp(zone).map_or(0, Timestamp::seconds);
                 if self.o.selected(&e.name) && self.o.in_time(time) {
                     item.verb = verb;
                 }
@@ -426,7 +438,7 @@ impl Zip {
         let operands = self.o.paths[1..].to_vec();
         if self.o.has("R") {
             self.here = true;
-            self.visit(Path::new("."), &operands, true)?;
+            self.find(Path::new("."), &operands)?;
         } else if operands.is_empty() && matches!(self.o.mode, Mode::Update | Mode::Freshen) {
             self.named(None)?;
         } else {
@@ -453,7 +465,7 @@ impl Zip {
             return self.add(p, None, name.to_vec());
         }
         match self.metadata(p) {
-            Ok(_) => self.visit(p, &[], self.o.has("r")),
+            Ok(meta) => self.visit(p, meta, &[], self.o.has("r")),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // The name can still be a pattern for entries.
                 if !self.named(Some(name))? {
@@ -483,44 +495,54 @@ impl Zip {
             .collect();
         for name in &names {
             let p = path(name.strip_suffix(b"/").unwrap_or(name));
-            if self.metadata(p).is_ok() {
-                self.visit(p, &[], false)?;
+            if let Ok(meta) = self.metadata(p) {
+                self.visit(p, meta, &[], false)?;
             }
         }
         Ok(!names.is_empty())
     }
-    /// Add one file, or with `recurse` all that a directory holds. With -R,
-    /// `patterns` select the names, matching any trailing part of a path.
-    fn visit(&mut self, p: &Path, patterns: &[Vec<u8>], recurse: bool) -> Result<()> {
-        let meta = match self.metadata(p) {
-            Ok(meta) => meta,
+    /// Add a name that a directory holds, and all below it.
+    fn find(&mut self, p: &Path, patterns: &[Vec<u8>]) -> Result<()> {
+        match self.metadata(p) {
+            Ok(meta) => self.visit(p, meta, patterns, true),
             // A dangling link, or a file that has gone since its directory was read.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let name = p.as_os_str().as_bytes();
-                return self.miss(
+                self.miss(
                     b"name not matched: ",
                     name.strip_prefix(b"./")
                         .filter(|_| self.here)
                         .unwrap_or(name),
-                );
+                )
             }
-            Err(e) => {
-                return Err(self
-                    .report
-                    .fail_file(&e, NOT_FOUND, p.as_os_str().as_bytes(), 18))
-            }
-        };
+            Err(e) => Err(self
+                .report
+                .fail_file(&e, NOT_FOUND, p.as_os_str().as_bytes(), 18)),
+        }
+    }
+    /// Add one file, or with `recurse` all that a directory holds. With -R,
+    /// `patterns` select the names, matching any trailing part of a path.
+    fn visit(
+        &mut self,
+        p: &Path,
+        meta: fs::Metadata,
+        patterns: &[Vec<u8>],
+        recurse: bool,
+    ) -> Result<()> {
+        let id = (meta.dev(), meta.ino());
         let dir = meta.is_dir();
-        if dir && !self.directories.insert((meta.dev(), meta.ino())) {
+        if dir && !self.directories.insert(id) {
             return Ok(());
         }
         // The archive can stand in a directory that goes into it. So can a link
         // to it, which -y sees as a file of its own, and which the new archive
         // replaces.
         let replaced = || {
-            self.o.out.is_none()
-                && fs::symlink_metadata(path(&self.target))
-                    .is_ok_and(|m| (m.dev(), m.ino()) == (meta.dev(), meta.ino()))
+            let target = self.replaced.get_or_init(|| {
+                let meta = fs::symlink_metadata(path(&self.target)).ok()?;
+                Some((meta.dev(), meta.ino()))
+            });
+            self.o.out.is_none() && *target == Some(id)
         };
         if self
             .archive
@@ -567,7 +589,7 @@ impl Zip {
                 })?;
             names.sort();
             for name in names {
-                self.visit(&p.join(name), patterns, true)?;
+                self.find(&p.join(name), patterns)?;
             }
         }
         Ok(())
@@ -643,7 +665,7 @@ impl Zip {
             }
         }
         let length = meta.filter(|m| m.is_file()).map_or(0, fs::Metadata::len);
-        let index = self.archive.items.iter().position(|i| i.entry.name == name);
+        let index = self.old.get(&name).copied();
         let verb = match index {
             Some(i) => {
                 let item = &mut self.archive.items[i];
@@ -652,7 +674,7 @@ impl Zip {
                 // A DOS time counts pairs of seconds.
                 let step = if e.modified.is_some() { 1 } else { 2 };
                 let age = |t: i64| t.div_euclid(step);
-                let old = e.timestamp(&zone()).map(Timestamp::seconds);
+                let old = e.timestamp(zone()).map(Timestamp::seconds);
                 let newer = old.is_none_or(|t| age(time) > age(t));
                 let changed = old.is_none_or(|t| age(time) != age(t)) || length != e.size;
                 let take = match self.o.mode {
@@ -843,7 +865,7 @@ impl Zip {
         let entries = self.archive.items.iter();
         let newest = entries
             .filter(|i| i.verb != Verb::Delete)
-            .filter_map(|i| i.entry.timestamp(&zone))
+            .filter_map(|i| i.entry.timestamp(zone))
             .map(Timestamp::seconds)
             .max()?;
         UNIX_EPOCH.checked_add(Duration::from_secs(u64::try_from(newest).ok()?))
@@ -1056,6 +1078,9 @@ impl Zip {
                 return Err(self.report.fail(why, 15));
             }
             found.insert((old.dev(), old.ino()));
+        }
+        if found.is_empty() {
+            return Ok(());
         }
         let new = self.archive.items.iter().filter(|i| i.is_new());
         let named = match self.o.mode {
