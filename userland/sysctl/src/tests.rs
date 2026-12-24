@@ -176,3 +176,40 @@ fn a_setting_that_may_fail_never_counts_as_made() {
     fs::write(&file, "a.none = 3\na.b = 4\n").unwrap();
     assert_eq!(tree.run(&args), (false, "a.b = 4\n".into()));
 }
+
+#[test]
+fn a_pattern_in_a_file_leaves_keys_named_elsewhere_alone() {
+    let keys = ["all", "eth0", "eth0.1", "eth1", "lo"].map(|name| format!("net/conf/{name}/rp"));
+    let tree = Tree::new("glob", &keys.each_ref().map(|key| (&key[..], "0\n", 0o644)));
+    let files = tree.0.join("etc/sysctl.d");
+    fs::create_dir_all(&files).unwrap();
+    let first = "net.conf.*.rp = 1\n-net.conf.lo.rp\nnet.conf.absent*.rp = 1\nnet.*.rp = 9\n";
+    fs::write(files.join("a.conf"), first).unwrap();
+    // A directory in the place of a file is reported, and the next file read.
+    fs::create_dir(files.join("b.conf")).unwrap();
+    fs::write(
+        files.join("c.conf"),
+        "net/conf/eth0.1/rp = 2\nnet.conf.eth[!0].rp = 3\n",
+    )
+    .unwrap();
+    let ok = tree.run(&["--system"]).0;
+    let read = |key: &String| fs::read_to_string(tree.0.join(PROC).join(key)).unwrap();
+    assert_eq!(
+        keys.each_ref().map(read),
+        ["1\n", "1\n", "2\n", "3\n", "0\n"]
+    );
+    assert!(!ok);
+    fs::remove_dir(files.join("b.conf")).unwrap();
+    assert!(tree.run(&["--system"]).0);
+    // On the command line a pattern is a name.
+    assert!(!tree.run(&["net.conf.*.rp=4"]).0);
+}
+
+#[test]
+fn system_settings_without_a_place_to_make_them_fail() {
+    let tree = Tree::new("nowhere", &[]);
+    fs::create_dir_all(tree.0.join("etc")).unwrap();
+    assert!(tree.run(&["--system"]).0);
+    fs::write(tree.0.join("etc/sysctl.conf"), "kernel.x = 1\n").unwrap();
+    assert!(!tree.run(&["--system"]).0);
+}

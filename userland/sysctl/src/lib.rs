@@ -50,16 +50,19 @@ struct Settings<'a> {
     values: bool,
     binary: bool,
     ignore: bool,
+    system: bool,
     quiet: bool,
     deprecated: bool,
     dry: bool,
     pattern: Option<Regex>,
 }
 
-/// One setting asked for: `-KEY=VALUE` in a file may fail.
+/// One setting asked for: `-KEY=VALUE` in a file may fail, and `-KEY` only
+/// keeps the patterns of the files away from KEY.
+#[derive(Clone)]
 struct Assignment {
     key: Vec<u8>,
-    value: Vec<u8>,
+    value: Option<Vec<u8>>,
     optional: bool,
 }
 
@@ -274,7 +277,7 @@ impl Settings<'_> {
         }
         // A single record including its terminator also clears an empty
         // UTS field. Open the existing node without O_CREAT.
-        let mut record = wanted.value.clone();
+        let mut record = wanted.value.clone().unwrap_or_default();
         record.push(b'\n');
         if !self.dry {
             let written = fs::OpenOptions::new()
@@ -372,6 +375,7 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> io::Result<bool> 
         values: has("values"),
         // The files of a system name keys that not every kernel has.
         ignore: has("ignore") || has("system"),
+        system: has("system"),
         deprecated: has("deprecated"),
         dry: has("dry-run"),
         quiet: has("quiet"),

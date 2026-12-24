@@ -1,9 +1,9 @@
 //! sysctl.conf(5) line syntax and sysctl(8) system file precedence.
-use super::{diagnostic, Assignment, Settings};
+use super::{diagnostic, Assignment, Settings, PROC};
 use bu_regex::Regex;
 use std::{
-    collections::BTreeMap,
-    ffi::OsStr,
+    collections::{BTreeMap, HashSet},
+    ffi::{OsStr, OsString},
     fs,
     io::{self, BufRead, BufReader},
     os::unix::ffi::OsStrExt,
@@ -37,16 +37,17 @@ impl Settings<'_> {
         let line = line.strip_prefix(b"-").unwrap_or(line);
         let mut parts = line.splitn(2, |&c| c == b'=');
         let key = parts.next().unwrap_or_default().trim_ascii();
-        let Some(value) = parts.next().filter(|_| !key.is_empty()) else {
+        let value = parts.next();
+        if key.is_empty() || value.is_none() && !(optional && number != 0) {
             diagnostic(&[
                 source,
                 format!("({number}): invalid syntax, continuing...").as_bytes(),
             ]);
             return None;
-        };
+        }
         Some(Assignment {
             key: key.to_vec(),
-            value: value.trim_ascii().to_vec(),
+            value: value.map(|value| value.trim_ascii().to_vec()),
             optional,
         })
     }
@@ -63,42 +64,106 @@ impl Settings<'_> {
         Ok(())
     }
 
-    /// Add what one file asks for to WANTED. False when it can't be opened.
-    fn file(&self, path: &Path, wanted: &mut Vec<Assignment>) -> io::Result<bool> {
-        if path == Path::new("-") {
-            self.lines(path, io::stdin().lock(), wanted)?;
-            return Ok(true);
-        }
-        match fs::File::open(path) {
-            Ok(file) => self.lines(path, BufReader::new(file), wanted)?,
-            Err(e) => {
-                diagnostic(&[
-                    b"cannot open \"",
-                    path.as_os_str().as_bytes(),
-                    b"\": ",
-                    bu_diag::file_error(&e).as_bytes(),
-                ]);
+    /// Add what one file asks for to WANTED. False when it can't be read, which
+    /// is reported, and stops no other file.
+    fn file(&self, path: &Path, wanted: &mut Vec<Assignment>) -> bool {
+        let failed = |what: &[u8], e: io::Error| {
+            let name = path.as_os_str().as_bytes();
+            let why = bu_diag::file_error(&e);
+            diagnostic(&[what, b" \"", name, b"\": ", why.as_bytes()]);
+        };
+        let read = if path == Path::new("-") {
+            self.lines(path, io::stdin().lock(), wanted)
+        } else {
+            match fs::File::open(path) {
+                Ok(file) => self.lines(path, BufReader::new(file), wanted),
+                Err(e) => {
+                    failed(b"cannot open", e);
+                    return false;
+                }
+            }
+        };
+        read.map_err(|e| failed(b"cannot read", e)).is_ok()
+    }
+
+    /// Make the settings of all files. A key with a pattern stands for every
+    /// key that matches and that no line names by itself.
+    fn apply(&mut self, wanted: &[Assignment]) -> io::Result<bool> {
+        // What this kernel has not got is skipped without a word. Without
+        // /proc/sys that would be everything.
+        if self.system || wanted.iter().any(|wanted| is_pattern(&wanted.key)) {
+            if let (Err(e), false) = (fs::read_dir(self.root.join(PROC)), wanted.is_empty()) {
+                let why = super::reason(&e);
+                diagnostic(&[b"cannot open directory /proc/sys: ", why.as_bytes()]);
                 return Ok(false);
             }
         }
-        Ok(true)
+        let keys = wanted.iter().map(|wanted| super::relative(&wanted.key));
+        let named: HashSet<_> = keys.filter(|key| !is_pattern(key)).collect();
+        let mut ok = true;
+        for wanted in wanted.iter().filter(|wanted| wanted.value.is_some()) {
+            let key = super::relative(&wanted.key);
+            if !is_pattern(&key) {
+                ok &= self.set(wanted)?;
+                continue;
+            }
+            for key in self.matching(&key) {
+                if !named.contains(&key) {
+                    ok &= self.set(&Assignment {
+                        key,
+                        ..wanted.clone()
+                    })?;
+                }
+            }
+        }
+        Ok(ok)
     }
 
-    fn apply(&mut self, wanted: &[Assignment]) -> io::Result<bool> {
-        wanted
-            .iter()
-            .try_fold(true, |ok, assignment| Ok(self.set(assignment)? && ok))
+    /// The keys that a pattern matches, part by part as glob(7) describes, in
+    /// the order of their names. Without a match there is nothing to set.
+    fn matching(&self, pattern: &[u8]) -> Vec<Vec<u8>> {
+        let mut found = vec![Vec::new()];
+        for part in pattern.split(|&b| b == b'/') {
+            let join = |before: &Vec<u8>, name: &[u8]| {
+                let slash: &[u8] = if before.is_empty() { b"" } else { b"/" };
+                [before, slash, name].concat()
+            };
+            if !is_pattern(part) {
+                found = found.iter().map(|before| join(before, part)).collect();
+                continue;
+            }
+            let Some(re) = glob(part) else {
+                return Vec::new();
+            };
+            let mut next = Vec::new();
+            for before in &found {
+                let directory = self.root.join(PROC).join(OsStr::from_bytes(before));
+                let entries = fs::read_dir(directory).into_iter().flatten().flatten();
+                let names = entries.map(|entry| entry.file_name());
+                let fits = |name: &OsString| {
+                    let name = name.as_bytes();
+                    name.starts_with(b".") == part.starts_with(b".")
+                        && re.is_match_bytes(name).unwrap_or(false)
+                };
+                let mut names: Vec<_> = names.filter(fits).collect();
+                names.sort();
+                next.extend(names.iter().map(|name| join(before, name.as_bytes())));
+            }
+            found = next;
+        }
+        found.retain(|key| self.find(key).is_ok());
+        found
     }
 
     pub(super) fn load(&mut self, files: &[&OsStr]) -> io::Result<bool> {
         let mut wanted = Vec::new();
         let mut ok = true;
         if files.is_empty() {
-            ok = self.file(&self.root.join(LOCAL), &mut wanted)?;
+            ok = self.file(&self.root.join(LOCAL), &mut wanted);
         }
         for file in files {
             for path in expand(Path::new(file))? {
-                ok &= self.file(&path, &mut wanted)?;
+                ok &= self.file(&path, &mut wanted);
             }
         }
         Ok(self.apply(&wanted)? && ok)
@@ -133,10 +198,40 @@ impl Settings<'_> {
                 self.out.write_all(path.as_os_str().as_bytes())?;
                 self.out.write_all(b" ...\n")?;
             }
-            ok &= self.file(&path, &mut wanted)?;
+            ok &= self.file(&path, &mut wanted);
         }
+
         Ok(self.apply(&wanted)? && ok)
     }
+}
+
+fn is_pattern(key: &[u8]) -> bool {
+    key.iter().any(|b| b"*?[".contains(b))
+}
+
+/// One part of a pattern as a regular expression, unless it is malformed.
+fn glob(part: &[u8]) -> Option<Regex> {
+    let mut pattern = b"^".to_vec();
+    let mut rest = part;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        match b {
+            b'*' => pattern.extend_from_slice(b".*"),
+            b'?' => pattern.push(b'.'),
+            b'[' => {
+                let not = usize::from(matches!(rest.first(), Some(b'!' | b'^')));
+                // A bracket right after the start stands for itself.
+                let end = rest.iter().skip(not + 1).position(|&b| b == b']')? + not + 1;
+                pattern.extend_from_slice(if not == 1 { b"[^" } else { b"[" });
+                pattern.extend_from_slice(&rest[not..=end]);
+                rest = &rest[end + 1..];
+            }
+            _ if b.is_ascii_punctuation() && b != b'_' => pattern.extend_from_slice(&[b'\\', b]),
+            _ => pattern.push(b),
+        }
+    }
+    pattern.push(b'$');
+    Regex::new_bytes(&pattern, Default::default()).ok()
 }
 
 // Accept a literal path first. sysctl(8) permits a filename expression,
