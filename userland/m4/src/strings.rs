@@ -346,6 +346,10 @@ pub fn format(whole: &[u8], args: &[Bytes]) -> (Bytes, Vec<Note>) {
         if !left {
             out.resize(out.len() + fill, b' ');
         }
+        // As with the reference, a NUL ends what its conversion adds.
+        if kind == b'c' && plain == [0] {
+            continue;
+        }
         out.extend(plain);
         if left {
             out.resize(out.len() + fill, b' ');

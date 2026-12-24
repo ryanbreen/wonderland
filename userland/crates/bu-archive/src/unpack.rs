@@ -266,16 +266,14 @@ fn members<R: Read>(
             let result = (|| -> Result<()> {
                 let original =
                     (o.tar && o.verbose && !o.display.transformed).then(|| e.name.clone());
-                let root_dir = e.kind() == DIR
-                    && (o.incremental && e.dumpdir.is_some()
-                        || !e.xattrs.is_empty()
-                        || o.labels.acls
-                        || e.labels.context.is_some())
+                let root_dir = o.tar
+                    && e.kind() == DIR
                     && o.strip == 0
                     && e.name
                         .split(|&c| c == b'/')
                         .all(|part| part.is_empty() || part == b".")
                     && e.name.contains(&b'.');
+                let directory = e.kind() == DIR;
                 let place_of = |name| -> Result<Option<Vec<u8>>> {
                     let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
                         return Ok(None);
@@ -288,7 +286,12 @@ fn members<R: Read>(
                         let reason = "Member name contains '..'";
                         return Err(extract::refused(&name, reason));
                     }
-                    destination(o, &name).map(Some)
+                    let mut name = destination(o, &name)?;
+                    // cpio cannot make a file here, and then says so like for any name.
+                    if name.is_empty() && !o.tar && !directory {
+                        name.push(b'.');
+                    }
+                    Ok(Some(name))
                 };
                 // A name that waited for the data was shown when it came.
                 let mut told = pending.is_some();
@@ -357,14 +360,7 @@ fn members<R: Read>(
                     }
                 }
                 if root_dir && e.name.is_empty() {
-                    if let Some(Place { root: dest, .. }) = place.as_mut() {
-                        if o.confirm("extract", b".")? {
-                            if o.incremental {
-                                dest.restore(o, &e)?;
-                            }
-                            dest.root_xattrs(o, &e);
-                        }
-                    }
+                    e.name.push(b'.');
                 }
                 if !e.name.is_empty() && o.confirm("extract", &e.name)? {
                     if o.verbose && o.tar {
