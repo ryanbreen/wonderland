@@ -217,6 +217,31 @@ fn initial_width(terminal: Option<u16>, columns: Option<&str>) -> usize {
 }
 
 #[test]
+fn a_pattern_needs_a_period_for_a_hidden_name() {
+    let ignored = |pattern: &str, name: &str| {
+        let ignore = |name, value| OptionValue { name, value };
+        let options = [
+            ignore("almost-all", None),
+            ignore("ignore", Some(pattern.as_ref())),
+        ];
+        let o = Options::parse("ls", &options).unwrap_or_else(|_| panic!());
+        !o.visible(name.as_ref())
+    };
+    // ls -A -I PATTERN of Debian 13.
+    for (pattern, name, expected) in [
+        ("*", "x", true),
+        ("*", ".x", false),
+        ("?x", ".x", false),
+        ("[.]x", ".x", false),
+        (".*", ".x", true),
+        (r"\.x", ".x", true),
+        ("*~", ".x~", false),
+    ] {
+        assert_eq!(ignored(pattern, name), expected, "{pattern} {name}");
+    }
+}
+
+#[test]
 fn terminal_width_precedes_environment() {
     assert_eq!(initial_width(Some(40), Some("120")), 40);
     assert_eq!(initial_width(Some(0), Some("120")), 120);
@@ -224,12 +249,24 @@ fn terminal_width_precedes_environment() {
 }
 
 impl Options {
+    /// Whether names without quotes have a space where others have a quote.
+    pub fn aligns(&self) -> bool {
+        use bu_quote::Style::*;
+        let in_lines = matches!(self.format, Format::Columns | Format::Across);
+        (self.format == Format::Long || in_lines && self.width != 0)
+            && matches!(self.quote, Shell | ShellEscape | CMaybe)
+    }
     pub fn visible(&self, name: &std::ffi::OsStr) -> bool {
-        (self.all
-            || self.almost
-            || (!name.as_encoded_bytes().starts_with(b".")
-                && !self.hide.iter().any(|p| bu_walk::matches(p, name))))
-            && !self.ignore.iter().any(|p| bu_walk::matches(p, name))
+        let is_hidden = name.as_encoded_bytes().starts_with(b".");
+        // As in the shell, only a period stands for one at the front.
+        let is_in = |patterns: &[std::ffi::OsString]| {
+            patterns.iter().any(|p| {
+                let start = p.as_encoded_bytes();
+                let has_period = start.starts_with(b".") || start.starts_with(b"\\.");
+                (!is_hidden || has_period) && bu_walk::matches(p, name)
+            })
+        };
+        (self.all || self.almost || !is_hidden && !is_in(&self.hide)) && !is_in(&self.ignore)
     }
     pub fn parse(name: &str, opts: &[OptionValue<'_>]) -> Result<Self, Refusal> {
         use std::os::fd::AsFd;
@@ -300,6 +337,7 @@ impl Options {
         // Whether an option asked for the long format, which vdir has without one. Only
         // then does -1 leave it.
         let mut long = false;
+        let (mut kibibytes, mut has_unit) = (false, false);
         for opt in opts {
             let raw = opt.value.unwrap_or_default();
             let choices: bu_choice::Choices = match opt.name {
@@ -379,7 +417,7 @@ impl Options {
                 }
                 "ignore" => o.ignore.push(opt.value.unwrap_or_default().to_owned()),
                 "hide" => o.hide.push(opt.value.unwrap_or_default().to_owned()),
-                "ignore-backups" => o.ignore.push("*~".into()),
+                "ignore-backups" => o.ignore.extend(["*~".into(), ".*~".into()]),
                 "reverse" => o.reverse = true,
                 "directory" => o.directory = true,
                 "recursive" => o.recurse = true,
@@ -429,14 +467,14 @@ impl Options {
                 }
                 "size" => o.show_blocks = true,
                 "inode" => o.inode = true,
-                "kibibytes" => o.blocks = bu_human::parse("1024").unwrap().into(),
+                "kibibytes" => kibibytes = true,
                 "human-readable" | "si" | "block-size" => {
                     o.size = match opt.name {
                         "si" => BlockSize::Human(Scale::Si).into(),
                         "human-readable" => BlockSize::Human(Scale::Iec).into(),
                         _ => bu_human::size("--block-size", raw).map_err(Refusal::plain)?,
                     };
-                    o.blocks = o.size.clone()
+                    has_unit = true;
                 }
                 "escape" => o.quote = Style::Escape,
                 "literal" => o.quote = Style::Literal,
@@ -506,10 +544,18 @@ impl Options {
                 _ => {}
             }
         }
+        if has_unit {
+            o.blocks = o.size.clone()
+        } else if kibibytes {
+            o.blocks = bu_human::parse("1024").unwrap().into()
+        }
         if !explicit && o.format != Format::Long && o.time != Time::Modified {
             o.sort = Order::Time
         }
-        o.dired &= o.format == Format::Long && !o.zero;
+        o.dired &= o.format == Format::Long;
+        if o.dired && o.zero {
+            return Err(Refusal::plain("--dired and --zero are incompatible".into()));
+        }
         if o.color {
             o.tab = 0
         }

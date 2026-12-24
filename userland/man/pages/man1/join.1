@@ -45,8 +45,8 @@ writes. A system without such files, such as macOS, FreeBSD, or Breenix, has the
 order of the bytes in every locale, as it does for
 .BR sort (1).
 .PP
-Without \-t, only spaces and tabs end a field. The GNU program also takes other
-blanks of the locale, such as an em space.
+Without \-t, each blank of the locale ends a field: a space, a tab, and in UTF\-8
+others such as an em space, but not a no\-break space.
 .SH EXAMPLE
 .EX
 join -t, -1 2 -2 1 people cities

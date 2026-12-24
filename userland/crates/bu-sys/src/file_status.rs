@@ -135,36 +135,57 @@ impl Table {
 
 // Read each account table once per command even for a long directory listing.
 #[cfg(any(test, target_os = "breenix"))]
-fn account_names(path: impl AsRef<Path>, table: Table) -> HashMap<u32, OsString> {
+fn account_names(path: impl AsRef<Path>, table: Table) -> io::Result<HashMap<u32, OsString>> {
     let mut names = HashMap::new();
-    if let Ok(data) = fs::read(path) {
-        for line in data.split(|&b| b == b'\n') {
-            if let Some((id, name)) = table.entry(line.strip_suffix(b"\r").unwrap_or(line)) {
-                names
-                    .entry(id)
-                    .or_insert_with(|| OsString::from_vec(name.to_vec()));
-            }
+    for line in fs::read(path)?.split(|&b| b == b'\n') {
+        if let Some((id, name)) = table.entry(line.strip_suffix(b"\r").unwrap_or(line)) {
+            names
+                .entry(id)
+                .or_insert_with(|| OsString::from_vec(name.to_vec()));
         }
     }
-    names
+    Ok(names)
+}
+
+// A table that could not be read is read again for the next question.
+#[cfg(target_os = "breenix")]
+fn find_name(
+    id: u32,
+    known: &OnceLock<HashMap<u32, OsString>>,
+    path: &str,
+    table: Table,
+) -> io::Result<Option<OsString>> {
+    let names = match known.get() {
+        Some(names) => names,
+        None => match account_names(path, table) {
+            Ok(names) => known.get_or_init(|| names),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        },
+    };
+    Ok(names.get(&id).cloned())
+}
+
+#[cfg(target_os = "breenix")]
+pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
+    static USERS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    find_name(uid, &USERS, "/etc/passwd", Table::Users)
 }
 
 #[cfg(target_os = "breenix")]
 pub fn owner_name(uid: u32) -> Option<OsString> {
-    static USERS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    USERS
-        .get_or_init(|| account_names("/etc/passwd", Table::Users))
-        .get(&uid)
-        .cloned()
+    find_owner(uid).ok().flatten()
+}
+
+#[cfg(target_os = "breenix")]
+pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
+    static GROUPS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
+    find_name(gid, &GROUPS, "/etc/group", Table::Groups)
 }
 
 #[cfg(target_os = "breenix")]
 pub fn group_name(gid: u32) -> Option<OsString> {
-    static GROUPS: OnceLock<HashMap<u32, OsString>> = OnceLock::new();
-    GROUPS
-        .get_or_init(|| account_names("/etc/group", Table::Groups))
-        .get(&gid)
-        .cloned()
+    find_group(gid).ok().flatten()
 }
 
 #[test]
@@ -173,7 +194,7 @@ fn account_bytes_do_not_discard_the_table() {
     let path = std::env::temp_dir().join(format!("bu-accounts-{}", std::process::id()));
     let mut file = fs::File::create_new(&path).unwrap();
     std::io::Write::write_all(&mut file, b"a\xff:x:42:1::/:/\nb:x:43:1::/:/\n").unwrap();
-    let names = account_names(&path, Table::Users);
+    let names = account_names(&path, Table::Users).unwrap();
     fs::remove_file(path).unwrap();
     assert_eq!(names[&42].as_bytes(), b"a\xff");
     assert_eq!(names[&43].as_bytes(), b"b");
