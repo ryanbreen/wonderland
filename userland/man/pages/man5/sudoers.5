@@ -6,24 +6,33 @@ sudoers \- the sudo policy
 .PP
 Each line is a rule, an alias, a Defaults entry, or an include. A backslash at the end of a line continues it. A number sign starts a comment, except before a number that is a user ID and in #include and #includedir. A backslash takes away the special meaning of the next character.
 .PP
-If any file of the policy has an error, or could have been written by anybody but root, sudo refuses everyone. Every file and include directory has to belong to user 0 and group 0, and must not be writable by the group or by others. A file is limited to 1 MiB.
+Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. A file is limited to 1 MiB. If one is not so, sudo refuses everyone. MISTAKES below says what an error in a file does.
 .SH RULES
 .nf
-USERS HOSTS = [(RUNAS)] [TAG:]... COMMAND [, ...] [: HOSTS = ...]
+USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...] [: HOSTS = ...]
 .fi
 .PP
 When several rules match, the last one decides. So general rules come first, and exceptions follow them.
 .TP
 .B USERS
-A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
+A list, separated by commas, of user names, #UID, %GROUP, %#GID, User_Alias names, and ALL. An exclamation mark before a member excludes it, and the last member that matches decides. The case of ASCII letters does not count in names, unless a setting says so. Double quotes can hold a name with special characters, and \exHH in a name is the byte with that hexadecimal number.
 .TP
 .B HOSTS
-The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
+The machines that the rule is for, so that several can share one policy: a list of host names, Host_Alias names, and ALL. A name without a period is compared with the host name up to its first period, and one with a period with all of it, which the setting fqdn describes. The case of letters does not count, and *, ?, and [...] are patterns. sudo does not ask a name server. A colon after the commands starts another host list for the same users.
 .IP
 An IPv4 or IPv6 address is this machine when one of its network interfaces has that address, or is in the network of that address, as in 192.0.2.0 with the interface's own mask. ADDRESS/BITS and ADDRESS/MASK, such as 192.0.2.0/24, 192.0.2.0/255.255.255.0, and 2001:db8::/32, are networks, and match when an interface that is up has an address there. The loopback interface does not count. An address that is not correct, and a mask without any bits, are errors. The original takes them and then never matches, or always. With sudo \-l \-h, the addresses are still those of this machine, as in the original.
 .TP
 .B RUNAS
 The users that \-u may name, and behind a colon the groups that \-g may name. (ub) allows the user ub. (ub:adm) also allows the group adm. (:adm) allows the caller's own user with the group adm. (ALL:ALL) allows everything. With \-g alone the command keeps the caller's own user, so a list of users has to name the caller too. Runas_Alias names can stand in both lists. Without a RUNAS the user is that of runas_default, which is root unless a setting changes it. It applies to the commands behind it too, until the next one.
+.TP
+.B OPTION
+An option applies to the commands behind it too, until the same one comes again.
+.IP
+CWD is the directory in which the command runs: an absolute path, one that starts with ~ or ~USER for a home directory, or * for the one that the caller names with sudo \-D, or else is in. It takes the place of the runcwd setting.
+.IP
+TIMEOUT ends the command after a time: a number of seconds, or numbers with the units d, h, m, and s in this order, as in 1h30m. It takes the place of the command_timeout setting, and 0 leaves the time to that. The command gets SIGHUP and SIGTERM, and two seconds later SIGKILL.
+.IP
+NOTBEFORE and NOTAFTER are the times from which and until which the rule counts, in the form YYYYMMDDHHMMSS, where the seconds, or the minutes too, may be absent. A Z behind it means UTC, +HHMM or \-HHMM names a time zone, and without either the time is that of the machine.
 .TP
 .B TAG
 NOPASSWD runs the command without a password, and PASSWD asks for one. SETENV lets the caller choose the environment, with sudo \-E, with \-\-preserve\-env, or with VAR=VALUE, and NOSETENV does not. A tag applies to the commands behind it too, until its opposite.
@@ -32,7 +41,7 @@ NOEXEC keeps the command from starting other programs, and EXEC does not. The sy
 .IP
 FOLLOW lets sudoedit edit a file through a symbolic link, and NOFOLLOW does not. MAIL mails a record of each call that the rule decides, as mail_all_cmnds does, and NOMAIL mails none of them.
 .IP
-NOINTERCEPT, NOLOG_INPUT, and NOLOG_OUTPUT are accepted and change nothing, because sudo here neither intercepts nor records what a command does. INTERCEPT, LOG_INPUT, and LOG_OUTPUT are errors.
+NOINTERCEPT, NOLOG_INPUT, and NOLOG_OUTPUT are accepted and change nothing, because sudo here neither intercepts nor records what a command does.
 .TP
 .B COMMAND
 One of the following:
@@ -53,6 +62,15 @@ This command without arguments.
 .B /path/directory/
 Any command directly in this directory.
 .TP
+.B ^EXPRESSION$ ARGUMENTS
+Any command whose path matches this extended regular expression, as in ^/usr/bin/(id|who)$. It ends at the first $ with a blank, a comma, or the end of the line behind it. The arguments may be such an expression too, for a path of either form, and so may the files behind sudoedit. (?i) after the ^ leaves the case of letters out of it.
+.TP
+.B sha256:DIGEST /path/command
+This command as long as its file has the digest, in hexadecimal or in base64. sha224, sha384, and sha512 work too, and several digests with commas between them mean any one of these. ALL, a directory, a pattern, and an expression can follow as well. sudo checks the file again just before it runs it, and then runs the file that it checked, as the setting fdexec says.
+.TP
+.B list
+Listing the rules of the users in RUNAS with \-l and \-U. ALL allows this too.
+.TP
 .B sudoedit
 Editing any file with sudoedit, or with sudo \-e. ALL allows this too. It does not allow a program of that name.
 .TP
@@ -65,9 +83,11 @@ The commands of this Cmnd_Alias.
 .PP
 A path and the arguments can have shell patterns: *, ?, and [...]. In a path they do not match a slash. In the arguments they match any character, spaces included, so a pattern there can allow more than it seems to.
 .PP
+What a pattern or an expression covers does not depend on the locale of the caller. Each is read twice, once with the characters of UTF\-8 and once byte by byte, and one match is enough. So ? stands for one letter with an accent, and also for each of its two bytes. The original reads them as sudoers_locale says, which is byte by byte unless that setting is there.
+.PP
 An exclamation mark before a command forbids it. This does not confine a user who may run other commands, since a copy of the command under another name is allowed. List what is allowed instead.
 .PP
-A comma, colon, equals sign, number sign, or backslash in a command needs a backslash before it.
+A comma, colon, equals sign, number sign, or backslash in a command needs a backslash before it, and a blank in a path does too. A backslash in front of any other character is an error in a path, and so it is in the arguments, except in front of the characters of patterns.
 .SH ALIASES
 .nf
 User_Alias NAME = USER [, USER]... [: NAME = ...]
@@ -98,6 +118,9 @@ Start commands with a fresh environment. On by default. Off, sudo removes only t
 .B env_keep
 The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORTERM, DISPLAY, LANG, LANGUAGE, LC_*, LS_COLORS, PATH, TERM, and TZ. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 .TP
+.B env_file, restricted_env_file
+A file of variables, one NAME=VALUE on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. Those of restricted_env_file have to pass env_keep and env_check as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
+.TP
 .B env_check
 Variables that sudo removes when their value has a percent sign or a slash. The default is COLORTERM, LANG, LANGUAGE, LC_*, LINGUAS, and TERM. TZ has checks of its own.
 .TP
@@ -107,8 +130,17 @@ Variables that sudo removes from an environment that is not fresh. The default h
 .B always_set_home, set_home
 Set HOME to the target's home directory, as \-H does: for every command, or with \-s only. A fresh environment has that HOME anyway, unless env_keep names it. Off by default.
 .TP
+.B set_logname
+Set LOGNAME and USER to the target's name. On by default. Off, they are the caller's, except with \-i.
+.TP
 .B secure_path
 Directories separated by colons. sudo looks for commands there, and gives commands this PATH.
+.TP
+.B ignore_dot
+Do not run a command that only the current directory in PATH has. Off by default.
+.TP
+.B path_info
+Tell callers that a command does not exist. On by default. Off, those who may not run a command of that name get the usual refusal, so nobody can look for files with sudo.
 .TP
 .B setenv
 Let every caller choose the environment, as the SETENV tag does. Off by default.
@@ -121,6 +153,18 @@ Ask for a password where a rule has neither the PASSWD nor the NOPASSWD tag. On 
 .TP
 .B requiretty
 Refuse a caller without a terminal, such as a job of cron(8). Off by default.
+.TP
+.B shell_noargs
+Start a shell, as \-s does, when sudo has no command. Off by default.
+.TP
+.B runas_check_shell
+Refuse a target whose login shell is not in /etc/shells. Off by default.
+.TP
+.B fqdn
+Use the full name of this machine, which is the first name on its line in /etc/hosts. On by default. Off, or without such a line, the name is the one that hostname(1) shows. The original asks the name servers too.
+.TP
+.B case_insensitive_user, case_insensitive_group
+Take no account of the case of ASCII letters in the names of users, and of groups. On by default.
 .TP
 .B root_sudo
 Let root use sudo. On by default. Turning it off protects nothing.
@@ -137,6 +181,18 @@ The permission bits, in octal, that new files of the command lack, in addition t
 .B umask_override
 Use the umask setting alone. Off by default.
 .TP
+.B runcwd
+Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
+.TP
+.B command_timeout
+The time after which a command ends, in the form of the option TIMEOUT. The default is 0, which has no end.
+.TP
+.B user_command_timeouts
+Let callers choose the time with \-T. They can only make it shorter than that of the policy. Off by default.
+.TP
+.B rlimit_as, rlimit_core, rlimit_cpu, rlimit_data, rlimit_fsize, rlimit_nofile, rlimit_nproc, rlimit_stack
+Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user, default, or an exclamation mark before the setting leaves the caller's limit. rlimit_core is 0 by default, and the others are the caller's.
+.TP
 .B listpw, verifypw
 When \-l, or \-v, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one). The defaults are any for \-l, and all for \-v.
 .TP
@@ -145,6 +201,21 @@ The question for the password, with the escapes of sudo \-p. That option and SUD
 .TP
 .B badpass_message
 What sudo says after a wrong password. The default is Sorry, try again.
+.TP
+.B insults
+Say something rude instead. The texts are our own. Off by default.
+.TP
+.B authfail_message
+What sudo says when it gives up asking. %d is the number of wrong passwords, and %% is a percent sign.
+.TP
+.B cmddenial_message
+A line for callers behind the refusal of a command. None by default.
+.TP
+.B pwfeedback
+Show an asterisk for each byte of a password as it is typed. Off by default, because it tells onlookers the length.
+.TP
+.B visiblepw
+Read a password from standard input when there is no terminal, where nothing can hide it. Off by default.
 .TP
 .B lecture
 When sudo shows a short lecture before it asks for a password: never, once, until the caller has given the right password after it, or always. The default is never. In the original it is once. lecture alone means once, and !lecture never.
@@ -170,6 +241,9 @@ The lowest descriptor that sudo closes before a command. It is at least 3, the d
 .B closefrom_override
 Let callers choose the lowest descriptor with \-C. Off by default.
 .TP
+.B fdexec
+Which commands run from the file that sudo has open, so that nobody can put another one in its place: digest_only, those with a digest, always, or never. The default is digest_only. The interpreter of a script then reads it as /dev/fd/NUMBER.
+.TP
 .B syslog
 The facility of the messages to syslogd(8): auth, authpriv, daemon, user, or local0 to local7. The default is authpriv. !syslog sends none.
 .TP
@@ -181,6 +255,9 @@ The length at which a message to syslogd is split into several. 0 does not split
 .TP
 .B syslog_pid
 Put the process ID in these messages. Off by default.
+.TP
+.B log_allowed, log_denied
+Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. The authentication log has all of them in any case.
 .TP
 .B log_exit_status
 Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT. Off by default.
@@ -216,7 +293,10 @@ Whom the mail is to, root by default, and whom it is from, the caller by default
 The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is *** SECURITY information for %h ***.
 .TP
 .B logfile
-A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so and goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, so nothing that a caller types looks like another field or record. None by default.
+A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so, and ignore_logfile_errors says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, so nothing that a caller types looks like another field or record. None by default.
+.TP
+.B ignore_logfile_errors
+Run commands although the log file cannot be written. On by default.
 .TP
 .B log_host, log_year
 Put the host name, or the year, in the records of the log file. Off by default.
@@ -247,12 +327,43 @@ The editors that visudo may use, as absolute paths separated by colons. The firs
 .TP
 .B env_editor
 Let visudo use the editor that the environment names. On by default.
-.SH INCLUDES
-@include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error, and a missing file is.
-.SH LIMITS
-The following parts of the sudoers language are errors here: netgroups, digests, regular expressions, the list command, the options before a command such as TIMEOUT, CWD, and CHROOT, and every tag and setting that this page does not name.
+.TP
+.B ignore_unknown_defaults
+Say nothing about settings that this page does not know. Off by default.
 .PP
-An error anywhere makes sudo refuse everyone. The original reports some errors, such as a setting with a value that it does not know, by mail, and goes on without them.
+The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of input and output logs, of log servers, and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: always_query_group_plugin, compress_io, fast_glob, ignore_audit_errors, ignore_iolog_errors, ignore_local_sudoers, intercept_allow_setid, intercept_authenticate, intercept_type, intercept_verify, iolog_dir, iolog_file, iolog_flush, iolog_group, iolog_mode, iolog_user, limitprivs, log_passwords, log_server_cabundle, log_server_keepalive, log_server_peer_cert, log_server_peer_key, log_server_timeout, log_server_verify, long_otp_prompt, match_group_by_gid, maxseq, netgroup_tuple, noninteractive_auth, pam_acct_mgmt, pam_rhost, pam_ruser, pam_session, pam_setcred, pam_silent, passprompt_override, passprompt_regex, privs, selinux, use_loginclass, and use_netgroups.
+.SH INCLUDES
+@include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error. A missing file is one, and sudo names it and goes on.
+.SH MISTAKES
+sudo names each mistake with its file, line, and column at every call, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
+.PP
+A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
+.IP \(bu 2
+In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAIL, NOFOLLOW, CWD, TIMEOUT, NOTBEFORE, NOTAFTER, a digest, and the tags and options below that are not supported.
+.IP \(bu 2
+In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, or logfile. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
+.IP \(bu 2
+In an include directive, or an included file or directory that sudo cannot read or does not trust. What it would have said is not known.
+.IP \(bu 2
+An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake.
+.PP
+A rule that is left out can have asked its users for a password where an earlier one does not. So for the users that it names, the earlier rules lose NOPASSWD, SETENV, EXEC, NOMAIL, and FOLLOW. If sudo cannot tell whom it was for, that goes for everyone.
+.PP
+The original goes on without the line in all these cases, whoever then may do more.
+.SH LIMITS
+sudo refuses the whole policy, and names the place, when it has one of the following parts of the language. Each of them restricts somebody or keeps a record, so going on without it would be wrong:
+.IP \(bu 2
+The tags INTERCEPT, LOG_INPUT, and LOG_OUTPUT.
+.IP \(bu 2
+The options APPARMOR_PROFILE, CHROOT, LIMITPRIVS, PRIVS, ROLE, and TYPE.
+.IP \(bu 2
+The settings apparmor_profile, group_plugin, intercept, log_input, log_output, log_servers, log_stderr, log_stdin, log_stdout, log_subcmds, log_ttyin, log_ttyout, rlimit_memlock, role, runchroot with a path, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+.PP
+It names the following ones and goes on without them, because nobody can do more then:
+.IP \(bu 2
+The settings admin_flag, exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, runchroot=*, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
+.IP \(bu 2
+Rules, aliases, and Defaults entries with a netgroup (+NAME) or a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -273,6 +384,10 @@ OPERATORS WEB = NOPASSWD: LOGS
 ua ALL=(root) NOPASSWD: /usr/sbin/svc restart web
 # The group ops runs the programs of one directory as the user www.
 %ops ALL=(www) /srv/www/bin/
+# ub runs a report for at most ten minutes, in the home directory of www.
+ub ALL=(www) CWD=~ TIMEOUT=10m /usr/local/bin/report
+# uc may look at any log below /var/log, but not outside it.
+uc ALL=(root) /usr/bin/tail ^\-n [0\-9]+ /var/log/[a\-z]+\e.log$
 .fi
 .SH SEE ALSO
 sudo(8), sudoedit(8), visudo(8)

@@ -226,16 +226,14 @@ type Loaded = Result<Policy, (Vec<bu_sudoers::File>, Vec<Error>)>;
 /// sudo goes on after most mistakes, without the lines that have them. Here
 /// each is an error. What stays in the policy is what sudo leaves undone.
 fn judge(loaded: Loaded) -> Loaded {
-    let policy = loaded?;
+    let mut policy = loaded?;
+    if policy.defaults(None).ignore_unknown_defaults {
+        policy.mistakes.retain(|error| error.kind != Kind::Unknown);
+    }
     if policy.mistakes.iter().all(|m| m.kind == Kind::Lacking) {
         return Ok(policy);
     }
-    let ignored = policy.defaults(None).ignore_unknown_defaults;
-    let mut errors = policy.mistakes;
-    if ignored {
-        errors.retain(|error| error.kind != Kind::Unknown);
-    }
-    Err((policy.files, errors))
+    Err((policy.files, policy.mistakes))
 }
 
 impl Options {
