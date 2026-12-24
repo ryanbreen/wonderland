@@ -56,7 +56,8 @@ pub fn options<'a, const N: usize>(
             }
             _ => continue,
         };
-        result.unwrap_or_else(|e| fail(name, bu_diag::file_error(&e), 1));
+        let status = if util { 1 } else { 125 };
+        result.unwrap_or_else(|e| fail(name, bu_diag::file_error(&e), status));
         exit(0)
     }
     parsed

@@ -42,7 +42,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut args: Vec<_> = argv.skip(1).collect();
     let mut previous = None;
     let mut discard = Vec::new();
+    let mut value = false;
     for (i, word) in args.iter_mut().take_while(|a| *a != "--").enumerate() {
+        // The value of an option can look like the old form of -l.
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        value = word.to_str().is_some_and(takes_next);
         if let Some(n) = word
             .to_str()
             .and_then(|s| s.strip_prefix('-'))
@@ -80,36 +86,70 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 }
 
-use std::ffi::OsString;
+/// Whether the value of an option in this word is the next word.
+fn takes_next(word: &str) -> bool {
+    match word.strip_prefix("--") {
+        Some(long) => {
+            !long.contains('=')
+                && matches!(
+                    bu_opt::long_option(OPTIONS, long.as_bytes()),
+                    Ok((_, Arg::Required))
+                )
+        }
+        None => word
+            .strip_prefix('-')
+            .is_some_and(|w| w.find(['a', 'b', 'C', 'l', 'n', 't']) == w.len().checked_sub(1)),
+    }
+}
+
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek};
 use std::os::fd::AsFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::{fs::MetadataExt, process::CommandExt};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 enum Mode {
     Lines(usize),
     Bytes(usize),
     Pack(usize),
-    Chunks(String),
+    Chunks(Chunks),
 }
-fn size(s: &str) -> io::Result<usize> {
+/// A chunk goes to the file -, as the reference calls it.
+fn standard_output(e: io::Error) -> io::Error {
+    match bu_diag::write_reason(&e) {
+        Some(reason) => io::Error::new(e.kind(), format!("-: {reason}")),
+        None => e,
+    }
+}
+fn wrong(what: &str, value: &str) -> io::Error {
+    io::Error::other(format!("invalid {what}: {}", bu_quote::locale(value)))
+}
+/// An error whose message ends with a hint at --help.
+fn misuse(text: String) -> io::Error {
+    io::Error::other(text + "\nTry 'split --help' for more information.")
+}
+fn size(s: &str, what: &str) -> io::Result<usize> {
     let parsed = match s.strip_suffix('b') {
         Some(n) => n.parse::<usize>().ok().and_then(|n| n.checked_mul(512)),
         None => match bu_human::parse(s) {
-            Some(bu_human::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
+            Some(bu_human::BlockSize::Fixed(n, _)) => {
+                Some(n.get().try_into().unwrap_or(usize::MAX))
+            }
             _ => None,
         },
     };
-    parsed
-        .filter(|&n| n > 0)
-        .ok_or_else(|| io::Error::other(format!("invalid number of bytes: ‘{s}’")))
+    parsed.filter(|&n| n > 0).ok_or_else(|| wrong(what, s))
 }
-fn positive(s: &str) -> io::Result<usize> {
-    s.parse()
-        .ok()
-        .filter(|&n| n > 0)
-        .ok_or_else(|| io::Error::other(format!("invalid number: ‘{s}’")))
+/// A count, where one that is too large stands for the largest.
+fn count(s: &str) -> Option<usize> {
+    let digits = s.strip_prefix('+').unwrap_or(s);
+    let number = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    number.then(|| digits.parse().unwrap_or(usize::MAX))
+}
+fn positive(s: &str, what: &str) -> io::Result<usize> {
+    count(s).filter(|&n| n > 0).ok_or_else(|| wrong(what, s))
 }
 // A filter may consume just a prefix. Continue counting the rest of this
 // piece so the next filter starts at the correct input boundary.
@@ -226,13 +266,15 @@ impl Names {
             // Ignored dispositions survive exec. Restore the child's default
             // before each spawn, then handle EPIPE in the parent alone.
             bu_sys::default_sigpipe()?;
-            let mut child =
-                Command::new(std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into()))
-                    .arg("-c")
-                    .arg(cmd)
-                    .env("FILE", &name)
-                    .stdin(Stdio::piped())
-                    .spawn()?;
+            let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+            let name0 = Path::new(&shell).file_name().unwrap_or(&shell);
+            let mut child = Command::new(&shell)
+                .arg0(name0)
+                .arg("-c")
+                .arg(cmd)
+                .env("FILE", &name)
+                .stdin(Stdio::piped())
+                .spawn()?;
             bu_sys::ignore_sigpipe()?;
             let pipe = child.stdin.take().unwrap();
             return Ok(Piece {
@@ -284,15 +326,28 @@ impl Chunks {
         } else {
             ('b', s)
         };
-        let (pick, n) = if let Some((k, n)) = s.split_once('/') {
-            (Some(positive(k)? - 1), positive(n)?)
-        } else {
-            (None, positive(s)?)
+        const CHUNKS: &str = "number of chunks";
+        let Some((k, total)) = s.split_once('/') else {
+            let n = positive(s, CHUNKS)?;
+            return Ok(Self {
+                kind,
+                n,
+                pick: None,
+            });
         };
-        if pick.is_some_and(|k| k >= n) {
-            return Err(io::Error::other("invalid chunk number"));
+        // A first part that is no number makes the whole of it wrong.
+        if count(k.strip_prefix('-').unwrap_or(k)).is_none() {
+            return Err(wrong(CHUNKS, s));
         }
-        Ok(Self { kind, n, pick })
+        let n = positive(total, CHUNKS)?;
+        match count(k) {
+            Some(k @ 1..) if k <= n => Ok(Self {
+                kind,
+                n,
+                pick: Some(k - 1),
+            }),
+            _ => Err(wrong("chunk number", k)),
+        }
     }
     fn write(
         &self,
@@ -311,7 +366,7 @@ impl Chunks {
             while input.read_until(sep, &mut record)? != 0 {
                 if let Some(k) = self.pick {
                     if k == index {
-                        bu_diag::stdout(|w| w.write_all(&record))?
+                        bu_diag::stdout(|w| w.write_all(&record)).map_err(standard_output)?
                     }
                 } else {
                     if index == pieces.len() {
@@ -392,7 +447,7 @@ impl Chunks {
                 Ok(())
             };
             if self.pick == Some(i) {
-                return bu_diag::stdout(|w| send(w));
+                return bu_diag::stdout(|w| send(w)).map_err(standard_output);
             } else if self.pick.is_some() {
                 send(&mut io::sink())?
             } else if !elide || !empty {
@@ -421,23 +476,22 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     };
     let mut width = None;
     let mut from = None;
-    let mut sep = b'\n';
+    let mut sep = None;
     let mut elide = false;
     let mut flush = false;
     for o in p.options {
         let s = o.value.and_then(|v| v.to_str()).unwrap_or("");
         let choice = match o.name {
-            "lines" => Some(Mode::Lines(positive(s)?)),
-            "bytes" => Some(Mode::Bytes(size(s)?)),
-            "line-bytes" => Some(Mode::Pack(size(s)?)),
-            "number" => Some(Mode::Chunks(s.into())),
+            "lines" => Some(Mode::Lines(positive(s, "number of lines")?)),
+            "bytes" => Some(Mode::Bytes(size(s, "number of bytes")?)),
+            // The reference calls these lines, too.
+            "line-bytes" => Some(Mode::Pack(size(s, "number of lines")?)),
+            "number" => Some(Mode::Chunks(Chunks::parse(s)?)),
             _ => None,
         };
         if let Some(choice) = choice {
             if mode.replace(choice).is_some() {
-                return Err(io::Error::other(
-                    "cannot split in more than one way\nTry 'split --help' for more information.",
-                ));
+                return Err(misuse("cannot split in more than one way".into()));
             }
             continue;
         }
@@ -445,14 +499,29 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "verbose" => names.verbose = true,
             "filter" => names.filter = o.value.map(OsString::from),
             "additional-suffix" => {
-                if o.value.unwrap().as_encoded_bytes().contains(&b'/') {
-                    return Err(io::Error::other("invalid suffix in output file name"));
+                let value = o.value.unwrap();
+                if value.as_encoded_bytes().contains(&b'/') {
+                    let value = bu_quote::locale(value);
+                    return Err(misuse(format!(
+                        "invalid suffix {value}, contains directory separator"
+                    )));
                 }
-                names.extra = o.value.unwrap().into()
+                names.extra = value.into()
             }
             "suffix-length" => {
-                if s != "0" {
-                    width = Some(positive(s)?)
+                let n = s.parse::<usize>().map_err(|e| {
+                    let large = matches!(e.kind(), std::num::IntErrorKind::PosOverflow)
+                        || s.strip_prefix('-').is_some_and(|s| count(s).is_some());
+                    let reason = if large {
+                        ": Value too large for defined data type"
+                    } else {
+                        ""
+                    };
+                    let s = bu_quote::locale(s);
+                    io::Error::other(format!("invalid suffix length: {s}{reason}"))
+                })?;
+                if n != 0 {
+                    width = Some(n)
                 }
             }
             "decimal" | "numeric-suffixes" | "hexadecimal" | "hex-suffixes" => {
@@ -461,13 +530,40 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 } else {
                     b"0123456789"
                 };
-                from = o.value;
+                if o.value.is_some() {
+                    from = o.value.filter(|v| !v.is_empty())
+                }
+                let digits: &[u8] = names.alphabet;
+                if let Some(v) =
+                    from.filter(|v| !v.as_encoded_bytes().iter().all(|b| digits.contains(b)))
+                {
+                    let kind = if o.name.starts_with("hex") {
+                        "hexadecimal"
+                    } else {
+                        "numerical"
+                    };
+                    let v = bu_quote::locale(v);
+                    return Err(misuse(format!(
+                        "{v}: invalid start value for {kind} suffix"
+                    )));
+                }
             }
             "separator" => {
-                sep = match o.value.unwrap().as_encoded_bytes() {
+                let value = o.value.unwrap();
+                let new = match value.as_encoded_bytes() {
+                    [] => return Err(io::Error::other("empty record separator")),
                     b"\\0" => 0,
                     [b] => *b,
-                    _ => return Err(io::Error::other("multi-character separator")),
+                    _ => {
+                        let value = bu_quote::locale(value);
+                        return Err(io::Error::other(format!(
+                            "multi-character separator {value}"
+                        )));
+                    }
+                };
+                if sep.replace(new).is_some_and(|old| old != new) {
+                    let text = "multiple separator characters specified";
+                    return Err(io::Error::other(text));
                 }
             }
             "elide-empty-files" => elide = true,
@@ -475,41 +571,46 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             _ => {}
         }
     }
-    if p.operands.len() > 2 {
-        return Err(io::Error::other("extra operand"));
+    let sep = sep.unwrap_or(b'\n');
+    if let Some(extra) = p.operands.get(2) {
+        let extra = bu_quote::locale(extra);
+        return Err(misuse(format!("extra operand {extra}")));
     }
     let mode = mode.unwrap_or(Mode::Lines(1000));
-    let chunks = if let Mode::Chunks(ref s) = mode {
-        Some(Chunks::parse(s)?)
-    } else {
-        None
+    let chunks = match &mode {
+        Mode::Chunks(chunks) => Some(chunks),
+        _ => None,
     };
     let base = names.alphabet.len();
-    let start = if let Some(v) = from {
-        usize::from_str_radix(
-            v.to_str()
-                .ok_or_else(|| io::Error::other("invalid suffix start value"))?,
-            base as u32,
-        )
-        .map_err(|_| io::Error::other("invalid suffix start value"))?
-    } else {
-        0
-    };
-    let max = start.saturating_add(chunks.as_ref().map_or(0, |c| c.n - 1));
+    let from_digits = from.map_or(&[][..], OsStr::as_encoded_bytes);
+    let zeros = from_digits.iter().take_while(|&&b| b == b'0').count();
+    let from_digits = &from_digits[zeros..];
+    let start = from_digits.iter().fold(0usize, |n, b| {
+        let digit = names.alphabet.iter().position(|c| c == b).unwrap_or(0);
+        n.saturating_mul(base).saturating_add(digit)
+    });
+    let max = start.saturating_add(chunks.map_or(0, |c| c.n - 1));
     let minimum = max.checked_ilog(base).unwrap_or(0) as usize + 1;
+    let minimum = minimum.max(from_digits.len());
     let width_value = width.unwrap_or(if chunks.is_some() { minimum.max(2) } else { 2 });
-    if width_value < minimum && from.is_some() {
-        return Err(io::Error::other("numerical suffix start value is too large for the suffix length\nTry 'split --help' for more information."));
+    if width_value < minimum && chunks.is_some() {
+        return Err(io::Error::other(format!(
+            "the suffix length needs to be at least {minimum}"
+        )));
     }
-    if width_value < minimum || width_value > 255 {
-        return Err(io::Error::other("invalid suffix length"));
+    if width_value < minimum {
+        return Err(misuse(
+            "numerical suffix start value is too large for the suffix length".into(),
+        ));
+    }
+    // No system has names this long, and the reference fails to open them.
+    if width_value > 4096 {
+        return Err(io::Error::other("File name too long"));
     }
     names.grow = width.is_none() && from.is_none() && chunks.is_none();
     names.digits = vec![0; width_value];
-    let mut value = start;
-    for d in names.digits.iter_mut().rev() {
-        *d = value % base;
-        value /= base
+    for (d, b) in names.digits.iter_mut().rev().zip(from_digits.iter().rev()) {
+        *d = names.alphabet.iter().position(|c| c == b).unwrap_or(0);
     }
     let input: Box<dyn BufRead> = match p.operands.first() {
         Some(&path) if path != "-" => {
@@ -521,7 +622,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 ))
             })?;
             let meta = file.metadata()?;
-            if meta.is_dir() && chunks.as_ref().is_some_and(|c| c.kind != 'r') {
+            if meta.is_dir() && chunks.is_some_and(|c| c.kind != 'r') {
                 let name = bu_diag::input_name(path);
                 return Err(bu_diag::labeled(
                     format!("{name}: cannot determine file size"),
@@ -532,7 +633,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             Box::new(BufReader::new(file))
         }
         _ => {
-            if chunks.as_ref().is_some_and(|c| c.kind != 'r') {
+            if chunks.is_some_and(|c| c.kind != 'r') {
                 // Redirection can start partway through a regular file.
                 let mut file = File::from(io::stdin().as_fd().try_clone_to_owned()?);
                 let meta = file.metadata()?;
@@ -543,12 +644,15 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             bu_io::stdin().map_err(|e| bu_diag::labeled("-", e))?
         }
     };
-    let name = p.operands.first().map_or("-".into(), |path| bu_diag::input_name(path));
+    let name = p
+        .operands
+        .first()
+        .map_or("-".into(), |path| bu_diag::input_name(path));
     let mut input = bu_diag::Labeled::new(name, input);
     if let Some(c) = chunks {
         if c.pick.is_some() && names.filter.is_some() {
-            return Err(io::Error::other(
-                "--filter does not process a chunk extracted to stdout",
+            return Err(misuse(
+                "--filter does not process a chunk extracted to stdout".into(),
             ));
         }
         c.write(&mut input, &mut names, sep, elide, flush)?;

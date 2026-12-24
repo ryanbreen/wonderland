@@ -2,28 +2,45 @@
 #![forbid(unsafe_code)]
 use bu_run::*;
 use std::ffi::OsStr;
-fn mode(value: &OsStr) -> Option<String> {
-    let s = value.to_str()?;
+/// The mode for the environment, or why there is none.
+fn mode(value: &OsStr) -> Result<String, &'static str> {
+    let s = value.to_str().ok_or("")?;
     if s == "L" {
-        return Some(s.into());
+        return Ok(s.into());
     }
+    let s = s.trim_start();
+    if s.starts_with('-') {
+        return Err(": No such file or directory");
+    }
+    let s = s.strip_prefix('+').unwrap_or(s);
     let i = s.bytes().take_while(u8::is_ascii_digit).count();
-    let mut n = s[..i].parse::<usize>().ok()?;
-    if i < s.len() {
-        let power = b"KMGTPEZYRQ"
-            .iter()
-            .position(|&c| c == s.as_bytes()[i].to_ascii_uppercase())?
-            + 1;
-        let base = match &s[i + 1..] {
-            "" | "iB" => 1024,
-            "B" => 1000,
-            _ => return None,
-        };
-        for _ in 0..power {
-            n = n.checked_mul(base)?;
+    let (digits, unit) = s.split_at(i);
+    let (power, base) = match unit.as_bytes() {
+        [] if i > 0 => (0, 1),
+        [] => return Err(""),
+        [c, tail @ ..] => {
+            let c = if *c == b'k' { b'K' } else { *c };
+            let power = b"KMGTPEZYRQ".iter().position(|&u| u == c).ok_or("")? + 1;
+            match tail {
+                b"" | b"iB" => (power, 1024),
+                b"B" => (power, 1000),
+                _ => return Err(""),
+            }
         }
+    };
+    // A unit alone stands for one of it.
+    let mut count = if i == 0 {
+        Some(1)
+    } else {
+        digits.parse::<usize>().ok()
+    };
+    for _ in 0..power {
+        count = count.and_then(|n| n.checked_mul(base));
     }
-    (n <= isize::MAX as usize).then(|| n.to_string())
+    count
+        .filter(|&n| n <= isize::MAX as usize)
+        .map(|n| n.to_string())
+        .ok_or(": Value too large for defined data type")
 }
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
     bu_sys::restore_sigpipe();
@@ -40,19 +57,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         ],
         HELP,
     );
-    if p.options.is_empty() {
-        usage("stdbuf", "you must specify a buffering mode option")
-    }
-    let mut cmd = command("stdbuf", &p.operands);
+    let mut modes = Vec::new();
     for opt in p.options {
         let value = opt.value.unwrap();
         // The reference quotes the mode for the locale, escaping bytes that
         // are not printable characters as octal (‘a\377b’).
-        let m = mode(value).unwrap_or_else(|| {
-            let quoted = bu_quote::Style::Locale.quote_bytes(value.as_encoded_bytes());
-            let mut msg = std::ffi::OsString::from("invalid mode ");
-            msg.push(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&quoted));
-            fail("stdbuf", msg, 125)
+        let m = mode(value).unwrap_or_else(|reason| {
+            let mode = bu_quote::locale(value);
+            fail("stdbuf", format!("invalid mode {mode}{reason}"), 125)
         });
         let name = match opt.name {
             "input" if m == "L" => usage("stdbuf", "line buffering stdin is meaningless"),
@@ -60,7 +72,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
             "output" => "_STDBUF_O",
             _ => "_STDBUF_E",
         };
-        cmd.env(name, m);
+        modes.push((name, m));
     }
+    let mut cmd = command("stdbuf", &p.operands);
+    if modes.is_empty() {
+        usage("stdbuf", "you must specify a buffering mode option")
+    }
+    cmd.envs(modes);
     exec("stdbuf", cmd)
 }

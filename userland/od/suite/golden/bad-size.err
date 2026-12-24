@@ -1,0 +1,2 @@
+{prog}: invalid type string ‘x3’;
+this system doesn't provide a 3-byte integral type

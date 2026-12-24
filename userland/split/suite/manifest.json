@@ -89,6 +89,13 @@
         "xab",
         "xac"
       ]
-    }
+    },
+    {"id": "bad-lines", "argv": ["-l", "x"], "source": "gnu"},
+    {"id": "bad-chunk", "argv": ["-n", "4/3"], "source": "gnu"},
+    {"id": "short-suffix", "argv": ["-a", "1", "-n", "100"], "source": "gnu"},
+    {"id": "bad-start", "argv": ["--hex-suffixes=zz"], "source": "gnu"},
+    {"id": "two-separators", "argv": ["-t", "a", "-t", "b"], "source": "gnu"},
+    {"id": "extra-operand", "argv": ["a", "b", "c"], "source": "gnu"},
+    {"id": "suffix-like-count", "argv": ["--additional-suffix", "-1", "-b", "3"], "tree": ["xaa-1", "xab-1"], "source": "gnu"}
   ]
 }
