@@ -3,6 +3,7 @@
 //! Extended Filesystem. Limit images to 4 GiB and 262144 inodes.
 #![forbid(unsafe_code)]
 mod admin;
+mod crc;
 pub use admin::admin;
 use bu_uuid::Uuid;
 use std::{

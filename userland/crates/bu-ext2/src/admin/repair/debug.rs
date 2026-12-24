@@ -1,10 +1,12 @@
 //! The requests of debugfs. Edits are staged in memory, where every later
 //! request of the session sees them, and are written when the session ends.
+use super::super::files::*;
+use super::super::layout::*;
 use super::*;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{BufRead, IsTerminal};
-use std::os::unix::fs::{fchown, PermissionsExt};
+use std::os::unix::fs::{fchown, symlink, PermissionsExt};
 use std::time::Duration;
 
 /// Requests by name, with the operands each one takes and what it does.
@@ -52,6 +54,11 @@ const REQUESTS: &[(&str, &str, &str)] = &[
         "dump [-p] FILE DEST",
         "Copy a file out; -p keeps its mode, owner, and times",
     ),
+    (
+        "rdump",
+        "rdump FILE... DIRECTORY",
+        "Copy files and whole directories out",
+    ),
     ("cat", "cat FILE", "Write a file to standard output"),
     (
         "set_super_value, ssv",
@@ -79,7 +86,7 @@ const MISSING: &str = "show_debugfs_params params open_filesys open close_filesy
      change_root_directory chroot dump_extents extents ex filefrag link ln unlink mkdir \
      rmdir rm kill_file copy_inode clri freei seti freeb setb modify_inode mi \
      find_free_block ffb find_free_inode ffi expand_dir expand mknod list_deleted_inodes \
-     lsdel undelete undel write lcd rdump set_block_group set_bg logdump htree_dump htree \
+     lsdel undelete undel write lcd set_block_group set_bg logdump htree_dump htree \
      dx_hash hash dirsearch fallocate punch truncate symlink dump_unused set_current_time \
      supported_features dump_mmp set_mmp_value smmp extent_open eo zap_block zap \
      block_dump bdump bd ea_list ea_get ea_set ea_rm list_quota lq get_quota gq \
@@ -173,35 +180,11 @@ impl<W: Write> Write for Screen<'_, W> {
     }
 }
 
-/// One block an inode points at.
-#[derive(Clone, Copy, PartialEq)]
-enum Use {
-    /// The file's block with this number, counted from zero.
-    Data(usize),
-    /// A block of pointers, this many steps above the data.
-    Pointers(usize),
-}
-struct Entry {
-    inode: usize,
-    name: Vec<u8>,
-    length: usize,
-    kind: u8,
-    removed: bool,
-}
-
 fn uid(inode: &[u8]) -> usize {
     word(inode, 2) | word(inode, 120) << 16
 }
 fn gid(inode: &[u8]) -> usize {
     word(inode, 24) | word(inode, 122) << 16
-}
-fn length(inode: &[u8]) -> usize {
-    let high = if word(inode, 0) >> 12 == 8 {
-        long(inode, 108)
-    } else {
-        0
-    };
-    long(inode, 4) | high << 32
 }
 /// The type byte a directory entry carries for an inode's mode.
 fn kind(mode: usize) -> u8 {
@@ -216,144 +199,54 @@ fn kind(mode: usize) -> u8 {
         _ => 0,
     }
 }
-fn extra(inode: &[u8]) -> Result<usize> {
-    let extra = if inode.len() > 128 {
-        word(inode, 128)
-    } else {
-        0
-    };
-    if 128 + extra > inode.len() {
-        return Err(bad());
-    }
-    Ok(extra)
-}
 /// Seconds of the time stored at `at`, with the two bits of its extra word at
 /// `sub` that carry it past 2038.
 fn seconds(inode: &[u8], at: usize, sub: usize) -> Result<i64> {
-    let sec = long(inode, at);
+    let sec = i64::from(long(inode, at) as u32 as i32);
     Ok(if sub + 4 <= 128 + extra(inode)? {
-        sec as i32 as i64 + (((long(inode, sub) & 3) as i64) << 32)
+        sec + ((long(inode, sub) as i64 & 3) << 32)
     } else {
-        sec as i64
+        sec
     })
+}
+/// The same as the original shows them, which in a large inode takes a time
+/// before 1970 for one after 2038.
+fn shown_seconds(inode: &[u8], at: usize, sub: usize) -> Result<i64> {
+    let large = sub + 4 <= 128 + extra(inode)?;
+    let sec = seconds(inode, at, sub)?;
+    let before = large && long(inode, at) >> 31 != 0;
+    Ok(sec + if before { 1 << 32 } else { 0 })
+}
+fn moment(seconds: i64) -> Result<SystemTime> {
+    let span = Duration::from_secs(seconds.unsigned_abs());
+    let moment = if seconds < 0 {
+        UNIX_EPOCH.checked_sub(span)
+    } else {
+        UNIX_EPOCH.checked_add(span)
+    };
+    moment.ok_or_else(bad)
+}
+/// What a path or a name leads to, when it leads to nothing.
+fn named(s: &[u8], e: &Error) -> Error {
+    let reason = reason(e);
+    let reason = reason.trim_end();
+    Error::other(if s.is_empty() {
+        format!("{reason} ")
+    } else {
+        format!("{}: {reason} ", show(s))
+    })
+}
+/// Say what was being done when the image turned out to be damaged. Other
+/// errors stay as they are.
+fn scanning(e: Error, what: &str) -> Error {
+    if Fault::of(&e).is_some() {
+        during(&e, what)
+    } else {
+        e
+    }
 }
 
 impl Disk {
-    fn fast_link<'a>(&self, inode: &'a [u8]) -> Option<&'a [u8]> {
-        let len = long(inode, 4);
-        let acl_sectors = if long(inode, 104) == 0 {
-            0
-        } else {
-            self.size / 512
-        };
-        (word(inode, 0) >> 12 == 10 && len <= 60 && long(inode, 28) == acl_sectors)
-            .then(|| &inode[40..40 + len])
-    }
-    /// Every block the inode uses, each block of pointers before what it
-    /// points at.
-    fn map(&self, f: &mut File, inode: &[u8]) -> Result<Vec<(Use, usize)>> {
-        let mut found = Vec::new();
-        if matches!(word(inode, 0) >> 12, 1 | 2 | 6 | 12) || self.fast_link(inode).is_some() {
-            return Ok(found);
-        }
-        for i in 0..12 {
-            self.follow(f, long(inode, 40 + i * 4), 0, i, &mut found)?;
-        }
-        let per = self.size / 4;
-        let mut first = 12;
-        for depth in 1..4 {
-            self.follow(f, long(inode, 84 + depth * 4), depth, first, &mut found)?;
-            first += per.pow(depth as u32);
-        }
-        Ok(found)
-    }
-    fn follow(
-        &self,
-        f: &mut File,
-        block: usize,
-        depth: usize,
-        first: usize,
-        found: &mut Vec<(Use, usize)>,
-    ) -> Result<()> {
-        if block == 0 {
-            return Ok(());
-        }
-        // A file cannot use more blocks than there are, unless a damaged
-        // pointer leads back to where it came from.
-        if block >= self.blocks || found.len() >= self.blocks {
-            return Err(bad());
-        }
-        if depth == 0 {
-            found.push((Use::Data(first), block));
-            return Ok(());
-        }
-        found.push((Use::Pointers(depth), block));
-        let span = (self.size / 4).pow(depth as u32 - 1);
-        for (i, pointer) in self.block(f, block)?.chunks_exact(4).enumerate() {
-            self.follow(f, long(pointer, 0), depth - 1, first + i * span, found)?;
-        }
-        Ok(())
-    }
-    /// The entries of a directory: those in use, those whose inode number is
-    /// zero, and with `removed` those a later removal left between them.
-    fn entries(&self, f: &mut File, n: usize, removed: bool) -> Result<Vec<Entry>> {
-        let inode = self.inode(f, n)?;
-        if word(&inode, 0) >> 12 != 4 {
-            return refuse("Ext2 inode is not a directory ");
-        }
-        let mut result = Vec::new();
-        let mut next = 0;
-        for (place, block) in self.map(f, &inode)? {
-            let Use::Data(index) = place else { continue };
-            if index != next {
-                return Err(bad());
-            }
-            next += 1;
-            let b = self.block(f, block)?;
-            let entry = |i: usize, end: usize| {
-                if i + 8 > end {
-                    return None;
-                }
-                let length = word(&b, i + 4);
-                let name = b[i + 6] as usize;
-                (length >= 8 + name && length.is_multiple_of(4) && i + length <= end).then(|| {
-                    Entry {
-                        inode: long(&b, i),
-                        name: b[i + 8..i + 8 + name].to_vec(),
-                        length,
-                        kind: b[i + 7],
-                        removed: false,
-                    }
-                })
-            };
-            let mut i = 0;
-            while i < self.size {
-                let live = entry(i, self.size).ok_or_else(bad)?;
-                let end = i + live.length;
-                let mut gap = i + (8 + live.name.len()).next_multiple_of(4);
-                result.push(live);
-                // What follows is no entry from the first bytes that cannot be
-                // one, as in the index of a large directory.
-                while let Some(old) = entry(gap, end).filter(|old| {
-                    removed && !old.name.is_empty() && (1..=long(&self.sb, 0)).contains(&old.inode)
-                }) {
-                    gap += (8 + old.name.len()).next_multiple_of(4);
-                    result.push(Entry {
-                        removed: true,
-                        ..old
-                    });
-                }
-                i = end;
-            }
-        }
-        Ok(result)
-    }
-    fn find(&self, f: &mut File, dir: usize, name: &[u8]) -> Result<Option<usize>> {
-        let mut entries = self.entries(f, dir, false)?.into_iter();
-        Ok(entries
-            .find(|e| e.inode != 0 && e.name == name)
-            .map(|e| e.inode))
-    }
     /// The inode a word names, by its path or by its number in angle brackets.
     fn resolve(&self, f: &mut File, cwd: usize, s: &[u8]) -> Result<usize> {
         let missing = || refuse(format!("{}: File not found by ext2_lookup ", show(s)));
@@ -365,99 +258,19 @@ impl Disk {
         }
         let mut n = if s.starts_with(b"/") { 2 } else { cwd };
         for name in s.split(|&v| v == b'/').filter(|v| !v.is_empty()) {
-            if word(&self.inode(f, n)?, 0) >> 12 != 4 {
+            if !is_directory(&self.inode(f, n).map_err(|e| named(s, &e))?) {
                 return refuse(format!("{}: Ext2 inode is not a directory ", show(s)));
             }
-            match self.find(f, n, name)? {
+            match self.find(f, n, name).map_err(|e| named(s, &e))? {
                 Some(ino) => n = ino,
                 None => return missing(),
             }
         }
         Ok(n)
     }
-    /// The path of a directory, followed upward through its "..". A name that
-    /// its parent does not hold is shown as three question marks.
-    fn path(&self, f: &mut File, dir: usize) -> Result<Vec<u8>> {
-        let mut names = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut n = dir;
-        while n != 2 && seen.insert(n) {
-            let Some(parent) = self.find(f, n, b"..").ok().flatten() else {
-                names.push(b"???".to_vec());
-                break;
-            };
-            let above = self.entries(f, parent, false).unwrap_or_default();
-            names.push(
-                above
-                    .into_iter()
-                    .find(|e| e.inode == n && e.name != b"." && e.name != b"..")
-                    .map_or_else(|| b"???".to_vec(), |e| e.name),
-            );
-            n = parent;
-        }
-        if names.is_empty() {
-            return Ok(b"/".to_vec());
-        }
-        let mut path = Vec::new();
-        for name in names.iter().rev() {
-            path.push(b'/');
-            path.extend_from_slice(name);
-        }
-        Ok(path)
-    }
-    /// Visit every inode that something links to, in order.
-    fn each(
-        &self,
-        f: &mut File,
-        mut visit: impl FnMut(&mut File, usize, &[u8]) -> Result<()>,
-    ) -> Result<()> {
-        let bytes = self.inode_bytes();
-        for g in 0..self.count {
-            let table = long(&self.descriptor(f, g)?, 8);
-            for i in 0..self.table {
-                let block = self.block(f, table + i)?;
-                for (k, inode) in block.chunks_exact(bytes).enumerate() {
-                    let n = i * (self.size / bytes) + k;
-                    if n < self.ipg && word(inode, 26) != 0 {
-                        visit(f, g * self.ipg + n + 1, inode)?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-    /// Pass the bytes of a file to `sink`, a hole as nothing and its length.
-    fn contents(
-        &self,
-        f: &mut File,
-        inode: &[u8],
-        mut sink: impl FnMut(Option<&[u8]>, usize) -> Result<()>,
-    ) -> Result<()> {
-        if let Some(target) = self.fast_link(inode) {
-            return sink(Some(target), target.len());
-        }
-        if matches!(word(inode, 0) >> 12, 1 | 2 | 6 | 12) {
-            return Ok(());
-        }
-        let size = length(inode);
-        let mut at = 0;
-        for (place, block) in self.map(f, inode)? {
-            let Use::Data(index) = place else { continue };
-            let start = index * self.size;
-            if start >= size {
-                break;
-            }
-            if start > at {
-                sink(None, start - at)?;
-            }
-            let n = (size - start).min(self.size);
-            sink(Some(&self.block(f, block)?[..n]), n)?;
-            at = start + n;
-        }
-        if at < size {
-            sink(None, size - at)?;
-        }
-        Ok(())
+    fn load_inode(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
+        self.inode(f, n)
+            .map_err(|e| during(&e, &format!("reading inode {n}")))
     }
     /// The totals and the group table that end the statistics.
     fn totals(&self, f: &mut File, table: bool, out: &mut impl Write) -> Result<()> {
@@ -466,19 +279,35 @@ impl Disk {
         let count =
             |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
         for g in 0..self.count {
-            let d = self.descriptor(f, g)?;
-            let used = word(&d, 16);
-            directories += used;
-            lines.push(format!(
+            let d = self.group(f, g)?;
+            directories += d.directories;
+            let mut line = format!(
                 " Group {g:2}: block bitmap at {}, inode bitmap at {}, inode table at {}\n{:11}{}, {}, {}",
-                long(&d, 0),
-                long(&d, 4),
-                long(&d, 8),
+                d.block_map,
+                d.inode_map,
+                d.table,
                 "",
-                count(word(&d, 12), "free block", "free blocks"),
-                count(word(&d, 14), "free inode", "free inodes"),
-                count(used, "used directory", "used directories")
-            ));
+                count(d.free_blocks, "free block", "free blocks"),
+                count(d.free_inodes, "free inode", "free inodes"),
+                count(d.directories, "used directory", "used directories")
+            );
+            if d.unused > 0 {
+                line.push_str(", ");
+                line.push_str(&count(d.unused, "unused inode", "unused inodes"));
+            }
+            if d.expected.is_some() {
+                line.push_str("\n           [");
+                for (flag, name) in [
+                    (INODES_UNUSED, "Inode not init, "),
+                    (BLOCKS_UNUSED, "Block not init, "),
+                ] {
+                    if d.flags & flag != 0 {
+                        line.push_str(name);
+                    }
+                }
+                line.push_str(&format!("Checksum 0x{:04x}]", d.sum));
+            }
+            lines.push(line);
         }
         writeln!(out, "Directories:              {directories}")?;
         if table {
@@ -487,8 +316,8 @@ impl Disk {
         Ok(())
     }
     fn stat(&self, f: &mut File, n: usize, out: &mut impl Write) -> Result<()> {
-        let b = self.inode(f, n)?;
-        let mode = word(&b, 0);
+        let b = self.load_inode(f, n)?;
+        let mode = mode(&b);
         let kind = match mode >> 12 {
             1 => "FIFO",
             2 => "character special",
@@ -516,21 +345,26 @@ impl Disk {
             write!(out, "   Project: {:5}", long(&b, 156))?;
         }
         writeln!(out, "   Size: {}", length(&b))?;
+        // The Hurd uses some fields in its own way.
+        let hurd = long(&self.sb, 72) == 1;
+        write!(out, "File ACL: {}", attribute_block(&b))?;
+        if hurd {
+            write!(out, " Translator: {}", long(&b, 36))?;
+        }
+        let (number, size) = if hurd { (b[116], b[117]) } else { (0, 0) };
         writeln!(
             out,
-            "File ACL: {}\nLinks: {}   Blockcount: {}",
-            long(&b, 104),
+            "\nLinks: {}   Blockcount: {}\nFragment:  Address: {}    Number: {number}    Size: {size}",
             word(&b, 26),
-            long(&b, 28)
-        )?;
-        writeln!(
-            out,
-            "Fragment:  Address: {}    Number: {}    Size: {}",
+            long(&b, 28) | if hurd { 0 } else { word(&b, 116) << 32 },
             long(&b, 112),
-            b[116],
-            b[117]
         )?;
         let zone = zone();
+        let date = |seconds| {
+            Timestamp::new(seconds, 0)
+                .and_then(|t| zone.format(t, "%a %b %e %T %Y"))
+                .map_err(|_| bad())
+        };
         for (key, at, sub) in [
             ("ctime", 12, 132),
             ("atime", 8, 140),
@@ -546,64 +380,119 @@ impl Disk {
             } else {
                 write!(out, "{key}: 0x{sec:08x}")?;
             }
-            let date = Timestamp::new(seconds(&b, at, sub)?, 0)
-                .and_then(|t| zone.format(t, "%a %b %e %T %Y"))
-                .map_err(|_| bad())?;
-            writeln!(out, " -- {date}")?;
+            writeln!(out, " -- {}", date(shown_seconds(&b, at, sub)?)?)?;
+        }
+        // The time of removal has no extra word, so that of the change of the
+        // inode stands in for it.
+        let removed = long(&b, 20);
+        if removed != 0 {
+            if 136 <= 128 + extra {
+                let more = long(&b, 132);
+                write!(out, " dtime: 0x{removed:08x}:({more:08x})")?;
+            } else {
+                write!(out, "dtime: 0x{removed:08x}")?;
+            }
+            let shown = date(shown_seconds(&b, 20, 132)?)?;
+            writeln!(out, " -- {shown}")?;
         }
         if b.len() > 128 {
             writeln!(out, "Size of extra inode fields: {extra}")?;
         }
-        if let Some(target) = self.fast_link(&b) {
+        let attributes = self.attributes(f, &b)?;
+        if !attributes.is_empty() {
+            writeln!(out, "Extended attributes:")?;
+        }
+        for a in &attributes {
+            out.write_all(b"  ")?;
+            out.write_all(&displayed(&a.name))?;
+            write!(out, " ({})", a.size)?;
+            // The rest of an inline file is not a value to show.
+            if !a.value.is_empty() && a.size < 40 && a.name != b"system.data" {
+                if a.value.iter().all(|c| matches!(c, b' '..=b'~')) {
+                    write!(out, " = \"{}\"", show(&a.value))?;
+                } else {
+                    write!(out, " = ")?;
+                    for byte in &a.value {
+                        write!(out, "{byte:02x} ")?;
+                    }
+                }
+            }
+            writeln!(out)?;
+        }
+        if self.has_sums() {
+            writeln!(out, "Inode checksum: 0x{:08x}", inode_sum(&b))?;
+        }
+        let inner = if is_inline(&b) {
+            self.inline(&b)?
+        } else {
+            Vec::new()
+        };
+        let target = if mode >> 12 == 10 && is_inline(&b) {
+            Some(&inner[..length(&b).min(inner.len())])
+        } else {
+            self.fast_link(&b)
+        };
+        if let Some(target) = target {
             out.write_all(b"Fast link dest: \"")?;
-            out.write_all(target)?;
+            out.write_all(&displayed(target))?;
             return writeln!(out, "\"");
         }
         if matches!(mode >> 12, 2 | 6) {
             // The first pointer holds an old number of 16 bits, or the
             // second a new one of 32.
             let (old, new) = (long(&b, 40), long(&b, 44));
-            let (major, minor) = if old != 0 {
-                (old >> 8 & 255, old & 255)
+            let (style, major, minor) = if old != 0 {
+                ("", old >> 8 & 255, old & 255)
             } else {
-                (new >> 8 & 0xfff, new & 255 | new >> 12 & 0xfff00)
+                let minor = new & 255 | new >> 12 & 0xfff00;
+                ("(New-style) ", new >> 8 & 0xfff, minor)
             };
             return writeln!(
                 out,
-                "Device major/minor number: {major:02}:{minor:02} (hex {major:02x}:{minor:02x})"
+                "{style}Device major/minor number: {major:02}:{minor:02} (hex {major:02x}:{minor:02x})"
             );
         }
-        let blocks = self.map(f, &b)?;
-        let mut list = Vec::new();
-        let mut i = 0;
-        while i < blocks.len() {
-            let start = blocks[i];
-            i += 1;
-            let first = match start.0 {
-                Use::Data(first) => first,
-                Use::Pointers(depth) => {
-                    let name = ["IND", "DIND", "TIND"][depth - 1];
-                    list.push(format!("({name}):{}", start.1));
-                    continue;
+        if is_inline(&b) {
+            return writeln!(out, "Size of inline data: {}", inner.len());
+        }
+        let mut runs = Vec::new();
+        let walked = self.walk(f, n, &b, &mut runs);
+        let list: Vec<_> = runs
+            .iter()
+            .map(|run| {
+                let first = match run.place {
+                    Use::Data(first) => first,
+                    Use::Pointers(depth) => {
+                        let name = ["IND", "DIND", "TIND"][depth - 1];
+                        return format!("({name}):{}", run.block);
+                    }
+                    Use::Node(level) => return format!("(ETB{level}):{}", run.block),
+                };
+                let mark = if run.unwritten { "[u]" } else { "" };
+                match run.count - 1 {
+                    0 => format!("({first}{mark}):{}", run.block),
+                    more => format!(
+                        "({first}-{}{mark}):{}-{}",
+                        first + more,
+                        run.block,
+                        run.block + more
+                    ),
                 }
-            };
-            let mut run = 1;
-            while blocks.get(i) == Some(&(Use::Data(first + run), start.1 + run)) {
-                run += 1;
-                i += 1;
+            })
+            .collect();
+        if has_extents(&b) {
+            writeln!(out, "EXTENTS:")?;
+            if !list.is_empty() {
+                writeln!(out, "{}", list.join(", "))?;
             }
-            list.push(if run == 1 {
-                format!("({first}):{}", start.1)
-            } else {
-                let (last, end) = (first + run - 1, start.1 + run - 1);
-                format!("({first}-{last}):{}-{end}", start.1)
-            });
+        } else {
+            writeln!(out, "BLOCKS:\n{}", list.join(", "))?;
+            if !runs.is_empty() {
+                let total: usize = runs.iter().map(|run| run.count).sum();
+                writeln!(out, "TOTAL: {total}\n")?;
+            }
         }
-        writeln!(out, "BLOCKS:\n{}", list.join(", "))?;
-        if !blocks.is_empty() {
-            writeln!(out, "TOTAL: {}\n", blocks.len())?;
-        }
-        Ok(())
+        walked.map_err(|e| during(&e, &format!("reading the blocks of inode {n}")))
     }
 }
 
@@ -661,9 +550,121 @@ impl std::fmt::Display for Plain {
 }
 impl std::error::Error for Plain {}
 
+/// Report what went wrong with one of several files.
+fn complain(cmd: &str, e: &Error) -> Result<()> {
+    let text = reason(e);
+    if text.ends_with(' ') {
+        writeln!(io::stderr(), "{text}")
+    } else {
+        writeln!(io::stderr(), "{cmd}: {text}")
+    }
+}
+/// Copy the contents of an inode to a file.
+fn copy_out(
+    d: &Disk,
+    f: &mut File,
+    (n, inode): (usize, &[u8]),
+    dest: &[u8],
+    mode: u32,
+) -> Result<File> {
+    let to = show(dest);
+    // Read it all once, so that a damaged file costs no older copy.
+    d.contents(f, n, inode, |_, _| Ok(()))
+        .map_err(|e| during(&e, "reading ext2 file"))?;
+    let mut file = destination(f, OsStr::from_bytes(dest), mode)
+        .map_err(|e| during(&e, &format!("opening {to} for dump_inode")))?;
+    let mut copy = || -> Result<()> {
+        file.set_len(0)?;
+        let mut at = 0;
+        d.contents(f, n, inode, |data, n| {
+            if let Some(data) = data {
+                super::write(&mut file, at, data)?;
+            }
+            at += n;
+            Ok(())
+        })?;
+        file.set_len(at as u64)
+    };
+    copy().map_err(|e| during(&e, &format!("writing {to}")))?;
+    Ok(file)
+}
+/// Give a copy the owner, the times, and the mode of its inode, as far as the
+/// bits of `mask` go.
+fn keep(file: &File, b: &[u8], mask: u32, dest: &[u8]) -> Result<()> {
+    let failed = |what: &str, e: &Error| {
+        writeln!(
+            io::stderr(),
+            "dump_file: {} while changing {what} of {}",
+            bu_diag::file_error(e),
+            show(dest)
+        )
+    };
+    let mut mode = mode(b) as u32 & mask;
+    if let Err(e) = fchown(file, Some(uid(b) as u32), Some(gid(b) as u32)) {
+        failed("ownership", &e)?;
+        // Nobody asked for the file to run as the one who copies it.
+        mode &= 0o1777;
+    }
+    if let Err(e) = file.set_permissions(fs::Permissions::from_mode(mode)) {
+        failed("permissions", &e)?;
+    }
+    let times = fs::FileTimes::new()
+        .set_accessed(moment(seconds(b, 8, 140)?)?)
+        .set_modified(moment(seconds(b, 16, 136)?)?);
+    if let Err(e) = file.set_times(times) {
+        failed("times", &e)?;
+    }
+    Ok(())
+}
+/// Open an image for a session. One whose superblock has a wrong checksum is
+/// read without checksums, and otherwise every bitmap has to be sound unless
+/// -c leaves them out.
+pub(super) fn open(
+    f: &mut File,
+    p: &Parsed<'_>,
+    path: &OsStr,
+    out: &mut impl Write,
+) -> Result<Disk> {
+    let mut how = How {
+        unchecked: flag(p, "n"),
+        ..How::default()
+    };
+    let mut opened = Disk::open(f, how);
+    if let Err(e) = &opened {
+        if Fault::of(e) == Some(SUM) {
+            writeln!(out, "Checksum errors in superblock!  Retrying...")?;
+            how.unchecked = true;
+            opened = Disk::open(f, how);
+        }
+    }
+    let disk = opened
+        .and_then(|disk| disk.complete(f).map(|_| disk))
+        .map_err(|e| open_failure("debugfs", path, e, out))?;
+    if flag(p, "c") {
+        return Ok(disk);
+    }
+    for g in 0..disk.count {
+        let group = disk.group(f, g)?;
+        if let Err(e) = disk
+            .block_map(f, g, &group)
+            .and_then(|_| disk.inode_map(f, &group))
+        {
+            let mut line = path.as_bytes().to_vec();
+            let text = format!(": {} while reading allocation bitmaps\n", reason(&e));
+            line.extend_from_slice(text.as_bytes());
+            return Err(reported(line, 1));
+        }
+    }
+    Ok(disk)
+}
+
 struct Session {
     cwd: usize,
     writable: bool,
+    /// Whether the image is one that can be changed.
+    classic: bool,
+    /// Whether the bitmaps were read.
+    bitmaps: bool,
     /// Whether the superblock changed.
     super_changed: bool,
     /// Requests that do not exist here, which set the exit status.
@@ -671,10 +672,19 @@ struct Session {
 }
 impl Session {
     fn writable(&self) -> Result<()> {
-        if self.writable {
+        if !self.writable {
+            refuse("Filesystem opened read/only")
+        } else if !self.classic {
+            refuse("cannot change this file system: only classic ext2 is supported")
+        } else {
+            Ok(())
+        }
+    }
+    fn mapped(&self) -> Result<()> {
+        if self.bitmaps {
             Ok(())
         } else {
-            refuse("Filesystem opened read/only")
+            refuse("Filesystem bitmaps not loaded")
         }
     }
     fn list(
@@ -692,25 +702,35 @@ impl Session {
             _ => return Err(usage()),
         };
         let n = d.resolve(f, self.cwd, path)?;
-        if word(&d.inode(f, n)?, 0) >> 12 != 4 {
-            writeln!(out)?;
-            return refuse(format!("{}: Ext2 inode is not a directory ", show(path)));
-        }
         let zone = zone();
         let mut column = 0;
-        for e in d.entries(f, n, set.contains('d'))? {
+        d.load_inode(f, n)?;
+        let mut entries = Vec::new();
+        let read = d.gather(f, n, set.contains('d'), &mut entries);
+        for e in entries {
+            if e.sum.is_some() && !set.contains('c') {
+                continue;
+            }
+            let sum = e.sum.map(|sum| format!("(dirblock checksum: 0x{sum:08x})"));
             let (open, close) = if e.removed { ('<', '>') } else { (' ', ' ') };
             let detailed = set.contains('l') || set.contains('p');
             // What a removed entry named may belong to another file by now.
             let node = if detailed && !e.removed && e.inode != 0 {
-                Some(d.inode(f, e.inode)?)
+                match d.load_inode(f, e.inode) {
+                    Ok(inode) => Some(inode),
+                    Err(e) => {
+                        out.flush()?;
+                        complain(name, &e)?;
+                        continue;
+                    }
+                }
             } else {
                 None
             };
             let shown = if node.is_some() { e.inode } else { 0 };
             let blank = [0; 128];
             let b = node.as_deref().unwrap_or(&blank);
-            let mode = word(b, 0);
+            let mode = mode(b);
             if set.contains('p') {
                 write!(out, "/{shown}/{mode:06o}/{}/{}/", uid(b), gid(b))?;
                 out.write_all(&displayed(&e.name))?;
@@ -719,9 +739,12 @@ impl Session {
                     write!(out, "{}", length(b))?;
                 }
                 writeln!(out, "/")?;
+            } else if let (true, Some(sum)) = (set.contains('l'), &sum) {
+                writeln!(out, "{open}{shown:6}{close} {mode:6o} {sum}")?;
             } else if set.contains('l') {
                 let date = match node {
-                    Some(_) => Timestamp::new(seconds(b, 16, 136)?, 0)
+                    // The extra word of the time does not count here.
+                    Some(_) => Timestamp::new(long(b, 16) as i64, 0)
                         .and_then(|t| zone.format(t, "%e-%b-%Y %H:%M"))
                         .map_err(|_| bad())?,
                     None => " ".repeat(17),
@@ -737,7 +760,11 @@ impl Session {
                 out.write_all(&displayed(&e.name))?;
                 writeln!(out)?;
             } else {
-                let prefix = format!("{open}{}{close} ({}) ", e.inode, e.length);
+                let mut prefix = format!("{open}{}{close} ", e.inode);
+                match sum {
+                    Some(sum) => prefix.push_str(&sum),
+                    None => prefix.push_str(&format!("({}) ", e.length)),
+                }
                 let name = displayed(&e.name);
                 let width = prefix.len() + name.len() + 3;
                 if column != 0 && column + width > 80 {
@@ -750,7 +777,8 @@ impl Session {
                 write!(out, "   ")?;
             }
         }
-        writeln!(out)
+        writeln!(out)?;
+        read.map_err(|e| named(path, &e))
     }
     fn dump(&self, d: &Disk, f: &mut File, rest: &[&[u8]]) -> Result<()> {
         let (set, operands) = options("dump", "p", rest)?;
@@ -758,67 +786,116 @@ impl Session {
             return Err(usage());
         };
         let n = d.resolve(f, self.cwd, path)?;
-        let b = d.inode(f, n)?;
-        let to = show(dest);
-        // Read it all once, so that a damaged file costs no older copy.
-        d.contents(f, &b, |_, _| Ok(())).map_err(|e| {
-            let why = bu_diag::file_error(&e);
-            Error::other(format!("{why} while reading ext2 file"))
-        })?;
-        let mut file = destination(f, OsStr::from_bytes(dest), 0o666).map_err(|e| {
-            let why = bu_diag::file_error(&e);
-            Error::other(format!("{why} while opening {to} for dump_inode"))
-        })?;
-        let mut copy = || -> Result<()> {
-            file.set_len(0)?;
-            let mut at = 0;
-            d.contents(f, &b, |data, n| {
-                if let Some(data) = data {
-                    super::write(&mut file, at, data)?;
-                }
-                at += n;
-                Ok(())
-            })?;
-            file.set_len(at as u64)
-        };
-        copy().map_err(|e| {
-            let why = bu_diag::file_error(&e);
-            Error::other(format!("{why} while writing {to}"))
-        })?;
+        let b = d.load_inode(f, n)?;
+        let file = copy_out(d, f, (n, &b), dest, 0o666)?;
         if set.contains('p') {
-            let failed = |what: &str, e: &Error| {
-                writeln!(
-                    io::stderr(),
-                    "dump_file: {} while changing {what} of {to}",
-                    bu_diag::file_error(e)
-                )
-            };
-            let mut mode = word(&b, 0) as u32 & 0o7777;
-            if let Err(e) = fchown(&file, Some(uid(&b) as u32), Some(gid(&b) as u32)) {
-                failed("ownership", &e)?;
-                // Nobody asked for the file to run as the one who copies it.
-                mode &= 0o1777;
-            }
-            if let Err(e) = file.set_permissions(fs::Permissions::from_mode(mode)) {
-                failed("permissions", &e)?;
-            }
-            let moment = |at, sub| -> Result<SystemTime> {
-                let s = seconds(&b, at, sub)?;
-                let span = Duration::from_secs(s.unsigned_abs());
-                let moment = if s < 0 {
-                    UNIX_EPOCH.checked_sub(span)
+            keep(&file, &b, 0o7777, dest)?;
+        }
+        Ok(())
+    }
+    /// Copy files, and directories with all they hold, into a directory.
+    fn dump_tree(&self, d: &Disk, f: &mut File, rest: &[&[u8]]) -> Result<()> {
+        let [sources @ .., dest] = rest else {
+            return Err(usage());
+        };
+        if sources.is_empty() {
+            return Err(usage());
+        }
+        let meta = fs::metadata(OsStr::from_bytes(dest))
+            .map_err(|e| during(&e, &format!("statting {}", show(dest))))?;
+        if !meta.is_dir() {
+            return refuse(format!("{} is not a directory", show(dest)));
+        }
+        for source in sources {
+            let name = source.rsplit(|&c| c == b'/').next().unwrap_or_default();
+            let copied = d.resolve(f, self.cwd, source).and_then(|n| {
+                if name.is_empty() || matches!(name, b"." | b"..") {
+                    self.tree(d, f, n, dest, &mut Vec::new())
                 } else {
-                    UNIX_EPOCH.checked_add(span)
-                };
-                moment.ok_or_else(bad)
-            };
-            let times = fs::FileTimes::new()
-                .set_accessed(moment(8, 140)?)
-                .set_modified(moment(16, 136)?);
-            if let Err(e) = file.set_times(times) {
-                failed("times", &e)?;
+                    self.branch(d, f, n, &[dest, name].join(&b'/'), &mut Vec::new())
+                }
+            });
+            if let Err(e) = copied {
+                complain("rdump", &e)?;
             }
         }
+        Ok(())
+    }
+    /// Copy one inode to a path that nothing uses yet, except for a file, which
+    /// is written over. Devices, sockets, and pipes are left out.
+    fn branch(
+        &self,
+        d: &Disk,
+        f: &mut File,
+        n: usize,
+        dest: &[u8],
+        above: &mut Vec<usize>,
+    ) -> Result<()> {
+        let b = d.load_inode(f, n)?;
+        let path = OsStr::from_bytes(dest);
+        match mode(&b) >> 12 {
+            4 => {
+                fs::DirBuilder::new()
+                    .mode(0o700)
+                    .create(path)
+                    .map_err(|e| during(&e, &format!("making directory {}", show(dest))))?;
+                self.tree(d, f, n, dest, above)?;
+                keep(&File::open(path)?, &b, 0o777, dest)
+            }
+            8 => {
+                // The image chose the name, and could have made this link too.
+                if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink()) {
+                    return refuse(format!("{} is a symbolic link", show(dest)));
+                }
+                let file = copy_out(d, f, (n, &b), dest, 0o600)?;
+                keep(&file, &b, 0o777, dest)
+            }
+            10 => {
+                let mut target = Vec::new();
+                d.contents(f, n, &b, |data, _| {
+                    target.extend_from_slice(data.unwrap_or_default());
+                    Ok(())
+                })
+                .map_err(|e| during(&e, &format!("reading the link of inode {n}")))?;
+                symlink(OsStr::from_bytes(&target), path).map_err(|e| {
+                    let what = format!("creating symlink {} -> {}", show(&target), show(dest));
+                    during(&e, &what)
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+    /// Copy what a directory holds. A failure is reported, and the rest goes
+    /// on. `above` holds the directories on the way here.
+    fn tree(
+        &self,
+        d: &Disk,
+        f: &mut File,
+        n: usize,
+        dest: &[u8],
+        above: &mut Vec<usize>,
+    ) -> Result<()> {
+        if above.contains(&n) {
+            return refuse(format!("{} leads back to itself", show(dest)));
+        }
+        let entries = d
+            .entries(f, n, false)
+            .map_err(|e| during(&e, &format!("dumping {}", show(dest))))?;
+        above.push(n);
+        for e in entries {
+            if e.inode == 0 || matches!(e.name.as_slice(), b"." | b"..") {
+                continue;
+            }
+            let copied = if e.name.is_empty() || e.name.iter().any(|c| matches!(c, 0 | b'/')) {
+                refuse(format!("{} is not the name of a file", show(&e.name)))
+            } else {
+                self.branch(d, f, e.inode, &[dest, &e.name].join(&b'/'), above)
+            };
+            if let Err(e) = copied {
+                complain("rdump", &e)?;
+            }
+        }
+        above.pop();
         Ok(())
     }
     fn names(&self, d: &Disk, f: &mut File, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
@@ -843,18 +920,14 @@ impl Session {
             wanted.push(n as usize);
         }
         writeln!(out, "Inode\tPathname")?;
-        d.each(f, |f, dir, b| {
-            if word(b, 0) >> 12 != 4 {
+        let scan = d.each(f, |f, dir, b| {
+            if !is_directory(b) {
                 return Ok(());
             }
             let entries = match d.entries(f, dir, false) {
                 Ok(entries) => entries,
                 Err(e) => {
-                    return writeln!(
-                        io::stderr(),
-                        "ncheck: directory <{dir}>: {}",
-                        bu_diag::file_error(&e)
-                    )
+                    return writeln!(io::stderr(), "ncheck: directory <{dir}>: {}", reason(&e))
                 }
             };
             for e in entries {
@@ -867,8 +940,8 @@ impl Session {
                     write!(out, "/")?;
                     out.write_all(&displayed(&e.name))?;
                     if set.contains('c')
-                        && long(&d.sb, 96) & 2 != 0
-                        && kind(word(&d.inode(f, e.inode)?, 0)) != e.kind
+                        && d.incompat() & FILETYPE != 0
+                        && kind(mode(&d.inode(f, e.inode)?)) != e.kind
                     {
                         write!(out, "  <--- BAD FILETYPE")?;
                     }
@@ -876,7 +949,8 @@ impl Session {
                 }
             }
             Ok(())
-        })
+        });
+        scan.map_err(|e| scanning(e, "doing inode scan"))
     }
     fn owners(&self, d: &Disk, f: &mut File, rest: &[&[u8]], out: &mut impl Write) -> Result<()> {
         if rest.is_empty() {
@@ -891,24 +965,23 @@ impl Session {
         }
         let mut owner: BTreeMap<u64, Option<usize>> = wanted.iter().map(|&n| (n, None)).collect();
         d.each(f, |f, n, b| {
-            let mut note = |block: usize| {
-                if let Some(slot) = owner.get_mut(&(block as u64)) {
+            let mut note = |block: usize, count: usize| {
+                for (_, slot) in owner.range_mut(block as u64..(block + count) as u64) {
                     slot.get_or_insert(n);
                 }
             };
-            if long(b, 104) != 0 {
-                note(long(b, 104));
+            if attribute_block(b) != 0 {
+                note(attribute_block(b), 1);
             }
-            match d.map(f, b) {
-                Ok(blocks) => blocks.iter().for_each(|&(_, block)| note(block)),
-                Err(e) => writeln!(
-                    io::stderr(),
-                    "icheck: inode <{n}>: {}",
-                    bu_diag::file_error(&e)
-                )?,
+            let mut runs = Vec::new();
+            let walked = d.walk(f, n, b, &mut runs);
+            runs.iter().for_each(|run| note(run.block, run.count));
+            if let Err(e) = walked {
+                writeln!(io::stderr(), "icheck: inode <{n}>: {}", reason(&e))?;
             }
             Ok(())
-        })?;
+        })
+        .map_err(|e| scanning(e, "doing inode scan"))?;
         writeln!(out, "Block\tInode number")?;
         for n in wanted {
             match owner.get(&n).copied().flatten() {
@@ -938,12 +1011,14 @@ impl Session {
             Some((_, Some(n))) => n,
             Some((c, None)) => return refuse(format!("Bad count - {}", show(c))),
         };
+        self.mapped()?;
         for n in (first..first.saturating_add(count)).map(|n| usize::try_from(n).unwrap_or(0)) {
             if n < d.first || n == 0 || n >= d.blocks {
                 return refuse(format!("Invalid block number {n}"));
             }
-            let desc = d.descriptor(f, (n - d.first) / d.per)?;
-            let used = bit(&d.block(f, long(&desc, 0))?, (n - d.first) % d.per);
+            let g = (n - d.first) / d.per;
+            let group = d.group(f, g)?;
+            let used = bit(&d.block_map(f, g, &group)?, (n - d.first) % d.per / d.ratio);
             writeln!(
                 out,
                 "Block {n} {} use",
@@ -1074,7 +1149,7 @@ impl Session {
             "change_working_directory" => {
                 let path = one()?;
                 let n = d.resolve(f, self.cwd, path)?;
-                if word(&d.inode(f, n)?, 0) >> 12 != 4 {
+                if !is_directory(&d.inode(f, n).map_err(|e| named(path, &e))?) {
                     return refuse(format!("{}: Ext2 inode is not a directory ", show(path)));
                 }
                 self.cwd = n;
@@ -1094,8 +1169,9 @@ impl Session {
             }
             "testi" => {
                 let n = d.resolve(f, self.cwd, one()?)?;
-                let desc = d.descriptor(f, (n - 1) / d.ipg)?;
-                let used = bit(&d.block(f, long(&desc, 4))?, (n - 1) % d.ipg);
+                self.mapped()?;
+                let group = d.group(f, (n - 1) / d.ipg)?;
+                let used = bit(&d.inode_map(f, &group)?, (n - 1) % d.ipg);
                 let state = if used { "marked" } else { "not" };
                 writeln!(out, "Inode {n} is {state} in use")?;
             }
@@ -1118,26 +1194,42 @@ impl Session {
                 let Some(index) = natural(index) else {
                     return refuse(format!("Bad logical block - {}", show(index)));
                 };
-                let inode = d.inode(f, n)?;
+                let failed = |e| during(&e, &format!("mapping logical block {index}\n"));
+                let inode = d.inode(f, n).map_err(failed)?;
+                if is_inline(&inode) {
+                    let e = Error::other("No block for an inode with inline data");
+                    return Err(failed(e));
+                }
                 let block = d
-                    .map(f, &inode)?
+                    .map(f, n, &inode)
+                    .map_err(failed)?
                     .into_iter()
-                    .find(|(place, _)| matches!(place, Use::Data(n) if *n as u64 == index))
-                    .map_or(0, |(_, block)| block);
-                writeln!(out, "{block}")?;
+                    .find_map(|run| match run.place {
+                        Use::Data(first) => (index as usize)
+                            .checked_sub(first)
+                            .filter(|&i| i < run.count)
+                            .map(|i| (run.block + i, run.unwritten)),
+                        _ => None,
+                    });
+                let (block, unwritten) = block.unwrap_or_default();
+                let mark = if unwritten { " (uninit)" } else { "" };
+                writeln!(out, "{block}{mark}")?;
             }
             "blocks" => {
                 let n = d.resolve(f, self.cwd, one()?)?;
-                let inode = d.inode(f, n)?;
-                for (_, block) in d.map(f, &inode)? {
+                let inode = d.load_inode(f, n)?;
+                let mut runs = Vec::new();
+                let walked = d.walk(f, n, &inode, &mut runs);
+                for block in runs.iter().flat_map(|run| run.block..run.block + run.count) {
                     write!(out, "{block} ")?;
                 }
                 writeln!(out)?;
+                walked.map_err(|e| during(&e, &format!("reading the blocks of inode {n}")))?;
             }
             "cat" => {
                 let n = d.resolve(f, self.cwd, one()?)?;
-                let inode = d.inode(f, n)?;
-                d.contents(f, &inode, |data, mut n| {
+                let inode = d.load_inode(f, n)?;
+                d.contents(f, n, &inode, |data, mut n| {
                     if let Some(data) = data {
                         return out.write_all(data);
                     }
@@ -1148,8 +1240,10 @@ impl Session {
                         n -= step;
                     }
                     Ok(())
-                })?;
+                })
+                .map_err(|e| scanning(e, "reading ext2 file"))?;
             }
+            "rdump" => self.dump_tree(d, f, rest)?,
             "dump_inode" => self.dump(d, f, rest)?,
             "ncheck" => self.names(d, f, rest, out)?,
             "icheck" => self.owners(d, f, rest, out)?,
@@ -1198,7 +1292,7 @@ impl Session {
         };
         // What went wrong comes after what was already shown.
         screen.flush()?;
-        let text = e.to_string();
+        let text = Fault::of(&e).map_or_else(|| e.to_string(), |fault| fault.to_string());
         let inner = e.get_ref();
         if inner.is_some_and(|e| e.is::<Closed>()) {
             return Err(e);
@@ -1219,6 +1313,8 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     let mut session = Session {
         cwd: 2,
         writable: flag(p, "w") && !flag(p, "c"),
+        classic: Disk::load(f).is_ok(),
+        bitmaps: !flag(p, "c"),
         super_changed: false,
         unknown: 0,
     };
@@ -1288,20 +1384,25 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     })
 }
 
+#[cfg(test)]
+fn reader() -> Session {
+    Session {
+        cwd: 2,
+        writable: false,
+        classic: true,
+        bitmaps: true,
+        super_changed: false,
+        unknown: 0,
+    }
+}
 #[test]
 fn a_dump_of_a_damaged_file_leaves_the_destination() {
     let (mut f, node, _) = crate::check::tests::volume("dump");
     let dest = std::env::temp_dir().join(format!("bu-ext2-dest-{}", std::process::id()));
     fs::write(&dest, "older").unwrap();
-    let session = Session {
-        cwd: 2,
-        writable: false,
-        super_changed: false,
-        unknown: 0,
-    };
     let dump = |f: &mut File| {
         let disk = Disk::load(f).unwrap();
-        let done = session.dump(&disk, f, &[b"file", dest.as_os_str().as_bytes()]);
+        let done = reader().dump(&disk, f, &[b"file", dest.as_os_str().as_bytes()]);
         (done.is_ok(), fs::read(&dest).unwrap())
     };
     assert_eq!(dump(&mut f), (true, vec![b'x'; 2000]));
@@ -1310,4 +1411,30 @@ fn a_dump_of_a_damaged_file_leaves_the_destination() {
     super::write(&mut f, node + 44, &999999u32.to_le_bytes()).unwrap();
     assert_eq!(dump(&mut f), (false, b"older".to_vec()));
     fs::remove_file(dest).unwrap();
+}
+#[test]
+fn a_copied_tree_stays_inside_its_destination() {
+    let (mut f, _, kind) = crate::check::tests::volume("tree");
+    let top = std::env::temp_dir().join(format!("bu-ext2-tree-{}", std::process::id()));
+    let dest = top.join("dest");
+    fs::create_dir_all(&dest).unwrap();
+    let copy = |f: &mut File| {
+        let disk = Disk::load(f).unwrap();
+        reader()
+            .dump_tree(&disk, f, &[b"/", dest.as_os_str().as_bytes()])
+            .unwrap();
+    };
+    // A link that waits where the file goes leads elsewhere.
+    fs::write(top.join("else"), "older").unwrap();
+    symlink("../else", dest.join("file")).unwrap();
+    copy(&mut f);
+    assert_eq!(fs::read(top.join("else")).unwrap(), b"older");
+    fs::remove_file(dest.join("file")).unwrap();
+    copy(&mut f);
+    assert_eq!(fs::read(dest.join("file")).unwrap(), [b'x'; 2000]);
+    // The image names the file "../x".
+    super::write(&mut f, kind + 1, b"../x").unwrap();
+    copy(&mut f);
+    assert!(!top.join("x").exists());
+    fs::remove_dir_all(top).unwrap();
 }
