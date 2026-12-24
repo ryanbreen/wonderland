@@ -6,8 +6,8 @@ curl \- transfer data to or from a URL
 [OPTIONS] URL ...
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
-schemes are http, https, ftp, ftps, tftp, file, ipfs, and ipns. A URL without one uses
-HTTP, or FTP when its host starts with ftp.
+schemes are http, https, ftp, ftps, tftp, smtp, smtps, file, ipfs, and ipns. A URL
+without one uses HTTP, or FTP or SMTP when its host starts with ftp or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -99,7 +99,10 @@ Request just the headers with HEAD.
 Change the method word. This also applies on redirects.
 .TP
 .B \-\-request\-target TARGET
-Send this instead of the path and the query, as in * with OPTIONS.
+Send this instead of the path and the query, as in * with OPTIONS. A whole URL
+also names the server over HTTP/2, and the signature of
+.B \-\-aws\-sigv4
+covers the target that goes out, not the one in the URL.
 .TP
 .B \-\-path\-as\-is
 Send /./ and /../ in the path as they are, instead of resolving them first.
@@ -128,7 +131,10 @@ A space becomes a plus sign. Use name@file to read the value from a file.
 .B \-F, \-\-form NAME=CONTENT, \-\-form\-string NAME=VALUE
 Send a multipart form with POST. CONTENT is the value itself, @FILE to attach
 a file, or <FILE to take the value from one. Separate several attached files
-with commas, and use a dash for standard input. Put content with a comma or a
+with commas, and use a dash for standard input. The first dash gets all of that,
+and a later one, even after
+.BR \-\-next ,
+gets nothing, as in the original curl. Put content with a comma or a
 semicolon in double quotes. Any of these can follow: ;type=MEDIA/TYPE,
 ;filename=NAME, ;headers="FIELD: VALUE", and ;encoder=NAME for binary, 8bit,
 7bit, base64, or quoted\-printable. The fields between =( and =) form one part
@@ -219,13 +225,15 @@ Send braces and brackets in the URL as they are.
 .TP
 .B \-L, \-\-location, \-\-max\-redirs N
 Follow redirects, up to a limit of N (default 50, and \-1 for none). A 301, 302,
-or 303 drops the POST body. An upload goes again, except after a 303.
+or 303 drops the POST body. An upload goes again, except after a 303. Requests
+that a login needs count as redirects here.
 .TP
 .B \-\-post301, \-\-post302, \-\-post303
 Send the POST again after a redirect with this status.
 .TP
 .B \-\-proto LIST, \-\-proto-redir LIST
-Allow only some of http, https, ftp, ftps, and tftp, at all or after a redirect.
+Allow only some of http, https, ftp, ftps, tftp, smtp, and smtps, at all or after a
+redirect.
 Commas separate the names. An equals sign in front allows only that one, a
 minus sign forbids it, and a plus sign or nothing adds it. The word all stands
 for every one.
@@ -271,9 +279,15 @@ write.
 .B \-U, \-\-proxy\-user USER:PASSWORD
 Log in to the proxy.
 .TP
-.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-anyauth
-Send that login with Basic at once (the default), wait for a Digest challenge, or
-answer either challenge with a preference for Digest.
+.B \-\-proxy\-basic, \-\-proxy\-digest, \-\-proxy\-ntlm, \-\-proxy\-anyauth
+Send that login with Basic at once (the default), wait for a Digest challenge, start
+with NTLM at once, or take the best of what the proxy offers, as for a server
+below. One of these counts, and
+.BR \-\-proxy\-anyauth ,
+.BR \-\-proxy\-ntlm ,
+and
+.B \-\-proxy\-digest
+come first, in this order.
 .TP
 .B \-\-proxy\-header FIELD
 Add a header for the proxy alone. A Proxy-Authorization field from
@@ -281,7 +295,9 @@ Add a header for the proxy alone. A Proxy-Authorization field from
 reaches only a proxy for HTTP, never the server at the end of a tunnel.
 .TP
 .B \-\-proxy\-http2
-Speak HTTP/2 with an HTTPS proxy that agrees to it.
+Speak HTTP/2 with an HTTPS proxy that agrees to it. When the proxy then asks for
+HTTP/1.1 after all, the request goes there again that way. When it says so to the
+request for a tunnel, the transfer ends with status 56, as in the original curl.
 .TP
 .B \-\-proxy\-cacert FILE, \-\-proxy\-capath DIR, \-\-proxy\-crlfile FILE, \-\-proxy\-insecure, \-\-proxy\-pinnedpubkey PIN, \-\-proxy\-ciphers LIST, \-\-proxy\-tls13\-ciphers LIST
 Do for the TLS to a proxy what the options without proxy\- in their names do for
@@ -322,7 +338,8 @@ such as 127.0.0.0/8 and fd00::/8. Commas separate them, and * is every host. Thi
 no_proxy and NO_PROXY.
 .TP
 .B \-\-connect\-timeout SECONDS, \-m, \-\-max\-time SECONDS
-Limit TCP and TLS setup time or total transfer time, respectively.
+Limit TCP and TLS setup time or total transfer time, respectively. For a mail,
+the setup lasts until the server knows the user.
 .TP
 .B \-Y, \-\-speed\-limit SPEED, \-y, \-\-speed\-time SECONDS
 Give up, with status 28, when fewer than SPEED bytes a second (default 1) arrive
@@ -371,12 +388,65 @@ FILE. The last option permits a missing file. A readable file without a match su
 A redirect to another server looks that one up, and sends no login if it is not
 there.
 .TP
-.B \-\-basic, \-\-digest, \-\-anyauth
-Send Basic immediately (the default), wait for Digest, or answer either
-challenge with a preference for Digest. Basic needs HTTPS for privacy.
+.B \-\-basic, \-\-digest, \-\-ntlm, \-\-anyauth
+Send Basic immediately (the default), wait for Digest, start with NTLM
+immediately, or take the best of what the server offers. Digest comes first,
+then NTLM, and then Basic. Several of these options together also wait for the
+offer, and choose among themselves. Basic needs HTTPS for privacy.
 The login of
 .B \-u
 or of the URL applies only to the original scheme, host, and port.
+.IP
+NTLM is for old servers of Windows. The user can be
+.IR DOMAIN\eUSER .
+It takes two more requests on the same connection, and the first of them leaves
+out the body of a POST or PUT. When the server takes that one as it is, the
+request goes out again with its body. The connection then belongs to that user, so
+other logins get their own. After
+.BR \-\-proxy\-ntlm ,
+only transfers that let the proxy use NTLM share it, and mail never does.
+.IP
+.B Warning:
+a server that needs no login takes that first request for the whole one, as it
+does with the original curl. A PUT then leaves an empty file until the second
+request brings the content. If the second one fails, the file stays empty, and
+with an If\-Match field it does fail, as the first one changed the file. A POST
+without data arrives twice. Use
+.B \-\-anyauth
+where a server may not ask for the login.
+.IP
+Names and passwords can have letters beyond ASCII.
+NTLM needs HTTP/1.1, and this curl leaves HTTP/2 for it. It protects a password
+poorly: whoever records the exchange can try passwords against it.
+.TP
+.B \-\-aws\-sigv4 MAKER[:MAKER2[:REGION[:SERVICE]]]
+Sign the request in place of a login, with version 4 of Amazon's signatures.
+.B \-u
+gives the access key and the secret key. An empty value stands for aws:amz, and
+MAKER2, which names the fields, is MAKER unless it is given. A host such as
+.I SERVICE.REGION.example.com
+gives the parts that are missing.
+.IP
+The signature covers the method, the path, the query, the host, the fields of
+.BR \-H ,
+and the body of
+.BR \-d .
+What
+.B \-T
+or
+.B \-F
+sends stays out of it. The request tells the service s3 so, and other services
+refuse it. An X\-Amz\-Date field of your own sets the time, and an
+X\-Amz\-Content\-Sha256 field the digest of the body. For a temporary key, give
+the X\-Amz\-Security\-Token field.
+The path, the query, and the host are those of the URL, whatever
+.B \-\-request\-target
+says, so a service refuses a request with another target, as it does with the
+original curl.
+.B \-\-path\-as\-is
+does not go with a signature.
+Credentials apply only to the original scheme, host, and port. A redirect to
+another host gets a login only from .netrc, for that host.
 .TP
 .B \-\-oauth2-bearer TOKEN
 Send this token with Bearer instead of a login, to the original origin only.
@@ -554,6 +624,72 @@ that has to follow them. MODE tells who ends TLS first: the server (passive, the
 default) or this side (active). The original curl 8.14.1 fails after that. This
 one goes on in the clear, and keeps TLS for the data. Until the server ends TLS, it
 waits, for as long as \-m lets it.
+.sp
+The first three count for mail too.
+.SH MAIL
+A URL of smtp or smtps names the server that takes a mail, and its path is the
+name that this machine gives itself there. Without a path that is the name of
+the host, or that of the file of
+.BR \-T ,
+which the server then sees. The ports are 25 and 465, and smtps starts with TLS.
+.TP
+.B \-\-mail\-from ADDRESS
+The sender, which the server tells when it cannot deliver the mail.
+.TP
+.B \-\-mail\-rcpt ADDRESS
+Someone to send the mail to. Give the option once for each. The addresses can
+stand in angle brackets.
+.TP
+.B \-\-mail\-rcpt\-allowfails
+Send the mail as long as the server takes one of the recipients.
+.TP
+.B \-\-mail\-auth ADDRESS
+Who wrote the mail, for a server that trusts the user of
+.BR \-u .
+.PP
+The mail is the file of
+.BR \-T ,
+headers and all, or the parts of
+.BR \-F
+with the headers of
+.BR \-H .
+A server wants lines to end with CR LF, which
+.B \-\-crlf
+takes care of. Without a mail, the command asks the server about each
+.B \-\-mail\-rcpt
+with VRFY, or for HELP when there is none.
+.B \-X
+gives another command.
+.PP
+.B \-\-ssl\-reqd
+secures the connection of a smtp URL with STARTTLS before it sends anything
+else, and ends with status 64 when the server cannot.
+.B \-\-ssl
+goes on without TLS then.
+.B \-\-ftp\-ssl\-control
+is like
+.B \-\-ssl\-reqd
+here, but
+.B \-\-ssl
+overrides it, before or after it. A server that says more than its go-ahead
+before TLS starts ends the transfer. A later mail with the same login can go over
+a connection that has TLS, even if it does not ask for TLS.
+.PP
+With a login, the command takes the first of EXTERNAL, DIGEST\-MD5, CRAM\-MD5,
+PLAIN, and LOGIN that the server offers, or OAUTHBEARER or XOAUTH2 with
+.BR \-\-oauth2\-bearer .
+EXTERNAL needs a URL or an option that asks for it, and no password. PLAIN and
+LOGIN show the password to anyone on the way when there is no TLS.
+.TP
+.B \-\-login\-options AUTH=NAME
+Use only this mechanism, or any for AUTH=*. A URL can say so too, as in
+smtp://user;AUTH=PLAIN@host.
+.TP
+.B \-\-sasl\-ir
+Start the login in the first command instead of waiting for the server to ask.
+.TP
+.B \-\-sasl\-authzid NAME
+Act as another user, which PLAIN can ask for.
 .SH OUTPUT
 URLs given with \-\-url and on their own share one sequence.
 The first \-o or \-O applies to the first URL, the second applies
@@ -692,20 +828,22 @@ fields. %header{NAME} is one field. %{stdout}, %{stderr}, %output{FILE}, and
 .SH EXIT STATUS
 The final transfer sets the status. Success returns 0.
 Common failures include 1 for a protocol that \-\-proto forbids, 2 for a wrong
-option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 22 for HTTP failure with
+option, 3 for a malformed URL, 5 for the lookup of a proxy, 6 for lookup, 7 for connection, 8 for a reply that makes no
+sense, 22 for HTTP failure with
 \-f, 23 for output, 26 for input, 28 for timeout, 47 for excessive redirects,
-35 for a failed start of TLS, 52 for an empty reply, 56 for a refused proxy
+35 for a failed start of TLS, 52 for an empty reply, 55 for a refused mail, 56 for a refused proxy
 tunnel, 58 for a client certificate, 59 for a list of suites, 60 for TLS
 verification, 61 for an unknown compression, 63 for a file that is too large, 64
-for a server without FTP over TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
+for a server without TLS, 67 for a refused login, 77 for a file of authorities, 90 for another public key, 92 for HTTP/2, and 97 for a SOCKS
 proxy.
 .SH LIMITS
 Up to five connections stay open for later requests. One that holds bytes past
 the end of its last HTTP/1.1 reply is closed. An HTTP/2 connection
 carries one request at a time, a reply header of up to 64 KiB, interim replies of
 up to 64 KiB together, and no server
-push. Over HTTP/1.1, the whole body of a request goes out before its reply is
-read.
+push. Over HTTP/1.1, a reply with status 300 or higher ends a body that is still on
+its way, and the connection with it. After any other reply, the rest of the body goes
+out first.
 .PP
 A server can reset an HTTP/2 stream without an error before its reply ends. When the reply
 names no length, it may be cut off, and the transfer fails with status 92, where
@@ -719,15 +857,20 @@ server says that it did not take it. No option turns this off. A run of curl wit
 URL and no redirect starts with a new connection, so it sends the request once
 over HTTP/1.1.
 .PP
-HTTP/3, logins with NTLM, Negotiate, Kerberos, SRP, or AWS signatures, alternative
-services, name servers of one's own choice, and DNS over HTTPS have no support.
-The options below say so and end with status 2, as the original curl
+A login to a mail server cannot use NTLM or GSSAPI. SCRAM is not there either, as
+in Debian's build of the original. The command refuses an address with a control
+character in it, and a line of the server that is longer than 64 KiB. It takes the
+words of a server in small letters too, and it waits two minutes for each reply.
+.PP
+HTTP/3, logins with Negotiate, Kerberos, or SRP, alternative services, name
+servers of one's own choice, and DNS over HTTPS have no support. The options
+below say so and end with status 2, as the original curl
 does when it was built without a feature.
 .TP
-.B \-\-alt\-svc, \-\-aws\-sigv4, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ntlm, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
+.B \-\-alt\-svc, \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-doh\-url, \-\-ech, \-\-http3, \-\-http3\-only, \-\-interface, \-\-ip\-tos, \-\-libcurl, \-\-negotiate, \-\-ssl\-sessions, \-\-tlsauthtype, \-\-tlspassword, \-\-tlsuser, \-\-vlan\-priority
 Unsupported.
 .TP
-.B \-\-proxy\-negotiate, \-\-proxy\-ntlm, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
+.B \-\-proxy\-negotiate, \-\-proxy\-tlsauthtype, \-\-proxy\-tlspassword, \-\-proxy\-tlsuser
 Unsupported.
 .TP
 .B \-\-engine NAME
@@ -743,7 +886,7 @@ Change nothing.
 .B \-\-tcp\-nodelay, \-\-no\-tcp\-nodelay
 Send small pieces at once, which is the default, or let the system gather them.
 .TP
-.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-login\-options TEXT, \-\-mail\-auth ADDRESS, \-\-mail\-from ADDRESS, \-\-mail\-rcpt ADDRESS, \-\-mail\-rcpt\-allowfails, \-\-pubkey KEY, \-\-sasl\-authzid NAME, \-\-sasl\-ir, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
+.B \-\-compressed\-ssh, \-\-delegation LEVEL, \-\-hostpubmd5 SUM, \-\-hostpubsha256 SUM, \-\-pubkey KEY, \-\-service\-name NAME, \-\-socks5\-gssapi, \-\-socks5\-gssapi\-nec, \-\-socks5\-gssapi\-service NAME, \-t, \-\-telnet\-option TEXT, \-\-tftp\-blksize N, \-\-tftp\-no\-options
 Change nothing.
 .TP
 .B \-\-proxy\-ca\-native, \-\-proxy\-service\-name NAME, \-\-proxy\-ssl\-allow\-beast, \-\-proxy\-ssl\-auto\-client\-cert, \-\-proxy\-tlsv1
@@ -757,8 +900,9 @@ With
 the steps of TLS and the certificate of the server stay out of what this curl
 tells.
 .SH REFERENCES
-RFC 1928, RFC 1929, RFC 4217, RFC 5246, RFC 5280, RFC 6066,
-RFC 6960, RFC 7292, RFC 7541, RFC 7914, RFC 8018, RFC 8305,
-RFC 8446, RFC 9110, RFC 9112, and RFC 9113.
+RFC 1928, RFC 1929, RFC 2195, RFC 2831, RFC 3207, RFC 3492, RFC 4217, RFC 4422, RFC
+4954, RFC 5246, RFC 5280, RFC 5321, RFC 6066, RFC 6960, RFC 7292, RFC 7541, RFC 7628,
+RFC 7914, RFC 8018, RFC 8305, RFC 8446, RFC 9110, RFC 9112, RFC 9113, and Microsoft's
+MS-NLMP.
 .SH SEE ALSO
 .BR wget (1)

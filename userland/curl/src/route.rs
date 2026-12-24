@@ -1,8 +1,9 @@
 //! Where a request connects: the server, a stand-in for it, or proxies on the
 //! way. Also which protocols a transfer may use.
+use super::door::{self, Door, Ways};
 use super::*;
 use bu_http::{
-    auth::{basic_field, Gate, Login},
+    auth::basic_field,
     url::{Scheme, Url},
 };
 use std::{net::IpAddr, os::unix::ffi::OsStrExt};
@@ -35,13 +36,9 @@ impl Proxy {
         login.map(basic_field)
     }
     /// The login that waits.
-    pub(crate) fn gate(&self) -> Option<Gate> {
+    pub(crate) fn door(&self, opts: &Options) -> Option<Door> {
         let login = self.login.as_deref().filter(|_| self.waits)?;
-        let (user, password) = split(login, b':');
-        Some(Gate::new(Login {
-            user: user.to_vec(),
-            password: password.to_vec(),
-        }))
+        Some(Door::proxy(opts, door::read(login)))
     }
 }
 
@@ -78,6 +75,15 @@ const PROXIES: [(&str, Way); 6] = [
 /// The proxies for a URL: those of the options, or of the environment, unless
 /// a list exempts it.
 pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
+    route(opts, url, None)
+}
+/// The proxies for a protocol that is neither HTTP nor FTP. An HTTP proxy
+/// passes the connection on.
+pub(crate) fn through(opts: &Options, url: &Url, name: &str) -> Result<Path> {
+    route(opts, url, Some(name))
+}
+fn route(opts: &Options, url: &Url, name: Option<&str>) -> Result<Path> {
+    let ftp = url.scheme == Scheme::Ftp && name.is_none();
     // Whoever listens on a Unix socket stands for the proxies too.
     if opts.has("unix-socket") || opts.has("abstract-unix-socket") {
         return Ok(Path::default());
@@ -89,13 +95,17 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
     });
     let first = opts.get("preproxy").filter(|raw| !raw.is_empty());
     let own = given.is_some() || first.is_some();
-    if url.scheme == Scheme::Ftp && !own {
+    if ftp && !own {
         return Ok(Path::default());
     }
     // A web server's CGI program gets a request's Proxy field as HTTP_PROXY,
     // so only the small spelling counts for http.
     let last = given.or_else(|| {
+        let own = format!("{}_proxy", name.unwrap_or_default());
         let raw = match url.scheme {
+            _ if name.is_some() => {
+                variable(&[&own, &own.to_ascii_uppercase(), "all_proxy", "ALL_PROXY"])
+            }
             Scheme::Https => variable(&["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]),
             _ => variable(&["http_proxy", "all_proxy", "ALL_PROXY"]),
         };
@@ -110,7 +120,7 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
     if exempt.is_some_and(|list| matches(&list, &url.host)) {
         return Ok(Path::default());
     }
-    if url.scheme == Scheme::Ftp {
+    if ftp {
         return Err((1, "FTP and TFTP through a proxy are unsupported"));
     }
     let mut proxies = Vec::new();
@@ -125,12 +135,12 @@ pub(crate) fn path(opts: &Options, url: &Url) -> Result<Path> {
         let login = opts.get("proxy-user").map(<[u8]>::to_vec);
         let mut last = proxy(&raw, way, login)?;
         last.old = opts.last(&PROXIES.map(|(name, _)| name)) == Some("proxy1.0");
-        last.waits = opts.has("proxy-digest") || opts.has("proxy-anyauth");
+        last.waits = Ways::proxy(opts).only() != Some(door::Way::Basic);
         proxies.push(last);
     }
     Ok(Path {
         proxies,
-        tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel"),
+        tunneled: url.scheme == Scheme::Https || opts.has("proxytunnel") || name.is_some(),
     })
 }
 

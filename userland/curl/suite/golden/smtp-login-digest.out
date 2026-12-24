@@ -1,0 +1,17 @@
+214-EHLO PLAIN.CRAM-MD5.DIGEST-MD5
+214-AUTH DIGEST-MD5
+214-(the right digest)
+214-
+214-MAIL FROM:<ann@a.test>
+214-RCPT TO:<bob@b.test>
+214-DATA
+214-From: ann@a.test
+214-Subject: dots
+214-
+214-..one
+214-...
+214-end
+214-.
+214-EHLO log
+214-HELP
+214 done

@@ -71,9 +71,8 @@ pub(crate) const GONE: [&str; 8] = [
 
 /// Options for parts of libcurl that this build does not have. The reference
 /// built without them says the same.
-pub(crate) const LACKING: [&str; 25] = [
+pub(crate) const LACKING: [&str; 22] = [
     "alt-svc",
-    "aws-sigv4",
     "dns-interface",
     "dns-ipv4-addr",
     "dns-ipv6-addr",
@@ -86,9 +85,7 @@ pub(crate) const LACKING: [&str; 25] = [
     "ip-tos",
     "libcurl",
     "negotiate",
-    "ntlm",
     "proxy-negotiate",
-    "proxy-ntlm",
     "proxy-tlsauthtype",
     "proxy-tlspassword",
     "proxy-tlsuser",

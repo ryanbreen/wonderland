@@ -423,6 +423,7 @@ pub(crate) fn ftp(this: &mut Try, url: &Url) -> Result<()> {
         this.shared,
         url,
         &route::Path::default(),
+        connect::Speech::Auto,
         this.deadline,
         &mut Vec::new(),
         this.info,

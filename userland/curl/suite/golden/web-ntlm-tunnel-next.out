@@ -1,0 +1,15 @@
+CONNECT ntlm.test:80 HTTP/1.1
+Host: ntlm.test:80
+Proxy-Authorization: NTLM TlRMTVNTUAABAAAABoIIAAAAAAAAAAAAAAAAAAAAAAA=
+Proxy-Connection: Keep-Alive
+
+connection 1, tunnel by CONNECT ntlm.test:80 HTTP/1.1, Host: ntlm.test:80, Proxy-Authorization: NTLM answer of \u, proved, Proxy-Connection: Keep-Alive, request 1
+GET /a HTTP/1.1
+Host: ntlm.test
+Accept: */*
+
+connection 1, tunnel by CONNECT ntlm.test:80 HTTP/1.1, Host: ntlm.test:80, Proxy-Authorization: NTLM answer of \u, proved, Proxy-Connection: Keep-Alive, request 2
+GET /b HTTP/1.1
+Host: ntlm.test
+Accept: */*
+
