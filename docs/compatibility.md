@@ -42,7 +42,7 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,510 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,530 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 112 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 118 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 165 | `awk gawk` |
@@ -105,7 +105,7 @@ the one that these cases were run from.
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 2 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 50 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 89 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 441 | `curl` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 454 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 174 | `wget` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-server 1:10.0p1-7+deb13u4 | 15 | `sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 110 | `ip ss` |

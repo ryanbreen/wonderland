@@ -52,6 +52,8 @@ pub enum Setting {
     /// The least time to live of a packet that the socket takes.
     LeastTimeToLive,
     LeastHopLimit,
+    /// Hold back the first packet of a connection until there are data for it.
+    FastOpen,
 }
 impl Setting {
     /// The level and the option.
@@ -77,11 +79,15 @@ impl Setting {
             Self::KeepIdle if linux => Some((6, 4)),
             Self::KeepInterval if linux => Some((6, 5)),
             Self::KeepCount if linux => Some((6, 6)),
+            Self::KeepIdle if cfg!(target_os = "macos") => Some((6, 0x10)),
+            Self::KeepInterval if cfg!(target_os = "macos") => Some((6, 0x101)),
+            Self::KeepCount if cfg!(target_os = "macos") => Some((6, 0x102)),
             Self::Debug => general(1, 1),
             Self::SkipRouting => general(5, 0x10),
             Self::LeastTimeToLive if linux => Some((0, 21)),
             Self::LeastTimeToLive if cfg!(target_os = "freebsd") => Some((0, 66)),
             Self::LeastHopLimit if linux => Some((41, 73)),
+            Self::FastOpen if linux => Some((6, 30)),
             _ => None,
         }
     }
@@ -90,13 +96,24 @@ impl Setting {
 /// A new socket for the family of ADDRESS. A program run later does not get
 /// it.
 pub fn create(address: SocketAddr, kind: Kind) -> io::Result<OwnedFd> {
+    create_for(address, kind as i32, 0)
+}
+/// A new stream socket that can use several paths at once (RFC 8684), where the
+/// system has them.
+pub fn create_multipath(address: SocketAddr) -> io::Result<OwnedFd> {
+    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    create_for(address, Kind::Stream as i32, 262)
+}
+fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<OwnedFd> {
     let family = if address.is_ipv4() {
         2
     } else {
         i32::from(IPV6)
     };
     // SAFETY: socket takes scalar arguments and returns a new descriptor.
-    let fd = unsafe { socket(family, kind as i32, 0) };
+    let fd = unsafe { socket(family, kind, protocol) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }

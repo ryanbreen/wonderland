@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::io::{self, Write};
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::AsFd;
 use std::process::ExitCode;
 
 const HELP: &str = r#"Usage: tr [OPTION]... ARRAY1 [ARRAY2]
@@ -57,7 +59,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
 use bu_bytes::ByteSlice;
 use bu_locale::Class::*;
-use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 
 fn byte(s: &mut &[u8]) -> u8 {
@@ -291,13 +292,21 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             })?
         }
     }
-    let mut input = io::stdin().lock();
+    let unread = |e| io::Error::other(format!("read error: {}", bu_diag::file_error(&e)));
+    // Std reports a standard input that it cannot read as an empty one.
+    let mut input = bu_sys::stdin()
+        .and_then(|f| f.as_fd().try_clone_to_owned())
+        .map(File::from)
+        .map_err(unread)?;
     bu_io::stdout(|w| {
         let mut buf = vec![0; 64 * 1024];
         // The byte before, once there is one.
         let mut last = 256;
         loop {
-            let n = input.read(&mut buf)?;
+            let n = match input.read(&mut buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                result => result.map_err(unread)?,
+            };
             if n == 0 {
                 return Ok(());
             }

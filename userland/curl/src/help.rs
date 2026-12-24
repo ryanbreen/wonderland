@@ -81,7 +81,7 @@ Connections
 ";
 const VERSION: &str = "
 Protocols: file ftp ftps http https ipfs ipns smtp smtps tftp
-Features: HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets
+Features: brotli HSTS HTTP2 HTTPS-proxy IPv6 Largefile libz NTLM SSL UnixSockets zstd
 ";
 const MANUAL: &[u8] = include_bytes!("../../man/pages/man1/curl.1");
 

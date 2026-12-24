@@ -29,6 +29,8 @@ read error is.
 Two names for one file are equal without a read, when the comparison starts
 at the same place in both. With -s, so are two regular files unequal when their
 sizes differ.
+Standard input can be both operands, and then equals itself unread. Different
+skips make that an error for a file, which has no two places to read from.
 .SH EXAMPLE
 .EX
 cmp -n 512 first second

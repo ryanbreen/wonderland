@@ -277,12 +277,18 @@ fn authorities(opts: &Options, side: Side) -> Result<Option<Authorities>> {
         trace::info(&format!(" CAfile: {}", shown(&file, &bundle)));
         trace::info(&format!(" CApath: {}", shown(&directory, hashes)));
     };
-    let mut roots = match (&file, &directory) {
-        (None, None) if store => {
-            tell();
-            return Ok(None);
-        }
-        (None, None) => return Ok(None),
+    // On Linux the file has to be there, as with the original.
+    let own = Some(bundle.clone().into_bytes()).filter(|_| cfg!(target_os = "linux"));
+    let mut roots = match (file.as_ref().or(own.as_ref()), &directory) {
+        (None, None) => match store.then(|| read(bundle.as_bytes())) {
+            // Without the file, whatever the system has.
+            Some(None) => {
+                tell();
+                return Ok(None);
+            }
+            Some(Some(roots)) => roots,
+            None => return Ok(None),
+        },
         (Some(name), _) => read(name).ok_or_else(|| {
             let name = String::from_utf8_lossy(name);
             twice(77, format!("error setting certificate file: {name}"))
