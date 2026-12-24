@@ -126,9 +126,10 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
             }
         },
     };
-    // The length 32 says no more than a host.
     let mut given = mask.is_some();
-    mask = mask.filter(|m| *m != Ipv4Addr::BROADCAST);
+    // The length 32 says no more than a host. A network keeps it: without its
+    // mask, 0.0.0.0/32 is the default route.
+    mask = mask.filter(|m| net || *m != Ipv4Addr::BROADCAST);
     let (mut gateway, mut metric, mut dev) = (None, None, None);
     let (mut mss, mut window, mut irtt) = (None, None, None);
     let mut flags = 0;
@@ -174,13 +175,13 @@ fn change4(n: &mut Net, add: bool, words: Args) -> Result<Result<()>> {
             _ => once(&mut dev, b"dev", rest.device(word)?)?,
         }
     }
+    if let Some(mask) = mask.filter(|_| !net) {
+        let rest = !u32::from(mask);
+        let text = format!("netmask {rest:08x} doesn't make sense with host route");
+        return Err(mistake(&text));
+    }
     let mask = mask.unwrap_or(Ipv4Addr::UNSPECIFIED);
     if !mask.is_unspecified() {
-        if !net {
-            let rest = !u32::from(mask);
-            let text = format!("netmask {rest:08x} doesn't make sense with host route");
-            return Err(mistake(&text));
-        }
         if bu_inet::Cidr::from_netmask(to, mask).is_none() {
             return Err(mistake(&format!("bogus netmask {mask}")));
         }

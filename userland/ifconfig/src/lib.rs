@@ -21,7 +21,7 @@ their order:
   mtu N, txqueuelen N             set the packet size, or the queue length
   [-]arp, [-]promisc, [-]allmulti, [-]multicast, [-]dynamic, [-]trailers
                                   set or clear a flag
-  name NAME                       rename it
+  name NAME                       rename it; the words after it change NAME
   --help                          show this text
   --version                       show the version";
 /// What follows a word that cannot be used.
@@ -305,7 +305,7 @@ struct Apply<'a> {
     status: u8,
 }
 /// Make the changes. The kernel's refusal of one is said, and the rest follow.
-fn apply(n: &mut Net, dev: &[u8], list: Vec<Change>) -> Result<()> {
+fn apply<'a>(n: &mut Net, dev: &'a [u8], list: Vec<Change<'a>>) -> Result<()> {
     let dev = name(dev).map_err(|_| missing(dev))?;
     let mut to = Apply { n, dev, status: 0 };
     for change in list {
@@ -316,7 +316,7 @@ fn apply(n: &mut Net, dev: &[u8], list: Vec<Change>) -> Result<()> {
         status => Err(refuse("", status)),
     }
 }
-impl Apply<'_> {
+impl<'a> Apply<'a> {
     /// Say what the kernel refused, and remember the status of the last one,
     /// as the reference does. The result is whether nothing was refused.
     fn say(&mut self, what: &str, status: u8, result: Result<()>) -> Result<bool> {
@@ -339,7 +339,7 @@ impl Apply<'_> {
         }
         Ok(())
     }
-    fn make(&mut self, change: Change) -> Result<()> {
+    fn make(&mut self, change: Change<'a>) -> Result<()> {
         let (n, dev) = (&mut *self.n, self.dev);
         let (what, result) = match change {
             Address(ip) => {
@@ -375,7 +375,14 @@ impl Apply<'_> {
             Mtu(v) => ("SIOCSIFMTU", n.mtu(dev, v)),
             Queue(v) => ("SIOCSIFTXQLEN", n.set_queue(dev, v)),
             Hardware(mac) => ("SIOCSIFHWADDR", n.set_hardware(dev, mac)),
-            Name(new) => ("SIOCSIFNAME", n.rename(dev, new)),
+            Name(new) => {
+                let result = n.rename(dev, new);
+                // No interface has the old name now, or another one does.
+                if self.say("SIOCSIFNAME", 1, result)? {
+                    self.dev = new
+                }
+                return Ok(());
+            }
             Address6(true, ip, length) => ("SIOCSIFADDR", n.address6(dev, true, ip, length)),
             Address6(false, ip, length) => ("SIOCDIFADDR", n.address6(dev, false, ip, length)),
         };

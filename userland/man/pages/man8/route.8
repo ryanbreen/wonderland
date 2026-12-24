@@ -103,8 +103,13 @@ which the net\-tools route refuses too.
 .PP
 Where the words of the net\-tools route would be used in part or passed over,
 route refuses them with status 3: a number with other characters after it or
-that does not fit, an option that is not known, a word given twice, and for IPv6
-a word other than gw, metric, and dev.
+that does not fit, an option that is not known, a word given twice, the length 0
+for a host, and for IPv6 a word other than gw, metric, and dev.
+.PP
+After \-net, the length 32 is the mask of one address. The net\-tools route
+drops it there, so its
+.B "route del \-net 0.0.0.0/32"
+deletes the default route.
 .SH HOSTS
 On Linux the routes come from procfs, and changes go through the kernel's route
 requests. macOS has neither, so a live read or change there fails with "network

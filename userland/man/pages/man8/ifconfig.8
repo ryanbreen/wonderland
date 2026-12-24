@@ -66,7 +66,8 @@ Set the largest packet, in bytes.
 Set the length of the transmit queue.
 .TP
 .BI name " NAME"
-Rename the interface. The kernel may ask for it to be down.
+Rename the interface. The kernel may ask for it to be down. The words that
+follow change the interface under its new name.
 .TP
 .BR [\-]arp ", " [\-]promisc ", " [\-]allmulti ", " [\-]multicast ", " [\-]dynamic ", " [\-]trailers
 Set or clear a flag. \-arp and \-trailers set NOARP and NOTRAILERS.
@@ -96,7 +97,10 @@ families other than inet and inet6.
 Where the words of the net\-tools ifconfig would be used in part, ifconfig
 refuses them: a number with other characters after it, a hardware address that
 is too short, a name of an interface longer than 15 bytes, and a mask whose
-ones do not come first. There, the changes before the wrong word are made.
+ones do not come first. There, the changes before the wrong word are made. The
+words after name go to the old name there, which no interface has, so
+.B "ifconfig eth0 down name lan0 up"
+leaves lan0 down.
 .SH HOSTS
 On Linux the interfaces come from the kernel's interface requests and from
 procfs, and changes go through the same requests. macOS has neither, so a

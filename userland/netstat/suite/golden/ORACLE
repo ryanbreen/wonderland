@@ -58,3 +58,4 @@ refuse-two	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f58
 refuse-sctp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -S	net-tools 2.10-1.3; manual: the reference lists them
 refuse-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --context	net-tools 2.10-1.3; manual: the reference says that the kernel has none
 refuse-bluetooth	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat --l2cap	net-tools 2.10-1.3; manual: the reference says that it was built without it
+names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 netstat -xap	net-tools 2.10-1.3; manual: the reference prints the same with the control characters as they are

@@ -30,3 +30,6 @@ refuse-short-ether	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 refuse-mask	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 127.5.0.1 netmask 255.0.255.0	net-tools 2.10-1.3; manual: the reference prints the same, after it has set the address
 refuse-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 irq 5	net-tools 2.10-1.3; manual: ours leaves the word out, and says so
 no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig	net-tools 2.10-1.3; manual: the kernel's own table cannot be taken away in a capture; the reference printed this layout with an empty directory bound over /proc/net
+rename-up	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 down name test7 up	net-tools 2.10-1.3; manual: the reference starts test0, which is gone, and leaves test7 down
+alias-unlisted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0 add 127.5.0.9	net-tools 2.10-1.3; manual: no container's kernel refuses the list of addresses alone
+refuse-hex	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ifconfig test0:0 0x	net-tools 2.10-1.3; manual: the reference says that the lookup of the name failed

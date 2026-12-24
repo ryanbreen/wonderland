@@ -569,6 +569,33 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "delete-net-32",
+      "argv": [
+        "del",
+        "-net",
+        "0.0.0.0/32",
+        "dev",
+        "test0"
+      ],
+      "source": "manual",
+      "fixture": "delete-net-32",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-host-zero",
+      "argv": [
+        "del",
+        "127.6.0.1/0"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

@@ -149,6 +149,9 @@ fn addresses_parse_as_inet_aton_parses_them() {
     );
     assert_eq!(inet_aton(b"127.0.0.256"), None);
     assert_eq!(inet_aton(b"127.0.0.1.5"), None);
-    assert_eq!(inet_aton(b"host"), None);
-    assert_eq!(inet_aton(b""), None);
+    for bad in [
+        "", "host", "0x", "0X", "1.0x", "0x.1", "0x+1", "+1", "1.", ".1", "1..2", "08",
+    ] {
+        assert_eq!(inet_aton(bad.as_bytes()), None, "{bad}");
+    }
 }

@@ -3,6 +3,7 @@ use super::*;
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
 };
 
@@ -270,15 +271,21 @@ impl Show<'_> {
             data => data?,
         };
         for line in lines(&data).skip(1) {
-            let mut f = fields(line);
-            let mut next = || f.next().ok_or_else(invalid);
-            let _number = next()?;
-            let count = hex(next()?)?;
-            let _protocol = next()?;
-            let bits = hex(next()?)?;
-            let (kind, state) = (hex(next()?)?, hex(next()?)?);
-            let inode: u64 = num(next()?)?;
-            let path = f.next().unwrap_or_default();
+            // The kernel writes a name as it is, so one with a newline, which
+            // any user can choose, makes a line that is no socket.
+            let Ok(socket) = Local::parse(line) else {
+                w.flush()?;
+                io::stderr().write_all(b"warning, got bogus unix line.\n")?;
+                continue;
+            };
+            let Local {
+                count,
+                bits,
+                kind,
+                state,
+                inode,
+                path,
+            } = socket;
             let accepts = bits & 0x10000 != 0;
             if !self.wanted(accepts) {
                 continue;
@@ -315,11 +322,49 @@ impl Show<'_> {
                 self.program(inode, w)?;
                 w.write_all(b" ")?
             }
-            w.write_all(path)?;
+            w.write_all(&printable(path))?;
             writeln!(w)?
         }
         Ok(())
     }
+}
+
+/// A row of /proc/net/unix.
+struct Local<'a> {
+    count: u32,
+    bits: u32,
+    kind: u32,
+    state: u32,
+    inode: u64,
+    path: &'a [u8],
+}
+impl<'a> Local<'a> {
+    fn parse(row: &'a [u8]) -> Result<Self> {
+        let mut f = fields(row);
+        let mut next = || f.next().ok_or_else(invalid);
+        let _number = next()?;
+        let count = hex(next()?)?;
+        let _protocol = next()?;
+        Ok(Self {
+            count,
+            bits: hex(next()?)?,
+            kind: hex(next()?)?,
+            state: hex(next()?)?,
+            inode: num(next()?)?,
+            path: f.next().unwrap_or_default(),
+        })
+    }
+}
+/// Text that another user chose, with a question mark for each control
+/// character and for each byte that is no UTF-8: a terminal obeys them.
+fn printable(text: &[u8]) -> Vec<u8> {
+    let mut out = String::with_capacity(text.len());
+    for chunk in text.utf8_chunks() {
+        let shown = |c: char| if c.is_control() { '?' } else { c };
+        out.extend(chunk.valid().chars().map(shown));
+        out.extend(chunk.invalid().iter().map(|_| '?'));
+    }
+    out.into()
 }
 
 fn pair(text: &[u8]) -> Result<(&[u8], &[u8])> {
@@ -429,7 +474,9 @@ impl Owners {
 /// The number, and the first word of the command without its folders, as much
 /// as the column holds.
 fn program(pid: u32, file: &std::path::Path) -> Vec<u8> {
-    let line = read(file).unwrap_or_default();
+    // A process sets the length of its own words.
+    let mut line = vec![];
+    let _ = fs::File::open(file).and_then(|f| f.take(8192).read_to_end(&mut line));
     let word = line.split(|&b| b == 0).next().unwrap_or_default();
     let name = match word.first() {
         Some(b'/') => word.rsplit(|&b| b == b'/').next().unwrap_or_default(),
@@ -437,5 +484,5 @@ fn program(pid: u32, file: &std::path::Path) -> Vec<u8> {
     };
     let mut label = [pid.to_string().as_bytes(), b"/", name].concat();
     label.truncate(PROGRAM_WIDTH - 1);
-    label
+    printable(&label)
 }

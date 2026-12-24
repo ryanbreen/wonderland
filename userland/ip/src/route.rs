@@ -1000,7 +1000,11 @@ fn seconds(ms: u32) -> String {
     let value = f64::from(ms) / 1000.0;
     let text = format!("{value:.5e}");
     let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let short = |s: &str| s.trim_end_matches('0').trim_end_matches('.').to_string();
+    // Only zeros after a point say nothing.
+    let short = |s: &str| match s.contains('.') {
+        true => s.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => s.to_string(),
+    };
     match exponent.parse().unwrap_or(0) {
         e @ 0..=5 => format!("{}s", short(&format!("{value:.*}", 5 - e))),
         e => format!("{}e+{e:02}s", short(digits)),
@@ -1237,6 +1241,8 @@ mod tests {
             (34464, "34.464s"),
             (1_000_000, "1000s"),
             (1_234_567, "1234.57s"),
+            (100_000_000, "100000s"),
+            (123_456_789, "123457s"),
             (u32::MAX, "4.29497e+06s"),
         ] {
             assert_eq!(super::seconds(ms), text);

@@ -441,6 +441,46 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "rename-up",
+      "argv": [
+        "test0",
+        "down",
+        "name",
+        "test7",
+        "up"
+      ],
+      "source": "manual",
+      "fixture": "rename-up",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "alias-unlisted",
+      "argv": [
+        "test0",
+        "add",
+        "127.5.0.9"
+      ],
+      "source": "manual",
+      "fixture": "alias-unlisted",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "refuse-hex",
+      "argv": [
+        "test0:0",
+        "0x"
+      ],
+      "source": "manual",
+      "fixture": "refuse",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

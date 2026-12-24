@@ -684,6 +684,17 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-xap"
+      ],
+      "source": "manual",
+      "fixture": "names",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

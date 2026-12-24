@@ -221,11 +221,16 @@ impl Net {
         })
     }
     /// The names that have an IPv4 address, aliases such as eth0:1 among them.
+    /// A list that cannot be read is an error, for a label that is missing from
+    /// it would be taken for a free one.
     pub fn addressed(&self) -> Result<Vec<Vec<u8>>> {
         let whole = |r: &[u8]| r.split(|&b| b == 0).next().unwrap_or_default().to_vec();
         if let Some(r) = &self.replay {
             if let Some(kernel) = r.kernel.as_ref().filter(|_| r.recorded()) {
                 let names = kernel.lock().unwrap().answer(kernel::ADDRESSED, &[0])?;
+                if let Ok(errno) = <[u8; 4]>::try_from(&names[..]) {
+                    return Err(unlisted(i32::from_le_bytes(errno)));
+                }
                 return Ok(names.chunks(16).map(whole).collect());
             }
             let rows = lines(&r.links).map(|row| fields(row).collect::<Vec<_>>());
@@ -235,8 +240,14 @@ impl Net {
                 .collect());
         }
         live()?;
-        // Breenix has no aliases, and lacks the request.
-        let list = bu_sys::netcfg::addressed().unwrap_or_default();
+        let list = match bu_sys::netcfg::addressed() {
+            Ok(list) => list,
+            Err(e) => {
+                let errno = e.raw_os_error().ok_or(e)?;
+                kernel::note(kernel::ADDRESSED, &[0], &errno.to_le_bytes())?;
+                return Err(unlisted(errno));
+            }
+        };
         kernel::note(kernel::ADDRESSED, &[0], &list.concat())?;
         Ok(list.iter().map(|r| whole(r)).collect())
     }
@@ -503,6 +514,10 @@ impl Replay {
     fn recorded(&self) -> bool {
         self.kernel.is_some() && self.links.is_empty() && self.requests.is_empty()
     }
+}
+/// The kernel's refusal to list the names that have an address.
+fn unlisted(errno: i32) -> io::Error {
+    refuse(format!("SIOCGIFCONF: {}\n", kernel::strerror(errno)), 1)
 }
 /// An ifreq that holds an IPv4 address.
 fn addressing(dev: &[u8], ip: Ip) -> Result<[u8; 40]> {
