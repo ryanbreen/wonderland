@@ -38,25 +38,33 @@ fn checksum(b: &[u8]) -> u16 {
     !(sum as u16)
 }
 
-fn request(id: u16, seq: u16, size: usize) -> Vec<u8> {
+/// The byte at a place of the data: that of the pattern, or a count.
+fn filler(pattern: &[u8], at: usize) -> u8 {
+    match pattern.len() {
+        0 => at as u8,
+        n => pattern[at % n],
+    }
+}
+
+fn request(id: u16, seq: u16, size: usize, pattern: &[u8]) -> Vec<u8> {
     let mut b = vec![0; size + 8];
     b[0] = 8;
     b[4..6].copy_from_slice(&id.to_be_bytes());
     b[6..8].copy_from_slice(&seq.to_be_bytes());
     for (i, v) in b[8..].iter_mut().enumerate() {
-        *v = i as u8
+        *v = filler(pattern, i)
     }
     let check = checksum(&b);
     b[2..4].copy_from_slice(&check.to_be_bytes());
     b
 }
 
-fn reply(b: &[u8], id: u16, size: usize) -> Option<u16> {
+fn reply(b: &[u8], id: u16, size: usize, pattern: &[u8]) -> Option<u16> {
     (b.len() == size + 8
         && b[..2] == [0, 0]
         && word(b, 4) == id
         && checksum(b) == 0
-        && b[8..].iter().enumerate().all(|(i, v)| *v == i as u8))
+        && b[8..].iter().enumerate().all(|(i, v)| *v == filler(pattern, i)))
     .then(|| word(b, 6))
 }
 
@@ -125,6 +133,8 @@ pub struct Answer {
     pub ttl: Option<u8>,
     pub time: Option<SystemTime>,
     pub error: Option<(u8, u8)>,
+    /// The length of the ICMP message.
+    pub size: usize,
 }
 
 /// icmp(4) on FreeBSD has only raw sockets, and those are root's.
@@ -144,6 +154,7 @@ pub struct Probe {
     kernel_id: bool,
     sequence: u16,
     size: usize,
+    pattern: Vec<u8>,
     buffer: Vec<u8>,
 }
 
@@ -185,8 +196,18 @@ impl Probe {
             id: std::process::id() as u16,
             sequence: 0,
             size,
+            pattern: Vec::new(),
             buffer: vec![0; 65535],
         })
+    }
+
+    /// Repeat these bytes in the data of an echo.
+    pub fn fill(&mut self, pattern: &[u8]) {
+        self.pattern = pattern.to_vec();
+    }
+    /// The socket that sends, for its options.
+    pub fn socket(&self) -> &UdpSocket {
+        self.udp.as_ref().unwrap_or(&self.receiver)
     }
 
     pub fn send(&mut self, seq: u16, ttl: Option<u8>) -> io::Result<Sent> {
@@ -200,7 +221,7 @@ impl Probe {
             payload.resize(self.size.max(2), 0);
             payload
         } else {
-            request(self.id, seq, self.size)
+            request(self.id, seq, self.size, &self.pattern)
         };
         let sent = Sent::now();
         if socket.send_to(&bytes, self.target)? != bytes.len() {
@@ -240,6 +261,7 @@ impl Probe {
                 ttl,
                 time,
                 error: Some((icmp[0], icmp[1])),
+                size: icmp.len(),
             });
         }
         if self.udp.is_some() || from != *self.target.ip() {
@@ -247,10 +269,11 @@ impl Probe {
         }
         Some(Answer {
             from,
-            seq: reply(icmp, self.id, self.size)?,
+            seq: reply(icmp, self.id, self.size, &self.pattern)?,
             ttl,
             time,
             error: None,
+            size: icmp.len(),
         })
     }
 

@@ -1,152 +1,92 @@
-//! One TCP stream or UDP conversation at a time, or a check of TCP ports.
+//! TCP, UDP, and Unix connections from the command line, and checks of ports.
 #![forbid(unsafe_code)]
+mod options;
+mod relay;
+
+use bu_inet::socks::{self, Place, Refusal};
+use bu_sys::socket::{self, Kind, Setting};
+use options::{limited, usage, Options, Proxy, Request};
+use relay::Packets;
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket},
-    os::fd::AsFd,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{DirBuilderExt, FileTypeExt},
+            net::{UnixDatagram, UnixListener, UnixStream},
+        },
+    },
+    path::{Path, PathBuf},
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
-const HELP: &str = "Usage: nc [-Nnuvz] [-w SECONDS] [-p SOURCE_PORT] HOST PORT...
-       nc -l [-knuv] [-p PORT] [ADDRESS] [PORT]
-Copy bytes between standard I/O and a TCP stream or UDP socket (-u).
-Listen with -l, serve successive clients with -k, and describe the peer
-with -v. Listen on port 0 to let the system choose a free port and use
--v to see the chosen port. Use -p for the listening or source port. -N shuts
-down the sending side of the stream once standard input ends. -z only
-checks which TCP ports accept a connection, reporting each that does, and
-is refused with -l or -u. A PORT is a number, a service name, or a range
-LOW-HIGH; only -z takes more than one. -n takes numeric addresses only and
-refuses a host name instead of looking it up.";
-fn usage() -> io::Error {
-    io::Error::other(HELP)
+
+const USAGE: &str = "Usage: nc [-46bCDdNnrtuvz] [-i SECONDS] [-M TTL] [-m MINIMUM] [-T TOS]
+          [-I SIZE] [-O SIZE] [-p PORT] [-q SECONDS] [-s ADDRESS] [-W PACKETS]
+          [-w SECONDS] [-X 4|5|connect] [-x PROXY[:PORT]] HOST PORT...
+       nc -l [-46CDdkNntuv] [-s ADDRESS] [-p PORT] [ADDRESS] [PORT]
+       nc -U [-CdklNuvz] [-s PATH] PATH";
+const HELP: &str = "Copy between standard input and output and a TCP connection, UDP (-u), or a
+Unix socket (-U).
+  -4, -6       use IPv4 or IPv6 only
+  -b           allow broadcast addresses
+  -C           send CR LF for each line feed
+  -D           turn on debugging of the socket
+  -d           do not read standard input
+  -I, -O SIZE  set the size of the receive or send buffer
+  -i SECONDS   wait this long after each line sent
+  -k           with -l, serve one client after another
+  -l           listen for a connection; port 0 lets the system choose
+  -M, -m TTL   set the time to live, or the least one to accept
+  -N           end the sending side at the end of standard input
+  -n           take numeric addresses only
+  -p PORT      use this source port, or listen on it
+  -q SECONDS   as -N, and leave UDP this long after the end of standard input
+  -r           take the ports in a random order
+  -s ADDRESS   use this source address
+  -T TOS       set the type of service, by name or number
+  -t           refuse the options that a TELNET server offers
+  -v           describe connections and failures
+  -W PACKETS   end after receiving this often
+  -w SECONDS   give up after this long without a connection or data
+  -X, -x       connect through a SOCKS or HTTP proxy
+  -z           only check which ports are open
+A PORT is a number, a service name, or a range LOW-HIGH.";
+
+/// An error as standard error shows it. It is empty when a line said it
+/// already, or when only -v would.
+#[derive(Debug, Default)]
+pub struct Failure {
+    text: Vec<u8>,
 }
-#[derive(Default)]
-struct Options {
-    listen: bool,
-    keep: bool,
-    udp: bool,
-    verbose: bool,
-    zero: bool,
-    numeric: bool,
-    shutdown: bool,
-    port: Option<u16>,
-    timeout: Option<Duration>,
+fn fail(text: impl AsRef<[u8]>) -> Failure {
+    Failure {
+        text: text.as_ref().to_vec(),
+    }
 }
-/// Refuse option combinations before any socket is opened.
-fn combination(o: &Options) -> io::Result<()> {
-    if o.keep && !o.listen {
-        return Err(io::Error::other("must use -l with -k"));
+impl From<io::Error> for Failure {
+    fn from(e: io::Error) -> Self {
+        fail(format!("nc: {}", bu_inet::reason(&e)))
     }
-    // -z probes a TCP port as a client; listening or UDP is a usage error.
-    if o.zero && (o.listen || o.udp) {
-        return Err(usage());
-    }
-    Ok(())
+}
+const NO_SOURCE: &str = "nc: getaddrinfo: Address family for hostname not supported";
+
+type Result<T> = std::result::Result<T, Failure>;
+
+fn report(line: &[u8]) {
+    let _ = io::stderr().write_all(&[line, b"\n"].concat());
 }
 fn stdin() -> io::Result<File> {
     Ok(File::from(io::stdin().as_fd().try_clone_to_owned()?))
 }
-fn relay(
-    mut socket: TcpStream,
-    opt: &Options,
-    mut input: File,
-    mut out: impl Write,
-) -> io::Result<()> {
-    let mut stdin = true;
-    if opt.verbose && opt.listen {
-        let peer = socket.peer_addr()?;
-        eprintln!("Connection received on {} {}", peer.ip(), peer.port())
-    }
-    let mut buf = [0; 16384];
-    loop {
-        let (r, i) = bu_inet::ready(&socket, stdin, opt.timeout)?;
-        if !r && !i {
-            return Ok(());
-        }
-        if r {
-            let n = socket.read(&mut buf)?;
-            if n == 0 {
-                return Ok(());
-            }
-            out.write_all(&buf[..n])?;
-            out.flush()?
-        }
-        if i {
-            let n = input.read(&mut buf)?;
-            if n == 0 {
-                stdin = false;
-                if opt.shutdown {
-                    socket.shutdown(Shutdown::Write)?
-                }
-            } else {
-                socket.write_all(&buf[..n])?
-            }
-        }
-    }
+fn stdout() -> io::Result<File> {
+    Ok(File::from(io::stdout().as_fd().try_clone_to_owned()?))
 }
-fn datagrams(addresses: &[SocketAddr], opt: &Options) -> io::Result<()> {
-    let mut peer = None;
-    let socket = if opt.listen {
-        let socket = UdpSocket::bind(addresses)?;
-        if opt.verbose {
-            announce(socket.local_addr()?);
-        }
-        socket
-    } else {
-        bu_inet::try_addresses(addresses, |addr| {
-            let source = if addr.is_ipv4() {
-                Ipv4Addr::UNSPECIFIED.into()
-            } else {
-                Ipv6Addr::UNSPECIFIED.into()
-            };
-            let s = UdpSocket::bind(SocketAddr::new(source, opt.port.unwrap_or(0)))?;
-            s.connect(addr)?;
-            peer = Some(addr);
-            Ok(s)
-        })?
-    };
-    let mut input = stdin()?;
-    let mut stdin = true;
-    let mut out = io::stdout().lock();
-    let mut buf = vec![0; 65535];
-    loop {
-        let (r, i) = bu_inet::ready(
-            &socket,
-            stdin && peer.is_some(),
-            if peer.is_some() { opt.timeout } else { None },
-        )?;
-        if !r && !i {
-            return Ok(());
-        }
-        if r {
-            let (n, from) = socket.recv_from(&mut buf)?;
-            if opt.listen && (opt.keep || peer.is_none()) {
-                if !opt.keep {
-                    socket.connect(from)?
-                }
-                peer = Some(from)
-            }
-            if opt.verbose {
-                eprintln!("Received {n} bytes from {from}")
-            }
-            out.write_all(&buf[..n])?;
-            out.flush()?
-        }
-        if i {
-            let n = input.read(&mut buf[..8192])?;
-            if n == 0 {
-                stdin = false
-            } else if opt.listen && opt.keep {
-                socket.send_to(&buf[..n], peer.unwrap())?;
-            } else {
-                socket.send(&buf[..n])?;
-            }
-        }
-    }
-}
+
 /// The port a services file gives NAME for PROTO.
 fn lookup_service(services: &[u8], name: &[u8], proto: &[u8]) -> Option<u16> {
     services.split(|b| *b == 10).find_map(|line| {
@@ -172,44 +112,38 @@ fn service_name(services: &[u8], port: u16, proto: &[u8]) -> Vec<u8> {
         .unwrap_or_else(|| b"*".to_vec())
 }
 /// A port number in decimal, in the reference's words when it is not one.
-fn port_number(text: &[u8]) -> io::Result<u16> {
-    let complaint = |what: &[u8]| {
-        io::Error::other(Unresolved {
-            text: [what, text].concat(),
-        })
-    };
-    if text.is_empty() || !text.iter().all(u8::is_ascii_digit) {
-        return Err(complaint(b"port number invalid: "));
-    }
-    match std::str::from_utf8(text)
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-    {
-        Some(0) => Err(complaint(b"port number too small: ")),
-        Some(n) if n <= 65535 => Ok(n as u16),
-        _ => Err(complaint(b"port number too large: ")),
+fn port_number(text: &[u8]) -> Result<u16> {
+    match limited(text, 1, 65535) {
+        Ok(n) => Ok(n as u16),
+        Err(problem) => {
+            let words = format!("nc: port number {problem}: ");
+            Err(fail([words.as_bytes(), text].concat()))
+        }
     }
 }
 /// Each PORT operand: a number, a service name, or an inclusive range in
 /// either order. All are checked before the first connection.
-fn ports(operands: &[OsString], services: &[u8]) -> io::Result<Vec<u16>> {
+fn ports(operands: &[Vec<u8>], services: &[u8], proto: &[u8]) -> Result<Vec<u16>> {
     let mut list = Vec::new();
-    for operand in operands {
-        let text = operand.as_encoded_bytes();
-        if let Some(dash) = text.iter().position(|b| *b == b'-') {
+    for text in operands {
+        if let Some(port) = lookup_service(services, text, proto) {
+            list.push(port);
+        } else if let Some(dash) = text.iter().position(|b| *b == b'-').filter(|&at| at > 0) {
             let (low, high) = (port_number(&text[..dash])?, port_number(&text[dash + 1..])?);
             list.extend(low.min(high)..=low.max(high));
-        } else if text.iter().all(u8::is_ascii_digit) {
-            list.push(port_number(text)?);
         } else {
-            match lookup_service(services, text, b"tcp") {
-                Some(port) => list.push(port),
-                None => list.push(port_number(text)?),
-            }
+            list.push(port_number(text)?);
         }
     }
     Ok(list)
 }
+/// The one port of -p, or of a listener, where 0 lets the system choose.
+fn own_port(text: &[u8], services: &[u8], proto: &[u8]) -> Result<u16> {
+    lookup_service(services, text, proto)
+        .or_else(|| limited(text, 0, 65535).ok().map(|n| n as u16))
+        .ok_or_else(|| fail("nc: getaddrinfo: Servname not supported for ai_socktype"))
+}
+
 /// How a connection line names the peer: the address alone for a numeric
 /// host, or the host as given with the address in parentheses.
 fn peer_label(host: &[u8], ip: IpAddr) -> Vec<u8> {
@@ -220,294 +154,617 @@ fn peer_label(host: &[u8], ip: IpAddr) -> Vec<u8> {
         [host, b" (", ip.as_bytes(), b")"].concat()
     }
 }
-fn report(line: &[u8]) {
-    let _ = io::stderr().write_all(&[line, b"\n"].concat());
+/// The name of an address for -v. An address without one stands for itself.
+fn name(ip: IpAddr, o: &Options) -> Vec<u8> {
+    let ip = ip.to_canonical();
+    if o.numeric || ip.is_unspecified() {
+        return ip.to_string().into_bytes();
+    }
+    bu_dns::name_of(ip, Duration::from_secs(2)).unwrap_or_else(|| ip.to_string().into_bytes())
 }
-fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
-    let mut args = argv.skip(1);
-    let mut o = Options::default();
-    let mut operands = vec![];
-    while let Some(s) = args.next() {
-        if s == "--version" {
-            return writeln!(
-                io::stdout(),
-                "{}",
-                bu_diag::version_line("nc", env!("CARGO_PKG_VERSION"))
-            );
-        }
-        if s == "--help" {
-            println!("{HELP}");
-            return Ok(());
-        }
-        if s == "--" {
-            operands.extend(args);
-            break;
-        }
-        let Some(flags) = s.as_encoded_bytes().strip_prefix(b"-") else {
-            operands.push(s);
-            continue;
-        };
-        for (i, c) in flags.iter().enumerate() {
-            match c {
-                b'l' => o.listen = true,
-                b'k' => o.keep = true,
-                b'u' => o.udp = true,
-                b'v' => o.verbose = true,
-                b'z' => o.zero = true,
-                b'n' => o.numeric = true,
-                b'N' => o.shutdown = true,
-                b'p' | b'w' => {
-                    let tail = &flags[i + 1..];
-                    let value = if tail.is_empty() {
-                        args.next().ok_or_else(usage)?.into_encoded_bytes()
-                    } else {
-                        tail.to_vec()
-                    };
-                    let n = std::str::from_utf8(&value)
-                        .ok()
-                        .and_then(|s| s.parse::<u16>().ok())
-                        .ok_or_else(usage)?;
-                    if *c == b'p' {
-                        o.port = Some(n)
-                    } else if n > 0 {
-                        o.timeout = Some(Duration::from_secs(n.into()))
-                    }
-                    break;
-                }
-                _ => return Err(usage()),
-            }
-        }
+
+/// The addresses of HOST, or the reason that there is none.
+fn resolve(
+    host: &[u8],
+    port: u16,
+    o: &Options,
+) -> std::result::Result<Vec<SocketAddr>, &'static str> {
+    const UNKNOWN: &str = "Name or service not known";
+    if o.numeric && bu_inet::parse_ip(host).is_none() && !host.contains(&b':') {
+        return Err(UNKNOWN);
     }
-    combination(&o)?;
-    let services = bu_inet::config("/etc/services").unwrap_or_default();
-    if o.listen || o.udp {
-        let (port, port_text) = if let Some(p) = o.port.filter(|_| o.listen) {
-            (p, p.to_string().into_bytes())
+    let mut list = bu_inet::endpoints(host, port).map_err(|e| {
+        // No name server answered. Each C library has its own words for that.
+        let text = e.to_string();
+        if text.contains("Try again") || text.contains("Temporary failure") {
+            "Temporary failure in name resolution"
         } else {
-            let operand = operands.pop().ok_or_else(usage)?;
-            let text = operand.as_encoded_bytes();
-            // Only a single listening port may ask bind to choose a free port.
-            let port = if o.listen && !text.is_empty() && text.iter().all(|&b| b == b'0') {
-                0
-            } else {
-                match ports(std::slice::from_ref(&operand), &services)?[..] {
-                    [port] => port,
-                    _ => return Err(usage()),
-                }
-            };
-            (port, operand.into_encoded_bytes())
-        };
-        let addresses = match operands.as_slice() {
-            [] if o.listen => vec![SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port)],
-            [host] => address(host.as_encoded_bytes(), &port_text, port, o.numeric)?,
-            _ => return Err(usage()),
-        };
-        if o.udp {
-            return datagrams(&addresses, &o);
+            UNKNOWN
         }
-        return listen(&addresses, &o);
+    })?;
+    list.retain(|a| !(o.four && a.is_ipv6() || o.six && a.is_ipv4()));
+    if list.is_empty() {
+        return Err("Address family for hostname not supported");
     }
-    let [host, port_operands @ ..] = operands.as_slice() else {
-        return Err(usage());
+    // The hosts file has no order of preference, and IPv6 comes first in it.
+    if list.iter().all(|a| a.ip().is_loopback()) {
+        list.sort_by_key(SocketAddr::is_ipv4);
+    }
+    Ok(list)
+}
+fn addresses(host: &[u8], port: u16, o: &Options) -> Result<Vec<SocketAddr>> {
+    resolve(host, port, o).map_err(|reason| {
+        let rest = format!("\" port {port}: {reason}");
+        fail([b"nc: getaddrinfo for host \"", host, rest.as_bytes()].concat())
+    })
+}
+
+/// Set what the command line asks for on a new socket.
+fn prepare(fd: BorrowedFd<'_>, four: bool, o: &Options) -> Result<()> {
+    let choose = |a, b| if four { a } else { b };
+    for (setting, value, what) in [
+        (
+            Setting::Broadcast,
+            o.broadcast.then_some(1),
+            "allow broadcast",
+        ),
+        (Setting::Debug, o.debug.then_some(1), "debug the socket"),
+        (
+            choose(Setting::TypeOfService, Setting::TrafficClass),
+            o.service,
+            "set IP ToS",
+        ),
+        (
+            choose(Setting::TimeToLive, Setting::HopLimit),
+            o.ttl,
+            "set the TTL",
+        ),
+        (
+            choose(Setting::LeastTimeToLive, Setting::LeastHopLimit),
+            o.least_ttl,
+            "set the minimum TTL",
+        ),
+        (Setting::ReceiveBuffer, o.receive, "set the receive buffer"),
+        (Setting::SendBuffer, o.send, "set the send buffer"),
+    ] {
+        if let Some(value) = value {
+            socket::set(fd, setting, value)
+                .map_err(|e| fail(format!("nc: {what}: {}", bu_inet::reason(&e))))?;
+        }
+    }
+    Ok(())
+}
+
+/// The address of -s for a connection to TO. None when it has none of the same
+/// version of IP, so that another address of the host can still fit.
+fn source(host: &[u8], own: u16, to: SocketAddr, o: &Options) -> Result<Option<SocketAddr>> {
+    let any = Options {
+        numeric: o.numeric,
+        ..Options::default()
     };
-    let list = ports(port_operands, &services)?;
-    if list.is_empty() || !o.zero && port_operands.len() > 1 {
-        return Err(usage());
+    let list = resolve(host, own, &any).map_err(|e| fail(format!("nc: getaddrinfo: {e}")))?;
+    Ok(list.into_iter().find(|a| a.is_ipv4() == to.is_ipv4()))
+}
+
+/// Connect to one address. The outer error ends the program, and the inner one
+/// only this attempt.
+fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>> {
+    let kind = if o.udp { Kind::Datagram } else { Kind::Stream };
+    let fd = socket::create(to, kind)?;
+    prepare(fd.as_fd(), to.is_ipv4(), o)?;
+    if o.source.is_some() || own != 0 {
+        let local = match &o.source {
+            None if to.is_ipv4() => SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), own),
+            None => SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), own),
+            Some(host) => source(host, own, to, o)?.ok_or_else(|| fail(NO_SOURCE))?,
+        };
+        socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
+        socket::set_local(fd.as_fd(), local)
+            .map_err(|e| fail(format!("nc: bind failed: {}", bu_inet::reason(&e))))?;
     }
-    let host = host.as_encoded_bytes();
-    let mut accepted = false;
-    for port in list {
-        let addresses = address(host, port.to_string().as_bytes(), port, o.numeric)?;
-        let mut connected = None;
-        for addr in addresses {
-            let attempt = match o.port {
-                Some(p) => bu_sys::connect_bound(addr, p, o.timeout),
-                None => bu_inet::connect(addr, o.timeout),
+    Ok(socket::set_remote(fd.as_fd(), to, o.timeout).map(|()| fd))
+}
+
+/// Connect to HOST through the proxy of -x.
+fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<TcpStream> {
+    let default = if o.protocol == Proxy::Connect {
+        3128
+    } else {
+        1080
+    };
+    let (server, text) = match proxy.strip_prefix(b"[") {
+        Some(rest) => match rest.iter().position(|&b| b == b']') {
+            Some(at) => (&rest[..at], rest[at + 1..].strip_prefix(b":")),
+            None => return Err(usage("")),
+        },
+        None => match proxy.iter().rposition(|&b| b == b':') {
+            Some(at) => (&proxy[..at], Some(&proxy[at + 1..])),
+            None => (proxy, None),
+        },
+    };
+    let services = bu_inet::config("/etc/services").unwrap_or_default();
+    let number = match text {
+        Some(text) => ports(&[text.to_vec()], &services, b"tcp")?[0],
+        None => default,
+    };
+    let mut last = Failure::default();
+    let mut found = None;
+    for address in addresses(server, number, o)? {
+        match connect(address, 0, o)? {
+            Ok(fd) => {
+                found = Some(TcpStream::from(fd));
+                break;
+            }
+            Err(e) => last = failed(server, address, &e, o),
+        }
+    }
+    // -w does not limit the wait for its answer, as with the original.
+    let Some(mut stream) = found else {
+        return Err(last);
+    };
+    let place = match bu_inet::parse_ip(host) {
+        Some(ip) => Place::Address(SocketAddr::new(ip, port)),
+        None => Place::Name(host, port),
+    };
+    let (version, result) = match o.protocol {
+        Proxy::Connect => {
+            http(&mut stream, host, port)?;
+            return Ok(stream);
+        }
+        Proxy::Five => (5, socks::five(&mut stream, place, None, false)),
+        // Version 4 has numeric addresses only.
+        Proxy::Four => {
+            let four = Options {
+                four: true,
+                numeric: o.numeric,
+                ..Options::default()
             };
-            match attempt {
-                Ok(socket) => {
-                    connected = Some((socket, addr));
-                    break;
+            let to = Place::Address(addresses(host, port, &four)?[0]);
+            (4, socks::four(&mut stream, to, b""))
+        }
+    };
+    let Err(e) = result else {
+        return Ok(stream);
+    };
+    let refusal = e.get_ref().and_then(|e| e.downcast_ref::<Refusal>());
+    Err(fail(match refusal {
+        Some(Refusal::Login) => "nc: authentication method negotiation failed".into(),
+        Some(Refusal::Status(code)) => format!(
+            "nc: connection failed, SOCKSv{version} error: {}",
+            refused(version, *code)
+        ),
+        _ => format!("nc: proxy: {}", bu_inet::reason(&e)),
+    }))
+}
+/// What a SOCKS reply says (RFC 1928, section 6).
+fn refused(version: u8, code: u8) -> &'static str {
+    match (version, code) {
+        (4, 91) => "Request rejected or failed",
+        (5, 1) => "General SOCKS server failure",
+        (5, 2) => "Connection not allowed by ruleset",
+        (5, 3) => "Network unreachable",
+        (5, 4) => "Host unreachable",
+        (5, 5) => "Connection refused",
+        (5, 6) => "TTL expired",
+        (5, 7) => "Command not supported",
+        (5, 8) => "Address type not supported",
+        _ => "Unknown error",
+    }
+}
+/// Ask an HTTP proxy for a tunnel (RFC 9110, section 9.3.6).
+fn http(stream: &mut (impl Read + Write), host: &[u8], port: u16) -> Result<()> {
+    let (open, close): (&[u8], &[u8]) = if host.contains(&b':') {
+        (b"[", b"]")
+    } else {
+        (b"", b"")
+    };
+    let rest = format!(":{port} HTTP/1.0\r\n\r\n");
+    stream.write_all(&[b"CONNECT ", open, host, close, rest.as_bytes()].concat())?;
+    // One byte at a time, for the data of the tunnel follows at once.
+    let mut head = Vec::new();
+    let mut byte = [0];
+    while !head.ends_with(b"\r\n\r\n") && !head.ends_with(b"\n\n") {
+        if head.len() > 65536 {
+            return Err(fail("nc: the answer of the proxy is too long"));
+        }
+        match stream.read(&mut byte) {
+            Ok(0) => return Err(fail("nc: proxy read: Broken pipe")),
+            Ok(_) => head.push(byte[0]),
+            Err(e) => return Err(fail(format!("nc: proxy read: {}", bu_inet::reason(&e)))),
+        }
+    }
+    let status = head
+        .split(|&b| b == b'\n')
+        .next()
+        .unwrap_or_default()
+        .trim_ascii();
+    if status.starts_with(b"HTTP/1.0 200") || status.starts_with(b"HTTP/1.1 200") {
+        return Ok(());
+    }
+    Err(fail(format!(
+        "nc: Proxy error: \"{}\"",
+        String::from_utf8_lossy(status)
+    )))
+}
+
+/// The line for a connection that failed, or nothing without -v.
+fn failed(host: &[u8], to: SocketAddr, e: &io::Error, o: &Options) -> Failure {
+    if !o.verbose {
+        return Failure::default();
+    }
+    let proto = if o.udp { "udp" } else { "tcp" };
+    let rest = format!(
+        " port {} ({proto}) failed: {}",
+        to.port(),
+        bu_inet::reason(e)
+    );
+    let label = peer_label(host, to.ip());
+    fail([b"nc: connect to ", &label[..], rest.as_bytes()].concat())
+}
+
+/// Whether a UDP port seems open. Nothing says so but silence, or an answer, so
+/// this sends a byte each second and waits for the news that it is closed.
+fn answers(socket: &UdpSocket, limit: Duration) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        if socket.send(b"X").is_err() {
+            return false;
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        match bu_inet::ready(socket, false, Some(left.min(Duration::from_secs(1)))) {
+            Ok((true, _)) => return socket.recv(&mut [0]).is_ok(),
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Put the ports in a random order.
+fn shuffle(list: &mut [u16]) -> io::Result<()> {
+    for at in (1..list.len()).rev() {
+        let mut bytes = [0; 8];
+        bu_sys::random_bytes(&mut bytes)?;
+        list.swap(at, (u64::from_ne_bytes(bytes) % (at as u64 + 1)) as usize);
+    }
+    Ok(())
+}
+
+fn client(o: &Options) -> Result<()> {
+    let services = bu_inet::config("/etc/services").unwrap_or_default();
+    let proto: &[u8] = if o.udp { b"udp" } else { b"tcp" };
+    let own = match &o.port {
+        Some(text) => own_port(text, &services, proto)?,
+        None => 0,
+    };
+    let host = &o.operands[0];
+    let mut list = ports(&o.operands[1..], &services, proto)?;
+    if o.shuffle {
+        shuffle(&mut list)?;
+    }
+    let mut good = false;
+    for (index, port) in list.iter().copied().enumerate() {
+        if let Some(pause) = o.interval.filter(|_| index > 0 && !o.zero) {
+            std::thread::sleep(pause);
+        }
+        let mut found = None;
+        if let Some(proxy) = &o.proxy {
+            found = Some((through_proxy(proxy, host, port, o)?.into(), host.clone()));
+        } else {
+            let mut list = addresses(host, port, o)?;
+            if let Some(from) = &o.source {
+                let mut fits = Vec::new();
+                for to in list {
+                    if source(from, own, to, o)?.is_some() {
+                        fits.push(to);
+                    }
                 }
-                Err(e) if o.verbose => report(
-                    &[
-                        b"nc: connect to ",
-                        &peer_label(host, addr.ip())[..],
-                        format!(" port {port} (tcp) failed: {}", bu_inet::reason(&e)).as_bytes(),
-                    ]
-                    .concat(),
-                ),
-                Err(_) => {}
+                if fits.is_empty() {
+                    return Err(fail(NO_SOURCE));
+                }
+                list = fits;
+            }
+            for address in list {
+                match connect(address, own, o)? {
+                    Ok(fd) => {
+                        found = Some((fd, peer_label(host, address.ip())));
+                        break;
+                    }
+                    Err(e) => {
+                        let line = failed(host, address, &e, o).text;
+                        if !line.is_empty() {
+                            report(&line);
+                        }
+                    }
+                }
             }
         }
-        let Some((socket, addr)) = connected else {
-            continue;
-        };
-        if o.zero || o.verbose {
+        let Some((fd, label)) = found else { continue };
+        good = true;
+        if o.udp && o.zero {
+            let socket = UdpSocket::from(fd.try_clone()?);
+            good = answers(&socket, o.timeout.unwrap_or(Duration::from_secs(3)));
+        }
+        if good && (o.zero || o.verbose && !o.udp) {
+            let service = service_name(&services, port, proto);
             report(
                 &[
                     b"Connection to ",
-                    &peer_label(host, addr.ip())[..],
-                    format!(" {port} port [tcp/").as_bytes(),
-                    &service_name(&services, port, b"tcp"),
+                    &label[..],
+                    format!(" {port} port [").as_bytes(),
+                    proto,
+                    b"/",
+                    &service,
                     b"] succeeded!",
                 ]
                 .concat(),
             );
         }
-        if !o.zero {
-            return relay(socket, &o, stdin()?, io::stdout().lock());
+        if o.zero {
+            continue;
         }
-        accepted = true;
+        if o.udp {
+            relay::packets(&Packets::Udp(fd.into()), o, stdin()?, b"")?;
+        } else {
+            relay::stream(TcpStream::from(fd), o, Some(stdin()?), stdout()?)?;
+        }
     }
-    if accepted {
+    if good {
         Ok(())
     } else {
-        Err(io::Error::other(Reported))
+        Err(Failure::default())
     }
 }
-fn announce(local: SocketAddr) {
-    eprintln!("Listening on {} {}", local.ip(), local.port())
-}
-fn listen(addresses: &[SocketAddr], o: &Options) -> io::Result<()> {
-    let listener = TcpListener::bind(addresses)?;
-    if o.verbose {
-        announce(listener.local_addr()?);
-    }
+
+/// Serve one client, or with -k each in turn. A failure of one is not the end.
+fn serve<S: relay::Stream>(o: &Options, mut accept: impl FnMut() -> io::Result<S>) -> Result<()> {
     loop {
-        let (s, _) = listener.accept()?;
-        let result = relay(s, o, stdin()?, io::stdout().lock());
+        let result = relay::stream(accept()?, o, Some(stdin()?), stdout()?);
         if !o.keep {
-            return result;
+            return Ok(result?);
         }
-        if let Err(err) = result {
-            if !matches!(
-                err.kind(),
-                io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::ConnectionAborted
-                    | io::ErrorKind::BrokenPipe
-                    | io::ErrorKind::TimedOut
-                    | io::ErrorKind::WouldBlock
-            ) {
-                return Err(err);
+        if let Err(e) = result {
+            // A reader of our output that has gone will not come back.
+            if e.kind() == io::ErrorKind::BrokenPipe {
+                return Err(e.into());
             }
             if o.verbose {
-                eprintln!("nc: {err}")
+                report(format!("nc: {}", bu_inet::reason(&e)).as_bytes());
             }
         }
     }
 }
-/// A failure already described on stderr, or one the reference leaves
-/// silent: no port accepted a connection, and -v was not given.
-#[derive(Debug)]
-struct Reported;
-impl std::fmt::Display for Reported {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("no connection")
+
+fn listen(o: &Options) -> Result<()> {
+    let services = bu_inet::config("/etc/services").unwrap_or_default();
+    let proto: &[u8] = if o.udp { b"udp" } else { b"tcp" };
+    let (host, port) = match (&o.source, &o.port, &o.operands[..]) {
+        (host, Some(port), []) => (host.as_ref(), port),
+        (None, Some(port), [host]) | (None, None, [host, port]) => (Some(host), port),
+        (None, None, [port]) => (None, port),
+        _ => return Err(usage("")),
+    };
+    let port = own_port(port, &services, proto)?;
+    let list = match host {
+        Some(host) => resolve(host, port, o).map_err(|e| fail(format!("nc: getaddrinfo: {e}")))?,
+        None if o.six => vec![SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), port)],
+        None => vec![SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port)],
+    };
+    let kind = if o.udp { Kind::Datagram } else { Kind::Stream };
+    let mut last = Failure::default();
+    let mut bound = None;
+    for address in list {
+        let fd = socket::create(address, kind)?;
+        if !o.udp {
+            socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
+        }
+        if o.six && address.is_ipv6() {
+            // Not even IPv4 peers under a mapped address.
+            socket::set(fd.as_fd(), Setting::OnlySix, 1)?;
+        }
+        prepare(fd.as_fd(), address.is_ipv4(), o)?;
+        match socket::set_local(fd.as_fd(), address) {
+            Ok(()) => {
+                bound = Some(fd);
+                break;
+            }
+            Err(e) => last = e.into(),
+        }
+    }
+    let Some(fd) = bound else { return Err(last) };
+    let announce = |word: &str, local: SocketAddr| {
+        if o.verbose {
+            let port = format!(" {}", local.port());
+            report(
+                &[
+                    word.as_bytes(),
+                    b" on ",
+                    &name(local.ip(), o)[..],
+                    port.as_bytes(),
+                ]
+                .concat(),
+            );
+        }
+    };
+    if o.udp {
+        let socket = UdpSocket::from(fd);
+        announce("Bound", socket.local_addr()?);
+        return Ok(relay::packets(&Packets::Udp(socket), o, stdin()?, b"")?);
+    }
+    socket::set_listening(fd.as_fd(), if o.keep { 128 } else { 1 })?;
+    let listener = TcpListener::from(fd);
+    announce("Listening", listener.local_addr()?);
+    serve(o, || {
+        let (stream, from) = listener.accept()?;
+        if o.verbose {
+            relay::received(from, o);
+        }
+        Ok(stream)
+    })
+}
+
+/// A Unix socket's address: a path, or on Linux a name after an @.
+fn local(path: &[u8]) -> io::Result<std::os::unix::net::SocketAddr> {
+    #[cfg(target_os = "linux")]
+    if let Some(name) = path.strip_prefix(b"@") {
+        use std::os::linux::net::SocketAddrExt;
+        return std::os::unix::net::SocketAddr::from_abstract_name(name);
+    }
+    std::os::unix::net::SocketAddr::from_pathname(OsStr::from_bytes(path))
+}
+/// Remove a socket that an earlier listener left. Any other file stays.
+fn clear(path: &[u8]) -> Result<()> {
+    let file = Path::new(OsStr::from_bytes(path));
+    match file.symlink_metadata() {
+        Ok(found) if found.file_type().is_socket() => Ok(std::fs::remove_file(file)?),
+        Ok(_) => Err(fail([b"nc: ", path, b": not a socket"].concat())),
+        Err(_) => Ok(()),
     }
 }
-impl std::error::Error for Reported {}
-/// The addresses for HOST. With -n a host that is not a numeric address is
-/// refused, in the reference's words, instead of being looked up.
-fn address(host: &[u8], port_text: &[u8], port: u16, numeric: bool) -> io::Result<Vec<SocketAddr>> {
-    if numeric && bu_inet::parse_ip(host).is_none() && !host.contains(&b':') {
-        return Err(io::Error::other(Unresolved {
-            text: [
-                b"getaddrinfo for host \"",
-                host,
-                b"\" port ",
-                port_text,
-                b": Name or service not known",
-            ]
-            .concat(),
-        }));
-    }
-    bu_inet::endpoints(host, port)
-}
-/// A diagnostic whose bytes (a host or port operand) reach stderr unchanged.
-#[derive(Debug)]
-struct Unresolved {
-    text: Vec<u8>,
-}
-impl std::fmt::Display for Unresolved {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.text.escape_ascii())
+/// A directory of our own for the socket that receives the answers.
+fn private_directory() -> io::Result<PathBuf> {
+    loop {
+        let mut bytes = [0; 8];
+        bu_sys::random_bytes(&mut bytes)?;
+        let path = PathBuf::from(format!("/tmp/nc-{:016x}", u64::from_ne_bytes(bytes)));
+        match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
     }
 }
-impl std::error::Error for Unresolved {}
+
+fn unix(o: &Options) -> Result<()> {
+    let path = &o.operands[0][..];
+    let about = |e: io::Error| {
+        let reason = format!(": {}", bu_inet::reason(&e));
+        fail([b"nc: ", path, reason.as_bytes()].concat())
+    };
+    let say = |word: &str, path: &[u8]| {
+        if o.verbose {
+            report(&[word.as_bytes(), b" on ", path].concat());
+        }
+    };
+    let address = local(path).map_err(about)?;
+    if o.listen {
+        clear(path)?;
+        if o.udp {
+            let socket = UnixDatagram::bind_addr(&address).map_err(about)?;
+            say("Bound", path);
+            return Ok(relay::packets(
+                &Packets::Unix(socket, None),
+                o,
+                stdin()?,
+                path,
+            )?);
+        }
+        let listener = UnixListener::bind_addr(&address).map_err(about)?;
+        say("Bound", path);
+        say("Listening", path);
+        return serve(o, || {
+            let stream = listener.accept()?.0;
+            say("Connection received", path);
+            Ok(stream)
+        });
+    }
+    if o.udp {
+        // The answers need a name to come back to.
+        let (own, ours) = match &o.source {
+            Some(own) => {
+                clear(own)?;
+                (own.clone(), None)
+            }
+            None => {
+                let file = private_directory()?.join("recv.sock");
+                (file.as_os_str().as_bytes().to_vec(), Some(file))
+            }
+        };
+        let bound = local(&own).and_then(|address| UnixDatagram::bind_addr(&address));
+        let socket = match bound {
+            Ok(socket) => Packets::Unix(socket, ours),
+            Err(e) => {
+                let _ = ours
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map(std::fs::remove_dir);
+                let reason = format!(": {}", bu_inet::reason(&e));
+                return Err(fail([b"nc: ", &own[..], reason.as_bytes()].concat()));
+            }
+        };
+        say("Bound", &own);
+        if let Packets::Unix(socket, _) = &socket {
+            socket.connect_addr(&address).map_err(about)?;
+        }
+        if o.zero {
+            return Ok(());
+        }
+        return Ok(relay::packets(&socket, o, stdin()?, path)?);
+    }
+    let stream = UnixStream::connect_addr(&address).map_err(about)?;
+    if o.zero {
+        return Ok(());
+    }
+    Ok(relay::stream(stream, o, Some(stdin()?), stdout()?)?)
+}
+
+fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
+    let o = match options::parse(argv.skip(1))? {
+        Request::Run(o) => o,
+        Request::Help => return Ok(writeln!(io::stdout(), "{USAGE}\n{HELP}")?),
+        Request::Version => {
+            let line = bu_diag::version_line("nc", env!("CARGO_PKG_VERSION"));
+            return Ok(writeln!(io::stdout(), "{line}")?);
+        }
+    };
+    if o.unix {
+        unix(&o)
+    } else if o.listen {
+        listen(&o)
+    } else {
+        client(&o)
+    }
+}
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(argv) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if let Some(Unresolved { text }) = e.get_ref().and_then(|d| d.downcast_ref()) {
-                let _ = io::stderr().write_all(&[b"nc: ", &text[..], b"\n"].concat());
-                return ExitCode::FAILURE;
+            if !e.text.is_empty() {
+                report(&e.text);
             }
-            if e.get_ref().is_some_and(|d| d.is::<Reported>()) {
-                return ExitCode::FAILURE;
-            }
-            eprintln!("nc: {e}");
             ExitCode::FAILURE
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
-    use super::{combination, peer_label, ports, relay, service_name, Options, HELP};
-    use std::{
-        ffi::OsString,
-        io::{Read, Write},
-        net::{IpAddr, Ipv4Addr, TcpListener, TcpStream},
-    };
-
-    // -N closes the sending side at the end of the input, so a server that
-    // answers after reading everything gets to answer (#4350).
-    #[test]
-    fn half_close_lets_the_server_answer() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            let mut got = Vec::new();
-            s.read_to_end(&mut got).unwrap();
-            s.write_all(b"received\n").unwrap();
-            got
-        });
-        let socket = TcpStream::connect(addr).unwrap();
-        let dir = std::env::temp_dir().join(format!("nc-half-close-{}", std::process::id()));
-        std::fs::write(&dir, b"hello\n").unwrap();
-        let input = std::fs::File::open(&dir).unwrap();
-        let mut out = Vec::new();
-        let opt = Options {
-            shutdown: true,
-            ..Options::default()
-        };
-        relay(socket, &opt, input, &mut out).unwrap();
-        std::fs::remove_file(&dir).unwrap();
-        assert_eq!(out, b"received\n");
-        assert_eq!(server.join().unwrap(), b"hello\n");
-    }
+    use super::*;
 
     // Every port operand is checked before any connection, in the
     // reference's words (#4351).
     #[test]
     fn port_operands_are_checked_first() {
-        let words = |list: &[&str]| -> Vec<OsString> { list.iter().map(OsString::from).collect() };
+        let words = |list: &[&str]| -> Vec<Vec<u8>> {
+            list.iter().map(|w| w.as_bytes().to_vec()).collect()
+        };
         let services = b"http\t80/tcp\twww\n";
         assert_eq!(
-            ports(&words(&["18080", "1", "2-4", "6-5"]), services).unwrap(),
+            ports(&words(&["18080", "1", "2-4", "6-5"]), services, b"tcp").unwrap(),
             [18080, 1, 2, 3, 4, 5, 6]
         );
-        assert_eq!(ports(&words(&["http"]), services).unwrap(), [80]);
+        assert_eq!(ports(&words(&["http"]), services, b"tcp").unwrap(), [80]);
         for (operand, text) in [
-            ("0", "port number too small: 0"),
-            ("70000", "port number too large: 70000"),
-            ("1-70000", "port number too large: 70000"),
-            ("18080-", "port number invalid: "),
-            ("abc", "port number invalid: abc"),
+            ("0", "nc: port number too small: 0"),
+            ("70000", "nc: port number too large: 70000"),
+            ("1-70000", "nc: port number too large: 70000"),
+            ("18080-", "nc: port number invalid: "),
+            ("abc", "nc: port number invalid: abc"),
         ] {
-            let e = ports(&words(&["18080", operand]), services).unwrap_err();
-            assert_eq!(e.to_string(), text, "{operand}");
+            let e = ports(&words(&["18080", operand]), services, b"tcp").unwrap_err();
+            assert_eq!(e.text, text.as_bytes(), "{operand}");
         }
     }
 
@@ -523,35 +780,5 @@ mod tests {
             peer_label(b"local\xffhost", ip),
             b"local\xffhost (127.0.0.1)"
         );
-    }
-
-    #[test]
-    fn zero_io_is_refused_with_listen_or_udp() {
-        for o in [
-            Options {
-                zero: true,
-                listen: true,
-                ..Options::default()
-            },
-            Options {
-                zero: true,
-                udp: true,
-                ..Options::default()
-            },
-            Options {
-                zero: true,
-                listen: true,
-                udp: true,
-                ..Options::default()
-            },
-        ] {
-            let e = combination(&o).expect_err("-z with -l or -u");
-            assert_eq!(e.to_string(), HELP);
-        }
-        assert!(combination(&Options {
-            zero: true,
-            ..Options::default()
-        })
-        .is_ok());
     }
 }
