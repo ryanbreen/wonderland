@@ -1,9 +1,18 @@
 .TH FSCK 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-fsck \- check filesystem images
+fsck \- check file systems, each with the program for its type
 .SH SYNOPSIS
-.B fsck [-A] [-ny] [-t TYPES] [-NTVRsp] [IMAGE...] [-- HELPER_OPTIONS]
+.B fsck [\-A] [\-t TYPES] [\-C[FD]] [\-MNRTVs] [CHECKER_OPTIONS] [IMAGE...] [\-\- CHECKER_WORDS]
 .SH DESCRIPTION
+Run fsck.TYPE for each image, or for the filesystem table without an image. An image
+is a block device or a file. With
+.B \-t
+and one type, that selects the checker. Otherwise fsck reads the image to find its
+type. The table never selects the checker for an image named here. With a type known,
+the checker opens the image and reports an image it cannot open.
+.PP
+Any fsck.TYPE on PATH is used. That for MINIX is built in.
+.SH OPTIONS
 .TP
 .B \-A
 Walk the filesystem table in pass order. Skip missing images marked nofail,
@@ -11,38 +20,88 @@ and entries whose type has no checker here. An entry of type auto is read to
 find its type. A missing table lists nothing.
 The table is /etc/fstab, or the file FSTAB_FILE names.
 .TP
-.B IMAGE
--t naming one type selects the checker. Otherwise fsck reads the image to find
-its type. The table never selects the checker for an image named here.
-With a type known, the checker opens the image and reports an image it cannot open.
-.TP
-.B \-p
-Request automatic safe repairs. After --, pass -b NUMBER, -B NUMBER, -f, -v, or -c to the helper.
-.TP
 .B \-t TYPES
 Select comma-separated types, or prefix with no to exclude
 .TP
-.B \-n, \-y
-Decline repairs or accept automatic repairs
+.B \-C[FD]
+Pass \-C and the number of an open file, or 0, to the checkers of ext2, ext3, and ext4,
+for them to show their progress
 .TP
-.B \-f, \-a
-Force inspection or use automatic repair
+.B \-M
+Pass over what is mounted
 .TP
 .B \-N, \-V
 Preview the invocation or show it while running
 .TP
 .B \-T, \-R
-Omit the heading or skip the root entry with -A
+Omit the heading or skip the root entry with \-A
 .TP
 .B \-s
-Check one image at a time
+Check one image at a time. That is always done here.
 .TP
 .B \-h, \-\-help
 Show this guide
 .TP
 .B \-\-version
 Show the version
+.SH "OPTIONS FOR THE CHECKER"
+Every other option goes to the checker as it is, such as
+.BR \-a ,
+.BR \-f ,
+.BR \-n ,
+.BR \-p ,
+.BR \-v ,
+and
+.BR \-y .
+A word after one of any other letter goes along as its value, unless it has a slash.
+After \-\- every word goes to the checker, so that the images come before it. The
+checker of MINIX takes
+.BR \-a ,
+.BR \-f ,
+.BR \-n ,
+.BR \-p ,
+and
+.BR \-y .
+.SH "EXIT STATUS"
+The statuses of all checkers together, each bit on its own:
+.TP
+.B 0
+Nothing was wrong
+.TP
+.B 1
+Errors were repaired
+.TP
+.B 2
+A checker says that the system should be restarted
+.TP
+.B 4
+Errors are left
+.TP
+.B 8
+An image could not be checked, or has no checker
+.TP
+.B 16
+The command line is wrong
+.SH EXAMPLES
+.nf
+fsck \-fy /dev/sdb1
+fsck \-A \-T \-p
+fsck \-t ext4 backup.img \-\- \-n
+.fi
 .SH LIMITS
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
-The MINIX backend is built in. Other formats require the corresponding helper on PATH.
 A mount table of more than 256 MiB is refused.
+.PP
+The options
+.BR \-l ,
+.BR \-P ,
+and
+.B \-r
+of the original are missing, and are refused: images are not locked, are checked one
+after the other, and no statistics are printed. An image is named by its path, and
+not by LABEL=, by UUID=, or by the directory it is mounted on. Wonderland's checker of
+ext2, ext3, and ext4 has no
+.B \-C
+and refuses it.
+.SH SEE ALSO
+e2fsck(1), fsck.minix(1), fsck.fat(8), mkfs(1)

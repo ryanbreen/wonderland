@@ -44,7 +44,11 @@
       ],
       "source": "gnu",
       "fixture": "image"
-    }
+    },
+    {"id": "ext4", "argv": ["-VVt", "ext4", "-L", "data", "-q", "disk", "40"], "source": "gnu"},
+    {"id": "ext3", "argv": ["-V", "-V", "--type=ext3", "--", "disk"], "source": "gnu"},
+    {"id": "default-type", "argv": ["-VV", "-L", "data", "-t", "ext4", "disk"], "source": "gnu"},
+    {"id": "no-image", "argv": ["-t", "ext4"], "source": "gnu"}
   ],
   "provenance": "bcapture --linux. Use the local release identity and display fixture paths relative to the scratch directory."
 }
