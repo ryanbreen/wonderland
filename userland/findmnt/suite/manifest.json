@@ -618,7 +618,7 @@
         "-J",
         "-P"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "tables"
     },
     {
@@ -685,6 +685,28 @@
     {"id": "df-pseudo", "argv": ["-F", "mounts", "-D", "--pseudo", "-n", "-o", "ID,FSTYPE"], "source": "gnu", "fixture": "tables"},
     {"id": "df-invert", "argv": ["-F", "mounts", "-D", "-i", "-n", "-o", "ID,FSTYPE"], "source": "gnu", "fixture": "tables"},
     {"id": "pairs-shell", "argv": ["-F", "mounts", "-P", "-o", "TARGET,SOURCE"], "source": "gnu", "fixture": "shell"},
-    {"id": "raw-shell", "argv": ["-F", "mounts", "-r", "-o", "TARGET,SOURCE"], "source": "gnu", "fixture": "shell"}
+    {"id": "raw-shell", "argv": ["-F", "mounts", "-r", "-o", "TARGET,SOURCE"], "source": "gnu", "fixture": "shell"},
+    {"id": "exclusive-list", "argv": ["-F", "mounts", "-l", "-r"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify", "argv": ["--verify", "-F", "mistakes"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify-verbose", "argv": ["-x", "--verbose", "-F", "mistakes"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify-some", "argv": ["-x", "--verbose", "-F", "mistakes", "-t", "nfs,proc"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify-operand", "argv": ["-x", "-F", "mistakes", "/usr"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify-good", "argv": ["-x", "-F", "good"], "source": "gnu", "fixture": "tables"},
+    {"id": "verify-bad-lines", "argv": ["-x", "-F", "bad"], "source": "manual", "fixture": "tables"},
+    {"id": "verify-json", "argv": ["-x", "-F", "good", "-J"], "source": "gnu", "fixture": "tables"},
+    {"id": "vfs-all", "argv": ["-F", "mounts", "--vfs-all", "-o", "TARGET,VFS-OPTIONS"], "source": "gnu", "fixture": "tables"},
+    {"id": "vfs-all-fstab", "argv": ["-F", "mistakes", "-t", "nonone", "--vfs-all", "-r", "-o", "TARGET,VFS-OPTIONS,FS-OPTIONS"], "source": "gnu", "fixture": "tables"},
+    {"id": "filter", "argv": ["-F", "mounts", "-Q", "FSTYPE == \"ext4\" && ID > 20", "-o", "ID,TARGET"], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-list", "argv": ["-F", "mounts", "-lQ", "SOURCE =~ \"^/dev\" || TARGET == \"/tmp\"", "-o", "ID,TARGET"], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-first", "argv": ["-F", "mounts", "-f", "-Q", "FSTYPE != \"ext4\"", "-o", "TARGET"], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-submounts", "argv": ["-F", "mounts", "-R", "/srv", "-Q", "PARENT == 24", "-o", "TARGET,SOURCE"], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-none", "argv": ["-F", "mounts", "-lQ", "FSTYPE == \"xfs\""], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-unknown", "argv": ["-F", "mounts", "-Q", "NAME == \"x\""], "source": "gnu", "fixture": "tables"},
+    {"id": "filter-text", "argv": ["-F", "mounts", "-Q", "SOURCE > 1"], "source": "gnu", "fixture": "tables"},
+    {"id": "poll-quiet", "argv": ["-F", "mounts", "--poll=mount,move", "-w", "1"], "source": "gnu", "fixture": "tables"},
+    {"id": "poll-unknown", "argv": ["-F", "mounts", "--poll=mount,eject"], "source": "gnu", "fixture": "tables"},
+    {"id": "poll-fstab", "argv": ["-s", "-F", "fstab", "-p"], "source": "gnu", "fixture": "tables"},
+    {"id": "poll-verify", "argv": ["-F", "fstab", "-p", "-x"], "source": "gnu", "fixture": "tables"},
+    {"id": "timeout-invalid", "argv": ["-F", "mounts", "-w", "soon"], "source": "gnu", "fixture": "tables"}
   ]
 }

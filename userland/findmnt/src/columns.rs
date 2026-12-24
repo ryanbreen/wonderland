@@ -1,4 +1,5 @@
 //! The columns of the list, and how each one shows a mount.
+use crate::options;
 use bu_mount::Mount;
 use bu_probe::tags;
 use bu_table::Column;
@@ -19,8 +20,12 @@ const fn uuid(name: &'static str) -> Column {
     }
 }
 
+/// The columns that only --poll fills.
+pub const POLLED: [&str; 3] = ["ACTION", "OLD-TARGET", "OLD-OPTIONS"];
+
 /// The columns in the order of -H, and what each one holds.
 pub const COLUMNS: &[(Column, &str)] = &[
+    (Column::text("ACTION"), "what --poll saw happen"),
     (right("AVAIL", 5), "size that is free for users"),
     (
         Column::text("FSROOT"),
@@ -35,6 +40,14 @@ pub const COLUMNS: &[(Column, &str)] = &[
     (right("INO.USE%", 3), "used inodes in percent"),
     (Column::text("LABEL"), "label of the file system"),
     (Column::text("MAJ:MIN"), "numbers of the device"),
+    (
+        Column::text("OLD-OPTIONS"),
+        "options before the change that --poll saw",
+    ),
+    (
+        Column::text("OLD-TARGET"),
+        "mount point before the change that --poll saw",
+    ),
     (Column::text("OPTIONS"), "all options"),
     (Column::number("PARENT", 2), "number of the mount above"),
     (Column::text("PARTLABEL"), "label of the partition"),
@@ -67,6 +80,8 @@ pub struct Show {
     pub no_root: bool,
     pub canonical: bool,
     pub evaluate: bool,
+    /// Name every option of the mount, those with their usual value too.
+    pub every: bool,
 }
 
 impl Show {
@@ -77,8 +92,11 @@ impl Show {
             "SOURCE" => self.source(m),
             "FSTYPE" => m.kind.as_bytes().to_vec(),
             "OPTIONS" => m.options.as_bytes().to_vec(),
-            "VFS-OPTIONS" if m.id.is_none() => split(m.options.as_bytes(), true),
-            "FS-OPTIONS" if m.id.is_none() => split(m.options.as_bytes(), false),
+            "VFS-OPTIONS" if self.every => {
+                options::every(if m.id.is_none() { &m.options } else { &m.vfs }.as_bytes())
+            }
+            "VFS-OPTIONS" if m.id.is_none() => options::vfs(m.options.as_bytes()),
+            "FS-OPTIONS" if m.id.is_none() => options::fs(m.options.as_bytes()),
             "VFS-OPTIONS" => m.vfs.as_bytes().to_vec(),
             "FS-OPTIONS" => m.super_options.as_bytes().to_vec(),
             "FSROOT" if m.id.is_none() => Vec::new(),
@@ -180,30 +198,6 @@ fn human(bytes: u64) -> String {
     format!("{tenths}{}", ["", "K", "M", "G", "T", "P", "E"][unit])
 }
 
-/// The options in fstab that belong to the mount, or to its file system.
-/// Those that only mount(8) reads belong to neither.
-fn split(options: &[u8], mount: bool) -> Vec<u8> {
-    const MOUNT: &str = "ro rw suid nosuid dev nodev exec noexec sync async dirsync \
-        remount bind rbind mand nomand atime noatime diratime nodiratime relatime norelatime \
-        strictatime nostrictatime lazytime nolazytime iversion noiversion silent loud \
-        symfollow nosymfollow private rprivate shared rshared slave rslave unbindable runbindable \
-        move";
-    const USER: &str =
-        "defaults auto noauto user nouser users nousers owner noowner group nogroup \
-        _netdev nofail loop offset sizelimit comment uhelper helper encryption";
-    let list = options.split(|&b| b == b',').filter(|option| {
-        let name = option.split(|&b| b == b'=').next().unwrap_or(option);
-        let among = |list: &str| list.split_ascii_whitespace().any(|n| n.as_bytes() == name);
-        if mount {
-            among(MOUNT)
-        } else {
-            let own = name.starts_with(b"x-") || name.starts_with(b"X-");
-            !name.is_empty() && !own && !among(MOUNT) && !among(USER)
-        }
-    });
-    list.collect::<Vec<_>>().join(&b',')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,8 +232,39 @@ mod tests {
 
     #[test]
     fn fstab_options_split() {
-        let options = b"defaults,ro,size=1g,noauto,x-a.b,nosuid,acl";
-        assert_eq!(split(options, true), b"ro,nosuid");
-        assert_eq!(split(options, false), b"size=1g,acl");
+        let list = b"defaults,ro,size=1g,noauto,x-a.b,nosuid,acl";
+        assert_eq!(options::vfs(list), b"ro,nosuid");
+        assert_eq!(options::fs(list), b"size=1g,acl");
+        assert_eq!(options::user(list), b"noauto,x-a.b");
+    }
+
+    /// What findmnt 2.41.5 (Debian 13) prints for the same options.
+    #[test]
+    fn every_option_has_a_name() {
+        for (given, shown) in [
+            (
+                "defaults",
+                "rw,exec,suid,dev,async,loud,nomand,atime,noiversion,diratime,norelatime,\
+                 nostrictatime,nolazytime,symfollow",
+            ),
+            (
+                "ro,nosuid,nodev,noexec,noatime,nodiratime,nosymfollow,size=1m",
+                "ro,noexec,nosuid,nodev,async,loud,nomand,noatime,noiversion,nodiratime,\
+                 norelatime,nostrictatime,nolazytime,nosymfollow",
+            ),
+            (
+                "users,exec,sync,dirsync,silent,bind,relatime,lazytime,move",
+                "rw,exec,nosuid,nodev,sync,dirsync,bind,silent,nomand,atime,noiversion,\
+                 diratime,relatime,nostrictatime,lazytime,symfollow,move",
+            ),
+            (
+                "owner,suid",
+                "rw,exec,suid,nodev,async,loud,nomand,atime,noiversion,diratime,norelatime,\
+                 nostrictatime,nolazytime,symfollow",
+            ),
+        ] {
+            let every = options::every(given.as_bytes());
+            assert_eq!(String::from_utf8(every).unwrap(), shown, "{given}");
+        }
     }
 }

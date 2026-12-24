@@ -76,7 +76,7 @@ pub type Row = Vec<Vec<u8>>;
 
 #[derive(Default)]
 pub struct Table {
-    /// The name of the list in JSON.
+    /// The name of the list in JSON. Without one, JSON shows the rows alone.
     pub name: &'static str,
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
@@ -143,7 +143,8 @@ fn json_string(text: &[u8]) -> String {
     out + "\""
 }
 
-fn width(text: &[u8]) -> usize {
+/// The cells of the terminal that a text takes.
+pub fn width(text: &[u8]) -> usize {
     units(text).map(|(c, _)| wcwidth(c).max(0) as usize).sum()
 }
 
@@ -165,7 +166,7 @@ impl Table {
     }
 
     fn title(&self, column: &Column) -> String {
-        if self.shell { column.name.replace('%', "_PCT").replace([':', '-'], "_") } else { column.name.into() }
+        if self.shell { column.name.replace('%', "_PCT").replace([':', '-', '.'], "_") } else { column.name.into() }
     }
 
     pub fn print(&self, out: &mut dyn Write, format: Format, headings: bool) -> io::Result<()> {
@@ -318,6 +319,9 @@ impl Table {
         for Place { row, .. } in order {
             let parent = self.tree.as_ref().filter(|_| nests).and_then(|tree| tree.parents[row]);
             children[parent.filter(|&p| p != row).unwrap_or(self.rows.len())].push(row);
+        }
+        if self.name.is_empty() {
+            return self.objects(out, &children, self.rows.len(), 0);
         }
         writeln!(out, "{{\n   \"{}\": [", self.name)?;
         if self.rows.is_empty() {
