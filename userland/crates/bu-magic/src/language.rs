@@ -1086,7 +1086,7 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
                 .strip_prefix(m.as_bytes())
                 .is_some_and(|rest| matches!(rest.first(), None | Some(b' ' | b'\t')))
         };
-        if macros.iter().any(|m| known(&m)) {
+        if macros.iter().any(|m| known(m)) {
             say("troff or preprocessor input");
         }
     }
