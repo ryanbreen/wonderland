@@ -1,0 +1,2 @@
+{prog}: value 0 for -s option should be >= 1
+{prog}: cannot fit single argument within argument list size limit

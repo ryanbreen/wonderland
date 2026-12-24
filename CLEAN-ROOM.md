@@ -74,28 +74,28 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 9,544 cases. bcapture records the 8,584 marked
-`"source":"gnu"`, and the 960 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 9,010 cases. bcapture records the 8,083 marked
+`"source":"gnu"`, and the 927 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 9,001 rows, for 561 commands.
+The ORACLE files hold 8,467 rows, for 561 commands.
 
-- 8,886 rows name a pinned reference program:
-  - 8,328 by a container image's SHA-256 ID (`sha256:...`);
+- 8,352 rows name a pinned reference program:
+  - 7,794 by a container image's SHA-256 ID (`sha256:...`);
   - 218 by a base image's digest (`debian@sha256:...`);
   - 97 by a local image tag (`breenix-p2c-oracle`, `breenix-p2c-util`, and
     `breenix-w2f-patch`);
   - 243 by a Homebrew package.
 
-  361 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 8,525 name the reference without a note.
+  328 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 8,024 name the reference without a note.
 - 101 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 14 of 9,001 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
+- 14 of 8,467 rows, in 6 commands (`colcrt`, `crond`, `dircolors`, `ed`, `vi`, and
   `zip`), name the reference `none`. They are Breenix-only cases with no reference
   golden, so their goldens are not a reference's output. 14 of 14 say why after
   `manual:`.
 
-578 of 9,544 cases have no ORACLE row (578 of the 960 marked `manual`).
+578 of 9,010 cases have no ORACLE row (578 of the 927 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

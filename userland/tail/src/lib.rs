@@ -60,6 +60,36 @@ fn traditional(word: &str, version: i64) -> Option<String> {
     Some(format!("-{follow}{opt}{sign}{count}{scale}"))
 }
 
+/// The text of an option's value, as an error shows it.
+fn text(value: Option<&OsStr>) -> String {
+    let value = value.unwrap_or_default();
+    value
+        .to_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| bu_quote::diagnostic(value))
+}
+/// A number that may be larger than any count: that is as good as the largest one.
+fn all_digits(text: &str) -> Option<u64> {
+    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| text.parse().unwrap_or(u64::MAX))
+}
+/// A count with an optional size suffix.
+fn number(text: &str) -> Option<usize> {
+    let (digits, suffix) = text.split_at(text.bytes().take_while(u8::is_ascii_digit).count());
+    let count = match digits {
+        "" => 1,
+        _ => all_digits(digits)?,
+    };
+    if suffix.is_empty() {
+        return (!digits.is_empty()).then_some(count as usize);
+    }
+    let bu_fmt::BlockSize::Fixed(unit, _) = bu_fmt::BlockSize::parse(&format!("1{suffix}"))? else {
+        return None;
+    };
+    let total = u128::from(count).saturating_mul(unit.get());
+    Some(total.try_into().unwrap_or(usize::MAX))
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let name = "tail";
     let diag = Diagnostics(name);
@@ -76,7 +106,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage(e, 1),
+        Err(e) => {
+            // -NUM is an option only on its own or with one file.
+            return match e.strip_prefix("invalid option -- '") {
+                Some(c) if c.starts_with(|c: char| c.is_ascii_digit()) => diag.error(
+                    format!(
+                        "option used in invalid context -- {}",
+                        c.trim_end_matches('\'')
+                    ),
+                    1,
+                ),
+                _ => diag.usage(e, 1),
+            };
+        }
     };
     for opt in &parsed.options {
         match opt.name {
@@ -111,31 +153,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "zero-terminated" => delimiter = 0,
             "bytes" | "lines" => {
                 bytes = o.name == "bytes";
-                let Some(s) = o.value.unwrap().to_str() else {
-                    return diag.error(
-                        format!("invalid count: {}", bu_quote::diagnostic(o.value.unwrap())),
-                        1,
-                    );
-                };
-                special = s.starts_with('+');
-                let digits = s.strip_prefix(['-', '+']).unwrap_or(s);
-                count = match digits.parse::<usize>().ok().or_else(|| {
-                    if let Some(suffix) = digits.strip_prefix('0') {
-                        if bu_fmt::BlockSize::parse(&format!("1{suffix}")).is_some()
-                            && !suffix.starts_with(|c: char| c.is_ascii_digit())
-                        {
-                            return Some(0);
-                        }
-                    }
-                    match bu_fmt::BlockSize::parse(digits) {
-                        Some(bu_fmt::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
-                        _ => None,
-                    }
-                }) {
-                    Some(n) => n,
-                    None => {
+                let value = text(o.value);
+                special = value.starts_with('+');
+                let unsigned = value.strip_prefix('-').unwrap_or(&value);
+                let digits = unsigned.strip_prefix('+').unwrap_or(unsigned).trim_start();
+                count = match number(digits) {
+                    Some(n) if special || !unsigned.starts_with('+') => n,
+                    _ => {
                         let unit = if bytes { "bytes" } else { "lines" };
-                        return diag.error(format!("invalid number of {unit}: ‘{s}’"), 1);
+                        return diag.error(format!("invalid number of {unit}: ‘{unsigned}’"), 1);
                     }
                 };
             }
@@ -147,79 +173,50 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         retry = true;
                         true
                     }
-                    _ if o.value.is_some_and(|v| v.to_str().is_none()) => {
-                        return diag.usage(
-                            format!(
-                                "invalid argument {} for ‘--follow’",
-                                bu_quote::diagnostic(o.value.unwrap())
-                            ),
-                            1,
-                        )
-                    }
-                    _ => match o.value.and_then(|v| v.to_str()) {
-                        None | Some("descriptor") => false,
-                        Some("name") => true,
-                        Some(v) => {
-                            return diag.usage(format!("invalid argument ‘{v}’ for ‘--follow’"), 1)
+                    _ => match o.value {
+                        None => false,
+                        Some(how) => {
+                            match bu_choice::choose("--follow", how, &[&["descriptor"], &["name"]])
+                            {
+                                Ok(how) => how == "name",
+                                Err(e) => return diag.usage(e, 1),
+                            }
                         }
                     },
                 }
             }
             "retry" => retry = true,
-            "pid" => match o.value.unwrap().to_str().unwrap_or_default().parse::<i32>() {
-                Ok(n) if n > 0 => pids.push(n),
+            "pid" => match text(o.value).parse::<i64>() {
+                Ok(n) if n >= 0 => match i32::try_from(n) {
+                    Ok(n) => pids.push(n),
+                    Err(_) => {
+                        return diag.error(
+                            format!("invalid PID: ‘{n}’: Value too large for defined data type"),
+                            1,
+                        );
+                    }
+                },
+                _ => return diag.error(format!("invalid PID: ‘{}’", text(o.value)), 1),
+            },
+            "sleep-interval" => match text(o.value).parse::<f64>() {
+                Ok(n) if n >= 0. => interval = ((n * 1e9) as u64).max(1_000_000),
                 _ => {
-                    return diag.error(
-                        format!(
-                            "invalid PID: ‘{}’",
-                            o.value
-                                .unwrap()
-                                .to_str()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| bu_quote::diagnostic(o.value.unwrap()))
-                        ),
-                        1,
-                    )
+                    return diag
+                        .error(format!("invalid number of seconds: ‘{}’", text(o.value)), 1);
                 }
             },
-            "sleep-interval" => {
-                match o.value.unwrap().to_str().unwrap_or_default().parse::<f64>() {
-                    Ok(n) if n.is_finite() && n >= 0. => {
-                        interval = ((n * 1e9) as u64).max(1_000_000)
-                    }
-                    _ => {
-                        return diag.error(
-                            format!(
-                                "invalid number of seconds: ‘{}’",
-                                o.value
-                                    .unwrap()
-                                    .to_str()
-                                    .map(str::to_owned)
-                                    .unwrap_or_else(|| bu_quote::diagnostic(o.value.unwrap()))
-                            ),
-                            1,
-                        )
-                    }
+            "max-unchanged-stats" => match all_digits(&text(o.value)) {
+                Some(n) => limit = n,
+                None => {
+                    return diag.error(
+                        format!(
+                            "invalid maximum number of unchanged stats between opens: ‘{}’",
+                            text(o.value)
+                        ),
+                        1,
+                    );
                 }
-            }
-            "max-unchanged-stats" => {
-                match o.value.unwrap().to_str().unwrap_or_default().parse::<u64>() {
-                    Ok(n) => limit = n,
-                    _ => {
-                        return diag.error(
-                            format!(
-                                "invalid number of unchanged stats: ‘{}’",
-                                o.value
-                                    .unwrap()
-                                    .to_str()
-                                    .map(str::to_owned)
-                                    .unwrap_or_else(|| bu_quote::diagnostic(o.value.unwrap()))
-                            ),
-                            1,
-                        )
-                    }
-                }
-            }
+            },
             _ => {}
         }
     }
@@ -229,11 +226,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             0,
         );
     } else if retry && !by_name {
+        diag.error("warning: --retry only effective for the initial open", 0);
+    }
+    if !pids.is_empty() && !follow {
         diag.error(
-            "warning: --retry only effective for the initial open",
+            "warning: PID ignored; --pid=PID is useful only when following",
             0,
         );
     }
+    pids.retain(|&pid| pid != 0);
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         let mut watches = Vec::new();
@@ -341,6 +342,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 ),
                                 1,
                             );
+                            if follow && e.kind() == io::ErrorKind::IsADirectory {
+                                let why = "cannot follow end of this type of file; giving up on this name";
+                                diag.error(format!("{}: {why}", bu_diag::input_name(path)), 1);
+                            }
                             failed = true;
                             continue 'operands;
                         }

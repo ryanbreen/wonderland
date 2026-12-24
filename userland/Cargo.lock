@@ -952,6 +952,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-choice"
+version = "0.1.0"
+dependencies = [
+ "bu-quote",
+]
+
+[[package]]
 name = "bu-collate"
 version = "0.1.0"
 dependencies = [
@@ -1175,6 +1182,7 @@ name = "bu-human"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-quote",
 ]
 
 [[package]]
@@ -2593,6 +2601,7 @@ dependencies = [
 name = "cp"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-copy",
  "bu-diag",
  "bu-io",
@@ -2709,6 +2718,7 @@ dependencies = [
 name = "date"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -2913,6 +2923,7 @@ dependencies = [
 name = "du"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-human",
  "bu-io",
@@ -5554,6 +5565,7 @@ dependencies = [
 name = "rm"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -6034,9 +6046,9 @@ dependencies = [
 name = "sort"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-collate",
  "bu-diag",
- "bu-human",
  "bu-io",
  "bu-opt",
  "bu-quote",
@@ -6092,6 +6104,7 @@ name = "stat"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-choice",
  "bu-diag",
  "bu-fmt",
  "bu-io",
@@ -6275,6 +6288,7 @@ dependencies = [
 name = "tail"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
