@@ -3,6 +3,7 @@
 //! have a 64 KiB budget. Entity bytes go directly to the caller's writer.
 #![forbid(unsafe_code)]
 pub mod auth;
+mod coding;
 pub mod cookies;
 pub mod date;
 pub mod h2;
@@ -10,6 +11,7 @@ mod pace;
 #[cfg(test)]
 mod tests;
 pub mod url;
+pub use coding::Undecoded;
 pub use pace::{Pace, Paced};
 use std::{
     cell::RefCell,
@@ -210,7 +212,8 @@ impl Response {
         })
     }
     /// Like read_raw, but status 101 is a reply, after which the server speaks
-    /// another protocol.
+    /// another protocol, and a reply can have other transfer codings than chunks,
+    /// which `copy_decoded` undoes.
     pub fn read_switch(
         input: &mut impl BufRead,
         head: bool,
@@ -279,14 +282,20 @@ impl Response {
                     }
                 }
                 if key.eq_ignore_ascii_case(b"transfer-encoding") {
-                    if chunked || !value.eq_ignore_ascii_case(b"chunked") {
+                    let plain = value.eq_ignore_ascii_case(b"chunked");
+                    if form != Form::Switch && (chunked || !plain) {
                         return Err(bad());
                     }
                     chunked = true
                 }
                 fields.push((key.to_vec(), value.to_vec()));
             }
-            if length.is_some() && chunked {
+            let named = |(name, _): &&(Vec<u8>, Vec<u8>)| {
+                chunked && name.eq_ignore_ascii_case(b"transfer-encoding")
+            };
+            let transfer = fields.iter().filter(named).map(|(_, value)| &value[..]);
+            let transfer = coding::chunked(transfer);
+            if length.is_some() && transfer.is_some() {
                 return Err(bad());
             }
             if status < 200 && !switched {
@@ -294,8 +303,11 @@ impl Response {
             }
             let framing = if head || matches!(status, 101 | 204 | 304) {
                 Framing::Empty
-            } else if chunked {
-                Framing::Chunked
+            } else if let Some(chunked) = transfer {
+                match chunked {
+                    true => Framing::Chunked,
+                    false => Framing::Close,
+                }
             } else if let Some(n) = length {
                 Framing::Length(n)
             } else {
@@ -337,33 +349,28 @@ impl Response {
         let mut body = self.body(input);
         io::copy(&mut body, &mut out)
     }
-    /// Like copy_body, undoing the gzip or deflate coding of the reply. The
-    /// result is the length of the body as it arrived.
-    pub fn copy_decoded(self, input: &mut impl BufRead, mut out: impl Write) -> io::Result<u64> {
-        let coding = self.header(b"Content-Encoding").unwrap_or_default();
-        let coding = coding.to_ascii_lowercase();
-        let zipped = match coding.as_slice() {
-            b"" | b"identity" => return self.copy_body(input, out),
-            b"gzip" | b"x-gzip" => true,
-            b"deflate" => false,
-            _ => return Err(io::Error::other(UnknownCoding)),
-        };
-        let mut body = BufReader::new(self.body(input));
-        // A reply to HEAD, and an empty one, has nothing to decode.
-        let Some(&first) = body.fill_buf()?.first() else {
-            return Ok(0);
-        };
-        // The coding is a zlib stream (RFC 9110 section 8.4.1.2), but some
-        // servers send bare DEFLATE data. A zlib stream starts with method 8.
-        let format = match first {
-            _ if zipped => bu_flate::Format::Gzip,
-            first if first & 15 == 8 => bu_flate::Format::Zlib,
-            _ => bu_flate::Format::Raw,
-        };
-        bu_flate::decode(&mut body, &mut out, format, &mut Default::default())?;
-        // Check the framing of the rest too.
-        io::copy(&mut body, &mut io::sink())?;
-        Ok(body.get_ref().count)
+    /// Like copy_body, undoing the codings of the reply: gzip, deflate, br, and
+    /// zstd, or a chain of them. `content` is for those of the content, and
+    /// `transfer` tells whether the request asked for those of the transfer. The
+    /// result is the length of the content before its codings are undone.
+    pub fn copy_decoded(
+        self,
+        input: &mut impl BufRead,
+        out: impl Write,
+        content: bool,
+        transfer: bool,
+    ) -> io::Result<u64> {
+        let codings = coding::Codings::new(
+            self.headers(b"Transfer-Encoding"),
+            self.headers(b"Content-Encoding").filter(|_| content),
+            transfer,
+        )?;
+        if codings.is_empty() {
+            return self.copy_body(input, out);
+        }
+        let mut body = BufReader::with_capacity(1 << 16, self.body(input));
+        let size = codings.undo(&mut body, out)?;
+        Ok(size.unwrap_or(body.get_ref().count))
     }
     /// The bytes of the body, without its framing.
     pub fn body<R: BufRead>(self, input: R) -> Body<R> {
@@ -418,16 +425,6 @@ impl Response {
         None
     }
 }
-
-/// The reply has a Content-Encoding that copy_decoded cannot undo.
-#[derive(Debug)]
-pub struct UnknownCoding;
-impl std::fmt::Display for UnknownCoding {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("unrecognized content encoding")
-    }
-}
-impl std::error::Error for UnknownCoding {}
 
 enum State {
     /// The end of the connection ends the body.

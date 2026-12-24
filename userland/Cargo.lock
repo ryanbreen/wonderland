@@ -936,6 +936,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-brotli"
+version = "0.1.0"
+dependencies = [
+ "bu-crc",
+]
+
+[[package]]
 name = "bu-bytes"
 version = "0.1.0"
 
@@ -1177,9 +1184,11 @@ dependencies = [
 name = "bu-http"
 version = "0.1.0"
 dependencies = [
+ "bu-brotli",
  "bu-flate",
  "bu-hash",
  "bu-sys",
+ "bu-zstd",
 ]
 
 [[package]]
@@ -7021,6 +7030,7 @@ dependencies = [
 name = "wget"
 version = "0.1.1"
 dependencies = [
+ "bu-crc",
  "bu-diag",
  "bu-flate",
  "bu-ftp",

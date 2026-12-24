@@ -1,106 +1,106 @@
 # Written by run.py compare; README.md says what each column means.
-# Last run 2026-12-24: Wonderland fd99ddbc89f2 against Debian's curl 8.14.1-2+deb13u7, wget 1.25.0-2.
+# Last run 2026-12-24: Wonderland 0b6639d70290 against Debian's curl 8.14.1-2+deb13u7, wget 1.25.0-2.
 script	exit	output	speed	reference ms	ours ms	ratio	spread	cpu ratio	note
-batteries/real-world/25e-programming-bootcamp-aa-count	0	same	too short	15.3	8.9	0.58	0.36-0.63	0.44	-
-batteries/real-world/65532-sources	0	same	slow	36.4	52.2	1.43	1.33-1.59	1.38	-
-batteries/real-world/admin-scripts-wikipedia	0	same	slow	16.4	25.6	1.56	1.36-1.71	1.56	-
-batteries/real-world/ads-get-fructose	0	same	ok	114.6	70.7	0.62	0.56-0.65	1.91	-
-batteries/real-world/alpine-minirootfs	0	same	ok	104.9	104.8	1.00	0.91-1.03	1.06	-
-batteries/real-world/asn1js-update-oid	0	same	ok	60.6	35.7	0.59	0.56-0.64	1.94	-
-batteries/real-world/banshee-update-tlds	0	same	slow	15.3	23.2	1.52	1.39-1.63	1.53	-
-batteries/real-world/certviewer-check-update	0	same	ok	161.6	62.8	0.39	0.36-0.41	1.83	-
-batteries/real-world/coquitts-list-all	0	same	ok	53.7	28.0	0.52	0.50-0.60	2.84	-
-batteries/real-world/daily-crypto-fetch-prices	0	same	ok	119.6	112.7	0.94	0.48-3.26	0.88	-
-batteries/real-world/dnstop-known-tlds	0	same	ok	1289.5	1006.7	0.78	0.58-1.04	0.76	-
-batteries/real-world/docker-parse-server-docker-tags	0	same	slow	90.1	126.3	1.40	1.24-1.73	1.55	-
-batteries/real-world/dockerfiles-get-versions	0	same	slow	15.2	24.8	1.63	1.31-1.97	1.48	-
-batteries/real-world/dongtai-latest-image	0	same	slow	90.0	128.8	1.43	1.36-1.64	1.36	-
-batteries/real-world/dot-xkcd	0	same	slow	29.3	49.4	1.69	1.45-1.91	1.67	-
-batteries/real-world/dotfiles-cite	0	same	slow	18.8	27.8	1.48	1.34-1.76	1.49	-
-batteries/real-world/dotfriedrice-dtags	0	same	slow	19.0	37.4	1.97	1.74-2.09	2.48	-
-batteries/real-world/electrum-freeze-distro	0	same	ok	114.0	50.2	0.44	0.34-0.48	1.91	-
-batteries/real-world/epo-retrieve	0	same	too short	10.6	7.8	0.74	0.63-0.83	0.48	-
-batteries/real-world/ethicalhive-term-sample-titles	0	same	slow	15.5	26.0	1.68	1.48-2.12	1.63	-
-batteries/real-world/fpicker-update-frida-version	0	same	slow	18.8	27.3	1.45	1.34-1.67	1.45	-
-batteries/real-world/freefirewall-update-public-suffix-list	0	same	slow	27.7	38.0	1.37	1.28-1.43	1.37	-
-batteries/real-world/gh-download-latest	0	same	ok	149.9	59.8	0.40	0.37-0.47	3.07	-
-batteries/real-world/hn-jobs-gpt-etl-get-comments	0	same	slow	56.7	94.3	1.66	1.50-1.73	1.66	-
-batteries/real-world/kubevirt-bump-centos-version	0	same	slow	14.9	25.9	1.74	1.39-2.03	1.70	-
-batteries/real-world/nlp-service-get-dependencies	0	same	slow	16.0	24.7	1.55	1.26-1.72	1.60	-
-batteries/real-world/nornicdb-generate-cypher-zoneinfo	0	same	slow	49.4	64.8	1.31	1.24-1.36	1.11	-
-batteries/real-world/ourea-docs-etag	0	differs: stdout, stderr, status, requests	-	-	-	-	-	-	not timed, because the exit statuses differ
-batteries/real-world/pg-emoji-fetch-chars	0	same	slow	20.6	39.6	1.92	1.63-1.99	1.75	-
-batteries/real-world/podbag-fetch-rootfs	0	same	slow	90.1	174.7	1.94	1.78-2.02	1.22	-
-batteries/real-world/proof/fetch-page	0	differs: requests	ok	25.1	11.1	0.44	0.39-0.66	0.20	-
-batteries/real-world/proof/mirror-file	0	same	ok	255.0	95.0	0.37	0.35-0.40	2.29	-
-batteries/real-world/proof/zone-release	0	same	ok	81.2	61.2	0.75	0.72-0.79	1.32	-
-batteries/real-world/release-check-gke-lifecycle	0	same	slow	15.6	24.8	1.59	1.30-1.79	1.66	-
-batteries/real-world/schizochytrium-hs6-genomics-fetch-new-lysis-enzyme-sequences	0	same	ok	1597.6	1630.4	1.02	1.01-1.06	1.38	-
-batteries/real-world/skip-redirect-pslrules	0	same	ok	73.0	43.5	0.60	0.57-0.67	1.06	-
-batteries/real-world/smartsqlite-update	0	same	ok	124.5	120.4	0.97	0.89-1.00	2.19	-
-batteries/real-world/timezoned-update-tzdata	0	same	ok	122.1	101.4	0.83	0.77-0.98	0.77	-
-batteries/real-world/tmbasic-depscheck	0	same	slow	295.4	428.1	1.45	1.32-1.72	1.50	-
-batteries/real-world/toddog-download	0	same	ok	111.0	61.3	0.55	0.52-0.59	1.57	-
-batteries/real-world/turboocr-models	0	same	ok	324.9	304.2	0.94	0.91-0.98	5.49	-
-batteries/real-world/wget-download-directory	0	same	ok	81.6	57.5	0.70	0.68-0.80	1.82	-
-batteries/real-world/whitetransport-public-fetch-wintun	0	same	slow	24.0	51.5	2.15	1.96-2.40	2.24	-
-curl/real-world/ai-gene-review-fetch-inputs	0	same	slow	72.0	122.4	1.70	1.58-1.98	1.71	-
-curl/real-world/bash-quick-start-guide-06	0	same	ok	29.9	12.3	0.41	0.36-0.50	0.18	-
-curl/real-world/blog-curl	0	same	slow	13.9	22.2	1.59	1.42-1.83	1.66	-
-curl/real-world/blogcode-curl-write-out	0	same	slow	44.3	64.9	1.46	1.35-1.62	1.48	-
-curl/real-world/chars-retrieve	0	same	too short	16.1	8.3	0.52	0.20-0.75	0.28	-
-curl/real-world/cleanstart-containers-ssl-testing	0	same	slow	40.8	64.6	1.58	1.43-1.68	1.56	-
-curl/real-world/dlua-fetch-lua	0	same	slow	15.3	32.6	2.13	1.77-2.34	2.34	-
-curl/real-world/just-bash-nyc-weather	0	same	slow	15.4	24.9	1.61	1.45-1.78	1.63	-
-curl/real-world/katatodoapiclientios-updateresponses	0	same	slow	52.9	84.1	1.59	1.47-1.71	1.64	-
-curl/real-world/lcurl-lcurl	0	same	ok	40.8	32.3	0.79	0.68-1.17	0.74	-
-curl/real-world/llm-assisted-kg-development-download-wikidata-slice	0	same	slow	62.2	105.5	1.70	1.59-1.79	1.74	-
-curl/real-world/lullabot-skills-fetch-lullabot-adrs	0	same	slow	13.9	25.1	1.81	1.62-1.89	1.88	-
-curl/real-world/mammaldiversity-github-io-countrycodes	0	same	slow	15.6	24.5	1.57	1.49-2.79	1.72	-
-curl/real-world/monica-curl	0	same	slow	49.5	78.8	1.59	1.46-1.68	1.58	-
-curl/real-world/ocaml-dockerfile-bubblewrap	0	same	slow	14.8	25.9	1.75	1.55-2.25	1.84	-
-curl/real-world/ose-public-command	0	same	slow	27.2	43.3	1.59	1.37-1.68	1.58	-
-curl/real-world/osm-regional-pmtiles-builder-fetch-nominatim	0	same	slow	15.4	24.2	1.57	1.40-1.79	1.69	-
-curl/real-world/php-curl-cookbook-console	0	differs: stderr	slow	16.7	25.4	1.52	1.48-1.61	1.61	-
-curl/real-world/pious-squid-update-eop-sw	0	same	ok	19769.9	20223.6	1.02	1.02-1.03	5.95	-
-curl/real-world/polyglot-check-crate-version	0	same	slow	14.6	23.9	1.64	1.52-1.89	1.72	-
-curl/real-world/quantifying-update-legal-tools-data	0	same	slow	15.1	27.7	1.83	1.78-1.97	1.93	-
-curl/real-world/resolver-sync	0	same	ok	139.0	155.7	1.12	1.07-1.20	1.09	-
-curl/real-world/runitor-dlrel	0	same	slow	62.0	263.5	4.25	2.81-5.31	6.40	-
-curl/real-world/scalar-missing-release-images	0	same	slow	32.7	50.6	1.55	1.28-1.73	1.59	-
-curl/real-world/scripts-curl-response	0	same	too short	9.5	4.1	0.43	0.33-0.56	0.14	-
-curl/real-world/serverless-haskell-latest-lts	0	same	slow	16.1	27.3	1.69	1.45-1.88	1.69	-
-curl/real-world/speedtrack-fetch-android-licences	0	same	slow	88.4	138.0	1.56	1.51-1.73	1.58	-
-curl/real-world/tutoriel-bash-09-curl-requetes	0	same	slow	87.4	138.6	1.59	1.44-1.77	1.58	-
-curl/real-world/ultraconf-curl	0	same	too short	16.1	6.8	0.42	0.30-0.55	0.14	-
-curl/real-world/waybill-nvd-probe	0	same	slow	17.0	27.9	1.65	1.54-1.93	1.72	-
-curl/real-world/webextension-editor-fetch	0	same	slow	42.7	73.0	1.71	1.39-1.95	1.80	-
-curl/real-world/wikitheo-wayback-one	0	same	slow	14.9	26.1	1.75	1.37-1.97	1.79	-
-curl/real-world/windows-ip-check-dig	0	same	slow	15.4	26.3	1.70	1.42-1.90	1.69	-
-curl/real-world/witchcraft-rust-logging-update	0	same	slow	17.8	29.5	1.65	1.24-1.96	1.76	-
-curl/real-world/workflow-templates-get-pypi-version	0	same	slow	19.2	36.9	1.92	1.46-2.06	2.04	-
-wget/real-world/aegis-iana-protocols	0	same	ok	57.6	30.3	0.53	0.50-0.60	2.42	-
-wget/real-world/airy-runf	0	same	ok	101.7	50.4	0.49	0.42-0.72	3.98	-
-wget/real-world/census-fetch-geodata	0	same	ok	24.4	17.4	0.72	0.61-0.90	0.48	-
-wget/real-world/cfgov-crawl	0	same	too short	7.3	9.0	1.24	0.90-1.80	0.69	-
-wget/real-world/currencyconverter-update	0	same	ok	108.7	60.9	0.56	0.53-0.61	2.98	-
-wget/real-world/ddmin-download	0	same	ok	53.8	23.4	0.44	0.41-0.47	2.37	-
-wget/real-world/download-all-files	0	same	ok	65.4	38.0	0.58	0.51-0.70	2.29	-
-wget/real-world/earthquake-ingest	0	same	ok	56.7	38.5	0.68	0.58-1.12	3.18	-
-wget/real-world/fetch-mermaid	0	same	slow	63.1	99.1	1.57	1.42-2.57	6.61	-
-wget/real-world/flink-check-links	0	same	too short	6.3	5.1	0.81	0.65-0.99	0.47	-
-wget/real-world/http-file-size	0	same	ok	54.0	25.0	0.46	0.42-0.52	2.41	-
-wget/real-world/incredible-jslibs	0	same	ok	388.2	184.2	0.47	0.45-0.50	2.35	-
-wget/real-world/kind2-vendor-assets	0	same	ok	114.3	95.8	0.84	0.80-0.92	4.13	-
-wget/real-world/minijail-googletest	0	same	ok	101.0	63.0	0.62	0.56-0.72	5.19	-
-wget/real-world/p2x-fasta	0	same	ok	384.8	157.7	0.41	0.39-0.47	2.04	-
-wget/real-world/pubmed-efetch	0	same	ok	109.7	47.7	0.43	0.36-0.52	2.17	-
-wget/real-world/redisent-setup	0	same	too short	7.4	6.1	0.83	0.49-0.99	0.49	-
-wget/real-world/scarlet-skk-dictionary	0	same	slow	61.7	79.7	1.29	1.23-1.59	5.52	-
-wget/real-world/sherwood-webcopy	0	same	too short	7.4	5.4	0.73	0.64-0.96	0.48	-
-wget/real-world/space-weather-discussion	0	same	ok	117.5	57.6	0.49	0.36-0.55	2.26	-
-wget/real-world/spear-youtube-data	0	same	ok	55.9	32.7	0.59	0.53-0.87	2.64	-
-wget/real-world/usgs-streamflow	0	same	ok	55.3	28.2	0.51	0.40-0.99	2.38	-
-wget/real-world/wikitext-get	0	same	ok	61.1	44.2	0.72	0.50-1.05	2.86	-
-wget/real-world/windows-isos-update	0	same	ok	263.6	158.5	0.60	0.52-0.73	2.34	-
-wget/real-world/xpaf-fetch-http	0	same	too short	5.0	3.5	0.71	0.51-0.86	0.43	-
+batteries/real-world/25e-programming-bootcamp-aa-count	0	same	too short	14.5	8.2	0.56	0.45-0.70	0.43	-
+batteries/real-world/65532-sources	0	same	ok	37.1	18.7	0.50	0.30-0.66	0.34	-
+batteries/real-world/admin-scripts-wikipedia	0	same	too short	17.1	9.3	0.54	0.42-0.65	0.27	-
+batteries/real-world/ads-get-fructose	0	same	ok	112.2	20.2	0.18	0.17-0.21	0.45	-
+batteries/real-world/alpine-minirootfs	0	same	ok	103.9	32.3	0.31	0.29-0.35	0.29	-
+batteries/real-world/asn1js-update-oid	0	same	ok	60.9	13.7	0.22	0.21-0.28	0.63	-
+batteries/real-world/banshee-update-tlds	0	same	too short	16.6	9.2	0.55	0.32-0.63	0.36	-
+batteries/real-world/certviewer-check-update	0	same	ok	164.9	22.7	0.14	0.12-0.16	0.34	-
+batteries/real-world/coquitts-list-all	0	same	ok	54.8	8.4	0.15	0.14-0.18	0.38	-
+batteries/real-world/daily-crypto-fetch-prices	0	same	ok	104.7	92.2	0.88	0.68-0.98	0.68	-
+batteries/real-world/dnstop-known-tlds	0	same	ok	1041.9	758.3	0.73	0.66-1.01	0.71	-
+batteries/real-world/docker-parse-server-docker-tags	0	same	ok	94.5	56.7	0.60	0.52-0.75	0.24	-
+batteries/real-world/dockerfiles-get-versions	0	same	too short	15.8	7.4	0.47	0.40-0.57	0.26	-
+batteries/real-world/dongtai-latest-image	0	same	ok	94.0	45.7	0.49	0.45-0.55	0.30	-
+batteries/real-world/dot-xkcd	0	same	ok	27.6	12.3	0.45	0.41-0.56	0.25	-
+batteries/real-world/dotfiles-cite	0	same	too short	17.9	10.1	0.56	0.52-0.59	0.30	-
+batteries/real-world/dotfriedrice-dtags	0	same	too short	18.8	11.2	0.60	0.54-0.73	0.38	-
+batteries/real-world/electrum-freeze-distro	0	same	ok	120.0	17.2	0.14	0.13-0.46	0.38	-
+batteries/real-world/epo-retrieve	0	same	too short	11.5	7.8	0.68	0.61-0.86	0.46	-
+batteries/real-world/ethicalhive-term-sample-titles	0	same	too short	16.1	8.0	0.50	0.44-0.60	0.34	-
+batteries/real-world/fpicker-update-frida-version	0	same	ok	20.1	11.1	0.55	0.51-0.83	0.32	-
+batteries/real-world/freefirewall-update-public-suffix-list	0	same	ok	32.0	16.6	0.52	0.20-0.65	0.42	-
+batteries/real-world/gh-download-latest	0	same	ok	156.3	19.1	0.12	0.11-0.14	0.44	-
+batteries/real-world/hn-jobs-gpt-etl-get-comments	0	same	ok	70.2	30.5	0.43	0.40-0.59	0.24	-
+batteries/real-world/kubevirt-bump-centos-version	0	same	too short	16.4	8.5	0.52	0.45-0.56	0.35	-
+batteries/real-world/nlp-service-get-dependencies	0	same	too short	18.2	9.7	0.53	0.45-0.62	0.31	-
+batteries/real-world/nornicdb-generate-cypher-zoneinfo	0	same	ok	52.8	43.4	0.82	0.72-0.96	0.68	-
+batteries/real-world/ourea-docs-etag	0	same	ok	28.1	13.6	0.48	0.43-0.53	0.27	-
+batteries/real-world/pg-emoji-fetch-chars	0	same	ok	21.6	10.7	0.50	0.46-0.55	0.35	-
+batteries/real-world/podbag-fetch-rootfs	0	same	ok	88.3	53.0	0.60	0.56-0.65	0.33	-
+batteries/real-world/proof/fetch-page	0	same	ok	24.2	11.3	0.47	0.41-0.56	0.21	-
+batteries/real-world/proof/mirror-file	0	same	ok	266.0	28.4	0.11	0.10-0.12	0.30	-
+batteries/real-world/proof/zone-release	0	same	ok	80.9	19.4	0.24	0.22-0.27	0.32	-
+batteries/real-world/release-check-gke-lifecycle	0	same	too short	15.9	8.2	0.51	0.41-0.62	0.29	-
+batteries/real-world/schizochytrium-hs6-genomics-fetch-new-lysis-enzyme-sequences	0	same	ok	1597.4	1553.5	0.97	0.97-0.99	0.31	-
+batteries/real-world/skip-redirect-pslrules	0	same	ok	73.6	20.5	0.28	0.25-0.32	0.63	-
+batteries/real-world/smartsqlite-update	0	same	ok	122.8	30.0	0.24	0.23-0.28	0.35	-
+batteries/real-world/timezoned-update-tzdata	0	same	ok	154.5	127.8	0.83	0.56-1.05	0.78	-
+batteries/real-world/tmbasic-depscheck	0	same	ok	276.9	145.0	0.52	0.47-0.55	0.32	-
+batteries/real-world/toddog-download	0	same	ok	116.7	18.4	0.16	0.14-0.17	0.24	-
+batteries/real-world/turboocr-models	0	same	ok	324.6	50.8	0.16	0.15-0.18	0.53	-
+batteries/real-world/wget-download-directory	0	same	ok	82.8	25.8	0.31	0.28-0.41	0.39	-
+batteries/real-world/whitetransport-public-fetch-wintun	0	same	ok	22.1	14.8	0.67	0.55-0.79	0.48	-
+curl/real-world/ai-gene-review-fetch-inputs	0	same	ok	87.7	37.6	0.43	0.34-0.52	0.24	-
+curl/real-world/bash-quick-start-guide-06	0	same	ok	33.1	13.6	0.41	0.33-0.56	0.17	-
+curl/real-world/blog-curl	0	same	too short	14.8	7.2	0.48	0.41-0.66	0.24	-
+curl/real-world/blogcode-curl-write-out	0	same	ok	48.0	22.0	0.46	0.35-0.49	0.23	-
+curl/real-world/chars-retrieve	0	same	too short	16.3	8.3	0.51	0.43-0.57	0.27	-
+curl/real-world/cleanstart-containers-ssl-testing	0	same	ok	48.9	21.8	0.45	0.36-0.55	0.23	-
+curl/real-world/dlua-fetch-lua	0	same	too short	15.1	7.0	0.46	0.41-0.61	0.28	-
+curl/real-world/just-bash-nyc-weather	0	same	too short	17.0	7.8	0.46	0.34-0.59	0.23	-
+curl/real-world/katatodoapiclientios-updateresponses	0	same	ok	64.0	30.0	0.47	0.42-0.57	0.25	-
+curl/real-world/lcurl-lcurl	0	same	ok	37.0	20.7	0.56	0.35-0.79	0.26	-
+curl/real-world/llm-assisted-kg-development-download-wikidata-slice	0	same	ok	80.6	38.9	0.48	0.40-0.61	0.27	-
+curl/real-world/lullabot-skills-fetch-lullabot-adrs	0	same	ok	24.5	11.2	0.46	0.34-0.73	0.25	-
+curl/real-world/mammaldiversity-github-io-countrycodes	0	same	too short	17.1	11.4	0.67	0.39-0.99	0.28	-
+curl/real-world/monica-curl	0	same	ok	91.6	52.2	0.57	0.39-0.91	0.25	-
+curl/real-world/ocaml-dockerfile-bubblewrap	0	same	too short	15.3	7.5	0.49	0.43-0.55	0.25	-
+curl/real-world/ose-public-command	0	same	ok	40.9	21.0	0.51	0.31-0.66	0.23	-
+curl/real-world/osm-regional-pmtiles-builder-fetch-nominatim	0	same	ok	23.5	11.3	0.48	0.27-0.82	0.23	-
+curl/real-world/php-curl-cookbook-console	0	same	ok	20.2	11.8	0.59	0.46-0.80	0.29	-
+curl/real-world/pious-squid-update-eop-sw	0	same	ok	19741.4	20187.4	1.02	1.02-1.03	1.64	-
+curl/real-world/polyglot-check-crate-version	0	same	too short	14.1	6.7	0.48	0.40-0.57	0.24	-
+curl/real-world/quantifying-update-legal-tools-data	0	same	too short	14.9	7.7	0.52	0.45-0.56	0.29	-
+curl/real-world/resolver-sync	0	same	ok	138.8	60.2	0.43	0.36-0.47	0.22	-
+curl/real-world/runitor-dlrel	0	same	ok	58.4	47.7	0.82	0.72-1.04	0.56	-
+curl/real-world/scalar-missing-release-images	0	same	ok	28.6	13.9	0.48	0.23-0.64	0.24	-
+curl/real-world/scripts-curl-response	0	same	too short	7.9	3.2	0.40	0.36-0.48	0.16	-
+curl/real-world/serverless-haskell-latest-lts	0	same	too short	14.5	6.9	0.47	0.36-0.57	0.25	-
+curl/real-world/speedtrack-fetch-android-licences	0	same	ok	88.2	41.6	0.47	0.44-0.62	0.24	-
+curl/real-world/tutoriel-bash-09-curl-requetes	0	same	ok	88.5	39.3	0.44	0.38-0.49	0.23	-
+curl/real-world/ultraconf-curl	0	same	ok	30.2	10.2	0.34	0.19-0.73	0.11	-
+curl/real-world/waybill-nvd-probe	0	same	too short	16.3	8.1	0.50	0.44-0.71	0.26	-
+curl/real-world/webextension-editor-fetch	0	same	ok	41.2	22.0	0.53	0.48-0.60	0.27	-
+curl/real-world/wikitheo-wayback-one	0	same	too short	14.1	6.1	0.43	0.25-0.51	0.23	-
+curl/real-world/windows-ip-check-dig	0	same	too short	14.0	6.3	0.45	0.40-0.57	0.24	-
+curl/real-world/witchcraft-rust-logging-update	0	same	too short	14.1	7.1	0.50	0.40-0.55	0.27	-
+curl/real-world/workflow-templates-get-pypi-version	0	same	too short	15.6	8.1	0.52	0.46-0.86	0.30	-
+wget/real-world/aegis-iana-protocols	0	same	ok	55.0	7.5	0.14	0.12-0.49	0.32	-
+wget/real-world/airy-runf	0	same	ok	100.5	13.4	0.13	0.12-0.20	0.51	-
+wget/real-world/census-fetch-geodata	0	same	ok	25.2	17.9	0.71	0.60-0.97	0.47	-
+wget/real-world/cfgov-crawl	0	same	too short	5.8	8.3	1.44	1.20-1.93	0.69	-
+wget/real-world/currencyconverter-update	0	same	ok	106.0	12.4	0.12	0.11-0.12	0.33	-
+wget/real-world/ddmin-download	0	same	ok	54.6	7.7	0.14	0.13-0.16	0.36	-
+wget/real-world/download-all-files	0	same	ok	59.9	15.8	0.26	0.22-0.30	0.55	-
+wget/real-world/earthquake-ingest	0	same	ok	54.8	7.7	0.14	0.11-0.18	0.36	-
+wget/real-world/fetch-mermaid	0	same	ok	62.8	13.8	0.22	0.15-0.30	0.43	-
+wget/real-world/flink-check-links	0	same	too short	6.4	5.2	0.81	0.68-1.14	0.48	-
+wget/real-world/http-file-size	0	same	ok	53.6	5.9	0.11	0.09-0.12	0.30	-
+wget/real-world/incredible-jslibs	0	same	ok	377.6	41.3	0.11	0.11-0.12	0.30	-
+wget/real-world/kind2-vendor-assets	0	same	ok	111.8	15.8	0.14	0.12-0.17	0.33	-
+wget/real-world/minijail-googletest	0	same	ok	100.5	12.8	0.13	0.12-0.14	0.49	-
+wget/real-world/p2x-fasta	0	same	ok	367.7	39.0	0.11	0.10-0.11	0.31	-
+wget/real-world/pubmed-efetch	0	same	ok	109.0	13.7	0.13	0.11-0.15	0.33	-
+wget/real-world/redisent-setup	0	same	too short	7.4	6.0	0.81	0.50-1.09	0.47	-
+wget/real-world/scarlet-skk-dictionary	0	same	ok	58.4	9.1	0.16	0.14-0.21	0.34	-
+wget/real-world/sherwood-webcopy	0	same	too short	6.8	5.1	0.76	0.64-1.04	0.48	-
+wget/real-world/space-weather-discussion	0	same	ok	105.3	12.1	0.11	0.11-0.14	0.32	-
+wget/real-world/spear-youtube-data	0	same	ok	53.8	6.4	0.12	0.09-0.17	0.32	-
+wget/real-world/usgs-streamflow	0	same	ok	54.2	7.8	0.14	0.11-0.17	0.34	-
+wget/real-world/wikitext-get	0	same	ok	55.9	8.3	0.15	0.12-0.16	0.31	-
+wget/real-world/windows-isos-update	0	same	ok	211.8	24.0	0.11	0.11-0.13	0.30	-
+wget/real-world/xpaf-fetch-http	0	same	too short	4.6	3.6	0.79	0.44-0.90	0.42	-

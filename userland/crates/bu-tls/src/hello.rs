@@ -50,9 +50,17 @@ impl Offer<'_> {
         let mut hello = vec![3, 3];
         hello.extend(random);
         hello.extend(sized(1, &self.session));
-        let modern = MODERN.iter().filter(|_| self.modern);
-        let older = self.settings.older().filter(|_| self.older);
-        let mut suites: Vec<u16> = modern.chain(older).map(|suite| suite.id).collect();
+        // Without instructions for AES, ChaCha20 is many times as fast.
+        let swift = bu_sys::aes::ready();
+        let mut modern = MODERN.to_vec();
+        modern.retain(|_| self.modern);
+        let mut older: Vec<Suite> = self.settings.older().copied().collect();
+        older.retain(|_| self.older);
+        for list in [&mut modern, &mut older] {
+            list.sort_by_key(|suite| !swift && suite.kind != Kind::ChaCha);
+        }
+        let suites = [modern, older].concat();
+        let mut suites: Vec<u16> = suites.iter().map(|suite| suite.id).collect();
         // Those of a list go out in its order.
         if !self.settings.suites.is_empty() {
             let own = std::mem::take(&mut suites);

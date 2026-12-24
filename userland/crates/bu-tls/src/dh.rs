@@ -53,6 +53,17 @@ pub(super) fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     }
     fitted!(sized(modulus, base, exponent))
 }
+/// The same where all of it is public, and the exponent is small, but above zero.
+pub(super) fn small_power(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
+    fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
+        let f = Field::<N>::new(Num::read(modulus));
+        let x = f.small_power(f.encode(Num::read(base)), exponent);
+        let mut out = vec![0; 8 * N];
+        f.decode(x).write(&mut out);
+        out.split_off(8 * N - modulus.len())
+    }
+    fitted!(sized(modulus, base, exponent))
+}
 /// a - b * c modulo a public odd number that is above each of them.
 pub(super) fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
     fn sized<const N: usize>(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
@@ -167,6 +178,16 @@ fn primes_of_rfc_7919() {
         assert_eq!(a.shared(bad), None);
     }
     assert!(Secret::new(&[255; 127], &[2]).unwrap().is_none());
+    for (bits, e) in [
+        (2048, 65537u32),
+        (3072, 3),
+        (4096, 65537),
+        (6144, 17),
+        (8192, 5),
+    ] {
+        let (m, x) = (prime(bits), [&[7][..], &[0xa5; 200]].concat());
+        assert!(small_power(&m, &x, e) == power(&m, &x, &e.to_be_bytes()));
+    }
     // Fermat's theorem, for a modulus with other bits on top.
     assert_eq!(power(&[7], &[3], &[6]), [1]);
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::Authorities;
 
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
@@ -240,7 +241,8 @@ fn a_strict_judge() {
                 strict,
                 ..Default::default()
             };
-            let judge = Judge::Roots(roots, None);
+            let roots = Authorities::new(roots.to_vec());
+            let judge = Judge::Roots(&roots, None);
             let found = trusted(chain, host, &settings, signs, judge);
             let found = found.map_err(|e| crate::Fault::of(&e));
             let found = found.map_or_else(|fault| fault, |_| None);

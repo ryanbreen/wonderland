@@ -3,48 +3,73 @@ use super::exchange::Secrets;
 use super::hello::*;
 use super::*;
 use std::cell::Cell;
+use std::ops::Range;
+use std::path::PathBuf;
 use std::{io::ErrorKind::WouldBlock, sync::Arc, time::Instant};
 
 /// Certificates that the user trusts.
 #[derive(Default)]
-pub struct Authorities(Vec<Vec<u8>>);
+pub struct Authorities {
+    named: Vec<Vec<u8>>,
+    /// Directories whose files count too.
+    more: Vec<PathBuf>,
+}
 impl Authorities {
+    pub(super) fn new(named: Vec<Vec<u8>>) -> Self {
+        let more = Vec::new();
+        Self { named, more }
+    }
     /// Read PEM or DER certificates. Those of servers count too, for themselves.
     /// None when the text holds none.
     pub fn read(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
         cert::import(text, false, &mut roots);
-        (!roots.is_empty()).then_some(Self(roots))
+        (!roots.is_empty()).then(|| Self::new(roots))
     }
     /// The same, but without the certificates of servers.
     pub fn issuers(text: &[u8]) -> Option<Self> {
         let mut roots = Vec::new();
         cert::import(text, true, &mut roots);
-        (!roots.is_empty()).then_some(Self(roots))
+        (!roots.is_empty()).then(|| Self::new(roots))
     }
     /// Read every certificate file in a directory, without the certificates of
     /// servers. A directory without an authority leaves no one to trust.
     pub fn directory(path: &std::path::Path) -> Self {
         let mut roots = Vec::new();
         cert::collect(path, true, &mut roots, |_| true);
-        Self(roots)
+        Self::new(roots)
     }
-    /// Read the files of a directory whose names are hashes, as those that
-    /// c_rehash(1ssl) makes: eight digits, a period, and a number.
+    /// The files of a directory whose names are hashes, as those that
+    /// c_rehash(1ssl) makes: eight digits, a period, and a number. They are read
+    /// once the other authorities do not vouch for a server.
     pub fn hashed(path: &std::path::Path) -> Self {
-        let mut roots = Vec::new();
-        cert::collect(path, false, &mut roots, |name| {
-            let hash = name.get(..9).is_some_and(|hash| {
-                let hex = |b: &u8| b.is_ascii_digit() || matches!(b, b'a'..=b'f');
-                hash[..8].iter().all(hex) && hash[8] == b'.'
-            });
-            hash && name.len() > 9 && name[9..].iter().all(u8::is_ascii_digit)
-        });
-        Self(roots)
+        Self {
+            named: Vec::new(),
+            more: vec![path.to_path_buf()],
+        }
     }
     /// Trust the others too.
     pub fn join(&mut self, others: Self) {
-        self.0.extend(others.0);
+        self.named.extend(others.named);
+        self.more.extend(others.more);
+    }
+    /// Those that were read, and then, if they are not enough, all of them.
+    pub(super) fn judge<T>(&self, judge: impl Fn(&[Vec<u8>]) -> Result<T, u8>) -> Result<T, u8> {
+        let first = judge(&self.named);
+        if first.is_ok() || self.more.is_empty() {
+            return first;
+        }
+        let mut all = self.named.clone();
+        for path in &self.more {
+            cert::collect(path, false, &mut all, |name| {
+                let hash = name.get(..9).is_some_and(|hash| {
+                    let hex = |b: &u8| b.is_ascii_digit() || matches!(b, b'a'..=b'f');
+                    hash[..8].iter().all(hex) && hash[8] == b'.'
+                });
+                hash && name.len() > 9 && name[9..].iter().all(u8::is_ascii_digit)
+            });
+        }
+        judge(&all)
     }
 }
 
@@ -195,15 +220,22 @@ pub struct Client<S: Read + Write> {
     early: usize,
     watch: Option<Arc<dyn Watch>>,
     short: bool,
-    /// What arrived of the next record.
+    /// What arrived, from the start of the next record on.
     raw: Vec<u8>,
-    pending: io::Cursor<Vec<u8>>,
+    next: Range<usize>,
+    /// Where the data of the record before that waits, decrypted in its place.
+    plain: Range<usize>,
     post: Vec<u8>,
     closed: bool,
     failed: bool,
 }
 /// The most records in a row that can carry no data.
 const IDLE: usize = 1000;
+/// Room for what arrives, which holds a few of the largest records.
+const ROOM: usize = 4 * (5 + 18432);
+/// When a record this large has not all arrived, others may well follow it, so
+/// they are read too. After a small one the stream can end up with someone else.
+const LARGE: usize = 4096;
 
 impl<S: Read + Write> Client<S> {
     pub fn connect(mut stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
@@ -338,13 +370,13 @@ impl<S: Read + Write> Client<S> {
                 let found = cert::anchors();
                 // Without a store no one vouches for the server, which is
                 // only worth a note here.
-                system = match doubt {
+                system = Authorities::new(match doubt {
                     Some(_) => found.unwrap_or_default(),
                     None => found?,
-                };
+                });
                 Judge::Roots(&system, revoked)
             }
-            Trust::Only(named) => Judge::Roots(&named.0, revoked),
+            Trust::Only(named) => Judge::Roots(named, revoked),
             Trust::Anyone => Judge::Anyone,
             Trust::Later(_) | Trust::Noted(..) => {
                 return Err(io::Error::other("one trust inside another"));
@@ -542,8 +574,9 @@ impl<S: Read + Write> Client<S> {
             early: 0,
             watch: None,
             short: false,
-            raw: Vec::new(),
-            pending: io::Cursor::default(),
+            raw: vec![0; ROOM],
+            next: 0..0,
+            plain: 0..0,
             post: Vec::new(),
             closed: false,
             failed: false,
@@ -678,11 +711,12 @@ impl<S: Read + Write> Client<S> {
         }
         // Nothing more goes out through TLS, not even an end.
         self.failed = true;
-        Ok(())
+        // The caller could not get at this.
+        ensure(self.next.is_empty())
     }
     /// Whether decrypted data waits to be read.
     pub fn buffered(&self) -> bool {
-        (self.pending.position() as usize) < self.pending.get_ref().len()
+        !self.plain.is_empty()
     }
     pub fn get_ref(&self) -> &S {
         &self.stream
@@ -692,33 +726,52 @@ impl<S: Read + Write> Client<S> {
     /// now, and what else came, such as a session ticket, is handled.
     pub fn quiet(&mut self) -> bool {
         let waits = self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock);
-        waits && self.raw.is_empty()
+        waits && self.next.is_empty()
     }
     /// Read up to the end of the next record. After WouldBlock, another call
     /// goes on from there.
     fn arrive(&mut self) -> io::Result<()> {
         loop {
-            let size = match self.raw[..] {
-                [_, _, _, high, low, ..] => {
+            let size = match self.raw[self.next.clone()] {
+                [a, b, c, high, low, ..] => {
                     // Nothing waits for the rest of a record that is no good.
-                    ensure(self.rx.fits(&self.raw))?;
+                    ensure(self.rx.fits(&[a, b, c, high, low]))?;
                     5 + usize::from(u16::from_be_bytes([high, low]))
                 }
                 _ => 5,
             };
-            let left = size - self.raw.len();
-            if left == 0 {
+            let Some(left) = size.checked_sub(self.next.len()).filter(|n| *n > 0) else {
                 return Ok(());
+            };
+            if self.next.start + size > ROOM {
+                self.raw.copy_within(self.next.clone(), 0);
+                self.next = 0..self.next.len();
             }
-            let mut part = (&mut self.stream).take(left as u64);
-            if part.read_to_end(&mut self.raw)? < left {
-                return Err(Fault::Cut.into());
+            let end = self.next.end;
+            let most = if left < LARGE { left } else { ROOM - end };
+            match self.stream.read(&mut self.raw[end..end + most]) {
+                Ok(0) => return Err(Fault::Cut.into()),
+                Ok(n) => self.next.end += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
             }
         }
     }
+    /// Take the record that arrived.
     fn refill(&mut self) -> io::Result<()> {
-        let raw = std::mem::take(&mut self.raw);
-        let (kind, data) = self.rx.recv(&mut &raw[..], false)?;
+        let (header, rest) = self.raw[self.next.clone()]
+            .split_first_chunk_mut::<5>()
+            .ok_or(Fault::Cut)?;
+        let size = usize::from(u16::from_be_bytes([header[3], header[4]]));
+        self.rx.tell(false, Piece::Header, header);
+        let start = self.next.start + 5;
+        self.next.start = start + size;
+        let (kind, own) = self.rx.opened(*header, &mut rest[..size])?;
+        let own = start + own.start..start + own.end;
+        let data = &self.raw[own.clone()];
+        if kind == 21 {
+            self.rx.tell(false, Piece::Alert, data);
+        }
         match kind {
             22 if !data.is_empty() => {
                 self.post.extend(data);
@@ -754,14 +807,14 @@ impl<S: Read + Write> Client<S> {
                     self.post.drain(..n);
                 }
             }
-            23 if self.post.is_empty() => self.pending = io::Cursor::new(data),
+            23 if self.post.is_empty() => self.plain = own,
             21 if self.post.is_empty() => match data[..] {
                 [1 | 2, 0] => self.closed = true,
                 // user_canceled, which a close follows, and in TLS 1.2 any
                 // other warning.
                 [1, 90] => {}
                 [1, _] if self.session.version == Version::Tls12 => {}
-                _ => return Err(alert(&data)),
+                _ => return Err(alert(data)),
             },
             _ => return Err(invalid("unexpected TLS record")),
         }
@@ -841,7 +894,10 @@ impl<S: Read + Write> Read for Client<S> {
             self.refill()?;
             self.failed = false;
         }
-        self.pending.read(out)
+        let size = out.len().min(self.plain.len());
+        out[..size].copy_from_slice(&self.raw[self.plain.start..][..size]);
+        self.plain.start += size;
+        Ok(size)
     }
 }
 impl<S: Read + Write> Write for Client<S> {

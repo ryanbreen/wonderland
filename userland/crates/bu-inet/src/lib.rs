@@ -8,7 +8,7 @@ pub mod echo;
 mod race;
 pub mod socks;
 pub use endpoint::*;
-pub use race::{race, Family, HEAD_START};
+pub use race::{race, race_by, Family, HEAD_START};
 // Numeric scope IDs belong to socket endpoints. Plain addresses and CIDR
 // prefixes have no zone field, so their parsers reject a zone suffix.
 use std::fmt;

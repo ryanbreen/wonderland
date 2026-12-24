@@ -11,12 +11,13 @@ use bu_http::url::{Scheme, Url};
 use bu_http::{h2, Pace, Response};
 use bu_inet::{socks, Family};
 use bu_sys::accounts::session::{wait_ready, Ready};
+use bu_sys::socket::{self, Setting};
 use bu_tls::Fault;
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     io::{BufRead, BufReader, ErrorKind::WouldBlock, Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
@@ -166,8 +167,8 @@ impl Connection {
             local,
         }
     }
-    fn tcp(stream: TcpStream, limit: Option<Instant>) -> Self {
-        let ends = (end(stream.peer_addr()), end(stream.local_addr()));
+    fn tcp(stream: TcpStream, remote: io::Result<SocketAddr>, limit: Option<Instant>) -> Self {
+        let ends = (end(remote), end(stream.local_addr()));
         Self::new(Socket::Tcp(stream), limit, ends)
     }
     fn remaining(&self) -> io::Result<Option<Duration>> {
@@ -206,7 +207,8 @@ impl Connection {
             match listener.accept() {
                 Ok((stream, _)) => {
                     stream.set_nonblocking(false).map_err(transport)?;
-                    let mut new = Self::tcp(stream, None);
+                    let peer = stream.peer_addr();
+                    let mut new = Self::tcp(stream, peer, None);
                     new.deadline = self.deadline.clone();
                     new.floor = self.floor.clone();
                     return Ok(new);
@@ -279,7 +281,8 @@ impl Connection {
             TIME => TIME,
             _ => (7, "Failed to connect"),
         })?;
-        let mut new = Self::tcp(tcp, None);
+        let peer = tcp.peer_addr();
+        let mut new = Self::tcp(tcp, peer, None);
         new.deadline = self.deadline.clone();
         new.floor = self.floor.clone();
         Ok(new)
@@ -539,11 +542,13 @@ fn found_names(name: &[u8], port: u16, found: &[SocketAddr]) {
     }
 }
 
-/// Connect to a server or a proxy by the end of the time for connecting.
+/// Connect to a server or a proxy by the end of the time for connecting. `leads`
+/// tells that this side is the first to send something.
 fn open(
     opts: &Options,
     shared: &Shared,
     (name, port): (&[u8], u16),
+    leads: bool,
     dns: Error,
     end: Instant,
     info: &mut Report,
@@ -558,11 +563,24 @@ fn open(
     let pause = opts.number("happy-eyeballs-timeout-ms").unwrap_or(200);
     let left = end.saturating_duration_since(Instant::now());
     let ports = opts.get("local-port").and_then(crate::options::ports);
-    let tcp = match ports {
-        None => bu_inet::race(&addresses, Duration::from_millis(pause), Some(left)),
-        Some((first, last)) => bound(&addresses, first..=last, left),
+    let kind = Kind {
+        multipath: opts.has("mptcp"),
+        // A server that speaks first would never hear of the connection.
+        early: leads && opts.has("tcp-fastopen"),
     };
-    let reached = tcp.as_ref().ok().and_then(|tcp| tcp.peer_addr().ok());
+    let tcp = match ports {
+        None => {
+            let connect = move |address, limit| kind.connect(address, None, limit);
+            bu_inet::race_by(
+                connect,
+                &addresses,
+                Duration::from_millis(pause),
+                Some(left),
+            )
+        }
+        Some((first, last)) => bound(kind, &addresses, first..=last, left),
+    };
+    let reached = tcp.as_ref().ok().map(|(_, address)| *address);
     let refused = match &tcp {
         Err(e) => super::reason(e),
         Ok(_) => "Connection refused".into(),
@@ -587,7 +605,7 @@ fn open(
             format!("connect to {ip} port {port} failed: {refused}")
         });
     }
-    let tcp = tcp.map_err(|e| {
+    let (tcp, address) = tcp.map_err(|e| {
         info.refused = e.kind() == io::ErrorKind::ConnectionRefused;
         let (name, spent) = (String::from_utf8_lossy(name), info.spent());
         if e.kind() == io::ErrorKind::AddrInUse {
@@ -602,22 +620,83 @@ fn open(
             format!("Failed to connect to {name} port {port} after {spent} ms: {text}"),
         )
     })?;
-    if opts.lacks("tcp-nodelay") {
-        let _ = tcp.set_nodelay(false);
+    // Only a speedup, so a system without it is no reason to stop.
+    let _ = tcp.set_nodelay(!opts.lacks("tcp-nodelay"));
+    if !opts.lacks("keepalive") {
+        keep(opts, &tcp);
     }
     info.connect += info.hop.elapsed();
-    Ok(Connection::tcp(tcp, Some(end)))
+    Ok(Connection::tcp(tcp, Ok(address), Some(end)))
+}
+/// Have the system probe a connection that is silent for a minute, so that one whose
+/// other side is gone ends. A system without the settings keeps its own.
+fn keep(opts: &Options, tcp: &TcpStream) {
+    let given = |name, usual| {
+        let own = opts.number(name).filter(|n| *n > 0);
+        own.map_or(usual, |n| n.min(i32::MAX as u64) as i32)
+    };
+    let time = given("keepalive-time", 60);
+    for (setting, value) in [
+        (Setting::KeepAlive, 1),
+        (Setting::KeepIdle, time),
+        (Setting::KeepInterval, time),
+        (Setting::KeepCount, given("keepalive-cnt", 9)),
+    ] {
+        let _ = socket::set(tcp.as_fd(), setting, value);
+    }
+}
+/// What the options ask of a socket before it connects.
+#[derive(Clone, Copy)]
+struct Kind {
+    /// --mptcp
+    multipath: bool,
+    /// --tcp-fastopen
+    early: bool,
+}
+impl Kind {
+    fn connect(
+        self,
+        address: SocketAddr,
+        port: Option<u16>,
+        limit: Option<Duration>,
+    ) -> io::Result<(TcpStream, SocketAddr)> {
+        if limit == Some(Duration::ZERO) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let tcp = match self.multipath {
+            true => socket::create_multipath(address)?,
+            false => socket::create(address, socket::Kind::Stream)?,
+        };
+        if self.early {
+            // Only a speedup, so a system without it is no reason to stop.
+            let _ = socket::set(tcp.as_fd(), Setting::FastOpen, 1);
+        }
+        if let Some(port) = port {
+            let any = match address {
+                SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                SocketAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+            };
+            socket::set_local(tcp.as_fd(), SocketAddr::new(any, port))?;
+        }
+        socket::set_remote(tcp.as_fd(), address, limit)?;
+        let tcp = TcpStream::from(tcp);
+        tcp.set_read_timeout(limit)?;
+        tcp.set_write_timeout(limit)?;
+        // The socket of --tcp-fastopen does not know its other end yet.
+        Ok((tcp, address))
+    }
 }
 /// Connect from the first of these ports that is free.
 fn bound(
+    kind: Kind,
     addresses: &[SocketAddr],
     ports: std::ops::RangeInclusive<u16>,
     left: Duration,
-) -> io::Result<TcpStream> {
+) -> io::Result<(TcpStream, SocketAddr)> {
     let mut last = io::Error::from(io::ErrorKind::AddrInUse);
     for address in addresses {
         for port in ports.clone() {
-            match bu_sys::connect_bound(*address, port, Some(left)) {
+            match kind.connect(*address, Some(port), Some(left)) {
                 Err(e) if e.kind() == io::ErrorKind::AddrInUse => last = e,
                 Err(e) => {
                     last = e;
@@ -954,7 +1033,8 @@ pub(crate) fn reach(
     };
     let server = (&host[..], port);
     let Some(first) = path.proxies.first() else {
-        let stream = open(opts, shared, server, unknown(&host), end, info)?;
+        let leads = !matches!(info.scheme, Some("ftp" | "smtp"));
+        let stream = open(opts, shared, server, leads, unknown(&host), end, info)?;
         info.connects += 1;
         return Ok(Reached {
             wire: Box::new(stream.clone()),
@@ -971,7 +1051,15 @@ pub(crate) fn reach(
     // not get another for ever.
     let mut shake = Handshake::default();
     'fresh: loop {
-        let connection = open(opts, shared, (&first.host, first.port), dns, end, info)?;
+        let connection = open(
+            opts,
+            shared,
+            (&first.host, first.port),
+            true,
+            dns,
+            end,
+            info,
+        )?;
         info.connects += 1;
         let mut wire: Wire = Box::new(connection.clone());
         let mut two = false;
@@ -1597,16 +1685,16 @@ impl Line {
     /// Read a body that no one wants, unless it is long. Then the connection
     /// may be good for the next request, which the result tells. `needed` says
     /// that the next request has to use this connection.
-    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<bool> {
+    pub(crate) fn skip(&mut self, reply: Response, needed: bool) -> Result<(bool, u64)> {
         self.told = None;
         let most = if needed { u64::MAX } else { SPARE };
         let lasts = (reply.lasts() || !self.old()) && !self.stopped;
         if !lasts || reply.length().is_some_and(|n| n > most) {
-            return Ok(false);
+            return Ok((false, 0));
         }
         let mut rest = reply.body(&mut *self).take(most.saturating_add(1));
-        let read = io::copy(&mut rest, &mut io::sink()).map_err(failure)?;
-        Ok(read <= most && self.finish(lasts)?)
+        let read = io::copy(&mut rest, &mut meter::Unseen).map_err(failure)?;
+        Ok((read <= most && self.finish(lasts)?, read))
     }
     /// End a reply after its body, and tell whether the connection is ready
     /// for another request. `lasts` is what the reply said, for HTTP/1.1. Bytes

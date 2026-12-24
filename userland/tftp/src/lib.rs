@@ -79,9 +79,9 @@ impl Client {
                     }
                 };
                 let result = if *verb == b"get" {
-                    bu_tftp::get(&self.remote, src, self.binary, file, None)
+                    bu_tftp::get(&self.remote, src, self.binary, file, None, None)
                 } else {
-                    bu_tftp::put(&self.remote, dest, self.binary, file, None)
+                    bu_tftp::put(&self.remote, dest, self.binary, file, None, None)
                 };
                 if let Err(e) = result {
                     let Some(refused) = e.get_ref().and_then(|d| d.downcast_ref::<Refused>())
