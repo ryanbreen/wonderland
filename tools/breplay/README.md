@@ -7,9 +7,9 @@
 except for chroot on Linux and FreeBSD as described below. It requires
 a trusted, prebuilt command for the host and a trusted suite. It does no
 installation or guest setup. On macOS, the guard checks the suite program's
-Cargo tree and refuses a dependency on libbreenix. It compares the staged
-bytes with the current Cargo artifact before creating aliases or launching
-cases. Keep the checkout and Python 3 available. Use the original debug or
+Cargo tree and refuses a dependency on libbreenix. It has Cargo build the
+program if it is older than its source, and refuses a file that is not Cargo's artifact,
+before it makes the private copy. Keep the checkout and Python 3 available. Use the original debug or
 release path so the guard can select the matching profile and target.
 On macOS, Linux, and FreeBSD the runner builds from Wonderland's
 packages alone; the case runner it shares with btest is
@@ -84,7 +84,9 @@ and pass the path to `find` as usual. The runner copies the sibling executable
 into the private PATH and applies the same native safety checks to both files.
 It also stages `echo` for `xargs`, whose default command is implicit. An alias
 cannot replace the helper. The other sibling binaries use the same staging
-and verification steps. Build the helpers alongside the command as needed.
+and verification steps. On macOS the guard builds a helper that is missing or older than
+its source. Elsewhere build them alongside the command: a run that lacks some names them
+all before it starts.
 
 | Suites | Additional sibling binaries |
 |---|---|
@@ -355,8 +357,8 @@ fixture. Exit 2 means a setup error.
 Missing goldens, timeouts, and comparison differences fail. The diagnostic
 excerpt is limited to 4,096 characters after comparison.
 
-The supervisor uses the suite's case deadlines, a 60-second suite deadline,
-a 1 MiB limit per captured stream, and btest's 64 MiB scratch accounting.
+The supervisor uses the suite's case deadlines, a 1 MiB limit per captured stream, and
+btest's 64 MiB scratch accounting.
 Each case starts with default signal actions and an empty signal mask. A
 runner launched by nohup or from a background shell ignores HUP, INT, or
 QUIT, and the case would otherwise inherit that through exec.

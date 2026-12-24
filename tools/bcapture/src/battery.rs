@@ -9,12 +9,12 @@
 //! `golden/records`, `golden/final.out`, and `golden/ORACLE`, which names the
 //! image ID and each header command's resolved path and package version.
 use crate::container::docker_run;
-use crate::{linux_image, Result};
+use crate::{golden_file, linux_image, Result};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use tempfile::{tempdir_in, NamedTempFile};
+use tempfile::tempdir_in;
 
 /// The names in a battery's `# commands:` ... `# end` block.
 pub(crate) fn header_commands(script: &str) -> Result<Vec<String>> {
@@ -136,11 +136,11 @@ pub(crate) fn capture(dir: &Path) -> Result<()> {
     }
     let mut staged = Vec::new();
     for name in ["records", "final.out"] {
-        let mut file = NamedTempFile::new_in(&golden)?;
+        let mut file = golden_file(&golden)?;
         std::io::copy(&mut fs::File::open(out.path().join(name))?, &mut file)?;
         staged.push((file, name));
     }
-    let mut file = NamedTempFile::new_in(&golden)?;
+    let mut file = golden_file(&golden)?;
     std::io::Write::write_all(&mut file, oracle.as_bytes())?;
     staged.push((file, "ORACLE"));
     for (file, name) in staged {
