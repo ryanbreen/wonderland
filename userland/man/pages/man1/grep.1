@@ -96,6 +96,13 @@ as in the original. A group may be nested 64 deep.
 A search with a back-reference ends with an error when one record takes more
 than 50 million steps, as records of many thousand characters can. The original
 has no such limit.
+.PP
+A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
+the numbers of the characters. The original refuses it in C.UTF-8.
+.PP
+With -E, a ^ or $ with * or ? after it need not match, and such an operator changes
+nothing after \eb, \eB, \e<, or \e>. The original does so for most patterns, and
+differs between locales and with -o. Without -E, \eb, \eB, \e<, and \e> take no such operator.
 .SH EXAMPLE
 .EX
 grep -rin --include='*.rs' TODO src

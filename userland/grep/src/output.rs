@@ -72,19 +72,30 @@ impl Palette {
         p
     }
 
-    pub fn paint(&self, out: &mut impl Write, kind: &str, data: &[u8]) -> io::Result<()> {
-        if let Some(code) = self
-            .codes
-            .get(kind)
-            .filter(|s| !s.is_empty() && !data.is_empty())
-        {
-            let erase = if self.erase { "\x1b[K" } else { "" };
-            write!(out, "\x1b[{code}m{erase}")?;
-            out.write_all(data)?;
-            write!(out, "\x1b[m{erase}")
+    fn code(&self, kind: &str) -> Option<&String> {
+        self.codes.get(kind).filter(|code| !code.is_empty())
+    }
+    fn erase(&self) -> &'static str {
+        if self.erase {
+            "\x1b[K"
         } else {
-            out.write_all(data)
+            ""
         }
+    }
+    fn start(&self, out: &mut impl Write, kind: &str) -> io::Result<()> {
+        match self.code(kind) {
+            Some(code) => write!(out, "\x1b[{code}m{}", self.erase()),
+            None => Ok(()),
+        }
+    }
+
+    pub fn paint(&self, out: &mut impl Write, kind: &str, data: &[u8]) -> io::Result<()> {
+        if data.is_empty() || self.code(kind).is_none() {
+            return out.write_all(data);
+        }
+        self.start(out, kind)?;
+        out.write_all(data)?;
+        write!(out, "\x1b[m{}", self.erase())
     }
 }
 
@@ -174,7 +185,7 @@ impl<W: Write> Output<'_, W> {
 
     pub fn row(&mut self, row: &Row, selected: bool) -> io::Result<()> {
         let o = self.opts;
-        if o.only && (!selected || o.invert || row.hits.is_empty()) {
+        if o.only && !o.invert && (!selected || row.hits.is_empty()) {
             self.previous = row.line;
             return Ok(());
         }
@@ -195,12 +206,16 @@ impl<W: Write> Output<'_, W> {
         self.previous = row.line;
         let kind = if selected { "ms" } else { "mc" };
         if o.only {
+            // Under -v, the lines with a match are the context.
+            if selected && o.invert {
+                return Ok(());
+            }
             for r in &row.hits {
                 if check && std::str::from_utf8(&row.bytes[r.clone()]).is_err() {
                     self.suppressed = true;
                     break;
                 }
-                self.prefix(row, true, r.start)?;
+                self.prefix(row, selected, r.start)?;
                 self.palette.paint(self.out, kind, &row.bytes[r.clone()])?;
                 self.end()?;
             }
@@ -213,18 +228,12 @@ impl<W: Write> Output<'_, W> {
             "cx"
         };
         let mut at = 0;
-        if row.hits.first().is_some_and(|r| r.start == 0) {
-            if let Some(code) = self.palette.codes.get(base).filter(|s| !s.is_empty()) {
-                write!(
-                    self.out,
-                    "\x1b[{code}m{}",
-                    if self.palette.erase { "\x1b[K" } else { "" }
-                )?;
-            }
-        }
-        for r in &row.hits {
-            self.palette
-                .paint(self.out, base, &row.bytes[at..r.start])?;
+        // Matches without a color of their own do not interrupt the line's.
+        let marked = self.palette.code(kind).is_some();
+        for r in row.hits.iter().filter(|r| marked && !r.is_empty()) {
+            // The color of the match takes over without an end in between.
+            self.palette.start(self.out, base)?;
+            self.out.write_all(&row.bytes[at..r.start])?;
             self.palette.paint(self.out, kind, &row.bytes[r.clone()])?;
             at = r.end;
         }

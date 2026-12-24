@@ -407,16 +407,23 @@ impl Parser<'_> {
                 Address::Multiple(n)
             }));
         }
+        if !self.config.posix
+            && matches!(self.peek(), Some(b'+' | b'~'))
+            && self.src.get(self.pos + 1).is_some_and(|c| c.is_ascii_digit())
+        {
+            self.pos += 1;
+            self.number()?;
+            return Err("invalid usage of +N or ~N as first address".into());
+        }
+        let unfinished = |e| unterminated(e, "unterminated address regex");
         let delim = if self.eat(b'/') {
             b'/'
         } else if self.eat(b'\\') {
-            self.take().map_err(|_| "unterminated address regex")?
+            self.delimiter().map_err(unfinished)?
         } else {
             return Ok(None);
         };
-        let source = self
-            .field(delim, true, false)
-            .map_err(|e| unterminated(e, "unterminated address regex"))?;
+        let source = self.field(delim, true, false).map_err(unfinished)?;
         let (mut i, mut m) = (false, false);
         while !self.config.posix {
             self.space();
@@ -445,12 +452,20 @@ impl Parser<'_> {
         }
         Ok(name)
     }
+    /// The character that separates the parts of a command. A newline ends
+    /// the command instead.
+    fn delimiter(&mut self) -> Result<u8> {
+        match self.take() {
+            Ok(b'\n') => {
+                self.pos += usize::from(self.peek().is_some());
+                Err(UNTERMINATED.into())
+            }
+            other => other.map_err(|_| UNTERMINATED.into()),
+        }
+    }
     fn substitute(&mut self) -> Result<Action> {
         let unfinished = |e| unterminated(e, "unterminated `s' command");
-        let delim = self
-            .take()
-            .map_err(|_| UNTERMINATED.into())
-            .map_err(unfinished)?;
+        let delim = self.delimiter().map_err(unfinished)?;
         let source = self.field(delim, true, false).map_err(unfinished)?;
         let replacement = self.field(delim, false, true).map_err(unfinished)?;
         let mut sub = Substitute {
@@ -612,10 +627,7 @@ impl Parser<'_> {
             's' => self.substitute()?,
             'y' => {
                 let unfinished = |e| unterminated(e, "unterminated `y' command");
-                let delim = self
-                    .take()
-                    .map_err(|_| UNTERMINATED.into())
-                    .map_err(unfinished)?;
+                let delim = self.delimiter().map_err(unfinished)?;
                 let from = self.field(delim, false, false).map_err(unfinished)?;
                 let to = self.field(delim, false, false).map_err(unfinished)?;
                 let charset = self.config.charset;

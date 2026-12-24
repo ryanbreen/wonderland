@@ -147,6 +147,9 @@
     {"id": "difference", "argv": ["7", "-", "10"], "source": "gnu"},
     {"id": "c-locale-length", "argv": ["length", {"hex": "c3a9"}], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "c-locale-match", "argv": [{"hex": "c3a9"}, ":", ".*"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "no-locale", "argv": ["substr", "aéb", "2", "2"], "env": {"LC_ALL": ""}, "source": "gnu"}
+    {"id": "no-locale", "argv": ["substr", "aéb", "2", "2"], "env": {"LC_ALL": ""}, "source": "gnu"},
+    {"id": "open-group", "argv": ["(", "1"], "source": "gnu"},
+    {"id": "open-group-word", "argv": ["(", "1", "2"], "source": "gnu"},
+    {"id": "invalid-expressions", "argv": ["ab", ":", "\\(a\\)\\|b\\1"], "source": "gnu"}
   ]
 }

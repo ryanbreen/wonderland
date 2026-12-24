@@ -84,7 +84,8 @@ impl Notes {
         // At the start of a branch, or after what no longer is but has
         // nothing to repeat: an interval that was dropped, or an anchor.
         let (mut start, mut dropped) = (true, false);
-        let mut anchor = false;
+        // The length of an anchor just before.
+        let mut anchor = 0;
         let mut rest = raw;
         while let Some(&byte) = rest.first() {
             if start || dropped {
@@ -107,8 +108,8 @@ impl Notes {
                             self.warn(char::from(byte).encode_utf8(&mut [0; 4]));
                         }
                         self.too_big |= high.is_some_and(|n| n > REPEAT_MAX);
-                        if low == 0 && std::mem::take(&mut anchor) {
-                            out.pop();
+                        if low == 0 {
+                            out.truncate(out.len() - std::mem::take(&mut anchor));
                         }
                         if byte == b'{' {
                             (start, dropped) = (false, true);
@@ -120,9 +121,13 @@ impl Notes {
                 }
             }
             let (this, after) = rest.split_at(symbol(rest));
-            anchor = matches!(byte, b'^' | b'$');
-            start = start && anchor || matches!(byte, b'(' | b'|');
-            dropped = anchor && !start;
+            let anchors = matches!(byte, b'^' | b'$')
+                || matches!(this, [b'\\', b'b' | b'B' | b'<' | b'>' | b'`' | b'\'']);
+            // The original holds a pattern to a \b or a \< whatever follows it.
+            let word = matches!(this, [b'\\', b'b' | b'B' | b'<' | b'>']);
+            anchor = if anchors && !word { this.len() } else { 0 };
+            start = start && anchors || matches!(byte, b'(' | b'|');
+            dropped = anchors && !start;
             out.extend_from_slice(this);
             rest = after;
         }

@@ -23,7 +23,8 @@ Apply editing commands to successive records. Read standard input for - or no FI
                              (* in SUFFIX expands to the file name)
       --follow-symlinks      edit the target of a symbolic link
   -s, --separate             restart numbering and ranges at each file
-  -z, --null-data            split at NUL instead of newline
+  -z, --null-data, --zero-terminated
+                             split at NUL instead of newline
   -u, --unbuffered           minimize read-ahead and flush each output
   -l, --line-length=N        wrap l output at N columns (0 disables)
   -b, --binary               use native byte streams
@@ -45,6 +46,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("sandbox", None, Arg::Flag),
     Spec::new("separate", Some('s'), Arg::Flag),
     Spec::new("null-data", Some('z'), Arg::Flag),
+    Spec::new("zero-terminated", None, Arg::Flag),
     Spec::new("unbuffered", Some('u'), Arg::Flag),
     Spec::new("line-length", Some('l'), Arg::Required),
     Spec::new("binary", Some('b'), Arg::Flag),
@@ -177,7 +179,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             "follow-symlinks" => config.follow = true,
             "separate" => config.separate = true,
-            "null-data" => config.sep = 0,
+            "null-data" | "zero-terminated" => config.sep = 0,
             "unbuffered" => config.unbuffered = true,
             "line-length" => {
                 config.width = std::str::from_utf8(&value)

@@ -25,7 +25,7 @@ Disable automatic printing with -n. Use -E or -r for extended expressions.
 Replace each file. Attach a suffix for a backup. A star in it expands to
 the file name. Request link following to edit the target.
 .TP
-.B \-s, \-z, \-u, \-b
+.B \-s, \-z, \-\-zero\-terminated, \-u, \-b
 Restart ranges for each file, read NUL records, flush promptly or select
 native byte streams.
 .TP
@@ -60,6 +60,12 @@ Where each byte is a character, \eU, \eL, \eu, and \el leave a byte outside
 ASCII as it is. The original can replace it with the byte 255. An expression
 that matches nothing matches between characters, and not inside one as in the
 original.
+.PP
+A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
+the numbers of the characters. The original refuses it in C.UTF-8.
+.PP
+\eb, \eB, \e<, and \e> take no operator such as *. The original accepts one in a
+basic expression, and then finds nothing.
 .SH EXAMPLE
 .EX
 sed -n '2,5p' notes

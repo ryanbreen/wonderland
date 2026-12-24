@@ -231,8 +231,15 @@ impl Parser<'_> {
     fn alternation(&mut self) -> Result<()> {
         let mut start = self.len();
         let mut jumps: Vec<u32> = Vec::new();
+        // A back-reference sees the groups before it in its own branch, and
+        // those before the alternation. What follows sees those of all.
+        let before = self.closed.clone();
         self.branch()?;
+        let mut all = Vec::new();
         while self.at_alt() {
+            let mut own = before.clone();
+            own.resize(self.closed.len(), false);
+            all.push(std::mem::replace(&mut self.closed, own));
             self.i += if self.ere { 1 } else { 2 };
             self.insert(start, Inst::Split(start + 1, PENDING))?;
             self.emit(Inst::Jmp(PENDING))?;
@@ -241,6 +248,11 @@ impl Parser<'_> {
             self.set_inst(start, Inst::Split(start + 1, next));
             start = next;
             self.branch()?;
+        }
+        for closed in all {
+            for (known, one) in self.closed.iter_mut().zip(closed) {
+                *known |= one;
+            }
         }
         let end = self.len();
         for &j in jumps.as_slice() {

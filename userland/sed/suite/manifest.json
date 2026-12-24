@@ -757,6 +757,11 @@
     {"id": "follow-missing", "argv": ["-i", "--follow-symlinks", "s/a/b/", "a", "missing", "c"], "tree": ["a", "c"], "fixture": "follow-missing", "source": "gnu"},
     {"id": "c-locale-dot", "argv": ["s/./x/g"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "c-locale-byte-range", "argv": ["s/[\\x80-\\xff]/?/g"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "c-locale-transliterate", "argv": ["y/é/xy/"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "c-locale-transliterate", "argv": ["y/é/xy/"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "zero-terminated", "argv": ["--zero-terminated", "s/^/x/"], "source": "gnu"},
+    {"id": "plus-first-address", "argv": ["+1p"], "source": "gnu"},
+    {"id": "newline-delimiter", "argv": ["s\na\nb\n"], "source": "gnu"},
+    {"id": "reference-from-other-branch", "argv": ["s/\\(a\\)\\|b\\1/x/g"], "source": "gnu"},
+    {"id": "newline-delimiter-address", "argv": ["\\\na\np"], "source": "gnu"}
   ]
 }

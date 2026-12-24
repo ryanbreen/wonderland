@@ -35,11 +35,7 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
             ..Default::default()
         },
     )
-    .map_err(|e| match e {
-        bu_regex::Error::Parenthesis => "Unmatched ( or \\(",
-        bu_regex::Error::Escape => "Trailing backslash",
-        _ => "Invalid regular expression",
-    })?;
+    .map_err(|e| e.regcomp(pattern))?;
     let spans = re
         .gnu_captures_at_bytes(text, 0)
         .map_err(|_| "regular expression too large")?
@@ -129,8 +125,14 @@ impl<'a> Parser<'a> {
             "+" => self.take()?.into(),
             "(" => {
                 let v = self.expr(1, run)?;
-                if self.args.get(self.pos).is_none_or(|s| s != b")") {
-                    return Err("syntax error: expecting ')'".into());
+                let after = quote(&self.args[self.pos - 1]);
+                match self.args.get(self.pos) {
+                    Some(word) if word == b")" => {}
+                    Some(word) => {
+                        let word = quote(word);
+                        return Err(format!("syntax error: expecting ')' instead of {word}"));
+                    }
+                    None => return Err(format!("syntax error: expecting ')' after {after}")),
                 }
                 self.pos += 1;
                 v
