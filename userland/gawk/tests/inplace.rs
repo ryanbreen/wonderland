@@ -104,6 +104,87 @@ fn the_first_old_file_of_a_run_is_kept() {
 }
 
 #[test]
+fn an_old_file_that_was_there_already_is_kept_too() {
+    let dir = Folder::new("linked");
+    fs::hard_link(dir.0.join("a"), dir.0.join("a.old")).unwrap();
+    let suffix = "inplace::suffix=.old";
+    dir.edit(&["-i", "inplace", "-v", suffix, r#"{print $1 "x"}"#, "a", "a"]);
+    assert_eq!(
+        dir.files(),
+        owned(&[("a", "1x\n2x\n"), ("a.old", "1\n2\n"), ("b", "3\n")])
+    );
+}
+
+#[test]
+fn a_change_of_folder_does_not_change_the_file() {
+    for program in [r#"BEGINFILE {chdir("sub")}"#, r#"{chdir("sub")}"#] {
+        let dir = Folder::new("chdir");
+        let sub = dir.0.join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("a"), "other\n").unwrap();
+        let suffix = "inplace::suffix=.old";
+        let rest = ["-i", "inplace", "-v", suffix, "-e", "{print 0}", "a"];
+        dir.edit(&[&["-l", "filefuncs", "-e", program], &rest[..]].concat());
+        assert_eq!(fs::read(sub.join("a")).unwrap(), b"other\n");
+        fs::remove_dir_all(sub).unwrap();
+        assert_eq!(
+            dir.files(),
+            owned(&[("a", "0\n0\n"), ("a.old", "1\n2\n"), ("b", "3\n")])
+        );
+    }
+}
+
+#[test]
+fn a_file_stays_if_what_was_moved_from_it_cannot_be_written() {
+    // Only Linux has this device, and a limit of the shell does the same.
+    let dir = Folder::new("full");
+    let program = r#"NR == 1 {for (; n < 1000; n++) print > "moved"; next} 1"#;
+    let script = r#"trap "" XFSZ; ulimit -f 1; exec "$0" "$@""#;
+    let mut shell = Command::new("/bin/sh");
+    shell.current_dir(&dir.0).args(["-c", script]);
+    shell.arg(env!("CARGO_BIN_EXE_gawk"));
+    let result = shell
+        .args(["-i", "inplace", program, "a"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        error.contains("fatal: flush to \"moved\" failed"),
+        "{error}"
+    );
+    fs::remove_file(dir.0.join("moved")).unwrap();
+    assert_eq!(dir.files(), owned(&[("a", "1\n2\n"), ("b", "3\n")]));
+}
+
+#[test]
+fn the_library_is_only_in_its_own_folder() {
+    let dir = Folder::new("path");
+    let run = |path: &str, args: &[&str]| {
+        let mut gawk = Command::new(env!("CARGO_BIN_EXE_gawk"));
+        gawk.current_dir(&dir.0).env("AWKPATH", path);
+        gawk.args(args).output().unwrap()
+    };
+    for args in [
+        &["-f", "inplace.awk", "a"][..],
+        &["-i", "inplace", "0", "a"],
+    ] {
+        let result = run("./scripts", args);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let error = String::from_utf8(result.stderr).unwrap();
+        let expected = format!("fatal: cannot open source file `{}'", args[1]);
+        assert!(error.contains(&expected), "{error}");
+    }
+    assert_eq!(dir.files(), owned(&[("a", "1\n2\n"), ("b", "3\n")]));
+    let result = run(
+        "./scripts:/usr/share/awk/",
+        &["-i", "inplace", "{print 0}", "b"],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(dir.files(), owned(&[("a", "1\n2\n"), ("b", "0\n")]));
+}
+
+#[test]
 fn a_suffix_holds_for_the_file_in_front_of_an_assignment() {
     let dir = Folder::new("suffix");
     let program = r#"{print $1 "x"}"#;
@@ -169,8 +250,11 @@ fn a_printed_program_edits_the_same_way() {
     let first = Folder::new("source");
     let text = first.edit(&[&["-o-"], &program[..]].concat());
     fs::write(first.0.join("c"), text).unwrap();
+    // The printed program does not take this for the library.
+    fs::write(first.0.join("inplace.awk"), "BEGIN {exit 1}").unwrap();
     let out = first.edit(&["-f", "c", "a", "b"]);
     fs::remove_file(first.0.join("c")).unwrap();
+    fs::remove_file(first.0.join("inplace.awk")).unwrap();
     let second = Folder::new("printed");
     assert_eq!(second.edit(&[&program[..], &["a", "b"]].concat()), out);
     assert_eq!(out, "front\nend\n");

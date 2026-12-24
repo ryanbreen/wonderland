@@ -10,6 +10,7 @@ use super::{
     vm::{Place, Vm},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
+use std::path::PathBuf;
 use Value::{Arr, Num};
 
 #[derive(Default)]
@@ -18,6 +19,8 @@ pub(super) struct InputFiles {
     opened: bool,
     /// The file last opened.
     path: Vec<u8>,
+    /// Where its name starts, for editing in place.
+    pub(super) folder: PathBuf,
     reader: Option<Reader>,
 }
 
@@ -139,6 +142,9 @@ impl Vm {
             self.globals[FNR as usize] = Num(0.);
             self.globals[ERRNO as usize] = Value::text(why.as_bytes());
             self.input.path.clone_from(&path);
+            if self.cfg.inplace.is_some() {
+                self.input.folder = self.folder()?;
+            }
             let begun = self.hook(self.code.begin_file, "BEGINFILE");
             if matches!(begun, Err(Flow::NextFile | Flow::Exit)) {
                 self.skip_edit()?;

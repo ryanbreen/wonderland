@@ -3,7 +3,7 @@
 use super::{
     builtins,
     cli::Config,
-    modules,
+    inplace, modules,
     parser::{self, Expr, Item, Pattern, Program, Stmt},
     raw,
     report::quoted,
@@ -72,11 +72,12 @@ pub(super) fn source(cfg: &Config, program: &Program, counts: Option<&Counts>) -
         (Pattern::EndFile, "ENDFILE rule(s)"),
         (Pattern::End, "END rule(s)"),
     ];
-    // The rules in front of the library that edits in place stay there.
+    // The rules in front of the library that edits in place stay there. With its
+    // whole name no other file is read when the program runs.
     let library = cfg.inplace;
     for behind in [false, true] {
         if library.is_some() && behind {
-            p.out += &format!("{tab}@include \"inplace\"\n\n");
+            p.out += &format!("{tab}@include \"{}\"\n\n", inplace::LIBRARY);
         }
         for (kind, title) in &order {
             let mut first = true;

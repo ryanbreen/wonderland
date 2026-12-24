@@ -193,7 +193,7 @@ impl Vm {
                 }
                 let file = self.text(&values[0])?;
                 if name == "inplace::begin" {
-                    return self.begin_edit(&file);
+                    return self.begin_edit(&file, self.folder()?);
                 }
                 self.end_edit(&file, &self.text(&values[1])?)
             }

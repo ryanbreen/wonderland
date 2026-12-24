@@ -16,7 +16,8 @@ use super::{
 };
 use bu_sys::ScratchFile;
 use std::{
-    collections::HashSet,
+    collections::HashMap,
+    env,
     fs::{self, File, Permissions},
     io,
     os::{
@@ -50,13 +51,15 @@ pub(super) struct Edits {
     started: Option<(usize, Vec<u8>)>,
     /// The suffix before an assignment among the operands took it away.
     suffix: Vec<u8>,
-    /// The old files kept in this run.
-    kept: HashSet<(u64, u64)>,
+    /// The files that this run wrote, and the older ones that it kept of each.
+    kept: HashMap<Identity, Vec<Identity>>,
     /// How many names of new files were tried.
     names: usize,
 }
 
 struct Edit {
+    /// Where the names start, whatever folder is the current one later.
+    folder: PathBuf,
     new: ScratchFile,
     file: File,
     /// Where standard output went before.
@@ -67,7 +70,10 @@ fn path(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
 }
 
-fn identity(file: &Path) -> io::Result<(u64, u64)> {
+/// The device and the inode.
+type Identity = (u64, u64);
+
+fn identity(file: &Path) -> io::Result<Identity> {
     let data = fs::symlink_metadata(file)?;
     Ok((data.dev(), data.ino()))
 }
@@ -89,8 +95,8 @@ impl Edits {
         }
     }
     /// Give FILE the name BACKUP too. A file that has it already is replaced
-    /// at once, unless it is what this run started from.
-    fn keep(&mut self, file: &Path, backup: &Path) -> io::Result<()> {
+    /// at once, unless it is one of those that this run KEPT of FILE.
+    fn keep(&mut self, file: &Path, backup: &Path, kept: &mut Vec<Identity>) -> io::Result<()> {
         let id = identity(file)?;
         if let Err(e) = fs::hard_link(file, backup) {
             let there = fs::symlink_metadata(backup);
@@ -98,21 +104,35 @@ impl Edits {
                 return Err(e);
             }
             let old = identity(backup)?;
-            if old == id || self.kept.contains(&old) {
+            if kept.contains(&old) {
                 return Ok(());
             }
-            let link = self.name(backup);
-            fs::hard_link(file, &link)?;
-            fs::rename(&link, backup).inspect_err(|_| {
-                let _ = fs::remove_file(&link);
-            })?;
+            if old != id {
+                let link = self.name(backup);
+                fs::hard_link(file, &link)?;
+                fs::rename(&link, backup).inspect_err(|_| {
+                    let _ = fs::remove_file(&link);
+                })?;
+            }
         }
-        self.kept.insert(id);
+        kept.push(id);
         Ok(())
     }
 }
 
 impl Vm {
+    /// The folder where names start now, if the program can change it later.
+    /// Only chdir() does that, and without it a name works as it is.
+    pub(super) fn folder(&self) -> Res<PathBuf> {
+        if !self.cfg.modules.iter().any(|m| m == "filefuncs") {
+            return Ok(PathBuf::new());
+        }
+        env::current_dir().map_err(|e| {
+            let why = reason(&e);
+            format!("inplace::begin: cannot find the current folder ({why})").into()
+        })
+    }
+
     /// Let the output replace the file that starts, unless the program has
     /// turned this off.
     pub(super) fn start_edit(&mut self) -> Res<()> {
@@ -122,12 +142,14 @@ impl Vm {
         // A rule can change FILENAME, but not which file is read.
         let (index, name) = self.input.current();
         let name = name.to_vec();
-        let regular = fs::metadata(path(&name)).is_ok_and(|m| m.is_file());
-        if regular && File::open(path(&name)).is_err() {
+        let folder = self.input.folder.clone();
+        let file = folder.join(path(&name));
+        let regular = fs::metadata(&file).is_ok_and(|m| m.is_file());
+        if regular && File::open(&file).is_err() {
             // The message is up to whoever wants to read it.
             return Ok(());
         }
-        self.begin_edit(&name)?;
+        self.begin_edit(&name, folder)?;
         if name != b"-" {
             self.edits.started = Some((index, name));
         }
@@ -188,8 +210,8 @@ impl Vm {
         }
     }
 
-    /// Send standard output to a new file, which is to replace NAME.
-    pub(super) fn begin_edit(&mut self, name: &[u8]) -> Res<Value> {
+    /// Send standard output to a new file, which is to replace NAME in FOLDER.
+    pub(super) fn begin_edit(&mut self, name: &[u8], folder: PathBuf) -> Res<Value> {
         if self.edits.active.is_some() {
             return Err("inplace::begin: in-place editing already active".into());
         }
@@ -201,7 +223,7 @@ impl Vm {
             ));
             return Ok(failed);
         }
-        let file = path(name);
+        let file = &folder.join(path(name));
         let data = match fs::metadata(file) {
             Ok(data) => data,
             Err(e) => return Ok(self.refused("stat", name, &e)),
@@ -237,6 +259,7 @@ impl Vm {
             .map_err(|e| fatal("set the mode for", e))?;
         let stdout = self.streams.redirect(&output)?;
         self.edits.active = Some(Edit {
+            folder,
             new,
             file: output,
             stdout,
@@ -252,24 +275,33 @@ impl Vm {
     }
 
     /// Give standard output back, and the new file the name NAME. The old one
-    /// gets the name with SUFFIX if there is one.
+    /// gets the name with SUFFIX if there is one. What the program printed to
+    /// other files is written first, because it can come from the old one.
     pub(super) fn end_edit(&mut self, name: &[u8], suffix: &[u8]) -> Res<Value> {
         let Some(edit) = self.edits.active.take() else {
             self.warn("inplace::end: in-place editing not active");
             return Ok(Value::Num(0.));
         };
         self.streams.restore(&edit.stdout)?;
+        self.streams.flush_files()?;
         let shown = name.diagnostic();
+        let file = edit.folder.join(path(name));
+        let before = identity(&file).ok().and_then(|id| self.edits.kept.get(&id));
+        let mut kept = before.cloned().unwrap_or_default();
         if !suffix.is_empty() {
             let backup = [name, suffix].concat();
-            self.edits.keep(path(name), path(&backup)).map_err(|e| {
+            let old = edit.folder.join(path(&backup));
+            self.edits.keep(&file, &old, &mut kept).map_err(|e| {
                 let (backup, why) = (backup.diagnostic(), reason(&e));
                 format!("inplace::end: link(`{shown}', `{backup}') failed ({why})")
             })?;
         }
-        fs::rename(edit.new.path(), path(name))
+        fs::rename(edit.new.path(), &file)
             .map_err(|e| format!("inplace::end: cannot replace `{shown}' ({})", reason(&e)))?;
         edit.new.keep()?;
+        if let Ok(data) = edit.file.metadata() {
+            self.edits.kept.insert((data.dev(), data.ino()), kept);
+        }
         Ok(Value::Num(0.))
     }
 }

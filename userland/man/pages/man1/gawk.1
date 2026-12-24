@@ -168,7 +168,12 @@ inplace::enable=0 also works with \-v and in a BEGIN rule in front of the
 library. The original edits the files all the same.
 .IP \(bu 2
 The file that changes is the one that is read, even if a rule gives FILENAME
-another value. The original replaces the file with that name.
+another value or goes to another folder with chdir(). The original replaces the
+file with that name there.
+.IP \(bu 2
+What the program printed to other files is written before the new file takes the
+name. If that fails, as on a full disk, the file keeps its old contents. The
+original has replaced it by then.
 .PP
 A file called inplace or inplace.awk in a folder of AWKPATH, which starts with
 the current folder, is read instead of this library. Use

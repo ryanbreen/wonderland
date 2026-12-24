@@ -668,6 +668,15 @@ impl Streams {
         }
         Ok(if found { 0 } else { -1 })
     }
+    /// Write out what was printed to files.
+    pub(super) fn flush_files(&mut self) -> Res<()> {
+        for c in self.open.iter_mut().filter(|c| c.kind == Kind::Output) {
+            if let Some(out) = &mut c.output {
+                out.flush().map_err(unwritten("flush to", &c.path))?;
+            }
+        }
+        Ok(())
+    }
     pub(super) fn system(&mut self, cmd: &[u8]) -> Res<i32> {
         self.flush(b"")?;
         if cmd.is_empty() {

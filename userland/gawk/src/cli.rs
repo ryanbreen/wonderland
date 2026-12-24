@@ -272,6 +272,8 @@ struct Sources {
     lines: Vec<(usize, usize)>,
 }
 
+/// Find a source in the folders of AWKPATH. Without one the result is empty,
+/// which no file is called.
 fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     if name.as_bytes().contains(&b'/') {
         return PathBuf::from(name);
@@ -286,12 +288,13 @@ fn locate(name: &OsStr, traditional: bool) -> PathBuf {
             file.push(suffix);
             let path = dir.join(file);
             // A pipe can hold a program, and reading a directory says what is wrong.
-            if path.exists() {
+            // The library for editing in place is always there.
+            if path.exists() || path == Path::new(inplace::LIBRARY) {
                 return path;
             }
         }
     }
-    Path::new("/usr/share/awk").join(name)
+    PathBuf::new()
 }
 
 fn load_error(module: &[u8]) -> Vec<u8> {
