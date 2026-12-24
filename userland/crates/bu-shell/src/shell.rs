@@ -262,6 +262,9 @@ pub struct Shell {
     pub from_stdin: bool,
     /// How many times a trace repeats the first character of `PS4`.
     pub levels: usize,
+    /// Whether this is a command substitution, which does not say how its
+    /// commands died.
+    pub captured: bool,
     /// The `OPTIND` that `getopts` left, and its place within a word.
     pub getopts: (Bytes, usize),
     stack: (usize, usize),
@@ -342,6 +345,7 @@ impl Shell {
             from_string: false,
             from_stdin: false,
             levels: 0,
+            captured: false,
             getopts: (Vec::new(), 0),
             stack: (stack_address(), stack / 4 * 3),
         }
@@ -455,6 +459,7 @@ impl Shell {
         };
         self.set_default("IFS", b" \t\n");
         self.set_default("OPTIND", b"1");
+        self.variable(b"OPTIND").integer = self.bash;
         if !self.variables.contains_key(&b"PATH"[..]) {
             // That of bash has the current directory too, where anyone could
             // have put a program.
@@ -532,6 +537,11 @@ impl Shell {
 
     /// Write a message to standard error, naming the script and line.
     pub fn error(&self, message: &[u8]) {
+        self.error_text(&self.located(message));
+    }
+
+    /// A message with the name of the script and the line.
+    pub fn located(&self, message: &[u8]) -> Bytes {
         let mut text = self.source.clone();
         if !self.session {
             text.extend(format!(": line {}", self.line).as_bytes());
@@ -539,7 +549,7 @@ impl Shell {
         text.extend(b": ");
         text.extend(message);
         text.push(b'\n');
-        self.error_text(&text);
+        text
     }
 
     pub fn error_text(&self, text: &[u8]) {
@@ -570,13 +580,19 @@ impl Shell {
         }
         text.extend(words);
         text.push(b'\n');
+        self.outer_error_text(&text);
+        Ok(())
+    }
+
+    /// Write to the standard error that the command itself does not have, if
+    /// it has redirections.
+    pub fn outer_error_text(&self, text: &[u8]) {
         let own = self.trace_scope.and_then(|scope| self.saved.get(scope..));
         match own.and_then(|own| own.iter().find(|saved| saved.fd == 2)) {
             // As in `error_text`, a failure cannot be reported.
-            Some(Saved { copy, .. }) => drop(copy.map(|copy| write_all(copy, &text))),
-            None => self.error_text(&text),
+            Some(Saved { copy, .. }) => drop(copy.map(|copy| write_all(copy, text))),
+            None => self.error_text(text),
         }
-        Ok(())
     }
 
     pub fn trace_words(&mut self, words: &[Bytes]) -> Flow {

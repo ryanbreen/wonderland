@@ -380,10 +380,12 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         let start = self.input.pos;
         let and_or = self.and_or()?;
-        let text = if and_or.rest.is_empty() {
-            and_or.first.text.clone()
+        let first = &and_or.first;
+        let plain = !self.dialect.bash || !first.bang && first.timed.is_none();
+        let text = if and_or.rest.is_empty() && plain {
+            first.text.clone()
         } else {
-            first_line(self.input.slice(start))
+            self.job_text(start)
         };
         self.skip_blank();
         let operator = self.operator();
@@ -444,9 +446,20 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The source since `start`, for messages about the job. That of bash is
+    /// the whole command in a layout of its own, which only a message makes.
+    fn job_text(&self, start: usize) -> Rc<[u8]> {
+        let source = self.input.slice(start);
+        if self.dialect.bash {
+            source.trim_ascii().into()
+        } else {
+            first_line(source)
+        }
+    }
+
     fn pipeline(&mut self) -> Parsed<Pipeline> {
         self.skip_blank();
-        let start = self.input.pos;
+        let mut start = self.input.pos;
         self.aliases();
         let mut bang = false;
         let mut timed = None;
@@ -465,6 +478,9 @@ impl<'a> Parser<'a> {
             }
         }
         self.skip_blank();
+        if self.dialect.bash {
+            start = self.input.pos;
+        }
         // bash allows both words alone.
         let alone = self.dialect.bash
             && (bang || timed.is_some())
@@ -503,7 +519,7 @@ impl<'a> Parser<'a> {
             bang,
             timed,
             commands,
-            text: first_line(self.input.slice(start)),
+            text: self.job_text(start),
         })
     }
 

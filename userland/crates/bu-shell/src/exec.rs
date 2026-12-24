@@ -455,6 +455,7 @@ impl Shell {
                     self.set_option(Opt::ErrExit as usize, false);
                 }
                 self.levels += 1;
+                self.captured = true;
                 let _ = sys::replace(writer.as_raw_fd(), 1);
                 drop(writer);
                 self.finish_child(|shell| match list.only_reads() {
@@ -529,6 +530,12 @@ impl Shell {
         }
         let scope = self.saved.len();
         let result = match self.redirect(&command.redirects) {
+            Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
+                let outer = self.trace_scope.replace(scope);
+                let result = self.compound(command, false);
+                self.trace_scope = outer;
+                result
+            }
             Ok(true) => self.compound(command, false),
             Ok(false) => {
                 self.status = FAILURE.into();
@@ -1174,7 +1181,10 @@ impl Shell {
             }
             Run::File => {
                 let found = self.look_up(&words[0]);
-                self.external(words, later, found, tail)
+                let outer = self.trace_scope.replace(scope);
+                let result = self.external(words, later, found, tail);
+                self.trace_scope = outer;
+                result
             }
         }
     }
@@ -1446,7 +1456,7 @@ fn read_nothing() {
 impl Shell {
     fn numbered(&self, words: &[Bytes]) -> Bytes {
         let charset = self.charset();
-        let digits = words.len().to_string().len();
+        let mut digits = words.len().to_string().len();
         let width = |word: &Bytes| charset.units(word).count();
         let longest = words.iter().map(width).max().unwrap_or(0) + digits + 2;
         let columns = self.value(b"COLUMNS");
@@ -1459,9 +1469,12 @@ impl Shell {
             rows = words.len();
         }
         let mut text = Vec::new();
+        let widest = std::mem::replace(&mut digits, rows.to_string().len());
         for row in 0..rows {
             let mut place = 0;
             let mut end = 0;
+            // The first column is only as wide as its own numbers.
+            let mut digits = digits;
             for (i, word) in words.iter().enumerate().skip(row).step_by(rows) {
                 while end > 0 && end < place {
                     // As far as the next column, in tabs where they fit.
@@ -1478,6 +1491,7 @@ impl Shell {
                 text.extend(word);
                 end = place + digits + 2 + width(word);
                 place += longest + 2;
+                digits = widest;
             }
             text.push(b'\n');
         }

@@ -73,6 +73,15 @@ impl State {
 
 /// How a signal ended a command, in words.
 fn death(status: ExitStatus) -> String {
+    let core = if status.core_dumped() {
+        " (core dumped)"
+    } else {
+        ""
+    };
+    signal_text(status) + core
+}
+
+fn signal_text(status: ExitStatus) -> String {
     let signal = status.signal().and_then(Signal::from_number);
     let range = signal::real_time();
     if let Some(number) = status.signal().filter(|n| range.contains(n)) {
@@ -97,12 +106,7 @@ fn death(status: ExitStatus) -> String {
         Some(signal) => signal.name(),
         None => "Unknown signal",
     };
-    let core = if status.core_dumped() {
-        " (core dumped)"
-    } else {
-        ""
-    };
-    format!("{name}{core}")
+    name.into()
 }
 
 struct Process {
@@ -326,13 +330,17 @@ impl Jobs {
         !self.inherited && self.list.iter().any(stopped)
     }
 
-    fn line(&self, job: &Job, long: bool) -> Bytes {
+    fn mark(&self, job: &Job) -> char {
         let [current, previous] = self.order();
-        let mark = match Some(job.number) {
+        match Some(job.number) {
             number if number == current => '+',
             number if number == previous => '-',
             _ => ' ',
-        };
+        }
+    }
+
+    fn line(&self, job: &Job, long: bool) -> Bytes {
+        let mark = self.mark(job);
         let id = if long {
             format!("{} ", job.group.unwrap_or(job.leader()))
         } else {
@@ -611,8 +619,74 @@ impl Shell {
         }
     }
 
+    /// The line about a job, or with `long` one for each of its processes.
+    fn job_line(&self, job: &Job, long: bool) -> Bytes {
+        if !self.bash {
+            return self.jobs.line(job, long);
+        }
+        let start = format!("[{}]{} ", job.number, self.jobs.mark(job));
+        let ends = if job.state() == State::Running { &b" &"[..] } else { b"" };
+        let commands = self.job_commands(&job.text, job.processes.len());
+        let text = if long {
+            table(job, &commands)
+        } else {
+            let state = described(job.state());
+            [b" ", state.as_bytes(), &commands.join(&b" | "[..])].concat()
+        };
+        [start.as_bytes(), &text, ends, b"\n"].concat()
+    }
+
+    /// Say how a job of bash died, as its last command did. SIGTERM and a
+    /// signal with a trap have a shorter message.
+    fn report_job(&self, job: &Job) {
+        let State::Ended(Some(status)) = job.state() else {
+            return;
+        };
+        let Some(signal) = status.signal() else {
+            return;
+        };
+        if self.captured || [Signal::INT, Signal::PIPE].map(Signal::number).contains(&signal) {
+            return;
+        }
+        let text = if signal == SIGTERM || self.traps.has(signal) {
+            format!("{}\n", death(status)).into_bytes()
+        } else {
+            let commands = self.job_commands(&job.text, job.processes.len());
+            self.located(&table(job, &commands))
+        };
+        self.outer_error_text(&text);
+    }
+
+    /// Say which jobs of a script of bash a signal ended in the meantime.
+    pub fn announce_deaths(&mut self) {
+        if self.jobs.list.is_empty() || !self.bash || self.interactive || self.jobs.inherited {
+            return;
+        }
+        self.poll_jobs();
+        for index in (0..self.jobs.list.len()).rev() {
+            let job = &self.jobs.list[index];
+            let State::Ended(Some(status)) = job.state() else {
+                continue;
+            };
+            if status.signal().is_none() || job.hidden {
+                continue;
+            }
+            if status.signal() != Some(SIGTERM) {
+                self.report_job(job);
+            }
+            // From now on it is a job only to `wait`.
+            let mut job = self.jobs.remove(index);
+            job.hidden = true;
+            job.number = 0;
+            self.jobs.add(job);
+        }
+    }
+
     /// Say how a command died, except by the signals that end one quietly.
     fn report_death(&self, state: State) {
+        if self.bash {
+            return;
+        }
         let State::Ended(Some(status)) = state else {
             return;
         };
@@ -645,13 +719,16 @@ impl Shell {
             }
         }
         self.take_terminal(&mut job);
+        if self.bash {
+            self.report_job(&job);
+        }
         let state = job.state();
         self.status = state.status();
         if let State::Stopped(_) = state {
             let number = self.jobs.add(job);
             if self.interactive {
                 let job = self.jobs.index(number).map(|i| &self.jobs.list[i]);
-                let line = job.map(|job| self.jobs.line(job, false));
+                let line = job.map(|job| self.job_line(job, false));
                 self.error_text(&[b"\n", &line.unwrap_or_default()[..]].concat());
             } else {
                 self.check()?;
@@ -668,6 +745,7 @@ impl Shell {
                 return Err(Unwind::Interrupt);
             }
         }
+        self.announce_deaths();
         Ok(job.statuses())
     }
 
@@ -772,7 +850,7 @@ impl Shell {
         let mut text = Vec::new();
         for job in self.jobs.list.iter().filter(|job| job.changed && !job.hidden) {
             if job.state() != State::Running {
-                text.extend(self.jobs.line(job, false));
+                text.extend(self.job_line(job, false));
             }
         }
         for job in &mut self.jobs.list {
@@ -833,16 +911,65 @@ impl Shell {
     }
 }
 
+/// How a job or a process is, in a column of its own.
+fn described(state: State) -> String {
+    let (text, after) = match state {
+        State::Ended(Some(status)) if status.signal().is_some() => {
+            let core = if status.core_dumped() { "(core dumped) " } else { "" };
+            (signal_text(status), core)
+        }
+        State::Ended(_) if state.status() != 0 => (format!("Exit {}", state.status()), ""),
+        _ => (state.text(), ""),
+    };
+    format!("{text:<23} {after}")
+}
+
+/// The processes of a job with their commands, one in each line. One that is
+/// like the one before it does not repeat how it is.
+fn table(job: &Job, commands: &[Bytes]) -> Bytes {
+    let mut text = Vec::new();
+    let mut last = None;
+    for (i, process) in job.processes.iter().enumerate() {
+        let state = if last.replace(process.state) == Some(process.state) {
+            " ".repeat(22)
+        } else {
+            described(process.state)
+        };
+        let start = if i == 0 { "" } else { "\n     " };
+        text.extend(format!("{start}{:>5} {state}", process.pid).bytes());
+        if let Some(command) = commands.get(i) {
+            text.extend_from_slice(if i == 0 { b"" } else { b"| " });
+            text.extend(command);
+        }
+    }
+    text
+}
+
 pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (letters, ids) = match letters(shell, args, b"lp", "[-lp] [job_id ...]") {
+    let (known, synopsis) = if shell.bash {
+        (&b"lnprs"[..], "[-lnprs] [jobspec ...]")
+    } else {
+        (&b"lp"[..], "[-lp] [job_id ...]")
+    };
+    let (letters, ids) = match letters(shell, args, known, synopsis) {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
+    let has = |letter| letters.contains(&letter);
+    let wanted = |job: &Job| {
+        let state = job.state();
+        (!has(b'r') || state == State::Running)
+            && (!has(b's') || matches!(state, State::Stopped(_)))
+            && (!has(b'n') || job.changed)
+    };
+    let letters: Vec<_> = letters.iter().copied().filter(|b| b"lp".contains(b)).collect();
+    shell.announce_deaths();
     shell.poll_jobs();
     let mut status = 0;
     let mut chosen = Vec::new();
     if ids.is_empty() {
-        chosen.extend((0..shell.jobs.list.len()).filter(|&i| !shell.jobs.list[i].hidden));
+        let shown = |job: &Job| !job.hidden && wanted(job);
+        chosen.extend((0..shell.jobs.list.len()).filter(|&i| shown(&shell.jobs.list[i])));
     }
     for id in ids {
         match shell.find_job("jobs", id) {
@@ -855,7 +982,7 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let job = &shell.jobs.list[index];
         text.extend(match letters.last() {
             Some(b'p') => format!("{}\n", job.group.unwrap_or(job.leader())).into_bytes(),
-            letter => shell.jobs.line(job, letter.is_some()),
+            letter => shell.job_line(job, letter.is_some()),
         });
     }
     status = write_out(shell, b"jobs", &text)?.max(status);
@@ -989,12 +1116,16 @@ impl Shell {
                 return Err(self.traps.ending_wait().unwrap_or(0));
             };
             // Ending a background command with SIGTERM is routine.
-            if !matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM)) {
+            let routine = matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
+            if !routine {
                 self.report_death(state);
             }
             let job = &mut self.jobs.list[index];
             job.processes[process].state = state;
             job.changed |= matches!(state, State::Stopped(_));
+            if self.bash && !self.interactive && !routine && self.jobs.list[index].ended() {
+                self.report_job(&self.jobs.list[index]);
+            }
         }
     }
 }

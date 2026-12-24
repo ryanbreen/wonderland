@@ -43,7 +43,8 @@ struct Printer {
     /// Whether the next semicolon has only a newline, after a body that took
     /// the place of another separator.
     skips: bool,
-    /// Whether the commands are those of a function.
+    /// Whether the commands are those of a function, where each one has a
+    /// line of its own.
     inside: bool,
 }
 
@@ -88,7 +89,8 @@ impl Printer {
         }
     }
 
-    /// Commands on lines of their own, the last one without a semicolon.
+    /// Commands on lines of their own in a function, and in one line outside.
+    /// The last one has no semicolon.
     fn list(&mut self, list: &List) {
         let last = list.0.len().saturating_sub(1);
         for (i, item) in list.0.iter().enumerate() {
@@ -98,7 +100,11 @@ impl Printer {
             } else if i < last {
                 self.skips |= i == 0 && !self.bodies.is_empty();
                 self.end(";");
-                self.newline();
+                if self.inside {
+                    self.newline();
+                } else if !self.out.ends_with(b"\n") {
+                    self.put(" ");
+                }
             } else {
                 self.end("");
             }
@@ -251,7 +257,10 @@ impl Printer {
                 self.block(body, true);
                 self.put("done");
             }
-            Kind::Function { name, body, .. } => self.function(name, body),
+            Kind::Function { name, body, .. } => {
+                self.put("function ");
+                self.function(name, body);
+            }
         }
         for redirect in &command.redirects {
             self.separate(start);
@@ -304,8 +313,17 @@ impl Printer {
 
     fn braces(&mut self, list: &List) {
         self.put("{ ");
-        self.block(list, false);
-        self.put("}");
+        if self.inside {
+            self.block(list, false);
+            return self.put("}");
+        }
+        self.list(list);
+        let background = list.0.last().is_some_and(|item| item.background);
+        self.put(match (background, self.out.ends_with(b"\n")) {
+            (true, _) => " }",
+            (_, true) => "}",
+            _ => "; }",
+        });
     }
 
     fn do_group(&mut self, body: &List) {
@@ -362,9 +380,8 @@ impl Printer {
         });
     }
 
-    /// The definition of a function. One inside another has the keyword.
+    /// The definition of a function, without the keyword.
     fn function(&mut self, name: &[u8], body: &Command) {
-        self.put(if self.inside { "function " } else { "" });
         self.out.extend(name);
         self.put(" () ");
         self.newline();
@@ -532,6 +549,27 @@ impl Shell {
         };
         self.functions.insert(name.to_vec(), function);
         true
+    }
+
+    /// The text of each process of a job of bash, which has `count` of them.
+    pub fn job_commands(&self, source: &[u8], count: usize) -> Vec<Bytes> {
+        let Some(list) = parse([source, b"\n"].concat(), self.dialect()) else {
+            return vec![source.to_vec()];
+        };
+        if let [item] = &list.0[..] {
+            let first = &item.and_or.first;
+            if item.and_or.rest.is_empty() && first.commands.len() == count && !first.bang {
+                let commands = first.commands.iter().map(|command| {
+                    let mut printer = Printer::default();
+                    printer.command(command);
+                    printer.out
+                });
+                return commands.collect();
+            }
+        }
+        let mut printer = Printer::default();
+        printer.list(&list);
+        vec![printer.out]
     }
 
     /// The command that runs, for `BASH_COMMAND`.
