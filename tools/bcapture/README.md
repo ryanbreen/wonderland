@@ -51,6 +51,30 @@ and then run them, so for bash alone the scratch copy permits execution.
 psh follows POSIX where bash differs, and those cases are manual. See the
 [suite's README](../../userland/psh/suite/README.md).
 
+## One container for each run
+
+bcapture starts one container and runs all of the suite's cases in it, because a new container
+costs Docker far more processor time than most cases do. Each case still gets what a new
+container would give it (`src/cases.sh` and `src/case.sh`):
+
+- its own mount, process, IPC, host name, network, and control group namespaces, so that no
+  process, shared memory, or changed limit stays for the next case;
+- a new `/tmp`, `/work`, `/dev`, `/proc`, and `/sys`, over the image's read-only root;
+- at most 16 processes, no-new-privileges, and none of the capabilities that the container has
+  for making all this, unless the case asks for one of those listed below;
+- Docker's default filter of system calls. The container may administer, for which Docker opens
+  its filter, so each case gets a filter that closes it again.
+
+The older images of `--debian` have no tool that can load that filter, and an image for another
+architecture runs in an emulator that cannot. Their cases have the rest.
+
+A case that is still running at its limit is killed, and the error names it. The container ends
+when bcapture does, also when bcapture is killed, and Docker then removes it.
+
+Some captures need containers of their own. The cases of a private network (below) change the
+network and its kernel settings, so each of those fixtures has one, or two if it changes the
+network. A battery has one for its two runs, and one that looks up its commands' packages.
+
 ## Loopback fixtures
 
 Build the example `bcapture-peer` of `bu-fixture` like the PTY example below, with
@@ -63,7 +87,7 @@ Comparison expands them to their exact numeric values.
 ## Private networks
 
 ip and ss show and change the kernel's network, so their cases run in a network of
-their own. The container has no network but the one its fixture sets up, and
+their own, in a container of their own. It has no network but the one its fixture sets up, and
 NET_ADMIN and NET_RAW reach only that. Nothing touches the host's interfaces.
 
 - A fixture with a `network.sh` sets up a network that all of its cases look at.
@@ -171,8 +195,8 @@ oracle. Use trusted cases with relative fixture operands. Avoid destructive
 commands.
 
 For older captures, `bcapture --debian userland/<program>/suite` remains available.
-Docker runs the pinned Debian bookworm-slim image with a read-only
-fixture mount and networking disabled. Each command works on a writable
+Docker runs the pinned Debian bookworm-slim image, also one container for each run. The fixture
+is mounted read-only, and networking is disabled. Each command works on a writable
 tmpfs copy with a private `/tmp`. Both backends reject diagnostics
 reporting operation denials, read-only filesystems or failed command
 launches. Write such expectations manually. Exit codes above 123 are
@@ -195,7 +219,7 @@ For a closed-stdout case the container wrapper reopens stdout read-only,
 as btest and breplay do, so the reference's writes fail with EBADF.
 Scripted PTY cases cannot close stdout.
 
-The Linux container drops Docker's default capabilities. A `BTEST_ROOT` case of su,
+A case has none of Docker's default capabilities. A `BTEST_ROOT` case of su,
 runuser, sudo, sudoedit, visudo, login, or sulogin gets SETUID, SETGID, and
 AUDIT_WRITE back, a private `/run`, and the host name `localhost`, so the
 reference can change identity, keep sudo's records, and resolve its own
@@ -208,7 +232,7 @@ which FIFREEZE and FITHAW need. A `BTEST_ROOT` case of unshare or nsenter gets
 SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0
 (user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, one of chroot gets
 SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets SETPCAP, SETUID, and
-SETGID. Root cases of other commands keep the dropped set. setarch's cases run without Docker's default seccomp profile,
+SETGID. Root cases of other commands keep the dropped set. setarch's container and cases run without Docker's default seccomp profile,
 which refuses most personality(2) values. losetup's cases see an empty
 `/sys/block`, because the Docker host's loop devices are not the container's.
 A `BTEST_UNPRIVILEGED` case, or any case of telinit, runs the reference as user and group 65534
