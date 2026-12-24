@@ -11,7 +11,7 @@ use bu_regex::Regex;
 use bu_time::{Timestamp, Zone};
 use bu_walk::Follow;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
     fs::{self, Metadata},
@@ -22,11 +22,16 @@ use std::{
     },
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::OnceLock,
     time::SystemTime,
 };
 use std::{fs::File, os::fd::AsFd, rc::Rc};
 
-const DIAG: Diagnostics = Diagnostics("find");
+/// The name before each message, for a program that searches with this one.
+static NAME: OnceLock<&'static str> = OnceLock::new();
+fn diag() -> Diagnostics<'static> {
+    Diagnostics(NAME.get().copied().unwrap_or("find"))
+}
 const HELP: &str = "Usage: find [-H|-L|-P] [-O0..3] [-D categories] [PATH...] [EXPRESSION]
 Visit each starting point (default .) and its descendants. Print matches
 unless an output, execution or deletion action is present.
@@ -78,6 +83,8 @@ struct State<'a> {
     prune: bool,
     tested: usize,
     matched: usize,
+    /// The type of the file system on each device so far.
+    kinds: HashMap<u64, OsString>,
 }
 impl State<'_> {
     fn origin(&self) -> io::Result<&File> {
@@ -90,7 +97,7 @@ impl State<'_> {
 
     fn error(&mut self, path: &Path, error: io::Error) {
         self.failed = true;
-        DIAG.error(
+        diag().error(
             format!(
                 "{}: {}",
                 path.to_str().map_or_else(
@@ -433,7 +440,14 @@ impl Expr {
             Self::Access(mode) => {
                 bu_sys::check_access(e.leaf.as_os_str().as_bytes(), *mode).is_ok()
             }
-            Self::Filesystem(name) => e.filesystem() == *name,
+            Self::Filesystem(name) => {
+                // A device has one file system. A rejected type often comes with others.
+                let kind = s
+                    .kinds
+                    .entry(e.meta.dev())
+                    .or_insert_with(|| e.filesystem());
+                *kind == *name
+            }
             Self::Same(dev, ino) => m.dev() == *dev && m.ino() == *ino,
             Self::Newer(k, t) => stamp(m, *k).is_some_and(|a| a > *t),
             Self::Age(k, n, base, unit) => {
@@ -483,7 +497,7 @@ impl Expr {
                             bu_diag::file_error(&err)
                         };
                         let name = e.path.as_os_str().as_bytes().diagnostic();
-                        DIAG.error(format!("cannot delete ‘{name}’: {message}"), 1);
+                        diag().error(format!("cannot delete ‘{name}’: {message}"), 1);
                         s.failed = true;
                         false
                     }
@@ -641,6 +655,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         prune: false,
         tested: 0,
         matched: 0,
+        kinds: HashMap::new(),
         quit: false,
     };
     let terminal = bu_sys::isatty_fd(1);
@@ -650,13 +665,13 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
             Ok(input) => Some(input),
             Err(e) if file == "-" => {
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("‘(standard input)’: read error: {reason}"), 1);
+                diag().error(format!("‘(standard input)’: read error: {reason}"), 1);
                 return Ok(false);
             }
             Err(e) => {
                 let name = file.as_bytes().diagnostic();
                 let reason = bu_diag::file_error(&e);
-                DIAG.error(format!("cannot open ‘{name}’ for reading: {reason}"), 1);
+                diag().error(format!("cannot open ‘{name}’ for reading: {reason}"), 1);
                 return Ok(false);
             }
         },
@@ -676,7 +691,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 Ok(_) => {}
                 Err(e) => {
                     let reason = bu_diag::file_error(&e);
-                    DIAG.error(format!("‘{label}’: read error: {reason}"), 1);
+                    diag().error(format!("‘{label}’: read error: {reason}"), 1);
                     s.failed = true;
                     break;
                 }
@@ -686,7 +701,10 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.pop();
             }
             if bytes.is_empty() {
-                DIAG.error(format!("‘{label}’:{record}: invalid zero-length file name"), 1);
+                diag().error(
+                    format!("‘{label}’:{record}: invalid zero-length file name"),
+                    1,
+                );
                 s.failed = true;
                 continue;
             }
@@ -883,15 +901,35 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
     expr.finish(&mut s)?;
     Ok(!s.failed)
 }
+
+/// Search as the command does with these words, with `name` before each
+/// message, and write what it would print to `out`. None means that the words
+/// ask for no search, and that a message says why.
+pub fn search_as(
+    name: &'static str,
+    args: &[OsString],
+    out: &mut dyn Write,
+) -> io::Result<Option<bool>> {
+    let _ = NAME.set(name);
+    match parse::parse(args) {
+        Ok(Ok((plan, mut expr))) => search(&plan, &mut expr, out).map(Some),
+        Ok(Err(_)) => Ok(None),
+        Err(e) => {
+            diag().error(e, 1);
+            Ok(None)
+        }
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
-        return DIAG.error(e, 1);
+        return diag().error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
     let (plan, mut expr) = match parse::parse(&args) {
         Ok(Ok(pair)) => pair,
         Ok(Err(code)) => return code,
-        Err(e) => return DIAG.error(e, 1),
+        Err(e) => return diag().error(e, 1),
     };
     let mut success = false;
     let result = bu_diag::stdout(|out| {
@@ -899,7 +937,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(())
     });
     if let Some(reason) = result.as_ref().err().and_then(bu_diag::write_reason) {
-        DIAG.error(format!("‘standard output’: {reason}"), 1);
+        diag().error(format!("‘standard output’: {reason}"), 1);
     }
-    DIAG.finish(result, u8::from(!success))
+    diag().finish(result, u8::from(!success))
 }

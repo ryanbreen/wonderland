@@ -21,6 +21,7 @@
       "argv": [
         "--localpaths=/dev/zero /dev/null /dev/tty",
         "--prunepaths=/dev/tty",
+        "--prunefs=proc",
         "--output=db"
       ],
       "source": "gnu",
@@ -33,6 +34,7 @@
       "argv": [
         "--localpaths=/dev /dev/null",
         "--prunepaths=/dev",
+        "--prunefs=proc",
         "--output=db"
       ],
       "source": "gnu",
@@ -59,6 +61,118 @@
       "argv": [
         "extra",
         "--help"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "find-options",
+      "argv": [
+        "--localpaths=/dev /usr",
+        "--findoptions=-maxdepth 0",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "gnu",
+      "tree": [
+        "db"
+      ]
+    },
+    {
+      "id": "find-test",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--findoptions=-name null -o",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "gnu",
+      "tree": [
+        "db"
+      ]
+    },
+    {
+      "id": "network",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--netuser=root",
+        "--netpaths=/dev/tty /dev",
+        "--prunepaths=/dev",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "manual",
+      "tree": [
+        "db"
+      ]
+    },
+    {
+      "id": "file-systems",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--prunefs=tmpfs devtmpfs devfs",
+        "--output=db"
+      ],
+      "source": "gnu",
+      "tree": [
+        "db"
+      ]
+    },
+    {
+      "id": "slocate",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--dbformat=slocate",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "gnu",
+      "tree": [
+        "db"
+      ]
+    },
+    {
+      "id": "format",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--dbformat=old",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "trailing-slash",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--prunepaths=/dev/",
+        "--prunefs=proc",
+        "--output=db"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "variables",
+      "argv": [
+        "--output=db"
+      ],
+      "source": "gnu",
+      "tree": [
+        "db"
+      ],
+      "env": {
+        "SEARCHPATHS": "/dev/zero /dev/null",
+        "PRUNEPATHS": "",
+        "PRUNEFS": "",
+        "FINDOPTIONS": "-name zero -o"
+      }
+    },
+    {
+      "id": "refused-options",
+      "argv": [
+        "--localpaths=/dev/zero /dev/null",
+        "--findoptions=-bogus",
+        "--prunefs=proc",
+        "--output=db"
       ],
       "source": "manual"
     }

@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
     }
     fn warning(&self, text: &str) {
         if self.warn {
-            DIAG.error(format!("warning: {text}"), 1);
+            diag().error(format!("warning: {text}"), 1);
         }
     }
     /// The message for an expression that ends where a term should be.
@@ -621,7 +621,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                 for category in categories.split(',') {
                     match category {
                         "help" => {
-                            return Ok(Err(DIAG.help(
+                            return Ok(Err(diag().help(
                                 "Diagnostics: exec, opt, rates, search, stat, time, tree, all\n",
                                 0,
                             )))
@@ -630,7 +630,8 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
                             plan.debug.insert(category.into());
                         }
                         _ => {
-                            DIAG.error(format!("Ignoring unrecognised debug flag ‘{category}’"), 1);
+                            diag()
+                                .error(format!("Ignoring unrecognised debug flag ‘{category}’"), 1);
                         }
                     }
                 }
@@ -685,10 +686,10 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
     } else {
         match p.expression(0, 0) {
             Err(s) if matches!(s.as_str(), "-help" | "--help") => {
-                return Ok(Err(DIAG.help(HELP, 0)))
+                return Ok(Err(diag().help(HELP, 0)))
             }
             Err(s) if matches!(s.as_str(), "-version" | "--version") => {
-                return Ok(Err(DIAG.version(env!("CARGO_PKG_VERSION"), 0)))
+                return Ok(Err(diag().version(env!("CARGO_PKG_VERSION"), 0)))
             }
             other => other?,
         }
