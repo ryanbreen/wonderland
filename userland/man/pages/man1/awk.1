@@ -42,6 +42,10 @@ without running it or extract translation strings.
 Wonderland refuses -l (--load), -D (--debug), -p (--profile) and -I
 (--trace). Intervals are already enabled. -r, -N, -O and -s do not change
 evaluation.
+.PP
+A for loop over an array visits text subscripts in byte order, and then
+integers from the lowest. The original's order depends on how the array was
+filled. Set PROCINFO["sorted_in"] when the order matters.
 .SH EXAMPLE
 .EX
 awk '{sum += $1} END {print sum}' counts

@@ -1,18 +1,34 @@
-//! Operations needing awk's argument semantics (regexes and array or
-//! lvalue arguments) are dispatched before ordinary scalar evaluation.
-use super::*;
+//! Built-in functions. Their arguments are on the stack, with arrays and
+//! patterns already resolved.
+use super::{
+    case,
+    code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
+    folded,
+    pattern::Matches,
+    raw,
+    record::{csv_fields, separators, Splitter},
+    syntax,
+    table::{Key, Look, Table},
+    units,
+    value::{prefix, Array, Value},
+    vm::{Place, Vm},
+    ByteSlice, Failure, Flow, Res, Unit,
+};
 use bu_time::{Timestamp, Zone};
-use std::cmp::Ordering;
-use std::time::{SystemTime, UNIX_EPOCH};
-use Value::{Arr, Big, Input, Num, Str, Unset};
+use std::{
+    cmp::Ordering,
+    rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use Value::*;
 
 fn kind(v: &Value) -> &'static str {
     match v {
         Num(_) | Big(_) => "number",
-        Input(_) if v.numeric() => "strnum",
-        Input(_) | Str(_) => "string",
-        Unset => "untyped",
-        Arr(_) => "array",
+        _ if v.is_input() && v.numeric().is_some() => "strnum",
+        _ if v.bytes().is_some() => "string",
+        _ if v.is_unset() => "untyped",
+        _ => "array",
     }
 }
 
@@ -54,870 +70,565 @@ fn mktime(s: &str, utc: bool) -> Option<i64> {
         .map(Timestamp::seconds)
 }
 
-fn fields_by_width(s: &[u8], spec: &str, bytes: bool) -> Res<Vec<Vec<u8>>> {
-    let mut fields = Vec::new();
-    let mut chars = units(s, bytes).peekable();
-    for word in spec.split_whitespace() {
-        let (skip, width) = word.split_once(':').unwrap_or(("0", word));
-        let n = skip
-            .parse::<usize>()
-            .map_err(|_| "invalid FIELDWIDTHS skip")?;
-        if n > 0 {
-            chars.nth(n - 1);
-        }
-        if chars.peek().is_none() {
-            break;
-        }
-        if width == "*" {
-            fields.push(chars.collect::<ByteString>().0);
-            break;
-        }
-        let size = width
-            .parse::<usize>()
-            .ok()
-            .filter(|n| *n > 0)
-            .ok_or("invalid FIELDWIDTHS width")?;
-        fields.push(chars.by_ref().take(size).collect::<ByteString>().0);
-    }
-    Ok(fields)
-}
-
-pub(super) fn csv_fields(s: &[u8]) -> Vec<Vec<u8>> {
-    let mut fields = Vec::new();
-    let mut chars = s.iter().copied().peekable();
-    while chars.peek().is_some() {
-        let mut quoted = chars.peek() == Some(&b'"');
-        if quoted {
-            chars.next();
-        }
-        let mut field = Vec::new();
-        loop {
-            match chars.next() {
-                Some(b'"') if quoted => {
-                    if chars.peek() == Some(&b'"') {
-                        chars.next();
-                        field.push(b'"');
-                    } else {
-                        quoted = false;
-                    }
-                }
-                Some(b',') if !quoted => {
-                    fields.push(field);
-                    if chars.peek().is_none() {
-                        fields.push(Vec::new());
-                    }
-                    break;
-                }
-                Some(c) => field.push(c),
-                None => {
-                    fields.push(field);
-                    break;
-                }
-            }
-        }
-    }
-    fields
-}
-
-#[derive(Default)]
-struct Pieces {
-    fields: Vec<Vec<u8>>,
-    separators: Vec<(usize, Vec<u8>)>,
-}
-impl Pieces {
-    fn sep(&mut self, s: &[u8]) {
-        self.separators.push((self.fields.len(), s.to_owned()));
-    }
-}
-
 impl Vm {
-    pub(super) fn split_fields(&self, s: &[u8]) -> Res<Vec<Vec<u8>>> {
-        if self.cfg.csv {
-            return Ok(csv_fields(s));
-        }
-        if self.mode == "FIELDWIDTHS" {
-            return fields_by_width(s, &syntax(&self.get("FIELDWIDTHS").text()), self.cfg.bytes);
-        }
-        let by_field = self.mode == "FPAT";
-        let spec = self.get(if by_field { "FPAT" } else { "FS" }).text();
-        let paragraph = self.get("RS").text().is_empty();
-        Ok(self
-            .split_text(s, &spec, by_field, false, paragraph)?
-            .fields)
-    }
-
-    // split() discards empty delimiter matches, whereas patsplit() may
-    // produce empty fields. Store separator indices alongside the text
-    // because only some splitting modes have a leading separator.
-    fn split_text(
-        &self,
-        s: &[u8],
-        spec: &[u8],
-        by_field: bool,
-        literal_regex: bool,
-        paragraph: bool,
-    ) -> Res<Pieces> {
-        let mut out = Pieces::default();
-        if s.is_empty() {
-            return Ok(out);
-        }
-        let space = !by_field && !literal_regex && spec == b" ";
-        if !by_field && !literal_regex && spec.is_empty() {
-            for c in units(s, self.cfg.bytes) {
-                if !out.fields.is_empty() {
-                    out.sep(b"");
-                }
-                out.fields.push(ByteString::from_iter([c]).0);
-            }
-            return Ok(out);
-        }
-        if !by_field && !literal_regex && !space && units(spec, self.cfg.bytes).nth(1).is_none() {
-            let mut start = 0;
-            let mut i = 0;
-            for c in units(s, self.cfg.bytes) {
-                let end = i + c.width();
-                let sep = &s[i..end];
-                if spec == sep || paragraph && sep == b"\n" {
-                    out.fields.push(s[start..i].to_vec());
-                    out.sep(sep);
-                    start = end;
-                }
-                i = end;
-            }
-            out.fields.push(s[start..].to_owned());
-            return Ok(out);
-        }
-        let re = self.regex(if space { b"[ \t\n]+" } else { spec })?;
-        let (mut from, mut end) = (0, 0);
-        let subject = Subject::new(s, self.cfg.bytes);
-        while let Some(range) = re
-            .find_at_bytes(&subject.text, subject.start(from))
-            .map_err(|e| e.to_string())?
-        {
-            let m = subject.span(range);
-            if !m.is_empty() || (by_field && (m.start != end || end == 0)) {
-                if by_field {
-                    out.sep(&s[end..m.start]);
-                    out.fields.push(s[m.clone()].to_owned());
+    pub(super) fn split(&mut self, by: Separator, content: bool, keep: bool) -> Res<usize> {
+        let separators_in = keep.then(|| self.pop_array());
+        let by = match by {
+            Separator::Fixed(i) => Some(Splitter::Regex(self.regex(Regex::Fixed(i))?)),
+            Separator::Dynamic => {
+                let spec = self.pop();
+                let spec = self.text(&spec)?;
+                Some(if content {
+                    Splitter::Regex(self.dynamic(&spec)?)
                 } else {
-                    if !space || m.start > 0 {
-                        out.fields.push(s[end..m.start].to_owned());
-                    }
-                    out.sep(&s[m.clone()]);
-                }
-                end = m.end;
+                    self.splitter_for(&spec, false)?
+                })
             }
-            from = m.end;
-            if m.is_empty() {
-                let Some(c) = units(&s[from..], self.cfg.bytes).next() else {
-                    break;
-                };
-                from += c.width();
+            Separator::Default if content => {
+                let spec = self.plain_global(super::code::FPAT);
+                Some(Splitter::Regex(self.dynamic(&spec)?))
             }
-        }
-        if by_field {
-            out.sep(&s[end..]);
-        } else if !space || end < s.len() {
-            out.fields.push(s[end..].to_owned());
-        }
-        Ok(out)
-    }
-}
-impl Evaluator<'_> {
-    async fn split_call(&mut self, args: &[Expr], by_field: bool) -> Res<Value> {
-        let s = self.eval_string(&args[0]).await?;
-        let dest = self.array(&args[1]).await?;
-        let parts = if !by_field && args.len() == 2 && self.cfg.csv {
-            Pieces {
-                fields: csv_fields(&s),
-                ..Default::default()
+            Separator::Default if self.cfg.csv => None,
+            Separator::Default => {
+                let spec = self.plain_global(super::code::FS);
+                Some(self.splitter_for(&spec, false)?)
             }
-        } else {
-            let spec = if let Some(arg) = args.get(2) {
-                self.pattern(arg).await?
-            } else {
-                self.get(if by_field { "FPAT" } else { "FS" }).text()
-            };
-            self.split_text(
-                &s,
-                &spec,
-                by_field,
-                matches!(args.get(2), Some(Expr::Regex(_))),
-                false,
-            )?
         };
-        if let Some(arg) = args.get(3) {
-            let sep = self.array(arg).await?;
-            if std::rc::Rc::ptr_eq(&sep, &dest) {
-                return Err("cannot use the same array for fields and separators".into());
-            }
-            *sep.borrow_mut() = parts
-                .separators
-                .into_iter()
-                .map(|(i, s)| (i.to_string().into_bytes(), Str(s)))
-                .collect();
+        let by = match by {
+            Some(Splitter::Regex(re)) if content => Some(Splitter::Content(re)),
+            by => by,
+        };
+        let dest = self.pop_array();
+        if separators_in.as_ref().is_some_and(|a| Rc::ptr_eq(a, &dest)) {
+            return Err("cannot use the same array for fields and separators".into());
         }
-        let n = parts.fields.len();
-        *dest.borrow_mut() = parts
-            .fields
-            .into_iter()
-            .enumerate()
-            .map(|(i, s)| ((i + 1).to_string().into_bytes(), Input(s)))
-            .collect();
-        Ok(Num(n as f64))
+        let v = self.pop();
+        let text = self.text(&v)?;
+        let mut dest = dest.borrow_mut();
+        let Some(by) = by else {
+            let fields = csv_fields(&text);
+            dest.clear();
+            for (i, s) in fields.iter().enumerate() {
+                dest.insert(Look::Int(i as i64 + 1), Value::input(s));
+            }
+            return Ok(fields.len());
+        };
+        let mut spans = std::mem::take(&mut self.spans);
+        spans.clear();
+        by.split(&text, &mut 0, usize::MAX, self.cfg.bytes, &mut spans)?;
+        dest.clear();
+        for (i, span) in spans.iter().enumerate() {
+            let field = v.part(&text, span.clone(), true);
+            dest.insert(Look::Int(i as i64 + 1), field);
+        }
+        if let Some(seps) = separators_in {
+            let mut seps = seps.borrow_mut();
+            seps.clear();
+            // Only blanks and contents have separators at the ends.
+            let last = spans.len();
+            separators(&text, &spans, |i, s| {
+                let end = i == 0 || i == last;
+                let kept = match by {
+                    Splitter::Content(_) => !text.is_empty(),
+                    Splitter::Space => !end || !s.is_empty(),
+                    _ => !end,
+                };
+                if kept {
+                    seps.insert(Look::Int(i as i64), Value::text(s));
+                }
+            });
+        }
+        let n = spans.len();
+        self.spans = spans;
+        Ok(n)
     }
 
-    async fn match_call(&mut self, args: &[Expr]) -> Res<Value> {
-        let s = self.eval_string(&args[0]).await?;
-        let pat = self.pattern(&args[1]).await?;
-        let caps = Subject::new(&s, self.cfg.bytes)
-            .captures(&self.regex(&pat)?, 0)?
-            .unwrap_or_default();
-        let mut start = 0.0;
-        let mut length = -1.0;
-        let dest = if let Some(a) = args.get(2) {
-            Some(self.array(a).await?)
-        } else {
-            None
+    pub(super) fn match_call(&mut self, regex: Regex, groups: bool) -> Res<f64> {
+        let dest = groups.then(|| self.pop_array());
+        let re = self.regex(regex)?;
+        let v = self.pop();
+        let s = self.text(&v)?;
+        let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
+        let caps = match matches.next()? {
+            None => Vec::new(),
+            Some(m) if groups => matches.captures(m)?,
+            Some(m) => vec![Some(m)],
         };
         if let Some(a) = &dest {
             a.borrow_mut().clear();
         }
-        let sep = self.get("SUBSEP").text();
+        let (mut start, mut length) = (0., -1.);
         for (i, r) in caps.into_iter().enumerate() {
-            if let Some(r) = r {
-                let offset = units(&s[..r.start], self.cfg.bytes).count() as f64 + 1.0;
-                let text = &s[r];
-                let count = units(text, self.cfg.bytes).count() as f64;
-                if i == 0 {
-                    start = offset;
-                    length = count;
-                }
-                if let Some(a) = &dest {
-                    let mut a = a.borrow_mut();
-                    a.insert(i.to_string().into_bytes(), Str(text.to_owned()));
-                    a.insert(
-                        [i.to_string().as_bytes(), &sep, b"start"].concat(),
-                        Num(offset),
-                    );
-                    a.insert(
-                        [i.to_string().as_bytes(), &sep, b"length"].concat(),
-                        Num(count),
-                    );
+            let Some(r) = r else {
+                continue;
+            };
+            let offset = self.count(&s[..r.start]) as f64 + 1.;
+            let count = self.count(&s[r.clone()]) as f64;
+            if i == 0 {
+                (start, length) = (offset, count);
+            }
+            if let Some(a) = &dest {
+                let mut a = a.borrow_mut();
+                a.insert(Look::Int(i as i64), Value::text(&s[r]));
+                let mut key = i.to_string().into_bytes();
+                key.extend_from_slice(&self.globals[SUBSEP as usize].plain());
+                let size = key.len();
+                for (name, n) in [("start", offset), ("length", count)] {
+                    key.truncate(size);
+                    key.extend_from_slice(name.as_bytes());
+                    a.insert(Look::text(&key), Num(n));
                 }
             }
         }
-        self.set("RSTART", Num(start));
-        self.set("RLENGTH", Num(length));
-        Ok(Num(start))
+        self.globals[RSTART as usize] = Num(start);
+        self.globals[RLENGTH as usize] = Num(length);
+        Ok(start)
     }
 
-    async fn substitute(&mut self, name: &str, args: &[Expr]) -> Res<Value> {
-        let pat = self.pattern(&args[0]).await?;
-        let re = self.regex(&pat)?;
-        let replacement = self.eval_string(&args[1]).await?;
-        let gensub = name == "gensub";
-        let nth = match name {
-            "sub" => 1,
-            "gensub" => {
-                let how = self.eval(&args[2]).await?;
-                if matches!(how.text().first(), Some(b'g' | b'G')) {
-                    0
-                } else {
-                    (how.num() as usize).max(1)
-                }
+    pub(super) fn substitute(&mut self, regex: Regex, all: bool, edit: Edit) -> Res<usize> {
+        let (place, original) = match edit {
+            Edit::Record => {
+                self.build_record()?;
+                (None, self.record.value())
             }
-            _ => 0,
-        };
-        let target = args.get(if gensub { 3 } else { 2 });
-        let place = if let Some(t) = target.filter(|_| !gensub) {
-            Some(self.place(t).await?)
-        } else {
-            None
-        };
-        let original = match (&place, target) {
-            (Some(p), _) => self.read(p)?,
-            (None, Some(t)) => self.eval(t).await?,
-            _ => self.whole_record()?,
-        };
-        let s = self.as_string(&original)?;
-        let mut out = Vec::new();
-        let (mut from, mut end, mut count) = (0, 0, 0);
-        let subject = Subject::new(&s, self.cfg.bytes);
-        while let Some(caps) = subject.captures(&re, from)? {
-            let m = caps[0].as_ref().ok_or("missing match")?;
-            // An empty match adjacent to the previous nonempty match does
-            // not count. Otherwise consume one character to ensure progress.
-            if !m.is_empty() || end == 0 || m.start != end {
-                count += 1;
-                out.extend_from_slice(&s[end..m.start]);
-                end = m.end;
-                if nth == 0 || count == nth {
-                    replace(&mut out, &s, &caps, &replacement, gensub);
-                    if nth != 0 {
-                        break;
-                    }
-                } else {
-                    out.extend_from_slice(&s[m.clone()]);
-                }
+            Edit::Target(target) => {
+                let place = self.place(target)?;
+                let v = self.read(&place)?;
+                (Some(place), v)
             }
-            from = m.end;
-            if m.is_empty() {
-                let Some(c) = units(&s[from..], self.cfg.bytes).next() else {
-                    break;
-                };
-                from += c.width();
-            }
-        }
-        out.extend_from_slice(&s[end..]);
-        if gensub {
-            return Ok(if count == 0 || count < nth {
-                original
+            Edit::Text => (None, self.pop()),
+        };
+        let replacement = self.pop();
+        let replacement = self.text(&replacement)?;
+        let re = self.regex(regex)?;
+        let s = self.text(&original)?;
+        let mut out = std::mem::take(&mut self.scratch);
+        out.clear();
+        let literal = !replacement.contains(&b'&') && !replacement.contains(&b'\\');
+        let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
+        let (mut end, mut count) = (0, 0);
+        while let Some(m) = matches.next()? {
+            count += 1;
+            out.extend_from_slice(&s[end..m.start]);
+            end = m.end;
+            if literal {
+                out.extend_from_slice(&replacement);
             } else {
-                Str(out)
-            });
+                replace(&mut out, &s, &[Some(m)], &replacement, false);
+            }
+            if !all {
+                break;
+            }
         }
         if count > 0 {
-            match place {
-                Some(p) => self.store(p, Str(out))?,
-                None => self.record(out)?,
+            out.extend_from_slice(&s[end..]);
+            // The record can then use its buffer again.
+            drop(s);
+            drop(original);
+            match (place, edit) {
+                (Some(place), _) => self.write(place, Value::text(&out))?,
+                (None, Edit::Record) => self.set_record(&mut out),
+                _ => {}
             }
         } else if let Some(Place::Field(i)) = place {
-            if i > self.fields.len() {
-                // Finish any earlier assignment before extending NF without rebuilding $0.
-                self.whole_record()?;
-                self.fields.resize(i, Unset);
-                self.set("NF", Num(i as f64));
+            if i > self.record.count(&self.splitter)? {
+                // Finish any earlier assignment before extending NF without
+                // rebuilding $0.
+                self.build_record()?;
+                self.record.extend(i, &self.splitter)?;
             }
         }
-        Ok(Num(count as f64))
+        self.scratch = out;
+        Ok(count)
     }
 
-    pub(super) async fn keys(&mut self, a: &Array, order: &str) -> Res<Vec<Vec<u8>>> {
-        stack::boxed(self.stack, async move {
-            // Release the borrow before invoking a user comparator: the function
-            // is free to look up other elements of the array being sorted.
-            let mut entries: Vec<_> = a
-                .borrow()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            let icase = self.get("IGNORECASE").num() != 0.0;
-            let bytes = self.cfg.bytes;
-            let compare = |x: &[u8], y: &[u8]| {
-                if icase {
-                    folded(x, bytes)
-                        .cmp(folded(y, bytes))
-                        .then_with(|| x.cmp(y))
-                } else {
-                    x.cmp(y)
-                }
-            };
-            let desc = order.ends_with("_desc");
-            let key = order
-                .strip_suffix("_asc")
-                .or_else(|| order.strip_suffix("_desc"))
-                .unwrap_or(order);
-            if !key.is_empty()
-                && !matches!(
-                    key,
-                    "@unsorted" | "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
-                )
-            {
-                // A user comparator can itself call awk. Merge runs explicitly so
-                // no synchronous sort callback has to drive another interpreter.
-                let mut indices: Vec<_> = (0..entries.len()).collect();
-                let mut out = Vec::with_capacity(indices.len());
-                let mut width = 1;
-                while width < indices.len() {
-                    for run in indices.chunks(2 * width) {
-                        let (mut left, mut right) = run.split_at(width.min(run.len()));
-                        while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
-                            let (i, v) = &entries[a];
-                            let (j, w) = &entries[b];
-                            let args = vec![Str(i.clone()), v.clone(), Str(j.clone()), w.clone()];
-                            if self.invoke(order, args, HashMap::new()).await?.num() > 0. {
-                                out.push(b);
-                                right = &right[1..];
-                            } else {
-                                out.push(a);
-                                left = &left[1..];
-                            }
-                        }
-                        out.extend_from_slice(left);
-                        out.extend_from_slice(right);
-                    }
-                    std::mem::swap(&mut indices, &mut out);
-                    out.clear();
-                    width *= 2;
-                }
-                return Ok(indices.into_iter().map(|i| entries[i].0.clone()).collect());
-            }
-            entries.sort_by(|(i, v), (j, w)| {
-                let cmp = match key {
-                    "" | "@unsorted" => return Ordering::Equal,
-                    "@ind_str" => compare(i, j),
-                    "@ind_num" => prefix(i).total_cmp(&prefix(j)),
-                    "@val_str" => compare(&v.text(), &w.text()),
-                    "@val_num" => v
-                        .num()
-                        .total_cmp(&w.num())
-                        .then_with(|| compare(&v.text(), &w.text())),
-                    "@val_type" => {
-                        let rank = |v: &Value| match kind(v) {
-                            "untyped" => 0,
-                            "number" | "strnum" => 1,
-                            "array" => 3,
-                            _ => 2,
-                        };
-                        rank(v).cmp(&rank(w)).then_with(|| {
-                            if rank(v) == 2 {
-                                compare(&v.text(), &w.text())
-                            } else {
-                                v.cmp_value(w)
-                            }
-                        })
-                    }
-                    _ => unreachable!(),
-                }
-                .then_with(|| i.cmp(j));
-                if desc {
-                    cmp.reverse()
-                } else {
-                    cmp
-                }
-            });
-            Ok(entries.into_iter().map(|(i, _)| i).collect())
-        })
-        .await
-    }
-
-    async fn sort_array(&mut self, args: &[Expr], indices: bool) -> Res<Value> {
-        let a = self.array(&args[0]).await?;
-        let dest = if let Some(e) = args.get(1) {
-            self.array(e).await?
+    pub(super) fn gensub(&mut self, regex: Regex, given: bool) -> Res<Value> {
+        let original = if given {
+            self.pop()
         } else {
-            a.clone()
+            self.build_record()?;
+            self.record.value()
         };
-        let order = if let Some(e) = args.get(2) {
-            syntax(&self.eval(e).await?.text())
+        let how = self.pop();
+        let nth = match how.plain().first() {
+            Some(b'g' | b'G') => 0,
+            _ => (how.num() as usize).max(1),
+        };
+        let replacement = self.pop();
+        let replacement = self.text(&replacement)?;
+        let re = self.regex(regex)?;
+        let s = self.text(&original)?;
+        let mut out = std::mem::take(&mut self.scratch);
+        out.clear();
+        let groups = replacement
+            .windows(2)
+            .any(|w| w[0] == b'\\' && matches!(w[1], b'1'..=b'9'));
+        let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
+        let (mut end, mut count) = (0, 0);
+        while let Some(m) = matches.next()? {
+            count += 1;
+            if nth != 0 && count != nth {
+                continue;
+            }
+            out.extend_from_slice(&s[end..m.start]);
+            end = m.end;
+            let caps = if groups {
+                matches.captures(m)?
+            } else {
+                vec![Some(m)]
+            };
+            replace(&mut out, &s, &caps, &replacement, true);
+            if nth != 0 {
+                break;
+            }
+        }
+        let result = if count == 0 || count < nth {
+            None
+        } else {
+            out.extend_from_slice(&s[end..]);
+            Some(Value::text(&out))
+        };
+        self.scratch = out;
+        Ok(result.unwrap_or(original))
+    }
+
+    pub(super) fn sorted(&mut self, a: &Array, order: &str) -> Res<Vec<(Key, Value)>> {
+        // Copy the entries before invoking a user comparator: the function
+        // is free to look up other elements of the array being sorted.
+        let mut entries: Vec<_> = a
+            .borrow()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let desc = order.ends_with("_desc");
+        let key = order
+            .strip_suffix("_asc")
+            .or_else(|| order.strip_suffix("_desc"))
+            .unwrap_or(order);
+        if !matches!(
+            key,
+            "@unsorted" | "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
+        ) {
+            entries.sort_by(|(i, _), (j, _)| i.text().cmp(&j.text()));
+            return self.merge(entries, order);
+        }
+        let icase = self.icase;
+        let bytes = self.cfg.bytes;
+        let compare = |x: &[u8], y: &[u8]| {
+            if icase {
+                folded(x, bytes)
+                    .cmp(folded(y, bytes))
+                    .then_with(|| x.cmp(y))
+            } else {
+                x.cmp(y)
+            }
+        };
+        let rank = |v: &Value| match v {
+            Num(_) | Big(_) => 1,
+            _ if v.is_input() && v.numeric().is_some() => 1,
+            _ if v.bytes().is_some() => 2,
+            _ if v.is_unset() => 0,
+            _ => 3,
+        };
+        // What most comparisons need is found once for each entry.
+        let weigh = |(at, (i, v)): (usize, &(Key, Value))| {
+            let (rank, n) = match key {
+                "@ind_num" => (0, prefix(&i.text())),
+                "@val_num" => (0, v.num()),
+                "@val_type" => match rank(v) {
+                    1 => (1, v.num()),
+                    rank => (rank, 0.),
+                },
+                _ => (0, 0.),
+            };
+            (rank, n, at)
+        };
+        let mut places: Vec<_> = entries.iter().enumerate().map(weigh).collect();
+        places.sort_unstable_by(|&(r, x, at), &(s, y, to)| {
+            let ((i, v), (j, w)) = (&entries[at], &entries[to]);
+            let order = r.cmp(&s).then_with(|| match key {
+                "@ind_str" => compare(&i.text(), &j.text()),
+                "@ind_num" => x.total_cmp(&y),
+                "@val_num" => x
+                    .total_cmp(&y)
+                    .then_with(|| compare(&v.plain(), &w.plain())),
+                "@val_str" => compare(&v.plain(), &w.plain()),
+                "@val_type" if r == 2 => compare(&v.plain(), &w.plain()),
+                "@val_type" => match x.partial_cmp(&y) {
+                    Some(order) if order.is_ne() => order,
+                    _ => v.cmp_value(w),
+                },
+                _ => Ordering::Equal,
+            });
+            let order = order.then_with(|| i.text().cmp(&j.text()));
+            if desc {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+        let take = |(_, _, at)| std::mem::replace(&mut entries[at], (Key::Int(0), Value::Unset));
+        Ok(places.into_iter().map(take).collect())
+    }
+    /// Sort by a function of the program. It can itself sort, or fail, so
+    /// merge runs here, where that is of no consequence.
+    fn merge(&mut self, entries: Vec<(Key, Value)>, order: &str) -> Res<Vec<(Key, Value)>> {
+        let Some(f) = self.code.function(order) else {
+            return Err(format!("sort comparison function `{order}' is not defined").into());
+        };
+        let text = |key: &Key| Value::text(&key.text());
+        let mut indices: Vec<_> = (0..entries.len()).collect();
+        let mut out = Vec::with_capacity(indices.len());
+        let mut width = 1;
+        while width < indices.len() {
+            for run in indices.chunks(2 * width) {
+                let (mut left, mut right) = run.split_at(width.min(run.len()));
+                while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
+                    let ((i, v), (j, w)) = (&entries[a], &entries[b]);
+                    let args = [text(i), v.clone(), text(j), w.clone()];
+                    if self.invoke(f, args)?.num() > 0. {
+                        out.push(b);
+                        right = &right[1..];
+                    } else {
+                        out.push(a);
+                        left = &left[1..];
+                    }
+                }
+                out.extend_from_slice(left);
+                out.extend_from_slice(right);
+            }
+            std::mem::swap(&mut indices, &mut out);
+            out.clear();
+            width *= 2;
+        }
+        Ok(indices.into_iter().map(|i| entries[i].clone()).collect())
+    }
+
+    pub(super) fn sort_array(&mut self, n: usize, indices: bool) -> Res<usize> {
+        let order = if n > 2 {
+            syntax(&self.pop().plain())
         } else if indices {
             "@ind_str_asc".to_owned()
         } else {
             "@val_type_asc".to_owned()
         };
-        let keys = self.keys(&a, &order).await?;
-        let n = keys.len();
-        let values = keys
-            .into_iter()
-            .enumerate()
-            .map(|(pos, key)| {
-                let val = if indices {
-                    Str(key)
-                } else {
-                    a.borrow().get(&key).cloned().unwrap_or(Unset)
+        let dest = (n > 1).then(|| self.pop_array());
+        let a = self.pop_array();
+        let mut sorted = Table::default();
+        for (i, (key, v)) in self.sorted(&a, &order)?.into_iter().enumerate() {
+            let v = if indices { Value::text(&key.text()) } else { v };
+            sorted.insert(Look::Int(i as i64 + 1), v);
+        }
+        let count = sorted.len();
+        *dest.unwrap_or(a).borrow_mut() = sorted;
+        Ok(count)
+    }
+
+    /// Run a function on the last N values, and take them off the stack.
+    pub(super) fn builtin(&mut self, name: Builtin, n: usize) -> Res<Value> {
+        let base = self.stack.len() - n;
+        let v = match name {
+            Builtin::Length if n == 0 => {
+                self.build_record()?;
+                Num(self.count(self.record.text()) as f64)
+            }
+            // The operand is a field, which has no type of its own.
+            Builtin::Typeof if n == 0 => {
+                let v = self.pop();
+                return Ok(Value::text(match kind(&v) {
+                    "untyped" => b"unassigned",
+                    kind => kind.as_bytes(),
+                }));
+            }
+            Builtin::Sprintf => {
+                let mut out = std::mem::take(&mut self.scratch);
+                out.clear();
+                self.formatted(n, &mut out)?;
+                let v = Value::text(&out);
+                self.scratch = out;
+                return Ok(v);
+            }
+            Builtin::Srand => {
+                let old = self.seed;
+                self.seed = match self.stack[base..].first() {
+                    None => now() as u64,
+                    Some(v) => v.num() as u64,
                 };
-                ((pos + 1).to_string().into_bytes(), val)
-            })
-            .collect();
-        *dest.borrow_mut() = values;
-        Ok(Num(n as f64))
-    }
-
-    pub(super) async fn builtin(&mut self, name: &str, args: &[Expr]) -> Res<Value> {
-        stack::boxed(self.stack, async move {
-            let (min, max) = match name {
-                "rand" | "systime" => (0, 0),
-                "length" | "srand" => (0, 1),
-                "strftime" => (0, 3),
-                "mktime" => (1, 2),
-                "dcgettext" => (1, 3),
-                "sprintf" => (1, usize::MAX),
-                "and" | "or" | "xor" => (2, usize::MAX),
-                "asort" | "asorti" => (1, 3),
-                "gensub" => (3, 4),
-                "gsub" | "sub" | "substr" | "match" => (2, 3),
-                "patsplit" | "split" => (2, 4),
-                "atan2" | "index" | "lshift" | "rshift" => (2, 2),
-                _ => (1, 1),
-            };
-            if !(min..=max).contains(&args.len()) {
-                return Err(format!("invalid number of arguments to {name}").into());
+                self.rng = self.seed.wrapping_add(1).wrapping_mul(6364136223846793005);
+                Num(old as f64)
             }
-            match name {
-                "split" | "patsplit" => return self.split_call(args, name == "patsplit").await,
-                "match" => return self.match_call(args).await,
-                "gensub" | "gsub" | "sub" => return self.substitute(name, args).await,
-                "asort" | "asorti" => return self.sort_array(args, name == "asorti").await,
-                _ => {}
+            Builtin::Rand => {
+                // A full-period affine recurrence with multiplier 1 mod 4
+                // and odd increment. Use only its upper 53 bits.
+                self.rng = self.rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                Num((self.rng >> 11) as f64 / (1u64 << 53) as f64)
             }
-            let mut values = Vec::with_capacity(args.len());
-            for arg in args {
-                values.push(self.eval(arg).await?);
+            Builtin::System | Builtin::Close | Builtin::Fflush => {
+                if self.cfg.sandbox && name == Builtin::System {
+                    return Err("system: not allowed in sandbox mode".into());
+                }
+                let mut words = [Vec::new(), Vec::new()];
+                for (word, v) in words.iter_mut().zip(&self.stack[base..]) {
+                    *word = self.text(v)?.to_vec();
+                }
+                let [path, direction] = words;
+                let status = match name {
+                    Builtin::System => self.streams.system(&path),
+                    Builtin::Close => self.streams.close(&path, &direction),
+                    _ => self.streams.flush(&path),
+                };
+                Num(match status {
+                    Ok(n) => f64::from(n),
+                    Err(Flow::Fail(e)) if matches!(*e, Failure::Error(_)) => {
+                        self.globals[super::code::ERRNO as usize] =
+                            Value::text(e.text().as_bytes());
+                        -1.
+                    }
+                    Err(f) => return Err(f),
+                })
             }
-            let x = match values.first() {
-                Some(v) => v.clone(),
-                None if name == "length" => self.whole_record()?,
-                None => Unset,
-            };
-            let n = x.num();
-            let second = || values[1].num();
-            Ok(match name {
-                "length" => Num(match x {
-                    Arr(a) => a.borrow().len(),
-                    _ => units(&self.as_string(&x)?, self.cfg.bytes).count(),
-                } as f64),
-                "typeof" => Str(kind(&x).into()),
-                "isarray" => Value::from(matches!(x, Arr(_))),
-                "sprintf" => Str(self.format(&self.as_string(&x)?, &values[1..])?),
-                "substr" => Str(units(&self.as_string(&x)?, self.cfg.bytes)
-                    .skip((second() as usize).saturating_sub(1))
-                    .take(values.get(2).map_or(usize::MAX, |v| v.num() as usize))
-                    .collect::<ByteString>()
-                    .0),
-                "tolower" | "toupper" => Str(case(
-                    &self.as_string(&x)?,
-                    name == "toupper",
-                    self.cfg.bytes,
-                )),
-                "index" => {
-                    let (s, needle) = (self.as_string(&x)?, self.as_string(&values[1])?);
-                    if needle.is_empty() {
-                        Num(1.)
-                    } else if !self.cfg.traditional && self.get("IGNORECASE").truth() {
-                        let needle: Vec<_> = folded(&needle, self.cfg.bytes).collect();
-                        let text: Vec<_> = folded(&s, self.cfg.bytes).collect();
-                        Num(text
-                            .windows(needle.len())
-                            .position(|w| w == needle)
-                            .map_or(0, |i| i + 1) as f64)
-                    } else {
-                        let found = s.windows(needle.len()).enumerate().find(|(i, w)| {
-                            *w == needle
-                                && (self.cfg.bytes
-                                    || s.is_boundary(*i) && s.is_boundary(*i + needle.len()))
-                        });
-                        Num(
-                            found.map_or(0, |(i, _)| units(&s[..i], self.cfg.bytes).count() + 1)
-                                as f64,
-                        )
-                    }
-                }
-                "int" => {
-                    if let Big(s) = x {
-                        Big(s.split('.').next().unwrap_or("0").to_string())
-                    } else {
-                        Num(n.trunc())
-                    }
-                }
-                "mkbool" => x.truth().into(),
-                "dcgettext" => Str(self.as_string(&x)?),
-                "sqrt" | "log" => {
-                    if n < 0. {
-                        eprintln!(
-                            "{}: cmd. line:{}: warning: {name}: received negative argument {n}",
-                            self.cfg.args[0].diagnostic(),
-                            self.line
-                        );
-                    }
-                    Num(if name == "sqrt" { n.sqrt() } else { n.ln() })
-                }
-                "sin" => Num(n.sin()),
-                "cos" => Num(n.cos()),
-                "exp" => Num(n.exp()),
-
-                "atan2" => Num(n.atan2(second())),
-                "strtonum" => {
-                    let text = syntax(&x.text());
-                    let s = text.trim_ascii_start();
-                    let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
-                    let digits = s.trim_start_matches(['-', '+']);
-                    let radix = if digits.starts_with("0x") || digits.starts_with("0X") {
-                        16
-                    } else {
-                        8
-                    };
-                    if matches!(x, Str(_) | Input(_))
-                        && digits.starts_with('0')
-                        && !digits.contains(['.', 'e', 'E'])
-                        && radix == 8
-                        && !digits.contains(['8', '9'])
-                    {
-                        Num(sign * radix_number(digits, 8))
-                    } else if radix == 16 && digits == s {
-                        Num(sign * radix_number(&digits[2..], 16))
-                    } else {
-                        Num(n)
-                    }
-                }
-                "srand" => {
-                    let old = self.seed;
-                    self.seed = if values.is_empty() {
-                        now() as u64
-                    } else {
-                        n as u64
-                    };
-                    self.rng = self.seed.wrapping_add(1).wrapping_mul(6364136223846793005);
-                    Num(old as f64)
-                }
-                "rand" => {
-                    // A full-period affine recurrence with multiplier 1 mod 4
-                    // and odd increment. Use only its upper 53 bits.
-                    self.rng = self.rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    Num((self.rng >> 11) as f64 / (1u64 << 53) as f64)
-                }
-                "systime" => Num(now() as f64),
-                "mktime" => Num(
-                    mktime(&syntax(&x.text()), values.len() > 1 && second() != 0.0).unwrap_or(-1)
-                        as f64,
-                ),
-                "strftime" => {
-                    let fmt = if values.is_empty() {
-                        if let Arr(a) = self.get("PROCINFO") {
-                            a.borrow()
-                                .get(b"strftime".as_slice())
-                                .map(Value::text)
-                                .unwrap_or_else(|| "%a %b %e %H:%M:%S %Z %Y".into())
-                        } else {
-                            "%a %b %e %H:%M:%S %Z %Y".into()
-                        }
-                    } else {
-                        x.text()
-                    };
-                    let t = Timestamp::new(values.get(1).map_or_else(now, |v| v.num() as i64), 0)
-                        .map_err(|_| "time out of range")?;
-                    Str(raw(&zone(values.get(2).is_some_and(|v| v.num() != 0.0))
-                        .format(t, &syntax(&fmt))
-                        .map_err(|_| "invalid time format")?))
-                }
-                "compl" | "and" | "or" | "xor" | "lshift" | "rshift" => {
-                    bits(name, &values, self.cfg.big)?
-                }
-                _ => return Err(format!("function `{name}' not defined").into()),
-            })
-        })
-        .await
-    }
-}
-impl Vm {
-    pub(super) fn format(&self, fmt: &[u8], args: &[Value]) -> Res<Vec<u8>> {
-        self.format_with(fmt, args, |v| self.as_string(v))
-    }
-    // Formatting CONVFMT itself must not recursively expand a %s.
-    pub(super) fn format_with(
-        &self,
-        fmt: &[u8],
-        args: &[Value],
-        stringify: impl Fn(&Value) -> Res<Vec<u8>>,
-    ) -> Res<Vec<u8>> {
-        let mut out = Vec::new();
-        let fmt = syntax(fmt);
-        let mut input = fmt.as_str();
-        let mut index = 0;
-        let mut get = |pos: Option<usize>| {
-            let i = pos.unwrap_or_else(|| {
-                index += 1;
-                index
-            });
-            i.checked_sub(1)
-                .and_then(|i| args.get(i))
-                .ok_or("not enough arguments to satisfy format string")
+            _ => self.pure(name, &self.stack[base..])?,
         };
-        while let Some((prefix, rest)) = input.split_once('%') {
-            out.extend(raw(prefix));
-            input = rest;
-            if let Some(rest) = input.strip_prefix('%') {
-                out.push(b'%');
-                input = rest;
-                continue;
+        self.stack.truncate(base);
+        Ok(v)
+    }
+
+    /// Functions that change nothing.
+    fn pure(&self, name: Builtin, args: &[Value]) -> Res<Value> {
+        let x = args.first().unwrap_or(&Unset);
+        let second = || args.get(1).map_or(0., Value::num);
+        let bytes = self.cfg.bytes;
+        Ok(match name {
+            Builtin::Length => Num(match x.array() {
+                Some(a) => a.borrow().len(),
+                None => self.count(&self.text(x)?),
+            } as f64),
+            Builtin::Typeof => Value::text(kind(x).as_bytes()),
+            Builtin::Isarray => x.array().is_some().into(),
+            Builtin::Substr => {
+                let s = self.text(x)?;
+                let skip = (second() as usize).saturating_sub(1);
+                let take = args.get(2).map_or(usize::MAX, |v| v.num() as usize);
+                if bytes || s.is_ascii() {
+                    let start = skip.min(s.len());
+                    let end = start.saturating_add(take).min(s.len());
+                    return Ok(x.part(&s, start..end, false));
+                }
+                let width = |s: &[u8], n| units(s, false).take(n).map(Unit::width).sum::<usize>();
+                let start = width(&s, skip);
+                let end = start + width(&s[start..], take);
+                x.part(&s, start..end, false)
             }
-            let position = positional(&mut input)?;
-            let flags = input.trim_start_matches([' ', '-', '+', '0', '#', '\'']);
-            let mut flags = input[..input.len() - flags.len()].to_owned();
-            input = &input[flags.len()..];
-            let mut size = |input: &mut &str, negative_width: bool| -> Res<Option<usize>> {
-                let n = if let Some(rest) = input.strip_prefix('*') {
-                    *input = rest;
-                    let n = get(positional(input)?)?.num() as i64;
-                    if n < 0 {
-                        if !negative_width {
-                            return Ok(None);
-                        }
-                        flags.push('-');
-                    }
-                    n.unsigned_abs() as usize
+            Builtin::Tolower | Builtin::Toupper => {
+                let upper = name == Builtin::Toupper;
+                let s = self.text(x)?;
+                Value::text(&case(&s, upper, bytes || s.is_ascii()))
+            }
+            Builtin::Index => {
+                let (s, needle) = (self.text(x)?, self.text(&args[1])?);
+                Num(self.index(&s, &needle) as f64)
+            }
+            Builtin::Int => match x {
+                Big(s) => Big(s.split('.').next().unwrap_or("0").into()),
+                _ => Num(x.num().trunc()),
+            },
+            Builtin::Mkbool => x.truth().into(),
+            Builtin::Dcgettext => self.text(x)?.into_value(),
+            Builtin::Sqrt | Builtin::Log => {
+                let n = x.num();
+                if n < 0. {
+                    let name = if name == Builtin::Sqrt { "sqrt" } else { "log" };
+                    self.warn(&format!("{name}: received negative argument {n}"));
+                }
+                Num(if name == Builtin::Sqrt {
+                    n.sqrt()
                 } else {
-                    let digits = input.trim_start_matches(|c: char| c.is_ascii_digit());
-                    let n = &(*input)[..input.len() - digits.len()];
-                    *input = digits;
-                    if n.is_empty() {
-                        0
-                    } else {
-                        n.parse().map_err(|_| "format width too large")?
-                    }
+                    n.ln()
+                })
+            }
+            Builtin::Sin => Num(x.num().sin()),
+            Builtin::Cos => Num(x.num().cos()),
+            Builtin::Exp => Num(x.num().exp()),
+            Builtin::Atan2 => Num(x.num().atan2(second())),
+            Builtin::Strtonum => {
+                let text = syntax(&x.plain());
+                let s = text.trim_ascii_start();
+                let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
+                let digits = s.trim_start_matches(['-', '+']);
+                let radix = if digits.starts_with("0x") || digits.starts_with("0X") {
+                    16
+                } else {
+                    8
                 };
-                if n > 1_000_000 {
-                    return Err("format width too large".into());
-                }
-                Ok(Some(n))
-            };
-            let width = size(&mut input, true)?.unwrap_or(0);
-            let precision = if let Some(rest) = input.strip_prefix('.') {
-                input = rest;
-                size(&mut input, false)?
-            } else {
-                None
-            };
-            input = input.trim_start_matches(['h', 'l', 'L', 'z', 'j', 't']);
-            let kind = input.chars().next();
-            if !kind.is_some_and(|c| "diouxXfFeEgGaAcs%".contains(c)) {
-                // Unknown and incomplete directives are literal text. Leave
-                // the next character for the outer scan and consume no value.
-                out.push(b'%');
-                out.extend(raw(&rest[..rest.len() - input.len()]));
-                continue;
-            }
-            let kind = kind.unwrap();
-            input = &input[kind.len_utf8()..];
-            if kind == '%' {
-                out.push(b'%');
-                continue;
-            }
-            let value = get(position)?;
-            match kind {
-                'f' | 'F' if matches!(value, Big(_)) => {
-                    let digits = precision.unwrap_or(6);
-                    let text = fixed(&syntax(&value.text()), digits, &flags)?;
-                    if flags.contains('-') {
-                        out.extend_from_slice(format!("{text:<width$}").as_bytes())
-                    } else if flags.contains('0') && width > text.len() {
-                        let sign = usize::from(text.starts_with(['-', '+', ' ']));
-                        out.extend_from_slice(&text.as_bytes()[..sign]);
-                        out.extend(std::iter::repeat_n(b'0', width - text.len()));
-                        out.extend_from_slice(&text.as_bytes()[sign..]);
-                    } else {
-                        out.extend_from_slice(format!("{text:>width$}").as_bytes())
-                    }
-                }
-                'c' | 's' => {
-                    let text = if kind == 'c' && value.numeric() {
-                        let n = value.num() as i64 as u32;
-                        if self.cfg.bytes {
-                            vec![n as u8]
-                        } else {
-                            char::from_u32(n)
-                                .map_or_else(|| vec![n as u8], |c| c.to_string().into_bytes())
-                        }
-                    } else {
-                        let s = stringify(value)?;
-                        let limit = if kind == 'c' {
-                            1
-                        } else {
-                            precision.unwrap_or(usize::MAX)
-                        };
-                        if kind == 'c' && s.is_empty() {
-                            vec![0]
-                        } else {
-                            units(&s, self.cfg.bytes)
-                                .take(limit)
-                                .collect::<ByteString>()
-                                .0
-                        }
-                    };
-                    let pad = width.saturating_sub(units(&text, self.cfg.bytes).count());
-                    if !flags.contains('-') {
-                        out.extend(std::iter::repeat_n(b' ', pad));
-                    }
-                    out.extend(text);
-                    if flags.contains('-') {
-                        out.extend(std::iter::repeat_n(b' ', pad));
-                    }
-                }
-                _ => {
-                    let prec = precision.map_or_else(String::new, |v| format!(".{v}"));
-                    let width = if width == 0 {
-                        String::new()
-                    } else {
-                        width.to_string()
-                    };
-                    let spec = format!("%{flags}{width}{prec}{kind}");
-                    let num = if matches!(kind, 'd' | 'i' | 'u' | 'x' | 'X' | 'o') {
-                        if let Big(s) = value {
-                            s.split('.').next().unwrap_or("0").to_owned()
-                        } else {
-                            (value.num() as i128).to_string()
-                        }
-                    } else {
-                        value.num().to_string()
-                    };
-                    if let Some(s) = bu_fmt::number(&spec, &num) {
-                        out.extend_from_slice(s.as_bytes())
-                    } else if matches!(kind, 'd' | 'i' | 'u') {
-                        out.extend_from_slice(num.as_bytes())
-                    } else {
-                        return Err(format!("invalid format specifier {spec}").into());
-                    }
+                if x.bytes().is_some()
+                    && digits.starts_with('0')
+                    && !digits.contains(['.', 'e', 'E'])
+                    && radix == 8
+                    && !digits.contains(['8', '9'])
+                {
+                    Num(sign * radix_number(digits, 8))
+                } else if radix == 16 && digits == s {
+                    Num(sign * radix_number(&digits[2..], 16))
+                } else {
+                    Num(x.num())
                 }
             }
-        }
-        out.extend(raw(input));
-        Ok(out)
+            Builtin::Systime => Num(now() as f64),
+            Builtin::Mktime => {
+                Num(mktime(&syntax(&x.plain()), second() != 0.).unwrap_or(-1) as f64)
+            }
+            Builtin::Strftime => {
+                let default = b"%a %b %e %H:%M:%S %Z %Y";
+                let fmt = match (args.is_empty(), &self.globals[PROCINFO as usize]) {
+                    (false, _) => x.plain().to_vec(),
+                    (_, Arr(a)) => a
+                        .borrow()
+                        .get(Look::Bytes(b"strftime"))
+                        .map_or_else(|| default.to_vec(), |v| v.plain().to_vec()),
+                    _ => default.to_vec(),
+                };
+                let t = Timestamp::new(args.get(1).map_or_else(now, |v| v.num() as i64), 0)
+                    .map_err(|_| "time out of range")?;
+                let utc = args.get(2).is_some_and(|v| v.num() != 0.);
+                let text = zone(utc)
+                    .format(t, &syntax(&fmt))
+                    .map_err(|_| "invalid time format")?;
+                Value::text(&raw(&text))
+            }
+            Builtin::Compl => bits("compl", args, self.cfg.big)?,
+            Builtin::And => bits("and", args, self.cfg.big)?,
+            Builtin::Or => bits("or", args, self.cfg.big)?,
+            Builtin::Xor => bits("xor", args, self.cfg.big)?,
+            Builtin::Lshift => bits("lshift", args, self.cfg.big)?,
+            Builtin::Rshift => bits("rshift", args, self.cfg.big)?,
+            _ => unreachable!("{name:?} has effects"),
+        })
     }
-}
 
-// Round decimal digits directly, without crossing binary64 on the way to printf.
-fn fixed(s: &str, places: usize, flags: &str) -> Res<String> {
-    let raw = s.trim_start_matches(['-', '+']);
-    let mut n = raw
-        .parse::<bu_num::Number>()
-        .map_err(|_| "invalid decimal")?;
-    let frac = raw.split_once('.').map_or("", |(_, f)| f);
-    if let Some((&first, tail)) = frac.as_bytes().get(places..).and_then(|t| t.split_first()) {
-        let odd = raw
-            .bytes()
-            .filter(u8::is_ascii_digit)
-            .take(raw.len() - frac.len() - 1 + places)
-            .last()
-            .is_some_and(|d| d % 2 == 1);
-        if first > b'5' || (first == b'5' && (odd || tail.iter().any(|&d| d != b'0'))) {
-            let unit = if places == 0 {
-                "1".to_owned()
-            } else {
-                format!("0.{}1", "0".repeat(places - 1))
-            };
-            n = n.add(&unit.parse().map_err(|_| "invalid decimal")?);
+    /// The place of NEEDLE in S in characters, from 1, or 0.
+    fn index(&self, s: &[u8], needle: &[u8]) -> usize {
+        let bytes = self.cfg.bytes;
+        let Some((&first, rest)) = needle.split_first() else {
+            return 1;
+        };
+        if self.icase {
+            let needle: Vec<_> = folded(needle, bytes).collect();
+            let text: Vec<_> = folded(s, bytes).collect();
+            return text
+                .windows(needle.len())
+                .position(|w| w == needle)
+                .map_or(0, |i| i + 1);
         }
-    }
-    let rounded = n.rescale(places).to_string();
-    let (whole, frac) = rounded.split_once('.').unwrap_or((&rounded, ""));
-    let sign = if s.starts_with('-') {
-        "-"
-    } else if flags.contains('+') {
-        "+"
-    } else if flags.contains(' ') {
-        " "
-    } else {
-        ""
-    };
-    let mut result = format!("{sign}{}", if whole.is_empty() { "0" } else { whole });
-    if places > 0 || flags.contains('#') {
-        result.push('.')
-    }
-    result.push_str(frac);
-    result.extend(std::iter::repeat_n('0', places.saturating_sub(frac.len())));
-    Ok(result)
-}
-
-fn positional(input: &mut &str) -> Res<Option<usize>> {
-    let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
-    if let Some(tail) = rest.strip_prefix('$') {
-        let n = input[..input.len() - rest.len()]
-            .parse()
-            .map_err(|_| "invalid positional argument")?;
-        *input = tail;
-        Ok(Some(n))
-    } else {
-        Ok(None)
+        let mut at = 0;
+        while let Some(i) = s[at..].iter().position(|&b| b == first) {
+            at += i;
+            let end = at + needle.len();
+            if s[at + 1..].starts_with(rest) && (bytes || s.is_boundary(at) && s.is_boundary(end)) {
+                return self.count(&s[..at]) + 1;
+            }
+            at += 1;
+        }
+        0
     }
 }
 
@@ -927,7 +638,13 @@ fn radix_number(s: &str, base: u32) -> f64 {
         .fold(0.0, |n, d| n * f64::from(base) + f64::from(d))
 }
 
-fn replace(out: &mut Vec<u8>, s: &[u8], caps: &bu_regex::Captures, repl: &[u8], gensub: bool) {
+fn replace(
+    out: &mut Vec<u8>,
+    s: &[u8],
+    caps: &[Option<std::ops::Range<usize>>],
+    repl: &[u8],
+    gensub: bool,
+) {
     let mut chars = repl.iter().copied().peekable();
     while let Some(c) = chars.next() {
         let group = match c {
@@ -959,15 +676,20 @@ fn replace(out: &mut Vec<u8>, s: &[u8], caps: &bu_regex::Captures, repl: &[u8], 
 }
 
 fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
-    if values.iter().any(|v| v.num() < 0.0) {
-        return Err(format!("{name}: negative values are not allowed").into());
+    if let Some(i) = values.iter().position(|v| v.num() < 0.0) {
+        return Err(format!(
+            "{name}: argument {} negative value {} is not allowed",
+            i + 1,
+            values[i].num()
+        )
+        .into());
     }
     let shift = values.get(1).map_or(0, |v| v.num() as usize);
     if big {
         use bu_num::Number;
         let binary = |v: &Value| -> Res<Vec<u8>> {
             let raw = match v {
-                Big(s) => s.clone(),
+                Big(s) => s.to_string(),
                 _ => format!("{:.0}", v.num().trunc()),
             };
             let n = raw.parse::<Number>().map_err(|_| "invalid integer")?;
@@ -987,7 +709,7 @@ fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
                     2,
                 )
                 .map_err(|_| "invalid integer")?;
-                return Ok(Big(format!("-{}", n.add(&one))));
+                return Ok(Big(format!("-{}", n.add(&one)).into()));
             }
             "lshift" => {
                 if shift > 1_000_000 {
@@ -1019,7 +741,8 @@ fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
         let s = digits.into_iter().rev().map(char::from).collect::<String>();
         return Ok(Big(Number::from_bc(&s, 2)
             .map_err(|_| "invalid integer")?
-            .to_string()));
+            .to_string()
+            .into()));
     }
     let first = values[0].num() as u64;
     let mut n = match name {

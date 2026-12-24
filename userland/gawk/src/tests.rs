@@ -1,4 +1,4 @@
-use super::*;
+use super::{vm::Vm, *};
 
 #[test]
 fn deep_calls_resume_the_caller() {
@@ -19,14 +19,14 @@ fn assignment_order_and_record_separator() {
     }"#,
         Default::default(),
     );
-    assert_eq!(vm.get("result").text(), b"ABB!");
-    assert_eq!(vm.get("first").text(), b"one:two:1");
-    assert_eq!(vm.get("second").text(), b"one-two");
-    assert_eq!(vm.get("last").text(), b"one-two--end");
+    assert_eq!(vm.get("result").plain().to_vec(), b"ABB!");
+    assert_eq!(vm.get("first").plain().to_vec(), b"one:two:1");
+    assert_eq!(vm.get("second").plain().to_vec(), b"one-two");
+    assert_eq!(vm.get("last").plain().to_vec(), b"one-two--end");
 }
 
 fn execute(source: &str, cfg: cli::Config) -> Vm {
-    let mut vm = Vm::new(cfg, parser::parse(source).unwrap());
+    let mut vm = Vm::new(cfg, &parser::parse(source).unwrap()).unwrap();
     vm.execute().unwrap();
     vm
 }
@@ -62,7 +62,7 @@ fn traditional_field_variables_are_ordinary_scalars() {
             ..Default::default()
         },
     );
-    assert_eq!(vm.get("first").text(), b"a");
+    assert_eq!(vm.get("first").plain().to_vec(), b"a");
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn coprocess_half_close_and_pipe_input() {
     }"#,
         Default::default(),
     );
-    assert_eq!(vm.get("reply").text(), b"through");
-    assert_eq!(vm.get("line").text(), b"line");
+    assert_eq!(vm.get("reply").plain().to_vec(), b"through");
+    assert_eq!(vm.get("line").plain().to_vec(), b"line");
     assert_eq!(vm.get("NR").num(), 0.);
 }

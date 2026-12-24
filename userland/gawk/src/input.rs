@@ -1,7 +1,17 @@
 //! Explicit getline and the rule loop consume the same ARGV cursor.
 //! Redirected getline uses a separate reader and never advances NR or FNR.
-use super::*;
-use streams::Reader;
+use super::{
+    cli,
+    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT},
+    program_name,
+    record::non_decimal,
+    streams::Reader,
+    table::Look,
+    value::Value,
+    vm::{Place, Vm},
+    ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
+};
+use Value::{Arr, Num};
 
 #[derive(Default)]
 pub(super) struct InputFiles {
@@ -10,175 +20,141 @@ pub(super) struct InputFiles {
     reader: Option<Reader>,
 }
 
-impl Evaluator<'_> {
-    async fn hook(&mut self, which: Pattern) -> Res<()> {
-        let program = self.program.clone();
-        for (p, b) in &program.rules {
-            if *p == which {
-                self.block(b).await?
-            }
-        }
-        Ok(())
-    }
+impl Vm {
     fn next_path(&mut self) -> Res<Option<Vec<u8>>> {
-        while self.input.index + 1 < self.get("ARGC").num() as usize {
+        while self.input.index + 1 < self.globals[ARGC as usize].num() as usize {
             self.input.index += 1;
             let i = self.input.index;
-            let path = self.item("ARGV", &i.to_string()).text();
+            let path = match &self.globals[ARGV as usize] {
+                Arr(a) => a
+                    .borrow()
+                    .get(Look::Int(i as i64))
+                    .map_or_else(Vec::new, |v| v.plain().to_vec()),
+                _ => Vec::new(),
+            };
             if path.is_empty() {
                 continue;
             }
             if !self.cfg.exec {
                 if let Some((k, v)) = cli::assignment(&path, self.cfg.bytes) {
-                    self.set(&k, Input(v));
+                    self.set(&k, Value::input(&v))?;
                     continue;
                 }
             }
             if self.cfg.sandbox && self.cfg.args.get(i) != Some(&path) {
                 return Err("opening new files not allowed in sandbox mode".into());
             }
-            self.set("ARGIND", Num(i as f64));
+            self.globals[ARGIND as usize] = Num(i as f64);
             return Ok(Some(path));
         }
         Ok((!self.input.opened).then(|| "-".into()))
     }
-    async fn end_file(&mut self) -> Res<()> {
+    pub(super) fn end_file(&mut self) -> Res<()> {
         if self.input.reader.take().is_some() {
-            self.hook(Pattern::EndFile).await?
+            self.run(self.code.end_file)?;
         }
         Ok(())
     }
-    async fn main_record(&mut self) -> Res<Option<Vec<u8>>> {
+    /// Read the next record of the input files into the scratch buffer.
+    pub(super) fn next_record(&mut self) -> Res<bool> {
         loop {
-            if self.input.reader.is_none() {
-                let Some(path) = self.next_path()? else {
-                    return Ok(None);
-                };
-                self.input.opened = true;
-                if !self.cfg.traditional
-                    && path != b"-"
-                    && std::path::Path::new(OsStr::from_bytes(&path)).is_dir()
-                {
-                    eprintln!(
-                        "{}: warning: command line argument `{}' is a directory: skipped",
-                        self.cfg.args[0].diagnostic(),
-                        path.diagnostic()
-                    );
-                    continue;
+            if let Some(reader) = &mut self.input.reader {
+                let next = reader.next(&self.separator, self.cfg.bytes, &mut self.scratch)?;
+                if let Some(rt) = next {
+                    self.globals[RT as usize] = rt;
+                    for slot in [NR, FNR] {
+                        let n = &mut self.globals[slot as usize];
+                        *n = Num(n.num() + 1.);
+                    }
+                    return Ok(true);
                 }
-                self.set("FILENAME", Str(path.clone()));
-                self.set("FNR", Num(0.));
-                self.set("ERRNO", Str(Vec::new()));
-                let reader = Reader::open(&path);
-                if let Err(Flow::Error(msg)) = &reader {
-                    self.set("ERRNO", Str(msg.as_bytes().to_vec()))
-                }
-                match self.hook(Pattern::BeginFile).await {
-                    Err(Flow::NextFile) => continue,
-                    r => r?,
-                }
-                self.input.reader = Some(reader.map_err(|e| match e {
-                    Flow::Error(why) => Flow::Open(path, why),
-                    other => other,
-                })?);
+                self.end_file()?;
             }
-            let mut reader = self.input.reader.take().unwrap();
-            let next = reader.next(self);
-            self.input.reader = Some(reader);
-            if let Some((s, rt)) = next? {
-                self.set("RT", Str(rt));
-                for k in ["NR", "FNR"] {
-                    let n = self.get(k).num() + 1.;
-                    self.set(k, Num(n))
-                }
-                return Ok(Some(s));
-            }
-            self.end_file().await?;
-        }
-    }
-    pub(super) async fn getline(
-        &mut self,
-        target: Option<&Expr>,
-        src: Option<&(String, Box<Expr>)>,
-    ) -> Res<Value> {
-        stack::boxed(self.stack, async move {
-            let result = if let Some((op, e)) = src {
-                if self.cfg.sandbox {
-                    return Err("redirection not allowed in sandbox mode".into());
-                }
-                let path = self.eval_string(e).await?;
-                let mut streams = std::mem::take(&mut self.streams);
-                let record = streams.reader(op, &path).and_then(|r| r.next(self));
-                self.streams = streams;
-                record.map(|row| {
-                    row.map(|(s, rt)| {
-                        self.set("RT", Str(rt));
-                        s
-                    })
-                })
-            } else {
-                self.main_record().await
+            let Some(path) = self.next_path()? else {
+                return Ok(false);
             };
-            match result {
-                Ok(Some(s)) => {
-                    match target {
-                        Some(e) => self.assign(e, self.input_value(s)).await?,
-                        None => self.record(s)?,
-                    }
-                    Ok(Num(1.))
-                }
-                Ok(None) => Ok(Num(0.)),
-                Err(Flow::Error(e)) => {
-                    self.set("ERRNO", Str(e.into_bytes()));
-                    Ok(Num(-1.))
-                }
-                Err(f) => Err(f),
+            self.input.opened = true;
+            if !self.cfg.traditional
+                && path != b"-"
+                && std::path::Path::new(OsStr::from_bytes(&path)).is_dir()
+            {
+                eprintln!(
+                    "{}: warning: command line argument `{}' is a directory: skipped",
+                    program_name(&self.cfg),
+                    path.diagnostic()
+                );
+                continue;
             }
-        })
-        .await
-    }
-    async fn rules(&mut self) -> Res<()> {
-        self.hook(Pattern::Begin).await?;
-        let program = self.program.clone();
-        if program.rules.iter().all(|(p, _)| *p == Pattern::Begin) {
-            return Ok(());
+            self.globals[FILENAME as usize] = Value::text(&path);
+            self.globals[FNR as usize] = Num(0.);
+            let reader = Reader::open(&path);
+            let why = match &reader {
+                Err(Flow::Fail(e)) => e.text().to_owned(),
+                _ => String::new(),
+            };
+            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+            match self.run(self.code.begin_file) {
+                Err(Flow::NextFile) => continue,
+                r => r?,
+            }
+            self.input.reader =
+                Some(reader.map_err(|_| Flow::Fail(Box::new(Failure::Open(path, why))))?);
         }
-        let mut active = vec![false; program.rules.len()];
-        while let Some(s) = self.main_record().await? {
-            self.record(s)?;
-            for (i, (p, b)) in program.rules.iter().enumerate() {
-                let selected = match p {
-                    Pattern::Always => true,
-                    Pattern::Test(x) => self.eval(x).await?.truth(),
-                    Pattern::Range(a, z) => {
-                        let hit = active[i] || self.eval(a).await?.truth();
-                        active[i] = hit && !self.eval(z).await?.truth();
-                        hit
-                    }
-                    _ => false,
-                };
-                if selected {
-                    match self.block(b).await {
-                        Err(Flow::Next) => break,
-                        Err(Flow::NextFile) => {
-                            self.end_file().await?;
-                            break;
+    }
+    /// Run getline. The operands on the stack are a file or command, and
+    /// below it nothing; those of TARGET are on top.
+    pub(super) fn getline(&mut self, source: Source, target: Option<Target>) -> Res<f64> {
+        // The place is found even if there is nothing to put there.
+        let place = target.map(|t| self.place(t)).transpose()?;
+        if let Some(item @ Place::Item(..)) = &place {
+            self.read(item)?;
+        }
+        let found = if source == Source::Main {
+            self.next_record()
+        } else {
+            let path = self.pop();
+            if self.cfg.sandbox {
+                return Err("redirection not allowed in sandbox mode".into());
+            }
+            let path = self.text(&path)?;
+            let mut out = std::mem::take(&mut self.scratch);
+            let next = self
+                .streams
+                .reader(source, &path)
+                .and_then(|r| r.next(&self.separator, self.cfg.bytes, &mut out));
+            self.scratch = out;
+            next.map(|rt| match rt {
+                Some(rt) => {
+                    self.globals[RT as usize] = rt;
+                    true
+                }
+                None => false,
+            })
+        };
+        match found {
+            Ok(false) => Ok(0.),
+            Ok(true) => {
+                match place {
+                    Some(place) => {
+                        let mut v = Value::input(&self.scratch);
+                        if self.cfg.non_decimal {
+                            v = non_decimal(v);
                         }
-                        r => r?,
+                        self.write(place, v)?;
+                    }
+                    None => {
+                        let mut text = std::mem::take(&mut self.scratch);
+                        self.set_record(&mut text);
+                        self.scratch = text;
                     }
                 }
+                Ok(1.)
             }
-        }
-        Ok(())
-    }
-    pub(super) async fn run_rules(&mut self) -> Res<()> {
-        match self.rules().await {
-            Err(Flow::Exit) => (),
-            r => r?,
-        }
-        match self.hook(Pattern::End).await {
-            Err(Flow::Exit) => Ok(()),
-            r => r,
+            Err(Flow::Fail(e)) if matches!(*e, Failure::Error(_)) => {
+                self.globals[ERRNO as usize] = Value::text(e.text().as_bytes());
+                Ok(-1.)
+            }
+            Err(f) => Err(f),
         }
     }
 }

@@ -386,9 +386,7 @@ fn parse_options(
             match opt.name {
                 "help" => return output(help(name)),
                 "version" => return output(format!("{}\n", bu_diag::version_line(name, version))),
-                "copyright" => {
-                    return output(format!("Wonderland gawk\n{}", bu_diag::LICENSE))
-                }
+                "copyright" => return output(format!("Wonderland gawk\n{}", bu_diag::LICENSE)),
                 "assign" | "field-separator" => assignments.push((opt.name, bytes.to_vec())),
                 "file" | "exec" | "include" => {
                     let library = opt.name == "include";
@@ -524,19 +522,20 @@ fn parse_options(
 
 pub(super) fn dump(
     path: &OsStr,
-    vars: &std::collections::HashMap<String, super::Value>,
+    mut vars: Vec<(String, super::value::Value)>,
 ) -> Result<(), String> {
-    use super::Value::*;
-    let mut names = vars.keys().collect::<Vec<_>>();
-    names.sort_unstable();
+    use super::value::Value::*;
+    vars.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut text = String::new();
-    for name in names {
-        let value = &vars[name];
-        let desc = match value {
-            Str(s) | Input(s) => format!("{:?}", s.diagnostic().to_string()),
-            Num(_) | Big(_) => syntax(&value.text()),
-            Unset => "uninitialized".to_owned(),
-            Arr(a) => format!("array, {} elements", a.borrow().len()),
+    for (name, value) in vars {
+        let desc = match &value {
+            Num(_) | Big(_) => syntax(&value.plain()),
+            Unset => continue,
+            _ => match (value.array(), value.bytes()) {
+                (Some(a), _) => format!("array, {} elements", a.borrow().len()),
+                (_, Some(s)) => format!("{:?}", s.diagnostic().to_string()),
+                _ => "uninitialized".to_owned(),
+            },
         };
         text.push_str(&format!("{name}: {desc}\n"));
     }
