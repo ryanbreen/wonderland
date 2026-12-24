@@ -9,11 +9,12 @@ use super::{
     output::{How, FULL},
     report::Report,
     route, split, trace,
-    transfer::{duration, held, sending, transport, Try, TIME},
+    transfer::{duration, held, sending, transport, Counted, Try, LARGE},
     Error, Result, BAD,
 };
 use bu_http::url::{decode, Url};
 use std::{
+    cell::Cell,
     io::{self, BufReader, Read, Write},
     net::{IpAddr, SocketAddr, TcpListener},
     sync::Mutex,
@@ -568,7 +569,8 @@ fn listing(this: &mut Try, file: &[u8], names: bool, c: &mut Control) -> Result<
     trace::info("Maxdownload = -1");
     // A listing comes in ASCII mode; each CR LF arrives as LF.
     let input = Shown { data };
-    let copied = bu_ftp::ascii(input, &mut *this.sink, false);
+    let written = Cell::new(0);
+    let copied = bu_ftp::ascii(input, Counted::new(&mut *this.sink, opts, &written), false);
     this.info.size = this.sink.count;
     copied.map_err(|e| this.sink.cause(transport(e)))?;
     whole(c);
@@ -629,7 +631,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     };
     if let Some((most, size)) = opts.size("max-filesize").zip(size) {
         if size > most {
-            return Err((63, "Maximum file size exceeded"));
+            return Err(LARGE);
         }
     }
     if offset > 0 {
@@ -638,6 +640,7 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
                 let text = format!("Offset ({offset}) was beyond file size ({size})");
                 return Err(message(36, text));
             }
+            this.sink.same()?;
             trace::info("File already completely downloaded");
             c.remember();
             return Ok(());
@@ -647,6 +650,10 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         0 => range(opts, size)?,
         _ => (offset, None),
     };
+    if let Some(size) = size.filter(|size| start > *size) {
+        let text = format!("Offset ({start}) was beyond file size ({size})");
+        return Err(message(36, text));
+    }
     if start > 0 {
         trace::info(&format!("Instructs server to resume from offset {start}"));
         if c.send(b"REST", Some(start.to_string().as_bytes()))?[0] != b'3' {
@@ -670,7 +677,9 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     trace::info(&format!("Getting file with size: {expected}"));
     meter::expect(this.info.expected);
     let mut input = Shown { data };
-    let mut paced = bu_http::Paced::new(&mut *this.sink, opts.size("limit-rate"), this.deadline);
+    let written = Cell::new(0);
+    let counted = Counted::new(&mut *this.sink, opts, &written);
+    let mut paced = bu_http::Paced::new(counted, opts.size("limit-rate"), this.deadline);
     let copied = match limit {
         Some(n) => io::copy(&mut (&mut input).take(n), &mut paced),
         None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
@@ -689,7 +698,8 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
         return this.sink.finish();
     }
     whole(c);
-    let short = limit.is_some() || !ascii && left.is_some_and(|left| left != count);
+    // A range can reach beyond the end of the file.
+    let short = this.info.expected.is_some_and(|all| all != count);
     if c.reply()?[0] != b'2' || short {
         return Err((18, "partial file"));
     }
@@ -711,8 +721,10 @@ fn tftp_error(e: io::Error) -> Error {
         Some(6) => (73, "Remote file already exists"),
         Some(7) => (74, "TFTP: No such user"),
         Some(_) => (71, "TFTP: Illegal operation"),
-        None if transport(e) == TIME => TIME,
-        None => WEIRD,
+        None => match transport(e) {
+            error @ (28 | 63, _) => error,
+            _ => WEIRD,
+        },
     }
 }
 
@@ -733,11 +745,13 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     let binary = !opts.has("use-ascii");
     if this.put {
         let bytes = this.body.map_or(&b""[..], |body| &body.bytes);
-        bu_tftp::put(&addresses, &name, binary, bytes).map_err(tftp_error)?;
+        bu_tftp::put(&addresses, &name, binary, bytes, this.deadline).map_err(tftp_error)?;
         this.info.uploaded = bytes.len() as u64;
         return this.sink.finish();
     }
-    let result = bu_tftp::get(&addresses, &name, binary, &mut *this.sink);
+    let written = Cell::new(0);
+    let counted = Counted::new(&mut *this.sink, opts, &written);
+    let result = bu_tftp::get(&addresses, &name, binary, counted, this.deadline);
     this.info.size = this.sink.count;
     result.map_err(|e| this.sink.cause(tftp_error(e)))?;
     this.sink.finish()

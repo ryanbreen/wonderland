@@ -95,6 +95,8 @@ impl Request {
 }
 
 enum Framing {
+    /// No body, whatever the fields say.
+    Empty,
     Close,
     Length(u64),
     Chunked,
@@ -171,10 +173,10 @@ impl Response {
             .map(|(_, v)| v.as_slice())
     }
     pub fn length(&self) -> Option<u64> {
-        if let Framing::Length(len) = self.framing {
-            Some(len)
-        } else {
-            None
+        match self.framing {
+            Framing::Empty => Some(0),
+            Framing::Length(len) => Some(len),
+            Framing::Close | Framing::Chunked => None,
         }
     }
     pub fn read(input: &mut impl BufRead, head: bool, mut display: impl Write) -> io::Result<Self> {
@@ -282,7 +284,7 @@ impl Response {
                 continue;
             }
             let framing = if head || matches!(status, 101 | 204 | 304) {
-                Framing::Length(0)
+                Framing::Empty
             } else if chunked {
                 Framing::Chunked
             } else if let Some(n) = length {
@@ -310,7 +312,7 @@ impl Response {
         }
     }
     /// Read the body up to the end of the connection, whatever length the
-    /// server gave.
+    /// server gave. A reply that never has a body still has none.
     pub fn to_end(&mut self) {
         if matches!(self.framing, Framing::Length(_)) {
             self.framing = Framing::Close;
@@ -359,6 +361,7 @@ impl Response {
         Body {
             input,
             state: match self.framing {
+                Framing::Empty => State::Done,
                 Framing::Close => State::Close,
                 Framing::Length(n) => State::Counted(n),
                 Framing::Chunked => State::Size,
