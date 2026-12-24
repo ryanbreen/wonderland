@@ -1,0 +1,121 @@
+//! Labels and UUIDs of devices, from the links that udev makes in /dev/disk,
+//! or from what a device that can be read says itself.
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
+};
+
+const DISK: &str = "/dev/disk";
+
+fn directory(tag: &str) -> PathBuf {
+    Path::new(DISK).join(format!("by-{}", tag.to_ascii_lowercase()))
+}
+
+/// The tag and the value of a source such as LABEL=home.
+pub fn split(source: &OsStr) -> Option<(&'static str, &[u8])> {
+    let source = source.as_bytes();
+    ["LABEL", "UUID", "PARTLABEL", "PARTUUID"]
+        .into_iter()
+        .find_map(|tag| {
+            Some((
+                tag,
+                source.strip_prefix(tag.as_bytes())?.strip_prefix(b"=")?,
+            ))
+        })
+}
+
+/// The device that a tag names.
+pub fn device(source: &OsStr) -> Option<PathBuf> {
+    let (tag, value) = split(source)?;
+    if value.is_empty() {
+        return None;
+    }
+    let link = directory(tag).join(OsString::from_vec(encode(value)));
+    if let Ok(device) = link.canonicalize() {
+        return Some(device);
+    }
+    bu_probe::devices::resolve(Path::new("/"), source)
+        .ok()
+        .flatten()
+}
+
+/// The value of a tag for a source.
+pub fn of(source: &OsStr, tag: &str) -> Option<Vec<u8>> {
+    let device = match split(source) {
+        Some((name, value)) if name == tag => return Some(value.to_vec()),
+        Some(_) => device(source)?,
+        None => Path::new(source)
+            .is_absolute()
+            .then(|| Path::new(source).canonicalize().ok())??,
+    };
+    let entries = fs::read_dir(directory(tag)).into_iter().flatten();
+    for entry in entries.flatten() {
+        if entry.path().canonicalize().is_ok_and(|to| to == device) {
+            return Some(decode(entry.file_name().as_bytes()));
+        }
+    }
+    if tag.starts_with("PART") || !is_block(&device) {
+        return None;
+    }
+    let found = bu_probe::probe(&mut File::open(device).ok()?).ok()?;
+    let found = found.into_iter().find(|s| !s.partition)?;
+    Some(if tag == "LABEL" {
+        found.label
+    } else {
+        found.uuid.into_bytes()
+    })
+}
+
+fn is_block(path: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    fs::metadata(path).is_ok_and(|m| m.file_type().is_block_device())
+}
+
+/// A value as the name of its link: udev writes what may upset a shell as
+/// `\xHH`.
+fn encode(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &b in value {
+        if b.is_ascii_alphanumeric() || b"#+-.:=@_".contains(&b) || b >= 0x80 {
+            out.push(b);
+        } else {
+            out.extend(format!("\\x{b:02x}").into_bytes());
+        }
+    }
+    out
+}
+
+fn decode(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut rest = name;
+    while let Some((&first, tail)) = rest.split_first() {
+        let digit = |at: usize| (*tail.get(at)? as char).to_digit(16);
+        match (first, tail.first(), digit(1), digit(2)) {
+            (b'\\', Some(b'x'), Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                rest = &tail[3..];
+            }
+            _ => {
+                out.push(first);
+                rest = tail;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_names() {
+        assert_eq!(encode(b"my disk/1"), b"my\\x20disk\\x2f1");
+        assert_eq!(decode(b"my\\x20disk\\x2f1\\x"), b"my disk/1\\x");
+        let tag = split(OsStr::new("PARTUUID=12-3"));
+        assert_eq!(tag, Some(("PARTUUID", &b"12-3"[..])));
+        assert_eq!(split(OsStr::new("label=x")), None);
+    }
+}

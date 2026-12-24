@@ -3261,7 +3261,9 @@ dependencies = [
  "bu-diag",
  "bu-mount",
  "bu-opt",
+ "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

@@ -10,6 +10,8 @@ bu-opt = { path = "../crates/bu-opt" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-mount = { path = "../crates/bu-mount" }
+bu-probe = { path = "../crates/bu-probe" }
+bu-table = { path = "../crates/bu-table" }
 
 [lints]
 workspace = true
