@@ -415,10 +415,11 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # The options for the group exclude each other for a system user too.
     for group in ("--gid", "--ingroup"):
         run("adduser", "--system", "--group", group, "8", "svc", status=53, says=b"mutually exclusive")
-    # adduser that gets no password leaves nothing behind.
+    # adduser that gets no password leaves nothing behind, and returns what the
+    # original's manual has for that.
     failures.write_bytes(b"\1" * 32 * 1300)
     before = {name: (root / "etc" / name).read_bytes() for name in ("passwd", "shadow", "group", "gshadow", "subuid")}
-    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=1)
+    run("adduser", "--uid", "1200", "--home", "/srv/people/y", "y", status=61, says=b"password unchanged")
     assert not (root / "var/mail/y").exists() and not (root / "srv/people/y").exists()
     assert failures.read_bytes().count(0) == 0
     assert before == {name: (root / "etc" / name).read_bytes() for name in before}
