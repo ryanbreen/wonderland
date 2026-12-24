@@ -5,10 +5,12 @@ use bu_http::url::{Scheme, Url};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 const HOST: Error = (3, "URL rejected: Bad hostname");
+/// The most bytes of a URL, as in the reference.
+const MOST: usize = 8_000_000;
 
 /// What this curl transfers with, and the port of each. IPFS goes through a
 /// gateway over HTTP.
-pub(crate) const SCHEMES: [(&str, u16); 20] = [
+pub(crate) const SCHEMES: [(&str, u16); 22] = [
     ("dict", 2628),
     ("file", 0),
     ("ftp", 21),
@@ -19,6 +21,8 @@ pub(crate) const SCHEMES: [(&str, u16); 20] = [
     ("https", 443),
     ("imap", 143),
     ("imaps", 993),
+    ("ldap", 389),
+    ("ldaps", 636),
     ("mqtt", 1883),
     ("pop3", 110),
     ("pop3s", 995),
@@ -238,6 +242,9 @@ pub(crate) fn read(opts: &Options, text: &[u8]) -> Result<(Parts, Url)> {
     const LETTERS: Error = (3, "URL using bad/illegal format or missing URL");
     if text.iter().any(|b| *b <= b' ' || *b == 127) {
         return Err(MALFORMED);
+    }
+    if text.len() > MOST {
+        return Err((3, "URL rejected: Longer than 8 MB"));
     }
     let mut parts = Parts::read(Some(opts), text);
     let name = String::from_utf8_lossy(&parts.scheme);
@@ -476,11 +483,25 @@ fn pieces() {
         ("http://a:b/", "Port"),
         ("http://a:99999/", "Port"),
         ("http://a@b@c/", "Bad hostname"),
-        ("ldap://h/", "\"ldap\" not supported"),
+        ("ldapi://h/", "\"ldapi\" not supported"),
     ] {
         let Err((_, error)) = read(&opts, text.as_bytes()) else {
             panic!("{text}")
         };
         assert!(error.contains(want), "{error}");
     }
+    let target = |text: &str| read(&opts, text.as_bytes()).map(|(_, url)| url.target);
+    for (text, want) in [
+        ("h/a/b/%2e%2E/.%2e/c", "/c"),
+        ("h/a/%2e/b/%2e.", "/a/"),
+        ("h/%2e%2ea/...?/%2e%2e/", "/%2e%2ea/...?/%2e%2e/"),
+    ] {
+        assert_eq!(target(text), Ok(want.into()), "{text}");
+    }
+    let most = "a".repeat(MOST - 2);
+    assert_eq!(
+        target(&format!("h/{most}")).map(|t| t.len()),
+        Ok(most.len() + 1)
+    );
+    assert!(target(&format!("h/{most}a")).is_err());
 }

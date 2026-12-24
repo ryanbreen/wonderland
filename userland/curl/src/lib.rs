@@ -1,5 +1,6 @@
 //! Transfers over HTTP, WebSocket, FTP, TFTP, SMTP, IMAP, POP3, DICT, Gopher,
-//! Telnet, MQTT, and RTSP, and from files. Only a command-line URL selects credentials.
+//! LDAP, Telnet, MQTT, and RTSP, and from files. Only a command-line URL selects
+//! credentials.
 #![forbid(unsafe_code)]
 mod address;
 mod ahead;
@@ -16,6 +17,7 @@ mod glob;
 mod gopher;
 mod help;
 mod imap;
+mod ldap;
 mod login;
 mod meter;
 mod mqtt;

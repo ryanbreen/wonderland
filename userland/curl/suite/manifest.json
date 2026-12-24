@@ -4776,6 +4776,416 @@
       }
     },
     {
+      "id": "ldap-search",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/cn=a%2Cdc=test?cn,,a%2cb?SUB?(%26(a=*b\\2a*c)(|(!%20(b>=1))(c<=2)%20(d~=3))(e=*)(f;x:dn:1.2.3:=g)(:dn:h:=\\28)(i=a%20b))?x=1",
+        "ldap://127.0.0.1:29485/b??one?j=k",
+        "ldap://127.0.0.1:29485/?*,+??",
+        "ldap://127.0.0.1:29485/told#x",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-forms",
+      "argv": [
+        "--no-progress-meter",
+        "-B",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/forms"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-filters",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b)c",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(!(a=b)(c=d))",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=**)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=\\zz)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a_b=c)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(:=b)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a>=*)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(a=b(c)",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a???(&)"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-scope",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a??two"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-extensions",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a????,",
+        "--next",
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/a????x?y",
+        "--next",
+        "--no-progress-meter",
+        "ldap://ann:pw@127.0.0.1:29485/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-login",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "ann:no",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "busy:pw",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-sasl",
+      "argv": [
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "--login-options",
+        "AUTH=PLAIN",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-cram",
+      "argv": [
+        "--no-progress-meter",
+        "--login-options",
+        "AUTH=CRAM-MD5",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-sasl-refused",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "-u",
+        "ann:no",
+        "--anyauth",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-u",
+        "ann:pw",
+        "--digest",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "--login-options",
+        "PLAIN",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-tls",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "-u",
+        "ann:pw",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-k",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "--cacert",
+        "none.pem",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-tls-denied",
+      "argv": [
+        "--no-progress-meter",
+        "--ssl",
+        "ldap://127.0.0.1:29485/told",
+        "--next",
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "--ssl-reqd",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-none",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a",
+        "ldap://127.0.0.1:29485/none",
+        "ldap://127.0.0.1:29485/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-some",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/some"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-cut",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/cut"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-away",
+      "argv": [
+        "--no-progress-meter",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/away"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-broken",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/broken"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-elsewhere",
+      "argv": [
+        "--no-progress-meter",
+        "ldap://127.0.0.1:29485/elsewhere"
+      ],
+      "source": "manual",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-options",
+      "argv": [
+        "--no-progress-meter",
+        "-i",
+        "-d",
+        "x",
+        "-X",
+        "PUT",
+        "-D",
+        "heads",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldap://127.0.0.1:29485/a",
+        "-o",
+        "out"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "tree": [
+        "heads",
+        "out"
+      ]
+    },
+    {
+      "id": "ldap-resume",
+      "argv": [
+        "--no-progress-meter",
+        "-C",
+        "2",
+        "ldap://127.0.0.1:29485/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-head",
+      "argv": [
+        "--no-progress-meter",
+        "-I",
+        "ldap://127.0.0.1:29485/a",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-large",
+      "argv": [
+        "--no-progress-meter",
+        "--max-filesize",
+        "9",
+        "ldap://127.0.0.1:29485/a",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldap-redirect",
+      "argv": [
+        "--no-progress-meter",
+        "-A",
+        "x",
+        "-L",
+        "--proto-redir",
+        "=ldap",
+        "-u",
+        "ann:no",
+        "http://127.0.0.1:29485/"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "ldaps-search",
+      "argv": [
+        "--no-progress-meter",
+        "-k",
+        "-w",
+        "%{scheme} %{response_code} %{size_download} %{size_header} %{num_connects} %{method} %{http_version} %{exitcode}\\n",
+        "ldaps://127.0.0.1:29486/told",
+        "--next",
+        "--no-progress-meter",
+        "--cacert",
+        "none.pem",
+        "ldaps://127.0.0.1:29486/told"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "ws-text",
       "argv": [
         "--no-progress-meter",

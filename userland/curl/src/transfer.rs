@@ -4,7 +4,7 @@ use super::{
     address::{self, Parts},
     connect, console, dict,
     door::{Door, Pass, Way, Ways},
-    file, ftp, gopher, imap, login, message,
+    file, ftp, gopher, imap, ldap, login, message,
     meter::{self, Board, Look},
     mqtt,
     options::{Options, Output},
@@ -653,7 +653,7 @@ fn timed(error: Error, info: &Report) -> Error {
     // The first connection is not there before its TLS is.
     let secure = matches!(
         info.scheme,
-        Some("https" | "ftps" | "gophers" | "imaps" | "pop3s" | "smtps" | "wss")
+        Some("https" | "ftps" | "gophers" | "imaps" | "ldaps" | "pop3s" | "smtps" | "wss")
     ) && !info.proxied;
     let half = info.connects == 1 && secure && info.secure.is_zero();
     let waits = (info.connects == 0 || half) && !info.waited;
@@ -888,7 +888,7 @@ impl Try<'_, '_> {
         // the others hold a conversation, which has no start to leave out.
         let whole = !matches!(
             name,
-            "ftp" | "ftps" | "mqtt" | "rtsp" | "telnet" | "ws" | "wss"
+            "ftp" | "ftps" | "ldap" | "ldaps" | "mqtt" | "rtsp" | "telnet" | "ws" | "wss"
         );
         self.sink.skip = match self.sink.how {
             How::Resume(offset) if whole && !self.put => offset,
@@ -905,6 +905,7 @@ impl Try<'_, '_> {
             }
             "ftp" | "ftps" => ftp::ftp(self, url, name),
             "imap" | "imaps" => imap::imap(self, url, name),
+            "ldap" | "ldaps" => ldap::ldap(self, url, name),
             "mqtt" => mqtt::mqtt(self, url),
             "pop3" | "pop3s" => pop3::pop3(self, url, name),
             "rtsp" => rtsp::rtsp(self, url),

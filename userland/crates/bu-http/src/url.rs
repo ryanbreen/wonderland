@@ -87,10 +87,16 @@ pub fn typed(target: &[u8]) -> Vec<u8> {
     }
     out
 }
+/// The most bytes of a URL, except for one that the user typed, which can carry
+/// a lot of data.
+const MOST: usize = 8192;
+/// Whether a part of a path is this many dots. A browser takes "%2e" for one
+/// (the URL standard of WHATWG, section 4.1), and so does curl.
+fn dots(piece: &[u8], count: usize, typed: bool) -> bool {
+    let own = &b".."[..count];
+    piece == own || typed && piece.len() <= 6 && decode(piece) == own
+}
 fn path(raw: &[u8], typed: bool) -> Result<Vec<u8>> {
-    if raw.len() > 8192 {
-        return Err(invalid());
-    }
     let raw = split(raw, b'#').0;
     let p = split(raw, b'?').0;
     let mut result = vec![b'/'];
@@ -101,8 +107,8 @@ fn path(raw: &[u8], typed: bool) -> Result<Vec<u8>> {
         .peekable();
     while let Some(piece) = pieces.next() {
         match piece {
-            b"." => {}
-            b".." => {
+            _ if dots(piece, 1, typed) => {}
+            _ if dots(piece, 2, typed) => {
                 if result.len() > 1 {
                     result.pop();
                     result.truncate(result.iter().rposition(|&b| b == b'/').unwrap() + 1)
@@ -122,7 +128,7 @@ fn path(raw: &[u8], typed: bool) -> Result<Vec<u8>> {
     } else {
         encode(&result)
     };
-    if target.len() > 8192 {
+    if !typed && target.len() > MOST {
         return Err(invalid());
     }
     Ok(target)
@@ -138,7 +144,7 @@ impl Url {
         Self::read(bytes, true, true)
     }
     fn read(bytes: &[u8], trusted: bool, typed: bool) -> Result<Self> {
-        if bytes.len() > 8192 {
+        if !typed && bytes.len() > MOST {
             return Err(invalid());
         }
         let (scheme, raw) = match bytes.windows(3).position(|w| w == b"://") {

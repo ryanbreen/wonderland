@@ -7,9 +7,9 @@ curl \- transfer data to or from a URL
 .SH DESCRIPTION
 Fetch each URL. With no output option, the body goes to standard output. The
 schemes are http, https, ftp, ftps, tftp, smtp, smtps, imap, imaps, pop3, pop3s,
-ws, wss, dict, gopher, gophers, telnet, mqtt, rtsp, file, ipfs, and ipns. A URL without one uses
-HTTP, or DICT, FTP, IMAP, POP3, or SMTP when the first name of its host is dict, ftp, imap,
-pop3, or smtp.
+ws, wss, dict, gopher, gophers, ldap, ldaps, telnet, mqtt, rtsp, file, ipfs, and ipns. A URL
+without one uses HTTP, or DICT, FTP, IMAP, LDAP, POP3, or SMTP when the first name of its host is
+dict, ftp, imap, ldap, pop3, or smtp.
 .PP
 A pattern in a URL stands for several URLs. {one,two} stands for each of its
 words, [1-9] and [a-z] for each number and letter, [001-100] for numbers with
@@ -1022,6 +1022,43 @@ No proxy can read these protocols, so an HTTP proxy makes a tunnel for them.
 and
 .B \-\-speed\-limit
 do nothing for telnet, as in the original.
+.SH DIRECTORIES
+.B ldap://HOST/BASE?ATTRIBUTES?SCOPE?FILTER
+searches a directory on port 389 (RFC 4516). BASE names the entry where the search starts.
+ATTRIBUTES are the ones to show, with commas between them, or all of them. SCOPE is base for that
+entry alone, as without one, or one, sub, or children for the entries right below it, for it and
+all below it, or for all below it. FILTER says which entries count, as in (&(cn=a*)(!(sn=Lee))), and
+can be one comparison without parentheses. An escape such as %20 stands for its character, and a
+comma or a question mark within a name needs one: %2C or %3F.
+.PP
+Each entry is a line with its name after "DN: ", a line for each value with a tab, the name of the
+attribute, and ": " in front, an empty line after the values of an attribute, and another one after the
+entry. A value that starts or ends with a blank, or that has bytes other than printable ASCII, is in
+Base64 after ":: ", and so is any value of an attribute whose name ends in ";binary".
+.PP
+.B \-u
+gives the name of an entry and its password, as in
+.BR "\-u cn=ann,dc=example,dc=com" ,
+which go out as they are. With
+.BR \-\-login\-options ,
+.BR \-\-anyauth ,
+.BR \-\-digest ,
+.BR \-\-ntlm ,
+or
+.BR \-\-oauth2\-bearer ,
+the login uses SASL, as MAIL says, and
+.B \-u
+names a user. A URL with a login ends with status 3, as in the original. The scheme ldaps starts with TLS, on port 636, and
+.B \-\-ssl\-reqd
+and
+.B \-\-ssl
+ask a server of ldap for TLS before the login. TLS that fails then ends with status 64, whatever the reason is.
+.PP
+A search that the server refuses ends with status 39, and one that found more than the server gives
+with status 0, after what it gave. %{response_code} is the result of the server, which is 0 after a search
+that went well, or 4 if there was more.
+.B \-I
+logs in and writes nothing.
 .SH MQTT
 .B mqtt://HOST/TOPIC
 names a topic of a server of MQTT 3.1.1 on port 1883. An escape such as %20 in the topic stands for its
@@ -1409,8 +1446,15 @@ carriage return counts, and is not a part of the output. In the parameters of an
 .B \-v
 shows a dot for each control character.
 .PP
-The original has more protocols: ldap, ldaps, rtmp, scp, sftp, smb, and smbs. A URL
+The original has more protocols: rtmp, scp, sftp, smb, and smbs. A URL
 with one of them ends with status 1.
+.PP
+When an LDAP server names another server that has more, the output goes on with the next entry, where the
+original loses all that come after that and ends with status 0. No URL or part of one leads to that other
+server. A value or a name with the end of a line in it is in Base64, where the original writes it as it is, so that a
+server can add lines to the output. A wrong escape in the URL or one that means a NUL ends with status 3, where the
+original searches with a part of the text. A server that does not speak LDAP ends the transfer with
+status 56 at once, where the original waits, and so does a message of more than 256 MiB.
 .PP
 A reply of an MQTT server that is no reply ends with status 8. The original takes some of them as good
 ones, waits for ever after others, or loses messages and ends with status 0. A message of 256 MiB or more, which
@@ -1507,8 +1551,8 @@ Do nothing anymore, in the original curl either.
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,
 RFC 1928, RFC 1929, RFC 1939, RFC 2195, RFC 2229, RFC 2326, RFC 2347, RFC 2348, RFC 2349, RFC 2449, RFC 2474, RFC 2595, RFC 2597,
-RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC
-4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
+RFC 2831, RFC 3168, RFC 3207, RFC 3246, RFC 3492, RFC 3501, RFC 3596, RFC 4217, RFC 4266, RFC 4422, RFC 4511,
+RFC 4512, RFC 4513, RFC 4515, RFC 4516, RFC 4954, RFC 5034, RFC 5092, RFC 5246, RFC 5280, RFC 5321, RFC 5865, RFC 6066, RFC 6455, RFC 6761, RFC 6960, RFC 7292, RFC 7366, RFC 7541, RFC 7628, RFC 7838,
 RFC 7914, RFC 7932, RFC 8018, RFC 8305, RFC 8446, RFC 8484, RFC 8622, RFC 8684, RFC 8878, RFC 8999, RFC 9000, RFC 9001, RFC 9002, RFC 9110, RFC 9112, RFC 9113, RFC 9114, RFC 9204, the OASIS standard MQTT 3.1.1, and Microsoft's
 MS-NLMP.
 .SH SEE ALSO

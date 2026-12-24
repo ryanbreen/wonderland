@@ -149,7 +149,7 @@ pub(crate) fn pass(this: &mut Try, line: &[u8]) -> Result<()> {
     written.map_err(|error| told(this, error))
 }
 /// Why a part of the output did not go out.
-fn told(this: &mut Try, error: io::Error) -> Error {
+pub(crate) fn told(this: &mut Try, error: io::Error) -> Error {
     let error = this.sink.cause(transport(error));
     if error.0 == LARGE.0 {
         trace::info(error.1);
