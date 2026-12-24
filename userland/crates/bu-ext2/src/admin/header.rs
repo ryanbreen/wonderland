@@ -34,6 +34,14 @@ pub fn feature(name: &str) -> Option<(usize, usize)> {
             Some((word, 1 << bit))
         })
 }
+/// The names of the features of a superblock that are not among those of the
+/// three words.
+pub(super) fn missing(known: [usize; 3], sb: &[u8]) -> Vec<String> {
+    let names = [COMPATIBLE, INCOMPATIBLE, READ_ONLY];
+    (0..3)
+        .flat_map(|i| features(long(sb, 92 + 4 * i) & !known[i], names[i], "FEATURE_"))
+        .collect()
+}
 const COMPATIBLE: &[(usize, &str)] = &[
     (0, "dir_prealloc"),
     (1, "imagic_inodes"),
@@ -167,7 +175,7 @@ fn interval(seconds: usize) -> String {
 fn uuid_at(b: &[u8], at: usize) -> Uuid {
     Uuid(b[at..at + 16].try_into().unwrap())
 }
-fn date(zone: &Zone, seconds: usize) -> Result<String> {
+pub(super) fn date(zone: &Zone, seconds: usize) -> Result<String> {
     Timestamp::new(seconds as i64, 0)
         .and_then(|t| zone.format(t, "%a %b %e %T %Y"))
         .map_err(|_| bad())

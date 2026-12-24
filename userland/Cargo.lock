@@ -441,6 +441,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -1858,6 +1860,8 @@ dependencies = [
  "free",
  "fsck",
  "fsck-ext2",
+ "fsck-ext3",
+ "fsck-ext4",
  "fsck-fat",
  "fsck-minix",
  "fsck-msdos",
@@ -3488,6 +3492,20 @@ dependencies = [
 [[package]]
 name = "fsck-ext2"
 version = "0.1.1"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
+name = "fsck-ext3"
+version = "0.1.0"
+dependencies = [
+ "e2fsck",
+]
+
+[[package]]
+name = "fsck-ext4"
+version = "0.1.0"
 dependencies = [
  "e2fsck",
 ]

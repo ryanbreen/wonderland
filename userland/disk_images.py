@@ -99,10 +99,12 @@ class DiskImages(unittest.TestCase):
         with self.disk.open("r+b") as f:
             f.seek(root * 1024)
             f.write(bytes(4))
-        # Dropping a link would leave the missing dot entry unresolved.
-        before = self.read(0, (root + 1) * 1024)
+        # Dropping a link would leave the missing dot entry unresolved. Only the
+        # superblock says that a check ended early.
+        size = (root + 1) * 1024 - 2048
+        before = self.read(0, 1024), self.read(2048, size)
         self.command("e2fsck", "-fp", status=4)
-        self.assertEqual(self.read(0, len(before)), before)
+        self.assertEqual((self.read(0, 1024), self.read(2048, size)), before)
 
     def test_indexed_root(self):
         self.command("mke2fs", "-b", "1024", "-I", "128")
@@ -114,9 +116,12 @@ class DiskImages(unittest.TestCase):
             f.write(struct.pack("<I", 0x1000))
             f.seek(root + 32)
             f.write(b"mist+found")
-        before = self.read(0, root + 1024)
-        self.command("e2fsck", "-fy", status=4)
-        self.assertEqual(self.read(0, len(before)), before)
+        self.command("e2fsck", "-fy", status=1)
+        # The index is gone, and there is a recovery directory beside the other name.
+        self.assertEqual(self.read(inode + 32, 4), bytes(4))
+        self.assertIn(b"mist+found", self.read(root, 1024))
+        self.assertIn(b"lost+found", self.read(root, 1024))
+        self.command("e2fsck", "-fn")
 
     def test_ext2(self):
         for name, size in [("mke2fs", 1024), ("mkfs-ext2", 4096)]:

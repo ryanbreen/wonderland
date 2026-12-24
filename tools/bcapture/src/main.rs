@@ -159,6 +159,8 @@ impl Oracle {
             "mkfs-ext3" => "mkfs.ext3",
             "mkfs-ext4" => "mkfs.ext4",
             "fsck-ext2" => "fsck.ext2",
+            "fsck-ext3" => "fsck.ext3",
+            "fsck-ext4" => "fsck.ext4",
             "fsck-minix" => "fsck.minix",
             _ => binary,
         };

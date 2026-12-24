@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "program": "fsck-ext4",
+  "binary": "fsck-ext4",
+  "cases": [
+    {"id": "unmounted-read", "argv": ["-n", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "unmounted-preen", "argv": ["-p", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "unmounted-repair", "argv": ["-fy", "disk"], "fixture": "unmounted", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "torn-preen", "argv": ["-p", "disk"], "fixture": "torn", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"},
+    {"id": "torn-repair", "argv": ["-fy", "disk"], "fixture": "torn", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "E2FSCK_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu"}
+  ]
+}

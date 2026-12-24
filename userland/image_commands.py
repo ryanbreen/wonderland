@@ -101,11 +101,11 @@ class Images(unittest.TestCase):
             helper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             helper.chmod(0o700)
         for tool, kind, args, expected in (
-                ("mkfs", "ext2", "-L data disk", "-L data -- disk"),
-                ("mkfs", "vfat", "-F 32 -n LABEL disk", "-F 32 -n LABEL -- disk"),
-                ("mkfs", "vfat", "disk 64", "-- disk 64"),
-                ("fsck", "ext2", "-T -p disk", "-p -- disk"),
-                ("fsck", "ext2", "-T disk -- -b 8193", "-b 8193 -- disk")):
+                ("mkfs", "ext2", "-L data disk", "-L data disk"),
+                ("mkfs", "vfat", "-F 32 -n LABEL disk", "-F 32 -n LABEL disk"),
+                ("mkfs", "vfat", "disk 64", "disk 64"),
+                ("fsck", "ext2", "-T -p disk", "-p disk"),
+                ("fsck", "ext2", "-T disk -- -b 8193", "-b 8193 disk")):
             with self.subTest(args=args):
                 self.assertEqual(self.command(tool, "-t", kind, *args.split()).split(),
                                  expected.encode().split())
