@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {"kind":"file","path":"change.sh","text":"ip link add name test0 index 101 address 02:00:00:00:00:03 type dummy\nip link set test0 addrgenmode none\nip link set test0 up\nip addr add 127.5.0.1/24 brd + dev test0\nip addr add 127.5.0.2/24 dev test0 label test0:4\n"},
+    {"kind":"file","path":"kernel","text":"> 35094 74657374303a34000000000000000000020000000000000000000000000000000000000000000000\n< 74657374303a34000000000000000000020000000000000000000000000000000000000000000000\n"},
+    {"kind":"directory","path":"proc"},
+    {"kind":"directory","path":"proc/net"},
+    {"kind":"file","path":"proc/net/dev","text":""}
+  ]
+}

@@ -1,0 +1,11 @@
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         0.0.0.0         128.0.0.0       U     0      0        0 test0
+default         gate            0.0.0.0         UG    0      0        0 test0
+loopback        0.0.0.0         255.128.0.0     U     3      0        0 test0
+127.5.0.0       0.0.0.0         255.255.255.0   U     0      0        0 test0
+127.6.0.2       0.0.0.0         255.255.255.255 UH    7      0        0 test0
+a-host-whose-na 127.5.0.9       255.255.255.255 UGH   0      0        0 test0
+127.7.0.0       -               255.255.0.0     !     9      -        0 -
+lab             gate            255.255.0.0     UG    0      0        0 test0
+a-network-whose 0.0.0.0         255.255.0.0     U     1234567 0        0 averylongname01

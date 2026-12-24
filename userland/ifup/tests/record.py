@@ -3,8 +3,9 @@
 Run it on Linux. It needs no privilege: the commands for the links fail without
 a message, and the interfaces exist only in its files. IFUP and IFDOWN can name
 other programs, such as the originals. Those leave an interface recorded with
---ignore-errors and after a second signal, do not run the programs of a
-directory that a signal leaves out, and still call the interface configured.
+--ignore-errors, after a second signal, and when nobody reads what they say
+about the signal. They do not run the programs of a directory that a signal
+leaves out, and still call the interface configured.
 """
 
 import os
@@ -73,6 +74,14 @@ class Record(unittest.TestCase):
         # So the next one starts again.
         self.assertEqual(self.go(IFUP, text, "t0"), (0, "ready\nend\nmore\n"))
         self.assertEqual(self.state(), ["t0=t0"])
+
+    def test_a_signal_when_nobody_reads_the_messages(self):
+        text = "iface t0 inet manual\n pre-up kill -s TERM $PPID; sleep 0.2\n pre-up echo more\n"
+        for args in ([], ["-v"]):
+            with self.subTest(args=args):
+                process = self.start(IFUP, text, *args, "t0")
+                process.stdout.close()
+                self.assertEqual((process.wait(timeout=5), self.state()), (1, []))
 
     def test_a_second_signal_does_not_wait(self):
         text = "iface t0 inet manual\n up echo ready; exec sleep 3 >&- 2>&-\n"

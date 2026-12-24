@@ -7,6 +7,7 @@
 mod addr;
 mod args;
 mod fallback;
+mod kinds;
 mod link;
 mod names;
 mod neigh;
