@@ -1,5 +1,5 @@
 use super::*;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use std::{cell::Cell, cmp::Reverse, collections::BinaryHeap};
 
 // RFC 1951 §4 suggests chained hashes and lazy matching. Our levels
 // specify a chain budget, an early exit length, and the longest match
@@ -77,6 +77,16 @@ struct Chains {
     prev: Vec<u32>,
 }
 
+/// Storage that one stream leaves for the next, so that packing many small
+/// files doesn't ask for it each time.
+#[derive(Default)]
+struct Storage {
+    data: Vec<u8>,
+    chains: Chains,
+    bits: Vec<u8>,
+}
+thread_local!(static STORAGE: Cell<Storage> = Cell::default());
+
 #[test]
 fn chain_reaches_position_zero_at_the_window_limit() {
     let mut data = vec![0; WINDOW];
@@ -143,17 +153,25 @@ impl Block {
         let hash = |key: &[u8]| {
             ((usize::from(key[0]) * 257 + usize::from(key[1])) * 257 + usize::from(key[2])) & 65535
         };
-        // Reset the bucket heads but reuse the link storage. The loop
-        // overwrites prev[i] before a search can reach position i.
+        // The bucket heads are empty between blocks, and the link storage
+        // is reused. The loop overwrites prev[i] before a search can reach
+        // position i.
         let Chains { heads, prev } = chains;
-        heads.clear();
         heads.resize(1 << 16, u32::MAX);
-        prev.resize(data.len(), u32::MAX);
+        if prev.len() < data.len() {
+            prev.resize(data.len(), u32::MAX);
+        }
         // Slices hold their bounds in registers. Through the Vecs, a store
         // to a link can force the loop to load both headers again.
         let (heads, prev) = (&mut heads[..], &mut prev[..]);
         for (i, key) in data.windows(3).enumerate() {
             prev[i] = std::mem::replace(&mut heads[hash(key)], i as u32);
+        }
+        // Empty the heads that were used, or all when that is less work.
+        if data.len() < heads.len() / 8 {
+            data.windows(3).for_each(|key| heads[hash(key)] = u32::MAX);
+        } else {
+            heads.fill(u32::MAX);
         }
         // The greedy level has no pending match or lookahead. Give its
         // short chain a constant bound in the token loop.
@@ -430,10 +448,17 @@ pub(super) fn deflate(
     // One full stored block (§3.2.4), one byte of lookahead for BFINAL,
     // and at most one preceding window. No dependence on read boundaries.
     const BLOCK: usize = 65535;
-    let mut data = Vec::with_capacity(WINDOW + BLOCK + 1);
+    let Storage {
+        mut data,
+        mut chains,
+        bits: bytes,
+    } = STORAGE.take();
+    data.reserve_exact(WINDOW + BLOCK + 1);
     let mut start = 0;
-    let mut bits = Bits::default();
-    let mut chains = Chains::default();
+    let mut bits = Bits {
+        bytes,
+        ..Bits::default()
+    };
     loop {
         let target = start + BLOCK + 1;
         input
@@ -493,10 +518,16 @@ pub(super) fn deflate(
             bits.align()
         }
         out.write_all(&bits.bytes)?;
+        bits.bytes.clear();
         if last {
+            data.clear();
+            STORAGE.set(Storage {
+                data,
+                chains,
+                bits: bits.bytes,
+            });
             return Ok(());
         }
-        bits.bytes.clear();
         start = if rsyncable { 0 } else { WINDOW };
         data.drain(..end - start);
     }
