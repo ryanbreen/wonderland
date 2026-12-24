@@ -41,3 +41,32 @@ fn stdin_log_contents() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// The command must not wait for a folder that is not there, nor lose its log.
+#[test]
+fn log_opens_later() -> io::Result<()> {
+    let folder = std::env::temp_dir().join(format!("logsave-late-{}", std::process::id()));
+    let log = folder.join("log");
+    let output = Command::new(env!("CARGO_BIN_EXE_logsave"))
+        .arg(&log)
+        .args(["sh", "-c", "echo hi; exit 7"])
+        .output()?;
+    assert_eq!(output.status.code(), Some(7));
+    let shown = "hi\nsh exited with status code 7\n";
+    assert_eq!(String::from_utf8_lossy(&output.stdout), shown);
+    assert!(!log.exists());
+    fs::create_dir(&folder)?;
+    let start = std::time::Instant::now();
+    let mut saved = String::new();
+    while !saved.ends_with("-\n") && start.elapsed().as_secs() < 30 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        saved = fs::read_to_string(&log).unwrap_or_default();
+    }
+    fs::remove_dir_all(&folder)?;
+    assert!(
+        saved.starts_with("Log of sh -c echo hi; exit 7 \n"),
+        "{saved}"
+    );
+    assert!(saved.contains(shown), "{saved}");
+    Ok(())
+}

@@ -1430,8 +1430,9 @@ impl Runner<'_> {
             }
         }
     }
-    /// Write a new state file beside the old one, then put it in its place.
-    fn save_state(&mut self, state: &State, old: &File) -> Step {
+    /// Write a new state file beside the old one, then put it in its place. An old
+    /// one that is not a state file may be anything, so it stays under another name.
+    fn save_state(&mut self, state: &State, old: &File, unknown: bool) -> Step {
         let path = self.opts.state;
         let temporary = joined(path, b".tmp");
         let write = || {
@@ -1443,6 +1444,9 @@ impl Runner<'_> {
             let mut f = create_as(&temporary, meta.uid(), meta.gid(), meta.mode() & 0o7770)?;
             f.write_all(&state_bytes(state))?;
             f.sync_all()?;
+            if unknown {
+                fs::rename(path, joined(path, b".damaged"))?;
+            }
             fs::rename(&temporary, path)
         };
         write().or_else(|e| {
@@ -1533,6 +1537,7 @@ impl Options<'_> {
             Err(status) => return status,
         };
         let mut state = State::new();
+        let mut unknown = false;
         if let Some(f) = file.as_mut() {
             let shown = self.state.display();
             run.report
@@ -1547,10 +1552,15 @@ impl Options<'_> {
                         good = false;
                     }
                 }
-                Err(_) => {
-                    // It may be another file, so it stays as it is.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     run.report
                         .error(&format!("bad top line in state file {shown}"));
+                    good = false;
+                    unknown = true;
+                }
+                Err(e) => {
+                    run.report
+                        .error(&format!("error reading state file {shown}: {}", why(&e)));
                     return 1;
                 }
             }
@@ -1570,7 +1580,7 @@ impl Options<'_> {
         let named = |name: &OsStr| sets.iter().flat_map(|s| &s.paths).any(|p| p == name);
         state.retain(|name, last| now.day() - last.day() <= 366 || named(name));
         if let Some(f) = file.filter(|_| !self.debug) {
-            good &= run.save_state(&state, &f).is_ok();
+            good &= run.save_state(&state, &f, unknown).is_ok();
         }
         u8::from(!good)
     }
