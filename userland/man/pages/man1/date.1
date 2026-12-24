@@ -38,6 +38,9 @@ says where the files of a locale are.
 %E before C, c, X, x, Y, or y asks for the era of the locale, and %O before a number
 for its own digits.
 .SH LIMITS
+%^ and %# change the case of ASCII letters alone. The original also changes others in a
+locale of ISO 8859, but not in one of UTF\-8, and leaves an i as it is in Turkish.
+.PP
 --debug traces a plain date with an optional time, and an epoch count. For
 relative words and a zone in the text it shows the date that they lead to, not
 each step. For other expressions it prints only the input and the resolved

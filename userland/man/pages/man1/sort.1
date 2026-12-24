@@ -72,6 +72,9 @@ of that language instead, and gives a, B, c. LC_COLLATE and LC_ALL do not change
 the order here, and a file that the other sort wrote in such a locale can be
 out of order for this one. Set LC_ALL=C there to get one order from both.
 .PP
+The marks of \-\-debug under a key count bytes, so they are longer than a key with
+letters outside ASCII.
+.PP
 Each record must fit in memory. Otherwise sort stops with status two, before it
 changes a file of -o that is already there. The original can empty that file and
 then run out of memory. sort never does: it has all the memory that it needs
