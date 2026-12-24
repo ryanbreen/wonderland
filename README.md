@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **583 commands.** 582 stand in for programs from 87 existing packages, and the other
+- **584 commands.** 583 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **513,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -121,7 +121,7 @@ the project's test tools and shared libraries.
 | **socat** | 1 | `socat` |
 | **tftp-hpa** | 2 | `tftp tftpd` |
 | **hostname** | 5 | `dnsdomainname domainname hostname nisdomainname ypdomainname` |
-| **ifupdown** | 2 | `ifdown ifup` |
+| **ifupdown** | 3 | `ifdown ifquery ifup` |
 | **ipcalc-ng** | 1 | `ipcalc` |
 | **NTPsec** | 1 | `ntpd` |
 | **rdate** | 1 | `rdate` |
@@ -440,12 +440,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 12,188 cases. bcapture records the 11,145 marked
+The suites' manifests hold 12,214 cases. bcapture records the 11,171 marked
 `"source":"gnu"`, and the 1,043 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 11,628 rows, for 573 commands: 11,515 name a pinned reference
+ORACLE files hold 11,654 rows, for 574 commands: 11,541 name a pinned reference
 program (413 of them with a `manual:` note, for a case bcapture did not record), 101
 record our own build's output checked by decoding it with the reference, and 12 name
-no reference (`none`): Breenix-only cases with no reference golden. 595 of 12,188
+no reference (`none`): Breenix-only cases with no reference golden. 595 of 12,214
 cases have no ORACLE row (595 of the 1,043 marked `manual`).
 <!-- goldens: end -->
 

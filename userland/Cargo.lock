@@ -482,6 +482,7 @@ dependencies = [
  "id",
  "ifconfig",
  "ifdown",
+ "ifquery",
  "ifup",
  "inetd",
  "info",
@@ -1811,6 +1812,7 @@ dependencies = [
  "id",
  "ifconfig",
  "ifdown",
+ "ifquery",
  "ifup",
  "inetd",
  "info",
@@ -3841,6 +3843,14 @@ dependencies = [
 [[package]]
 name = "ifdown"
 version = "0.1.1"
+dependencies = [
+ "ifup",
+ "libbreenix",
+]
+
+[[package]]
+name = "ifquery"
+version = "0.1.0"
 dependencies = [
  "ifup",
  "libbreenix",

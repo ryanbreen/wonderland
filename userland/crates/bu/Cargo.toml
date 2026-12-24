@@ -438,6 +438,7 @@ ss = { path = "../../ss" }
 arp = { path = "../../arp" }
 ifconfig = { path = "../../ifconfig" }
 ifdown = { path = "../../ifdown" }
+ifquery = { path = "../../ifquery" }
 ifup = { path = "../../ifup" }
 ip = { path = "../../ip" }
 netstat = { path = "../../netstat" }
