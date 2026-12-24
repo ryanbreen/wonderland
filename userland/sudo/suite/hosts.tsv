@@ -11,7 +11,7 @@ validate-takes-no-command	run	unprivileged
 list-or-validate	run	unprivileged
 other-user-lists	run	unprivileged
 host-lists	run	unprivileged
-refuses-edit	run	unprivileged
+edit	unsupported	privileged
 refuses-askpass	run	unprivileged
 refuses-close-from	run	unprivileged
 refuses-chdir	run	unprivileged

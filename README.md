@@ -4,7 +4,7 @@ Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: t
 commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
 `nano`, and `sudo`, written again from scratch.
 
-- **582 commands.** 581 stand in for programs from 87 existing packages, and the other
+- **583 commands.** 582 stand in for programs from 87 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **388,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -89,7 +89,7 @@ the project's test tools and shared libraries.
 | **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
 | **adduser** | 4 | `addgroup adduser delgroup deluser` |
-| **sudo** | 2 | `sudo visudo` |
+| **sudo** | 3 | `sudo sudoedit visudo` |
 | **cron** | 2 | `cron crontab` |
 | **cronie** | 2 | `crond cronnext` |
 | **anacron** | 1 | `anacron` |
@@ -168,7 +168,7 @@ Some of these names are large programs in their own right:
   text is safely on disk.
 - **`dig`** traces a name from the root servers, transfers zones, and signs queries with
   TSIG keys.
-- **`man`** and **`nroff`** format pages with a roff formatter written here. 584 manual
+- **`man`** and **`nroff`** format pages with a roff formatter written here. 585 manual
   pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here, and `zstd` trains dictionaries.
@@ -266,7 +266,7 @@ export MANPATH="$PWD/userland/man/pages:"
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `--hardlink` makes hard links instead of symbolic ones. The list
 has a few more names than the tables above, because some commands
-have a second spelling, such as `bracket` for `[`. The 17 names that systems install
+have a second spelling, such as `bracket` for `[`. The 18 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
 unless you add `--privileged`.
 
@@ -277,7 +277,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 669 workspace members.
+one, and `--workspace` builds the 670 workspace members.
 
 ### A static Linux binary
 
@@ -355,13 +355,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 9,676 cases. bcapture records the 8,736 marked
-`"source":"gnu"`, and the 940 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 9,131 rows, for 561 commands: 9,016 name a pinned reference program
+The suites' manifests hold 9,700 cases. bcapture records the 8,752 marked
+`"source":"gnu"`, and the 948 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 9,147 rows, for 562 commands: 9,032 name a pinned reference program
 (331 of them with a `manual:` note, for a case bcapture did not record), 101 record
 our own build's output checked by decoding it with the reference, and 14 name no
-reference (`none`): Breenix-only cases with no reference golden. 581 of 9,676 cases
-have no ORACLE row (581 of the 940 marked `manual`).
+reference (`none`): Breenix-only cases with no reference golden. 589 of 9,700 cases
+have no ORACLE row (589 of the 948 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

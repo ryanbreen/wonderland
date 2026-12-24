@@ -27,7 +27,7 @@ use bu_login::{
     session::{self, LoginDefs},
     su,
 };
-use bu_sudoers::{Defaults, Grant, Listing, Person, Policy, Tag, Task, Wish};
+use bu_sudoers::{Defaults, Listing, Person, Policy, Tag, Task, Wish};
 use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
@@ -833,15 +833,14 @@ impl Call<'_> {
         if let Some((rule, _)) = &found {
             rule.mail(&mut self.defaults);
         }
+        // A rule that forbids the command also says whether that takes a password.
+        let asks = found.as_ref().map_or(self.defaults.authenticate, |(rule, _)| {
+            rule.needs_password(&self.defaults)
+        });
         let grant = found.and_then(|(grant, allowed)| Some(grant).filter(|_| allowed));
         // Callers who keep their own identity need no password.
         let same = target.account.uid == self.caller.account.uid
             && group.is_none_or(|(_, gid)| self.caller.person.gids.contains(gid));
-        let needs = !same || grant.is_none();
-        let asks = |grant: &Grant| grant.needs_password(&self.defaults);
-        // Without a rule there is nothing to tell a caller who did not show
-        // the password, unless the settings ask nobody for one.
-        let asks = grant.as_ref().map_or(self.defaults.authenticate, asks);
         self.verdict = if grant.is_some() {
             None
         } else if self.policy.entries(&self.caller.person).next().is_some() {
@@ -851,7 +850,7 @@ impl Call<'_> {
         } else {
             Some((Matter::NoUser, b"user NOT in sudoers"))
         };
-        self.authenticate(needs && asks)?;
+        self.authenticate(!same && asks)?;
         if let Some(grant) = grant {
             return Ok(Permit {
                 setenv: grant.setenv(&self.defaults),

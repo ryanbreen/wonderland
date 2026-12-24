@@ -1,6 +1,7 @@
 """Drive sudo and visudo with their privileges, as root, in a container.
 
-The first argument is a directory of Linux builds: sudo, visudo, and chpasswd.
+The first argument is a directory of Linux builds: sudo, sudoedit, visudo, and
+chpasswd.
 The test replaces the account files and /etc/sudoers, so it runs only where
 /.dockerenv exists. The container needs the SYS_RESOURCE capability.
 """
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -31,7 +33,10 @@ def policy(text, mode=0o440):
 
 
 def install():
-    for name, path, mode in (("sudo", SUDO, 0o4755), ("visudo", "/usr/sbin/visudo", 0o755)):
+    for name, path, mode in (("sudo", SUDO, 0o4755), ("sudoedit", "/usr/bin/sudoedit", 0o4755),
+                             ("visudo", "/usr/sbin/visudo", 0o755)):
+        # Debian's sudoedit is a link to sudo.
+        Path(path).unlink(missing_ok=True)
         shutil.copy(BINS / name, path)
         os.chown(path, 0, 0)
         os.chmod(path, mode)
@@ -470,6 +475,249 @@ def test_a_stopped_command_is_a_job():
     t.send(b"sudo cat &\n").expect(b"> ").send(b"sleep 1; jobs\n").expect(b"Stopped").send(b"fg\n")
     t.expect(b"sudo cat\r\n").send(b"three\n").expect(b"three\r\nthree\r\n").send(b"\x04").expect(b"> ")
     t.send(b"exit 4\n").end(4)
+
+
+def editing(rule, **files):
+    """A policy, files of root's in /srv/edit, a directory of ua's, and no copies."""
+    policy(rule)
+    for path in ("/srv/edit", "/srv/own"):
+        shutil.rmtree(path, ignore_errors=True)
+        os.makedirs(path)
+    os.chown("/srv/own", 2001, 2001)
+    for name, text in {"a": "one\n", **files}.items():
+        put(f"/srv/edit/{name}", text, 0o640)
+    for copy in copies():
+        copy.unlink()
+
+
+def copies():
+    return [path for path in Path("/var/tmp").iterdir() if path.is_symlink() or path.is_file()]
+
+
+def editor(text):
+    put("/srv/editor", "#!/bin/sh\n" + text, 0o755)
+    return {"SUDO_EDITOR": "/srv/editor"}
+
+
+def sudoedit(*files, env, uid=2001, **kw):
+    done = subprocess.run(["/usr/bin/sudoedit", "-n", *files], user=uid, group=uid, extra_groups=(), cwd="/srv",
+                          start_new_session=True, capture_output=True, env={"PATH": "/bin", **env},
+                          stdin=subprocess.DEVNULL, **kw)
+    return done.returncode, done.stdout, done.stderr
+
+
+A = Path("/srv/edit/a")
+
+
+def test_sudoedit():
+    editing("ua ALL=(root) NOPASSWD: sudoedit /srv/edit/a /srv/edit/b.txt, sudoedit /srv/edit/a, sudoedit /srv/edit/*.new\n",
+            **{"b.txt": "two\n"})
+    show = editor("id -u; id -G; stat -c '%a %u' \"$@\"; echo $X; for f; do echo more >> $f; done; echo ${1%/*} ${2##*.}\n")
+    status, out, err = sudoedit("edit/a", "edit/b.txt", env={**show, "X": "kept"})
+    assert (status, err) == (0, b""), err
+    assert out == b"2001\n2001\n600 2001\n600 2001\nkept\n/var/tmp txt\n", out
+    assert A.read_text() == "one\nmore\n" and Path("/srv/edit/b.txt").read_text() == "two\nmore\n"
+    assert (A.stat().st_uid, A.stat().st_mode & 0o7777) == (0, 0o640) and not copies()
+    assert "result=ok cmd=/srv/editor -- /srv/edit/a /srv/edit/b.txt" in last(), last()
+    # A file that is made has the target's IDs and the usual mode.
+    assert sudoedit("/srv/edit/x.new", env=show)[0] == 0
+    made = os.stat("/srv/edit/x.new")
+    assert (made.st_uid, made.st_gid, made.st_mode & 0o7777) == (0, 0, 0o644)
+    assert sudoedit("edit/a", env=editor(":\n"))[::2] == (0, b"sudoedit: /srv/edit/a unchanged\n")
+    status, out, err = sudoedit("edit/b.txt", env=show)
+    assert (status, out) == (1, b"") and b"a password is required" in err, err
+    # The status is the editor's, and what it changed counts.
+    assert sudoedit("edit/a", env=editor("echo last > $1; exit 7\n"))[0] == 7 and A.read_text() == "last\n"
+    # An empty copy needs a word, and here nobody gives it.
+    assert b"not overwriting /srv/edit/a" in sudoedit("edit/a", env=editor(": > $1\n"))[2] and A.read_text() == "last\n"
+    policy("ua ALL=(root) NOPASSWD: /bin/id, NOEXEC: sudoedit\n")
+    assert b"Permission denied" in sudoedit("edit/a", env=editor("/bin/true; echo $? >> $1\n"))[2]
+    assert A.read_text() == "last\n126\n"
+
+
+def test_sudoedit_cannot_be_led_elsewhere():
+    more = editor("for f; do echo more >> $f; done\n")
+    editing("ua ALL=(root) NOPASSWD: ALL\n")
+    A.with_name("link").symlink_to("a")
+    Path("/srv/own/link").symlink_to("/srv/edit/a")
+    Path("/srv/own/way").symlink_to("/srv/edit")
+    Path("/srv/edit/out").symlink_to("/srv/own/way/a")
+    writable = b"editing files in a writable directory is not permitted"
+    links = b"editing symbolic links is not permitted"
+    for path, why in (("edit/link", links), ("edit/out", links), ("own/file", writable), ("own/link", writable),
+                      ("own/way/a", b"Not a directory"), ("edit", b"not a regular file"), ("/dev/null", b"not a regular file"),
+                      ("edit/none/a", b"No such file or directory")):
+        status, out, err = sudoedit(path, env=more)
+        assert status == 1 and why in err, (path, err)
+    policy("ua ALL=(root) NOPASSWD: FOLLOW: ALL\n")
+    assert sudoedit("edit/link", env=more)[0] == 0 and A.read_text() == "one\nmore\n"
+    for path, why in (("own/link", writable), ("edit/out", b"Not a directory"), ("own/way/a", b"Not a directory")):
+        status, out, err = sudoedit(path, env=more)
+        assert status == 1 and why in err, (path, err)
+    assert A.read_text() == "one\nmore\n" and not copies()
+    # The copy is the caller's to replace, but not by a file that sudoedit alone can read.
+    status, out, err = sudoedit("edit/a", env=editor("rm $1; ln -s /etc/shadow $1\n"))
+    assert status == 1 and b"/srv/edit/a left unmodified" in err and A.read_text() == "one\nmore\n", err
+    copies()[0].unlink()
+    os.mkfifo("/srv/pipe")
+    os.chown("/srv/pipe", 2001, 2001)
+    try:
+        # Someone else changes the file during the edit.
+        wait = editor("echo mine >> $1; echo > /srv/pipe; read x < /srv/pipe\n")
+        child = subprocess.Popen(["/usr/bin/sudoedit", "edit/a"], user=2001, group=2001, extra_groups=(), cwd="/srv",
+                                 env={"PATH": "/bin", **wait}, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        Path("/srv/pipe").read_bytes()
+        put(A, "theirs\n")
+        Path("/srv/pipe").write_text("go\n")
+        err = child.communicate(timeout=20)[1]
+    finally:
+        os.unlink("/srv/pipe")
+    assert child.returncode == 1 and b"has changed since the edit began" in err and A.read_text() == "theirs\n", err
+    kept, = copies()
+    assert kept.read_text() == "one\nmore\nmine\n" and str(kept).encode() in err
+    kept.unlink()
+
+
+def test_sudoedit_and_the_terminal():
+    editing("ua ALL=(root) NOPASSWD: ALL\n")
+    env = editor("trap 'echo typed >> $1' INT; echo ready; while ! grep -q typed $1; do sleep 0.1; done; echo over\n")
+    t = Terminal("/usr/bin/sudoedit", "/srv/edit/a", uid=2001, env=env).expect(b"ready").send(b"\x03")
+    t.expect(b"over").end(0)
+    assert A.read_text() == "one\ntyped\n"
+    env = editor("echo ready; read x; echo $x >> $1\n")
+    t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> ", **env})
+    t.send(b"sudoedit /srv/edit/a\n").expect(b"ready").send(b"\x1a").expect(b"Stopped").send(b"fg\n")
+    t.expect(b"sudoedit /srv/edit/a\r\n").send(b"word\n").expect(b"> ").send(b"exit 4\n").end(4)
+    assert A.read_text() == "one\ntyped\nword\n" and not copies()
+    # The end of sudoedit is not the end of the edit.
+    t = Terminal("/usr/bin/sudoedit", "/srv/edit/a", uid=2001, env=editor("echo half >> $1; echo ready; exec sleep 100\n"))
+    t.expect(b"ready").child.send_signal(signal.SIGTERM)
+    assert b"contents of edit session left in /var/tmp/a." in t.end(-signal.SIGTERM)
+    kept, = copies()
+    assert A.read_text() == "one\ntyped\nword\n" and kept.read_text().endswith("half\n")
+    kept.unlink()
+
+
+def test_noexec():
+    put("/srv/script", "echo script\n", 0o755)
+    policy("ua ALL=(root) NOPASSWD: NOEXEC: ALL, EXEC: /bin/dash\n")
+    # The command itself runs, also as a script for /bin/sh, and nothing after it.
+    assert plain("id", "-u")[:2] == (0, b"0\n") and plain("/srv/script")[:2] == (0, b"script\n")
+    script = "/bin/true || echo $?; (/bin/true || echo $?); echo over"
+    assert plain("bash", "-c", script)[:2] == (0, b"126\n126\nover\n")
+    assert b"126\r\nover" in Terminal(SUDO, "bash", "-c", script, uid=2001).end(0)
+    assert plain("dash", "-c", script)[:2] == (0, b"over\n")
+    # A program of static linkage has no library to stop it.
+    done = subprocess.run([SUDO, "-n", str(BINS / "visudo"), "-f", "/etc/sudoers"], user=2001, group=2001, extra_groups=(),
+                          env={"PATH": "/bin"}, stdin=subprocess.DEVNULL, capture_output=True)
+    assert done.returncode == 1 and b"Permission denied" in done.stderr, done
+    policy("Defaults noexec\nua ALL=(root) NOPASSWD: ALL\n")
+    assert plain("bash", "-c", script)[1] == b"126\n126\nover\n"
+
+
+def test_descriptors():
+    read, write = os.pipe()
+    count = ("sh", "-c", "ls /proc/$$/fd")
+    kw = {"pass_fds": (read, write)}
+    rule = "ua ALL=(root) NOPASSWD: ALL\n"
+    policy(rule)
+    assert plain(*count, **kw)[1] == b"0\n1\n2\n"
+    assert plain("-C", str(write + 1), *count, **kw)[::2] == (1, b"sudo: you are not permitted to use the -C option\n")
+    policy(f"Defaults closefrom_override, closefrom={write}\n" + rule)
+    assert plain(*count, **kw)[1].split() == [b"0", b"1", b"2", b"%d" % read]
+    assert plain("-C", str(write + 1), *count, **kw)[1].split() == [b"0", b"1", b"2", b"%d" % read, b"%d" % write]
+    assert plain("-C", "2", "true")[0] == 1
+    os.close(read)
+    os.close(write)
+
+
+def test_lecture():
+    shutil.rmtree("/var/lib/sudo", ignore_errors=True)
+    policy("Defaults lecture\n%wheel ALL=(root) ALL\n")
+    text = b"with the rights of another user"
+    # It comes again until the password is right.
+    assert text in Terminal(SUDO, "true", uid=2002).password(b"bad", ASK).expect(ASK).send(b"\x03").end(-signal.SIGINT)
+    seen = Terminal(SUDO, "true", uid=2002).password(b"bad", ASK).password(GOOD, ASK).end(0)
+    assert seen.count(text) == 1, seen
+    note = Path("/var/lib/sudo/lectured/2002")
+    assert [(p.stat().st_uid, p.stat().st_mode & 0o777) for p in (note, note.parent)] == [(0, 0o600), (0, 0o700)]
+    assert text not in Terminal(SUDO, "-k", "true", uid=2002).password(GOOD, ASK).end(0)
+    put("/srv/lecture", "Mind the gap.\n")
+    policy("Defaults lecture=always, lecture_file=/srv/lecture\n%wheel ALL=(root) ALL\n")
+    assert b"Mind the gap." in Terminal(SUDO, "true", uid=2002).password(GOOD, ASK).end(0)
+    # sudo writes nothing where someone else could have put a link.
+    note.unlink()
+    os.chmod(note.parent, 0o777)
+    assert b"lecture not noted: " in Terminal(SUDO, "-k", "true", uid=2002).password(GOOD, ASK).end(0)
+    assert not note.exists()
+
+
+def test_syslog_and_mail():
+    Path("/dev/log").unlink(missing_ok=True)
+    heard = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    heard.bind("/dev/log")
+    heard.settimeout(20)
+    os.chmod("/dev/log", 0o666)
+    shutil.rmtree("/srv/mail", ignore_errors=True)
+    os.mkdir("/srv/mail")
+    os.chmod("/srv/mail", 0o1777)
+    put("/srv/mailer", "#!/bin/sh\n(id -u; pwd; echo \"$X$*\"; cat) > /srv/mail/new\nmv /srv/mail/new /srv/mail/done\n", 0o755)
+
+    def mail():
+        path, end = Path("/srv/mail/done"), time.monotonic() + 20
+        while not path.exists():
+            assert time.monotonic() < end, "no mail"
+            time.sleep(0.02)
+        text = path.read_text()
+        path.unlink()
+        return text
+
+    rules = "Defaults mailerpath=/srv/mailer, mailto=ops, mailsub=\"%h: %u\"\nub ALL=(root) NOPASSWD: ALL\n"
+    policy(rules + "Defaults log_exit_status, syslog_pid, syslog_goodpri=info\n")
+    try:
+        # authpriv.info, and then authpriv.alert. The PATH has no other command.
+        assert plain("true", uid=2002)[0] == 0
+        first, second = heard.recv(4096), heard.recv(4096)
+        assert first.startswith(b"<86>") and first.endswith(b"      ub : PWD=/ ; USER=root ; COMMAND=/usr/bin/true"), first
+        assert b" sudo[" in first and second == first + b" ; EXIT=0", second
+        plain("sh", "-c", "kill -TERM $$", uid=2002)
+        assert heard.recv(4096) and heard.recv(4096).endswith(b" ; SIGNAL=TERM ; EXIT=143")
+        # A terminal does not change that.
+        Terminal(SUDO, "sh", "-c", "exit 3", uid=2002).end(3)
+        assert heard.recv(4096) and heard.recv(4096).endswith(b" ; EXIT=3")
+        t = Terminal(SUDO, "id", uid=2001, env={"X": "leak"}).password(GOOD, b"for ua: ")
+        assert b"This incident has been reported to the administrator." in t.end(1)
+        assert heard.recv(4096).startswith(b"<81>")
+        uid, where, words, rest = mail().split("\n", 3)
+        assert (uid, where, words) == ("2001", "/", "-t"), (uid, where, words)
+        host = os.uname().nodename.split(".")[0]
+        assert rest.startswith(f"To: ops\nFrom: ua\nAuto-Submitted: auto-generated\nSubject: {host}: ua\n\n{host} : "), rest
+        assert " : ua : user NOT in sudoers ; TTY=" in rest and rest.endswith(" ; COMMAND=/usr/bin/id\n\n"), rest
+        # Tags decide for the calls of their rule. !syslog is silence.
+        policy("Defaults !syslog, mailerpath=/srv/mailer\nua ALL=(root) NOPASSWD: ALL, MAIL: /bin/id, !/bin/ls\n")
+        assert plain("true")[0] == 0 and plain("id")[0] == 0
+        assert "COMMAND=/usr/bin/id\n" in mail()
+        assert b"reported to the administrator" in plain("-n", "ls")[2] and "command not allowed" in mail()
+        heard.setblocking(False)
+        try:
+            raise AssertionError(heard.recv(4096))
+        except BlockingIOError:
+            pass
+    finally:
+        heard.close()
+        os.unlink("/dev/log")
+
+
+def test_host_addresses():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # No packet goes out. The system picks the address that one would come from.
+    probe.connect(("192.0.2.1", 9))
+    own = probe.getsockname()[0]
+    probe.close()
+    for hosts, allowed in ((own, True), (own + "/24", True), (own + "/255.255.0.0", True), ("127.0.0.1", False),
+                           ("192.0.2.0/24", False), (f"ALL, !{own}", False)):
+        policy(f"ua {hosts} = (root) NOPASSWD: ALL\n")
+        assert plain("-n", "true")[0] == (0 if allowed else 1), hosts
 
 
 def test_the_old_policy_is_migrated():

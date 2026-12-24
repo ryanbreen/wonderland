@@ -362,7 +362,7 @@ impl Oracle {
                     case.is_some_and(|c| c.env.get("BTEST_UNPRIVILEGED").is_some_and(|v| v == "1"));
                 if matches!(
                     self.name(),
-                    "su" | "runuser" | "sudo" | "visudo" | "login" | "sulogin"
+                    "su" | "runuser" | "sudo" | "sudoedit" | "visudo" | "login" | "sulogin"
                 ) && case.is_some_and(|c| c.env.get("BTEST_ROOT").is_some_and(|v| v == "1"))
                     && !unprivileged
                 {
@@ -373,6 +373,10 @@ impl Oracle {
                         "--tmpfs=/run:mode=0755,size=1m",
                         "--hostname=localhost",
                     ]);
+                    // sudoedit keeps its copies there.
+                    if matches!(self.name(), "sudo" | "sudoedit") {
+                        cmd.arg("--tmpfs=/var/tmp:mode=1777,size=1m");
+                    }
                 }
                 // acct(2) needs CAP_SYS_PACCT, which root holds on the guest.
                 // A BTEST_ROOT case of accton gets that one capability back.
