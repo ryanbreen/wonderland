@@ -119,6 +119,13 @@ fn without_zip64(mut fields: &[u8]) -> Result<Vec<u8>> {
     }
     Ok(kept)
 }
+/// The extra fields of an old local header that a copy keeps.
+fn kept_fields(e: &Member, source: &mut Source) -> Result<Vec<u8>> {
+    source.seek(SeekFrom::Start(e.local_extra.0))?;
+    let mut fields = vec![0; e.local_extra.1 as usize];
+    source.read_exact(&mut fields)?;
+    without_zip64(&fields)
+}
 
 /// The local header, or with `place`, a volume and an offset in it, the central one.
 fn header(e: &Member, wide: bool, place: Option<(u16, u64)>, extra: &[u8]) -> Result<Vec<u8>> {
@@ -650,17 +657,17 @@ impl Item {
         }
     }
     /// The bytes that a copy takes in a new archive, with its headers.
-    pub fn cost(&self) -> u64 {
+    pub fn cost(&self, source: &mut Source) -> Result<u64> {
         let e = &self.entry;
-        let tail = match (sealed(e), e.size.max(e.compressed) >= LIMIT) {
+        let wide = e.size.max(e.compressed) >= LIMIT;
+        let tail = match (sealed(e), wide) {
             (false, _) => 0,
             (true, false) => 16,
             (true, true) => 24,
         };
-        76 + tail
-            + (2 * e.name.len() + e.extra.len() + e.comment.len()) as u64
-            + u64::from(e.local_extra.1)
-            + e.compressed
+        let local = header(e, wide, None, &kept_fields(e, source)?)?;
+        let central = header(e, wide, Some((0, 0)), &without_zip64(&e.extra)?)?;
+        Ok((local.len() + central.len()) as u64 + tail + e.compressed)
     }
     fn emit(
         &mut self,
@@ -704,15 +711,13 @@ impl Item {
             ),
             Input::Original => {
                 let f = source.ok_or_else(|| bad("missing original archive"))?;
-                f.seek(SeekFrom::Start(e.local_extra.0))?;
-                let mut fields = vec![0; e.local_extra.1 as usize];
-                f.read_exact(&mut fields)?;
+                let fields = kept_fields(e, f)?;
                 let wide = e.size.max(e.compressed) >= LIMIT;
                 let sealed = sealed(e);
                 if !sealed {
                     e.flags &= !DESCRIPTOR;
                 }
-                let local = header(e, wide, None, &without_zip64(&fields)?)?;
+                let local = header(e, wide, None, &fields)?;
                 out.writer().write_all(&local)?;
                 f.seek(SeekFrom::Start(e.offset))?;
                 if io::copy(&mut f.take(e.compressed), out.writer())? != e.compressed {

@@ -123,3 +123,48 @@ fn merge_with_context() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The reference leaves the output empty in the first four runs.
+#[test]
+fn an_output_that_stays() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = std::env::temp_dir().join(format!("patch-output-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let edit = |f: &str| format!("--- {f}\n+++ {f}\n@@ -1 +1 @@\n-old\n+new\n");
+    let run = |delta: &str, args: &[&str]| {
+        fs::write(root.join("delta"), delta).unwrap();
+        for f in ["f", "h", "kept"] {
+            let _ = fs::remove_file(root.join(f));
+            fs::write(root.join(f), "old\n").unwrap();
+        }
+        fs::set_permissions(root.join("f"), fs::Permissions::from_mode(0o444)).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["-f", "-i", "delta"])
+            .args(args)
+            .output()
+            .unwrap();
+        let read = |f: &str| fs::read_to_string(root.join(f)).unwrap();
+        (out.status.code(), read("f"), read("h"), read("kept"))
+    };
+    symlink("h", root.join("l")).unwrap();
+    let text = |s: &str| s.to_owned();
+    let all_old = |status| (Some(status), text("old\n"), text("old\n"), text("old\n"));
+    let absent = edit("absent");
+    // The output is the file whose patch is refused, or what its link names.
+    assert_eq!(run(&edit("l"), &["-o", "h"]), all_old(1));
+    assert_eq!(run(&edit("l"), &["-o", "l"]), all_old(1));
+    // No file was read, or the refused file was not the output.
+    assert_eq!(run(&absent, &["-o", "kept"]), all_old(1));
+    let refuse = ["--read-only=fail", "-o", "kept"];
+    assert_eq!(run(&edit("f"), &refuse), all_old(1));
+    // Another file's text does not replace a file whose own patch was refused.
+    let both = edit("h") + &edit("l");
+    assert_eq!(run(&both, &["-o", "h"]), all_old(1));
+    // A new output holds what there is, and an older one gives way to text.
+    assert_eq!(run(&absent, &["-o", "made"]), all_old(1));
+    assert_eq!(fs::read(root.join("made")).unwrap(), b"");
+    let (status, _, _, kept) = run(&edit("h"), &["-o", "kept"]);
+    assert_eq!((status, kept.as_str()), (Some(0), "new\n"));
+    fs::remove_dir_all(root).unwrap();
+}

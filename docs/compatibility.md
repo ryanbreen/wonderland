@@ -30,17 +30,18 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | coreutils 9.7-3 | 1,357 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.8 | grep 3.8-5 | 4 | `egrep fgrep` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.12 | unknown (Homebrew) | 90 | `grep` |
-| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | sed 4.9-1+deb12u1 | 74 | `sed` |
+| [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | grep 3.11-4+b1 | 1 | `grep` |
+| [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | sed 4.9-1+deb12u1, sed 4.9-2+deb13u1 | 114 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | unknown (Homebrew) | 72 | `awk gawk` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | gawk 1:5.2.1-2+b2 | 3 | `awk gawk` |
-| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | findutils 4.10.0-3, locate 4.10.0-3 | 33 | `find locate updatedb xargs` |
+| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | findutils 4.10.0-3, locate 4.10.0-3 | 35 | `find locate updatedb xargs` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.9.0 | findutils 4.9.0-4 | 74 | `find xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | diffutils 1:3.10-4 | 48 | `diff diff3 sdiff` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.8 | diffutils 1:3.8-4 | 49 | `cmp diff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | patch 2.7.6-7+deb12u1 | 29 | `patch` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.7.6 | patch 2.7.6-7+deb12u1 | 82 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.08.2 | unknown (Homebrew) | 50 | `bc dc` |
-| [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | dc 1.07.1-4+b1 | 2 | `dc` |
-| [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | m4 1.4.19-8 | 11 | `m4` |
+| [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 3 | `bc dc` |
+| [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | m4 1.4.19-8 | 57 | `m4` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.26 | unknown (Homebrew) | 6 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | file 1:5.46-5 | 72 | `file` |
@@ -48,19 +49,19 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | pv 1.9.31-1 | 6 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | moreutils 0.69-1+b1 | 3 | `ts` |
 | [dos2unix](https://dos2unix.sourceforge.io/) | 7.4.3 | dos2unix 7.4.3-1 | 20 | `dos2unix unix2dos` |
-| [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | tar 1.35+dfsg-3.1 | 286 | `tar` |
-| [GNU Gzip](https://ftp.gnu.org/gnu/gzip/) | 1.13 | gzip 1.13-1+deb13u1 | 162 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
-| [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | bzip2 1.0.8-6 | 174 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
-| [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 379 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
-| [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | zstd 1.5.7+dfsg-1+deb13u1 | 156 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
-| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | zip 3.0-15+deb13u1 | 45 | `zip zipnote zipsplit` |
-| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | unzip 6.0-29+deb13u1 | 28 | `funzip unzip zip zipinfo` |
-| [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | cpio 2.15+dfsg-2 | 26 | `cpio` |
+| [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | tar 1.35+dfsg-3.1 | 327 | `tar` |
+| [GNU Gzip](https://ftp.gnu.org/gnu/gzip/) | 1.13 | gzip 1.13-1+deb13u1 | 165 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
+| [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | bzip2 1.0.8-6 | 176 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
+| [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 449 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
+| [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | zstd 1.5.7+dfsg-1+deb13u1 | 178 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
+| [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | zip 3.0-15+deb13u1 | 53 | `zip zipnote zipsplit` |
+| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | unzip 6.0-29+deb13u1 | 31 | `funzip unzip zip zipinfo` |
+| [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | cpio 2.15+dfsg-2 | 110 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | lzop 1.04-2+b1 | 92 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | vim 2:9.1.1230-2+deb13u2 | 53 | `ex vi view` |
 | [Vim](https://github.com/vim/vim/tags) | 9.0.1378 | xxd 2:9.0.1378-2+deb12u2 | 12 | `xxd` |
-| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | nano 8.4-1+deb13u1 | 10 | `nano rnano` |
+| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | nano 8.4-1+deb13u1 | 117 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | ed 1.21.1-1 | 38 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | hexedit 1.6-2 | 5 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | less 668-1 | 77 | `less lessecho lesskey` |
@@ -101,7 +102,7 @@ which is `setarch`, shares its program's cases, which are counted once.
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | net-tools 2.10-1.3 | 68 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | iputils-arping 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 50 | `arping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-ping 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3, inetutils-traceroute 2:2.6-3+deb13u3 | 21 | `ftp ftpd inetd ping syslogd telnet telnetd traceroute` |
-| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 9 | `dig host nslookup` |
+| [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 91 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | whois 5.6.3 | 7 | `mkpasswd whois` |
 | [OpenBSD netcat](https://tracker.debian.org/pkg/netcat-openbsd) | 1.229 | netcat-openbsd 1.229-1 | 6 | `nc` |
 | [socat](http://www.dest-unreach.org/socat/) | 1.8.0.3 | socat 1.8.0.3-1+deb13u1 | 4 | `socat` |
@@ -139,16 +140,18 @@ system: see [the next section](#cases-that-differ-by-system).
 | Program | Versions, with the cases from each | Note |
 |---|---|---|
 | `awk` | GNU Awk 5.4.2 (14), GNU Awk 5.2.1 (2) |  |
+| `bc` | GNU bc 1.08.2 (27), GNU bc 1.07.1 (1) |  |
 | `chsh` | shadow-utils 4.17.5 (2), util-linux 2.41.6 (1) | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `clear` | GNU ncurses 6.5+20250216 (5), GNU ncurses 6.6 (3) |  |
 | `dc` | GNU bc 1.08.2 (23), GNU bc 1.07.1 (2) |  |
 | `diff` | GNU Diffutils 3.8 (31), GNU Diffutils 3.10 (19) |  |
-| `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (14) |  |
+| `find` | GNU Findutils 4.9.0 (58), GNU Findutils 4.10.0 (16) |  |
 | `gawk` | GNU Awk 5.4.2 (58), GNU Awk 5.2.1 (1) |  |
+| `grep` | GNU Grep 3.12 (90), GNU Grep 3.11 (1) |  |
 | `tput` | GNU ncurses 6.6 (15), GNU ncurses 6.4 (3), GNU ncurses 6.5+20250216 (1) |  |
 | `tset` | GNU ncurses 6.4 (2), GNU ncurses 6.5+20250216 (1) |  |
 | `xargs` | GNU Findutils 4.9.0 (16), GNU Findutils 4.10.0 (7) |  |
-| `zip` | Zip 3.0 (37), UnZip 6.0 (3) | Zip gave the expected output. UnZip read back archives that our `zip` made. |
+| `zip` | Zip 3.0 (45), UnZip 6.0 (3) | Zip gave the expected output. UnZip read back archives that our `zip` made. |
 
 ## Cases that differ by system
 

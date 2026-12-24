@@ -46,19 +46,22 @@ pub struct Trace {
 }
 impl Trace {
     /// Add to the file, with a header if it is new. None means that it is one
-    /// that the run reads or writes: `busy` tells before anything is added.
+    /// that the run reads or writes: `busy` tells before anything is added, and
+    /// before a named pipe is opened, which could wait.
     pub fn new(
         path: &OsStr,
         version: &str,
         busy: impl Fn(&Metadata) -> bool,
     ) -> io::Result<Option<Self>> {
-        let made = File::options().append(true).create_new(true).open(path);
-        let new = made.is_ok();
-        let mut file = made.or_else(|_| File::options().append(true).create(true).open(path))?;
+        let old = fs::metadata(path).ok();
+        if old.as_ref().is_some_and(&busy) {
+            return Ok(None);
+        }
+        let mut file = File::options().append(true).create(true).open(path)?;
         let meta = file.metadata()?;
         if busy(&meta) {
-            if new {
-                fs::remove_file(path)?;
+            if old.is_none() {
+                fs::remove_file(fs::canonicalize(path)?)?;
             }
             return Ok(None);
         }

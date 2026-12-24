@@ -90,14 +90,23 @@ impl Archive {
         // As with the reference, no part repeats a program before the archive.
         self.stub = 0;
         let overhead = 22 + self.comment.len() as u64;
+        let source = self
+            .source
+            .as_mut()
+            .ok_or_else(|| bad("missing original archive"))?;
+        let costs: Vec<u64> = self
+            .items
+            .iter()
+            .map(|item| item.cost(source))
+            .collect::<Result<_>>()?;
         let mut groups: Vec<(u64, Vec<usize>)> = Vec::new();
         let mut order: Vec<_> = (0..self.items.len()).collect();
         if !a.has(b's') {
-            order.sort_by_key(|&i| std::cmp::Reverse(self.items[i].cost()))
+            order.sort_by_key(|&i| std::cmp::Reverse(costs[i]))
         }
         let mut used = 0;
         for i in order {
-            let n = self.items[i].cost();
+            let n = costs[i];
             if n + overhead > a.limit {
                 return Err(bad("member too large to split"));
             }

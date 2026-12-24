@@ -465,6 +465,28 @@ fn a_trace_adds_nothing_to_a_file_that_the_run_needs() {
     cmd.stdin(fs::File::open(dir.0.join("log")).unwrap());
     assert_eq!(cmd.output().unwrap().status.code(), Some(1));
     assert_eq!(dir.read("log"), words[100..]);
+    // Beside an input that is standard input, the result goes to standard output.
+    let run = |args: &[&str], out: Stdio| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_zstd"));
+        cmd.args(args).current_dir(&dir.0).stdout(out);
+        cmd.stdin(fs::File::open(dir.0.join("log")).unwrap());
+        cmd.output().unwrap()
+    };
+    let out = fs::File::create(dir.0.join("out")).unwrap();
+    let got = run(&["--trace=out", "-", "dict"], out.into());
+    assert_eq!(got.status.code(), Some(1), "{got:?}");
+    assert_eq!(dir.read("out"), b"");
+    // A pipe can hold only one of the two. Nothing opens it, or this would wait.
+    let made = Command::new("mkfifo").arg(dir.0.join("pipe")).status();
+    assert!(made.unwrap().success());
+    let got = dir.zstd(&["-f", "--trace=pipe", "-o", "pipe", "log"]);
+    assert_eq!(got.status.code(), Some(1), "{got:?}");
+    // The trace does not stand in for an input that is missing.
+    let got = dir.zstd(&["--trace=none", "none"]);
+    assert_eq!(got.status.code(), Some(1), "{got:?}");
+    let said = String::from_utf8(got.stderr).unwrap();
+    assert!(said.contains("can't stat none"), "{said}");
+    assert!(!dir.exists("none") && !dir.exists("none.zst"));
     // Only zstd's own format leaves a line, below the header.
     for args in [["-qf", "--format=gzip"], ["-qf", "-D"]] {
         let more = if args[1] == "-D" { &["dict"][..] } else { &[] };
@@ -507,6 +529,12 @@ fn a_dictionary_is_replaced_as_a_whole_or_not_at_all() {
     assert!(made.starts_with(&0xec30_a437u32.to_le_bytes()));
     let meta = |name| fs::symlink_metadata(dir.0.join(name)).unwrap();
     assert_eq!(meta("dict").mode() & 0o777, 0o640);
+    assert!(meta("link").is_symlink());
+    assert_eq!(count(), 14);
+    // A link that leads nowhere stays too, and its file is made.
+    fs::remove_file(dir.0.join("dict")).unwrap();
+    assert!(dir.zstd(&args).status.success());
+    assert_eq!(dir.read("dict"), made);
     assert!(meta("link").is_symlink());
     assert_eq!(count(), 14);
     // A sample stays, and a device takes the data itself.

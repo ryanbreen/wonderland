@@ -19,7 +19,7 @@ Work under DIR, or take edits from FILE.
 .TP
 .B \-u, \-c, \-n, \-e
 Accept only unified, context, normal, or ed input. Git-style text patches can
-carry file modes.
+carry file modes, and a change of the mode alone needs no hunks.
 .TP
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
@@ -83,7 +83,9 @@ rules here already follow the standard. Setting POSIXLY_CORRECT does the same.
 .TP
 .B \-o FILE, \-r FILE, \-E
 Redirect the result or the rejected changes, or remove empty files. A FILE of
-\- means standard output, and with \-r it discards the rejects.
+\- means standard output, and with \-r it discards the rejects. A FILE that you
+may not write is an error, whatever \-\-read\-only says, and with \-o nothing is
+changed then.
 .TP
 .B \-\-reject\-format=FORMAT
 Write rejects as context or unified text. The default is the format of the
@@ -111,6 +113,10 @@ Binary Git patches and unsupported Git metadata fail. An ed script cannot
 be reversed, and only its a, c, d, w, and q commands work. A name that leads
 outside the directory or through a link is refused. In a reject, a line that
 ends its file without a newline keeps the marker that says so.
+.PP
+With \-o, a file that is there already stays as it is when patch read no file to
+write in its place, or when it is itself a file whose patch was refused. GNU
+patch 2.7.6 leaves it empty.
 .SH EXAMPLE
 .EX
 patch --dry-run -p1 -i changes.diff

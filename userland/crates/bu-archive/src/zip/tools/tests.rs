@@ -162,14 +162,26 @@ fn a_part_is_never_larger_than_its_limit() {
     fs::create_dir(&dir).unwrap();
     let program = dir.join("program");
     fs::write(&program, [b'#'; 5000]).unwrap();
-    // The descriptor behind an encrypted entry counts, and a program before the
-    // archive stays out of the parts.
-    for (password, stub, size) in [
-        (None, 0, 1000),
-        (Some("secret"), 0, 1028),
-        (None, 5000, 1000),
+    let pipe = dir.join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    // The descriptor behind an encrypted entry counts, a program before the archive
+    // stays out of the parts, and so do the wide fields of an entry that came from a
+    // pipe, whose size was not known in time.
+    for (password, stub, piped, size) in [
+        (None, 0, false, 1000),
+        (Some("secret"), 0, false, 1028),
+        (None, 5000, false, 1000),
+        (None, 0, true, 70100),
+        (Some("secret"), 0, true, 70128),
     ] {
-        let input = Input::Bytes(vec![7; 900]);
+        let input = if piped {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || fs::write(pipe, [7; 70000]).unwrap());
+            Input::File(dir.join("pipe"))
+        } else {
+            Input::Bytes(vec![7; 900])
+        };
         let mut archive = Archive {
             items: vec![Item::new(b"a".to_vec(), input, 0o100644, 946684800, 0).unwrap()],
             password: password.map(|p| p.as_bytes().to_vec()),
@@ -197,7 +209,7 @@ fn a_part_is_never_larger_than_its_limit() {
         assert_eq!(
             fs::metadata(&part).unwrap().len(),
             size,
-            "{password:?} {stub}"
+            "{password:?} {stub} {piped}"
         );
         fs::remove_file(part).unwrap();
     }

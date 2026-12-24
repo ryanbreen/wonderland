@@ -134,7 +134,12 @@ fn place(name: &OsStr, data: &[u8], samples: &[(u64, u64)]) -> io::Result<bool> 
             path = fs::canonicalize(name)?;
             mode = Some(m.mode() & 0o777);
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        // A link that leads to no file yet stays, and its target is made.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            while let Ok(target) = fs::read_link(&path) {
+                path = path.parent().map(|dir| dir.join(&target)).unwrap_or(target);
+            }
+        }
         Err(e) => return Err(e),
     }
     let temp = path.with_file_name(format!(".zstd-{}", std::process::id()));

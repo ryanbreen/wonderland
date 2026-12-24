@@ -230,13 +230,18 @@ impl<'a> Run<'a> {
         if files.iter().any(|f| f == "-") {
             streams.extend(open(io::stdin().as_fd().try_clone_to_owned()));
         }
-        if matches!(self.o.output, Output::Stdout) {
+        // What standard input holds goes to standard output unless -o is given.
+        let piped = matches!(self.o.output, Output::Beside) && !streams.is_empty();
+        if piped || matches!(self.o.output, Output::Stdout) {
             streams.extend(open(io::stdout().as_fd().try_clone_to_owned()));
         }
-        // A terminal or /dev/null can serve as several files.
+        // A terminal or /dev/null can serve as several files. An input that was
+        // missing can be the trace itself, once that is made.
+        let inputs = files.iter().filter(|f| *f != "-").map(Path::new);
         let busy = |m: &Metadata| {
-            let found = outputs.iter().filter_map(|p| fs::metadata(p).ok());
-            m.is_file()
+            let names = outputs.iter().map(PathBuf::as_path).chain(inputs.clone());
+            let found = names.filter_map(|p| fs::metadata(p).ok());
+            !m.file_type().is_char_device()
                 && (self.taken.borrow().contains(&id(m))
                     || found
                         .chain(streams.iter().cloned())
@@ -245,6 +250,12 @@ impl<'a> Run<'a> {
         let trace = Trace::new(path, version, busy)
             .map_err(|e| refused(&format!(": {}", bu_diag::file_error(&e))))?;
         if trace.is_none() {
+            for file in inputs {
+                if let Err(e) = fs::metadata(file) {
+                    let why = bu_diag::file_error(&e);
+                    return Err(refuse(1, bu_zstd::cannot_stat(file.as_os_str(), &why)));
+                }
+            }
             let why = " is an input, a dictionary, or an output; --trace needs its own file";
             return Err(refused(why));
         }

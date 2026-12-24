@@ -555,6 +555,12 @@
     {"id": "posix-delete", "argv": ["--posix"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
     {"id": "read-only-ed", "argv": ["-e", "--read-only=fail", "f"], "source": "gnu", "fixture": "locked", "tree": ["f"]},
     {"id": "read-only-mode", "argv": ["-p1", "--read-only=fail"], "source": "gnu", "fixture": "locked", "tree": ["f"]},
-    {"id": "read-only-output", "argv": ["--read-only=fail", "-o", "out"], "source": "gnu", "fixture": "locked", "tree": ["f", "out.rej"]}
+    {"id": "read-only-output", "argv": ["--read-only=fail", "-o", "out"], "source": "gnu", "fixture": "locked", "tree": ["f", "out.rej"]},
+    {"id": "output-locked", "argv": ["-o", "f", "f"], "source": "gnu", "fixture": "locked", "tree": ["f"]},
+    {"id": "git-mode-absent", "argv": ["-f", "-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "x"]},
+    {"id": "git-mode-link", "argv": ["-p1"], "source": "gnu", "fixture": "linked", "tree": ["f", "l"]},
+    {"id": "git-mode-follow", "argv": ["-p1", "--follow-symlinks"], "source": "gnu", "fixture": "linked", "tree": ["f", "l"]},
+    {"id": "git-mode-output", "argv": ["-p1", "-o", "-"], "source": "gnu", "fixture": "linked", "tree": ["f"]},
+    {"id": "git-mode-verbose", "argv": ["-p1", "-b", "--verbose"], "source": "gnu", "fixture": "linked", "tree": ["f", "f.orig"]}
   ]
 }
