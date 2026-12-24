@@ -18,7 +18,10 @@ the others the requests and escapes of roff(7).
 These differ on purpose, and no case records them:
 
 - `-V` does not show the reference's own PATH before the command;
-- pages that use the mdoc(7) macros are not supported, and are reported;
+- control characters are left out, with a warning, on the UTF-8 device too, where the
+  reference sends them to the terminal;
+- with `-mdoc`, a page without `.Dd` still gets its title lines, and an unknown command
+  is passed over without a message;
 - `.pso`, `.sy`, `.open`, `.opena`, and `.pi` are always refused;
 - `.HP` just after a heading adds no blank lines;
 - a `.TP` just before a heading does not take the heading as its tag;

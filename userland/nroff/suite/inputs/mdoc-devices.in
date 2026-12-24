@@ -1,0 +1,17 @@
+.Dd May 1, 2006
+.Dt W 4
+.Os
+.Sh NAME
+.Nm wtest
+.Nd x
+.Sh SYNOPSIS
+.Nm
+.Ar a
+.Pp
+.Cd "device a"
+.Cd "device b"
+.Sh A
+x
+.Cd z
+.Cd z z
+y

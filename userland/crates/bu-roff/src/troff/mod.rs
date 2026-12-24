@@ -4,10 +4,14 @@
 mod input;
 mod layout;
 mod man;
+mod mdoc;
+mod names;
 mod number;
 mod page;
 mod request;
+mod table;
 mod tty;
+mod www;
 
 use crate::glyphs::GLYPHS;
 use input::{Item, Kind, Text, Tok};
@@ -42,8 +46,16 @@ pub struct Settings {
     pub tabs: bool,
     /// Slant instead of underlining.
     pub slanted: bool,
+    /// Leave out fonts, colors, and links.
+    pub plain: bool,
     /// Load the man macros.
     pub man: bool,
+    /// Load the mdoc macros. With `man`, load the ones or the others at a
+    /// page's `.TH` or `.Dd`, so that they replace what the page defined
+    /// before it, as `-mandoc` does.
+    pub mandoc: bool,
+    /// Set tables, as tbl(1) would have before.
+    pub tables: bool,
     /// Registers and strings to set, with a register's value an expression.
     pub registers: Vec<(String, String)>,
     pub strings: Vec<(String, String)>,
@@ -79,6 +91,11 @@ impl Font {
         italic: true,
     };
 
+    /// The name that the device has for the font.
+    fn name(self) -> String {
+        ["R", "I", "B", "BI"][self.position() as usize - 1].into()
+    }
+
     /// The font's mounting position.
     fn position(self) -> i64 {
         1 + i64::from(self.italic) + 2 * i64::from(self.bold)
@@ -99,6 +116,30 @@ enum Name {
     Object(usize),
     Request(&'static str),
     Man(&'static str),
+    Mdoc(&'static str),
+}
+
+/// Messages, in which a document can put text of its own. A terminal must not
+/// get control characters from it.
+struct Messages<'a>(&'a mut dyn Write);
+
+impl Write for Messages<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut out = String::new();
+        for c in String::from_utf8_lossy(bytes).chars() {
+            if c.is_control() && !matches!(c, '\t' | '\n') {
+                out += &format!("\\[u{:04X}]", c as u32);
+            } else {
+                out.push(c);
+            }
+        }
+        self.0.write_all(out.as_bytes())?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 struct Troff<'a> {
@@ -112,6 +153,8 @@ struct Troff<'a> {
     tok: Tok,
     /// `self.tok` is still to be processed.
     hold: bool,
+    /// An escape such as `\f` was read, so what follows does not begin a line.
+    touched: bool,
     /// How many frames there were when `self.tok` was read.
     level: usize,
     line: usize,
@@ -158,6 +201,10 @@ struct Troff<'a> {
     space_macro: Option<String>,
 
     man: Option<man::Man>,
+    mdoc: Option<Box<mdoc::Mdoc>>,
+    /// The macros a page uses are not known yet.
+    choosing: bool,
+    www: www::Links,
 }
 
 /// Format documents one after another. The result is the output and whether
@@ -167,7 +214,8 @@ pub fn nroff(
     documents: &[(String, String)],
     err: &mut dyn Write,
 ) -> (Vec<u8>, bool) {
-    let mut troff = Troff::new(settings, err);
+    let mut err = Messages(err);
+    let mut troff = Troff::new(settings, &mut err);
     let device = match settings.device {
         Device::Utf8 => "utf8",
         Device::Latin1 => "latin1",
@@ -182,8 +230,11 @@ pub fn nroff(
             troff.set_register(name, value);
         }
     }
-    if settings.man {
+    if settings.man || settings.mandoc {
         troff.load_man();
+    }
+    if !settings.man && settings.mandoc {
+        troff.load_mdoc();
     }
     for (name, document) in documents {
         troff.push_file(document, name);
@@ -209,12 +260,17 @@ impl<'a> Troff<'a> {
             nested: 0,
             tok: Tok::Eof,
             hold: false,
+            touched: false,
             level: 0,
             line: 0,
             fault: None,
             names: requests
                 .chain(ignored)
-                .chain(macros.filter(|_| settings.man))
+                .chain(macros.filter(|m| settings.man && (!settings.mandoc || m.0 == "TH")))
+                .chain(
+                    (settings.man && settings.mandoc)
+                        .then_some((mdoc::FIRST, Name::Mdoc(mdoc::FIRST))),
+                )
                 .map(|(name, value)| (name.to_owned(), value))
                 .collect(),
             objects: Vec::new(),
@@ -252,6 +308,9 @@ impl<'a> Troff<'a> {
             blank_macro: None,
             space_macro: None,
             man: None,
+            mdoc: None,
+            choosing: settings.man && settings.mandoc,
+            www: www::Links::default(),
         };
         troff.env.leader_glyph = troff.character('.');
         troff
@@ -282,8 +341,9 @@ impl<'a> Troff<'a> {
     fn push_file(&mut self, document: &str, name: &str) {
         let mut items: Vec<Item> = document
             .chars()
-            // C0 controls other than these are not valid input.
-            .filter(|c| !c.is_control() || matches!(c, '\n' | '\t' | '\u{1}'))
+            // C0 controls other than these, which can be delimiters, are not
+            // valid input.
+            .filter(|c| !c.is_ascii_control() || matches!(c, '\u{1}'..='\n' | '\u{c}' | '\u{7f}'))
             .map(Item::Char)
             .collect();
         if items.last().is_some_and(|c| *c != Item::Char('\n')) {
@@ -423,6 +483,7 @@ impl<'a> Troff<'a> {
     /// How the device shows a character, or `None` when it cannot.
     fn plain_char(&self, c: char) -> Option<String> {
         let direct = match self.settings.device {
+            _ if c.is_control() => return None,
             Device::Utf8 => true,
             Device::Latin1 => (c as u32) < 256,
             Device::Ascii => c.is_ascii(),
@@ -439,7 +500,8 @@ impl<'a> Troff<'a> {
 
     fn glyph(&mut self, text: &str, code: char) -> Node {
         self.characters_read += 1;
-        // A backspace takes back the column before it.
+        // A backspace takes back the column before it, and a mark on its own
+        // counts as a column.
         let columns: i64 = text
             .chars()
             .map(|c| match c {
@@ -447,12 +509,21 @@ impl<'a> Troff<'a> {
                 c => i64::from(bu_locale::wcwidth(c).max(0)),
             })
             .sum();
+        let columns = if text.chars().count() == 1 {
+            columns.max(1)
+        } else {
+            columns
+        };
         Node::Glyph(Glyph {
             text: text.into(),
             width: columns * HORIZONTAL,
             style: self.env.style(),
             code,
         })
+    }
+
+    fn man_ready(&self) -> bool {
+        (self.settings.man || self.settings.mandoc) && !self.choosing
     }
 
     fn warn_unknown(&mut self, name: &str) {
@@ -466,7 +537,7 @@ impl<'a> Troff<'a> {
         if let Some(to) = self.translations.get(&format!("\\{name}")).cloned() {
             return self.translated(to);
         }
-        if name == "-" && self.settings.man {
+        if name == "-" && self.man_ready() {
             return Some(self.glyph("-", '−'));
         }
         let Some(text) = self.lookup(name) else {
@@ -476,8 +547,8 @@ impl<'a> Troff<'a> {
         let code = match name {
             "hy" => '-',
             "em" => '—',
-            // Unlike a typed quote, this one can end a sentence's word.
-            "dq" => ' ',
+            // Unlike typed quotes, these can end a sentence's word.
+            "aq" | "dq" => ' ',
             _ => {
                 // The utf8 form tells what the character is on any device.
                 let row = GLYPHS.iter().find(|row| row.0 == name);
@@ -500,7 +571,7 @@ impl<'a> Troff<'a> {
                 return self.translated(to);
             }
         }
-        if !self.settings.man {
+        if !self.man_ready() {
             // groff_char(7): these typed characters are typographic ones,
             // which the man macros undo for the sake of code.
             let name = match c {
@@ -517,6 +588,21 @@ impl<'a> Troff<'a> {
             if self.settings.device == Device::Utf8 && matches!(c, '^' | '~') {
                 return Some(self.glyph(if c == '^' { "ˆ" } else { "˜" }, c));
             }
+        }
+        if c == '\x08' {
+            return Some(Node::Motion(-HORIZONTAL));
+        }
+        // Whatever the device, no control character reaches the terminal.
+        if c.is_ascii_control() {
+            let code = c as u32;
+            self.say(&format!(
+                "warning: character with input code {code} not defined"
+            ));
+            return None;
+        }
+        // A soft hyphen has no form of its own in the smaller sets.
+        if c == '\u{ad}' && self.settings.device != Device::Utf8 {
+            return None;
         }
         let Some(text) = self.plain_char(c) else {
             self.warn_unknown(&format!("u{:04X}", c as u32));

@@ -9,7 +9,7 @@ use bu_http::{
 };
 use bu_ntlm::{flags, Challenge, Login};
 use bu_tls::{
-    fixture::{self, Local},
+    fixture::{self, Local, Staple},
     Version,
 };
 use std::{
@@ -300,11 +300,14 @@ fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
 }
 
 pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
-    let newest = if port == 49434 {
+    let newest = if matches!(port, 29434 | 29441) {
         Version::Tls12
     } else {
         Version::Tls13
     };
+    let keep = fixture::Keep::default();
+    let keep = Some(&keep).filter(|_| matches!(port, 29439 | 29440));
+    let early = if port == 29440 { 1 << 17 } else { 2000 };
     thread::scope(|scope| {
         let mut next = Some(first);
         for connection in 1.. {
@@ -321,8 +324,29 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
                 text: format!("connection {connection}"),
                 ..Way::default()
             };
+            // Each connection has other news about the certificate.
+            let staples = [
+                Some(Staple::Revoked),
+                Some(Staple::Unknown),
+                Some(Staple::Later),
+                Some(Staple::Other),
+                Some(Staple::Stale),
+                Some(Staple::Forged),
+                Some(Staple::Broken),
+                None,
+            ];
+            let mut site = fixture::Site::default();
+            site.newest = newest;
+            site.protocols = &[b"h2", b"http/1.1"];
+            site.asks = true;
+            site.extended = port != 29441;
+            let staple = staples.get(connection - 1).copied();
+            site.staple = staple.unwrap_or(Some(Staple::Good));
+            (site.keep, site.early) = (keep, early);
+            // The fourth connection does not take what comes ahead.
+            site.takes = connection != 4;
             // A client that has what it needs can leave at any time.
-            scope.spawn(move || drop(talk(Start::new(stream), way, newest)));
+            scope.spawn(move || drop(talk(Start::new(stream), way, site)));
         }
         Ok(())
     })
@@ -342,7 +366,7 @@ fn text(bytes: Vec<u8>) -> io::Result<String> {
 
 /// The first byte tells what a client speaks. After a proxy's part, the
 /// connection goes on as one to the server.
-fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
+fn talk(mut stream: Start, mut way: Way, site: fixture::Site) -> io::Result<()> {
     loop {
         let Some(first) = stream.peek(1)?.first().copied() else {
             return Ok(());
@@ -351,10 +375,6 @@ fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
             4 => four(&mut stream, &mut way)?,
             5 => five(&mut stream, &mut way)?,
             22 => {
-                let mut site = fixture::Site::default();
-                site.newest = newest;
-                site.protocols = &[b"h2", b"http/1.1"];
-                site.asks = true;
                 let mut tls = fixture::accept(stream, &site)?;
                 let two = tls.protocol.as_deref() == Some(b"h2");
                 let agreed = tls.protocol.take().map(text).transpose()?;
@@ -364,26 +384,29 @@ fn talk(mut stream: Start, mut way: Way, newest: Version) -> io::Result<()> {
                 if tls.known {
                     way.text += ", certificate shown";
                 }
+                if tls.resumed {
+                    way.text += &format!(", session taken up, {} bytes ahead", tls.ahead);
+                }
                 if two {
-                    return two_requests(Start::new(tls), way, None, newest);
+                    return two_requests(Start::new(tls), way, None, site);
                 }
                 loop {
                     match one(&mut tls, &mut way)? {
                         Next::Request => {}
-                        Next::Tunnel => return talk(Start::new(tls), way, newest),
+                        Next::Tunnel => return talk(Start::new(tls), way, site),
                         Next::Two(reply) => {
-                            return two_requests(Start::new(tls), way, Some(reply), newest)
+                            return two_requests(Start::new(tls), way, Some(reply), site)
                         }
                         Next::End => return tls.close(),
                     }
                 }
             }
             b'P' if stream.peek(3)? == b"PRI" => {
-                return two_requests(stream, way, None, newest);
+                return two_requests(stream, way, None, site);
             }
             _ => match one(&mut stream, &mut way)? {
                 Next::Request | Next::Tunnel => {}
-                Next::Two(reply) => return two_requests(stream, way, Some(reply), newest),
+                Next::Two(reply) => return two_requests(stream, way, Some(reply), site),
                 Next::End => return Ok(()),
             },
         }
@@ -515,6 +538,8 @@ fn reply(request: &Request, way: &mut Way, body: Vec<u8>) -> io::Result<Option<R
             (reply.status, reply.location) = (302, "/end");
             reply.body = "moved\n".into();
         }
+        // Nothing listens there.
+        "/gone" => (reply.status, reply.location) = (302, "https://127.0.0.1:29380/"),
         "/hsts" => reply.asks = Some(("Strict-Transport-Security", "max-age=1000".into())),
         "/hsts-end" => reply.asks = Some(("Strict-Transport-Security", "max-age=0".into())),
         "/tag" => {
@@ -645,7 +670,7 @@ fn two_requests(
     mut stream: Start,
     mut way: Way,
     waiting: Option<Reply>,
-    newest: Version,
+    site: fixture::Site,
 ) -> io::Result<()> {
     let start = bytes(&mut stream, h2::PREFACE.len())?;
     check(start == h2::PREFACE)?;
@@ -664,8 +689,11 @@ fn two_requests(
         let mut out = Vec::new();
         h2::headers(&mut out, id, &block, bare);
         if !bare {
-            let end = if reply.cut { 0 } else { h2::END };
-            h2::frame(&mut out, h2::DATA, end, id, reply.body.as_bytes());
+            let mut parts = reply.body.as_bytes().chunks(16384).peekable();
+            while let Some(part) = parts.next() {
+                let last = parts.peek().is_none() && !reply.cut;
+                h2::frame(&mut out, h2::DATA, u8::from(last) * h2::END, id, part);
+            }
         }
         if reply.cut {
             // INTERNAL_ERROR (RFC 9113 section 7).
@@ -720,7 +748,7 @@ fn two_requests(
                         id: next.stream,
                         pending: io::Cursor::default(),
                     };
-                    return talk(Start::new(tunnel), way, newest);
+                    return talk(Start::new(tunnel), way, site);
                 }
                 let target = text(own(":path").unwrap_or_default())?;
                 let pairs = fields
@@ -733,6 +761,15 @@ fn two_requests(
             h2::DATA => {
                 let (_, _, body) = open.as_mut().ok_or(io::ErrorKind::InvalidData)?;
                 body.extend(next.content()?);
+                if !ended {
+                    // Let the client send as much again (RFC 9113 section 6.9).
+                    let mut out = Vec::new();
+                    let size = (next.payload.len() as u32).to_be_bytes();
+                    for stream in [0, next.stream] {
+                        h2::frame(&mut out, h2::WINDOW_UPDATE, 0, stream, &size);
+                    }
+                    stream.write_all(&out)?;
+                }
             }
             _ => ended = false,
         }
@@ -749,7 +786,18 @@ fn two_requests(
             let Some(reply) = reply(&request, &mut way, body)? else {
                 return Ok(());
             };
+            let last = reply.last;
+            if last {
+                // GOAWAY: this connection takes no more requests.
+                let mut out = Vec::new();
+                h2::frame(&mut out, 7, 0, 0, &[0, 0, 0, id as u8, 0, 0, 0, 0]);
+                stream.write_all(&out)?;
+            }
             send(&mut stream, id, reply, request.verb == "HEAD")?;
+            if last {
+                // What the client still says must not reset the connection.
+                return io::copy(&mut stream, &mut io::sink()).map(drop);
+            }
         }
     }
 }

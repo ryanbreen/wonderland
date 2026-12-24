@@ -4,10 +4,6 @@ use std::{collections::HashMap, sync::OnceLock};
 
 const DATA: &str = include_str!("../data/hyph-en-us.txt");
 
-/// The fewest letters before and after a hyphen.
-const LEFT: usize = 2;
-const RIGHT: usize = 3;
-
 #[derive(Default)]
 struct Patterns {
     /// Letters, with `.` for a word's edge, and the priority of a break
@@ -58,7 +54,9 @@ fn patterns() -> &'static Patterns {
     })
 }
 
-fn once(word: &str) -> Vec<usize> {
+/// Where a word of lower-case ASCII letters may be divided, with at least so
+/// many letters before and after the hyphen.
+pub(crate) fn divide(word: &str, before: usize, after: usize) -> Vec<usize> {
     let all = patterns();
     if let Some(positions) = all.exceptions.get(word) {
         return positions.clone();
@@ -74,23 +72,7 @@ fn once(word: &str) -> Vec<usize> {
             }
         }
     }
-    (LEFT..(word.len() + 1).saturating_sub(RIGHT))
+    (before..(word.len() + 1).saturating_sub(after))
         .filter(|&i| best[i + 1] % 2 == 1)
         .collect()
-}
-
-/// Where a word of lower-case ASCII letters may be divided. What follows the
-/// last division is tried again as a word of its own, which the reference's
-/// line breaks show it doing.
-pub(crate) fn divide(word: &str) -> Vec<usize> {
-    let mut positions = Vec::new();
-    let mut from = 0;
-    loop {
-        let found = once(&word[from..]);
-        let Some(&last) = found.last() else {
-            return positions;
-        };
-        positions.extend(found.iter().map(|p| p + from));
-        from += last;
-    }
 }

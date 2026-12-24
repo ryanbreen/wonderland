@@ -1,7 +1,11 @@
-//! Pages that man refuses, and pages that stand for another page.
-use std::{env, fs, path::PathBuf, process::Command, process::Output};
+//! What the captured cases cannot show, and pages that stand for another page.
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+};
 
-const MDOC: &str = ".\\\" A comment\n.Dd December 1, 2026\n.Dt LS 1\n.Os\n.Sh NAME\n.Nm ls\n";
+const MDOC: &str = ".Dd December 1, 2026\n.Dt LS 1\n.Os\n.Sh NAME\n.Nm ls\n.Nd list files\n";
 const MAN: &str = ".TH LS 1\n.SH NAME\nls \\- list files\n";
 
 /// A manual hierarchy that is removed afterward.
@@ -33,47 +37,60 @@ impl Drop for Tree {
     }
 }
 
-fn refusal(tree: &Tree, file: &str) -> String {
-    format!(
-        "man: {}: this page uses the mdoc(7) macros, which Wonderland's man cannot format; \
-         the system's own man, such as /usr/bin/man, can\n",
-        tree.0.join(file).display()
-    )
-}
-
 #[test]
-fn an_mdoc_page_is_refused() {
+fn each_page_counts_in_the_status() {
     let tree = Tree::new(
-        "mdoc",
+        "status",
         &[
             ("man1/ls.1", MDOC),
             ("man8/ls.8", MAN),
-            ("man1/dir.1", ".so man1/ls.1\n"),
+            ("man1/empty.1", ""),
         ],
     );
-    let out = tree.man(&["ls"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(out.stdout.is_empty(), "{out:?}");
-    assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
-        refusal(&tree, "man1/ls.1")
-    );
-    // With -a the pages that man can format still appear.
     let out = tree.man(&["-a", "ls"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8(out.stdout)
-        .unwrap()
-        .contains("list files"));
-    // A missing page does not hide the failure, in either order.
-    for names in [["ls", "nope"], ["nope", "ls"]] {
-        assert_eq!(tree.man(&names).status.code(), Some(1), "{names:?}");
+    assert_eq!(out.status.code(), Some(0));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.matches("list files").count(), 2, "{text}");
+    // A missing page does not hide a failure, in either order.
+    for (names, status) in [
+        (["ls", "nope"], 16),
+        (["empty", "nope"], 3),
+        (["nope", "empty"], 3),
+    ] {
+        assert_eq!(tree.man(&names).status.code(), Some(status), "{names:?}");
     }
-    // A page that only names another is judged by what it names.
-    let out = tree.man(&["dir"]);
-    assert_eq!(out.status.code(), Some(1));
+}
+
+/// The reference prints a page's whole path, so the suite cannot compare it.
+#[test]
+fn paths_are_absolute() {
+    let tree = Tree::new("where", &[("man1/ls.1", MAN), ("man8/ls.8", MAN)]);
+    let file = |name: &str| format!("{}\n", tree.0.join(name).display());
+    let out = tree.man(&["-w", "-a", "ls"]);
+    let expected = file("man1/ls.1") + &file("man8/ls.8");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+    let out = Command::new(env!("CARGO_BIN_EXE_man"))
+        .args(["-M", ".", "-w", "8", "ls"])
+        .current_dir(&tree.0)
+        .output()
+        .unwrap();
+    let shown = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim_end());
+    assert!(shown.is_absolute(), "{shown:?}");
     assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
-        refusal(&tree, "man1/dir.1")
+        shown.canonicalize().unwrap(),
+        tree.0.join("man8/ls.8").canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn control_characters_stay_out_of_the_text() {
+    let page = ".TH X 1\n.SH NAME\nx \\- a\u{1b}]0;title\u{7}b\u{9b}31m\n";
+    let tree = Tree::new("control", &[("man1/x.1", page)]);
+    let out = tree.man(&["x"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        !text.contains(|c: char| c.is_control() && c != '\n'),
+        "{text:?}"
     );
 }
 
@@ -111,7 +128,7 @@ fn a_page_without_text_is_a_failure() {
     ] {
         // The pages after it still appear.
         let out = tree.man(&[page, "ls"]);
-        assert_eq!(out.status.code(), Some(1), "{page}");
+        assert_eq!(out.status.code(), Some(3), "{page}");
         assert!(String::from_utf8_lossy(&out.stdout).contains("list files"));
         let err = String::from_utf8(out.stderr).unwrap();
         let file = tree.0.join(format!("man1/{page}.1"));
@@ -120,4 +137,71 @@ fn a_page_without_text_is_a_failure() {
             "{err}"
         );
     }
+}
+
+#[test]
+fn a_page_can_come_from_a_pipe() {
+    let tree = Tree::new("pipe", &[("man1/ls.1", MAN)]);
+    let pipe = tree.0.join("page");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let man = Command::new(env!("CARGO_BIN_EXE_man"))
+        .arg("-l")
+        .arg(&pipe)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // One writer: a second read of the pipe would wait forever.
+    fs::write(&pipe, MAN).unwrap();
+    let out = man.wait_with_output().unwrap();
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("list files"));
+    assert!(out.status.success());
+}
+
+#[test]
+fn a_page_cannot_name_a_file_without_an_end() {
+    let page = ".TH A 1\n.SH NAME\na \\- b\n.so /dev/zero\n";
+    let tree = Tree::new(
+        "endless",
+        &[("man1/a.1", page), ("man1/b.1", ".so /dev/zero\n")],
+    );
+    let out = tree.man(&["a"]);
+    assert!(String::from_utf8(out.stdout).unwrap().contains("a - b"));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .starts_with("man: can't open /dev/zero: not a regular file\n"));
+    // An absolute name does not make a page another name, so b has no text.
+    assert_eq!(tree.man(&["b"]).status.code(), Some(3));
+}
+
+/// The index of the reference is not a file that a suite can have.
+#[test]
+fn patterns_match_every_name_of_a_page() {
+    let tree = Tree::new(
+        "names",
+        &[
+            ("man1/foo.1", MAN),
+            ("man8/bar.8", MAN),
+            (
+                "index.db",
+                "wonderland-man-index 1\n\
+                 E\tfoo\t1\t1\t0\t0\tA\t\t\t\tfirst\n\
+                 E\tbar\t8\t8\t0\t0\tA\t\t\t\tsecond\n\
+                 E\tfoobar\t8\t8\t0\t0\tC\tbar\t\t\tsecond\n",
+            ),
+        ],
+    );
+    let files = |args: &[&str]| {
+        let text = String::from_utf8(tree.man(args).stdout).unwrap();
+        let names = text
+            .lines()
+            .map(|l| l.rsplit('/').next().unwrap().to_owned());
+        names.collect::<Vec<_>>()
+    };
+    let found = files(&["-w", "--regex", "--names-only", "^foo"]);
+    assert_eq!(found, ["foo.1", "bar.8"]);
+    let found = files(&["-w", "--wildcard", "--names-only", "foo*"]);
+    assert_eq!(found, ["foo.1", "bar.8"]);
 }

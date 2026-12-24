@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "out",
+      "mode": "0755",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "directory",
+      "path": "other",
+      "mode": "0755",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "out/x",
+      "mode": "0644",
+      "text": "original\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "out/y",
+      "mode": "0644",
+      "text": "y\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "out/y~",
+      "mode": "0644",
+      "text": "earlier y\n",
+      "mtime": 1000000000
+    },
+    {
+      "kind": "file",
+      "path": "other/x",
+      "mode": "0644",
+      "text": "other\n",
+      "mtime": 1000000000
+    }
+  ]
+}

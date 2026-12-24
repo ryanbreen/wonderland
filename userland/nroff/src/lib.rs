@@ -23,7 +23,9 @@ usage: nroff --help
 const HELP: &str = "
 Format each FILE, or standard input, for a terminal.
 
-  -man                format manual pages (also -mandoc)
+  -man                format manual pages that use the man macros
+  -mdoc               format manual pages that use the mdoc macros
+  -mandoc             format manual pages of both kinds
   -c                  overstrike instead of using terminal control sequences
   -d STRING=TEXT      define a string, whose name may have one letter without =
   -h                  use tabs for wide spaces
@@ -32,8 +34,9 @@ Format each FILE, or standard input, for a terminal.
   -n PAGE             number the first page PAGE
   -o PAGES            print only these pages, such as 1,4-6
   -P OPTION           -c, -h, or -i (slanted instead of underlined text)
-  -p, -t, -R          run pic, tbl, or refer first, where needed
+  -p, -R              run pic or refer first, where needed
   -r REGISTER=NUMBER  set a register, whose name may have one letter without =
+  -t                  lay out tables, which .TS and .TE enclose
   -T DEVICE           print utf8, latin1, or ascii
   -V                  show the equivalent groff command and exit
   -z                  report errors and print nothing
@@ -76,11 +79,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 /// The preprocessors in groff(1)'s order, with the macros that call for each.
-const FILTERS: &[(&str, &str, &[&str])] = &[
-    ("R", "refer", &[".[", ".R1"]),
-    ("p", "pic", &[".PS"]),
-    ("t", "tbl", &[".TS"]),
-];
+const FILTERS: &[(&str, &str, &[&str])] = &[("R", "refer", &[".[", ".R1"]), ("p", "pic", &[".PS"])];
 
 fn usage(reason: &str) -> ExitCode {
     let _ = writeln!(io::stderr(), "{NAME}: usage error: {reason}");
@@ -255,6 +254,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         device,
         overstrike: has("c") || env::var_os("GROFF_NO_SGR").is_some(),
         tabs: has("h"),
+        tables: has("t"),
         ..Settings::default()
     };
     let mut fallback = None;
@@ -263,7 +263,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         match option.name {
             "K" => fallback = Some(value.into_owned()),
             "m" => match &*value {
-                "an" | "man" | "andoc" | "mandoc" => settings.man = true,
+                "an" | "man" => settings.man = true,
+                "doc" | "mdoc" => settings.mandoc = true,
+                "andoc" | "mandoc" => (settings.man, settings.mandoc) = (true, true),
                 "tty" | "tty-char" => (),
                 package => {
                     return fatal(&format!(

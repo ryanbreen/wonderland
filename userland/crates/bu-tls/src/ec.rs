@@ -1,4 +1,4 @@
-//! Short Weierstrass curves with a = -3 and cofactor one (SP 800-186).
+//! Short Weierstrass curves with cofactor one (SP 800-186 and RFC 5639).
 //! Field elements use Montgomery form, while wire values and scalar bits use
 //! ordinary integers.
 use super::num::{Field, Num};
@@ -21,11 +21,15 @@ impl<const N: usize> Point<N> {
         )
     }
 
-    fn double(self, f: &Field<N>) -> Self {
+    fn double(self, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
         let Self(x, y, z) = self;
         let zz = f.square(z);
         let yy = f.square(y);
-        let m = f.triple(f.mul(f.sub(x, zz), f.add(x, zz)));
+        let m = match curve.a {
+            None => f.triple(f.mul(f.sub(x, zz), f.add(x, zz))),
+            Some(a) => f.add(f.triple(f.square(x)), f.mul(f.encode(a), f.square(zz))),
+        };
         let s = f.twice(f.twice(f.mul(x, yy)));
         let u = f.sub(f.square(m), f.twice(s));
         let v = f.sub(
@@ -35,7 +39,8 @@ impl<const N: usize> Point<N> {
         Self(u, v, f.twice(f.mul(y, z)))
     }
 
-    fn add(self, Affine(a, b): Affine<N>, f: &Field<N>) -> Self {
+    fn add(self, Affine(a, b): Affine<N>, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
         let Self(x, y, z) = self;
         let zz = f.square(z);
         let dx = f.sub(f.mul(a, zz), x);
@@ -51,7 +56,7 @@ impl<const N: usize> Point<N> {
         );
         // Opposite points already give Z=0. Compute the equal-point
         // and identity results regardless of the accumulator's value.
-        sum.select(self.double(f), dx.zero_bit() & dy.zero_bit())
+        sum.select(self.double(curve), dx.zero_bit() & dy.zero_bit())
             .select(Self(a, b, f.one()), z.zero_bit())
     }
 
@@ -65,9 +70,13 @@ impl<const N: usize> Point<N> {
     }
 }
 
-struct Curve<const N: usize> {
+pub(super) struct Curve<const N: usize> {
+    /// The bytes of a coordinate.
+    pub(super) size: usize,
     field: Field<N>,
     order: Field<N>,
+    /// The first coefficient, or None for -3.
+    a: Option<Num<N>>,
     b: Num<N>,
     gx: Num<N>,
     gy: Num<N>,
@@ -78,35 +87,39 @@ impl<const N: usize> Curve<N> {
         Affine(self.field.encode(self.gx), self.field.encode(self.gy))
     }
 
-    // RFC 8446 §4.2.8.2. Uncompressed finite points only. Both groups
-    // have prime order, so membership needs no further subgroup test.
+    // RFC 8446 §4.2.8.2. Uncompressed finite points only. Each group
+    // has a prime order, so membership needs no further subgroup test.
     fn point(&self, bytes: &[u8]) -> Option<Affine<N>> {
         let xy = bytes.strip_prefix(&[4])?;
-        if xy.len() != 16 * N {
+        if xy.len() != 2 * self.size {
             return None;
         }
         let f = &self.field;
-        let (x, y) = xy.split_at(8 * N);
+        let (x, y) = xy.split_at(self.size);
         let (x, y) = (Num::read(x), Num::read(y));
         if x.sub(f.m).1 == 0 || y.sub(f.m).1 == 0 {
             return None;
         }
         let (x, y) = (f.encode(x), f.encode(y));
-        let rhs = f.add(f.sub(f.mul(f.square(x), x), f.triple(x)), f.encode(self.b));
+        let linear = match self.a {
+            None => f.negative(f.triple(x)),
+            Some(a) => f.mul(f.encode(a), x),
+        };
+        let rhs = f.add(f.add(f.mul(f.square(x), x), linear), f.encode(self.b));
         (f.square(y) == rhs).then_some(Affine(x, y))
     }
 
     // FIPS 186-5 §6.4.2. Only verification uses this two-scalar loop.
     // Its inputs, including both scalar bit strings, are public.
-    fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
+    pub(super) fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
         let n = &self.order;
         let scalar = |bytes: &[u8]| {
             let x = Num::read(bytes);
-            (bytes.len() <= 8 * N && x != Num::ZERO && x.sub(n.m).1 == 1).then_some(x)
+            (bytes.len() <= self.size && x != Num::ZERO && x.sub(n.m).1 == 1).then_some(x)
         };
         let (r, s) = (scalar(r)?, scalar(s)?);
-        let z = Num::read(&digest[..digest.len().min(8 * N)]).reduce(0, n.m);
+        let z = Num::read(&digest[..digest.len().min(self.size)]).reduce(0, n.m);
         let w = n.inverse(n.encode(s));
         // Multiplying ordinary z and r by Montgomery w cancels R.
         let u = n.mul(z, w);
@@ -114,12 +127,12 @@ impl<const N: usize> Curve<N> {
         let g = self.generator();
         let mut acc = Point::INFINITY;
         for (a, b) in u.bits().zip(v.bits()) {
-            acc = acc.double(&self.field);
+            acc = acc.double(self);
             if a != 0 {
-                acc = acc.add(g, &self.field);
+                acc = acc.add(g, self);
             }
             if b != 0 {
-                acc = acc.add(q, &self.field);
+                acc = acc.add(q, self);
             }
         }
         if acc.2 == Num::ZERO {
@@ -129,42 +142,95 @@ impl<const N: usize> Curve<N> {
     }
 }
 
-pub(super) fn verify(key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
-    match key.len() {
-        65 => P256.verify(key, digest, r, s).is_some(),
-        97 => P384.verify(key, digest, r, s).is_some(),
-        _ => false,
+/// A curve that a certificate can name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Name {
+    P256,
+    P384,
+    P521,
+    Brainpool256,
+    Brainpool384,
+    Brainpool512,
+}
+impl Name {
+    /// The curve of an object identifier (RFC 5480 section 2.1.1.1, and RFC
+    /// 5639 section 4.1).
+    pub(super) fn of(oid: &[u8]) -> Option<Self> {
+        Some(match oid {
+            b"\x2a\x86\x48\xce\x3d\x03\x01\x07" => Self::P256,
+            b"\x2b\x81\x04\x00\x22" => Self::P384,
+            b"\x2b\x81\x04\x00\x23" => Self::P521,
+            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x07" => Self::Brainpool256,
+            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0b" => Self::Brainpool384,
+            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0d" => Self::Brainpool512,
+            _ => return None,
+        })
+    }
+    /// The bytes of a coordinate.
+    pub(super) fn size(self) -> usize {
+        match self {
+            Self::P256 | Self::Brainpool256 => 32,
+            Self::P384 | Self::Brainpool384 => 48,
+            Self::P521 => 66,
+            Self::Brainpool512 => 64,
+        }
+    }
+    pub(super) fn verify(self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
+        let found = match self {
+            Self::P256 => P256.verify(key, digest, r, s),
+            Self::P384 => P384.verify(key, digest, r, s),
+            Self::P521 => P521.verify(key, digest, r, s),
+            Self::Brainpool256 => BRAINPOOL_P256.verify(key, digest, r, s),
+            Self::Brainpool384 => BRAINPOOL_P384.verify(key, digest, r, s),
+            Self::Brainpool512 => BRAINPOOL_P512.verify(key, digest, r, s),
+        };
+        found.is_some()
+    }
+    /// A key from a file: a number from 1 to n-1.
+    pub(super) fn key(self, bytes: &[u8]) -> Option<Box<dyn Scalar>> {
+        Some(match self {
+            Self::P256 => Box::new(Secret::key(bytes, &P256)?),
+            Self::P384 => Box::new(Secret::key(bytes, &P384)?),
+            Self::P521 => Box::new(Secret::key(bytes, &P521)?),
+            Self::Brainpool256 => Box::new(Secret::key(bytes, &BRAINPOOL_P256)?),
+            Self::Brainpool384 => Box::new(Secret::key(bytes, &BRAINPOOL_P384)?),
+            Self::Brainpool512 => Box::new(Secret::key(bytes, &BRAINPOOL_P512)?),
+        })
+    }
+    /// A key from random bits, of which there are at least 64 more than the
+    /// order has.
+    pub(super) fn secret(self, seed: &[u8; 80]) -> Box<dyn Scalar> {
+        let seed = &seed[..self.size() + 14];
+        match self {
+            Self::P256 => Box::new(Secret::new(seed, &P256)),
+            Self::P384 => Box::new(Secret::new(seed, &P384)),
+            Self::P521 => Box::new(Secret::new(seed, &P521)),
+            Self::Brainpool256 => Box::new(Secret::new(seed, &BRAINPOOL_P256)),
+            Self::Brainpool384 => Box::new(Secret::new(seed, &BRAINPOOL_P384)),
+            Self::Brainpool512 => Box::new(Secret::new(seed, &BRAINPOOL_P512)),
+        }
     }
 }
 
-/// A private scalar on a curve, for ECDHE or ECDSA.
-pub(super) struct Secret<const N: usize>(Num<N>, &'static Curve<N>);
-pub(super) struct Peer<const N: usize>(Affine<N>);
-
-pub(super) type P256Secret = Secret<4>;
-pub(super) type P384Secret = Secret<6>;
-
-impl P256Secret {
-    // 384 random bits are 128 more than the order has.
-    pub(super) fn p256(seed: [u8; 48]) -> Self {
-        Self::new(&seed, &P256)
-    }
-    pub(super) fn p256_key(bytes: &[u8]) -> Option<Self> {
-        Self::key(bytes, &P256)
-    }
+/// A private key, for ECDHE or ECDSA.
+pub(super) trait Scalar: Send + Sync {
+    /// The uncompressed public point.
+    fn public(&self) -> Vec<u8>;
+    /// The first coordinate of the shared point. None when the bytes are no
+    /// point of the curve.
+    fn shared(&self, peer: &[u8]) -> Option<Vec<u8>>;
+    /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
+    /// `mac` is HMAC with the hash that made the digest.
+    fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)>;
 }
-impl P384Secret {
-    pub(super) fn p384(seed: [u8; 64]) -> Self {
-        Self::new(&seed, &P384)
-    }
-    pub(super) fn p384_key(bytes: &[u8]) -> Option<Self> {
-        Self::key(bytes, &P384)
-    }
-}
+type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
+
+/// A private scalar and its curve.
+struct Secret<const N: usize>(Num<N>, &'static Curve<N>);
 
 impl<const N: usize> Secret<N> {
-    // Extra random bits (FIPS 186-5 A.2.1). Map the seed to [1,n-1]
-    // without a rejection loop or secret-dependent division.
+    /// Extra random bits (FIPS 186-5 A.2.1). Map the seed to [1,n-1] without a
+    /// rejection loop or secret-dependent division.
     fn new(seed: &[u8], curve: &'static Curve<N>) -> Self {
         let m = curve.order.m.sub(Num::ONE).0;
         let mut k = Num::ZERO;
@@ -178,7 +244,6 @@ impl<const N: usize> Secret<N> {
         Self(k.add_mod(Num::ONE, curve.order.m), curve)
     }
 
-    /// A key from a file: a number from 1 to n-1.
     fn key(bytes: &[u8], curve: &'static Curve<N>) -> Option<Self> {
         let head = bytes.len().saturating_sub(8 * N);
         let d = Num::read(&bytes[head..]);
@@ -187,49 +252,37 @@ impl<const N: usize> Secret<N> {
     }
 
     fn multiply(&self, point: Affine<N>) -> Affine<N> {
-        let f = &self.1.field;
         let mut acc = Point::INFINITY;
         for bit in self.0.bits() {
-            let doubled = acc.double(f);
-            acc = doubled.select(doubled.add(point, f), bit);
+            let doubled = acc.double(self.1);
+            acc = doubled.select(doubled.add(point, self.1), bit);
         }
         // Nonzero scalar, validated finite point, and prime order.
-        acc.affine(f)
+        acc.affine(&self.1.field)
     }
 
-    /// The uncompressed public point.
-    pub(super) fn public(&self) -> Vec<u8> {
+    /// A number in as many bytes as a coordinate has.
+    fn bytes(&self, x: Num<N>) -> Vec<u8> {
+        let mut out = vec![0; 8 * N];
+        x.write(&mut out);
+        out.split_off(8 * N - self.1.size)
+    }
+}
+impl<const N: usize> Scalar for Secret<N> {
+    fn public(&self) -> Vec<u8> {
         let Affine(x, y) = self.multiply(self.1.generator());
-        let mut out = vec![4; 16 * N + 1];
-        x.write(&mut out[1..=8 * N]);
-        y.write(&mut out[8 * N + 1..]);
-        out
+        [vec![4], self.bytes(x), self.bytes(y)].concat()
+    }
+    fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
+        let peer = self.1.point(peer)?;
+        Some(self.bytes(self.multiply(peer).0))
     }
 
-    pub(super) fn peer(&self, bytes: &[u8]) -> Option<Peer<N>> {
-        self.1.point(bytes).map(Peer)
-    }
-
-    pub(super) fn shared(&self, peer: Peer<N>) -> Vec<u8> {
-        let mut x = vec![0; 8 * N];
-        self.multiply(peer.0).0.write(&mut x);
-        x
-    }
-
-    /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
-    /// `mac` is HMAC with the hash that made the digest.
-    pub(super) fn sign(
-        &self,
-        digest: &[u8],
-        mac: impl Fn(&[u8], &[u8]) -> Vec<u8>,
-    ) -> Option<(Vec<u8>, Vec<u8>)> {
+    fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)> {
         let n = &self.1.order;
-        let z = Num::<N>::read(&digest[..digest.len().min(8 * N)]).reduce(0, n.m);
-        let bytes = |x: Num<N>| {
-            let mut out = vec![0; 8 * N];
-            x.write(&mut out);
-            out
-        };
+        let size = self.1.size;
+        let z = Num::<N>::read(&digest[..digest.len().min(size)]).reduce(0, n.m);
+        let bytes = |x| self.bytes(x);
         // RFC 6979 section 3.2, steps b through g.
         let seed = [bytes(self.0), bytes(z)].concat();
         let mut v = vec![1; digest.len()];
@@ -238,15 +291,22 @@ impl<const N: usize> Secret<N> {
             k = mac(&k, &[&v[..], &[step], &seed].concat());
             v = mac(&k, &v);
         }
-        // Step h. The order is within 2^-32 of a power of two, so even a
-        // second round is rare.
-        for _ in 0..8 {
-            let mut t = Vec::new();
-            while t.len() < 8 * N {
+        // Step h. Most orders are close to a power of two, so even a second
+        // round is rare. Those of brainpool take one in three times.
+        for _ in 0..128 {
+            let mut t: Vec<u8> = Vec::new();
+            while t.len() < size {
                 v = mac(&k, &v);
                 t.extend(&v);
             }
-            if let Some(nonce) = Self::key(&t[..8 * N], self.1) {
+            t.truncate(size);
+            if size == 66 {
+                // P-521 has seven bits less than its bytes.
+                for i in (0..size).rev() {
+                    t[i] = t[i] >> 7 | if i > 0 { t[i - 1] << 1 } else { 0 };
+                }
+            }
+            if let Some(nonce) = Self::key(&t, self.1) {
                 let r = nonce.multiply(self.1.generator()).0.reduce(0, n.m);
                 let sum = n.add(z, n.mul(n.encode(r), self.0));
                 let s = n.mul(n.inverse(n.encode(nonce.0)), sum);
@@ -262,7 +322,8 @@ impl<const N: usize> Secret<N> {
 }
 
 // SP 800-186 §3.2.1.3.
-static P256: Curve<4> = Curve {
+pub(super) static P256: Curve<4> = Curve {
+    size: 32,
     field: Field::new(Num([
         0xffffffffffffffff,
         0x00000000ffffffff,
@@ -275,6 +336,7 @@ static P256: Curve<4> = Curve {
         0xffffffffffffffff,
         0xffffffff00000000,
     ])),
+    a: None,
     b: Num([
         0x3bce3c3e27d2604b,
         0x651d06b0cc53b0f6,
@@ -296,7 +358,8 @@ static P256: Curve<4> = Curve {
 };
 
 // SP 800-186 §3.2.1.4.
-static P384: Curve<6> = Curve {
+pub(super) static P384: Curve<6> = Curve {
+    size: 48,
     field: Field::new(Num([
         0x00000000ffffffff,
         0xffffffff00000000,
@@ -313,6 +376,7 @@ static P384: Curve<6> = Curve {
         0xffffffffffffffff,
         0xffffffffffffffff,
     ])),
+    a: None,
     b: Num([
         0x2a85c8edd3ec2aef,
         0xc656398d8a2ed19d,
@@ -338,3 +402,147 @@ static P384: Curve<6> = Curve {
         0x3617de4a96262c6f,
     ]),
 };
+
+// RFC 5639 §3.
+pub(super) static BRAINPOOL_P256: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5377",
+    )),
+    order: Field::new(Num::hex(
+        "a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a7",
+    )),
+    a: Some(Num::hex(
+        "7d5a0975fc2c3057eef67530417affe7fb8055c126dc5c6ce94a4b44f330b5d9",
+    )),
+    b: Num::hex("26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6"),
+    gx: Num::hex("8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262"),
+    gy: Num::hex("547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997"),
+};
+
+// RFC 5639 §3.
+pub(super) static BRAINPOOL_P384: Curve<6> = Curve {
+    size: 48,
+    field: Field::new(Num::hex(
+        "8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b412b1da197fb71123acd3a729901d1a71874700133107ec53",
+    )),
+    order: Field::new(Num::hex(
+        "8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b31f166e6cac0425a7cf3ab6af6b7fc3103b883202e9046565",
+    )),
+    a: Some(Num::hex(
+        "7bc382c63d8c150c3c72080ace05afa0c2bea28e4fb22787139165efba91f90f8aa5814a503ad4eb04a8c7dd22ce2826",
+    )),
+    b: Num::hex(
+        "04a8c7dd22ce28268b39b55416f0447c2fb77de107dcd2a62e880ea53eeb62d57cb4390295dbc9943ab78696fa504c11",
+    ),
+    gx: Num::hex(
+        "1d1c64f068cf45ffa2a63a81b7c13f6b8847a3e77ef14fe3db7fcafe0cbd10e8e826e03436d646aaef87b2e247d4af1e",
+    ),
+    gy: Num::hex(
+        "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864e19c054ff99129280e4646217791811142820341263c5315",
+    ),
+};
+
+// RFC 5639 §3.
+pub(super) static BRAINPOOL_P512: Curve<8> = Curve {
+    size: 64,
+    field: Field::new(Num::hex(
+        "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca703308717d4d9b009bc66842aecda12ae6a380e62881ff2f2d82c68528aa6056583a48f3",
+    )),
+    order: Field::new(Num::hex(
+        "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330870553e5c414ca92619418661197fac10471db1d381085ddaddb58796829ca90069",
+    )),
+    a: Some(Num::hex(
+        "7830a3318b603b89e2327145ac234cc594cbdd8d3df91610a83441caea9863bc2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a72bf2c7b9e7c1ac4d77fc94ca",
+    )),
+    b: Num::hex(
+        "3df91610a83441caea9863bc2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a72bf2c7b9e7c1ac4d77fc94cadc083e67984050b75ebae5dd2809bd638016f723",
+    ),
+    gx: Num::hex(
+        "81aee4bdd82ed9645a21322e9c4c6a9385ed9f70b5d916c1b43b62eef4d0098eff3b1f78e2d0d48d50d1687b93b97d5f7c6d5047406a5e688b352209bcb9f822",
+    ),
+    gy: Num::hex(
+        "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
+    ),
+};
+
+// SP 800-186 §3.2.1.5.
+pub(super) static P521: Curve<9> = Curve {
+    size: 66,
+    field: Field::new(Num::hex(
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    )),
+    order: Field::new(Num::hex(
+        "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409",
+    )),
+    a: None,
+    b: Num::hex(
+        "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00",
+    ),
+    gx: Num::hex(
+        "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66",
+    ),
+    gy: Num::hex(
+        "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
+    ),
+};
+
+#[cfg(test)]
+fn bytes(hex: &str) -> Vec<u8> {
+    let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+    (0..hex.len()).step_by(2).map(byte).collect()
+}
+#[test]
+fn signature_of_rfc_6979() {
+    // Appendix A.2.7, with SHA-512 and the message "sample".
+    let key = Name::P521.key(&bytes(concat!(
+        "00fad06daa62ba3b25d2fb40133da757205de67f5bb0018fee8c86e1b68c7e75caa8",
+        "96eb32f1f47c70855836a6d16fcc1466f6d8fbec67db89ec0c08b0e996b83538"
+    )));
+    let key = key.unwrap();
+    let public = key.public();
+    let want = bytes(concat!(
+        "0401894550d0785932e00eaa23b694f213f8c3121f86dc97a04e5a7167db4e5bcd371123",
+        "d46e45db6b5d5370a7f20fb633155d38ffa16d2bd761dcac474b9a2f5023a4",
+        "00493101c962cd4d2fddf782285e64584139c2f91b47f87ff82354d6630f746a28a0db25",
+        "741b5b34a828008b22acc23f924faafbd4d33f81ea66956dfeaa2bfdfcf5"
+    ));
+    assert_eq!(public, want);
+    let digest = super::hash(512, b"sample");
+    let mac = |key: &[u8], text: &[u8]| super::hmac(512, key, text);
+    let (r, s) = key.sign(&digest, &mac).unwrap();
+    let want = bytes(concat!(
+        "00c328fafcbd79dd77850370c46325d987cb525569fb63c5d3bc53950e6d4c5f174e",
+        "25a1ee9017b5d450606add152b534931d7d4e8455cc91f9b15bf05ec36e377fa",
+        "00617cce7cf5064806c467f678d3b4080d6f1cc50af26ca209417308281b68af2826",
+        "23eaa63e5b5c0723d8b8c37ff0777b1a20f8ccb1dccc43997f1ee0e44da4a67a"
+    ));
+    assert_eq!([&r[..], &s].concat(), want);
+    assert!(Name::P521.verify(&public, &digest, &r, &s));
+    assert!(!Name::P521.verify(&public, &digest, &s, &r));
+}
+#[test]
+fn brainpool_of_rfc_7027() {
+    // Appendix A.1.
+    let key = |hex| Name::Brainpool256.key(&bytes(hex)).unwrap();
+    let a = key("81db1ee100150ff2ea338d708271be38300cb54241d79950f77b063039804f1d");
+    let b = key("55e40bc41e37e3e2ad25c3c6654511ffa8474a91a0032087593852d3e7d76bd3");
+    let want = bytes("89afc39d41d3b327814b80940b042590f96556ec91e6ae7939bce31f3a18bf2b");
+    assert_eq!(a.shared(&b.public()), Some(want.clone()));
+    assert_eq!(b.shared(&a.public()), Some(want));
+}
+#[test]
+fn signatures_on_every_curve() {
+    use Name::*;
+    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512] {
+        let key = name.secret(&[7; 80]);
+        for bits in [256, 512] {
+            let mut digest = super::hash(bits, b"text");
+            let mac = |key: &[u8], text: &[u8]| super::hmac(bits, key, text);
+            let (r, s) = key.sign(&digest, &mac).unwrap();
+            assert!(name.verify(&key.public(), &digest, &r, &s), "{name:?}");
+            digest[0] ^= 1;
+            assert!(!name.verify(&key.public(), &digest, &r, &s), "{name:?}");
+        }
+    }
+}

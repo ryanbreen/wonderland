@@ -1,0 +1,20 @@
+Subject:CN = T
+Issuer:CN = T
+Version:2
+Serial Number:01
+Signature Algorithm:ecdsa-with-SHA256
+Public Key Algorithm:id-ecPublicKey
+X509v3 Basic Constraints:CA:TRUE
+X509v3 Subject Alternative Name:DNS:localhost, IP Address:{loopback}
+Start date:Jan  1 00:00:00 2020 GMT
+Expire date:Dec 31 23:59:59 2049 GMT
+Signature:30:45:02:20:6b:17:d1:f2:e1:2c:42:47:f8:bc:e6:e5:63:a4:40:f2:77:03:7d:81:2d:eb:33:a0:f4:a1:39:45:d8:98:c2:96:02:21:00:a6:c7:08:7a:f4:fb:aa:f7:62:6a:95:60:a5:fb:44:61:50:a4:e8:a6:20:bc:7f:4e:2a:8a:6a:1b:6f:a2:d5:80:
+-----BEGIN CERTIFICATE-----
+MIIBNTCB3KADAgECAgEBMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVQwHhcNMjAw
+MTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAMMQowCAYDVQQDDAFUMFkwEwYHKoZI
+zj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiY
+wpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMvMC0wDwYDVR0TAQH/
+BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZIzj0EAwID
+SAAwRQIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpYCIQCmxwh69Puq
+92JqlWCl+0RhUKTopiC8f04qimobb6LVgA==
+-----END CERTIFICATE-----

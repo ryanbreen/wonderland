@@ -1,0 +1,209 @@
+.Dd January 1, 2020
+.Dt FOO 3
+.Os
+.Sh SYNOPSIS
+.br
+.Nm foo
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.br
+.Nm foo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.br
+.Nm foo
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.br
+.Nm foo
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Sh DESCRIPTION
+.br
+.Nm foo
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Pq Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.Oo Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc Oc
+.br
+.Nm foo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Fl b Op Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.br
+.Nm foo
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.Op Fl a Oo Fl b Ar aaaaaaaaaa bbbbbbbbbbbbb Oc
+.br
+.Nm foo
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.Bo
+.Fl a Ar aaaaaaaaaa bbbbbbbbbbbbb ccccccccccc
+.Bc
+.br
+.Nm foo
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.br
+xxxxxxxxxxxxxxxxxxxxxxxxxxx
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg
+.Ar aaaa bbb cccc dddd eeee ffff gggg

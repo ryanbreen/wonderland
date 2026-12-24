@@ -1,0 +1,194 @@
+.Dd May 1, 2006
+.Dt W 3
+.Os
+.Sh A
+.Bl -tag -width 4 -compact
+.It a
+4
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+4
+.El
+.Bl -tag -offset 4 -width 3n -compact
+.It a
+4
+.El
+.Bl -tag -width 12 -compact
+.It a
+12
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+12
+.El
+.Bl -tag -offset 12 -width 3n -compact
+.It a
+12
+.El
+.Bl -tag -width 12n -compact
+.It a
+12n
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+12n
+.El
+.Bl -tag -offset 12n -width 3n -compact
+.It a
+12n
+.El
+.Bl -tag -width 12m -compact
+.It a
+12m
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+12m
+.El
+.Bl -tag -offset 12m -width 3n -compact
+.It a
+12m
+.El
+.Bl -tag -width 240 -compact
+.It a
+240
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+240
+.El
+.Bl -tag -offset 240 -width 3n -compact
+.It a
+240
+.El
+.Bl -tag -width 240u -compact
+.It a
+240u
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+240u
+.El
+.Bl -tag -offset 240u -width 3n -compact
+.It a
+240u
+.El
+.Bl -tag -width 1i -compact
+.It a
+1i
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+1i
+.El
+.Bl -tag -offset 1i -width 3n -compact
+.It a
+1i
+.El
+.Bl -tag -width 0 -compact
+.It a
+0
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+0
+.El
+.Bl -tag -offset 0 -width 3n -compact
+.It a
+0
+.El
+.Bl -tag -width 10 -compact
+.It a
+10
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+10
+.El
+.Bl -tag -offset 10 -width 3n -compact
+.It a
+10
+.El
+.Bl -tag -width 100 -compact
+.It a
+100
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+100
+.El
+.Bl -tag -offset 100 -width 3n -compact
+.It a
+100
+.El
+.Bl -tag -width 1.5 -compact
+.It a
+1.5
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+1.5
+.El
+.Bl -tag -offset 1.5 -width 3n -compact
+.It a
+1.5
+.El
+.Bl -tag -width 1.5i -compact
+.It a
+1.5i
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+1.5i
+.El
+.Bl -tag -offset 1.5i -width 3n -compact
+.It a
+1.5i
+.El
+.Bl -tag -width 5x -compact
+.It a
+5x
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+5x
+.El
+.Bl -tag -offset 5x -width 3n -compact
+.It a
+5x
+.El
+.Bl -tag -width 12en -compact
+.It a
+12en
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+12en
+.El
+.Bl -tag -offset 12en -width 3n -compact
+.It a
+12en
+.El
+.Bl -tag -width 00n -compact
+.It a
+00n
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+00n
+.El
+.Bl -tag -offset 00n -width 3n -compact
+.It a
+00n
+.El
+.Bl -tag -width 24 -compact
+.It a
+24
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+24
+.El
+.Bl -tag -offset 24 -width 3n -compact
+.It a
+24
+.El
+.Bl -tag -width 25 -compact
+.It a
+25
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+25
+.El
+.Bl -tag -offset 25 -width 3n -compact
+.It a
+25
+.El
+.Bl -tag -width 48 -compact
+.It a
+48
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+48
+.El
+.Bl -tag -offset 48 -width 3n -compact
+.It a
+48
+.El
+.Bl -tag -width 72 -compact
+.It a
+72
+.It aaaaaaaaaaaaaaaaaaaaaaaaaaa
+72
+.El
+.Bl -tag -offset 72 -width 3n -compact
+.It a
+72
+.El

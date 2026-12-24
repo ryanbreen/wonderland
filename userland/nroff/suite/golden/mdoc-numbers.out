@@ -1,0 +1,137 @@
+_W(3)                        Library Functions Manual                      _W(3)
+
+AA
+       1.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       2.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       3.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       4.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       5.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       6.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       7.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       8.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       9.    aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       10.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       11.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+             ww xx yy zz ab bb cb db eb fb gb
+       1.   aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       2.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu  vv
+            ww xx yy zz ab bb cb db eb fb gb
+       3.   aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       4.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu  vv
+            ww xx yy zz ab bb cb db eb fb gb
+       5.   aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       6.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu  vv
+            ww xx yy zz ab bb cb db eb fb gb
+       7.   aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       8.   aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu  vv
+            ww xx yy zz ab bb cb db eb fb gb
+       9.   aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       10.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu  vv
+            ww xx yy zz ab bb cb db eb fb gb
+       11.  aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+            ww xx yy zz ab bb cb db eb fb gb
+       1.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       2.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       3.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       4.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       5.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       6.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       7.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       8.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       9.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       10.  aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       11. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       1. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       2. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       3. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       4. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       5. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       6. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       7. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       8. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       9. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv ww
+          xx yy zz ab bb cb db eb fb gb
+       10.  aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+          ww xx yy zz ab bb cb db eb fb gb
+       11. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+          ww xx yy zz ab bb cb db eb fb gb
+       1.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       2.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       3.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       4.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       5.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       6.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       7.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       8.  aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       9.  aa  bb  cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       10. aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu  vv
+           ww xx yy zz ab bb cb db eb fb gb
+       11.  aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv
+           ww xx yy zz ab bb cb db eb fb gb
+       1.      aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       2.      aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       3.      aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       4.      aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       5.      aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       6.      aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       7.      aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       8.      aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       9.      aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       10.     aa  bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+       11.     aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt  uu
+               vv ww xx yy zz ab bb cb db eb fb gb
+
+Debian                            May 1, 2006                             _W(3)

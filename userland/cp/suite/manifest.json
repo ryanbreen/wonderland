@@ -222,6 +222,17 @@
     {"id": "attributes-of-link", "argv": ["-a", "--attributes-only", "tree/link", "old"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["old"]},
     {"id": "attributes-unreadable", "argv": ["--attributes-only", "--preserve=mode", "secret", "old"], "source": "manual", "fixture": "unreadable", "env": {"LC_ALL": "C"}, "tree": ["old"]},
     {"id": "attributes-of-itself", "argv": ["-bf", "--attributes-only", "--preserve=mode", "script", "script"], "source": "gnu", "fixture": "own-backup", "env": {"LC_ALL": "C"}, "tree": ["old", "script", "script~"]},
-    {"id": "parents-through-link", "argv": ["-a", "--parents", "tree/sub/x", "treelink/sub/x", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]}
+    {"id": "parents-through-link", "argv": ["-a", "--parents", "tree/sub/x", "treelink/sub/x", "out"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-backup-force", "argv": ["-bf", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-numbered-force", "argv": ["--backup=numbered", "-f", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-numbered-first", "argv": ["--backup=numbered", "-f", "out/x", "other/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-into-directory", "argv": ["-bf", "out/x", "out"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-exact", "argv": ["-bfT", "out/x", "out/x"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-backup", "argv": ["-b", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "own-name-plain", "argv": ["-f", "other/x", "out/x", "out/"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-of-source", "argv": ["-b", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-short", "argv": ["--backup=nu", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "backup-ambiguous", "argv": ["--backup=n", "out/y~", "out/y"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "preserve-context", "argv": ["--preserve=context", "out/x", "new"], "source": "gnu", "fixture": "own-name", "env": {"LC_ALL": "C"}, "tree": ["out"]}
   ]
 }

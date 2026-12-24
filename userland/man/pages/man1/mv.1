@@ -39,6 +39,16 @@ move across filesystems copies with plain reads and writes, so that line always 
 A directory that moves is one operation, without that line.
 .SH LIMITS
 There is no --exchange.
+A move to another file system copies extended attributes and access control lists, but
+on macOS it does not copy the lists.
+Where the other one keeps no extended attributes, they are dropped without a word, as
+the original does. When one cannot be copied for another reason, such as a full file
+system or a directory that refuses attributes, mv fails and the source stays; the original
+gives a message and removes it. Only an attribute that the system keeps for itself, such
+as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the
+file's group only what the list allowed it. The original gives it all that the list's
+mask allows. A backup that would replace a file that the same command just moved is
+refused; the original replaces it.
 Combining --backup with --no-clobber fails. Wonderland sets no
 security labels. -Z has no effect and --context=LABEL gives a warning.
 .SH EXAMPLE

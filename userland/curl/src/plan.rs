@@ -119,7 +119,8 @@ impl Plan {
             return Err(2);
         }
         if opts.has("engine") {
-            return Err(tell((53, "OpenSSL engine not found")));
+            // Debian's curl looks for a library that the system comes without.
+            return Err(tell((53, "Failed to initialize provider: error:12800067:DSO support routines::could not load the shared library")));
         }
         if outputs.len().max(uploads.len()) > urls.len() {
             console::warn("Got more output options than URLs");

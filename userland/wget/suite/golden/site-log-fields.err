@@ -1,13 +1,13 @@
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/old
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/old
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 
   HTTP/1.1 302 Found
   Location: /files/new.txt
   Connection: close
   Content-Length: 6
 Location: /files/new.txt [following]
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/new.txt
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/new.txt
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 
   HTTP/1.1 200 OK
   Content-Type: text/plain

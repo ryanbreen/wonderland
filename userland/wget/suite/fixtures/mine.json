@@ -5,6 +5,6 @@
     {"path": "closed/a", "kind": "symlink", "target": "../kept"},
     {"path": "a", "kind": "file", "text": "old\n"},
     {"path": "a.1", "kind": "file", "text": "older\n"},
-    {"path": "mine.html", "kind": "file", "text": "<a href=\"http://127.0.0.1:49417/gone\">gone</a>\n"}
+    {"path": "mine.html", "kind": "file", "text": "<a href=\"http://127.0.0.1:29417/gone\">gone</a>\n"}
   ]
 }

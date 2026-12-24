@@ -1,0 +1,11 @@
+before 8x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 8x72 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 8x72 cursor 8 13 visible true
+1|LAMP(7)             Miscellaneous Information Manual            LAMP(7)
+3|NAME
+4|       LAMP - the word in capitals
+6|DESCRIPTION
+7|       The page LAMP(7).
+8|LAMP(7) here
+after 8x72 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 8x72 cursor 1 1 visible true

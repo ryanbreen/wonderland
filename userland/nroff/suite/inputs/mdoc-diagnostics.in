@@ -1,0 +1,49 @@
+.Dd May 1, 2006
+.Dt U 3
+.Os
+.Sh NAME
+.Nm u
+.Nd tests
+.Sh DIAGNOSTICS
+.Bl -diag
+.It "bfe%d: couldn't map memory"
+A fatal initialization error has occurred.
+.It "bfe%d: couldn't map interrupt"
+A fatal initialization error has occurred.
+.It "bfe%d: failed to allocate DMA resources"
+There are not enough mbufs available for allocation.
+.It bfe%d: watchdog timeout -- resetting it all of the time and many more words than one
+The device has stopped responding to the network, or there is a problem with
+.It bfe%d: watchdog timeout -- resetting it all of the time and
+The device has stopped
+.It ?!
+The device has stopped responding to the network, or there is a problem with
+.It "cable  %d."
+The network connection (cable).
+.It one two
+.It three four
+.Pp
+Text.
+.El
+.Bl -diag -compact
+.It one two
+.It three four
+.It three four five
+text
+.El
+.Bl -diag -compact -offset indent
+.It one two
+.It three four five
+text
+.El
+.Sh RETURN VALUES
+.Rv -std a b
+.Rv -std
+.Bd -literal -offset indent
+DSC.NEW	DSC.OLD
+a b	c
+.Ed
+.Bd -literal
+DSC.NEW	DSC.OLD
+a b	c
+.Ed

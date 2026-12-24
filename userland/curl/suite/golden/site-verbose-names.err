@@ -1,12 +1,12 @@
-* Added *:49416:127.0.0.1 to DNS cache
-* RESOLVE *:49416 using wildcard
+* Added *:29416:127.0.0.1 to DNS cache
+* RESOLVE *:29416 using wildcard
 * Connecting to hostname: x.test
 * Hostname x.test was found in DNS cache
-*   Trying 127.0.0.1:49416...
-* Connected to x.test (127.0.0.1) port 49416
+*   Trying 127.0.0.1:29416...
+* Connected to x.test (127.0.0.1) port 29416
 * using HTTP/1.x
 > GET /files/a HTTP/1.1
-> Host: y.test:49416
+> Host: y.test:29416
 > User-Agent: t
 > Accept: */*
 > 

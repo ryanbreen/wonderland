@@ -85,6 +85,15 @@ fn code_point(c: char) -> Vec<u8> {
     format!("<U+{:04X}>", u32::from(c)).into_bytes()
 }
 
+/// Add a sequence to those in effect. Of equal ones only the last matters, and
+/// past 64 the oldest go, so that a long line does not repeat them all in each
+/// of its rows.
+fn take_up<'a>(pen: &mut Vec<&'a [u8]>, sequence: &'a [u8]) {
+    pen.retain(|old| *old != sequence);
+    pen.push(sequence);
+    pen.drain(..pen.len().saturating_sub(64));
+}
+
 impl Layout<'_, '_> {
     fn render(
         &self,
@@ -157,7 +166,11 @@ impl Layout<'_, '_> {
                 width -= size;
             }
         }
+        // The rows after a long line's first have the same margin, without a
+        // mark or a match in the status column.
+        let mut margin = vec![b' '; self.width - width];
         if opt.number {
+            let start = line.len();
             let digits = match number {
                 Some(0) => String::new(),
                 Some(n) => n.to_string(),
@@ -169,6 +182,7 @@ impl Layout<'_, '_> {
             line.extend_from_slice(&opt.style(b'N'));
             line.extend_from_slice(digits.as_bytes());
             line.extend_from_slice(b"\x1b[m ");
+            margin.extend_from_slice(&line[start..]);
         }
         let highlight = (unread && !opt.status) || opt.status_line && (unread || mark.is_some());
         let mut cell = 0usize;
@@ -176,9 +190,16 @@ impl Layout<'_, '_> {
         let mut last = 0;
         let mut colored = false;
         let mut link = false;
+        // The color and font sequences in effect. A row's margin ends in a
+        // reset, so with -N the row takes them up again after it.
+        let mut pen: Vec<&[u8]> = Vec::new();
+        let next = |pen: &[&[u8]]| match opt.number {
+            true => [&margin[..], &pen.concat()].concat(),
+            false => margin.clone(),
+        };
         let mut skip = self.shift;
         let mut original = 0usize;
-        let mut word = None;
+        let mut word: Option<(usize, usize, Vec<&[u8]>)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
         let cr = opt.cr.unwrap_or(opt.special);
         let tab = opt.tab.unwrap_or(opt.special);
@@ -190,6 +211,11 @@ impl Layout<'_, '_> {
                     link |= tail.starts_with(b"\x1b]");
                     colored = true;
                     line.extend_from_slice(&tail[..n]);
+                    if matches!(&tail[..n], b"\x1b[m" | b"\x1b[0m") {
+                        pen.clear();
+                    } else if opt.number && tail.starts_with(b"\x1b[") {
+                        take_up(&mut pen, &tail[..n]);
+                    }
                     offset += n;
                     continue;
                 }
@@ -283,22 +309,21 @@ impl Layout<'_, '_> {
                 }
                 if cell > 0 {
                     if opt.wrap && tail[0].is_ascii_whitespace() {
-                        rows.push(std::mem::take(&mut line));
+                        rows.push(std::mem::replace(&mut line, next(&pen)));
                         cell = 0;
-                        width = self.width;
                         word = None;
                         offset += consumed;
                         continue;
                     }
-                    if let Some((boundary, used)) = word.take() {
+                    if let Some((boundary, used, before)) = word.take() {
                         let remainder = line.split_off(boundary);
-                        rows.push(std::mem::replace(&mut line, remainder));
+                        rows.push(std::mem::replace(&mut line, next(&before)));
+                        line.extend_from_slice(&remainder);
                         cell -= used;
                     } else {
-                        rows.push(std::mem::take(&mut line));
+                        rows.push(std::mem::replace(&mut line, next(&pen)));
                         cell = 0;
                     }
-                    width = self.width;
                 }
             }
             if cols > 0 {
@@ -332,7 +357,7 @@ impl Layout<'_, '_> {
             }
             cell += cols;
             if opt.wrap && matches!(tail[0], b' ' | b'\t') {
-                word = Some((line.len(), cell))
+                word = Some((line.len(), cell, pen.clone()))
             }
             offset += consumed;
         }
@@ -457,5 +482,22 @@ impl Layout<'_, '_> {
 
     pub fn last(&self, src: &mut Source) -> io::Result<Position> {
         self.back(src, Position::at(src.len), self.height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_colors_stay_in_effect() {
+        let colors: Vec<_> = (0..200).map(|i| format!("\x1b[38;5;{i}m")).collect();
+        let mut pen = Vec::new();
+        for color in &colors {
+            take_up(&mut pen, b"\x1b[1m");
+            take_up(&mut pen, color.as_bytes());
+        }
+        assert_eq!(pen.len(), 64);
+        assert_eq!(pen[62..], [b"\x1b[1m", colors[199].as_bytes()]);
     }
 }

@@ -2,65 +2,219 @@
 .SH NAME
 man \- read manual pages or search their summaries
 .SH SYNOPSIS
-.B man [\-a] [SECTION] PAGE ...
+\fBman\fR [\fIOPTION\fR...] [\fISECTION\fR] \fIPAGE\fR...
+.br
+\fBman\fR \fB\-k\fR [\fIOPTION\fR...] \fIREGEX\fR...
+.br
+\fBman\fR \fB\-K\fR [\fIOPTION\fR...] [\fISECTION\fR] \fITEXT\fR...
+.br
+\fBman\fR \fB\-f\fR [\fIOPTION\fR...] \fINAME\fR...
+.br
+\fBman\fR \fB\-l\fR [\fIOPTION\fR...] \fIFILE\fR...
+.br
+\fBman\fR \fB\-w\fR [\fIOPTION\fR...] [[\fISECTION\fR] \fIPAGE\fR...]
 .SH DESCRIPTION
-The first match for PAGE opens in a pager on a terminal. Redirect output
-to get the formatted text directly. A section selects a particular kind
-of page. For example, section 5 describes file formats.
+Show the manual page with the name PAGE. On a terminal it opens in a pager, and
+otherwise man writes the text to standard output, without fonts.
 .PP
-Wonderland wraps paragraphs between words and leaves the right margin
-ragged. It does not hyphenate words to fit the line.
-.SH OPTIONS
+A section selects one kind of page: 1 has commands, 2 system calls, 3 library
+functions, 4 devices, 5 file formats, 6 games, 7 conventions and other subjects, and
+8 system administration. Without one, man shows the first match in the order 1, n,
+l, 8, 3, 0, 2, 3type, 3posix, 3pm, 3perl, 3am, 5, 4, 9, 6, and 7. PAGE may also be
+passwd.5 or passwd(5).
+.PP
+When PAGE is followed by another word and there is a page for both, joined with a
+hyphen or an underscore, man shows that one: man git diff is man git-diff.
+.PP
+A PAGE with a slash in it is a file.
+.PP
+Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
+compressed with gzip(1), bzip2(1), xz(1), zstd(1), or compress, which their names
+end with, as in ls.1.gz. A link to a page may have a name without that end, or with
+another one: what is in the file counts.
+.SH "OPTIONS THAT FIND PAGES"
 .TP
-.B \-a, \-\-all
-Read the matching pages in turn, including matches in later directories.
+\fB\-a\fR, \fB\-\-all\fR
+Show each match in turn. Before each one after the first, man asks: Return shows
+it, Control-D goes on to the next, and Control-C ends man.
 .TP
-.B \-f, \-\-whatis
-List the section and summary for each whole name, ignoring ASCII case.
+\fB\-e\fR, \fB\-\-extension\fR=\fIEXT\fR
+Find only pages whose extension is EXT, with or without its section: 3pm or pm.
 .TP
-.B \-k, \-\-apropos
-Find names or summaries matching any given extended regular expression.
-Letter case does not matter.
+\fB\-I\fR, \fB\-\-match\-case\fR
+Tell capital and small letters apart in names.
+.TP
+\fB\-i\fR, \fB\-\-ignore\-case\fR
+Do not tell them apart, which is the default. A name in the same case comes first.
+.TP
+\fB\-L\fR, \fB\-\-locale\fR=\fILOCALE\fR
+Look for translated pages for LOCALE, in directories such as de/man1.
+.TP
+\fB\-M\fR, \fB\-\-manpath\fR=\fIPATH\fR
+Search these colon-separated hierarchies, instead of MANPATH.
+.TP
+\fB\-m\fR, \fB\-\-systems\fR=\fISYSTEM\fR[,...]
+Search the pages of other systems, in directories with their names below each
+hierarchy. The name man means this system's own.
+.TP
+\fB\-\-names\-only\fR
+Compare the pattern of \-\-regex or \-\-wildcard with names only.
+.TP
+\fB\-\-no\-subpages\fR
+Do not join PAGE with the word after it.
+.TP
+\fB\-\-regex\fR
+Show every page with a name or summary that matches the extended regular
+expression PAGE.
+.TP
+\fB\-s\fR, \fB\-S\fR, \fB\-\-sections\fR=\fILIST\fR
+Search these sections in this order, separated by commas or colons.
+.TP
+\fB\-\-wildcard\fR
+Show every page whose whole name matches the shell pattern PAGE, or a word of whose
+summary does.
+.SH "OTHER THINGS TO DO"
+.TP
+\fB\-f\fR, \fB\-\-whatis\fR
+Show the summary for each NAME, as whatis(1) does.
+.TP
+\fB\-K\fR, \fB\-\-global\-apropos\fR
+Show each page whose source has TEXT, or with \-\-regex a match for it. Every page
+is read, so give a SECTION when you can.
+.TP
+\fB\-k\fR, \fB\-\-apropos\fR
+Find names and summaries that match, as apropos(1) does.
+.TP
+\fB\-l\fR, \fB\-\-local\-file\fR
+Show these files. A FILE of \- is standard input.
+.TP
+\fB\-R\fR, \fB\-\-recode\fR=\fIENCODING\fR
+Write a page's source in this character set.
+.TP
+\fB\-w\fR, \fB\-\-path\fR, \fB\-\-where\fR, \fB\-\-location\fR
+Write the name of the page's file. Without PAGE, write the search path.
+.SH "OPTIONS FOR THE TEXT"
+.TP
+\fB\-7\fR, \fB\-\-ascii\fR
+Accepted for compatibility, without an effect. For ASCII characters only, use
+\-E ascii.
+.TP
+\fB\-E\fR, \fB\-\-encoding\fR=\fIENCODING\fR
+Use this character set for the text, instead of the locale's.
+.TP
+\fB\-\-no\-hyphenation\fR, \fB\-\-nh\fR
+Do not divide words at the end of a line, except at a hyphen that they have.
+.TP
+\fB\-\-no\-justification\fR, \fB\-\-nj\fR
+Leave the right margin ragged.
+.TP
+\fB\-P\fR, \fB\-\-pager\fR=\fIPAGER\fR
+Show the text with this program, whose options may follow its name.
+.TP
+\fB\-p\fR, \fB\-\-preprocessor\fR=\fILIST\fR
+Only t, for tables, is available, and it is always used.
+.TP
+\fB\-r\fR, \fB\-\-prompt\fR=\fIPROMPT\fR
+Set the prompt of less(1).
+.SH "OTHER OPTIONS"
+.TP
+\fB\-C\fR, \fB\-\-config\-file\fR=\fIFILE\fR
+Read FILE instead of ~/.manpath. See manpath(5).
+.TP
+\fB\-D\fR, \fB\-\-default\fR
+Forget the options before this one, such as those in MANOPT.
+.TP
+\fB\-h\fR, \fB\-?\fR, \fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-\-usage\fR
+Show the synopsis and exit.
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Show the version and exit.
 .SH ENVIRONMENT
 .TP
+.B GROFF_NO_SGR
+When set, show bold and underlined text by overstriking, for a pager that gives
+them colors.
+.TP
+.B LC_ALL, LC_CTYPE, LANG
+The first of these that is not empty names the character set of the text, as in
+en_US.UTF-8. The default is ASCII. LC_ALL, LC_MESSAGES, and LANG choose translated
+pages.
+.TP
+.B LESS, LESSCHARSET
+man gives less(1) its prompt and options in LESS, with your own after them, and
+keeps your own in MAN_ORIG_LESS too. It sets LESSCHARSET when you have not.
+.TP
+.B MANLESS
+The prompt of less(1), without \-r. In it, $MAN_PN stands for the page's name.
+.TP
+.B MANOPT
+Options to use before those of the command. A backslash keeps a space in a word.
+.TP
+.B MANPAGER, PAGER
+The pager, when there is no \-P. MANPAGER comes first. The default is less(1).
+.TP
 .B MANPATH
-Search these colon-separated directories in order. An empty component
-inserts /usr/share/man, which is also what an unset or empty MANPATH means. The
-pages that come with Wonderland are in userland/man/pages of its source tree. A
-directory holds pages such as man5/passwd.5
-and an index of their NAME lines: the one that mandb(8) makes, or a
-whatis file.
+Search these colon-separated hierarchies. An empty part stands for the usual
+ones, which manpath(1) finds. A hierarchy holds pages such as man5/passwd.5, and an
+index of their summaries: the one that mandb(8) makes, or a whatis file.
+.TP
+.B MANROFFSEQ
+A list for \-p.
+.TP
+.B MANSECT
+The sections to search without \-s, separated by colons.
 .TP
 .B MANWIDTH
-Set the output width in columns. Otherwise use the terminal width or 80.
+The width of the text in columns. The default is the terminal's, or 80.
 .TP
-.B PAGER
-Name a program and optional arguments. MANPAGER takes precedence.
-The default is less when available.
+.B MAN_KEEP_FORMATTING
+When it is not empty, keep the fonts in output that is not to a terminal.
+.TP
+.B MAN_KEEP_STDERR
+When it is not empty, show the formatter's warnings on a terminal too.
 .SH EXAMPLES
 .EX
 man 5 passwd
+man -a printf
 man -k 'keyboard|console'
-man -f ed ex
+man -K -w 5 nsswitch
+man -l ./draft.1
+man --nh --nj ls | head
 .EE
 .SH EXIT STATUS
-0 when each page was shown, 16 when no page or summary matched, 2 when an
-expression for -k is not valid, and 1 for any other failure, including a page that
-man cannot format or that has no text. When one PAGE is missing and another cannot
-be formatted, the status is 1.
+0 when each page was shown, 1 for a usage or configuration error, 2 for a file
+that could not be read or a wrong expression, 3 when the formatter or the pager
+failed, and 16 when nothing matched. When some pages are missing and others fail,
+the status is that of the failure. With \-l, the status is that of the last file.
 .SH LIMITS
-Only terminal output is available. The device options -t, -H, -X, and -Z
-produce an error.
+These options are refused with an error: \-c, \-d, \-H, \-T, \-t, \-u, \-W, \-X, \-Z,
+\-\-location\-cat, and \-\-warnings. Text for a terminal is the only output. Pages
+that catman(8) has formatted ahead of time are not used.
 .PP
-Pages that use the mdoc(7) macros, as most pages of macOS and FreeBSD do, are not
-supported. man names the page, prints none of it, and exits with status 1. The
-system's own man, such as /usr/bin/man, formats them.
+Equations, pictures, graphs, bibliographies, and program listings, which other
+systems prepare with eqn, pic, grap, refer, and vgrind, are not formatted. man shows
+the rest of the page, with their source in it, and names the program on standard
+error.
 .PP
-Compressed pages are not read, except where a .so request names one.
+A page that starts with a .so request is another name for the page in the request. man
+shows only that page, and \-w names it, even when the first one has text of its own
+after the request. That is the original's way too. Use \-l with the file to see all of
+it. When the page in the request is missing, man says so and treats the first one as
+missing.
 .PP
-A name in a .so request is looked up from the directory in MANPATH that holds the
-page, so it includes the section, as in man1/ls.1. When a page holds only a request
-whose file is missing, man says so and treats the page as missing. In any other page,
-it reports the request and shows the rest.
+Any other .so request puts a file in the page. Its name is one such as man1/ls.1 in the
+hierarchy of the page or in another one of the search path, or one such as ls.1, which
+is found in the directory of its section. With \-l, and for a PAGE with a slash in it,
+the current directory comes first. A request whose file is missing is reported, and the
+rest of the page is shown. The file has to be a regular one, not a device or a pipe.
+.PP
+Control characters in a page are left out of the text, so a page cannot send
+commands to the terminal. Nor can it run programs or write files. On a terminal,
+messages show such characters in a page or in its file name as codes. The prompt of
+less(1) does too, and has a question mark for a dollar sign, which would end it. Only
+\-R writes a page's source as it is.
 .SH SEE ALSO
-apropos(1), manpath(1), nroff(1), whatis(1), mandb(8)
+apropos(1), less(1), manpath(1), nroff(1), whatis(1), manpath(5), mandb(8)

@@ -1,0 +1,217 @@
+.TH T 1 "May 1, 2026" src Tables
+.SH cbox05
+.TS
+box center tab(@);
+l l.
+xxxxx@b
+.TE
+.SH cbox06
+.TS
+box center tab(@);
+l l.
+xxxxxx@b
+.TE
+.SH cbox07
+.TS
+box center tab(@);
+l l.
+xxxxxxx@b
+.TE
+.SH cbox08
+.TS
+box center tab(@);
+l l.
+xxxxxxxx@b
+.TE
+.SH cbox09
+.TS
+box center tab(@);
+l l.
+xxxxxxxxx@b
+.TE
+.SH cbox10
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxx@b
+.TE
+.SH cbox11
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxx@b
+.TE
+.SH cbox12
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxxx@b
+.TE
+.SH cbox13
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxxxx@b
+.TE
+.SH cbox14
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxxxxx@b
+.TE
+.SH cbox15
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxxxxxx@b
+.TE
+.SH cbox16
+.TS
+box center tab(@);
+l l.
+xxxxxxxxxxxxxxxx@b
+.TE
+.SH callbox05
+.TS
+allbox center tab(@);
+l l.
+xxxxx@b
+.TE
+.SH callbox06
+.TS
+allbox center tab(@);
+l l.
+xxxxxx@b
+.TE
+.SH callbox07
+.TS
+allbox center tab(@);
+l l.
+xxxxxxx@b
+.TE
+.SH callbox08
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxx@b
+.TE
+.SH callbox09
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxx@b
+.TE
+.SH callbox10
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxx@b
+.TE
+.SH callbox11
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxx@b
+.TE
+.SH callbox12
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxxx@b
+.TE
+.SH callbox13
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxxxx@b
+.TE
+.SH callbox14
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxxxxx@b
+.TE
+.SH callbox15
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxxxxxx@b
+.TE
+.SH callbox16
+.TS
+allbox center tab(@);
+l l.
+xxxxxxxxxxxxxxxx@b
+.TE
+.SH cn05
+.TS
+center tab(@);
+l l.
+xxxxx@b
+.TE
+.SH cn06
+.TS
+center tab(@);
+l l.
+xxxxxx@b
+.TE
+.SH cn07
+.TS
+center tab(@);
+l l.
+xxxxxxx@b
+.TE
+.SH cn08
+.TS
+center tab(@);
+l l.
+xxxxxxxx@b
+.TE
+.SH cn09
+.TS
+center tab(@);
+l l.
+xxxxxxxxx@b
+.TE
+.SH cn10
+.TS
+center tab(@);
+l l.
+xxxxxxxxxx@b
+.TE
+.SH cn11
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxx@b
+.TE
+.SH cn12
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxxx@b
+.TE
+.SH cn13
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxxxx@b
+.TE
+.SH cn14
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxxxxx@b
+.TE
+.SH cn15
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxxxxxx@b
+.TE
+.SH cn16
+.TS
+center tab(@);
+l l.
+xxxxxxxxxxxxxxxx@b
+.TE

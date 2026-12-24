@@ -1,0 +1,17 @@
+_F_O_O(3)                      Library Functions Manual                    _F_O_O(3)
+
+NNAAMMEE
+       foo-bar — x
+
+SSYYNNOOPPSSIISS
+       ffoooo--bbaarr [--aa _a_a_a _b_b_bccc _d_d_d | _e_e_e] (--aa _a_a_a _b_b_b _c_c_c) [--aa _a_a_a] [--aa _a_a_a] --aa
+               _a_a_a --bb _b_b_b, aa bb cc dd _a _b _c _d ⟨a b c d⟩ “a b c d” a b c d
+       ffoooo(_a, _b, _c);
+
+DDEESSCCRRIIPPTTIIOONN
+       [--aa  _a_a_a _b_b_bccc _d_d_d | _e_e_e] (--aa _a_a_a _b_b_b _c_c_c) [--aa _a_a_a] [--aa _a_a_a] --aa _a_a_a --bb
+       _b_b_b, aa bb cc dd _a _b _c _d ⟨a b c d⟩ “a b c d” “aa bb cc dd” ‘aa bb cc dd’ a  b  c  d
+       ffoooo(_a, _b, _c) _a(1) b _a _b _c “a b” a b a b a b aa bb aa bb FreeBSD 1.0 a b a b
+       _a _b 4.3BSD ISO/IEC 9899:1990 (“ISO C90”) --aa _a_a_a --bb _b_b_b,
+
+Debian                          January 1, 2020                         _F_O_O(3)
