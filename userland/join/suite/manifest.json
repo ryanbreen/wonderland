@@ -88,6 +88,16 @@
     {"id": "empty-rows", "argv": ["-t:", "-j2", "-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "empty-rows"},
     {"id": "whole-rows", "argv": ["-t", "", "-a1", "-a2", "left", "right"], "source": "gnu", "fixture": "whole-rows"},
     {"id": "whole-rows-second", "argv": ["-t", "", "-2", "2", "-a2", "-e", "none", "-o", "0,1.1,2.1", "left", "right"], "source": "gnu", "fixture": "whole-rows-second"},
-    {"id": "fold-ascii", "argv": ["-i", "-a1", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "fold-ascii"}
+    {"id": "fold-ascii", "argv": ["-i", "-a1", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "fold-ascii"},
+    {"id": "old-field-form", "argv": ["-j1", "1", "-j2", "1", "-t:", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "old-field-form-second", "argv": ["left", "-t:", "-j2", "2", "-a2", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "old-list-form", "argv": ["-t:", "-o", "1.1", "2.2", "0", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "old-list-form-between", "argv": ["-t:", "left", "-o", "1.1", "2.2", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "old-form-extra-file", "argv": ["-j1", "2", "1", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "conflicting-empty", "argv": ["-e", "a", "-e", "b", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "bad-file-number", "argv": ["-a", "3", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "bad-list-file", "argv": ["-o", "3.1", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "bad-list-field", "argv": ["-o", "1.x", "left", "right"], "source": "gnu", "fixture": "product"},
+    {"id": "empty-list", "argv": ["-o", ",", "left", "right"], "source": "gnu", "fixture": "product"}
   ]
 }
