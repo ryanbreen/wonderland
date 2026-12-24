@@ -23,8 +23,9 @@ it stays
 `--minimal` sets nothing aside. It leaves out the absent lines only when the two files
 have more than 10,000 of them, to bound our time: the script is as short then, but among
 equally short ones it can be another than the original's. All these numbers but the last
-were found by bisection on Debian 13's diff 3.10 as a black box, and the comments in
-`src/lib.rs` give each experiment and its result.
+were measured on Debian 13's diff 3.10 as a black box: the 3 and the 8 by trying each
+place in a run, and the others by bisection. The comments in `src/lib.rs` give each
+experiment and its result.
 
 The search follows Myers, [An O(ND) Difference Algorithm and Its
 Variations](https://doi.org/10.1007/BF01840446), using two frontiers
