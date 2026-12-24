@@ -153,7 +153,7 @@ pub fn modeline(text: &[u8]) -> Option<Vec<usize>> {
                 .strip_prefix(b"ts=")
                 .or_else(|| field.strip_prefix(b"tabstop="))
             {
-                return super::options::tabs(stops).ok();
+                return super::options::tabs(stops);
             }
         }
     }

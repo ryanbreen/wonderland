@@ -50,6 +50,10 @@ The hierarchies to format without -M.
 .TP
 .B MANSECT
 The sections to format, separated by colons.
+.SH LIMITS
+A file that a page includes may be in any of the hierarchies in the list, as man(1) has
+it. The original looks only in the page's own, and leaves out the rest. The text of a
+page may be 64 MiB at most, expanded and with the files that it includes.
 .SH EXAMPLE
 .EX
 mandb ~/man

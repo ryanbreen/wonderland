@@ -1,0 +1,12 @@
+Archive:  z.zip
+Zip file size: 1980 bytes, number of entries: 7
+warning [z.zip]:  17 extra bytes at beginning or within zipfile
+  (attempting to process anyway)
+-rw-r--r--  3.0 unx        6 tx stor 20-Feb-03 04:05 hello.txt
+-rw-r--r--  3.0 unx     1892 tx defN 20-Feb-03 04:05 numbers
+drwxr-xr-x  3.0 unx        0 bx stor 20-Feb-03 04:05 d/
+-rw-r--r--  3.0 unx        4 bx stor 20-Feb-03 04:05 d/bin.dat
+-rw-r--r--  3.0 unx       14 tx defN 20-Feb-03 04:05 d/unix.txt
+drwxr-xr-x  3.0 unx        0 bx stor 20-Feb-03 04:05 d/e/
+-rw-r--r--  3.0 unx        5 tx stor 20-Feb-03 04:05 d/e/Deep.TXT
+7 files, 1921 bytes uncompressed, 915 bytes compressed:  52.4%

@@ -1,0 +1,7 @@
+Archive:  z.zip
+Zip file size: 198 bytes, number of entries: 1
+-rw-r--r--  3.0 unx        5 b- stor 20-Feb-03 04:05 a
+-rw-r--r--  3.0 unx        9 b- stor 20-Feb-03 04:05 last
+error:  expected central file header signature not found (file #3).
+  (please check that you have transferred or created the zipfile in the
+  appropriate BINARY mode and that you have compiled UnZip properly)

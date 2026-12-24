@@ -1,0 +1,51 @@
+before 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 1
+2|line 2
+3|line 3
+4|line 4
+5|line 5
+6|lines
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 36
+2|line 37
+3|line 38
+4|line 39
+5|line 40
+6|(END)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 38
+2|line 39
+3|line 40
+4|~
+5|~
+6|(END)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 40
+2|~
+3|~
+4|~
+5|~
+6|(END)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 39
+2|line 40
+3|~
+4|~
+5|~
+6|(END)
+during 6x64 500:1805:bf:8a01:0:3:1c:7f:15:4:0:1:0:0:0:1a:0:12:0:17:0:0:0:0
+screen 6x64 cursor 6 6 visible true
+1|line 40
+2|~
+3|~
+4|~
+5|~
+6|(END)
+after 6x64 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 6x64 cursor 1 1 visible true

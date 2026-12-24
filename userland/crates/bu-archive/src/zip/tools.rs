@@ -5,7 +5,6 @@ use std::{
     io::{BufRead, BufReader},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
-    sync::OnceLock,
 };
 mod inspect;
 mod options;
@@ -19,39 +18,11 @@ use volumes::Source;
 #[cfg(test)]
 mod tests;
 
-/// The diagnostic is already written in the reference's form; exit with this status.
-#[derive(Debug)]
-struct Exit(u8);
-impl std::fmt::Display for Exit {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "exit status {}", self.0)
-    }
-}
-impl std::error::Error for Exit {}
-
-/// Write `lines` to `out` and end the command with `status`.
-fn fail(mut out: impl Write, lines: &[&[u8]], status: u8) -> io::Error {
-    let text = lines.concat();
-    if let Err(e) = out.write_all(&text).and_then(|()| out.flush()) {
-        return e;
-    }
-    io::Error::other(Exit(status))
-}
-
-/// The local time zone, read once.
-fn zone() -> &'static Zone {
-    static ZONE: OnceLock<Zone> = OnceLock::new();
-    ZONE.get_or_init(|| {
-        Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc())
-    })
-}
-
-/// The options of zipinfo, zipnote, and zipsplit.
+/// The options of zipnote and zipsplit.
 #[derive(Default)]
 struct Args {
     flags: Vec<u8>,
     paths: Vec<Vec<u8>>,
-    exclude: Vec<Vec<u8>>,
     dir: PathBuf,
     limit: u64,
 }
@@ -79,20 +50,6 @@ impl Args {
             for (i, &flag) in flags.iter().enumerate() {
                 let rest = &flags[i + 1..];
                 match (cmd, flag) {
-                    ("zipinfo", b'x') => {
-                        let list = &mut a.exclude;
-                        if !rest.is_empty() {
-                            list.push(rest.to_vec())
-                        } else {
-                            while let Some(p) = args.next_if(|p| p.len() < 2 || p[0] != b'-') {
-                                if p == b"@" {
-                                    break;
-                                }
-                                list.push(p)
-                            }
-                        }
-                        break;
-                    }
                     ("zipsplit", b'n' | b'b') | ("zipnote", b'b') => {
                         let val = if !rest.is_empty() {
                             rest.to_vec()
@@ -109,11 +66,7 @@ impl Args {
                         }
                         break;
                     }
-                    (
-                        "zipinfo",
-                        b'1' | b'2' | b'h' | b't' | b's' | b'm' | b'l' | b'T' | b'z' | b'C',
-                    )
-                    | ("zipnote", b'w')
+                    ("zipnote", b'w')
                     | ("zipsplit", b't' | b's' | b'q') => a.flags.push(flag),
                     _ => return Err(bad("invalid command arguments")),
                 }
@@ -168,55 +121,19 @@ fn no_end(name: &[u8]) -> io::Error {
 }
 
 /// The archive `name` can't be opened, or is a directory.
-fn cannot_open(cmd: &str, a: &Args, name: &[u8], cause: &io::Error) -> io::Error {
+fn cannot_open(cmd: &str, name: &[u8], cause: &io::Error) -> io::Error {
     if cmd == "zipnote" && cause.kind() == io::ErrorKind::IsADirectory {
         return no_end(name);
     }
-    if cmd != "zipinfo" {
-        let cause = bu_diag::file_error(cause);
-        let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
-        return fail(io::stderr(), &line, 1);
-    }
-    let given = a.paths[0].as_slice();
-    let mut text = Vec::new();
-    // The reference tries both names, and tells why a file is closed to it.
-    for name in [given, &[given, b".zip"].concat()] {
-        // To open a named pipe would wait for a writer.
-        if !fs::metadata(path(name)).is_ok_and(|m| m.is_file()) {
-            continue;
-        }
-        if let Err(e) = File::open(path(name)) {
-            text.extend([b"error:  cannot open zipfile [ ", name, b" ]\n        "].concat());
-            text.extend(bu_diag::file_error(&e).bytes().chain([b'\n']));
-        }
-    }
-    // The listing forms -1 and -2 keep stdout for names only.
-    let out: Box<dyn Write> = if a.has(b'1') || a.has(b'2') {
-        Box::new(io::stderr())
-    } else {
-        Box::new(io::stdout())
-    };
-    let lines: &[&[u8]] = &[
-        &text,
-        b"zipinfo:  cannot find or open ",
-        given,
-        b", ",
-        given,
-        b".zip or ",
-        given,
-        b".ZIP.\n",
-    ];
-    fail(out, lines, 9)
+    let cause = bu_diag::file_error(cause);
+    let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
+    fail(io::stderr(), &line, 1)
 }
 
 fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
     let mut args = argv.skip(1).map(OsString::into_vec).peekable();
-    if args
-        .peek()
-        .is_some_and(|s| s == b"--help" || s == b"-h" && cmd != "zipinfo")
-    {
+    if args.peek().is_some_and(|s| s == b"--help" || s == b"-h") {
         let usage=match cmd{
-"zipinfo"=>"[-12smlhtTz] ARCHIVE [PATTERN ...]\nList member metadata or use -1 for names.",
 "zipnote"=>"[-w] ARCHIVE\nPrint notes or read changes on standard input.",
 "zipsplit"=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
 _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
@@ -256,7 +173,7 @@ _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
                 true => Err(io::ErrorKind::IsADirectory.into()),
                 false => Ok(f),
             })
-            .map_err(|e| cannot_open(cmd, &a, &name, &e))?;
+            .map_err(|e| cannot_open(cmd, &name, &e))?;
         Archive::open(Source::new(file)?).map_err(|e| {
             if cmd != "zipnote"
                 || e.kind() != io::ErrorKind::InvalidData
@@ -268,7 +185,6 @@ _=>"[ARCHIVE]\nWrite the first member of a ZIP or gzip stream.",
         })?
     };
     match cmd {
-        "zipinfo" => return ar.info(&name, &a).map(|()| 0),
         "zipsplit" => return ar.split(dest, &a).map(|()| 0),
         "zipnote" if !a.has(b'w') => return ar.notes().map(|()| 0),
         "zipnote" => {

@@ -16,6 +16,7 @@ bu-mount = { path = "../crates/bu-mount" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-xz = { path = "../crates/bu-xz" }
+bu-zstd = { path = "../crates/bu-zstd" }
 
 [lints]
 workspace = true

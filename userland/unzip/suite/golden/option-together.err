@@ -1,0 +1,2 @@
+{prog}: -f and -n do not go together
+Try '{prog} --help' for more information.

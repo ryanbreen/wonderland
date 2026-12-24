@@ -3251,6 +3251,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-xz",
+ "bu-zstd",
 ]
 
 [[package]]
@@ -4583,6 +4584,7 @@ name = "man"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-locale",
  "bu-man",
  "bu-opt",
