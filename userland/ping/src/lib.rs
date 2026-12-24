@@ -1,7 +1,7 @@
 //! IPv4 echo requests with separate send and final-reply deadlines, and the
 //! IPv6 form of ping -6 and ping6.
 #![forbid(unsafe_code)]
-use bu_inet::echo::{destination, Probe};
+use bu_inet::echo::{destination, Kind, Message, Sent, Session, What};
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -14,12 +14,13 @@ use bu_sys::{
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    net::{Ipv4Addr, SocketAddrV4},
+    net::Ipv4Addr,
     os::fd::AsFd,
     path::Path,
     process::ExitCode,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
+mod show;
 mod six;
 #[cfg(test)]
 mod tests;
@@ -37,23 +38,56 @@ Measure IPv4 echo delivery and round-trip times.
   -p, --pattern=HEX     fill the data with these bytes
   -q, --quiet           omit individual replies
   -r, --ignore-routing  send only to a host on a directly attached network
+  -R, --route           ask each router to record its address
   -s, --size=N          data bytes per request (default 56)
+  -t, --type=TYPE       send requests of this type: echo, timestamp, address,
+                          or mask; also --echo, --timestamp, --address, and
+                          --mask
   -T, --tos=N           set the type of service
       --ttl=N           set the time to live
+      --ip-timestamp=F  ask each router for its time alone (tsonly) or with its
+                          address (tsaddr)
+  -v, --verbose         show the identifier and the request that an error quotes
+  -V, --version         show the version
   -w, --timeout=SEC     stop after this long
   -W, --linger=SEC      wait this long after the last send (default 10)
 A host with an IPv6 address and no IPv4 address gets the IPv6 form.
 Interrupt to print the totals and stop.";
 
-const MISSING: &str =
-    "missing host operand\nTry 'ping --help' or 'ping --usage' for more information.";
+const MISSING: &str = "missing host operand";
+const TRY: &str = "\nTry 'ping --help' or 'ping --usage' for more information.";
 
 const UNKNOWN: &str = "unknown host";
-/// How long to wait for the name of a router.
-const NAME_WAIT: Duration = Duration::from_secs(2);
+
+/// What the routers on the way add to the packets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Record {
+    Nothing,
+    Route,
+    Times,
+    AddressesAndTimes,
+}
+impl Record {
+    /// An option of RFC 791 with as many free places as a header has room for.
+    fn option(self) -> Vec<u8> {
+        let (start, size): (&[u8], _) = match self {
+            Record::Nothing => return Vec::new(),
+            Record::Route => (&[7, 39, 4], 40),
+            Record::Times => (&[68, 40, 5, 0], 40),
+            Record::AddressesAndTimes => (&[68, 36, 5, 1], 36),
+        };
+        let mut option = start.to_vec();
+        option.resize(size, 0);
+        option
+    }
+}
 
 struct Options<'a> {
     ipv4: bool,
+    version: bool,
+    kind: Kind,
+    record: Record,
+    verbose: bool,
     /// One or more.
     hosts: Vec<&'a OsStr>,
     count: Option<u64>,
@@ -106,6 +140,23 @@ fn pattern(text: &str) -> Result<Vec<u8>, OsString> {
         .collect())
 }
 
+/// An error in the use of the options, which has its own status.
+fn usage(error: &OsStr) -> OsString {
+    let mut text = error.to_owned();
+    text.push(TRY);
+    text
+}
+
+/// The type of request with this name.
+fn kind(name: &str) -> Option<Kind> {
+    match name.to_ascii_lowercase().as_str() {
+        "echo" => Some(Kind::Echo),
+        "timestamp" => Some(Kind::Timestamp),
+        "address" | "mask" => Some(Kind::Mask),
+        _ => None,
+    }
+}
+
 impl<'a> Options<'a> {
     fn parse(args: &'a [OsString]) -> Result<Self, OsString> {
         let parsed = bu_opt::getopt_native(
@@ -125,15 +176,30 @@ impl<'a> Options<'a> {
                 Spec::new("tos", Some('T'), Required),
                 Spec::new("ttl", None, Required),
                 Spec::new("timeout", Some('w'), Required),
+                Spec::new("route", Some('R'), Flag),
+                Spec::new("ip-timestamp", None, Required),
+                Spec::new("type", Some('t'), Required),
+                Spec::new("echo", None, Flag),
+                Spec::new("timestamp", None, Flag),
+                Spec::new("address", None, Flag),
+                Spec::new("mask", None, Flag),
+                Spec::new("verbose", Some('v'), Flag),
+                Spec::new("version", Some('V'), Flag),
             ],
             args,
-        )?;
-        if parsed.operands.is_empty() {
-            return Err(MISSING.into());
+        )
+        .map_err(|e| usage(&e))?;
+        let version = parsed.options.iter().any(|opt| opt.name == "version");
+        if parsed.operands.is_empty() && !version {
+            return Err(usage(MISSING.as_ref()));
         }
         let paced = parsed.options.iter().any(|opt| opt.name == "interval");
         let mut o = Self {
             ipv4: false,
+            version,
+            kind: Kind::Echo,
+            record: Record::Nothing,
+            verbose: false,
             hosts: parsed.operands.clone(),
             flood: false,
             numeric: false,
@@ -184,7 +250,25 @@ impl<'a> Options<'a> {
                 "tos" => o.service = Some(number(v, 0, 255)? as u8),
                 "ttl" => o.ttl = Some(number(v, 1, 255)? as u8),
                 "timeout" => o.timeout = Some(Duration::from_secs(number(v, 1, i32::MAX as u64)?)),
-                _ => unreachable!(),
+                // A route wins over the times.
+                "route" => o.record = Record::Route,
+                "ip-timestamp" => {
+                    let times = match v.to_ascii_lowercase().as_str() {
+                        "tsonly" => Record::Times,
+                        "tsaddr" => Record::AddressesAndTimes,
+                        _ => return Err(format!("unsupported timestamp type: {v}").into()),
+                    };
+                    if o.record != Record::Route {
+                        o.record = times;
+                    }
+                }
+                "type" => {
+                    let unknown = || format!("unsupported packet type: {v}");
+                    o.kind = kind(v).ok_or_else(unknown)?;
+                }
+                "verbose" => o.verbose = true,
+                "version" => {}
+                name => o.kind = kind(name).ok_or_else(invalid)?,
             }
         }
         if o.flood && paced {
@@ -196,7 +280,7 @@ impl<'a> Options<'a> {
         Ok(o)
     }
     /// Set what the command line asks for on the socket.
-    fn prepare(&self, probe: &Probe) -> io::Result<()> {
+    fn prepare(&self, session: &Session) -> io::Result<()> {
         for (setting, value) in [
             (Setting::Debug, self.debug.then_some(1)),
             (Setting::SkipRouting, self.attached.then_some(1)),
@@ -204,10 +288,25 @@ impl<'a> Options<'a> {
             (Setting::TimeToLive, self.ttl.map(i32::from)),
         ] {
             if let Some(value) = value {
-                socket::set(probe.socket().as_fd(), setting, value)?;
+                socket::set(session.socket().as_fd(), setting, value)?;
             }
         }
         Ok(())
+    }
+    /// The data of a request.
+    fn data(&self) -> Vec<u8> {
+        match self.kind {
+            Kind::Echo if self.pattern.is_empty() => (0..self.size).map(|i| i as u8).collect(),
+            Kind::Echo => self.pattern.iter().copied().cycle().take(self.size).collect(),
+            Kind::Timestamp => {
+                let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+                let ms = now.unwrap_or_default().as_millis() % 86_400_000;
+                let mut times = (ms as u32).to_be_bytes().to_vec();
+                times.resize(12, 0);
+                times
+            }
+            Kind::Mask => vec![0; 4],
+        }
     }
     fn deadline(&self, at: Instant, sent: u64) -> Instant {
         at + if self.count == Some(sent) {
@@ -218,25 +317,28 @@ impl<'a> Options<'a> {
     }
 }
 
-// Keep the last 4096 sends, even for an indefinite run. Removing a slot
-// on the first valid reply prevents duplicates from inflating delivery.
+// Keep the last 4096 sends, even for an indefinite run, and whether each one
+// has a reply, so that a duplicate does not inflate delivery.
 const WINDOW: usize = 4096;
-struct Pending<T>(Vec<Option<(u16, T)>>);
+struct Pending<T>(Vec<Option<(u16, T, bool)>>);
 impl<T: Copy> Default for Pending<T> {
     fn default() -> Self {
         Self(vec![None; WINDOW])
     }
 }
-impl<T> Pending<T> {
+impl<T: Copy> Pending<T> {
     fn insert(&mut self, seq: u16, value: T) {
-        self.0[seq as usize % WINDOW] = Some((seq, value))
+        self.0[seq as usize % WINDOW] = Some((seq, value, false))
     }
-    fn take(&mut self, seq: u16) -> Option<T> {
-        let slot = &mut self.0[seq as usize % WINDOW];
-        if slot.as_ref()?.0 != seq {
-            return None;
-        }
-        slot.take().map(|(_, t)| t)
+    fn knows(&self, seq: u16) -> bool {
+        matches!(self.0[seq as usize % WINDOW], Some((s, ..)) if s == seq)
+    }
+    /// The send that this reply answers, and whether it had one already.
+    fn answer(&mut self, seq: u16) -> Option<(T, bool)> {
+        let (_, value, answered) = self.0[seq as usize % WINDOW]
+            .as_mut()
+            .filter(|(s, ..)| *s == seq)?;
+        Some((*value, std::mem::replace(answered, true)))
     }
 }
 
@@ -289,31 +391,212 @@ fn reason(kind: u8, code: u8) -> String {
         (11, 0) => "Time to live exceeded",
         (11, 1) => "Frag reassembly time exceeded",
         (11, _) => return format!("Time exceeded, Unknown Code: {code}"),
-        (12, _) => "Parameter problem",
         _ => return format!("ICMP type {kind} code {code}"),
     };
     text.to_owned()
 }
 
+/// One host's run.
+struct Run<'a> {
+    o: &'a Options<'a>,
+    names: show::Names,
+    /// The options of the last reply.
+    route: Vec<u8>,
+    stats: Stats,
+    received: u64,
+    duplicates: u64,
+    errors: u64,
+}
+
+impl<'a> Run<'a> {
+    fn new(o: &'a Options<'a>) -> Self {
+        Self {
+            o,
+            names: show::Names::new(o.numeric),
+            route: Vec::new(),
+            stats: Stats::default(),
+            received: 0,
+            duplicates: 0,
+            errors: 0,
+        }
+    }
+
+    /// Whether a size leaves room for a time, as the original has it.
+    fn timed(&self) -> bool {
+        self.o.kind == Kind::Echo && self.o.size >= 16
+    }
+    /// Whether nothing more is to come: -c counts everything that arrives.
+    fn complete(&self) -> bool {
+        let answers = self.received + self.duplicates + self.errors;
+        // One host's mask is enough.
+        self.o.count.is_some_and(|count| answers >= count)
+            || self.o.kind == Kind::Mask && answers > 0
+    }
+
+    /// Show a message about one of the requests.
+    fn arrive(
+        &mut self,
+        out: &mut impl Write,
+        m: &Message,
+        pending: &mut Pending<Sent>,
+    ) -> io::Result<()> {
+        let (kind, code, word, quote) = match &m.what {
+            What::Error { kind, code, word, quote } => (*kind, *code, word, quote),
+            What::Reply(body) => {
+                return match pending.answer(m.seq) {
+                    Some(answer) => self.reply(out, m, body, answer),
+                    None => Ok(()),
+                };
+            }
+        };
+        self.errors += 1;
+        write!(out, "{} bytes from ", m.size)?;
+        self.names.show(out, m.from)?;
+        if kind == 12 {
+            let place = Ipv4Addr::from(*word);
+            writeln!(out, ": Parameter problem: IP address = {place}")?;
+        } else {
+            writeln!(out, ": {}", reason(kind, code))?;
+        }
+        match quote {
+            Some(quote) if self.o.verbose || matches!(kind, 4 | 12) => {
+                show::request(out, quote, self.o.verbose)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn reply(
+        &mut self,
+        out: &mut impl Write,
+        m: &Message,
+        body: &[u8],
+        (sent, again): (Sent, bool),
+    ) -> io::Result<()> {
+        let o = self.o;
+        if again {
+            self.duplicates += 1;
+        } else {
+            self.received += 1;
+        }
+        let twice = if again { " (DUP!)" } else { "" };
+        if !m.intact {
+            out.flush()?;
+            eprintln!("checksum mismatch from {}", m.from);
+        }
+        let number = |at: usize| {
+            let bytes = body.get(at..at + 4).and_then(|b| b.try_into().ok());
+            u32::from_be_bytes(bytes.unwrap_or_default())
+        };
+        if o.kind != Kind::Echo {
+            // The size includes a header without options.
+            let size = m.size + 20;
+            writeln!(out, "{size} bytes from {}: icmp_seq={}{twice}", m.from, m.seq)?;
+        }
+        match o.kind {
+            Kind::Mask => {
+                return writeln!(out, "icmp_mask = {}", Ipv4Addr::from_bits(number(0)));
+            }
+            Kind::Timestamp => {
+                for (at, name) in ["otime", "rtime", "ttime"].iter().enumerate() {
+                    writeln!(out, "icmp_{name} = {}", number(at * 4))?;
+                }
+                if o.verbose {
+                    let difference = i64::from(number(8)) - i64::from(number(0));
+                    writeln!(out, "difference = {difference} ms")?;
+                }
+                return Ok(());
+            }
+            Kind::Echo => {}
+        }
+        let ms = sent.elapsed(m.time).as_secs_f64() * 1000.;
+        self.stats.add(ms);
+        if o.quiet {
+            return Ok(());
+        }
+        if o.flood {
+            return write!(out, "\x08");
+        }
+        write!(out, "{} bytes from {}: icmp_seq={}", m.size, m.from, m.seq)?;
+        if let Some(ttl) = m.ttl {
+            write!(out, " ttl={ttl}")?
+        }
+        if self.timed() {
+            write!(out, " time={ms:.3} ms")?
+        }
+        write!(out, "{twice}")?;
+        if m.options.first() == Some(&7) && m.options == self.route {
+            return writeln!(out, "\t (same route)");
+        }
+        writeln!(out)?;
+        self.route.clone_from(&m.options);
+        show::options(out, &mut self.names, &m.options, o.verbose)
+    }
+
+    fn totals(&self, out: &mut impl Write, host: &OsStr, sent: u64) -> io::Result<()> {
+        write!(out, "--- ")?;
+        out.write_all(host.as_encoded_bytes())?;
+        writeln!(out, " ping statistics ---")?;
+        let received = self.received;
+        write!(out, "{sent} packets transmitted, {received} packets received, ")?;
+        if self.duplicates > 0 {
+            write!(out, "+{} duplicates, ", self.duplicates)?;
+        }
+        let loss = (u128::from(sent - received) * 100) / u128::from(sent.max(1));
+        writeln!(out, "{loss}% packet loss")?;
+        let stats = &self.stats;
+        if self.timed() && stats.n > 0 {
+            writeln!(
+                out,
+                "round-trip min/avg/max/stddev = {:.3}/{:.3}/{:.3}/{:.3} ms",
+                stats.min,
+                stats.mean,
+                stats.max,
+                (stats.m2 / stats.n as f64).sqrt()
+            )?
+        }
+        Ok(())
+    }
+}
+
+/// Open the socket of a run.
+fn open(o: &Options) -> io::Result<Session> {
+    let session = Session::new(o.kind, &o.record.option()).map_err(|e| {
+        if o.kind == Kind::Echo || e.kind() != io::ErrorKind::PermissionDenied {
+            return e;
+        }
+        io::Error::other("only a privileged user can send requests of this type")
+    })?;
+    o.prepare(&session)?;
+    Ok(session)
+}
+
 fn run(o: &Options, host: &OsStr, ip: Ipv4Addr) -> io::Result<bool> {
-    let mut probe = Probe::new(SocketAddrV4::new(ip, 0), o.size)?;
-    probe.fill(&o.pattern);
-    o.prepare(&probe)?;
-    let mut names = std::collections::HashMap::new();
+    let mut session = open(o)?;
+    let mut run = Run::new(o);
     let mut out = io::stdout().lock();
     let start = caught(SIGINT);
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
     write!(out, "PING ")?;
     out.write_all(host.as_encoded_bytes())?;
-    writeln!(out, " ({ip}): {} data bytes", o.size)?;
+    write!(out, " ({ip}): ")?;
+    match o.kind {
+        Kind::Timestamp => writeln!(out, "sending timestamp requests")?,
+        Kind::Mask => writeln!(out, "sending address mask request")?,
+        Kind::Echo => {
+            write!(out, "{} data bytes", o.size)?;
+            if o.verbose {
+                write!(out, ", id {0:#06x} = {0}", session.id())?;
+            }
+            writeln!(out)?;
+        }
+    }
     let mut pending = Pending::default();
-    let mut stats = Stats::default();
     let mut sent = 0;
     let mut deadline = Instant::now();
     let end = o.timeout.map(|limit| deadline + limit);
-    let timed = o.size >= 16;
     let dots = o.flood && !o.quiet;
-    while caught(SIGINT) == start {
+    while caught(SIGINT) == start && !run.complete() {
         let now = Instant::now();
         if end.is_some_and(|end| now >= end) {
             break;
@@ -325,7 +608,7 @@ fn run(o: &Options, host: &OsStr, ip: Ipv4Addr) -> io::Result<bool> {
             // The first turn also sends the preload.
             for _ in 0..if sent == 0 { o.preload + 1 } else { 1 } {
                 let seq = sent as u16;
-                let stamp = probe.send(seq, None).map_err(|e| {
+                let stamp = session.send(ip, seq, &o.data()).map_err(|e| {
                     io::Error::other(format!("sending packet: {}", bu_inet::reason(&e)))
                 })?;
                 pending.insert(seq, stamp);
@@ -338,79 +621,24 @@ fn run(o: &Options, host: &OsStr, ip: Ipv4Addr) -> io::Result<bool> {
             deadline = o.deadline(now, sent);
         }
         let until = end.map_or(deadline, |end| end.min(deadline));
-        let answer = match probe.receive(until) {
-            Ok(Some(a)) => a,
-            Ok(None) => continue,
+        let message = match session.receive(until) {
+            Ok(Some(m)) if pending.knows(m.seq) => m,
+            Ok(_) => continue,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
-        };
-        let Some(stamp) = pending.take(answer.seq) else {
-            continue;
         };
         // An answer lets the next request go at once.
         if o.flood && o.count.is_none_or(|count| sent < count) {
             deadline = Instant::now();
         }
-        if let Some((kind, code)) = answer.error {
-            let from = answer.from;
-            let name = names.entry(from).or_insert_with(|| {
-                let name = (!o.numeric).then(|| bu_dns::name_of(from.into(), NAME_WAIT));
-                name.flatten()
-            });
-            write!(out, "{} bytes from ", answer.size)?;
-            match name {
-                Some(name) => {
-                    out.write_all(name)?;
-                    write!(out, " ({from})")?;
-                }
-                None => write!(out, "{from}")?,
-            }
-            writeln!(out, ": {}", reason(kind, code))?;
-            continue;
-        }
-        let ms = stamp.elapsed(answer.time).as_secs_f64() * 1000.;
-        stats.add(ms);
-        if dots {
-            write!(out, "\x08")?;
-        } else if !o.quiet {
-            write!(
-                out,
-                "{} bytes from {ip}: icmp_seq={}",
-                o.size + 8,
-                answer.seq
-            )?;
-            if let Some(ttl) = answer.ttl {
-                write!(out, " ttl={ttl}")?
-            }
-            if timed {
-                write!(out, " time={ms:.3} ms")?
-            }
-            writeln!(out)?;
-        }
-        if o.count == Some(stats.n) {
-            break;
-        }
+        run.arrive(&mut out, &message, &mut pending)?;
     }
-    write!(out, "--- ")?;
-    out.write_all(host.as_encoded_bytes())?;
-    writeln!(out, " ping statistics ---")?;
-    let loss = (u128::from(sent - stats.n) * 100) / u128::from(sent.max(1));
-    writeln!(
-        out,
-        "{sent} packets transmitted, {} packets received, {loss}% packet loss",
-        stats.n
-    )?;
-    if timed && stats.n > 0 {
-        writeln!(
-            out,
-            "round-trip min/avg/max/stddev = {:.3}/{:.3}/{:.3}/{:.3} ms",
-            stats.min,
-            stats.mean,
-            stats.max,
-            (stats.m2 / stats.n as f64).sqrt()
-        )?
+    // The status tells only whether an echo came back.
+    if o.kind == Kind::Mask {
+        return Ok(true);
     }
-    Ok(stats.n > 0)
+    run.totals(&mut out, host, sent)?;
+    Ok(run.received > 0 || o.kind == Kind::Timestamp)
 }
 
 /// Each host in turn. The first one's address is known already.
@@ -436,6 +664,7 @@ fn all(o: &Options, first: Ipv4Addr) -> Result<ExitCode, OsString> {
 
 /// The form of a command line that does not ask for IPv6.
 enum Form<'a> {
+    Version,
     Four(Options<'a>, Ipv4Addr),
     Six,
 }
@@ -450,6 +679,9 @@ impl<'a> Form<'a> {
                 return six::operand(args).filter(only_six).map(|_| Self::Six).ok_or(e);
             }
         };
+        if o.version {
+            return Ok(Self::Version);
+        }
         match destination(o.hosts[0]) {
             Ok(ip) => Ok(Self::Four(o, ip)),
             Err(_) if !o.ipv4 && six::has_address(o.hosts[0]) => Ok(Self::Six),
@@ -478,21 +710,15 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     if six::selected(&args) {
         return six::main("ping", version, &args);
     }
-    if matches!(args.as_slice(), [arg] if arg == "--version") {
-        return bu_sys::finish(
-            "ping",
-            writeln!(
-                io::stdout(),
-                "{}",
-                bu_diag::version_line("ping", version)
-            ),
-        );
-    }
     if help(&args) {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
     let result = Form::choose(&args).and_then(|form| match form {
+        Form::Version => {
+            let line = bu_diag::version_line("ping", version);
+            Ok(bu_sys::finish("ping", writeln!(io::stdout(), "{line}")))
+        }
         Form::Four(o, ip) => all(&o, ip),
         Form::Six => Ok(six::main("ping", version, &args)),
     });
@@ -503,8 +729,7 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
             let _ = err.write_all(b"ping: ");
             let _ = err.write_all(e.as_encoded_bytes());
             let _ = writeln!(err);
-            // A missing operand is a usage error.
-            if e == MISSING {
+            if e.as_encoded_bytes().ends_with(TRY.as_bytes()) {
                 ExitCode::from(64)
             } else {
                 ExitCode::FAILURE
