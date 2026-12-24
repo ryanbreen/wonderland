@@ -54,7 +54,7 @@ Remove the directory part of selected paths and omit directory entries.
 Files with the same final name then share one destination.
 .TP
 .B \-o
-Allow replacement. A file is decoded beside its destination and renamed
+Allow replacement. A regular file is decoded beside its destination and renamed
 after its size and CRC match. Without this option, an existing file
 stops extraction without a prompt.
 .TP
@@ -70,12 +70,20 @@ The directory may occupy up to 16 MiB and contain up to 131072 entries.
 The combined declared output limit is 16 GiB. The xz and LZMA decoder
 budget is 72 MiB. A dash as the archive reads up to 8 MiB from standard
 input. Use a file for larger archives.
+The targets of the symbolic links to extract may take up to 64 MiB in all.
 .PP
 Extraction rejects absolute member names and parent components,
 clears set-user-ID, set-group-ID, and sticky bits, and installs symbolic links
 after regular files. A link target must be relative and contain no
 parent component. Existing symbolic links cannot serve as directories.
 A failure leaves previously completed files in place.
+.PP
+A damaged file stops extraction, and is not written. A damaged link does not:
+the other members are written, and the exit status is 2. As in Info-ZIP's
+unzip, a link whose data has the wrong CRC is reported and then made anyway,
+and with
+.B \-o
+it replaces an existing file. A link that cannot be unpacked is left out.
 .SH EXAMPLES
 .EX
 unzip \-l docs.zip
