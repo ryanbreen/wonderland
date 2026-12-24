@@ -290,7 +290,7 @@ pub fn basic_field(login: &[u8]) -> Vec<u8> {
     [b"Basic ", &base64(login)[..]].concat()
 }
 /// The encoding of RFC 4648 section 4.
-pub(crate) fn base64(input: &[u8]) -> Vec<u8> {
+pub fn base64(input: &[u8]) -> Vec<u8> {
     const CODE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = Vec::new();
     for chunk in input.chunks(3) {
@@ -306,6 +306,71 @@ pub(crate) fn base64(input: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// The best way to answer the challenges in these fields, and whether only
+/// the nonce of the last answer was stale.
+fn choose<'a>(
+    login: &Login,
+    fields: impl Iterator<Item = &'a [u8]>,
+    allow_basic: bool,
+) -> Result<(Method, bool)> {
+    let mut challenges = Vec::new();
+    for field in fields {
+        parse(field, &mut challenges);
+    }
+    let digest = challenges
+        .iter()
+        .filter(|c| c.scheme.eq_ignore_ascii_case(b"Digest"))
+        .find_map(|c| Some((Digest::new(c)?, c.flag(b"stale"))));
+    if let Some((mut digest, stale)) = digest {
+        let mut nonce = [0; 16];
+        if bu_sys::random_bytes(&mut nonce)? != nonce.len() {
+            return Err(io::Error::other("short random read"));
+        }
+        digest.cnonce = hex(&nonce);
+        return Ok((Method::Digest(digest), stale));
+    }
+    let basic = |c: &Challenge| c.scheme.eq_ignore_ascii_case(b"Basic");
+    if !allow_basic || !challenges.iter().any(basic) {
+        return Err(denied(
+            "the server offers no authentication scheme this client supports",
+        ));
+    }
+    // RFC 7617 section 2: the first colon ends the user name.
+    if login.user.contains(&b':') {
+        return Err(denied("a user name with a colon cannot be sent as Basic"));
+    }
+    Ok((Method::Basic, false))
+}
+
+/// The login for an HTTP proxy that has to ask for it. One answer serves for
+/// the requests to every server.
+pub struct Gate {
+    login: Login,
+    method: Option<Method>,
+}
+impl Gate {
+    pub fn new(login: Login) -> Self {
+        Self {
+            login,
+            method: None,
+        }
+    }
+    /// Take up the challenge of a 407 reply.
+    pub fn challenge(&mut self, reply: &Response, allow_basic: bool) -> Result<()> {
+        let fields = reply.headers(b"Proxy-Authenticate");
+        self.method = Some(choose(&self.login, fields, allow_basic)?.0);
+        Ok(())
+    }
+    /// The Proxy-Authorization value, once the proxy has asked.
+    pub fn field(&mut self, verb: &[u8], target: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+        let login = &self.login;
+        Some(match self.method.as_mut()? {
+            Method::Basic => basic_field(&[&login.user[..], &login.password].join(&b':')),
+            Method::Digest(digest) => digest.field(login, verb, target, body),
+        })
+    }
 }
 
 /// The login for one starting URL, and the challenge it last answered.
@@ -374,40 +439,8 @@ impl Auth {
                 "another server asks for a login; not sending it the one you gave",
             ));
         }
-        let mut challenges = Vec::new();
-        for field in reply.headers(b"WWW-Authenticate") {
-            parse(field, &mut challenges);
-        }
-        let digest = challenges
-            .iter()
-            .filter(|c| c.scheme.eq_ignore_ascii_case(b"Digest"))
-            .find_map(|c| Some((Digest::new(c)?, c.flag(b"stale"))));
-        let (method, stale) = match digest {
-            Some((mut digest, stale)) => {
-                let mut nonce = [0; 16];
-                if bu_sys::random_bytes(&mut nonce)? != nonce.len() {
-                    return Err(io::Error::other("short random read"));
-                }
-                digest.cnonce = hex(&nonce);
-                (Method::Digest(digest), stale)
-            }
-            None if allow_basic
-                && challenges
-                    .iter()
-                    .any(|c| c.scheme.eq_ignore_ascii_case(b"Basic")) =>
-            {
-                // RFC 7617 section 2: the first colon ends the user name.
-                if login.user.contains(&b':') {
-                    return Err(denied("a user name with a colon cannot be sent as Basic"));
-                }
-                (Method::Basic, false)
-            }
-            None => {
-                return Err(denied(
-                    "the server offers no authentication scheme this client supports",
-                ))
-            }
-        };
+        let fields = reply.headers(b"WWW-Authenticate");
+        let (method, stale) = choose(login, fields, allow_basic)?;
         if answers > usize::from(stale) {
             return Err(denied("the server refused the user name and password"));
         }

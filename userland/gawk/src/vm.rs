@@ -7,7 +7,7 @@ use super::{
     folded,
     format::Format,
     input::InputFiles,
-    parser,
+    modules, parser,
     pattern::{Pattern, Subject},
     record::{Record, Span, Splitter},
     streams::{Separator, Streams},
@@ -15,7 +15,7 @@ use super::{
     table::{Key, Look, Table},
     units,
     value::{integer, number, whole, Array, Text, Value},
-    Flow, OsStringExt, Res,
+    ByteSlice, Flow, OsStringExt, Res,
 };
 use std::{cell::RefCell, cmp::Ordering, collections::HashMap, rc::Rc};
 use Value::*;
@@ -47,7 +47,14 @@ pub(super) enum Place {
 pub(super) struct Vm {
     pub(super) cfg: cli::Config,
     pub(super) code: Rc<Code>,
+    /// The names of the global variables. The command line can add some.
+    pub(super) names: Vec<String>,
     pub(super) globals: Vec<Value>,
+    pub(super) counts: Vec<u64>,
+    /// The place in a library of ours, when no operation has one.
+    pub(super) library: &'static str,
+    pub(super) edit: Option<modules::Edit>,
+    pub(super) edited: Option<Vec<u8>>,
     pub(super) stack: Vec<Value>,
     frames: Vec<Frame>,
     base: usize,
@@ -89,7 +96,7 @@ pub(super) struct Vm {
 
 /// The array in V. A variable without a type becomes one.
 #[inline]
-fn subscripted(v: &mut Value) -> Option<&Array> {
+pub(super) fn subscripted(v: &mut Value) -> Option<&Array> {
     match v {
         Arr(_) => {}
         Unset => *v = Arr(Array::default()),
@@ -172,11 +179,27 @@ macro_rules! look {
 }
 pub(super) use look;
 
+impl Place {
+    /// The global variable in SLOT.
+    fn of(slot: usize) -> Self {
+        if slot < SPECIAL.len() {
+            Self::Special(slot as u32)
+        } else {
+            Self::Global(slot)
+        }
+    }
+}
+
 impl Vm {
     pub(super) fn new(cfg: cli::Config, program: &parser::Program) -> Result<Self, (u8, String)> {
-        let code = code::compile(program, &cfg)?;
+        let mut code = code::compile(program, &cfg)?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
+            names: std::mem::take(&mut code.names),
+            counts: vec![0; code.counts.len()],
+            library: "",
+            edit: None,
+            edited: None,
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
             code: Rc::new(code),
@@ -186,7 +209,7 @@ impl Vm {
             held: 0,
             iters: Vec::new(),
             depth: 0,
-            at: 0,
+            at: usize::MAX,
             record: Record::new(&cfg),
             mode: FS,
             splitter: if cfg.csv {
@@ -231,42 +254,55 @@ impl Vm {
             (FPAT, "[^[:space:]]+"),
             (FILENAME, ""),
             (RT, ""),
+            (ERRNO, ""),
+            (FIELDWIDTHS, ""),
+            (ROUNDMODE, "N"),
+            (TEXTDOMAIN, "messages"),
         ] {
             vm.globals[slot as usize] = Value::text(text.as_bytes());
         }
-        for slot in [NR, FNR, NF, ARGIND, IGNORECASE, RSTART] {
+        for slot in [
+            NR, FNR, NF, ARGIND, IGNORECASE, RSTART, RLENGTH, BINMODE, LINT,
+        ] {
             vm.globals[slot as usize] = Num(0.);
         }
         vm.convfmt = vm.format_of(b"%.6g").map_err(|_| (2, String::new()))?;
         vm.ofmt = vm.convfmt.clone();
         vm.globals[PREC as usize] = Num(53.);
-        vm.globals[RLENGTH as usize] = Num(-1.);
         vm.globals[ARGC as usize] = Num(vm.cfg.args.len() as f64);
         let mut argv = Table::default();
         for (i, s) in vm.cfg.args.iter().enumerate() {
             argv.insert(Look::Int(i as i64), Value::input(s));
         }
         let mut environ = Table::default();
+        for (k, v) in [("AWKPATH", ".:/usr/share/awk"), ("AWKLIBPATH", "")] {
+            environ.set(k.as_bytes(), Value::input(v.as_bytes()));
+        }
         for (k, v) in std::env::vars_os() {
             environ.set(&k.into_vec(), Value::input(&v.into_vec()));
         }
-        let mut info = Table::default();
-        info.set(b"FS", Value::text(b"FS"));
-        info.set(b"pid", Num(f64::from(std::process::id())));
-        info.set(b"version", Value::text(vm.cfg.version.as_bytes()));
-        if vm.cfg.csv {
-            info.set(b"CSV", Num(1.));
-        }
-        for (slot, table) in [(ARGV, argv), (ENVIRON, environ), (PROCINFO, info)] {
+        for (slot, table) in [(ARGV, argv), (ENVIRON, environ)] {
             vm.globals[slot as usize] = Arr(Rc::new(RefCell::new(table)));
+        }
+        if !vm.cfg.traditional {
+            let info = Rc::new(RefCell::new(vm.process()));
+            vm.globals[PROCINFO as usize] = Arr(info);
         }
         Ok(vm)
     }
 
-    fn slot(&self, name: &str) -> Option<usize> {
-        self.code.names.iter().position(|n| n == name)
+    /// How often each part of the program ran.
+    pub(super) fn profile(&self) -> super::pretty::Counts {
+        let counts = self.code.counts.iter().zip(&self.counts);
+        counts
+            .filter(|(_, n)| **n > 0)
+            .map(|(k, n)| (*k, *n))
+            .collect()
     }
-    #[cfg(test)]
+    fn slot(&self, name: &str) -> Option<usize> {
+        self.names.iter().position(|n| n == name)
+    }
+    /// The value of a global variable, if there is one of this name.
     pub(super) fn get(&self, name: &str) -> Value {
         self.slot(name)
             .map_or(Unset, |slot| self.globals[slot].clone())
@@ -274,36 +310,44 @@ impl Vm {
     /// Assign a variable named on the command line.
     pub(super) fn set(&mut self, name: &str, v: Value) -> Res<()> {
         match self.slot(name) {
-            Some(slot) if slot < SPECIAL.len() => self.set_special(slot as u32, v),
-            Some(slot) => self.write(Place::Global(slot), v),
-            None => Ok(()),
+            Some(slot) => self.write(Place::of(slot), v),
+            None => {
+                self.names.push(name.to_owned());
+                self.globals.push(v);
+                Ok(())
+            }
         }
     }
-    /// The variables and their values for --dump-variables.
-    pub(super) fn variables(&mut self) -> Res<Vec<(String, Value)>> {
-        let nf = self.record.count(&self.splitter)?;
-        self.globals[NF as usize] = Num(nf as f64);
-        self.build_record()?;
-        let mut vars: Vec<_> = self
-            .code
-            .names
-            .iter()
-            .cloned()
-            .zip(self.globals.iter().cloned())
-            .collect();
-        vars.push(("$0".into(), self.record.value()));
-        Ok(vars)
-    }
     /// The source line of the last operation.
-    pub(super) fn line(&self) -> usize {
+    fn line(&self) -> usize {
         self.code.line(self.at)
     }
+    /// Name a place in a library of ours in messages.
+    pub(super) fn within(&mut self, library: &'static str) {
+        self.at = usize::MAX;
+        self.library = library;
+    }
+    /// The program's name, and the line it has come to.
+    fn spot(&self) -> String {
+        let name = self.cfg.name();
+        match self.line() {
+            0 => format!("{name}: {}", self.library),
+            line => format!("{name}: {}: ", self.cfg.place(line)),
+        }
+    }
     pub(super) fn warn(&self, text: &str) {
-        eprintln!(
-            "{}: cmd. line:{}: warning: {text}",
-            super::program_name(&self.cfg),
-            self.line()
-        );
+        eprintln!("{}warning: {text}", self.spot());
+    }
+    /// The start of a fatal message, with the record that was read.
+    pub(super) fn fatal(&self) -> String {
+        let fnr = self.globals[FNR as usize].num();
+        let record = if fnr > 0. {
+            let file = self.globals[FILENAME as usize].plain();
+            format!("(FILENAME={} FNR={fnr}) ", file.diagnostic())
+        } else {
+            String::new()
+        };
+        format!("{}{record}fatal: ", self.spot())
     }
 
     // Text and numbers.
@@ -686,7 +730,7 @@ impl Vm {
     }
     fn describe(&self, place: &Place) -> String {
         match place {
-            Place::Global(slot) => self.code.names[*slot].clone(),
+            Place::Global(slot) => self.names[*slot].clone(),
             Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
             Place::Local(at) => self.local_name(at - self.base).to_owned(),
             Place::Field(i) => format!("${i}"),
@@ -695,7 +739,7 @@ impl Vm {
                     Arr(a) => Rc::ptr_eq(a, array),
                     _ => false,
                 });
-                let name = name.map_or("", |slot| self.code.names[slot].as_str());
+                let name = name.map_or("", |slot| self.names[slot].as_str());
                 format!("{name}[\"{}\"]", syntax(&key.plain()))
             }
         }
@@ -740,11 +784,7 @@ impl Vm {
         if let Some(a) = subscripted(&mut self.globals[slot]) {
             return Ok(a.clone());
         }
-        Err(format!(
-            "attempt to use scalar `{}' as an array",
-            self.code.names[slot]
-        )
-        .into())
+        Err(format!("attempt to use scalar `{}' as an array", self.names[slot]).into())
     }
     fn local_array(&mut self, i: u32) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.stack[self.base + i as usize]) {
@@ -760,6 +800,17 @@ impl Vm {
         self.pop().array().unwrap_or_default()
     }
 
+    /// The slot of the variable that the text on the stack names.
+    fn symbol(&mut self, assigned: bool) -> Res<usize> {
+        let id = self.pop();
+        let id = syntax(&self.text(&id)?);
+        self.slot(&id).ok_or_else(|| {
+            if assigned {
+                return "cannot assign to arbitrary elements of SYMTAB".into();
+            }
+            format!("reference to uninitialized element `SYMTAB[\"{id}\"] is not allowed'").into()
+        })
+    }
     /// Take the operands of TARGET from the stack.
     pub(super) fn place(&mut self, target: Target) -> Res<Place> {
         Ok(match target {
@@ -782,6 +833,7 @@ impl Vm {
                 let key = self.pop();
                 Place::Item(self.pop_array(), key)
             }
+            Target::Symbol => Place::of(self.symbol(true)?),
         })
     }
     pub(super) fn read(&mut self, place: &Place) -> Res<Value> {
@@ -923,21 +975,31 @@ impl Vm {
 
     // Running.
 
-    pub(super) fn execute(&mut self) -> Res<()> {
+    /// Make the assignments of the command line. What each name is can be
+    /// told then.
+    pub(super) fn assign(&mut self) -> Res<()> {
         for (name, v) in self.cfg.vars.clone() {
             self.set(&name, Value::input(&v))?;
         }
+        if let Arr(info) = &self.globals[PROCINFO as usize] {
+            info.borrow_mut().set(b"identifiers", self.identifiers());
+        }
+        Ok(())
+    }
+
+    pub(super) fn execute(&mut self) -> Res<()> {
+        self.assign()?;
         match self.rules() {
             Err(Flow::Exit) => {}
             r => r?,
         }
-        match self.run(self.code.end) {
+        match self.hook(self.code.end, "END") {
             Err(Flow::Exit) => Ok(()),
             r => r,
         }
     }
     fn rules(&mut self) -> Res<()> {
-        self.run(self.code.begin)?;
+        self.hook(self.code.begin, "BEGIN")?;
         if !self.code.reads {
             return Ok(());
         }
@@ -955,6 +1017,9 @@ impl Vm {
     }
     /// Run from ENTRY to the end of its rules.
     pub(super) fn run(&mut self, entry: usize) -> Res<()> {
+        if matches!(self.code.ops[entry], Op::End) {
+            return Ok(());
+        }
         let levels = (self.stack.len(), self.frames.len(), self.iters.len());
         let (base, held) = (self.base, self.held);
         if self.depth >= 1000 {
@@ -1062,12 +1127,17 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::ItemArg(target) => {
-                    let Place::Item(array, key) = self.place(target)? else {
-                        unreachable!()
+                    let v = match self.place(target)? {
+                        Place::Item(array, key) => {
+                            let hold;
+                            let look = look!(self, key, hold);
+                            let mut table = array.borrow_mut();
+                            argument(table.entry(look))
+                        }
+                        Place::Global(slot) => argument(&mut self.globals[slot]),
+                        Place::Special(slot) if slot != NF => self.globals[slot as usize].clone(),
+                        place => self.read(&place)?,
                     };
-                    let hold;
-                    let look = look!(self, key, hold);
-                    let v = argument(array.borrow_mut().entry(look));
                     self.stack.push(v);
                 }
                 Op::Field(i) => {
@@ -1077,6 +1147,11 @@ impl Vm {
                 Op::FieldTop => {
                     let i = self.pop();
                     let v = self.field(self.field_index(&i)?)?;
+                    self.stack.push(v);
+                }
+                Op::Load(Target::Symbol) => {
+                    let place = Place::of(self.symbol(false)?);
+                    let v = self.read(&place)?;
                     self.stack.push(v);
                 }
                 Op::Load(target) => {
@@ -1103,6 +1178,15 @@ impl Vm {
                         return Err(format!("attempt to use scalar `{name}' as an array").into());
                     };
                     self.stack.push(Arr(inner));
+                }
+                Op::SymbolArray => {
+                    let slot = self.symbol(false)?;
+                    let a = self.global_array(slot)?;
+                    self.stack.push(Arr(a));
+                }
+                Op::Table(symbols) => {
+                    let table = self.table(symbols)?;
+                    self.stack.push(table);
                 }
                 Op::Join(n) => self.join(n as usize, Some(SUBSEP))?,
                 Op::Concat(n) => self.join(n as usize, None)?,
@@ -1349,6 +1433,54 @@ impl Vm {
                     self.enter(f as usize, n as usize, pc)?;
                     pc = code.functions[f as usize].entry;
                 }
+                Op::Named => {
+                    let v = self.pop();
+                    let id = syntax(&self.text(&v)?);
+                    let id = id.strip_prefix("awk::").unwrap_or(&id);
+                    let called = match code.function(id) {
+                        Some(f) => f as f64,
+                        None => match modules::callable(&self.cfg.modules, id) {
+                            Some(i) => -1. - i as f64,
+                            None => {
+                                return Err(format!(
+                                    "`{id}' is not a function, so it cannot be called indirectly"
+                                )
+                                .into())
+                            }
+                        },
+                    };
+                    self.stack.push(Num(called));
+                }
+                Op::CallNamed(n) => {
+                    let n = n as usize;
+                    let called = self.stack.remove(self.stack.len() - n - 1).num();
+                    if called >= 0. {
+                        self.enter(called as usize, n, pc)?;
+                        pc = code.functions[called as usize].entry;
+                        continue;
+                    }
+                    let name = modules::name((-1. - called) as usize);
+                    let v = if modules::BUILTINS.contains(&name) {
+                        self.named(name, n)?
+                    } else {
+                        self.module_call(name, n)?
+                    };
+                    self.stack.push(v);
+                }
+                Op::Module(i, n) => {
+                    let v = self.module_call(&code.texts[i as usize], n as usize)?;
+                    self.stack.push(v);
+                }
+                Op::Inplace(start) => {
+                    self.library = "";
+                    if start {
+                        self.begin_file()?;
+                    } else {
+                        self.end_edit("inplace:66: ")?;
+                    }
+                }
+                Op::Count(i) => self.counts[i as usize] += 1,
+                Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
                 Op::Return => {
                     let v = self.pop();
                     self.stack.truncate(self.base);
@@ -1406,7 +1538,13 @@ impl Vm {
                     }
                     return Err(Flow::Exit);
                 }
-                Op::End => return Ok(()),
+                Op::End => {
+                    // What the library did last is the place to name.
+                    if matches!(ops[pc - 2], Op::Inplace(_)) && !self.library.is_empty() {
+                        self.at = usize::MAX;
+                    }
+                    return Ok(());
+                }
             }
         }
     }
@@ -1499,7 +1637,7 @@ impl Vm {
     fn printf(&mut self, n: usize, dest: Dest) -> Res<()> {
         let path = (dest != Dest::Stdout).then(|| self.pop());
         if n == 0 {
-            return Err("printf requires a format".into());
+            return Err("printf: no arguments".into());
         }
         let mut out = std::mem::take(&mut self.scratch);
         out.clear();

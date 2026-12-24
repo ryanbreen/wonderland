@@ -1,0 +1,94 @@
+{
+  "entries": [
+    {
+      "path": "magic",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "# A pattern file for the tests\n0\tstring\tPKG\\003\tpackage\n!:mime\tapplication/x-pkg\n!:ext\tpkg/pk\n!:apple\tPKGMPKGF\n>4\tleshort\tx\t\\b, version %d\n>>6\tleshort&0x1\t1\t\\b, sealed\n>>6\tleshort&0x1\t0\t\\b, open\n>8\tbyte\t>0\t\\b, title\n>>8\tpstring\tx\t\"%s\"\n0\tstring\tPIX!\tpicture\n!:strength\t+20\n>4\tbeshort\tx\t\\b, %d x\n>6\tbeshort\tx\t%d\n>8\tbyte\t1\tgrayscale\n>8\tbyte\t2\t\\b/color\n>8\tdefault\tx\t\\b, kind\n>>8\tbyte\tx\t%d\n0\tstring\tPIX\tsome picture\n0\tsearch/200\t[Entry]\tdesktop entry\n!:mime\tapplication/x-entry\n>&0\tsearch/1000\tName=\n>>&0\tregex\t[^\\n]+\tnamed %s\n0\tregex\t\\^[A-Z][a-z]+:\\ \tmail header text\n0\tsearch/1\t#!run\tRun script text executable\n"
+    },
+    {
+      "path": "other",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0 string PIX! another picture\n0 string hel greeting %s\n"
+    },
+    {
+      "path": "parts",
+      "kind": "directory",
+      "mode": "0755",
+      "mtime": 1767312000
+    },
+    {
+      "path": "parts/1",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0 string PKG a package\n"
+    },
+    {
+      "path": "parts/2",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "0 string PIX! a picture\n"
+    },
+    {
+      "path": "pkg",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "504b4703140001000548656c6c6f"
+    },
+    {
+      "path": "pix",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "504958210100008002"
+    },
+    {
+      "path": "odd",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "504958210010002007"
+    },
+    {
+      "path": "entry",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "[Entry]\nType=x\nName=Hello there\n"
+    },
+    {
+      "path": "mail",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "From: me\n\nhi\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "#!run\nstop\n"
+    },
+    {
+      "path": "words",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "text": "hello\n"
+    },
+    {
+      "path": "bin",
+      "kind": "file",
+      "mode": "0644",
+      "mtime": 1767312000,
+      "hex": "000102"
+    }
+  ]
+}

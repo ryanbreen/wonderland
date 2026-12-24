@@ -1,0 +1,2 @@
+{prog}: option --interface: the installed libcurl version does not support this
+{prog}: try 'curl --help' or 'curl --manual' for more information

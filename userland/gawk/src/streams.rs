@@ -35,6 +35,8 @@ pub(super) struct Reader {
     start: usize,
     eof: bool,
     pending: Vec<u8>,
+    /// Take all of the file as one record.
+    pub(super) whole: bool,
 }
 
 impl Reader {
@@ -44,6 +46,10 @@ impl Reader {
             bu_io::input(OsStr::from_bytes(name)).map_err(|e| bu_diag::file_error(&e))?,
         ))
     }
+    /// Read text that is at hand.
+    pub(super) fn memory(data: Vec<u8>) -> Self {
+        Self::new(Box::new(io::Cursor::new(data)))
+    }
     fn new(source: Box<dyn BufRead>) -> Self {
         Self {
             source,
@@ -51,6 +57,7 @@ impl Reader {
             start: 0,
             eof: false,
             pending: Vec::new(),
+            whole: false,
         }
     }
     fn refill(&mut self, bytes: bool) -> Res<()> {
@@ -95,6 +102,10 @@ impl Reader {
         out: &mut Vec<u8>,
     ) -> Res<Option<Value>> {
         out.clear();
+        if self.whole {
+            let read = io::Read::read_to_end(&mut self.source, out)?;
+            return Ok((read > 0).then(|| Value::text(b"")));
+        }
         let paragraph = matches!(separator, Separator::Paragraph);
         let mut paragraph_end = None;
         let (mut scanned, mut quoted, mut field_start) = (0, false, true);

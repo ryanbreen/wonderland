@@ -1,0 +1,5 @@
+connection 2, tunnel by CONNECT locked.test:80 HTTP/1.1, Host: locked.test:80, Proxy-Authorization: Digest, request 1
+GET /a HTTP/1.1
+Host: locked.test
+Accept: */*
+

@@ -1,0 +1,1 @@
+{prog}: warning: options --replace and --max-args/-n are mutually exclusive, ignoring previous --replace value

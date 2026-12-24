@@ -46,7 +46,9 @@ pub(crate) fn resolve(cwd: &str, path: &str) -> String {
 pub(crate) fn glob(pattern: &[u8], name: &[u8]) -> bool {
     match (pattern.first(), name.first()) {
         (None, None) => true,
-        (Some(b'*'), _) => glob(&pattern[1..], name) || (!name.is_empty() && glob(pattern, &name[1..])),
+        (Some(b'*'), _) => {
+            glob(&pattern[1..], name) || (!name.is_empty() && glob(pattern, &name[1..]))
+        }
         (Some(b'?'), Some(_)) => glob(&pattern[1..], &name[1..]),
         (Some(p), Some(n)) if p == n => glob(&pattern[1..], &name[1..]),
         _ => false,
@@ -117,8 +119,13 @@ fn from_crlf(bytes: &[u8]) -> Vec<u8> {
 /// PORT h1,h2,h3,h4,p1,p2 (RFC 959) or EPRT |1|addr|port| (RFC 2428).
 pub(crate) fn active(verb: &str, arg: &str) -> Option<SocketAddr> {
     if verb == "PORT" {
-        let n: Vec<u8> = arg.split(',').map(|s| s.trim().parse().ok()).collect::<Option<_>>()?;
-        let [a, b, c, d, hi, lo] = n[..] else { return None };
+        let n: Vec<u8> = arg
+            .split(',')
+            .map(|s| s.trim().parse().ok())
+            .collect::<Option<_>>()?;
+        let [a, b, c, d, hi, lo] = n[..] else {
+            return None;
+        };
         return Some(SocketAddr::new(
             IpAddr::V4(Ipv4Addr::new(a, b, c, d)),
             u16::from_be_bytes([hi, lo]),
@@ -160,26 +167,71 @@ fn discard_waiting(listener: &TcpListener) -> io::Result<()> {
     result
 }
 
-pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
+/// The directory and the files that curl's and wget's cases read.
+pub(crate) fn files() -> Tree {
+    let mut tree = Tree::default();
+    for (name, text) in [
+        ("a", "a\n"),
+        ("lines", "one\ntwo\n"),
+        ("dir/b.txt", "bb\n"),
+        ("dir/sub/c", "c\n"),
+    ] {
+        tree.files.insert(name.into(), text.into());
+    }
+    tree.dirs.extend(["dir".into(), "dir/sub".into()]);
+    tree
+}
+
+/// Talk with one client. The result tells whether it said anything. The user
+/// "wrong" cannot log in, and "billed" needs an account.
+pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<bool> {
     let mut input = BufReader::new(&stream);
     let mut out = &stream;
     let peer = stream.peer_addr()?.ip().to_canonical();
-    out.write_all(b"220 Fixture FTP server ready.\r\n")?;
+    if out.write_all(b"220 Fixture FTP server ready.\r\n").is_err() {
+        return Ok(false);
+    }
     let mut cwd = String::new();
     let mut binary = false;
     let mut data = Data::None;
+    let (mut user, mut rest, mut talked) = (String::new(), 0, false);
     loop {
         let mut line = Vec::new();
-        if input.by_ref().take(4096).read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
+        match input.by_ref().take(4096).read_until(b'\n', &mut line) {
+            Ok(0) => return Ok(talked),
+            Ok(_) => {}
+            // Leaving with the greeting unread resets the connection.
+            Err(_) if !talked => return Ok(false),
+            Err(e) => return Err(e),
         }
+        talked = true;
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches(['\r', '\n']);
         let (verb, arg) = line.split_once(' ').unwrap_or((line, ""));
         let verb = verb.to_ascii_uppercase();
         let reply: Vec<u8> = match verb.as_str() {
-            "USER" => b"331 Password required.\r\n".to_vec(),
+            "USER" if arg == "wrong" => b"530 Not logged in.\r\n".to_vec(),
+            "USER" => {
+                user = arg.into();
+                b"331 Password required.\r\n".to_vec()
+            }
+            "PASS" if user == "billed" => b"332 Account required.\r\n".to_vec(),
+            "ACCT" if user == "billed" => format!("230 Welcome, {arg}.\r\n").into_bytes(),
             "PASS" => b"230 Login successful.\r\n".to_vec(),
+            "PRET" => b"200 OK.\r\n".to_vec(),
+            "REST" => match arg.parse() {
+                Ok(at) => {
+                    rest = at;
+                    b"350 Restarting there.\r\n".to_vec()
+                }
+                Err(_) => b"501 Bad offset.\r\n".to_vec(),
+            },
+            "MKD" | "XMKD" => {
+                let path = resolve(&cwd, arg);
+                let reply = format!("257 \"/{path}\" created.\r\n").into_bytes();
+                shared.tree.lock().unwrap().dirs.insert(path);
+                reply
+            }
             "ACCT" | "NOOP" | "MODE" | "STRU" | "ALLO" => b"200 OK.\r\n".to_vec(),
             "OPTS" => b"200 OK.\r\n".to_vec(),
             "SYST" => b"215 UNIX Type: L8\r\n".to_vec(),
@@ -229,7 +281,9 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
             "SIZE" | "MDTM" => {
                 let path = resolve(&cwd, arg);
                 match shared.tree.lock().unwrap().files.get(&path) {
-                    Some(bytes) if verb == "SIZE" => format!("213 {}\r\n", bytes.len()).into_bytes(),
+                    Some(bytes) if verb == "SIZE" => {
+                        format!("213 {}\r\n", bytes.len()).into_bytes()
+                    }
                     Some(_) => b"213 20260101000000\r\n".to_vec(),
                     None => b"550 No such file.\r\n".to_vec(),
                 }
@@ -243,7 +297,7 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
                     b"550 No such file.\r\n".to_vec()
                 }
             }
-            "LIST" | "NLST" | "RETR" | "STOR" => {
+            "LIST" | "NLST" | "RETR" | "STOR" | "APPE" => {
                 let payload = match transfer(&verb, arg, &cwd, binary, shared) {
                     Ok(payload) => payload,
                     Err(reply) => {
@@ -262,21 +316,28 @@ pub(crate) fn session(stream: TcpStream, shared: &Shared) -> io::Result<()> {
                 connection.set_read_timeout(Some(crate::fixture::IDLE))?;
                 out.write_all(b"150 Opening data connection.\r\n")?;
                 if let Some(bytes) = payload {
-                    connection.write_all(&bytes)?;
+                    let from = std::mem::take(&mut rest).min(bytes.len());
+                    // A client that wants only a part closes early.
+                    let _ = connection.write_all(&bytes[from..]);
                     connection.shutdown(Shutdown::Write)?;
                 } else {
                     let mut bytes = Vec::new();
                     (&mut connection).take(16 << 20).read_to_end(&mut bytes)?;
                     let bytes = if binary { bytes } else { from_crlf(&bytes) };
                     let path = resolve(&cwd, arg);
-                    shared.tree.lock().unwrap().files.insert(path, bytes);
+                    let mut tree = shared.tree.lock().unwrap();
+                    let file = tree.files.entry(path).or_default();
+                    if verb == "STOR" {
+                        file.clear();
+                    }
+                    file.extend(bytes);
                 }
                 drop(connection);
                 b"226 Transfer complete.\r\n".to_vec()
             }
             "QUIT" => {
                 out.write_all(b"221 Goodbye.\r\n")?;
-                return Ok(());
+                return Ok(true);
             }
             _ => b"502 Command not implemented.\r\n".to_vec(),
         };
@@ -294,7 +355,10 @@ fn transfer(
 ) -> Result<Option<Vec<u8>>, &'static [u8]> {
     let tree = shared.tree.lock().unwrap();
     // ls -l and dir send options before the path; the listing ignores them.
-    let arg: Vec<&str> = arg.split(' ').filter(|w| !w.is_empty() && !w.starts_with('-')).collect();
+    let arg: Vec<&str> = arg
+        .split(' ')
+        .filter(|w| !w.is_empty() && !w.starts_with('-'))
+        .collect();
     let arg = arg.join(" ");
     match verb {
         "RETR" => {
@@ -302,10 +366,14 @@ fn transfer(
                 .files
                 .get(&resolve(cwd, &arg))
                 .ok_or(&b"550 No such file.\r\n"[..])?;
-            Ok(Some(if binary { bytes.clone() } else { to_crlf(bytes) }))
+            Ok(Some(if binary {
+                bytes.clone()
+            } else {
+                to_crlf(bytes)
+            }))
         }
-        "STOR" if arg.is_empty() => Err(b"501 Missing file name.\r\n"),
-        "STOR" => Ok(None),
+        "STOR" | "APPE" if arg.is_empty() => Err(b"501 Missing file name.\r\n"),
+        "STOR" | "APPE" => Ok(None),
         _ => {
             let (dir, pattern) = match arg.rsplit_once('/') {
                 _ if arg.is_empty() => (cwd.to_owned(), None),
@@ -378,7 +446,9 @@ mod tests {
             reader.read_line(&mut reply).unwrap();
             let mut body = Vec::new();
             for line in lines {
-                (&stream).write_all(format!("{line}\r\n").as_bytes()).unwrap();
+                (&stream)
+                    .write_all(format!("{line}\r\n").as_bytes())
+                    .unwrap();
                 reply.clear();
                 reader.read_line(&mut reply).unwrap();
                 if *line == "PASV" {
@@ -386,7 +456,9 @@ mod tests {
                     drop(stale);
                 } else if *line == "EPSV" {
                     let mut fresh = TcpStream::connect(port).unwrap();
-                    fresh.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+                    fresh
+                        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                        .unwrap();
                     (&stream).write_all(b"RETR f\r\n").unwrap();
                     fresh.read_to_end(&mut body).unwrap();
                 }
@@ -420,7 +492,9 @@ mod tests {
         let mut reply = String::new();
         reader.read_line(&mut reply).unwrap();
         let mut ask = |line: &str| {
-            (&stream).write_all(format!("{line}\r\n").as_bytes()).unwrap();
+            (&stream)
+                .write_all(format!("{line}\r\n").as_bytes())
+                .unwrap();
             let mut reply = String::new();
             reader.read_line(&mut reply).unwrap();
             reply
@@ -433,14 +507,26 @@ mod tests {
             "EPRT |1|192.0.2.1|1025|".to_owned(),
             format!("EPRT |2|::1|{port}|"),
         ] {
-            assert_eq!(ask(&refused), "501 Data address must be the client's own.\r\n", "{refused}");
+            assert_eq!(
+                ask(&refused),
+                "501 Data address must be the client's own.\r\n",
+                "{refused}"
+            );
         }
         // A refused PORT leaves no active address behind.
         assert_eq!(ask("RETR f"), "425 Use PORT or PASV first.\r\n");
-        assert_eq!(ask(&format!("PORT 127,0,0,1,{p1},{p2}")), "200 PORT command successful.\r\n");
+        assert_eq!(
+            ask(&format!("PORT 127,0,0,1,{p1},{p2}")),
+            "200 PORT command successful.\r\n"
+        );
         assert_eq!(ask("RETR f"), "150 Opening data connection.\r\n");
         let mut body = Vec::new();
-        client_data.accept().unwrap().0.read_to_end(&mut body).unwrap();
+        client_data
+            .accept()
+            .unwrap()
+            .0
+            .read_to_end(&mut body)
+            .unwrap();
         assert_eq!(body, b"body");
         // The transfer's own reply is the next line, ahead of QUIT's.
         assert_eq!(ask("QUIT"), "226 Transfer complete.\r\n");

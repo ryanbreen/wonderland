@@ -1,7 +1,7 @@
 //! Program fragments stay in command-line order. An include, unlike -f,
 //! doesn't consume the position of the main program. See the GNU Awk
 //! User's Guide, sections 2.2, 2.5.1 and 2.7.
-use super::{parser::unescape, raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt};
+use super::{modules, parser::unescape, raw, syntax, ByteSlice, OsStr, OsStrExt, OsStringExt};
 use bu_opt::{
     Arg::{self, Flag, Optional, Required},
     Spec,
@@ -30,6 +30,49 @@ pub struct Config {
     pub exec: bool,
     pub non_decimal: bool,
     pub dump: Option<OsString>,
+    pub pretty: Option<OsString>,
+    pub profile: Option<OsString>,
+    pub pot: bool,
+    pub lint: Lint,
+    /// Modules loaded with -l or @load, and libraries read with -i or @include.
+    pub modules: Vec<String>,
+    pub libraries: Vec<String>,
+    /// Where the source has the inplace library, and each @namespace that
+    /// only puts the namespace back after a file.
+    pub inplace: Option<usize>,
+    pub implied: Vec<usize>,
+    /// Program files, and the file and line of each line of the source. The
+    /// first file is the command line.
+    pub files: Vec<String>,
+    pub lines: Vec<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Lint {
+    #[default]
+    Off,
+    On,
+    Fatal,
+    Invalid,
+    NoExtensions,
+    Old,
+}
+
+impl Config {
+    /// The name messages start with.
+    pub fn name(&self) -> String {
+        self.args
+            .first()
+            .map_or_else(String::new, |s| s.diagnostic().to_string())
+    }
+    /// Name a line of the source.
+    pub fn place(&self, line: usize) -> String {
+        match self.lines.get(line.wrapping_sub(1)) {
+            Some(&(file, line)) if file > 0 => format!("{}:{line}", self.files[file]),
+            Some(&(_, line)) => format!("cmd. line:{line}"),
+            None => format!("cmd. line:{line}"),
+        }
+    }
 }
 
 const OPTIONS: &[(char, &str, Arg, &str)] = &[
@@ -92,7 +135,7 @@ const OPTIONS: &[(char, &str, Arg, &str)] = &[
         'L',
         "lint",
         Optional,
-        "Warn about portability (fatal, invalid or no-ext)",
+        "Warn about portability (fatal, invalid, or no-ext)",
     ),
     (
         't',
@@ -120,14 +163,14 @@ const OPTIONS: &[(char, &str, Arg, &str)] = &[
     ),
     ('O', "optimize", Flag, "Allow optimization (default)"),
     ('s', "no-optimize", Flag, "Interpret without optimization"),
-    (
-        'l',
-        "load",
-        Required,
-        "Request a dynamic module (unavailable)",
-    ),
+    ('l', "load", Required, "Load a module of functions"),
     ('D', "debug", Optional, "Request the debugger (unavailable)"),
-    ('p', "profile", Optional, "Request profiling (unavailable)"),
+    (
+        'p',
+        "profile",
+        Optional,
+        "Run, then write the source with counts",
+    ),
     ('I', "trace", Flag, "Request bytecode tracing (unavailable)"),
     ('C', "copyright", Flag, "Show license information"),
     ('V', "version", Flag, "Show version information"),
@@ -160,31 +203,58 @@ pub fn assignment(word: &[u8], bytes: bool) -> Option<(String, Vec<u8>)> {
     let sep = word.iter().position(|&b| b == b'=')?;
     let name = std::str::from_utf8(&word[..sep]).ok()?;
     let value = &word[sep + 1..];
-    if name.is_empty()
-        || !name
-            .bytes()
-            .enumerate()
-            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
-    {
+    let legal = |part: &str| {
+        let mut bytes = part.bytes();
+        bytes
+            .next()
+            .is_some_and(|b| b == b'_' || b.is_ascii_alphabetic())
+            && bytes.all(|b| b == b'_' || b.is_ascii_alphanumeric())
+    };
+    // A namespace can stand in front.
+    let (space, id) = name.split_once("::").unwrap_or(("awk", name));
+    if !legal(space) || !legal(id) {
         return None;
     }
-    Some((name.into(), unescape(value, bytes)))
+    Some((
+        if space == "awk" { id } else { name }.into(),
+        unescape(value, bytes),
+    ))
+}
+
+/// Refuse a namespace in an assignment where there are none.
+pub fn unqualified(word: &[u8], traditional: bool) -> Option<String> {
+    let name = word.split(|&b| b == b'=').next()?;
+    let refused = traditional && word.contains(&b'=') && name.windows(2).any(|w| w == b"::");
+    refused.then(|| {
+        let name = name.diagnostic();
+        format!("error: identifier {name}: qualified names not allowed in traditional / POSIX mode")
+    })
 }
 
 #[derive(Default)]
 struct Sources {
     loaded: HashSet<PathBuf>,
     text: String,
+    modules: Vec<String>,
+    libraries: Vec<String>,
+    inplace: Option<usize>,
+    implied: Vec<usize>,
+    traditional: bool,
+    /// The place and the line of the first @include or @load.
+    directive: Option<(String, String)>,
+    files: Vec<String>,
+    lines: Vec<(usize, usize)>,
 }
 
-fn locate(name: &OsStr) -> PathBuf {
+fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     if name.as_bytes().contains(&b'/') {
         return PathBuf::from(name);
     }
     let search = env::var_os("AWKPATH")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| ".:/usr/share/awk".into());
-    for suffix in ["", ".awk"] {
+    let suffixes: &[&str] = if traditional { &[""] } else { &["", ".awk"] };
+    for suffix in suffixes {
         for dir in env::split_paths(&search) {
             let mut file = name.to_owned();
             file.push(suffix);
@@ -206,13 +276,40 @@ fn load_error(module: &[u8]) -> Vec<u8> {
     .concat()
 }
 
+/// Read a namespace directive.
+fn namespace(line: &str) -> Option<&str> {
+    let name = line.strip_prefix("@namespace")?.trim_ascii_start();
+    name.strip_prefix('"')?.split('"').next()
+}
+
 impl Sources {
+    fn load(&mut self, module: &[u8]) -> Result<(), Vec<u8>> {
+        let name = module.diagnostic().to_string();
+        if !modules::known(&name) {
+            return Err(load_error(module));
+        }
+        if !self.modules.contains(&name) {
+            self.modules.push(name);
+        }
+        Ok(())
+    }
+    fn library(&mut self, name: &OsStr, depth: usize) -> Result<(), Vec<u8>> {
+        if name == "inplace" && !self.traditional || name == "inplace.awk" {
+            self.inplace.get_or_insert(self.text.len());
+            let line = "@load \"inplace\"".to_owned();
+            self.directive.get_or_insert(("inplace:30".into(), line));
+            return self.load(b"inplace");
+        }
+        self.libraries
+            .push(name.as_bytes().diagnostic().to_string());
+        self.file(name, true, depth)
+    }
     fn file(&mut self, name: &OsStr, once: bool, depth: usize) -> Result<(), Vec<u8>> {
         let stdin = name == "-" || name == "/dev/stdin";
         let path = if stdin {
             PathBuf::from("-")
         } else {
-            locate(name)
+            locate(name, self.traditional)
         };
         let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         if !self.loaded.insert(identity) && once {
@@ -236,11 +333,17 @@ impl Sources {
             ]
             .concat()
         })?;
-        self.append(&syntax(&src), depth)
+        self.files.push(name.as_bytes().diagnostic().to_string());
+        self.append(&syntax(&src), self.files.len() - 1, depth)
     }
 
-    fn append(&mut self, src: &str, depth: usize) -> Result<(), Vec<u8>> {
-        for line in src.lines() {
+    fn append(&mut self, src: &str, file: usize, depth: usize) -> Result<(), Vec<u8>> {
+        let mut space = "awk";
+        for (number, line) in src.lines().enumerate() {
+            let place = (file, number + 1);
+            if let Some(name) = namespace(line) {
+                space = name;
+            }
             let mut rest = line;
             loop {
                 let start = rest.trim_ascii_start();
@@ -251,21 +354,51 @@ impl Sources {
                 } else {
                     break;
                 };
-                let Some((file, tail)) = arg
+                let Some((name, tail)) = arg
                     .trim_ascii_start()
                     .strip_prefix('"')
                     .and_then(|s| s.split_once('"'))
                 else {
-                    return Err(format!("syntax error in @{prefix}").into_bytes());
+                    break;
                 };
-                if prefix == "load" {
-                    return Err(load_error(&raw(file)));
+                let tail = tail.trim_ascii_start();
+                if !matches!(tail.chars().next(), None | Some('#' | ';')) {
+                    break;
                 }
-                self.file(OsStr::from_bytes(&raw(file)), true, depth + 1)?;
-                rest = tail.trim_ascii_start().trim_start_matches(';');
+                let tail = tail.trim_start_matches(';');
+                let name = raw(name);
+                if self.directive.is_none() {
+                    let at = self.files[file].as_str();
+                    let at = if file == 0 { "cmd. line" } else { at };
+                    self.directive = Some((format!("{at}:{}", place.1), line.to_owned()));
+                }
+                if prefix == "load" {
+                    self.load(&name)?;
+                } else {
+                    let library = OsStr::from_bytes(&name);
+                    self.library(library, depth + 1).map_err(|e| {
+                        let at = self.files[file].as_str();
+                        let at = if file == 0 { "cmd. line" } else { at };
+                        let at = format!("{at}:{}: error: ", place.1);
+                        let e = e.strip_prefix(b"fatal: ".as_slice()).unwrap_or(&e);
+                        [at.as_bytes(), e].concat()
+                    })?;
+                }
+                // The library had a namespace of its own.
+                if space != "awk" {
+                    self.implied.push(self.text.len());
+                    self.text.push_str(&format!("@namespace \"{space}\";"));
+                }
+                rest = tail;
             }
             self.text.push_str(rest);
             self.text.push('\n');
+            self.lines.push(place);
+        }
+        if space != "awk" {
+            self.implied.push(self.text.len());
+            self.text.push_str("@namespace \"awk\"\n");
+            self.lines.push((file, src.lines().count()));
         }
         Ok(())
     }
@@ -325,11 +458,13 @@ fn parse_options(
         ..Config::default()
     };
     let mut assignments = Vec::new();
-    let mut sources = Sources::default();
+    let mut sources = Sources {
+        files: vec![String::new()],
+        ..Sources::default()
+    };
     let mut main = false;
-    let mut lint = None;
-    let mut pretty = None;
-    let mut pot = false;
+    let mut loads = false;
+    let mut listings = Vec::new();
     while let Some(arg) = args.first() {
         if config.exec {
             break;
@@ -389,24 +524,33 @@ fn parse_options(
                 "copyright" => return output(format!("Wonderland gawk\n{}", bu_diag::LICENSE)),
                 "assign" | "field-separator" => assignments.push((opt.name, bytes.to_vec())),
                 "file" | "exec" | "include" => {
-                    let library = opt.name == "include";
-                    sources.file(value, library, 0)?;
-                    main |= !library;
+                    if opt.name == "include" {
+                        sources.library(value, 0)?;
+                    } else {
+                        sources.file(value, false, 0)?;
+                        main = true;
+                    }
                     config.exec = opt.name == "exec";
                 }
                 "source" => {
-                    sources.append(&s, 0)?;
+                    sources.append(&s, 0, 0)?;
                     main = true;
                 }
                 "posix" => config.posix = true,
-                "traditional" => config.traditional = true,
+                "traditional" => {
+                    config.traditional = true;
+                    sources.traditional = true;
+                }
                 "sandbox" => config.sandbox = true,
                 "bignum" => config.big = true,
                 "non-decimal-data" => config.non_decimal = true,
                 "csv" => config.csv = true,
                 "characters-as-bytes" => config.bytes = true,
-                "load" => return Err(load_error(bytes)),
-                "debug" | "profile" | "trace" => {
+                "load" => {
+                    sources.load(bytes)?;
+                    loads = true;
+                }
+                "debug" | "trace" => {
                     return Err(
                         format!("fatal: --{} is not supported in this build", opt.name)
                             .into_bytes(),
@@ -419,17 +563,29 @@ fn parse_options(
                         value.to_owned()
                     })
                 }
-                "lint" | "lint-old" => {
-                    lint = Some(if opt.name == "lint-old" { "old" } else { &s }.to_owned())
+                "lint-old" => config.lint = Lint::Old,
+                "lint" => {
+                    config.lint = match s.as_str() {
+                        "fatal" => Lint::Fatal,
+                        "invalid" => Lint::Invalid,
+                        "no-ext" => Lint::NoExtensions,
+                        _ => Lint::On,
+                    }
                 }
-                "pretty-print" => {
-                    pretty = Some(if value.is_empty() {
+                "pretty-print" | "profile" => {
+                    let file = Some(if value.is_empty() {
                         OsString::from("awkprof.out")
                     } else {
                         value.to_owned()
-                    })
+                    });
+                    listings.extend(file.clone());
+                    if opt.name == "profile" {
+                        config.profile = file;
+                    } else {
+                        config.pretty = file;
+                    }
                 }
-                "gen-pot" => pot = true,
+                "gen-pot" => config.pot = true,
                 // Intervals are always enabled. The single Breenix locale
                 // uses a decimal point, and evaluation has no optimizer.
                 "re-interval" | "use-lc-numeric" | "optimize" | "no-optimize" => {}
@@ -441,7 +597,7 @@ fn parse_options(
         let (program, remaining) = args
             .split_first()
             .ok_or_else(|| format!("missing program\nTry '{name} --help' for more information."))?;
-        sources.append(&syntax(program.as_bytes()), 0)?;
+        sources.append(&syntax(program.as_bytes()), 0, 0)?;
         args = remaining;
     }
     if config.posix {
@@ -459,20 +615,25 @@ fn parse_options(
         let bytes = value.as_slice();
         let s = syntax(bytes);
         match kind {
-            "assign" => config
-                .vars
-                .push(assignment(bytes, config.bytes).ok_or_else(|| {
-                    if !bytes.contains(&b'=') {
-                        return b"option requires an assignment -- 'v'".to_vec();
-                    }
-                    let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
-                    [
-                        b"fatal: \x60".as_slice(),
-                        var,
-                        b"' is not a legal variable name",
-                    ]
-                    .concat()
-                })?),
+            "assign" => {
+                if let Some(e) = unqualified(bytes, config.traditional) {
+                    return Err(e.into_bytes());
+                }
+                config
+                    .vars
+                    .push(assignment(bytes, config.bytes).ok_or_else(|| {
+                        if !bytes.contains(&b'=') {
+                            return b"option requires an assignment -- 'v'".to_vec();
+                        }
+                        let var = bytes.split(|&b| b == b'=').next().unwrap_or_default();
+                        [
+                            b"fatal: \x60".as_slice(),
+                            var,
+                            b"' is not a legal variable name",
+                        ]
+                        .concat()
+                    })?)
+            }
             "field-separator" => config.vars.push((
                 "FS".into(),
                 if config.traditional && !config.posix && s == "t" {
@@ -487,165 +648,48 @@ fn parse_options(
     config
         .args
         .extend(args.iter().map(|s| s.as_bytes().to_vec()));
-    config.source = sources.text;
-    if let Some(mode) = lint {
-        lint_source(name, &config.source, &mode)?;
-        config.vars.push((
-            "LINT".into(),
-            if mode.is_empty() {
-                "1".into()
-            } else {
-                raw(&mode)
-            },
-        ));
+    if config.sandbox && !sources.modules.is_empty() {
+        return Err("fatal: extensions are not allowed in sandbox mode".into());
     }
-    if pot {
-        return output(raw(&messages(&config.source)));
-    }
-    if let Some(path) = pretty {
-        super::parser::parse(&config.source)?;
-        let text = raw(&indent(&config.source));
-        if path == "-" {
-            return output(&text);
+    if config.traditional {
+        if loads {
+            return Err("fatal: -l / @load are gawk extensions".into());
         }
-        fs::write(&path, text).map_err(|e| {
-            format!(
-                "{}: {}",
-                path.as_bytes().diagnostic(),
-                bu_diag::file_error(&e)
-            )
-        })?;
-        return Ok(None);
+        if let Some((place, line)) = sources.directive {
+            let gap = line.len() - line.trim_ascii_start().len() + 1;
+            let gap: String = line[..gap]
+                .chars()
+                .map(|c| if c == '\t' { c } else { ' ' })
+                .collect();
+            let line = raw(&line).diagnostic().to_string();
+            return Err(
+                format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error").into_bytes(),
+            );
+        }
+    }
+    if config.profile.is_some() && config.pretty.take().is_some() {
+        // The profile goes to the file named last, and the others are empty.
+        eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
+        config.profile = listings.pop();
+        for file in listings {
+            let screen = file == "-" || file == "/dev/stdout";
+            if !screen && Some(&file) != config.profile.as_ref() {
+                let _ = fs::write(file, "");
+            }
+        }
+    }
+    config.source = sources.text;
+    config.modules = sources.modules;
+    config.libraries = sources.libraries;
+    config.inplace = sources.inplace;
+    config.implied = sources.implied;
+    config.files = sources.files;
+    config.lines = sources.lines;
+    match config.lint {
+        Lint::Off | Lint::Old => {}
+        Lint::Fatal => config.vars.push(("LINT".into(), "fatal".into())),
+        Lint::Invalid => config.vars.push(("LINT".into(), "invalid".into())),
+        _ => config.vars.push(("LINT".into(), "1".into())),
     }
     Ok(Some(config))
-}
-
-pub(super) fn dump(
-    path: &OsStr,
-    mut vars: Vec<(String, super::value::Value)>,
-) -> Result<(), String> {
-    use super::value::Value::*;
-    vars.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut text = String::new();
-    for (name, value) in vars {
-        let desc = match &value {
-            Num(_) | Big(_) => syntax(&value.plain()),
-            Unset => continue,
-            _ => match (value.array(), value.bytes()) {
-                (Some(a), _) => format!("array, {} elements", a.borrow().len()),
-                (_, Some(s)) => format!("{:?}", s.diagnostic().to_string()),
-                _ => "uninitialized".to_owned(),
-            },
-        };
-        text.push_str(&format!("{name}: {desc}\n"));
-    }
-    if path == "-" {
-        bu_io::stdout(|out| out.write_all(text.as_bytes())).map_err(|e| bu_diag::file_error(&e))?;
-    } else {
-        fs::write(path, text).map_err(|e| {
-            format!(
-                "{}: {}",
-                path.as_bytes().diagnostic(),
-                bu_diag::file_error(&e)
-            )
-        })?;
-    }
-    Ok(())
-}
-
-// Keep quoted strings, escaped quotes and comments out of source-level
-// warnings and brace counting. Spans retain the original spelling.
-fn spans(mut line: &str) -> impl Iterator<Item = &str> {
-    std::iter::from_fn(move || {
-        line = line.trim_ascii_start();
-        let first = line.chars().next()?;
-        let mut end = first.len_utf8();
-        if first == '#' {
-            return None;
-        }
-        if first == '"' {
-            let mut escaped = false;
-            for ch in line[1..].chars() {
-                end += ch.len_utf8();
-                if !escaped && ch == '"' {
-                    break;
-                }
-                escaped = !escaped && ch == '\\';
-            }
-        } else if first.is_ascii_alphanumeric() || first == '_' {
-            end = line
-                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .unwrap_or(line.len());
-        }
-        let (word, rest) = line.split_at(end);
-        line = rest;
-        Some(word)
-    })
-}
-
-fn lint_source(name: &str, src: &str, mode: &str) -> Result<(), String> {
-    let mut seen = HashSet::new();
-    for (line, text) in src.lines().enumerate() {
-        for token in spans(text) {
-            let problem = match token {
-                "function" | "nextfile" | "getline" | "delete" if mode == "old" => {
-                    "not supported in old awk"
-                }
-                "BEGINFILE" | "ENDFILE" | "switch" | "gensub" | "patsplit" | "asort" | "asorti"
-                | "systime" | "strftime" | "mktime" | "typeof" | "isarray"
-                    if !matches!(mode, "invalid" | "no-ext") =>
-                {
-                    "a gawk extension"
-                }
-                _ => continue,
-            };
-            if seen.insert(token) {
-                let reason = format!("cmd. line:{}: \x60{token}' is {problem}", line + 1);
-                if mode == "fatal" {
-                    return Err(format!("fatal: {reason}"));
-                }
-                eprintln!("{name}: warning: {reason}");
-            }
-        }
-    }
-    Ok(())
-}
-
-fn messages(src: &str) -> String {
-    let mut result = String::new();
-    for (i, line) in src.lines().enumerate() {
-        let mut marked = false;
-        for token in spans(line) {
-            if marked && token.starts_with('"') {
-                result.push_str(&format!(
-                    "#: cmd. line:{}\nmsgid {token}\nmsgstr \"\"\n\n",
-                    i + 1
-                ));
-            }
-            marked = token == "_";
-        }
-    }
-    result
-}
-
-fn indent(src: &str) -> String {
-    let mut out = String::new();
-    let mut depth = 0_usize;
-    for line in src.lines() {
-        let line = line.trim_ascii();
-        let pad = depth.saturating_sub(usize::from(line.starts_with('}')));
-        if !line.is_empty() {
-            out.push_str(&"\t".repeat(pad));
-        }
-        out.push_str(line);
-        out.push('\n');
-        for token in spans(line) {
-            match token {
-                "{" => depth += 1,
-                "}" => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-        }
-    }
-    out
 }

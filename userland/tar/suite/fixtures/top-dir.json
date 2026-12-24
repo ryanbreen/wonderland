@@ -1,0 +1,22 @@
+{
+  "entries": [
+    {
+      "path": "d",
+      "kind": "directory",
+      "mode": "700"
+    },
+    {
+      "path": "d/a",
+      "kind": "file",
+      "mode": "600",
+      "text": "old\n"
+    },
+    {
+      "path": "d/other",
+      "kind": "file",
+      "mode": "600",
+      "text": "other\n",
+      "mtime": 500
+    }
+  ]
+}
