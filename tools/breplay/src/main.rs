@@ -290,6 +290,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "gawk" => matches!(
                 case.id.as_str(),
                 "shell" | "shell-name" | "environment-for-children" | "environment-removed"
+                    | "environment-blank" | "environment-default-path"
             ),
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(
