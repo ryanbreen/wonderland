@@ -408,7 +408,10 @@ impl Connection {
         let mut spare = Vec::new();
         while let Some(duplex) = own.as_mut().filter(|own| !own.writes) {
             if duplex.queue.is_empty() {
-                duplex.queue = spare;
+                // Keep the larger buffer for the next time.
+                if spare.capacity() > duplex.queue.capacity() {
+                    duplex.queue = spare;
+                }
                 return std::mem::take(&mut duplex.crowded);
             }
             let mut out = std::mem::replace(&mut duplex.queue, spare);

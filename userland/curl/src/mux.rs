@@ -536,8 +536,9 @@ pub(crate) struct Handle {
     out: Vec<u8>,
     at: usize,
 }
-/// How much of a body goes out in one step.
-const PART: usize = 1 << 16;
+/// How much of a body goes out in one step, so that the server works while the
+/// next one is encrypted. What is little more goes with it.
+const PART: usize = 1 << 14;
 impl Handle {
     pub(crate) fn protocol(&self) -> &'static str {
         if self.three {
@@ -600,20 +601,20 @@ impl Handle {
         };
         let mut body = Cursor::new(body);
         while !body.over() {
-            let goes = self.hub.until(&self.view, Want::Both(id), |state| {
+            let room = self.hub.until(&self.view, Want::Both(id), |state| {
                 let core = &mut state.core;
                 match core.room(id) {
-                    _ if core.ready(id) || core.heard(id).1 => Some(Ok(false)),
+                    _ if core.ready(id) || core.heard(id).1 => Some(Ok(0)),
                     _ if state.lost.is_some() => None,
                     Some(0) => None,
-                    Some(_) => (!core.waits()).then_some(Ok(true)),
-                    None => Some(Ok(false)),
+                    Some(room) => (!core.waits()).then_some(Ok(room)),
+                    None => Some(Ok(0)),
                 }
             })?;
-            if !goes {
+            if room == 0 {
                 break;
             }
-            let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+            let count = pace.write(body.next(room)?, |data| Ok(self.part(id, data)))?;
             body.consume(count);
         }
         if body.over() {
@@ -628,7 +629,10 @@ impl Handle {
         let size = self.hub.now(|state| {
             let core = &mut state.core;
             let room = if core.waits() { None } else { core.room(id) };
-            let size = room.unwrap_or(0).min(PART).min(data.len());
+            let mut size = room.unwrap_or(0).min(data.len());
+            if size >= PART + PART / 2 {
+                size = PART;
+            }
             if size > 0 {
                 core.part(id, &data[..size]);
             }
@@ -650,7 +654,7 @@ impl Handle {
         let wants = self.hub.now(|state| {
             let core = &mut state.core;
             let goes = state.lost.is_none() && !core.waits();
-            core.room(id).map(|room| room > 0 && goes)
+            core.room(id).map(|room| if goes { room } else { 0 })
         });
         match wants {
             // The server needs no more of it.
@@ -658,10 +662,10 @@ impl Handle {
                 self.cut = true;
                 return Ok(());
             }
-            Some(false) => {}
-            Some(true) => {
+            Some(0) => {}
+            Some(room) => {
                 let Rest { body, pace } = &mut rest;
-                let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+                let count = pace.write(body.next(room)?, |data| Ok(self.part(id, data)))?;
                 body.consume(count);
             }
         }

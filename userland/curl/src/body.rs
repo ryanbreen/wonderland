@@ -26,14 +26,25 @@ pub(crate) struct Body {
 enum Source {
     Held(Arc<Vec<u8>>),
     File(Arc<File>),
+    /// One after the other.
+    Parts(Arc<Vec<Body>>),
+}
+impl Default for Body {
+    fn default() -> Self {
+        Vec::new().into()
+    }
 }
 impl From<Vec<u8>> for Body {
     fn from(bytes: Vec<u8>) -> Self {
-        let size = bytes.len() as u64;
+        Arc::new(bytes).into()
+    }
+}
+impl From<Arc<Vec<u8>>> for Body {
+    fn from(bytes: Arc<Vec<u8>>) -> Self {
         Self {
-            source: Source::Held(Arc::new(bytes)),
+            size: bytes.len() as u64,
+            source: Source::Held(bytes),
             start: 0,
-            size,
         }
     }
 }
@@ -52,6 +63,19 @@ impl Body {
         file.read_to_end(&mut bytes)?;
         Ok(bytes.into())
     }
+    /// One after the other.
+    pub(crate) fn join(parts: Vec<Body>) -> Self {
+        // Those in memory can as well be one.
+        if !parts.iter().any(Self::lies) {
+            let held: Vec<_> = parts.iter().map(Self::held).collect();
+            return held.concat().into();
+        }
+        Self {
+            size: parts.iter().map(Self::len).sum(),
+            source: Source::Parts(Arc::new(parts)),
+            start: 0,
+        }
+    }
     pub(crate) fn len(&self) -> u64 {
         self.size
     }
@@ -67,27 +91,33 @@ impl Body {
             size: self.size - count,
         }
     }
-    /// Whether the bytes are in a file.
+    /// Whether bytes are in a file.
     pub(crate) fn lies(&self) -> bool {
-        matches!(self.source, Source::File(_))
+        !matches!(self.source, Source::Held(_))
+    }
+    /// The bytes that are in memory.
+    pub(crate) fn held(&self) -> &[u8] {
+        match &self.source {
+            Source::Held(bytes) => &bytes[self.start as usize..],
+            _ => &[],
+        }
     }
     /// The file that has the bytes, unless they are in memory.
     pub(crate) fn place(&self) -> Option<Metadata> {
         match &self.source {
-            Source::Held(_) => None,
+            Source::Held(_) | Source::Parts(_) => None,
             Source::File(file) => file.metadata().ok(),
         }
     }
     /// All of the bytes, in memory.
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {
-        let file = match &self.source {
-            Source::Held(bytes) => return Ok(Cow::Borrowed(&bytes[self.start as usize..])),
-            Source::File(file) => file,
-        };
+        if !self.lies() {
+            return Ok(Cow::Borrowed(self.held()));
+        }
         let mut all = vec![0; usize::try_from(self.size).map_err(|_| super::BAD)?];
         let mut got = 0;
         while got < all.len() {
-            let some = self.take(file, got as u64, &mut all[got..]);
+            let some = self.take(got as u64, &mut all[got..]);
             got += some.map_err(|error| short(&error).unwrap_or(super::BAD))?;
         }
         Ok(Cow::Owned(all))
@@ -106,29 +136,74 @@ impl Body {
                 let from = (self.start + at.min(self.size)) as usize;
                 Ok(&bytes[from..from + left])
             }
-            Source::File(file) => {
-                room.resize(left.min(PIECE), 0);
+            Source::File(_) | Source::Parts(_) => {
+                room.resize(left, 0);
                 if left > 0 {
-                    let got = self.take(file, at, room)?;
+                    let got = self.take(at, room)?;
                     room.truncate(got);
                 }
                 Ok(room)
             }
         }
     }
-    /// Read some of the bytes of the file.
-    fn take(&self, file: &File, at: u64, room: &mut [u8]) -> io::Result<usize> {
+    /// Copy some of the bytes, as far as there is room.
+    fn take(&self, at: u64, room: &mut [u8]) -> io::Result<usize> {
+        let file = match &self.source {
+            Source::Held(_) => return (&self.held()[at as usize..]).read(room),
+            Source::File(file) => file,
+            Source::Parts(parts) => return self.gather(parts, at, room),
+        };
         loop {
             match file.read_at(room, self.start + at) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Ok(count @ 1..) => return Ok(count),
                 // The file lost them since the transfer began.
                 Ok(0) | Err(_) => {
-                    let size = self.size;
-                    return Err(io::Error::other(Short { got: at, size }));
+                    return Err(io::Error::other(Short {
+                        got: at,
+                        size: self.size,
+                        form: false,
+                    }));
                 }
             }
         }
+    }
+}
+
+impl Body {
+    /// Take from each part that begins before the room is full.
+    fn gather(&self, parts: &[Body], at: u64, room: &mut [u8]) -> io::Result<usize> {
+        let mut skip = self.start + at;
+        let mut got = 0;
+        for part in parts {
+            if skip >= part.size {
+                skip -= part.size;
+                continue;
+            }
+            while skip < part.size && got < room.len() {
+                let end = room.len().min(got + (part.size - skip) as usize);
+                match part.take(skip, &mut room[got..end]) {
+                    Ok(count) => {
+                        got += count;
+                        skip += count as u64;
+                    }
+                    // What came before it goes out first.
+                    Err(_) if got > 0 => return Ok(got),
+                    Err(error) => {
+                        // As in the original, the rest of the form counts too.
+                        let cut = error.get_ref().and_then(|e| e.downcast_ref::<Short>());
+                        let lost = cut.map_or(0, |cut| cut.size - cut.got);
+                        return Err(io::Error::other(Short {
+                            got: self.size - lost,
+                            size: self.size,
+                            form: true,
+                        }));
+                    }
+                }
+            }
+            skip = 0;
+        }
+        Ok(got)
     }
 }
 
@@ -155,13 +230,15 @@ impl Cursor {
     pub(crate) fn over(&self) -> bool {
         self.left() == 0
     }
-    /// The next bytes, and none only at the end.
-    pub(crate) fn next(&mut self) -> io::Result<&[u8]> {
+    /// The next bytes, and none only at the end. There is room for `most`, so a
+    /// file is read in parts that go out whole.
+    pub(crate) fn next(&mut self, most: usize) -> io::Result<&[u8]> {
         if !self.body.lies() {
             return self.body.piece(self.at, usize::MAX, &mut self.room);
         }
         if self.used == self.room.len() {
-            self.body.piece(self.at, PIECE, &mut self.room)?;
+            let most = most.min(2 * PIECE);
+            self.body.piece(self.at, most, &mut self.room)?;
             self.used = 0;
         }
         Ok(&self.room[self.used..])
@@ -177,13 +254,15 @@ impl Cursor {
 struct Short {
     got: u64,
     size: u64,
+    form: bool,
 }
 impl fmt::Display for Short {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let Self { got, size } = self;
+        let Self { got, size, form } = self;
+        let what = if *form { "mime read" } else { "read function" };
         write!(
             f,
-            "client read function EOF fail, only {got}/{size} of needed bytes read"
+            "client {what} EOF fail, only {got}/{size} of needed bytes read"
         )
     }
 }
@@ -203,20 +282,31 @@ fn files() {
     assert!(body.lies());
     assert_eq!(&*body.whole().unwrap(), &bytes);
     // Another request starts again, and -C leaves bytes out.
+    let text = |text: &str| Body::from(text.as_bytes().to_vec());
+    let form = Body::join(vec![
+        text("begin"),
+        Body::join(vec![body.clone(), text("middle")]),
+        body.after(70_000),
+        text("end"),
+    ]);
+    let formed = [b"begin", &bytes[..], b"middle", &bytes[70_000..], b"end"].concat();
+    assert_eq!(&*form.whole().unwrap(), &formed);
     for (body, bytes) in [
         (body.clone(), &bytes[..]),
         (body.after(70_000), &bytes[70_000..]),
+        (form.clone(), &formed[..]),
+        (form.after(1_200_000), &formed[1_200_000..]),
     ] {
         let mut cursor = Cursor::new(body);
         let mut out: Vec<u8> = Vec::new();
         while !cursor.over() {
-            let piece = cursor.next().unwrap();
+            let piece = cursor.next(PIECE).unwrap();
             let count = piece.len().min(40_000);
             out.extend(&piece[..count]);
             cursor.consume(count);
         }
         assert!(out == bytes);
-        assert!(cursor.next().unwrap().is_empty());
+        assert!(cursor.next(PIECE).unwrap().is_empty());
     }
     assert!(body.after(u64::MAX).is_empty());
     // What is still there goes out, and then the transfer ends.
@@ -226,6 +316,9 @@ fn files() {
     let mut room = Vec::new();
     assert_eq!(body.piece(0, PIECE, &mut room).unwrap(), &bytes[..1000]);
     let error = body.piece(1000, PIECE, &mut room).unwrap_err();
+    assert_eq!(short(&error).map(|error| error.0), Some(26));
+    assert_eq!(form.piece(0, PIECE, &mut room).unwrap(), &formed[..1005]);
+    let error = form.piece(1005, PIECE, &mut room).unwrap_err();
     assert_eq!(short(&error).map(|error| error.0), Some(26));
     assert_eq!(body.whole().map_err(|error| error.0), Err(26));
 }
