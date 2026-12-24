@@ -256,12 +256,14 @@ impl Tags {
     }
     /// The tags that give a caller more than no tag at all, on or off. Their
     /// opposites give less.
-    const MORE: [(Tag, bool); 5] = [
+    const MORE: [(Tag, bool); 7] = [
         (Tag::Setenv, true),
         (Tag::Noexec, false),
         (Tag::Passwd, false),
         (Tag::Mail, false),
         (Tag::Follow, true),
+        (Tag::LogInput, false),
+        (Tag::LogOutput, false),
     ];
     /// Forget what gives a caller more.
     pub(crate) fn tighten(&mut self) {
@@ -468,6 +470,19 @@ impl<'a> Grant<'a> {
     /// Whether the command may not run other commands.
     pub fn noexec(&self, defaults: &Defaults) -> bool {
         self.tag(Tag::Noexec).unwrap_or(defaults.noexec)
+    }
+    /// The streams that go into a log, in the order of `Defaults::logs`.
+    pub fn logs(&self, defaults: &Defaults) -> [bool; 5] {
+        let [stdin, stdout, stderr, ttyin, ttyout] = defaults.logs;
+        let input = |own| self.tag(Tag::LogInput).unwrap_or(own);
+        let output = |own| self.tag(Tag::LogOutput).unwrap_or(own);
+        [
+            input(stdin),
+            output(stdout),
+            output(stderr),
+            input(ttyin),
+            output(ttyout),
+        ]
     }
     /// Take the tag for mail into the settings.
     pub fn mail(&self, defaults: &mut Defaults) {

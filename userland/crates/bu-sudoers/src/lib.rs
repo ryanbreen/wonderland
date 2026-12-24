@@ -18,8 +18,8 @@ mod rules;
 
 pub use date::shown as date;
 pub use defaults::{
-    descriptor, escaped, listed, seconds, written, Defaults, Descriptor, Entry, Lecture, Listing,
-    Remember, Scope, Setting,
+    descriptor, escaped, listed, prompt, seconds, written, Defaults, Descriptor, Entry, Lecture,
+    Listing, Remember, Scope, Setting,
 };
 pub use editor::Editor;
 pub use load::{bounded, installed, load, trusted, File, POLICY};

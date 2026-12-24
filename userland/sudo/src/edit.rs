@@ -302,14 +302,9 @@ impl Work<'_> {
         let _ = self.with(As::Caller, || fs::remove_file(copy));
     }
 
-    /// Run the editor on the copies, as the caller, and wait for it.
-    fn run(
-        &self,
-        editor: &Editor,
-        drafts: &[Draft],
-        start: &Start,
-        close: &dyn Fn() -> Result<(), u8>,
-    ) -> io::Result<wait::Outcome> {
+    /// Run the editor on the copies, as the caller, and wait for it. A log also
+    /// has what goes over the terminal, so the editor gets one of its own then.
+    fn run(&self, editor: &Editor, drafts: &[Draft], start: &Start) -> io::Result<job::Outcome> {
         let mut args = editor.args.clone();
         args.extend(drafts.iter().map(|draft| draft.copy.clone().into()));
         let start = Start {
@@ -320,11 +315,13 @@ impl Work<'_> {
             env: std::env::vars_os().collect(),
             ..*start
         };
-        let run = || match close() {
-            Ok(()) => start.run(Session::Same),
-            Err(status) => status,
-        };
-        wait::stand_by(run, start.timeout)
+        match job::terminal().filter(|_| start.tape.is_some()) {
+            Some(tty) => job::follow(&start, tty, true),
+            None => {
+                let run = |taps| start.run(Session::Taped(taps));
+                wait::stand_by(run, start.timeout, start.tape)
+            }
+        }
     }
 
     /// Write a copy back if the editor changed it, and if it is `whole`. The
@@ -674,6 +671,23 @@ impl Call<'_> {
         ]
         .concat();
         self.record(&target, whole.as_ref(), command);
+        self.close()?;
+        let words = [
+            &[editor.name.clone()],
+            &editor.args[..],
+            &["--".into()],
+            &files[..],
+        ]
+        .concat();
+        let env: launch::Env = std::env::vars_os().collect();
+        let scene = tape::Scene {
+            target: &target,
+            group: whole.as_ref(),
+            path: &editor.path,
+            words: &words,
+            env: &env,
+        };
+        let tape = self.tape(db, &permit, &scene)?;
         self.allowed()?;
 
         let mut drafts = Vec::new();
@@ -702,10 +716,12 @@ impl Call<'_> {
             greet: None,
             noexec: permit.noexec,
             shell_scripts: true,
+            tape: tape.as_ref(),
             ended: None,
         };
-        let ran = work.run(&editor, &drafts, &start, &|| self.close());
-        let wait::Outcome { end, told, late } = ran.map_err(|e| {
+        let ran = work.run(&editor, &drafts, &start);
+        self.untape(tape.as_deref());
+        let job::Outcome { end, told, late } = ran.map_err(|e| {
             let status = fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()]);
             // The editor may have saved something before that.
             for draft in &drafts {

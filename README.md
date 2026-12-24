@@ -90,7 +90,7 @@ the project's test tools and shared libraries.
 | **sysstat**<br>performance history | 8 | `iostat mpstat pidstat sa1 sa2 sadc sadf sar` |
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | `chage chfn chgpasswd chpasswd chsh expiry faillog getsubids gpasswd groupadd groupdel groupmems groupmod grpck grpconv grpunconv lastlog logoutd newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw` |
 | **adduser** | 4 | `addgroup adduser delgroup deluser` |
-| **sudo** | 3 | `sudo sudoedit visudo` |
+| **sudo** | 4 | `sudo sudoedit sudoreplay visudo` |
 | **cron** | 2 | `cron crontab` |
 | **cronie** | 2 | `crond cronnext` |
 | **anacron** | 1 | `anacron` |
@@ -195,7 +195,8 @@ Some of these names are large programs in their own right:
   codecs written here, and `zstd` trains dictionaries.
 - **`m4`** saves and reloads frozen state, **`bc`** calculates to any number of digits, and
   **`sudo`** follows a sudoers policy that `visudo` checks before it installs it.
-  `sudoedit` runs your editor without the other user's rights.
+  `sudoedit` runs your editor without the other user's rights, and `sudoreplay` plays the
+  sessions that the policy has `sudo` log.
 
 And some facts about the whole:
 

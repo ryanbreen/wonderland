@@ -1,0 +1,611 @@
+{
+  "format": 1,
+  "program": "sudoreplay",
+  "binary": "sudoreplay",
+  "cases": [
+    {
+      "id": "list",
+      "argv": [
+        "-d",
+        "logs",
+        "-l"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-user",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "al"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-long",
+      "argv": [
+        "--list",
+        "--directory=logs",
+        "u",
+        "bo"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-and",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "al",
+        "runas",
+        "bo"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-or",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "bo",
+        "or",
+        "runas",
+        "bo",
+        "user",
+        "al"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-group",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "!",
+        "(",
+        "user",
+        "bo",
+        "or",
+        "com",
+        "cat$",
+        ")"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-command",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "command",
+        "^/bin/(ls|cat) *-?l?"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-place",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "cwd",
+        "/srv/ab",
+        "group",
+        "web",
+        "host",
+        "box"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-terminal",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "tty",
+        "/dev/tty1"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-from",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "fromdate",
+        "2001-09-10"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-to",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "todate",
+        "10:02 am 9/17/2009"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-to-before",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "todate",
+        "2009-09-17 10:00:59"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-none",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "cy"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-no-directory",
+      "argv": [
+        "-d",
+        "none",
+        "-l"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-unknown",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "users",
+        "al"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-ambiguous",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "t",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-no-value",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-open",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "(",
+        "user",
+        "al"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-closed",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "al",
+        ")"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-or",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "user",
+        "al",
+        "or"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-not",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "!"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-date",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "fromdate",
+        "never"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "term-pattern",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "command",
+        "l[s"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-m",
+        "0",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-long",
+      "argv": [
+        "--directory=logs",
+        "--non-interactive",
+        "--max-wait=0",
+        "--speed=2",
+        "--no-resize",
+        "--suspend-wait",
+        "000002"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-filter",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-m",
+        "0",
+        "-f",
+        "ttyin,stdout",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-capped",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-m",
+        ".1",
+        "-s",
+        "2",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-offset",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "000001@6.9"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-stopped",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "000002"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "play-path",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-f",
+        "stdin",
+        "alan/00/0A"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "no-id",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "000009"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "bad-filter",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-f",
+        "x,stdout",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "bad-wait",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-m",
+        "x",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "bad-speed",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-s",
+        "x",
+        "000001"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "bad-offset",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "000001@x"
+      ],
+      "source": "gnu",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "speed-0",
+      "argv": [
+        "-d",
+        "logs",
+        "-n",
+        "-s",
+        "0",
+        "000001"
+      ],
+      "source": "manual",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "list-terminal-name",
+      "argv": [
+        "-d",
+        "logs",
+        "-l",
+        "tty",
+        "tty1"
+      ],
+      "source": "manual",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "no-operand",
+      "argv": [
+        "-d",
+        "logs"
+      ],
+      "source": "manual",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    },
+    {
+      "id": "two-operands",
+      "argv": [
+        "-d",
+        "logs",
+        "000001",
+        "000002"
+      ],
+      "source": "manual",
+      "fixture": "logs",
+      "env": {
+        "TZ": "UTC"
+      }
+    }
+  ]
+}

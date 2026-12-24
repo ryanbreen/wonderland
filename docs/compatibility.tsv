@@ -470,6 +470,7 @@ stty	GNU Coreutils	9.7	coreutils 9.7-3	72	https://ftp.gnu.org/gnu/coreutils/	unk
 su	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	1	macos 1 (unknown)	2.41.5	util-linux 2.41.5-0+deb13u1	same
 sudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	17	https://www.sudo.ws/releases/stable/	unknown	1	macos 1 (unknown)	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
 sudoedit	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	15	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
+sudoreplay	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	39	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
 sulogin	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	macos 1 (unknown)	2.41.5	util-linux 2.41.5-0+deb13u1	same
 sum	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 swaplabel	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	25	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same

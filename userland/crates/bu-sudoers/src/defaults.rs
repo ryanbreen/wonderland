@@ -4,6 +4,7 @@ use super::{
     rules::{Host, Item, What, Who},
     Kind,
 };
+use bu_regex::Regex;
 use bu_sys::shell::Limit;
 
 /// The form of a setting.
@@ -57,7 +58,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("closefrom_override", Flag, Care::Done),
     ("cmddenial_message", Fixed, Care::Comfort),
     ("command_timeout", Value, Care::Done),
-    ("compress_io", Flag, Care::Same),
+    ("compress_io", Flag, Care::Comfort),
     ("editor", FixedPath, Care::Done),
     ("env_check", List, Care::Done),
     ("env_delete", List, Care::Done),
@@ -73,7 +74,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("group_plugin", Fixed, Care::Stop),
     ("ignore_audit_errors", Flag, Care::Same),
     ("ignore_dot", Flag, Care::Done),
-    ("ignore_iolog_errors", Flag, Care::Same),
+    ("ignore_iolog_errors", Flag, Care::Done),
     ("ignore_local_sudoers", Flag, Care::Same),
     ("ignore_logfile_errors", Flag, Care::Done),
     ("ignore_unknown_defaults", Flag, Care::Comfort),
@@ -83,12 +84,12 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("intercept_authenticate", Flag, Care::Same),
     ("intercept_type", Fixed, Care::Same),
     ("intercept_verify", Flag, Care::Same),
-    ("iolog_dir", FixedPath, Care::Same),
-    ("iolog_file", Fixed, Care::Same),
-    ("iolog_flush", Flag, Care::Same),
-    ("iolog_group", Value, Care::Same),
-    ("iolog_mode", Fixed, Care::Same),
-    ("iolog_user", Value, Care::Same),
+    ("iolog_dir", FixedPath, Care::Comfort),
+    ("iolog_file", Fixed, Care::Comfort),
+    ("iolog_flush", Flag, Care::Comfort),
+    ("iolog_group", Value, Care::Comfort),
+    ("iolog_mode", Fixed, Care::Comfort),
+    ("iolog_user", Value, Care::Comfort),
     ("lecture", Choice, Care::Comfort),
     ("lecture_file", Path, Care::Comfort),
     ("lecture_status_dir", FixedPath, Care::Comfort),
@@ -99,9 +100,9 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("log_exit_status", Flag, Care::Done),
     ("log_format", Fixed, Care::Skip),
     ("log_host", Flag, Care::Comfort),
-    ("log_input", Flag, Care::Stop),
-    ("log_output", Flag, Care::Stop),
-    ("log_passwords", Flag, Care::Same),
+    ("log_input", Flag, Care::Done),
+    ("log_output", Flag, Care::Done),
+    ("log_passwords", Flag, Care::Done),
     ("log_server_cabundle", Path, Care::Same),
     ("log_server_keepalive", Flag, Care::Same),
     ("log_server_peer_cert", Path, Care::Same),
@@ -109,12 +110,12 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("log_server_timeout", Value, Care::Same),
     ("log_server_verify", Flag, Care::Same),
     ("log_servers", List, Care::Stop),
-    ("log_stderr", Flag, Care::Stop),
-    ("log_stdin", Flag, Care::Stop),
-    ("log_stdout", Flag, Care::Stop),
+    ("log_stderr", Flag, Care::Done),
+    ("log_stdin", Flag, Care::Done),
+    ("log_stdout", Flag, Care::Done),
     ("log_subcmds", Flag, Care::Stop),
-    ("log_ttyin", Flag, Care::Stop),
-    ("log_ttyout", Flag, Care::Stop),
+    ("log_ttyin", Flag, Care::Done),
+    ("log_ttyout", Flag, Care::Done),
     ("log_year", Flag, Care::Comfort),
     ("logfile", Path, Care::Done),
     ("loglinelen", Value, Care::Comfort),
@@ -131,7 +132,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("mailsub", Fixed, Care::Comfort),
     ("mailto", Value, Care::Comfort),
     ("match_group_by_gid", Flag, Care::Same),
-    ("maxseq", Fixed, Care::Same),
+    ("maxseq", Fixed, Care::Comfort),
     ("netgroup_tuple", Flag, Care::Same),
     ("noexec", Flag, Care::Done),
     ("noninteractive_auth", Flag, Care::Same),
@@ -146,7 +147,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("pam_silent", Flag, Care::Same),
     ("passprompt", Fixed, Care::Comfort),
     ("passprompt_override", Flag, Care::Same),
-    ("passprompt_regex", List, Care::Same),
+    ("passprompt_regex", List, Care::Done),
     ("passwd_timeout", Value, Care::Done),
     ("passwd_tries", Fixed, Care::Done),
     ("path_info", Flag, Care::Done),
@@ -226,6 +227,15 @@ const LOOSE: &[(&str, bool)] = &[
     ("env_editor", true),
     ("env_reset", false),
     ("exempt_group", true),
+    ("log_input", false),
+    ("log_output", false),
+    // One of these left out logs a password that was to have no place there.
+    ("log_passwords", true),
+    ("log_stderr", false),
+    ("log_stdin", false),
+    ("log_stdout", false),
+    ("log_ttyin", false),
+    ("log_ttyout", false),
     ("noexec", false),
     ("preserve_groups", true),
     ("requiretty", false),
@@ -258,6 +268,9 @@ pub(super) struct Fault {
     pub kind: Kind,
     pub why: String,
 }
+
+/// `ZZZZZZ` with 36 digits, the highest number that the name of a log has.
+const MAXSEQ: u64 = 36u64.pow(6) - 1;
 
 /// The variables that a reset environment keeps without an `env_keep`.
 const KEEP: &[&str] = &[
@@ -461,6 +474,28 @@ pub struct Defaults {
     pub loglinelen: usize,
     /// Whether the records also say how a command ended.
     pub log_exit_status: bool,
+    /// The streams of a command that go into a log of the session: its standard
+    /// input, output, and error, where they are no terminal, and what it reads
+    /// from the terminal and writes there.
+    pub logs: [bool; 5],
+    /// Where the logs go: a directory, and the name below it.
+    pub iolog_dir: Vec<u8>,
+    pub iolog_file: Vec<u8>,
+    /// Who gets them, where that is not root.
+    pub iolog_user: Option<Vec<u8>>,
+    pub iolog_group: Option<Vec<u8>>,
+    pub iolog_mode: u32,
+    /// Whether each event is written at once.
+    pub iolog_flush: bool,
+    pub compress_io: bool,
+    /// The highest number of a log.
+    pub maxseq: u64,
+    /// Whether commands also run when their log cannot be written.
+    pub ignore_iolog_errors: bool,
+    /// Whether passwords that a command asks for get into the log. Otherwise
+    /// these expressions tell what asks for one.
+    pub log_passwords: bool,
+    pub passprompt_regex: Vec<Vec<u8>>,
     /// The facility for messages to syslogd, if it gets any.
     pub syslog: Option<u8>,
     /// The priorities of what is allowed and of what is refused. Without one,
@@ -592,6 +627,18 @@ impl Default for Defaults {
             log_year: false,
             loglinelen: 80,
             log_exit_status: false,
+            logs: [false; 5],
+            iolog_dir: b"/var/log/sudo-io".to_vec(),
+            iolog_file: b"%{seq}".to_vec(),
+            iolog_user: None,
+            iolog_group: None,
+            iolog_mode: 0o600,
+            iolog_flush: false,
+            compress_io: true,
+            maxseq: MAXSEQ,
+            ignore_iolog_errors: false,
+            log_passwords: true,
+            passprompt_regex: names(&["[Pp]assword[: ]*"]),
             // authpriv, notice, and alert.
             syslog: Some(10),
             syslog_goodpri: Some(5),
@@ -779,6 +826,13 @@ impl Defaults {
                 Ok(())
             }
             List => {
+                if let Some(value) = value.filter(|_| name == "passprompt_regex") {
+                    for word in words(value) {
+                        let shown = String::from_utf8_lossy(word);
+                        let failed = |e| bad(format!("invalid regular expression \"{shown}\": {e}"));
+                        prompt(word).map_err(failed)?;
+                    }
+                }
                 self.words(name, setting.value.as_ref());
                 Ok(())
             }
@@ -795,7 +849,21 @@ impl Defaults {
     }
 
     fn switch(&mut self, name: &str, on: bool) {
+        let [stdin, stdout, stderr, ttyin, ttyout] = &mut self.logs;
         *match name {
+            "log_input" => {
+                (*stdin, *ttyin) = (on, on);
+                return;
+            }
+            "log_output" => {
+                (*stdout, *stderr, *ttyout) = (on, on, on);
+                return;
+            }
+            "log_stderr" => stderr,
+            "log_stdin" => stdin,
+            "log_stdout" => stdout,
+            "log_ttyin" => ttyin,
+            "log_ttyout" => ttyout,
             "tty_tickets" => {
                 // The older name for two of the types.
                 self.timestamp_type = if on {
@@ -810,17 +878,21 @@ impl Defaults {
             "case_insensitive_group" => &mut self.case_insensitive_group,
             "case_insensitive_user" => &mut self.case_insensitive_user,
             "closefrom_override" => &mut self.closefrom_override,
+            "compress_io" => &mut self.compress_io,
             "env_editor" => &mut self.env_editor,
             "env_reset" => &mut self.env_reset,
             "fqdn" => &mut self.fqdn,
             "ignore_dot" => &mut self.ignore_dot,
+            "ignore_iolog_errors" => &mut self.ignore_iolog_errors,
             "ignore_logfile_errors" => &mut self.ignore_logfile_errors,
             "ignore_unknown_defaults" => &mut self.ignore_unknown_defaults,
             "insults" => &mut self.insults,
+            "iolog_flush" => &mut self.iolog_flush,
             "log_allowed" => &mut self.log_allowed,
             "log_denied" => &mut self.log_denied,
             "log_exit_status" => &mut self.log_exit_status,
             "log_host" => &mut self.log_host,
+            "log_passwords" => &mut self.log_passwords,
             "log_year" => &mut self.log_year,
             "mail_all_cmnds" => &mut self.mail_all_cmnds,
             "mail_always" => &mut self.mail_always,
@@ -857,15 +929,13 @@ impl Defaults {
         let list = match name {
             "env_keep" => &mut self.env_keep,
             "env_check" => &mut self.env_check,
+            "passprompt_regex" => &mut self.passprompt_regex,
             _ => &mut self.env_delete,
         };
         let Some((operator, value)) = value else {
             return list.clear();
         };
-        let names = value
-            .split(|b| b.is_ascii_whitespace())
-            .filter(|name| !name.is_empty())
-            .map(<[u8]>::to_vec);
+        let names = words(value).map(<[u8]>::to_vec);
         match operator {
             Operator::Set => *list = names.collect(),
             Operator::Add => list.extend(names),
@@ -923,6 +993,11 @@ impl Defaults {
                     _ => return None,
                 }
             }
+            "iolog_dir" => self.iolog_dir = own()?,
+            "iolog_file" => self.iolog_file = own().filter(|name| !name.is_empty())?,
+            "iolog_group" => self.iolog_group = own(),
+            "iolog_mode" => self.iolog_mode = octal(text?, 0o7777)?,
+            "iolog_user" => self.iolog_user = own(),
             "lecture" => {
                 self.lecture = match text? {
                     "" | "never" if none => Lecture::Never,
@@ -944,6 +1019,10 @@ impl Defaults {
             "mailfrom" => self.mailfrom = own(),
             "mailsub" => self.mailsub = own()?,
             "mailto" => self.mailto = own(),
+            "maxseq" => {
+                let number = whole().filter(|n| *n > 0)?;
+                self.maxseq = MAXSEQ.min(number as u64);
+            }
             "passprompt" => self.passprompt = own(),
             "passwd_timeout" => {
                 // A day is as good as no end, and more could not be added to a time.
@@ -991,11 +1070,8 @@ impl Defaults {
             }
             "umask" if none => (self.umask, self.umask_set) = (None, true),
             "umask" => {
-                let octal = u32::from_str_radix(text?, 8).ok();
-                let octal =
-                    octal.filter(|n| *n <= 0o777 && !text.is_some_and(|t| t.starts_with('+')))?;
                 // As in the original, 0777 says the same as !umask.
-                self.umask = Some(octal).filter(|mask| *mask != 0o777);
+                self.umask = Some(octal(text?, 0o777)?).filter(|mask| *mask != 0o777);
                 self.umask_set = true;
             }
             "verifypw" => self.verifypw = listing(Listing::All)?,
@@ -1023,6 +1099,29 @@ impl Defaults {
     pub fn keeps(&self, name: &[u8], value: &[u8]) -> bool {
         listed(self.env_keep.iter().map(Vec::as_slice), name, value)
     }
+}
+
+fn words(value: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let words = value.split(|b| b.is_ascii_whitespace());
+    words.filter(|word| !word.is_empty())
+}
+fn octal(text: &str, most: u32) -> Option<u32> {
+    let number = u32::from_str_radix(text, 8).ok();
+    number.filter(|number| *number <= most && !text.starts_with('+'))
+}
+
+/// An expression of `passprompt_regex`. `(?i)` in front of it leaves the case of
+/// letters out of it.
+pub fn prompt(text: &[u8]) -> Result<Regex, String> {
+    let folded = text.strip_prefix(b"(?i)");
+    let options = bu_regex::Options {
+        icase: folded.is_some(),
+        ..bu_regex::Options::default()
+    };
+    if text.len() > 1024 {
+        return Err("too long".into());
+    }
+    Regex::new_bytes(folded.unwrap_or(text), options).map_err(|e| e.to_string())
 }
 
 /// A number for `closefrom` or -C. A command always gets the standard streams.

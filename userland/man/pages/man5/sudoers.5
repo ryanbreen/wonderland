@@ -22,7 +22,7 @@ The machines that the rule is for, so that several can share one policy: a list 
 .IP
 sudo does not ask a name server for the full name of the machine, as the original does. When /etc/hosts does not have it, a name with a period that could be that of this machine is in doubt, such as db1.example.com and *.example.com on a machine that is called db1. sudo then judges the whole policy more than once: as if this machine had none of these names, and as if it had each full name that the policy tells apart. It runs a command only if the rules allow it each time. So ALL, !db1.example.com alone allows nothing on db1.
 .IP
-If different rules allow the command, what each of them asks for counts: PASSWD, NOEXEC, and the other tags that take something away, the shorter TIMEOUT, and the digests of each rule. Rules that name different directories with CWD allow nothing together. Of a Defaults entry for a name in doubt, only what takes something away counts: a flag such as noexec, authenticate, or !setenv, and a lower command_timeout. sudo \-l does not list a rule in doubt. sudo names each name in doubt at every call. To settle it, put the full name into /etc/hosts.
+If different rules allow the command, what each of them asks for counts: PASSWD, NOEXEC, and the other tags that take something away, the shorter TIMEOUT, and the digests of each rule. Rules that name different directories with CWD allow nothing together. Of a Defaults entry for a name in doubt, only what takes something away counts: a flag such as noexec, authenticate, or !setenv, and a lower command_timeout. sudo \-l does not list a rule in doubt. sudo names each name in doubt at every call. A policy that tells more than 4096 combinations of such names apart is not judged: sudo then refuses every command to which they matter. To settle all this, put the full name into /etc/hosts.
 .IP
 An IPv4 or IPv6 address is this machine when one of its network interfaces has that address, or is in the network of that address, as in 192.0.2.0 with the interface's own mask. ADDRESS/BITS and ADDRESS/MASK, such as 192.0.2.0/24, 192.0.2.0/255.255.255.0, and 2001:db8::/32, are networks, and match when an interface that is up has an address there. The loopback interface does not count. An address that is not correct, and a mask without any bits, are errors. The original takes them and then never matches, or always. With sudo \-l \-h, the addresses are still those of this machine, as in the original.
 .TP
@@ -45,7 +45,9 @@ NOEXEC keeps the command from starting other programs, and EXEC does not. The sy
 .IP
 FOLLOW lets sudoedit edit a file through a symbolic link, and NOFOLLOW does not. MAIL mails a record of each call that the rule decides, as mail_all_cmnds does, and NOMAIL mails none of them.
 .IP
-NOINTERCEPT, NOLOG_INPUT, and NOLOG_OUTPUT are accepted and change nothing, because sudo here neither intercepts nor records what a command does.
+LOG_INPUT logs what the command reads, and LOG_OUTPUT what it writes, as SESSION LOGS says. They take the place of the settings log_input and log_output and of those for single streams. NOLOG_INPUT and NOLOG_OUTPUT log nothing of the kind.
+.IP
+NOINTERCEPT is accepted and changes nothing, because sudo here does not intercept what a command starts.
 .TP
 .B COMMAND
 One of the following:
@@ -339,7 +341,51 @@ Let visudo use the editor that the environment names. On by default.
 .B ignore_unknown_defaults
 Say nothing about settings that this page does not know. Off by default.
 .PP
-The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of input and output logs, of log servers, and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: always_query_group_plugin, compress_io, fast_glob, ignore_audit_errors, ignore_iolog_errors, ignore_local_sudoers, intercept_allow_setid, intercept_authenticate, intercept_type, intercept_verify, iolog_dir, iolog_file, iolog_flush, iolog_group, iolog_mode, iolog_user, limitprivs, log_passwords, log_server_cabundle, log_server_keepalive, log_server_peer_cert, log_server_peer_key, log_server_timeout, log_server_verify, long_otp_prompt, match_group_by_gid, maxseq, netgroup_tuple, noninteractive_auth, pam_acct_mgmt, pam_rhost, pam_ruser, pam_session, pam_setcred, pam_silent, passprompt_override, passprompt_regex, privs, selinux, use_loginclass, and use_netgroups.
+The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of log servers and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: always_query_group_plugin, fast_glob, ignore_audit_errors, ignore_local_sudoers, intercept_allow_setid, intercept_authenticate, intercept_type, intercept_verify, limitprivs, log_server_cabundle, log_server_keepalive, log_server_peer_cert, log_server_peer_key, log_server_timeout, log_server_verify, long_otp_prompt, match_group_by_gid, netgroup_tuple, noninteractive_auth, pam_acct_mgmt, pam_rhost, pam_ruser, pam_session, pam_setcred, pam_silent, passprompt_override, privs, selinux, use_loginclass, and use_netgroups.
+.SH SESSION LOGS
+sudo can keep what a command reads and writes, and when, in a directory for each command. sudoreplay(8) lists and plays these logs, and those of the original. The record of the command in the authentication log and in logfile gets the ID of its log as TSID.
+.PP
+sudo stays behind while a command is logged, as sudo(8) says under TERMINALS. A command in a terminal then runs on a new pseudo\-terminal, also with use_pty off. What it reads from or writes to a file or a pipe goes through sudo, and the command itself has a pipe there. When sudo cannot make a log, the command does not run. When it cannot write any more, for example on a full disk, it ends the command. For sudoedit, the log is that of the editor.
+.TP
+.B log_input, log_output
+Log what a command reads: ttyin and stdin. Log what it writes: ttyout, stdout, and stderr. Off by default. log_output also keeps what the terminal echoes, so typed text can be in it too.
+.TP
+.B log_ttyin, log_stdin, log_ttyout, log_stdout, log_stderr
+Log one stream. ttyin and ttyout are the keyboard and the screen of the command. The others are its standard streams that are no terminal. A later log_input or log_output counts for all of its streams.
+.TP
+.B log_passwords
+Put passwords that are typed at the terminal into the log of ttyin. On by default. With !log_passwords, what is typed becomes stars as long as the last line on the screen has a question for a password, up to the end of the typed line. That is only a guess at what a password is.
+.TP
+.B passprompt_regex
+The questions for a password that !log_passwords looks for: a list of extended regular expressions, to which += adds one and from which \-= takes one. (?i) in front of one leaves the case of letters out of it. The default is [Pp]assword[: ]*. An expression that is wrong is a mistake for which sudo refuses everyone, as MISTAKES says.
+.TP
+.B iolog_dir
+The directory of the logs. The default is /var/log/sudo\-io, where sudoreplay looks.
+.TP
+.B iolog_file
+The path of each log below that. The default is %{seq}. If it ends with six or more X, they become letters and digits that no other log has. A log that is there already is overwritten if the path has neither them nor %{seq}. The ID is this path, or the six digits of %{seq} if there is nothing else.
+.IP
+Both settings can have %{user} and %{group} for the caller and the caller's group, %{runas_user} and %{runas_group} for those of the target, %{hostname} for the host name up to its first period, %{command} for the name of the command, and the conversions of date(1) with one letter, such as %Y. %% is a percent sign. iolog_file can also have %{seq}, a number in base 36 such as 00/00/1A, which counts up for each log. The file seq in iolog_dir keeps it.
+.TP
+.B maxseq
+The highest number for %{seq}, in decimal digits. After it comes 1 again, and the old log is overwritten. The default is 2176782335, which is ZZZZZZ in base 36.
+.TP
+.B compress_io
+Compress the logs in the format of gzip(1). On by default.
+.TP
+.B iolog_flush
+Write each event at once, so that sudoreplay \-F can follow it. Without it, up to 64 KiB of each stream are kept back, or until the command stops or ends. The logs are larger with it. Off by default.
+.TP
+.B iolog_mode
+The permissions of the files, in octal digits. The default is 0600. The owner can always read and write. A directory can be searched by those who can read the files, and only its owner can change it.
+.TP
+.B iolog_user, iolog_group
+The owner and the group of the logs. The default is root, and with iolog_user the group of that user.
+.TP
+.B ignore_iolog_errors
+Run a command without its log if sudo cannot make the log, and let it go on if sudo cannot write it. Off by default.
+.PP
+These things are safer here than in the original. sudo refuses to put a log where somebody other than root, or than iolog_user, could change a directory on the way. A directory for all, such as /tmp, has to have the sticky bit. iolog_mode never lets the group or others change a directory of the logs, though the original does. If the file seq is lost or damaged, the next free number counts, and the original starts at 1 again and overwrites the first logs. When the log cannot be written any more, the original ends a command in a terminal, but lets one without a terminal go on.
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error. A missing file is one, and sudo names it and goes on.
 .SH MISTAKES
@@ -349,7 +395,7 @@ A line that is left out must not let anybody do more than its author meant. So s
 .IP \(bu 2
 In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAIL, NOFOLLOW, CWD, TIMEOUT, NOTBEFORE, NOTAFTER, a digest, and the tags and options below that are not supported.
 .IP \(bu 2
-In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, or logfile. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
+In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, logfile, log_output, or passprompt_regex. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
 .IP \(bu 2
 In an include directive, or an included file or directory that sudo cannot read or does not trust. What it would have said is not known.
 .IP \(bu 2
@@ -361,11 +407,11 @@ The original goes on without the line in all these cases, whoever then may do mo
 .SH LIMITS
 sudo refuses the whole policy, and names the place, when it has one of the following parts of the language. Each of them restricts somebody or keeps a record, so going on without it would be wrong:
 .IP \(bu 2
-The tags INTERCEPT, LOG_INPUT, and LOG_OUTPUT.
+The tag INTERCEPT.
 .IP \(bu 2
 The options APPARMOR_PROFILE, CHROOT, LIMITPRIVS, PRIVS, ROLE, and TYPE.
 .IP \(bu 2
-The settings apparmor_profile, group_plugin, intercept, log_input, log_output, log_servers, log_stderr, log_stdin, log_stdout, log_subcmds, log_ttyin, log_ttyout, rlimit_memlock, role, runchroot with a path, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, rlimit_memlock, role, runchroot with a path, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
@@ -394,8 +440,11 @@ ua ALL=(root) NOPASSWD: /usr/sbin/svc restart web
 %ops ALL=(www) /srv/www/bin/
 # ub runs a report for at most ten minutes, in the home directory of www.
 ub ALL=(www) CWD=~ TIMEOUT=10m /usr/local/bin/report
+# The screen of what the operators do is logged, but not that of cat.
+Defaults:OPERATORS log_output, !log_stdout
+Defaults!/bin/cat !log_output
 # uc may look at any log below /var/log, but not outside it.
 uc ALL=(root) /usr/bin/tail ^\-n [0\-9]+ /var/log/[a\-z]+\e.log$
 .fi
 .SH SEE ALSO
-sudo(8), sudoedit(8), visudo(8)
+sudo(8), sudoedit(8), sudoreplay(8), visudo(8)

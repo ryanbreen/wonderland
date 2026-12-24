@@ -199,8 +199,8 @@ def test_a_mistake_costs_its_line():
     assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
     # A lost line that could restrict someone refuses the policy, and so does a
     # setting that ours cannot carry out. A comfort does not.
-    for line in ("ub ALL=(root) !/bin/id :", "ub ALL=NOEXEC: bin/id", "Defaults log_output",
-                 "Defaults:ub env_reset=no", "ub ALL=(root) LOG_INPUT: ALL"):
+    for line in ("ub ALL=(root) !/bin/id :", "ub ALL=NOEXEC: bin/id", "Defaults log_subcmds",
+                 "Defaults:ub env_reset=no", "ub ALL=(root) INTERCEPT: ALL"):
         policy(rule + line + "\n")
         for who in (ids, {"uid": 0, "groups": ()}):
             status, out, err = plain("-n", "id", **who)

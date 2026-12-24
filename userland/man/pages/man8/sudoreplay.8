@@ -1,0 +1,119 @@
+.TH SUDOREPLAY 8 "December 2026" "Wonderland"
+.SH NAME
+sudoreplay \- play or list the sessions that sudo logged
+.SH SYNOPSIS
+.B sudoreplay [\-FhnRS] [\-d DIR] [\-f LIST] [\-m SECONDS] [\-s FACTOR] ID[@OFFSET]
+.br
+.B sudoreplay [\-d DIR] \-l [EXPRESSION]
+.SH DESCRIPTION
+sudo logs what a command reads and writes if the policy has log_input, log_output, or one of the other settings that sudoers(5) describes under SESSION LOGS. sudoreplay writes the output of such a session to standard output, with the pauses that it had, or lists the sessions. It reads the logs of the original sudo too.
+.PP
+ID is what the record of a command has as TSID: six digits and upper case letters, or a path below the directory of the logs. An absolute path is possible too. OFFSET is a number of seconds, such as 90 or 2.5. What came before it is shown without a pause.
+.PP
+A line with the command comes first. If the terminal has fewer lines or columns than that of the session had, a warning says so, because the output may look wrong then. In a pipe or a file, the line break after the first line comes behind the output of the command, as in the original.
+.PP
+The output of a session goes to the terminal as it is, control sequences included. So play only the logs of a sudo that you trust.
+.SH OPTIONS
+.TP
+.B \-d, \-\-directory=DIR
+Read the logs in DIR. The default is /var/log/sudo\-io.
+.TP
+.B \-f, \-\-filter=LIST
+Show only these streams, separated by commas: stdin, stdout, stderr, ttyin, and ttyout. The first three are those that were no terminal, and the last two are what was typed and shown there. The default is stdout,stderr,ttyout.
+.TP
+.B \-F, \-\-follow
+Do not stop at the end of a log that sudo still writes. sudo takes the write permission of the file timing away when the log is complete. A session that is logged with iolog_flush can be followed as it runs.
+.TP
+.B \-l, \-\-list
+List the sessions that match EXPRESSION, or all of them, in the order of their names.
+.TP
+.B \-m, \-\-max\-wait=SECONDS
+Do not wait longer than this between two pieces of output. SECONDS can have a fraction, and 0 or less takes the pauses away.
+.TP
+.B \-n, \-\-non\-interactive
+Read no keys, and leave the size of the terminal as it is.
+.TP
+.B \-R, \-\-no\-resize
+Leave the size of the terminal as it is.
+.TP
+.B \-s, \-\-speed=FACTOR
+Play so many times as fast. With 0.5 it takes twice as long. A negative number takes the pauses away. 0 is an error, where the original waits without end.
+.TP
+.B \-S, \-\-suspend\-wait
+Wait also for as long as the command was suspended.
+.TP
+.B \-h, \-\-help
+Show help.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH KEYS
+If standard input and output are a terminal, and without \-n, these keys work:
+.TP
+.B Space
+Stop the output. Any key lets it go on.
+.TP
+.B Enter
+Go on with the next piece of output at once.
+.TP
+.B <
+Play half as fast.
+.TP
+.B >
+Play twice as fast.
+.PP
+On a terminal whose name in TERM starts with xterm, sudoreplay also asks for the size that the session had, and for the old size at the end. Many terminals do not follow that, or only if their settings allow it. sudoreplay waits a second for it.
+.SH THE LIST
+Each session has one line, with fields as in the log file of sudo: the time, the caller, and then the host, the terminal, the directory, the target user, the group if \-g named one, the ID, and the command. A field whose value is not known is left out. A control character is shown as # and three octal digits, and a value with a space gets quotes. A log without the file log.json does not say where the words of a command end, so its command is shown without quotes.
+.PP
+A log that cannot be read is named on standard error, and the list goes on. Symbolic links are not followed.
+.SH EXPRESSIONS
+.TP
+.B command PATTERN
+The command with its arguments matches PATTERN, an extended regular expression.
+.TP
+.B cwd DIR
+The command ran in this directory.
+.TP
+.B fromdate DATE
+The command ran at this time or later.
+.TP
+.B group GROUP
+\-g named this group.
+.TP
+.B host HOST
+The command ran on this host.
+.TP
+.B runas USER
+The command ran as this user.
+.TP
+.B todate DATE
+The command ran at this time or earlier.
+.TP
+.B tty TERMINAL
+The caller had this terminal. It can have /dev/ in front, and need not.
+.TP
+.B user USER
+This user called sudo.
+.PP
+A name can be shortened as long as only one fits. An exclamation mark in front of a term turns it around. Terms next to each other, or with and between them, must both match, and with or between them one is enough. They are read from the left to the right, and neither goes first, so use parentheses, as words of their own, where both occur.
+.PP
+DATE is as for date(1), such as "10:01 am 9/17/2009", "17 Sep 2009", "2009\-09\-17 10:01:00", yesterday, "2 hours ago", or "a week ago". A date without a time is its first second. "this Friday" is the next one, or today, and "next Friday" the one a week after that. "next week" is in one week, where the original goes two weeks ahead, as its manual warns.
+.SH FILES
+.TP
+.I /var/log/sudo\-io/00/00/01
+The log of the session 000001. It has the files log and log.json, about the command, timing, with each event, and stdin, stdout, stderr, ttyin, and ttyout.
+.SH EXIT STATUS
+0 for success, and 1 for an error or a session in which nothing was logged. In a list, a log that cannot be read does not count as an error.
+.SH EXAMPLES
+.nf
+# What al ran as root since yesterday, and one of these sessions:
+sudoreplay \-l user al runas root fromdate yesterday
+sudoreplay 00000A
+# All of a session's output at once:
+sudoreplay \-n \-m 0 00000A
+# Sessions of al or bo on the console:
+sudoreplay \-l '(' user al or user bo ')' tty console
+.fi
+.SH SEE ALSO
+script(1), scriptreplay(1), sudoers(5), sudo(8)
