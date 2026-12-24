@@ -1,7 +1,10 @@
 //! The local file for a URL. Nothing here follows a symbolic link, and
 //! nothing on disk changes before there is something to write.
 use super::*;
-use std::{collections::HashMap, os::unix::fs::PermissionsExt};
+use std::{
+    collections::HashMap,
+    os::unix::{ffi::OsStringExt, fs::PermissionsExt},
+};
 
 #[cfg(not(target_os = "breenix"))]
 use bu_sys::xattr::set as set_attribute;
@@ -9,6 +12,27 @@ use bu_sys::xattr::set as set_attribute;
 #[cfg(target_os = "breenix")]
 fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// The name of a file in a message. A byte outside UTF-8 is its number there, as
+/// in a name between quotes.
+#[derive(PartialEq)]
+pub(super) struct Name(pub OsString);
+impl AsRef<OsStr> for Name {
+    fn as_ref(&self) -> &OsStr {
+        &self.0
+    }
+}
+impl std::fmt::Display for Name {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for chunk in self.0.as_bytes().utf8_chunks() {
+            out.write_str(chunk.valid())?;
+            for byte in chunk.invalid() {
+                write!(out, "\\{byte:03o}")?;
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
@@ -227,15 +251,15 @@ impl Options {
         self.resume || self.timestamp || self.walks() && self.tree()
     }
     /// The name of a file as the messages have it.
-    pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> String {
+    pub fn shown(&self, dirs: &[OsString], name: &OsStr) -> Name {
         match &self.output {
-            Some(name) => name.to_string_lossy().into_owned(),
+            Some(name) => Name(name.clone()),
             None => self.placed(dirs, name),
         }
     }
     /// The same for a file that -O does not take.
-    pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> String {
-        String::from_utf8_lossy(&self.path(dirs, name)).into_owned()
+    pub fn placed(&self, dirs: &[OsString], name: &OsStr) -> Name {
+        Name(OsString::from_vec(self.path(dirs, name)))
     }
     pub fn path(&self, dirs: &[OsString], name: &OsStr) -> Vec<u8> {
         let mut path = Vec::new();
@@ -400,7 +424,7 @@ impl Target {
         unreachable!("a directory has fewer files than there are numbers")
     }
     /// The name that the file will get, as the messages have it.
-    pub fn planned(&self, opt: &Options) -> String {
+    pub fn planned(&self, opt: &Options) -> Name {
         if !self.single && self.ready && self.file.is_none() && !opt.replaces() {
             if self.exists() && opt.backups == 0 {
                 if let Ok(name) = self.free(&self.whole()) {
@@ -415,7 +439,7 @@ impl Target {
         name.push(&self.suffix);
         name
     }
-    pub fn shown(&self, opt: &Options) -> String {
+    pub fn shown(&self, opt: &Options) -> Name {
         match self.single {
             true => opt.shown(&[], &self.name),
             false => opt.placed(&self.dirs, &self.whole()),
@@ -558,7 +582,7 @@ impl Target {
                 0 => (&[][..], OsStr::new("")),
                 _ => (&self.dirs[..depth - 1], &*self.dirs[depth - 1]),
             };
-            let place = opt.placed(dirs, name);
+            let place = opt.placed(dirs, name).to_string();
             let place = place.trim_end_matches('/');
             opt.note(format_args!("{place}: {}\n", bu_inet::reason(&e)));
             e

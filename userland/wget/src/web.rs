@@ -993,7 +993,11 @@ impl<'a> Fetch<'_, '_, 'a> {
         let stdout = opt.output.as_deref() == Some(OsStr::new("-"));
         opt.say(format_args!(
             "Saving to: {}\n",
-            bu_quote::locale(if stdout { "STDOUT" } else { &name })
+            bu_quote::locale(if stdout {
+                OsStr::new("STDOUT")
+            } else {
+                name.as_ref()
+            })
         ));
         let total = whole.filter(|_| !opt.ignore_length);
         let mut sent = Ok(());
@@ -1083,9 +1087,9 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "{time} ({speed}) - written to stdout [{size}{total}]\n\n"
             ));
         } else {
-            let name = bu_quote::locale(&name);
+            let quoted = bu_quote::locale(&name);
             opt.say(format_args!(
-                "{time} ({speed}) - {name} saved [{size}{total}]\n\n"
+                "{time} ({speed}) - {quoted} saved [{size}{total}]\n\n"
             ));
         }
         let url = self.plain.as_ref().unwrap_or(&self.url);

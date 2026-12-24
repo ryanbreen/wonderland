@@ -161,7 +161,7 @@ struct Bar {
     recent: VecDeque<(Duration, u64)>,
 }
 impl<'a> Meter<'a> {
-    pub fn new(opt: &'a Options, name: &str, had: u64, whole: Option<u64>) -> Self {
+    pub fn new(opt: &'a Options, name: &Name, had: u64, whole: Option<u64>) -> Self {
         let style = opt.progress;
         let shown = style.show.unwrap_or(!opt.quiet && !opt.terse);
         let columns = opt.columns();
@@ -172,7 +172,7 @@ impl<'a> Meter<'a> {
             // Some terminals move to the next line after the last column.
             let width = usize::from(columns.unwrap_or(80)).max(45) - 1;
             Gauge::Bar(Bar {
-                name: log::plain(name.as_bytes()),
+                name: log::plain(name.to_string().as_bytes()),
                 width,
                 ticks: 0,
                 drawn: Duration::ZERO,

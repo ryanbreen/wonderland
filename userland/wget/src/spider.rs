@@ -187,7 +187,7 @@ impl Walk {
             let plain = mark.tag.is_empty()
                 || (opt.follow_tags.is_empty() || named(&opt.follow_tags, mark.tag))
                     && !named(&opt.ignore_tags, mark.tag);
-            if !(all || mark.inline) || !plain {
+            if !(all || mark.inline) || !plain || mark.tag == "form" {
                 continue;
             }
             let Ok(url) = web::resolve(&base, link, opt) else {

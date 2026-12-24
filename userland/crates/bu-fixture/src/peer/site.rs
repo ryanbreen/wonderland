@@ -158,6 +158,12 @@ fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
         ),
         "/site/sub/leaf.html" => ("text/html", "leaf\n"),
         "/site/far.html" => ("text/html", "far\n"),
+        "/site/forms.html" => (
+            "text/html",
+            "<base href=/site/><meta http-equiv=refresh content='09;url=notes.txt'>\n\
+             <a href=\"#top\">top</a> <a href=\"\">same</a> <a href=>none</a>\n\
+             <form action=notes.txt></form> <form method=post action=\"far.html?a=1#b\"></form>\n",
+        ),
         "/site/notes.txt" => ("text/plain", "notes\n"),
         "/site/style.css" => ("text/css", "body { background: url(back.png) }\n"),
         "/site/pic.png" => ("image/png", "pic\n"),

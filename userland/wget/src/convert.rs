@@ -158,12 +158,12 @@ impl Saved {
         links.letters = page.letters;
         links.write_all(&text)?;
         links.finish();
-        let (new, near, far) = self.text(page, &text, &links, opt);
-        if near + far == 0 {
+        let (new, [all, near, far]) = self.text(page, &text, &links, opt);
+        if all == 0 {
             opt.say(format_args!("nothing to do.\n"));
             return Ok(());
         }
-        opt.say(format_args!("{}.\n{near}-{far}\n", near + far));
+        opt.say(format_args!("{all}.\n{near}-{far}\n"));
         let mut file = if opt.backup {
             let mut name = page.place.name.clone();
             name.push(".orig");
@@ -176,14 +176,15 @@ impl Saved {
         file.write_all(&new)
     }
 
-    /// The new text, with the numbers of links to files and to URLs.
+    /// The new text, with the numbers of all changes, of links to files, and of
+    /// links to URLs.
     fn text(
         &self,
         page: &Page,
         text: &[u8],
         links: &Links,
         opt: &Options,
-    ) -> (Vec<u8>, usize, usize) {
+    ) -> (Vec<u8>, [usize; 3]) {
         let (mut near, mut far) = (0, 0);
         let base = links.base.as_ref();
         let base = base.and_then(|base| web::resolve(&page.url, base, opt).ok());
@@ -191,7 +192,10 @@ impl Saved {
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
         for (link, mark) in marked {
-            if let Some((new, local)) = self.link(base, link, &page.place.dirs, opt) {
+            if let Some((mut new, local)) = self.link(base, link, &page.place.dirs, opt) {
+                if let Some(wait) = mark.wait {
+                    new = [format!("{wait}; URL=").as_bytes(), &new].concat();
+                }
                 changes.push((mark, new));
                 *(if local { &mut near } else { &mut far }) += 1;
             }
@@ -200,6 +204,7 @@ impl Saved {
             // The links no longer start from it.
             changes.push((mark, Vec::new()));
         }
+        let all = changes.len();
         changes.sort_by_key(|(mark, _)| mark.start);
         let mut out = Vec::with_capacity(text.len());
         let mut at = 0;
@@ -214,7 +219,7 @@ impl Saved {
             at = mark.end;
         }
         out.extend(&text[at..]);
-        (out, near, far)
+        (out, [all, near, far])
     }
 
     /// What a link becomes, and whether that is a file here. None leaves it.

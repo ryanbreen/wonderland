@@ -428,6 +428,22 @@ fn a_file_that_stays_takes_no_listing() {
 }
 
 #[test]
+fn a_file_that_the_listing_leaves_out_comes_all_the_same() {
+    let (origin, _) = files();
+    let place = Place::new("unlisted");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/f");
+    assert_eq!(wget(&["-q", "-r", "-nH", "-T4", &dir, &url]), 0);
+    assert_eq!(place.read("f"), "file");
+}
+
+#[test]
+fn a_byte_outside_utf_8_is_its_number_in_a_message() {
+    let name = OsStr::from_bytes(b"caf\xe9 \xc3\xa9").to_owned();
+    assert_eq!(target::Name(name).to_string(), "caf\\351 \u{e9}");
+}
+
+#[test]
 fn a_directory_among_the_backups_stays() {
     let site = Site::new(|_, fields| digits(fields));
     let url = format!("http://{}/f", site.origin);

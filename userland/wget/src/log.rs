@@ -30,7 +30,7 @@ pub(super) fn plain(text: &[u8]) -> String {
     String::from_utf8_lossy(&bu_quote::shown(text, true)).into_owned()
 }
 /// The same for a message, which has rows and columns of its own.
-fn harmless(text: &str) -> String {
+pub(super) fn harmless(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut left = text;
     while let Some(at) = left.find(|c: char| c.is_control() && !matches!(c, '\n' | '\t')) {

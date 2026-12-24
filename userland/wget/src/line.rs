@@ -230,7 +230,6 @@ impl Security {
             opt.note(format_args!("{text}\n"));
             if !way.ftp {
                 opt.note(format_args!("Unable to establish SSL connection.\n"));
-                opt.say(format_args!("\n"));
             }
             told(code)
         };
@@ -307,6 +306,17 @@ impl Security {
                 Some(Fault::Extended) => {
                     refuse("One of the involved algorithms has insufficient security level.")
                 }
+                Some(Fault::Alert(code)) => {
+                    let name = alert(code);
+                    opt.note(format_args!(
+                        "GnuTLS: A TLS fatal alert has been received.\n"
+                    ));
+                    refuse(&format!("received alert [{code}]: {name}"))
+                }
+                Some(Fault::Foreign) => refuse("An unexpected TLS packet was received."),
+                _ if error.kind() == io::ErrorKind::UnexpectedEof => {
+                    refuse("The TLS connection was non-properly terminated.")
+                }
                 _ => fail(&reason(&error), 4),
             }
         })?;
@@ -354,6 +364,45 @@ impl Security {
             "{level}: The certificate of {host} is not trusted.\n\
              {level}: The certificate of {host} {state}.\n{end}"
         ));
+    }
+}
+
+/// An alert of TLS (RFC 8446 section 6) in the words of GNU wget.
+fn alert(code: u8) -> &'static str {
+    match code {
+        0 => "Close notify",
+        10 => "Unexpected message",
+        20 => "Bad record MAC",
+        21 => "Decryption failed",
+        22 => "Record overflow",
+        30 => "Decompression failed",
+        40 => "Handshake failed",
+        41 => "No certificate (SSL 3.0)",
+        42 => "Certificate is bad",
+        43 => "Certificate is not supported",
+        44 => "Certificate was revoked",
+        45 => "Certificate is expired",
+        46 => "Unknown certificate",
+        47 => "Illegal parameter",
+        48 => "CA is unknown",
+        49 => "Access was denied",
+        50 => "Decode error",
+        51 => "Decrypt error",
+        60 => "Export restriction",
+        70 => "Error in protocol version",
+        71 => "Insufficient security",
+        80 => "Internal error",
+        86 => "Inappropriate fallback",
+        90 => "User canceled",
+        100 => "No renegotiation is allowed",
+        109 => "An extension was expected but was not seen",
+        110 => "An unsupported extension was sent",
+        111 => "Could not retrieve the specified certificate",
+        112 => "The server name sent was not recognized",
+        115 => "The SRP/PSK username is missing or not known",
+        116 => "Certificate is required",
+        120 => "No supported application protocol could be negotiated",
+        _ => "(unknown)",
     }
 }
 
@@ -826,7 +875,7 @@ impl Body<'_> {
     /// Read a body that only the archive wants.
     fn archive(mut self, reply: Response) {
         let whole = reply.length();
-        let mut meter = Meter::new(self.opt, "", 0, whole);
+        let mut meter = Meter::new(self.opt, &Name(OsString::new()), 0, whole);
         let result = web::copy(&mut reply.body(&mut self), &mut io::sink(), &mut meter);
         meter.finish();
         self.record(result.is_err());

@@ -46,7 +46,7 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use target::{entry, Target};
+use target::{entry, Name, Target};
 use url::{split, Scheme, Url};
 
 /// A size with one decimal below ten units.
@@ -434,9 +434,9 @@ impl<'a> Job<'a> {
     /// Get the URLs of an input file, which can be a URL itself.
     fn list(&mut self, name: &OsStr) {
         let opt = self.opt;
-        let shown = name.to_string_lossy();
+        let shown = Name(name.to_owned());
         // The file with the text, which is another one for a list from a server.
-        let mut place = shown.to_string();
+        let mut place = Name(name.to_owned());
         let mut html = opt.html;
         let base = opt.base.as_ref();
         let mut letters = letters::Letters::local(opt);
@@ -461,7 +461,7 @@ impl<'a> Job<'a> {
                 }
                 place = got.target.planned(opt);
                 if opt.checks() && opt.output.is_some() {
-                    place += &got.target.suffix;
+                    place.0.push(&got.target.suffix);
                 }
                 got.target.text(self)
             })
@@ -484,7 +484,8 @@ impl<'a> Job<'a> {
             });
             let start = own.unwrap_or(start);
             // A page can lead to more than files, so what is no URL is no error.
-            for link in &links.found {
+            let marked = links.found.iter().zip(&links.marks);
+            for (link, _) in marked.filter(|(_, mark)| mark.tag != "form") {
                 match &start {
                     Some(start) => found.extend(web::resolve(start, link, opt).ok()),
                     None => found.extend(web::address(link, opt).ok()),

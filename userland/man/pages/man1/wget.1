@@ -481,7 +481,9 @@ follow no other links.
 .TP
 .B \-k, \-\-convert\-links
 After the downloads, change the links in saved pages. A link to a saved file
-becomes a relative one, and any other becomes a whole URL.
+becomes a relative one, and any other becomes a whole URL. This includes the
+address that a form is sent to, which no download follows, and a link inside the
+page itself. The base of the page becomes empty.
 .B \-\-convert\-file\-only
 changes only the name of the file in a link, and leaves the way to it alone.
 .TP
@@ -836,7 +838,11 @@ do not become those of DNS, as in GNU wget.
 A file over FTP that ends before the size that the server gave is asked for
 again, and the run ends with status 4 if the rest never comes. GNU wget keeps the
 short file, and calls it a success. A file that is here already stays as it is until
-the first bytes of the new one arrive.
+the first bytes of the new one arrive. One that
+.B \-nc
+keeps does not get the time that the server has for it, and
+.B \-\-spider
+finds a file in the first directory of a server too.
 .PP
 There is no login with Negotiate. A server that offers nothing that is known here
 gets no answer, and the run ends with status 6, as in GNU wget.
@@ -850,13 +856,17 @@ change nothing in Debian's build of GNU wget either.
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
 it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
-password of a URL, and the page that an FTP directory becomes leaves the login
-out. Control characters from a server show as escapes, such as \e033. An address
+password of a URL or an option, and the page that an FTP directory becomes leaves
+the login out. Control characters from a server show as escapes, such as \e033, and
+so does a byte outside UTF-8 in the name of a file. A download over FTP that goes on
+from a part of a file, and whose size the server does not give, shows no percentage.
+An address
 that has not answered when the next one starts gets the words "no answer yet." A
 Digest answer has its fields in another order. A
 .B \-k
 run does not touch a page that an earlier run converted and that is still
-current. A run that finds a file current or complete still follows the links
+current. The first base of a page counts, as in browsers, and not the last one, and a
+URL in quotes in a refresh has no quotes. A run that finds a file current or complete still follows the links
 in it, and a page whose name turns out to be that of a directory keeps its
 place as index.html there. With
 .B \-O
