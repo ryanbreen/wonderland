@@ -2,24 +2,34 @@
 .SH NAME
 rnano \- edit only the files named at startup
 .SH SYNOPSIS
-.B rnano [options] [+line[,column]] [file ...]
+.B rnano [options] [[+line[,column]] file ...]
+.br
+.B rnano [options] [[+[crCR](/|?)text] file ...]
 .SH DESCRIPTION
-Writes are confined to the original name of each buffer.
+rnano is nano with these restrictions.
+.PP
+A buffer is saved only under the name it was opened with.
 A buffer started without a name can create a new file but cannot replace an existing one.
-Reading another file, creating backups, and suspending from the editor are disabled.
+Inserting a file, running a command, checking spelling, formatting, and suspending are
+disabled.
+No backups are made, and no logs of searches or of cursor positions are read or written, so
+\-B, \-C, \-H, \-P, and \-s are accepted and have no effect.
 .PP
-Use the arrow keys or Ctrl+B, Ctrl+F, Ctrl+P, and Ctrl+N to move.
-Ctrl+A and Ctrl+E go to the ends of a line.
-Ctrl+_ jumps to a line and column, both counted from one.
-Ctrl+W searches and Ctrl+backslash replaces a match.
-Press Escape then R at the search prompt for regular expressions.
-Ctrl+K cuts, Ctrl+U pastes, and Escape followed by U or E undoes or redoes an edit.
-.PP
-Ctrl+O writes a file. Ctrl+S saves the current file.
-Ctrl+X closes a buffer and asks about unsaved changes.
-Ctrl+C cancels a prompt.
-.PP
-Use \-l for line numbers, \-c for position, \-S for display wrapping, and \-v for viewing.
-Use \-i to inherit indentation, \-E to insert spaces for tabs, and \-T to choose a tab width.
-Use \-L to preserve the absence of a final newline.
-Use \-I to ignore settings in .nanorc.
+All other options and keys are those of nano(1), which describes them.
+.SH OPTIONS
+.TP
+.B \-I, \-\-ignorercfiles
+Read no settings. Without it, rnano reads the same settings as nano.
+.TP
+.B \-v, \-\-view
+Open files for viewing only.
+.TP
+.B \-h, \-\-help
+Print a summary of the options.
+.TP
+.B \-V, \-\-version
+Print the version.
+.SH LIMITS
+The limits of nano(1) apply.
+.SH SEE ALSO
+nano(1)

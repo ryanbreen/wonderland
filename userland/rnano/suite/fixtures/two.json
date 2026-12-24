@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "path": "doc",
+      "kind": "file",
+      "text": "first\nsecond\n"
+    },
+    {
+      "path": "other",
+      "kind": "file",
+      "text": "alpha\nbeta\n"
+    },
+    {
+      "path": "sub",
+      "kind": "directory"
+    },
+    {
+      "path": "sub/in",
+      "kind": "file",
+      "text": "inner\n"
+    },
+    {
+      "path": "fix",
+      "kind": "file",
+      "text": "echo FIXED >$1\n"
+    }
+  ]
+}

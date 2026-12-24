@@ -1,0 +1,12 @@
+text.test.		3600	IN	TXT	"one \"two\" 3" "\\ \255ab"
+_dns._udp.test.		3600	IN	SRV	0 5 53 ns1.test.
+cert.test.		3600	IN	TLSA	3 1 1 6465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F 80818283
+host.test.		3600	IN	SSHFP	4 2 0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C 1D1E1F20
+issue.test.		3600	IN	CAA	0 issue "ca.test"
+phone.test.		3600	IN	NAPTR	100 50 "u" "E2U+sip" "!^.*$!sip:info@www.test!" .
+next.test.		3600	IN	NSEC	ns1.test. A NS SOA MX TXT AAAA RRSIG NSEC DNSKEY
+machine.test.		3600	IN	HINFO	"ARM64" "Breenix!"
+alias.test.		300	IN	CNAME	www.test.
+www.test.		3600	IN	A	192.0.2.1
+www.test.		3600	IN	A	192.0.2.2
+odd.test.		3600	IN	TYPE65400 \# 5 010203ABCD

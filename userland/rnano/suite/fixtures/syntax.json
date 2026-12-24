@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "rc",
+      "kind": "file",
+      "text": "syntax demo \"\\.demo$\"\ncomment \"#\"\ncolor green \"word\"\ncolor brightred,blue \"[0-9]+\"\ncolor yellow start=\"<<\" end=\">>\"\nsyntax other\ncolor cyan \"one\"\n"
+    },
+    {
+      "path": "a.demo",
+      "kind": "file",
+      "text": "one word 12\nplain << two\nthree 4 >> five\n# 6 word\n"
+    }
+  ]
+}
