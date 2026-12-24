@@ -3,7 +3,7 @@
 ping \- measure echo delivery and delay
 .SH SYNOPSIS
 .B ping
-[\-4q] [\-c count] [\-i seconds] [\-W seconds] [\-s bytes] destination
+[options] destination ...
 .br
 .B ping \-6
 [options] destination
@@ -12,6 +12,10 @@ Send ICMP echo requests until interrupted or the count is reached.
 A matching reply must come from the destination with the original
 identifier, sequence number, and data.
 The most recent 4096 sends are retained for delayed replies.
+Several destinations are tried one after another.
+.PP
+When a router or the destination reports an error instead, ping shows the
+sender and the reason, such as "Time to live exceeded", also with \-q.
 .PP
 With \-6, or for a destination with an IPv6 address and no IPv4 address,
 ping sends ICMPv6 echo requests and takes the options of ping6(1).
@@ -24,11 +28,39 @@ Use IPv4 only.
 Use IPv6 only, with the options of ping6(1).
 .TP
 .BR \-c ", " \-\-count
-Send this many requests.
+Send this many requests. 0 has no limit.
+.TP
+.BR \-d ", " \-\-debug
+Turn on debugging of the socket, which Linux allows only to root.
+.TP
+.BR \-f ", " \-\-flood
+Send the next request when a reply comes, or after ten milliseconds. Each
+request shows a dot, and each reply takes one away. Not with \-i.
 .TP
 .BR \-i ", " \-\-interval
 Allow this many seconds between sends. The default is one second.
 Fractional seconds down to one millisecond are accepted.
+.TP
+.BR \-l ", " \-\-preload
+Send this many requests at once first.
+.TP
+.BR \-n ", " \-\-numeric
+Show no names of hosts that report errors.
+.TP
+.BR \-p ", " \-\-pattern
+Fill the data with these bytes, given as up to 32 hexadecimal digits.
+.TP
+.BR \-r ", " \-\-ignore\-routing
+Send only to a host on a directly attached network.
+.TP
+.BR \-T ", " \-\-tos
+Set the type of service, from 0 to 255.
+.TP
+.B \-\-ttl
+Set the time to live, from 1 to 255.
+.TP
+.BR \-w ", " \-\-timeout
+Stop after this many seconds.
 .TP
 .BR \-W ", " \-\-linger
 Wait at most this many seconds after the final send. The default is ten.
@@ -45,6 +77,18 @@ The system must allow an ICMP datagram socket or a privileged raw ICMP socket.
 FreeBSD has only the raw one, so there ping needs root.
 .SH EXIT STATUS
 A successful run with at least one reply exits with status zero.
-Other runs exit with a nonzero status.
+Other runs exit with a nonzero status, also when one of several
+destinations does not answer.
+.SH NOTES
+Not supported: \-R, \-v, \-t, \-\-ip\-timestamp, \-\-timestamp, \-\-address, and
+\-\-mask, and broadcast addresses.
+.PP
+At the end of \-w, the reference sends one more request, which it then counts
+as lost. This ping does not. With \-c, the reference can also run on after
+the time of \-w.
+.PP
+The length in the line of an error is that of the ICMP message, whose quote
+of the request Linux passes on without its IPv4 header. The 20 bytes of a
+header without options are added there.
 .SH SEE ALSO
 ping6(1), traceroute(1)

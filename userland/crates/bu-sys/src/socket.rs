@@ -47,6 +47,8 @@ pub enum Setting {
     KeepInterval,
     KeepCount,
     Debug,
+    /// Send only to a host on a network of this machine.
+    SkipRouting,
     /// The least time to live of a packet that the socket takes.
     LeastTimeToLive,
     LeastHopLimit,
@@ -76,6 +78,7 @@ impl Setting {
             Self::KeepInterval if linux => Some((6, 5)),
             Self::KeepCount if linux => Some((6, 6)),
             Self::Debug => general(1, 1),
+            Self::SkipRouting => general(5, 0x10),
             Self::LeastTimeToLive if linux => Some((0, 21)),
             Self::LeastTimeToLive if cfg!(target_os = "freebsd") => Some((0, 66)),
             Self::LeastHopLimit if linux => Some((41, 73)),
