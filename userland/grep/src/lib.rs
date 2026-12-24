@@ -423,6 +423,8 @@ impl<W: Write> Run<'_, W> {
         let limit = o.max.unwrap_or(usize::MAX);
         let mut read_error = None;
         let mut inspected = 0usize;
+        // The bytes at the end of the buffer that are not a whole line.
+        let mut partial = 0;
         let detect = o.binary != Binary::Text && o.delim != 0;
         let lines = if o.delim == b'\n'
             && !o.byte
@@ -464,6 +466,10 @@ impl<W: Write> Run<'_, W> {
                 if inspected == 0 {
                     inspected = buf.len();
                     fresh = true;
+                    if lines.or(skip).is_some() {
+                        let last = buf.iter().rposition(|&b| b == b'\n');
+                        partial = buf.len() - last.map_or(0, |i| i + 1);
+                    }
                     if detect && !binary {
                         let (null, high) = survey(buf);
                         ascii = !high;
@@ -477,8 +483,8 @@ impl<W: Write> Run<'_, W> {
                 if fresh && len == 0 && !binary {
                     fresh = false;
                     if let Some(re) = lines {
-                        if let Some(last) = buf.iter().rposition(|&b| b == b'\n') {
-                            let block = &buf[..=last];
+                        let block = &buf[..buf.len() - partial];
+                        if !block.is_empty() {
                             let scan = if o.only && ordinary {
                                 scan_matches
                             } else {
@@ -491,16 +497,16 @@ impl<W: Write> Run<'_, W> {
                             if hits != 0 && (o.quiet || o.list.is_some()) {
                                 break 'records;
                             }
-                            input.consume(last + 1);
-                            inspected -= last + 1;
+                            let used = block.len();
+                            input.consume(used);
+                            inspected -= used;
                             continue 'records;
                         }
                     }
                 }
                 if let Some(re) = skip.filter(|_| near == 0 && trailing == 0) {
-                    let last = buf.iter().rposition(|&b| b == b'\n');
-                    if let Some(last) = last.filter(|_| len == 0 && !binary) {
-                        let block = &buf[..=last];
+                    let block = &buf[..buf.len().saturating_sub(partial)];
+                    if len == 0 && !binary && !block.is_empty() {
                         let line = re.line(block, 0).map_err(io::Error::other)?;
                         let (start, end) =
                             line.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));

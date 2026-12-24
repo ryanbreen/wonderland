@@ -194,14 +194,14 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
             return Ok(0);
         }
     }
-    let files = names.map(open);
     // An operand that does not open comes before a standard input that is closed.
-    let named = names.iter().position(|s| *s != "-");
-    for i in named.into_iter().chain([0, 1]) {
-        match &files[i] {
+    // It also leaves the next one alone, which can wait for a writer to open.
+    let mut files = [None, None];
+    for i in if names[0] == "-" { [1, 0] } else { [0, 1] } {
+        match open(names[i]) {
             Err(_) if quiet && names[i] != "-" => return Ok(2),
-            Err(e) => return Err(failure(names[i], &bu_diag::file_error(e))),
-            Ok(_) => {}
+            Err(e) => return Err(failure(names[i], &bu_diag::file_error(&e))),
+            file => files[i] = file.ok(),
         }
     }
     let mut files = files.into_iter().flatten().collect::<Vec<_>>();

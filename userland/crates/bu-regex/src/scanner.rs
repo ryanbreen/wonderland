@@ -381,6 +381,8 @@ struct Walk {
     visited: Vec<u64>,
     /// Instructions, and the places in the text where they are run.
     trail: Vec<(u32, u32)>,
+    /// The groups, as far as the way to them is settled and off the trail.
+    caps: Captures,
     starts: Vec<u32>,
     choices: Vec<(u32, u32, u32)>,
 }
@@ -616,22 +618,12 @@ impl Scanner {
             walk.takes = p.insts.iter().map(|&inst| ascii(p, inst)).collect();
             walk.leads = leads(p, &walk.takes);
         }
-        walk.find(p, text, span, first)?;
-        let mut caps = vec![None; p.nsub + 1];
+        walk.caps = vec![None; p.nsub + 1];
         walk.starts.clear();
         walk.starts.resize(p.nsub + 1, 0);
-        for &(pc, pos) in &walk.trail {
-            match p.insts[pc as usize] {
-                Inst::Clear(a, b) => caps[a as usize..b as usize].fill(None),
-                Inst::Save(k) if k % 2 == 0 => walk.starts[k as usize / 2] = pos,
-                Inst::Save(k) => {
-                    let start = walk.starts[k as usize / 2];
-                    caps[k as usize / 2] = Some(start as usize..pos as usize);
-                }
-                _ => {}
-            }
-        }
-        Some(caps)
+        walk.find(p, text, span, first)?;
+        walk.settle(p);
+        Some(std::mem::take(&mut walk.caps))
     }
 }
 
@@ -688,7 +680,28 @@ fn leads(p: &Prog, takes: &[u128]) -> Vec<Lead> {
     }
 }
 
+/// How long a trail gets before its settled part goes, and how long it, or the
+/// list of choices, can be at all. A repeat adds to them for every character.
+const TRAIL: usize = if cfg!(test) { 4 } else { 1 << 12 };
+const LONGEST: usize = 1 << 21;
+
 impl Walk {
+    /// Do what the trail does to groups, and start a new one.
+    #[inline(never)]
+    fn settle(&mut self, p: &Prog) {
+        for (pc, pos) in self.trail.drain(..) {
+            match p.insts[pc as usize] {
+                Inst::Clear(a, b) => self.caps[a as usize..b as usize].fill(None),
+                Inst::Save(k) if k % 2 == 0 => self.starts[k as usize / 2] = pos,
+                Inst::Save(k) => {
+                    let start = self.starts[k as usize / 2];
+                    self.caps[k as usize / 2] = Some(start as usize..pos as usize);
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Whether the code at PC can go on with NEXT, or with the end.
     #[inline]
     fn can(&self, pc: u32, next: Option<u8>) -> bool {
@@ -700,8 +713,23 @@ impl Walk {
         }
     }
 
+    /// Add to the trail. SETTLED says that there is no other way to come back
+    /// to, nor one to compare with what is there. None if it gets too long.
+    #[inline]
+    fn push(&mut self, p: &Prog, place: (u32, u32), settled: bool) -> Option<()> {
+        if self.trail.len() >= TRAIL {
+            if settled {
+                self.settle(p);
+            } else if self.trail.len() >= LONGEST {
+                return None;
+            }
+        }
+        self.trail.push(place);
+        Some(())
+    }
+
     /// Leave a way to match SPAN in the trail: all of it, or with FIRST only
-    /// what it does to groups.
+    /// what it does to groups. Settle the front of a long one.
     fn find(&mut self, p: &Prog, text: &[u8], span: Range<usize>, first: bool) -> Option<()> {
         let count = p.insts.len();
         let end = u32::try_from(span.end).ok()?;
@@ -742,7 +770,7 @@ impl Walk {
                     self.visited[bit / 64] |= 1 << (bit % 64);
                 }
                 if !first {
-                    self.trail.push((pc, at));
+                    self.push(p, (pc, at), !marks)?;
                 }
                 match inst {
                     Inst::Match => {
@@ -759,6 +787,9 @@ impl Walk {
                     }
                     Inst::Split(a, b) => match (self.can(a, next), self.can(b, next)) {
                         (true, true) => {
+                            if self.choices.len() >= LONGEST {
+                                return None;
+                            }
                             self.choices.push((b, at, self.trail.len() as u32));
                             pc = a;
                         }
@@ -769,7 +800,7 @@ impl Walk {
                     Inst::Jmp(a) => pc = a,
                     Inst::Clear(..) | Inst::Save(_) => {
                         if first {
-                            self.trail.push((pc, at));
+                            self.push(p, (pc, at), self.choices.is_empty())?;
                         }
                         pc += 1;
                     }
@@ -936,6 +967,22 @@ fn long_intervals_do_not_fill_the_memory() {
     assert_eq!(scanner.find_at(&re.0, b"ab", 0), None);
     assert!(scanner.full);
     assert_eq!(re.find("ab"), Ok(Some(0..2)));
+}
+
+#[test]
+fn the_groups_of_a_long_repeat_take_little_memory() {
+    let text = vec![b'a'; 1 << 20];
+    let end = text.len();
+    for pattern in ["^(.)+$", "^((a)|b)*$", "(ab?)+"] {
+        let re = Regex::new(pattern, Default::default()).unwrap();
+        let mut scanner = Scanner::new(&re.0).unwrap();
+        for first in [true, false] {
+            let caps = scanner.captures(&re.0, &text, 0..end, first).unwrap();
+            assert_eq!(caps[0], Some(0..end), "{pattern}");
+            assert!(caps[1..].iter().all(|group| *group == Some(end - 1..end)));
+            assert!(scanner.walk.trail.capacity() < 100, "{pattern}");
+        }
+    }
 }
 
 #[test]

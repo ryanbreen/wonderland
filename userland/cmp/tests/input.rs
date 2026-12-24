@@ -150,6 +150,33 @@ fn a_missing_file_is_reported_before_a_closed_input() {
     }
 }
 
+/// A FIFO without a writer waits in open.
+#[test]
+fn a_missing_file_leaves_the_next_one_unopened() {
+    let dir = fixture("fifo");
+    let made = Command::new("mkfifo").arg(dir.join("fifo")).status();
+    assert!(made.unwrap().success());
+    let mut child = cmp()
+        .args(["missing", "fifo"])
+        .current_dir(&dir)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut left = 100;
+    while child.try_wait().unwrap().is_none() && left > 0 {
+        std::thread::sleep(Duration::from_millis(100));
+        left -= 1;
+    }
+    let _ = child.kill();
+    let out = child.wait_with_output().unwrap();
+    check(&out, 2, "", "a missing file before a FIFO");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "cmp: missing: No such file or directory\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// Standard input named twice is one stream, which only equal starts in it make
 /// equal to itself.
 #[test]

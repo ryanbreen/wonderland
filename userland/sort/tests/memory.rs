@@ -95,3 +95,21 @@ fn too_little_memory_never_costs_the_file() {
     assert!(done[0] != 0 && done[1] != 0, "{done:?}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+// GNU sort 9.7 leaves the first row of the merge in the file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_merge_that_runs_out_of_memory_leaves_its_output_alone() {
+    let data = [b"a\n".as_slice(), &vec![b'b'; 50_000_000]].concat();
+    let dir = fixture("merge", &data);
+    fs::write(dir.join("results"), "kept\n").unwrap();
+    let args = ["-m", "-o", "results", "data", "data"];
+    let out = sort(&dir, "ulimit -v 40000;", &args);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "sort: memory exhausted\n"
+    );
+    assert_eq!(fs::read(dir.join("results")).unwrap(), b"kept\n");
+    fs::remove_dir_all(dir).unwrap();
+}

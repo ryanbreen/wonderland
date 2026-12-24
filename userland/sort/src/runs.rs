@@ -292,8 +292,7 @@ impl Storage {
         }
         Ok(())
     }
-    /// Merge ordered files as they are read. They are open, but none can be
-    /// the output, because that begins before they end.
+    /// Merge ordered files as they are read. The output begins before they end.
     pub fn direct<'a>(
         &self,
         files: Vec<(OsString, Box<dyn BufRead>)>,
@@ -606,17 +605,49 @@ impl Rows {
         self.seen = self.text.len();
         true
     }
+    /// Read rows as `read` does, but only until there are some, so that they
+    /// do not wait for more input.
+    fn ready(&mut self, input: &mut dyn BufRead, order: &Order) -> io::Result<Step> {
+        loop {
+            if !self.split(order, usize::MAX) {
+                return Ok(Step::Full);
+            }
+            if std::mem::take(&mut self.ended) {
+                return Ok(Step::End);
+            }
+            if !self.is_empty() {
+                return Ok(Step::Full);
+            }
+            let bytes = match input.fill_buf() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                bytes => bytes?,
+            };
+            // One byte more is for the end of a last row that has none.
+            if !Self::grow(&mut self.text, bytes.len() + 1, &mut self.fixed, true) {
+                return Ok(Step::Full);
+            }
+            self.text.extend_from_slice(bytes);
+            let used = bytes.len();
+            input.consume(used);
+            if used == 0 {
+                self.ended = true;
+                if !self.text.is_empty() {
+                    self.text.push(self.delimiter);
+                }
+            }
+        }
+    }
     /// The first row that is not in order, with its number.
     pub fn disorder(
         &mut self,
-        input: &mut dyn Read,
+        input: &mut dyn BufRead,
         order: &Order,
     ) -> io::Result<Option<(usize, &[u8])>> {
         let stored = order.stored();
         let mut last = Held::default();
         let mut before = 0;
         loop {
-            let step = self.read(input, order, BLOCK * 4)?;
+            let step = self.ready(input, order)?;
             if let Some(first) = self.rows.first() {
                 let sorter = Sorter::new(&self.text, &self.keys, order);
                 let wrong = |cmp: Ordering| cmp.is_gt() || order.unique && cmp.is_eq();

@@ -253,7 +253,7 @@ impl Output<'_> {
         }
         bytes.truncate(bytes.len() - sep.len());
         bytes.push(self.term);
-        if bytes.len() >= BLOCK {
+        if bytes.len() >= out.most {
             out.flush()?;
         }
         Ok(())
@@ -272,6 +272,8 @@ impl Output<'_> {
 /// Rows on their way out.
 struct Lines<'a, W: Write> {
     bytes: Vec<u8>,
+    /// How many bytes to gather before they go on.
+    most: usize,
     out: &'a mut W,
 }
 impl<W: Write> Lines<'_, W> {
@@ -453,6 +455,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let result = bu_io::stdout(|out| {
         let mut out = Lines {
             bytes: Vec::with_capacity(BLOCK * 2),
+            // With stdbuf(1), the stream below decides how long a row waits.
+            most: match std::env::var_os("_STDBUF_O") {
+                Some(_) => 0,
+                None => BLOCK,
+            },
             out,
         };
         let result = pair(

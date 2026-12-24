@@ -159,7 +159,10 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::num::NonZero;
-use std::os::unix::{ffi::OsStringExt, fs::MetadataExt};
+use std::os::{
+    fd::{AsFd, BorrowedFd},
+    unix::{ffi::OsStringExt, fs::MetadataExt},
+};
 
 fn failure(action: &str, path: &OsStr, e: io::Error) -> io::Error {
     io::Error::other(format!(
@@ -168,17 +171,30 @@ fn failure(action: &str, path: &OsStr, e: io::Error) -> io::Error {
         bu_diag::file_error(&e)
     ))
 }
-fn input(name: &OsStr, action: &str) -> io::Result<Box<dyn BufRead>> {
+/// The device and the number of a regular file.
+type Place = (u64, u64);
+fn place(file: BorrowedFd) -> Option<Place> {
+    let meta = File::from(file.try_clone_to_owned().ok()?)
+        .metadata()
+        .ok()?;
+    meta.is_file().then(|| (meta.dev(), meta.ino()))
+}
+type Input = (Box<dyn BufRead>, Option<Place>);
+fn input(name: &OsStr, action: &str) -> io::Result<Input> {
     if name == "-" {
         let step = if action == "open failed" {
             "read"
         } else {
             "stat"
         };
-        return bu_io::input(name).map_err(|e| failure(step, name, e));
+        let input = bu_io::input(name).map_err(|e| failure(step, name, e))?;
+        return Ok((input, place(io::stdin().as_fd())));
     }
     match File::open(name) {
-        Ok(f) => Ok(Box::new(BufReader::new(f))),
+        Ok(f) => {
+            let place = place(f.as_fd());
+            Ok((Box::new(BufReader::new(f)), place))
+        }
         Err(e) => Err(io::Error::other(format!(
             "{action}: {}: {}",
             bu_diag::input_name(name),
@@ -274,7 +290,7 @@ fn budget(s: &str, option: &str) -> io::Result<usize> {
 }
 fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
     let mut rows = Rows::new(1, end);
-    let mut input = input(file, "open failed")?;
+    let (mut input, _) = input(file, "open failed")?;
     let found = rows
         .disorder(&mut *input, order)
         .map_err(|e| failure("read", file, e))?;
@@ -290,15 +306,16 @@ fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
     }
     Ok(1)
 }
-/// Whether the output is one of the files, or can be the one on standard input.
-fn replaces(output: Option<&OsStr>, files: &[OsString]) -> bool {
-    let file = |name: &OsStr| std::fs::metadata(name).map(|meta| (meta.dev(), meta.ino()));
-    output.is_some_and(|output| {
-        file(output).is_ok_and(|output| {
-            let same = |name: &OsString| name == "-" || file(name).is_ok_and(|f| f == output);
-            files.iter().any(same)
-        })
-    })
+/// Whether the output can begin before the inputs, which are in these places,
+/// end. A file of -o keeps what it holds until the result is sure, and an input
+/// that grows by what is written to it has no end.
+fn streams(output: Option<&OsStr>, inputs: &[Option<Place>]) -> bool {
+    if output.is_some_and(|name| std::fs::metadata(name).is_ok_and(|meta| meta.is_file())) {
+        return false;
+    }
+    // The name of -o can stand for standard output too.
+    let place = place(io::stdout().as_fd());
+    place.is_none() || !inputs.contains(&place)
 }
 /// The memory to use for these files. Their size limits it, so it can be
 /// large. Nothing limits what comes from a pipe.
@@ -549,16 +566,26 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let many = files.len() > 1;
     // Operands that share standard input take turns with it.
     let shared = files.iter().filter(|name| *name == "-").count() > 1;
-    let direct = merge && !shared && files.len() <= store.fan && !replaces(output, &files);
     let mut opened = vec![];
-    if direct {
+    let mut places = vec![];
+    if merge && !shared && files.len() <= store.fan {
         for file in std::mem::take(&mut files) {
-            let input = input(&file, "cannot read")?;
+            let (input, place) = input(&file, "cannot read")?;
             opened.push((file, input));
+            places.push(place);
         }
     }
-    for file in files {
-        let mut input = input(&file, "cannot read")?;
+    let direct = !opened.is_empty() && streams(output, &places);
+    let rest = if direct {
+        vec![]
+    } else {
+        std::mem::take(&mut opened)
+    };
+    let files = files
+        .into_iter()
+        .map(|file| input(&file, "cannot read").map(|(input, _)| (file, input)));
+    for file in rest.into_iter().map(Ok).chain(files) {
+        let (file, mut input) = file?;
         while let Step::Full = rows
             .read(&mut *input, &order, max)
             .map_err(|e| failure("read", &file, e))?
@@ -573,7 +600,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             store.spill(&mut rows, &order, true)?
         }
     }
-    // No input descriptor is still being read, even for hard-linked output.
+    // Unless the output streams, no input is still being read by now.
     // Finish all scratch writes, and all that needs memory for each row,
     // before -o can truncate an input.
     let send: Sender = if direct {
