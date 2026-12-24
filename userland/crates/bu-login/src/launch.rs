@@ -2,13 +2,13 @@
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
 use super::{complain, config::Config, job, proxy, session};
+use bu_accounts::{self as accounts, Account};
 use bu_sys::{
     launch,
     shell::{self, Fork, Limit},
     signal::{self, *},
     Signal, SignalSet,
 };
-use bu_accounts::{self as accounts, Account};
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
@@ -75,6 +75,10 @@ pub struct Start<'a> {
     /// The caller's resource limits, if this program raised its own.
     pub limits: &'a [(Limit, [Option<u64>; 2])],
     pub enter_home: bool,
+    /// Another directory to run in, which has to exist.
+    pub directory: Option<&'a OsStr>,
+    /// How long the program may take on a terminal of its own (`Session::Job`).
+    pub timeout: Option<Duration>,
     pub env: Env,
     pub file: OsString,
     pub arg0: OsString,
@@ -156,7 +160,10 @@ impl Start<'_> {
     pub(super) fn replace(&self, mut command: Command) -> u8 {
         for &(limit, values) in self.limits {
             if let Err(e) = shell::set_limit(limit, values) {
-                complain(self.name, &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()]);
+                complain(
+                    self.name,
+                    &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()],
+                );
                 return 1;
             }
         }
@@ -164,6 +171,15 @@ impl Start<'_> {
             bu_sys::replace_umask(self.umask);
             if self.enter_home {
                 session::enter_home(self.account)?;
+            }
+            if let Some(directory) = self.directory {
+                std::env::set_current_dir(directory).map_err(|e| {
+                    let why = bu_diag::file_error(&e);
+                    format!(
+                        "unable to change directory to {}: {why}",
+                        directory.display()
+                    )
+                })?;
             }
             if let Some(greet) = self.greet {
                 greet();

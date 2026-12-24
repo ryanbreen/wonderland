@@ -1,24 +1,42 @@
+//! A database of path names for locate, from find's search of the paths.
 #![forbid(unsafe_code)]
+mod scan;
+
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
-    ffi::OsString,
-    io::{self, Write},
+    ffi::{OsStr, OsString},
+    fs,
+    io::{self, BufWriter, Write},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
 const HELP: &str = "Usage: updatedb [OPTION]...
-Build a LOCATE02 pathname index.
-  --localpaths PATHS        Scan these space-separated roots.
-  --prunepaths PATHS        Exclude matching directories and their descendants.
-  --output FILE             Replace FILE with the completed database.
+Write a database of path names for locate.
+  --localpaths='PATH...'    Search these directories (/).
+  --netpaths='PATH...'      Search these network directories too.
+  --prunepaths='REGEX...'   Leave out directories whose whole path matches.
+  --prunefs='TYPE...'       Leave out file systems of these types.
+  --findoptions='OPTION...' Search with these options of find.
+  --localuser=USER          Search the local directories as USER.
+  --netuser=USER            Search the network directories as USER (daemon).
+  --output=FILE             Replace FILE, not /var/cache/locate/locatedb.
+  --dbformat=FORMAT         Write the format LOCATE02 or slocate.
   --help                    Show this summary.
   --version                 Print the release.
 ";
 
 const OPTIONS: &[Spec] = &[
     Spec::new("localpaths", None, Arg::Required),
+    Spec::new("netpaths", None, Arg::Required),
     Spec::new("prunepaths", None, Arg::Required),
+    Spec::new("prunefs", None, Arg::Required),
+    Spec::new("findoptions", None, Arg::Required),
+    Spec::new("localuser", None, Arg::Required),
+    Spec::new("netuser", None, Arg::Required),
     Spec::new("output", None, Arg::Required),
+    Spec::new("dbformat", None, Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('v'), Arg::Flag),
 ];
@@ -40,6 +58,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             .unwrap_or(args.len()),
         Err(_) => args.len(),
     };
+    // It takes no option by the start of its name.
+    let short = args[..cut].iter().position(|a| match a.as_bytes() {
+        [b'-', b'-', word @ ..] if !word.is_empty() => {
+            let name = word.split(|&b| b == b'=').next();
+            !OPTIONS.iter().any(|o| Some(o.name().as_bytes()) == name)
+        }
+        _ => false,
+    });
+    let cut = short.unwrap_or(cut);
     let (ahead, error) = bu_opt::getopt_partial(OPTIONS, &args[..cut]);
     for o in &ahead.options {
         match o.name {
@@ -59,8 +86,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return invalid(&diag, word);
     }
     match run(ahead) {
-        Ok(status) => ExitCode::from(status),
-        Err(e) => diag.error(e, 1),
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Bare(text)) => {
+            eprintln!("{text}");
+            ExitCode::FAILURE
+        }
+        Err(Failure::Said(text, status)) => diag.error(text, status),
     }
 }
 
@@ -78,62 +109,53 @@ fn unknown(args: &[OsString]) -> Option<&OsStr> {
 
 fn invalid(diag: &bu_diag::Diagnostics, word: &OsStr) -> ExitCode {
     let mut reason = OsString::from("invalid option ");
-    reason.push(word);
+    let name = match word.as_bytes() {
+        long @ [b'-', b'-', ..] => long.split(|&b| b == b'=').next().unwrap_or(long),
+        other => other,
+    };
+    reason.push(OsStr::from_bytes(name));
     diag.usage_os(&reason, 1)
 }
 
-use bu_regex::Regex;
-use bu_walk::{Disk, Event, FileSystem, Node};
-use std::{
-    ffi::OsStr,
-    fs,
-    io::BufWriter,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
-    path::{Path, PathBuf},
-};
-
-struct Scan(Vec<Regex>);
-
-impl Scan {
-    fn skip(&self, path: &Path) -> bool {
-        self.0.iter().any(|re| {
-            re.is_match_bytes(path.as_os_str().as_bytes())
-                .unwrap_or(false)
-        })
+/// What stopped the command, with its status or in the reference's bare form.
+enum Failure {
+    Said(String, u8),
+    Bare(String),
+}
+impl From<String> for Failure {
+    fn from(text: String) -> Self {
+        Self::Said(text, 1)
     }
 }
 
-impl FileSystem for Scan {
-    fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        Disk.stat(path, follow)
-    }
-    fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        if self.skip(path) {
-            Ok(Vec::new())
-        } else {
-            Disk.children(path)
-        }
-    }
-}
-
-fn paths(s: &OsStr) -> impl Iterator<Item = &[u8]> {
+fn words(s: &OsStr) -> impl Iterator<Item = &OsStr> {
     s.as_bytes()
         .split(u8::is_ascii_whitespace)
         .filter(|b| !b.is_empty())
+        .map(OsStr::from_bytes)
 }
 
-// LOCATE02 stores the change in shared prefix length, relative to
-// the preceding pair of names. Long differences use a signed BE word.
+#[derive(Clone, Copy)]
+enum Format {
+    Locate02,
+    Slocate,
+}
 
-fn encode(mut out: impl Write, names: &[PathBuf]) -> io::Result<()> {
-    out.write_all(b"\0LOCATE02\0")?;
+/// Each name is stored as the change in the length of the prefix that it
+/// shares with the one before, and then the rest of it. A long change is a
+/// big-endian word behind the byte 128.
+fn encode(mut out: impl Write, names: &[&[u8]], format: Format) -> io::Result<()> {
+    out.write_all(match format {
+        Format::Locate02 => b"\0LOCATE02\0",
+        // The level of security: locate shows only what its caller can see.
+        Format::Slocate => b"1",
+    })?;
     let mut prior: &[u8] = b"";
     let mut shared = 0i32;
-    for path in names {
-        let name = path.as_os_str().as_bytes();
+    for name in names {
         let n = prior
             .iter()
-            .zip(name)
+            .zip(*name)
             .take_while(|(a, b)| a == b)
             .count()
             .min(i16::MAX as usize);
@@ -152,75 +174,135 @@ fn encode(mut out: impl Write, names: &[PathBuf]) -> io::Result<()> {
     out.flush()
 }
 
-fn run(p: Parsed) -> io::Result<u8> {
-    let mut local = std::env::var_os("LOCALPATHS").unwrap_or_else(|| "/".into());
-    let mut prune = std::env::var_os("PRUNEPATHS")
-        .unwrap_or_else(|| "/tmp /usr/tmp /var/tmp /afs /proc /sys /dev".into());
-    let mut dest = PathBuf::from("/var/cache/locate/locatedb");
-    for o in p.options {
-        let value = o.value.unwrap();
-        match o.name {
-            "localpaths" => local = value.into(),
-            "prunepaths" => prune = value.into(),
-            "output" => dest = value.into(),
-            _ => unreachable!(),
-        }
-    }
-    let mut skip = Vec::new();
-    for path in paths(&prune) {
-        let re = [b"^".as_slice(), bu_regex::emacs(path).as_slice(), b"$"].concat();
-        skip.push(
-            Regex::new_bytes(
-                &re,
-                bu_regex::Options {
-                    extended: false,
-                    ..Default::default()
-                },
-            )
-            .map_err(|_| io::Error::other("invalid prune expression"))?,
-        )
-    }
-    let scan = Scan(skip);
-    let mut names = Vec::new();
-    for name in paths(&local) {
-        let start = Path::new("/").join(OsStr::from_bytes(name));
-        bu_walk::walk(
-            &scan,
-            &start,
-            Default::default(),
-            |path, event| match event {
-                Ok(Event::Enter) if !scan.skip(path) => names.push(path.to_owned()),
-                Ok(Event::Leaf(_)) => names.push(path.to_owned()),
-                Err(e) => {
-                    let mut err = io::stderr().lock();
-                    let _ = err.write_all(b"/usr/bin/find: '");
-                    let _ = err.write_all(if path == start {
-                        name
-                    } else {
-                        path.as_os_str().as_bytes()
-                    });
-                    let _ = writeln!(err, "': {}", bu_diag::file_error(&e));
-                }
-                _ => (),
-            },
-        );
-    }
-    names.sort_unstable_by(|a, b| {
-        let fold = |c: &u8| c.to_ascii_lowercase();
-        a.as_os_str()
-            .as_bytes()
-            .iter()
-            .map(fold)
-            .cmp(b.as_os_str().as_bytes().iter().map(fold))
-            .then(a.cmp(b))
-    });
+/// Put the names in `dest` at once, so that a reader finds the old ones or the
+/// new ones.
+fn store(dest: &Path, names: &[&[u8]], format: Format) -> io::Result<()> {
     let temp = dest.with_file_name(format!(".locatedb.{}", std::process::id()));
     let (guard, file) = bu_sys::ScratchFile::create(temp)?;
-    encode(BufWriter::new(&file), &names)?;
+    encode(BufWriter::new(&file), names, format)?;
     file.set_permissions(fs::Permissions::from_mode(0o644))?;
     file.sync_all()?;
-    fs::rename(guard.path(), dest)?;
-    Ok(0)
+    fs::rename(guard.path(), dest)
+}
+
+fn run(p: Parsed) -> Result<(), Failure> {
+    // The last of an option counts, and then the variable that stands for it.
+    let setting = |option: &str, variable: &str, default: &str| {
+        let given = p.options.iter().rev().find(|o| o.name == option);
+        let value = given.and_then(|o| o.value.map(OsStr::to_owned));
+        value
+            .or_else(|| std::env::var_os(variable))
+            .unwrap_or_else(|| default.into())
+    };
+    let option = |name: &str| {
+        let given = p.options.iter().rev().find(|o| o.name == name);
+        given.and_then(|o| o.value)
+    };
+    let format = match option("dbformat").unwrap_or_default().as_bytes() {
+        b"" | b"LOCATE02" => Format::Locate02,
+        b"slocate" => Format::Slocate,
+        other => {
+            return Err(Failure::Bare(format!(
+                "Unsupported locate database format {}: Supported formats are:\n\
+                 LOCATE02, slocate",
+                String::from_utf8_lossy(other)
+            )))
+        }
+    };
+    let prune = setting(
+        "prunepaths",
+        "PRUNEPATHS",
+        "/afs /amd /proc /sfs /tmp /usr/tmp /var/tmp",
+    );
+    let options = setting("findoptions", "FINDOPTIONS", "");
+    // A -regextype among the options is also that of these expressions. In some
+    // types a group has no backslashes, and one with them would match nothing.
+    let mut syntax = OsStr::new("emacs");
+    let mut given = words(&options);
+    while let Some(word) = given.next() {
+        if word == "-regextype" {
+            syntax = given.next().unwrap_or(syntax);
+        }
+    }
+    let plain = [
+        "awk",
+        "egrep",
+        "gnu-awk",
+        "posix-awk",
+        "posix-egrep",
+        "posix-extended",
+    ];
+    let [open, or, close] = if plain.iter().any(|&name| syntax == name) {
+        ["(^", "|", "$)"]
+    } else {
+        [r"\(^", r"\|", r"$\)"]
+    };
+    let mut regex = OsString::new();
+    for path in words(&prune) {
+        if path.as_bytes().ends_with(b"/") {
+            let path = path.to_string_lossy();
+            return Err(format!("{path}: pruned paths should not contain trailing slashes").into());
+        }
+        if !regex.is_empty() {
+            regex.push(or);
+        }
+        regex.push(open);
+        regex.push(path);
+        regex.push(close);
+    }
+    if regex.is_empty() {
+        regex.push(open);
+        regex.push(close);
+    }
+    let types = setting(
+        "prunefs",
+        "PRUNEFS",
+        "9P NFS afs autofs cifs coda devfs devpts ftpfs fuse.s3fs iso9660 mfs \
+         ncpfs nfs nfs4 proc shfs smbfs sysfs",
+    );
+    let local = setting("localpaths", "SEARCHPATHS", "/");
+    let net = setting("netpaths", "NETPATHS", "");
+    let output = option("output").filter(|o| !o.is_empty());
+    let dest = Path::new(output.unwrap_or(OsStr::new("/var/cache/locate/locatedb")));
+    let failed = |e: io::Error| format!("{}: {}", dest.display(), bu_diag::file_error(&e));
+    // The search leaves the directory that a relative name starts from.
+    let dest: PathBuf = std::path::absolute(dest).map_err(failed)?;
+
+    let expression = |paths: &OsStr, types: &OsStr| {
+        let mut args: Vec<OsString> = words(paths)
+            .chain(words(&options))
+            .map(Into::into)
+            .collect();
+        args.push("(".into());
+        for kind in words(types) {
+            args.extend(["-fstype".into(), kind.into(), "-o".into()]);
+        }
+        args.extend(["-type", "d", "-regextype"].map(Into::into));
+        args.extend([syntax.into(), "-regex".into()]);
+        args.push(regex.clone());
+        args.extend([")", "-prune", "-o", "-print0"].map(Into::into));
+        args
+    };
+    let mut found = Vec::new();
+    if words(&local).next().is_some() {
+        let user = scan::local_user(&setting("localuser", "LOCALUSER", ""))?;
+        scan::scan(&expression(&local, &types), user, &mut found)?;
+    }
+    if words(&net).next().is_some() {
+        let user = scan::net_user(&setting("netuser", "NETUSER", "daemon"))?;
+        scan::scan(&expression(&net, OsStr::new("")), user, &mut found)?;
+    }
+    let mut names: Vec<&[u8]> = found
+        .split(|&b| b == 0)
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    store(&dest, &names, format).map_err(|e| {
+        Failure::Said(
+            format!("{}: {}", dest.display(), bu_diag::file_error(&e)),
+            2,
+        )
+    })
 }
 
 #[cfg(test)]

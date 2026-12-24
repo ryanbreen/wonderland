@@ -39,8 +39,9 @@ pub struct Place {
 }
 
 impl Place {
-    fn error(&self, why: String) -> Error {
+    pub(crate) fn error(&self, why: String) -> Error {
         Error {
+            kind: super::Kind::Stop,
             file: self.file.clone(),
             at: Some(self.at),
             why,
@@ -185,6 +186,18 @@ impl Default for Aliases {
             hosts: Table::new(Kind::Host),
             commands: Table::new(Kind::Command),
             uses: Vec::new(),
+        }
+    }
+}
+
+impl Aliases {
+    /// Take back a definition whose line turned out to be wrong.
+    pub fn forget(&mut self, kind: Kind, name: &str) {
+        match kind {
+            Kind::User => drop(self.users.defined.remove(name)),
+            Kind::Runas => drop(self.runas.defined.remove(name)),
+            Kind::Host => drop(self.hosts.defined.remove(name)),
+            Kind::Command => drop(self.commands.defined.remove(name)),
         }
     }
 }

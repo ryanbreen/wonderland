@@ -1,0 +1,14 @@
+./errors:6: LC_CTYPE: syntax error
+./errors:7: LC_CTYPE: syntax error
+./errors:12: LC_NUMERIC: syntax error
+./errors:13: LC_NUMERIC: definition does not end with `END LC_NUMERIC'
+./errors:17: LC_MONETARY: syntax error
+./errors:20: unterminated string
+./errors:20: LC_TIME: unknown character in field `d_fmt'
+./errors:21: LC_TIME: too few values for field `mon'
+./errors:28: LC_PAPER: field `height' declared more than once
+./errors:32: `a' already defined as collating symbol
+./errors:36: order for `U00000061' already defined at ./errors:35
+./errors:44: syntax error: not inside a locale definition section
+./errors:45: syntax error: not inside a locale definition section
+[error] no output file produced because errors were issued

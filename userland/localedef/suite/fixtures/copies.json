@@ -1,0 +1,32 @@
+{
+ "entries": [
+  {
+   "path": "locales",
+   "kind": "directory"
+  },
+  {
+   "path": "locales/whole",
+   "kind": "file",
+   "text": "comment_char %\nescape_char /\nLC_CTYPE\nupper  <U0041>..<U005A>;<U00C0>;<U00C9>\nlower  <U0061>..<U007A>;<U00E0>;<U00E9>\ndigit  <U0030>..<U0039>\nspace  <U0020>;<U0009>..<U000D>\ncntrl  <U0000>..<U001F>;<U007F>\npunct  <U0021>..<U002F>;<U003A>..<U0040>;<U005B>..<U0060>;<U007B>..<U007E>;<U20AC>\nxdigit <U0030>..<U0039>;<U0041>..<U0046>;<U0061>..<U0066>\nblank  <U0020>;<U0009>\ntoupper (<U0061>,<U0041>);(<U0062>,<U0042>);(<U00E0>,<U00C0>);(<U00E9>,<U00C9>)\nclass \"ideogram\"; /\n      <U4E00>..<U4E05>\nmap \"nextone\"; /\n      (<U4E00>,<U4E01>);(<U4E01>,<U4E02>)\ntranslit_start\n% a comment\n<U0153> \"<U006F><U0065>\"\n<U2026> \"<U002E><U002E><U002E>\";<U002E>\ndefault_missing <U003F>\ntranslit_end\nEND LC_CTYPE\nLC_COLLATE\ncollating-symbol <LOW>\ncollating-symbol <CAP>\ncollating-symbol <A>\ncollating-symbol <B>\ncollating-symbol <C>\ncollating-symbol <CH>\ncollating-element <c-h> from \"<U0063><U0068>\"\ncollating-element <C-H> from \"<U0043><U0048>\"\norder_start forward;backward;forward,position\n<LOW>\n<CAP>\n<A>\n<B>\n<C>\n<CH>\n<U0020> IGNORE;IGNORE;<U0020>\n<U002D> IGNORE;IGNORE;<U002D>\n<U0061> <A>;<LOW>;IGNORE\n<U0041> <A>;<CAP>;IGNORE\n<U00E0> <A>;\"<LOW><LOW>\";IGNORE\n<U0062> <B>;<LOW>;IGNORE\n<U0042> <B>;<CAP>;IGNORE\n<U0063> <C>;<LOW>;IGNORE\n<U0043> <C>;<CAP>;IGNORE\n<c-h>   <CH>;<LOW>;IGNORE\n<C-H>   <CH>;<CAP>;IGNORE\n<U4E00>\n<U4E05>\nUNDEFINED IGNORE;IGNORE;IGNORE\norder_end\nEND LC_COLLATE\nLC_NUMERIC\ndecimal_point \"<U002C>\"\nthousands_sep \".\"\ngrouping 3;2\nEND LC_NUMERIC\nLC_MONETARY\nint_curr_symbol \"EUR \"\ncurrency_symbol \"<U20AC>\"\nmon_decimal_point \",\"\nmon_thousands_sep \" \"\nmon_grouping 3;3\npositive_sign \"\"\nnegative_sign \"-\"\nint_frac_digits 2\nfrac_digits 2\np_cs_precedes 0\np_sep_by_space 1\nn_cs_precedes 0\nn_sep_by_space 1\np_sign_posn 1\nn_sign_posn 1\nEND LC_MONETARY\nLC_TIME\nabday \"su\";\"mo\";\"tu\";\"we\";\"th\";\"fr\";\"sa\"\nday \"sundi\";\"mondi\";\"tundi\";\"wendi\";\"thundi\";\"frid<U00E9>\";\"sadi\"\nabmon \"ja\";\"fe\";\"mr\";\"ap\";\"my\";\"jn\";\"jl\";\"au\";\"se\";\"oc\";\"no\";\"de\"\nmon \"jano\";\"febo\";\"maro\";\"apro\";\"mayo\";\"juno\";/\n    \"julo\";\"augo\";\"sepo\";\"octo\";\"novo\";\"deco\"\nam_pm \"am\";\"pm\"\nd_t_fmt \"%a %d %b %Y %T\"\nd_fmt \"%d//%m//%Y\"\nt_fmt \"%T\"\nt_fmt_ampm \"%I:%M:%S %p\"\ndate_fmt \"%a %e %b %Y %T %Z\"\nera \"+:1:2000//01//01:+*:New:%EC %Ey\";/\n    \"+:1:1999//12//31:-*:Old:%EC %Ey\"\nera_d_fmt \"%Ex\"\nweek 7;19971130;4\nfirst_weekday 2\nfirst_workday 2\nEND LC_TIME\nLC_MESSAGES\nyesexpr \"^[yY]\"\nnoexpr \"^[nN]\"\nyesstr \"yes\"\nnostr \"no\"\nEND LC_MESSAGES\nLC_PAPER\nheight 297\nwidth 210\nEND LC_PAPER\nLC_NAME\nname_fmt \"%d%t%g%t%m%t%f\"\nname_gen \"Dear\"\nEND LC_NAME\nLC_ADDRESS\npostal_fmt \"%f%N%a%N%d%N%b%N%s %h%N%z %T%N%c%N\"\ncountry_name \"France\"\ncountry_ab2 \"FR\"\ncountry_ab3 \"FRA\"\ncountry_num 250\nlang_name \"fran<U00E9>ais\"\nlang_ab \"fr\"\nlang_term \"fra\"\nlang_lib \"fre\"\nEND LC_ADDRESS\nLC_TELEPHONE\ntel_int_fmt \"+%c %a %l\"\ntel_dom_fmt \"%a %l\"\nint_select \"00\"\nint_prefix \"33\"\nEND LC_TELEPHONE\nLC_MEASUREMENT\nmeasurement 1\nEND LC_MEASUREMENT\nLC_IDENTIFICATION\ntitle \"A small locale\"\nsource \"Wonderland\"\naddress \"\"\ncontact \"\"\nemail \"\"\ntel \"\"\nfax \"\"\nlanguage \"none\"\nterritory \"nowhere\"\nrevision \"1.0\"\ndate \"2026-12-24\"\ncategory \"i18n:2012\";LC_IDENTIFICATION\ncategory \"i18n:2012\";LC_CTYPE\nEND LC_IDENTIFICATION\n"
+  },
+  {
+   "path": "locales/changed",
+   "kind": "file",
+   "text": "comment_char %\nescape_char /\nLC_CTYPE\ncopy \"whole\"\nEND LC_CTYPE\nLC_COLLATE\ncopy \"whole\"\ncollating-symbol <D>\nreorder-after <B>\n<D>\n<U0064> <D>;<LOW>;IGNORE\n<U0044> <D>;<CAP>;IGNORE\nreorder-after <U0041>\n<U00C9> <A>;\"<CAP><LOW>\";IGNORE\nreorder-end\nEND LC_COLLATE\nLC_NUMERIC\ncopy \"whole\"\nEND LC_NUMERIC\nLC_MONETARY\ncopy \"whole\"\nEND LC_MONETARY\nLC_TIME\ncopy \"whole\"\nEND LC_TIME\nLC_MESSAGES\ncopy \"whole\"\nEND LC_MESSAGES\nLC_PAPER\ncopy \"whole\"\nEND LC_PAPER\nLC_NAME\ncopy \"whole\"\nEND LC_NAME\nLC_ADDRESS\ncopy \"whole\"\nEND LC_ADDRESS\nLC_TELEPHONE\ncopy \"whole\"\nEND LC_TELEPHONE\nLC_MEASUREMENT\ncopy \"whole\"\nEND LC_MEASUREMENT\nLC_IDENTIFICATION\ncopy \"whole\"\nEND LC_IDENTIFICATION\n"
+  },
+  {
+   "path": "locales/lost",
+   "kind": "file",
+   "text": "LC_PAPER\ncopy \"nosuch\"\nEND LC_PAPER\n"
+  },
+  {
+   "path": "charmaps",
+   "kind": "directory"
+  },
+  {
+   "path": "charmaps/SMALL",
+   "kind": "file",
+   "text": "<code_set_name> SMALL\n<comment_char> %\n<escape_char> /\n<mb_cur_min> 1\n<mb_cur_max> 2\nCHARMAP\n<U0000>..<U007F>  /x00  ASCII\n<U00E0>  /xe0  LATIN SMALL LETTER A WITH GRAVE\n<U00E9>  /xe9  LATIN SMALL LETTER E WITH ACUTE\n<U00C0>  /xc0  LATIN CAPITAL LETTER A WITH GRAVE\n<U00C9>  /xc9  LATIN CAPITAL LETTER E WITH ACUTE\n<U4E00>..<U4E05>  /xa1/xa1  IDEOGRAPHS\n<U20AC>  /x80  EURO SIGN\nEND CHARMAP\nWIDTH\n<U4E00>...<U4E05> 2\nEND WIDTH\n"
+  }
+ ]
+}

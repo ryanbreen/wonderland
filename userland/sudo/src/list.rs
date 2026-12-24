@@ -1,5 +1,8 @@
 //! What -l prints.
-use bu_sudoers::{Args, Command, Grant, Item, Person, Policy, Runas, Scope, Spec, Tag, What, Who};
+use bu_sudoers::{
+    date, escaped, written, Args, Command, Expression, Grant, Item, Options, Person, Policy, Runas,
+    Scope, Spec, Tag, What, Who,
+};
 use std::os::unix::ffi::OsStrExt;
 
 /// The members of a list as text. An alias shows what it stands for.
@@ -16,12 +19,9 @@ fn person(who: &Who, not: bool) -> Vec<u8> {
     let mut text = if not { b"!".to_vec() } else { Vec::new() };
     match who {
         Who::All => text.extend(b"ALL"),
-        Who::Name(name) => text.extend(name),
+        Who::Name(name) => text.extend(written(name)),
         Who::Id(id) => text.extend(format!("#{id}").bytes()),
-        Who::Group(name) => {
-            text.push(b'%');
-            text.extend(name);
-        }
+        Who::Group(name) => text.extend(written(&[b"%", &name[..]].concat())),
         Who::GroupId(id) => text.extend(format!("%#{id}").bytes()),
         Who::Alias(_) => {}
     }
@@ -33,6 +33,9 @@ fn join(items: &[Item<Who>]) -> Vec<u8> {
     out.join(&b", "[..])
 }
 
+/// What has a backslash in the arguments of a command.
+const SPECIAL: &[u8] = b",:=#";
+
 fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
     if let What::Alias(alias) = what {
         for item in alias.members.iter() {
@@ -40,33 +43,70 @@ fn commands(what: &What, not: bool, out: &mut Vec<Vec<u8>>) {
         }
         return;
     }
+    if let What::Digest(digests, inner) = what {
+        let mut texts = Vec::new();
+        commands(inner, not, &mut texts);
+        let digests: Vec<_> = digests
+            .iter()
+            .map(|d| format!("{}:{}", d.name, d.text))
+            .collect();
+        let digests = digests.join(", ").into_bytes();
+        out.extend(
+            texts
+                .iter()
+                .map(|text| [&digests, &b" "[..], text].concat()),
+        );
+        return;
+    }
     let mut text = if not { b"!".to_vec() } else { Vec::new() };
     match what {
         What::All => text.extend(b"ALL"),
-        What::Path(path, args) => {
-            text.extend(path);
-            match args {
-                Args::Any => {}
-                Args::None => text.extend(b" \"\""),
-                Args::Like(pattern) => {
-                    text.push(b' ');
-                    text.extend(pattern);
-                }
-            }
+        What::List => text.extend(b"list"),
+        What::Path(_, args) | What::Match(_, args) => {
+            text.extend(match what {
+                What::Match(path, _) => path.text.clone(),
+                What::Path(path, _) => escaped(path, b",:=# \t"),
+                _ => Vec::new(),
+            });
+            text.extend(match args {
+                Args::Any => Vec::new(),
+                Args::None => b" \"\"".to_vec(),
+                Args::Like(pattern) => escaped(&[b" ", &pattern[..]].concat(), SPECIAL),
+                Args::Match(Expression { text, .. }) => [b" ", &text[..]].concat(),
+            });
+        }
+        What::EditMatch(files) => {
+            text.extend(b"sudoedit ");
+            text.extend(&files.text);
         }
         What::Edit(files) => {
             text.extend(b"sudoedit");
             for file in files.iter().flatten() {
                 text.push(b' ');
-                text.extend(file);
+                text.extend(escaped(file, SPECIAL));
             }
             if files.as_ref().is_some_and(Vec::is_empty) {
                 text.extend(b" \"\"");
             }
         }
-        What::Alias(_) => {}
+        What::Alias(_) | What::Digest(..) => {}
     }
     out.push(text);
+}
+/// The names and the values of the options.
+fn options(own: &Options) -> [(&'static str, &'static str, Option<Vec<u8>>); 4] {
+    let time = |time: Option<i64>| time.map(|time| date(time).into_bytes());
+    let timeout = own.timeout.filter(|seconds| *seconds > 0);
+    [
+        ("CWD", "Cwd", own.cwd.clone()),
+        (
+            "TIMEOUT",
+            "Timeout",
+            timeout.map(|seconds| seconds.to_string().into()),
+        ),
+        ("NOTBEFORE", "NotBefore", time(own.not_before)),
+        ("NOTAFTER", "NotAfter", time(own.not_after)),
+    ]
 }
 fn command(command: &Command) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
@@ -89,6 +129,16 @@ fn short(spec: &Spec, usual: &[u8], out: &mut Vec<u8>) {
             out.extend(runas(own.runas.as_deref(), usual));
             out.extend(b") ");
             before = None;
+        }
+        let shown = before.map(|before| options(&before.options));
+        for (at, (name, _, value)) in options(&own.options).into_iter().enumerate() {
+            let same = shown.as_ref().is_some_and(|shown| shown[at].2 == value);
+            if let Some(value) = value.filter(|_| !same) {
+                out.extend(name.bytes());
+                out.push(b'=');
+                out.extend(value);
+                out.push(b' ');
+            }
         }
         for (tag, on, off, _) in Tag::ALL {
             let now = own.tags.get(tag);
@@ -123,7 +173,9 @@ fn long<'a>(
 ) {
     let mut before: Option<&Command> = None;
     for own in commands {
-        let same = before.is_some_and(|b| (&b.runas, b.tags) == (&own.runas, own.tags));
+        let same = before.is_some_and(|b| {
+            (&b.runas, b.tags, &b.options) == (&own.runas, own.tags, &own.options)
+        });
         if !same {
             out.extend(b"\nSudoers entry: ");
             out.extend(spec.file.as_os_str().as_bytes());
@@ -139,15 +191,22 @@ fn long<'a>(
                     out.push(b'\n');
                 }
             }
-            let mut options = Vec::new();
+            let mut tags = Vec::new();
             let noexec_first = [0, 2, 1].into_iter().chain(3..Tag::ALL.len());
             for (tag, _, _, name) in noexec_first.map(|at| Tag::ALL[at]) {
                 if let (Some(name), Some(on)) = (name, own.tags.get(tag)) {
-                    options.push(format!("{}{name}", if on { "" } else { "!" }));
+                    tags.push(format!("{}{name}", if on { "" } else { "!" }));
                 }
             }
-            if !options.is_empty() {
-                out.extend(format!("    Options: {}\n", options.join(", ")).bytes());
+            if !tags.is_empty() {
+                out.extend(format!("    Options: {}\n", tags.join(", ")).bytes());
+            }
+            for (_, name, value) in options(&own.options) {
+                if let Some(value) = value {
+                    out.extend(format!("    {name}: ").bytes());
+                    out.extend(value);
+                    out.push(b'\n');
+                }
             }
             out.extend(b"    Commands:\n");
         }
@@ -228,10 +287,14 @@ pub fn rules(
     out.extend(host);
     out.extend(b":\n");
     for spec in policy.entries(person) {
+        let mut spec = spec.clone();
+        for at in 0..spec.commands.len() {
+            spec.commands[at].tags = policy.tags(&spec, &spec.commands[at], person);
+        }
         if verbose {
-            long(spec, spec.commands.iter(), usual, &mut out);
+            long(&spec, spec.commands.iter(), usual, &mut out);
         } else {
-            short(spec, usual, &mut out);
+            short(&spec, usual, &mut out);
         }
     }
     out
@@ -240,8 +303,51 @@ pub fn rules(
 /// The one rule that allows a command, for -ll.
 pub fn rule(grant: &Grant, usual: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    long(grant.spec, std::iter::once(grant.command), usual, &mut out);
+    let command = Command {
+        tags: grant.tags,
+        ..grant.command.clone()
+    };
+    long(grant.spec, std::iter::once(&command), usual, &mut out);
+    // The line that separates two rules.
+    out.remove(0);
     out
+}
+
+/// Each line is the original's.
+#[test]
+fn listings_show_options_and_digests() {
+    let zeros = "0".repeat(56);
+    let text = format!(
+        "ub ALL=(ALL) CWD=/tmp TIMEOUT=1m NOPASSWD: /n/id, /n/ls, TIMEOUT=2m /n/cat, (uc) /n/du, \
+         CWD=* PASSWD: sha224:{zeros}, sha224 : {zeros} /n/df ^-h [a-z]$, \
+         NOTAFTER=20990101000000Z !^/usr/(a|b)$, list, sudoedit ^/etc/x$\n"
+    );
+    let path = std::path::Path::new("/etc/sudoers");
+    let policy = bu_sudoers::load(path, b"", &mut |_, _| Ok(text.clone().into())).unwrap();
+    let person = Person {
+        name: b"ub".to_vec(),
+        ..Person::default()
+    };
+    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", false)).unwrap();
+    assert_eq!(
+        shown,
+        format!(
+            "User ub may run the following commands on box:\n    \
+             (ALL) CWD=/tmp TIMEOUT=60 NOPASSWD: /n/id, /n/ls, TIMEOUT=120 /n/cat\n    \
+             (uc) CWD=/tmp TIMEOUT=120 NOPASSWD: /n/du, \
+             CWD=* PASSWD: sha224:{zeros}, sha224:{zeros} /n/df ^-h [a-z]$, \
+             NOTAFTER=20990101000000Z !^/usr/(a|b)$, list, sudoedit ^/etc/x$\n"
+        )
+    );
+    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", true)).unwrap();
+    assert!(
+        shown.ends_with(
+            "Sudoers entry: /etc/sudoers\n    RunAsUsers: uc\n    Options: authenticate\n    \
+             Cwd: *\n    Timeout: 120\n    NotAfter: 20990101000000Z\n    Commands:\n\t\
+             !^/usr/(a|b)$\n\tlist\n\tsudoedit ^/etc/x$\n"
+        ),
+        "{shown}"
+    );
 }
 
 #[test]

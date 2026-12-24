@@ -1,7 +1,11 @@
 //! One edit of a public file and its protected counterpart. Both private
 //! copies are read and checked before either database changes.
 use super::*;
-use std::{collections::BTreeSet, os::unix::fs::OpenOptionsExt, process::Command};
+use std::{
+    collections::BTreeSet,
+    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    process::Command,
+};
 
 struct Edit<'a> {
     root: &'a Path,
@@ -255,12 +259,30 @@ impl Edit<'_> {
             .iter()
             .find_map(|key| std::env::var_os(key).filter(|s| !s.is_empty()))
             .unwrap_or_else(|| "/bin/vi".into());
-        let mut cmd = Command::new(editor);
-        cmd.arg(file)
+        // The shell reads it, so it can have arguments. A path alone takes the
+        // shell's place.
+        let plain = |b: &u8| b.is_ascii_alphanumeric() || b"/._+-".contains(b);
+        let alone = editor.as_bytes().iter().all(plain);
+        let mut line = OsString::from(if alone { "exec " } else { "" });
+        line.push(&editor);
+        line.push(format!(" {file}"));
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg(line)
             .current_dir(self.dir)
             .env("TMPDIR", fs::canonicalize(self.dir).map_err(ioerr)?);
-        if !interruptible(|| Ok(cmd.status().map_err(ioerr)?))?.success() {
-            return Err("editor failed".into());
+        let status = interruptible(|| Ok(cmd.status().map_err(ioerr)?))?;
+        if !status.success() {
+            let (code, end) = match status.code() {
+                Some(code) => (code as u8, format!("returned with status {code}")),
+                None => {
+                    let signal = status.signal().unwrap_or_default();
+                    (1, format!("killed by signal {signal}"))
+                }
+            };
+            let why = Kind::Status(code).with(format!("{} {end}", editor.display()));
+            let unchanged = format!("/etc/{file} is unchanged");
+            return Err(if self.quiet { why } else { why.and(unchanged) });
         }
         read(
             self.root,

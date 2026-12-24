@@ -112,8 +112,9 @@ notice are preserved.
 Transliteration tables
 ----------------------
 
-userland/iconv/src/translit-c-utf8.tsv and userland/iconv/src/translit-c.tsv
-are compiled into iconv(1). They hold what the iconv program of the GNU C Library
+userland/locale/src/translit-c-utf8.tsv and userland/locale/src/translit-c.tsv are
+compiled into iconv(1), and into the programs that print translated messages or
+manual pages. They hold what the iconv program of the GNU C Library
 (Debian's libc-bin 2.41-12+deb13u5) writes with -t ASCII//TRANSLIT: 3,443 characters
 in the C.UTF-8 locale, and 1,784 in the C locale. They were made by running that program
 on those characters and recording its output, with bcapture. No source or data file of the
