@@ -1,6 +1,6 @@
 Using domain server:
 Name: {loopback}
-Address: {loopback}#49353
+Address: {loopback}#29353
 Aliases: 
 
 . mail is handled by 5 .

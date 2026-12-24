@@ -1,4 +1,4 @@
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
-{prog}: (7) Failed to connect to 127.0.0.1 port 49380 after {time} ms: Could not connect to server
+{prog}: (7) Failed to connect to 127.0.0.1 port 29380 after {time} ms: Could not connect to server

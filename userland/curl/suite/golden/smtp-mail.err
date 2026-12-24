@@ -1,5 +1,5 @@
-*   Trying 127.0.0.1:49470...
-* Connected to 127.0.0.1 (127.0.0.1) port 49470
+*   Trying 127.0.0.1:29470...
+* Connected to 127.0.0.1 (127.0.0.1) port 29470
 < 220-mail.test
 < 220 ready
 > EHLO size.utf8

@@ -8,6 +8,6 @@
     {"path": "files/digits", "kind": "file", "text": "old\n"},
     {"path": "gone", "kind": "file", "text": "0123456789\n"},
     {"path": "f", "kind": "file", "text": "0123"},
-    {"path": "bad", "kind": "file", "text": "no://x\nhttp://127.0.0.1:49417/files/a\n://odd\nb\n"}
+    {"path": "bad", "kind": "file", "text": "no://x\nhttp://127.0.0.1:29417/files/a\n://odd\nb\n"}
   ]
 }

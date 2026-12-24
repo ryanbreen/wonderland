@@ -11,7 +11,7 @@
         "-o",
         "out",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430312f6279746573"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430312f6279746573"
         }
       ],
       "tree": [
@@ -27,7 +27,7 @@
       "argv": [
         "-sI",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430322f676f6e65"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430322f676f6e65"
         }
       ],
       "source": "gnu",
@@ -40,7 +40,7 @@
       "argv": [
         "-skO",
         {
-          "hex": "68747470733a2f2f3132372e302e302e313a34393430352f736563757265"
+          "hex": "68747470733a2f2f3132372e302e302e313a32393430352f736563757265"
         }
       ],
       "tree": [
@@ -59,7 +59,7 @@
         "-u",
         "u:p",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430392f6c6f636b6564"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430392f6c6f636b6564"
         }
       ],
       "source": "gnu",
@@ -82,7 +82,7 @@
         "-w",
         "%{http_code}\\n",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393431312f73656e64"
+          "hex": "687474703a2f2f3132372e302e302e313a32393431312f73656e64"
         }
       ],
       "source": "gnu",
@@ -95,7 +95,7 @@
       "argv": [
         "-sf",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393431342f676f6e65"
+          "hex": "687474703a2f2f3132372e302e302e313a32393431342f676f6e65"
         }
       ],
       "source": "gnu",
@@ -111,10 +111,10 @@
         "-sL",
         "--resolve",
         {
-          "hex": "706565723a34393431323a3132372e302e302e31"
+          "hex": "706565723a32393431323a3132372e302e302e31"
         },
         {
-          "hex": "687474703a2f2f706565723a34393431322f7374617274"
+          "hex": "687474703a2f2f706565723a32393431322f7374617274"
         }
       ],
       "source": "gnu",
@@ -129,10 +129,10 @@
         "-sL",
         "--resolve",
         {
-          "hex": "706565723a34393431323a3132372e302e302e31"
+          "hex": "706565723a32393431323a3132372e302e302e31"
         },
         {
-          "hex": "687474703a2f2f706565723a34393431322f7374617274"
+          "hex": "687474703a2f2f706565723a32393431322f7374617274"
         }
       ],
       "fixture": "login",
@@ -148,7 +148,7 @@
         "-o",
         "out",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393430312f6279746573"
+          "hex": "687474703a2f2f3132372e302e302e313a32393430312f6279746573"
         }
       ],
       "tree": [
@@ -164,7 +164,7 @@
       "argv": [
         "-sSf",
         {
-          "hex": "687474703a2f2f3132372e302e302e313a34393431342f676f6e65"
+          "hex": "687474703a2f2f3132372e302e302e313a32393431342f676f6e65"
         }
       ],
       "source": "gnu",
@@ -184,7 +184,7 @@
         "text=<up.txt",
         "--form-string",
         "raw=@up.txt",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -204,7 +204,7 @@
         "-d",
         "x=1",
         "--url",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -222,7 +222,7 @@
         "@lines",
         "--data-raw",
         "@lines",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -243,7 +243,7 @@
         "-b",
         "k=v",
         "--http1.1",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -256,7 +256,7 @@
         "-s",
         "-T",
         "up.txt",
-        "http://127.0.0.1:49416/echo/"
+        "http://127.0.0.1:29416/echo/"
       ],
       "source": "gnu",
       "env": {
@@ -271,7 +271,7 @@
         "--basic",
         "--netrc-file",
         "logins",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -291,7 +291,7 @@
         "--limit-rate",
         "100k",
         "-N",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -305,7 +305,7 @@
         "--anyauth",
         "-u",
         "u:p",
-        "http://127.0.0.1:49416/auth"
+        "http://127.0.0.1:29416/auth"
       ],
       "source": "gnu",
       "env": {
@@ -319,8 +319,8 @@
         "--oauth2-bearer",
         "token",
         "--compressed",
-        "http://127.0.0.1:49416/echo",
-        "http://127.0.0.1:49416/packed"
+        "http://127.0.0.1:29416/echo",
+        "http://127.0.0.1:29416/packed"
       ],
       "source": "gnu",
       "env": {
@@ -332,8 +332,8 @@
       "argv": [
         "-s",
         "--fail-with-body",
-        "http://127.0.0.1:49416/gone",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/gone",
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -351,7 +351,7 @@
         "--create-dirs",
         "-o",
         "new/dir/body",
-        "http://127.0.0.1:49416/hop"
+        "http://127.0.0.1:29416/hop"
       ],
       "source": "gnu",
       "env": {
@@ -368,7 +368,7 @@
         "-s",
         "-r",
         "2-4",
-        "http://127.0.0.1:49416/digits"
+        "http://127.0.0.1:29416/digits"
       ],
       "source": "gnu",
       "env": {
@@ -383,7 +383,7 @@
         "-",
         "-o",
         "part",
-        "http://127.0.0.1:49416/digits"
+        "http://127.0.0.1:29416/digits"
       ],
       "source": "gnu",
       "env": {
@@ -411,7 +411,7 @@
       "id": "startup",
       "argv": [
         "-s",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -427,7 +427,7 @@
         "",
         "-c",
         "jar",
-        "http://127.0.0.1:49416/login"
+        "http://127.0.0.1:29416/login"
       ],
       "source": "gnu",
       "env": {
@@ -443,7 +443,7 @@
         "-s",
         "-b",
         "jar",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -456,11 +456,11 @@
       "argv": [
         "-s",
         "-x",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "--noproxy",
         "127.0.0.1",
         "http://example.test/page",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "source": "gnu",
       "env": {
@@ -472,7 +472,7 @@
       "argv": [
         "-s",
         "--connect-to",
-        "example.test:80:127.0.0.1:49416",
+        "example.test:80:127.0.0.1:29416",
         "http://example.test/echo"
       ],
       "source": "gnu",
@@ -488,8 +488,8 @@
         "-u",
         "u:p",
         "--resolve",
-        "localhost:49416:127.0.0.1",
-        "http://127.0.0.1:49416/far"
+        "localhost:29416:127.0.0.1",
+        "http://127.0.0.1:29416/far"
       ],
       "source": "gnu",
       "env": {
@@ -505,7 +505,7 @@
         "-R",
         "-o",
         "out",
-        "http://127.0.0.1:49416/dated"
+        "http://127.0.0.1:29416/dated"
       ],
       "source": "gnu",
       "env": {
@@ -530,7 +530,7 @@
         "--retry-max-time",
         "9",
         "--retry-all-errors",
-        "http://127.0.0.1:49416/flaky"
+        "http://127.0.0.1:29416/flaky"
       ],
       "source": "gnu",
       "env": {
@@ -546,8 +546,8 @@
         "--create-dirs",
         "--output-dir",
         "got",
-        "http://127.0.0.1:49416/named",
-        "http://127.0.0.1:49416/files/b.txt"
+        "http://127.0.0.1:29416/named",
+        "http://127.0.0.1:29416/files/b.txt"
       ],
       "source": "gnu",
       "env": {
@@ -562,7 +562,7 @@
       "argv": [
         "-s",
         "-g",
-        "http://127.0.0.1:49416/echo/[1-2]{a}"
+        "http://127.0.0.1:29416/echo/[1-2]{a}"
       ],
       "source": "gnu",
       "env": {
@@ -578,7 +578,7 @@
         "--tlsv1.2",
         "--cacert",
         "ca.pem",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -591,7 +591,7 @@
       "argv": [
         "-s",
         "-l",
-        "ftp://127.0.0.1:49418/pub/"
+        "ftp://127.0.0.1:29418/pub/"
       ],
       "source": "gnu",
       "env": {
@@ -604,8 +604,8 @@
         "-s",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -618,7 +618,7 @@
         "-sL",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/hop"
+        "http://127.0.0.1:29433/hop"
       ],
       "source": "gnu",
       "env": {
@@ -631,8 +631,8 @@
         "-s",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -645,8 +645,8 @@
         "-s",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/last",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/last",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -661,8 +661,8 @@
         "abc",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -675,8 +675,8 @@
         "-s",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49433/extra",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/extra",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -690,8 +690,8 @@
         "--http1.1",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "https://127.0.0.1:49433/extra",
-        "https://127.0.0.1:49433/b"
+        "https://127.0.0.1:29433/extra",
+        "https://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -712,7 +712,7 @@
         "X-One: 1",
         "-d",
         "abc",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -725,7 +725,7 @@
         "-sk",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -740,7 +740,7 @@
         "X-One: 1",
         "-d",
         "abc",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -753,8 +753,8 @@
         "-skL",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49433/hop",
-        "https://127.0.0.1:49433/b"
+        "https://127.0.0.1:29433/hop",
+        "https://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -770,8 +770,8 @@
         "abc",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/lost"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/lost"
       ],
       "source": "gnu",
       "env": {
@@ -787,8 +787,8 @@
         "abc",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/refused"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/refused"
       ],
       "source": "gnu",
       "env": {
@@ -802,7 +802,7 @@
         "--http2-prior-knowledge",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49433/cut"
+        "http://127.0.0.1:29433/cut"
       ],
       "source": "gnu",
       "env": {
@@ -813,7 +813,7 @@
       "id": "http2-head",
       "argv": [
         "-skI",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -827,8 +827,8 @@
         "--http2-prior-knowledge",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -842,8 +842,8 @@
         "--http2",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "http://127.0.0.1:49433/a",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/a",
+        "http://127.0.0.1:29433/b"
       ],
       "source": "gnu",
       "env": {
@@ -857,7 +857,7 @@
         "--http1.1",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -871,7 +871,7 @@
         "--no-alpn",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -886,7 +886,7 @@
         "--alpn",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -898,7 +898,7 @@
       "argv": [
         "-sk",
         "--tlsv1.3",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -911,7 +911,7 @@
         "-sk",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -924,7 +924,7 @@
         "-sk",
         "-w",
         "%{num_connects} %{http_version}\\n",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -939,7 +939,7 @@
         "--tlsv1.0",
         "--tlsv1.1",
         "--tlsv1.2",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -951,7 +951,7 @@
       "argv": [
         "-sk",
         "--tlsv1.3",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -964,7 +964,7 @@
         "-sk",
         "--cert",
         "both.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -981,7 +981,7 @@
         "cert.pem",
         "--key",
         "key.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1001,7 +1001,7 @@
         "key.der",
         "--key-type",
         "DER",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1015,7 +1015,7 @@
         "-sk",
         "--cert",
         "both.pem",
-        "https://127.0.0.1:49434/a"
+        "https://127.0.0.1:29434/a"
       ],
       "source": "gnu",
       "env": {
@@ -1029,7 +1029,7 @@
         "-sk",
         "--cert",
         "none.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1047,7 +1047,7 @@
         "locked.pem",
         "--pass",
         "secret",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1064,7 +1064,7 @@
         "cert.pem:secret",
         "--key",
         "older.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1083,7 +1083,7 @@
         "locked.pem",
         "--pass",
         "Secret",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1100,7 +1100,7 @@
         "cert.der",
         "--cert-type",
         "DER",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1117,7 +1117,7 @@
         "both.p12:secret",
         "--cert-type",
         "P12",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1136,7 +1136,7 @@
         "p12",
         "--pass",
         "secret",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1153,7 +1153,7 @@
         "both.p12:Secret",
         "--cert-type",
         "P12",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1170,7 +1170,7 @@
         "both.pem",
         "--cert-type",
         "P12",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1187,7 +1187,7 @@
         "both.pem",
         "--cert-type",
         "XYZ",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu",
@@ -1206,7 +1206,7 @@
         "locked.pem",
         "--pass",
         "",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "identity",
       "source": "gnu"
@@ -1216,7 +1216,7 @@
       "argv": [
         "-s",
         "--socks4",
-        "ann@127.0.0.1:49433",
+        "ann@127.0.0.1:29433",
         "http://127.0.0.2:81/a"
       ],
       "source": "gnu",
@@ -1229,7 +1229,7 @@
       "argv": [
         "-s",
         "--socks4a",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "http://origin.test:81/a"
       ],
       "source": "gnu",
@@ -1242,7 +1242,7 @@
       "argv": [
         "-s",
         "--socks5",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "http://127.0.0.2:81/a"
       ],
       "source": "gnu",
@@ -1255,7 +1255,7 @@
       "argv": [
         "-s",
         "--socks5-hostname",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "-w",
         "%{num_connects} %{http_version}\\n",
         "http://origin.test/a",
@@ -1271,7 +1271,7 @@
       "argv": [
         "-s",
         "--socks5-hostname",
-        "a%20b:c%3ad@127.0.0.1:49433",
+        "a%20b:c%3ad@127.0.0.1:29433",
         "http://origin.test/a"
       ],
       "source": "gnu",
@@ -1287,7 +1287,7 @@
         "-U",
         "u:p",
         "--socks5-hostname",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "http://origin.test/a"
       ],
       "source": "gnu",
@@ -1300,7 +1300,7 @@
       "argv": [
         "-s",
         "-x",
-        "socks5h://127.0.0.1:49433",
+        "socks5h://127.0.0.1:29433",
         "http://origin.test/a"
       ],
       "source": "gnu",
@@ -1313,7 +1313,7 @@
       "argv": [
         "-sk",
         "--socks5-hostname",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "https://origin.test/a"
       ],
       "source": "gnu",
@@ -1326,7 +1326,7 @@
       "argv": [
         "-s",
         "--preproxy",
-        "socks5h://127.0.0.1:49433",
+        "socks5h://127.0.0.1:29433",
         "-x",
         "http://proxy.test:3128",
         "http://origin.test/a"
@@ -1342,7 +1342,7 @@
         "-s",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "http://origin.test/a"
       ],
       "source": "gnu",
@@ -1355,7 +1355,7 @@
       "argv": [
         "-sk",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "-w",
         "%{num_connects} %{http_version}\\n",
         "https://origin.test/a",
@@ -1373,10 +1373,10 @@
         "--happy-eyeballs-timeout-ms",
         "100",
         "--resolve",
-        "two.test:49433:[::1],127.0.0.1",
+        "two.test:29433:[::1],127.0.0.1",
         "-w",
         "%{remote_ip}\\n",
-        "http://two.test:49433/a"
+        "http://two.test:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1388,12 +1388,12 @@
       "argv": [
         "-s",
         "--resolve",
-        "*:49433:127.0.0.2",
+        "*:29433:127.0.0.2",
         "--resolve",
-        "*:49433:127.0.0.1",
+        "*:29433:127.0.0.1",
         "-w",
         "%{remote_ip}\\n",
-        "http://one.test:49433/a"
+        "http://one.test:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -1406,7 +1406,7 @@
         "-s",
         "-w",
         "%{num_connects} %{exitcode}\\n",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "source": "gnu"
     },
@@ -1418,7 +1418,7 @@
         "other.pem",
         "--capath",
         "certs",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -1430,7 +1430,7 @@
       "id": "authority-variable",
       "argv": [
         "-sSf",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -1444,7 +1444,7 @@
       "id": "authority-second",
       "argv": [
         "-sSf",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -1459,7 +1459,7 @@
         "-sSf",
         "--cacert",
         "ca.pem",
-        "https://127.0.0.1:49405/secure"
+        "https://127.0.0.1:29405/secure"
       ],
       "source": "gnu",
       "env": {
@@ -1473,7 +1473,7 @@
       "argv": [
         "-s",
         "-4",
-        "http://[::1]:49380/"
+        "http://[::1]:29380/"
       ],
       "source": "gnu"
     },
@@ -1482,7 +1482,7 @@
       "argv": [
         "-s",
         "-6",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "source": "gnu"
     },
@@ -1514,7 +1514,7 @@
         "t",
         "-o",
         "#1-#2.txt",
-        "http://127.0.0.1:49416/files/{a,b}[08-10]"
+        "http://127.0.0.1:29416/files/{a,b}[08-10]"
       ],
       "tree": [
         "a-08.txt",
@@ -1536,9 +1536,9 @@
         "--no-progress-meter",
         "-A",
         "t",
-        "http://127.0.0.1:49416/files/[a-g:3]",
-        "http://127.0.0.1:49416/files/[1-10:4]",
-        "http://127.0.0.1:49416/files/\\{x\\}"
+        "http://127.0.0.1:29416/files/[a-g:3]",
+        "http://127.0.0.1:29416/files/[1-10:4]",
+        "http://127.0.0.1:29416/files/\\{x\\}"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1554,7 +1554,7 @@
         "t",
         "-s",
         "-S",
-        "http://127.0.0.1:49416/files/{a,b}[3-1]"
+        "http://127.0.0.1:29416/files/{a,b}[3-1]"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1569,7 +1569,7 @@
         "-A",
         "t",
         "-S",
-        "http://127.0.0.1:49416/files/{a,b"
+        "http://127.0.0.1:29416/files/{a,b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1584,7 +1584,7 @@
         "-A",
         "t",
         "-g",
-        "http://127.0.0.1:49416/echo/{a}[1]"
+        "http://127.0.0.1:29416/echo/{a}[1]"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1599,11 +1599,11 @@
         "-A",
         "t",
         "--remote-name-all",
-        "http://127.0.0.1:49416/files/a",
-        "http://127.0.0.1:49416/files/{b,c}?q",
+        "http://127.0.0.1:29416/files/a",
+        "http://127.0.0.1:29416/files/{b,c}?q",
         "-o",
         "d",
-        "http://127.0.0.1:49416/files/e"
+        "http://127.0.0.1:29416/files/e"
       ],
       "tree": [
         "a",
@@ -1628,12 +1628,12 @@
         "a",
         "-H",
         "X-One: 1",
-        "http://127.0.0.1:49416/echo",
+        "http://127.0.0.1:29416/echo",
         "--next",
         "-I",
-        "http://127.0.0.1:49416/files/x",
+        "http://127.0.0.1:29416/files/x",
         "-:",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1648,7 +1648,7 @@
         "-A",
         "t",
         "--next",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1664,7 +1664,7 @@
         "t",
         "-T",
         "{up.txt,lines}",
-        "http://127.0.0.1:49416/echo/"
+        "http://127.0.0.1:29416/echo/"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1684,7 +1684,7 @@
         "--parallel-immediate",
         "-o",
         "#1",
-        "http://127.0.0.1:49416/files/{a,b,c}"
+        "http://127.0.0.1:29416/files/{a,b,c}"
       ],
       "tree": [
         "a",
@@ -1706,7 +1706,7 @@
         "-Z",
         "-o",
         "#1",
-        "http://127.0.0.1:49416/none"
+        "http://127.0.0.1:29416/none"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1722,8 +1722,8 @@
         "t",
         "--rate",
         "20/s",
-        "http://127.0.0.1:49416/files/a",
-        "http://127.0.0.1:49416/files/b"
+        "http://127.0.0.1:29416/files/a",
+        "http://127.0.0.1:29416/files/b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1739,7 +1739,7 @@
         "t",
         "--rate",
         "2/x",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1755,8 +1755,8 @@
         "t",
         "--fail-early",
         "-f",
-        "http://127.0.0.1:49416/none",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/none",
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1772,7 +1772,7 @@
         "t",
         "--proto-default",
         "http",
-        "127.0.0.1:49416/files/a"
+        "127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1802,7 +1802,7 @@
         "t",
         "-o",
         "f",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1819,10 +1819,10 @@
         "-#",
         "-o",
         "f",
-        "http://127.0.0.1:49416/files/a",
+        "http://127.0.0.1:29416/files/a",
         "-o",
         "g",
-        "http://127.0.0.1:49416/files/b"
+        "http://127.0.0.1:29416/files/b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1836,7 +1836,7 @@
         "--no-progress-meter",
         "-o",
         "f",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1854,7 +1854,7 @@
         "-v",
         "-d",
         "ab",
-        "http://127.0.0.1:49416/echo",
+        "http://127.0.0.1:29416/echo",
         "-o",
         "f"
       ],
@@ -1872,7 +1872,7 @@
         "t",
         "-v",
         "-L",
-        "http://127.0.0.1:49416/to/301",
+        "http://127.0.0.1:29416/to/301",
         "-o",
         "f"
       ],
@@ -1890,10 +1890,10 @@
         "t",
         "-v",
         "--resolve",
-        "*:49416:127.0.0.1",
+        "*:29416:127.0.0.1",
         "--connect-to",
         "y.test::x.test:",
-        "http://y.test:49416/files/a"
+        "http://y.test:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1909,7 +1909,7 @@
         "t",
         "-v",
         "-x",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "-U",
         "u:p",
         "http://h.test/a",
@@ -1930,7 +1930,7 @@
         "t",
         "--trace",
         "-",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1948,7 +1948,7 @@
         "t",
         "--data-binary",
         "@lines",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "tree": [
         "t"
@@ -1967,8 +1967,8 @@
         "t",
         "-v",
         "--trace-ids",
-        "http://127.0.0.1:49416/files/a",
-        "http://127.0.0.1:49416/files/b"
+        "http://127.0.0.1:29416/files/a",
+        "http://127.0.0.1:29416/files/b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -1985,7 +1985,7 @@
         "--trace-config",
         "ids",
         "-v",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2004,7 +2004,7 @@
         "-",
         "-o",
         "f",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2022,7 +2022,7 @@
         "-v",
         "--stderr",
         "e",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "tree": [
         "e"
@@ -2041,7 +2041,7 @@
         "t",
         "-i",
         "--styled-output",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2057,7 +2057,7 @@
         "t",
         "-i",
         "--suppress-connect-headers",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2076,7 +2076,7 @@
         "f",
         "-w",
         "%{json}\\n",
-        "http://127.0.0.1:49416/none"
+        "http://127.0.0.1:29416/none"
       ],
       "fixture": "options",
       "source": "manual",
@@ -2095,7 +2095,7 @@
         "f",
         "-w",
         "%{header_json}%header{x-two}|%header{none}|%{num_headers}\\n",
-        "http://127.0.0.1:49416/fields"
+        "http://127.0.0.1:29416/fields"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2113,7 +2113,7 @@
         "f",
         "-w",
         "%{stderr}one\\n%{stdout}two\\n%output{w}three\\n%output{>>up.txt}four\\n",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "tree": [
         "w",
@@ -2136,7 +2136,7 @@
         "f",
         "-w",
         "%{url} %{url.scheme} %{url.host} %{url.port} %{url.path} %{url.query} %{url.fragment} %{url.user} %{urle.host}\\n",
-        "http://u@127.0.0.1:49416/files/../files/a?q=1#part"
+        "http://u@127.0.0.1:29416/files/../files/a?q=1#part"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2152,8 +2152,8 @@
         "t",
         "-w",
         "%{onerror}%{exitcode} %{urlnum} %{method} %{scheme}\\n",
-        "http://127.0.0.1:49380/",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29380/",
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2176,7 +2176,7 @@
         "%{size_upload} %{size_download} %{size_header} %{num_redirects} %{num_retries} %{redirect_url} %{http_connect} %{proxy_used} %{ssl_verify_result} %{num_certs} %{filename_effective} %{conn_id} %{xfer_id} %{method} %{referer}|%{errormsg}|\\n",
         "-e",
         "r",
-        "http://127.0.0.1:49416/to/302"
+        "http://127.0.0.1:29416/to/302"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2191,7 +2191,7 @@
         "-A",
         "t",
         "-0",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2206,7 +2206,7 @@
         "-A",
         "t",
         "--http0.9",
-        "http://127.0.0.1:49416/bare"
+        "http://127.0.0.1:29416/bare"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2220,7 +2220,7 @@
         "--no-progress-meter",
         "-A",
         "t",
-        "http://127.0.0.1:49416/bare"
+        "http://127.0.0.1:29416/bare"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2236,7 +2236,7 @@
         "t",
         "-i",
         "--raw",
-        "http://127.0.0.1:49416/coded"
+        "http://127.0.0.1:29416/coded"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2251,7 +2251,7 @@
         "-A",
         "t",
         "-i",
-        "http://127.0.0.1:49416/coded"
+        "http://127.0.0.1:29416/coded"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2266,7 +2266,7 @@
         "-A",
         "t",
         "--tr-encoding",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2284,7 +2284,7 @@
         "OPTIONS",
         "--request-target",
         "*",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2299,8 +2299,8 @@
         "-A",
         "t",
         "--path-as-is",
-        "http://127.0.0.1:49416/files/../echo/./x",
-        "http://127.0.0.1:49416/files/../echo/./x"
+        "http://127.0.0.1:29416/files/../echo/./x",
+        "http://127.0.0.1:29416/files/../echo/./x"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2324,7 +2324,7 @@
         "@up.txt",
         "-d",
         "x",
-        "http://127.0.0.1:49416/echo?z#frag"
+        "http://127.0.0.1:29416/echo?z#frag"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2341,7 +2341,7 @@
         "--crlf",
         "-T",
         "up.txt",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2361,7 +2361,7 @@
         "Expect: 100-continue",
         "-d",
         "x",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2378,7 +2378,7 @@
         "--form-escape",
         "-F",
         "a\"b=c",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2400,7 +2400,7 @@
         "=)",
         "-F",
         "b=2",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2418,7 +2418,7 @@
         "-j",
         "-b",
         "jar",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2436,7 +2436,7 @@
         "--post301",
         "-d",
         "a",
-        "http://127.0.0.1:49416/to/301"
+        "http://127.0.0.1:29416/to/301"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2454,7 +2454,7 @@
         "--post302",
         "-d",
         "a",
-        "http://127.0.0.1:49416/to/302"
+        "http://127.0.0.1:29416/to/302"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2472,7 +2472,7 @@
         "--post303",
         "-d",
         "a",
-        "http://127.0.0.1:49416/to/303"
+        "http://127.0.0.1:29416/to/303"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2489,7 +2489,7 @@
         "-L",
         "-d",
         "a",
-        "http://127.0.0.1:49416/to/302"
+        "http://127.0.0.1:29416/to/302"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2506,7 +2506,7 @@
         "-L",
         "--proto-redir",
         "=https",
-        "http://127.0.0.1:49416/hop"
+        "http://127.0.0.1:29416/hop"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2521,7 +2521,7 @@
         "-A",
         "t",
         "--disallow-username-in-url",
-        "http://u@127.0.0.1:49416/files/a"
+        "http://u@127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2539,7 +2539,7 @@
         "AUTH=BASIC",
         "-u",
         "u:p",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2554,7 +2554,7 @@
         "-A",
         "t",
         "--ipfs-gateway",
-        "http://127.0.0.1:49416",
+        "http://127.0.0.1:29416",
         "ipfs://bafy/a?x"
       ],
       "fixture": "options",
@@ -2570,7 +2570,7 @@
         "-A",
         "t",
         "--haproxy-protocol",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2586,7 +2586,7 @@
         "t",
         "--haproxy-clientip",
         "192.0.2.7",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -2601,7 +2601,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "--proxy-header",
         "X-Proxy: 1",
         "--proxy-basic",
@@ -2622,7 +2622,7 @@
         "-A",
         "t",
         "--proxy1.0",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "http://h.test/a"
       ],
       "fixture": "options",
@@ -2638,7 +2638,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "--proxy-anyauth",
         "-U",
         "u:p",
@@ -2657,7 +2657,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49416",
+        "127.0.0.1:29416",
         "--proxy-digest",
         "-U",
         "u:p",
@@ -2678,7 +2678,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-digest",
         "-U",
         "u:p",
@@ -2699,8 +2699,8 @@
         "--ntlm",
         "-u",
         "D\\u:p",
-        "http://127.0.0.1:49433/ntlm",
-        "http://127.0.0.1:49433/ntlm/2"
+        "http://127.0.0.1:29433/ntlm",
+        "http://127.0.0.1:29433/ntlm/2"
       ],
       "source": "gnu",
       "env": {
@@ -2719,7 +2719,7 @@
         "D/u:p",
         "-d",
         "a=b",
-        "http://127.0.0.1:49433/ntlm1/a",
+        "http://127.0.0.1:29433/ntlm1/a",
         "-w",
         "%{num_connects} %{http_code} %{size_upload}\\n"
       ],
@@ -2740,7 +2740,7 @@
         "u:p",
         "-T",
         "up.txt",
-        "http://127.0.0.1:49433/ntlm1/"
+        "http://127.0.0.1:29433/ntlm1/"
       ],
       "source": "gnu",
       "env": {
@@ -2759,7 +2759,7 @@
         "u:p",
         "-d",
         "a=b",
-        "http://127.0.0.1:49433/ntlm-any"
+        "http://127.0.0.1:29433/ntlm-any"
       ],
       "source": "gnu",
       "env": {
@@ -2777,7 +2777,7 @@
         "--anyauth",
         "-u",
         "u:p",
-        "https://127.0.0.1:49433/ntlm-any"
+        "https://127.0.0.1:29433/ntlm-any"
       ],
       "source": "gnu",
       "env": {
@@ -2794,7 +2794,7 @@
         "--ntlm",
         "-u",
         "u:no",
-        "http://127.0.0.1:49433/ntlm",
+        "http://127.0.0.1:29433/ntlm",
         "-w",
         "%{http_code} %{num_connects}\\n"
       ],
@@ -2814,7 +2814,7 @@
         "--ntlm",
         "-u",
         "u:no",
-        "http://127.0.0.1:49433/ntlm"
+        "http://127.0.0.1:29433/ntlm"
       ],
       "source": "gnu",
       "env": {
@@ -2829,7 +2829,7 @@
         "-A",
         "t",
         "--ntlm",
-        "http://127.0.0.1:49433/ntlm"
+        "http://127.0.0.1:29433/ntlm"
       ],
       "source": "gnu",
       "env": {
@@ -2846,7 +2846,7 @@
         "--ntlm",
         "-u",
         "u:p",
-        "http://127.0.0.1:49433/ntlm-bad"
+        "http://127.0.0.1:29433/ntlm-bad"
       ],
       "source": "gnu",
       "env": {
@@ -2863,7 +2863,7 @@
         "--ntlm",
         "-u",
         "u:p",
-        "http://127.0.0.1:49433/ntlm-facts"
+        "http://127.0.0.1:29433/ntlm-facts"
       ],
       "source": "gnu",
       "env": {
@@ -2880,7 +2880,7 @@
         "--ntlm",
         "-u",
         "u:p",
-        "http://127.0.0.1:49433/ntlm-last"
+        "http://127.0.0.1:29433/ntlm-last"
       ],
       "source": "gnu",
       "env": {
@@ -2897,7 +2897,7 @@
         "--ntlm",
         "-u",
         "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu:p",
-        "http://127.0.0.1:49433/ntlm"
+        "http://127.0.0.1:29433/ntlm"
       ],
       "source": "gnu",
       "env": {
@@ -2914,7 +2914,7 @@
         "--ntlm",
         "-u",
         "u:p",
-        "http://127.0.0.1:49433/ntlm/a",
+        "http://127.0.0.1:29433/ntlm/a",
         "--next",
         "--no-progress-meter",
         "-A",
@@ -2922,12 +2922,12 @@
         "--ntlm",
         "-u",
         "v:p",
-        "http://127.0.0.1:49433/ntlm/b",
+        "http://127.0.0.1:29433/ntlm/b",
         "--next",
         "--no-progress-meter",
         "-A",
         "t",
-        "http://127.0.0.1:49433/c"
+        "http://127.0.0.1:29433/c"
       ],
       "source": "gnu",
       "env": {
@@ -2942,7 +2942,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:p",
@@ -2962,7 +2962,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:p",
@@ -2987,7 +2987,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:no",
@@ -3013,8 +3013,8 @@
         "X-Amz-Date: 20250102T030405Z",
         "-u",
         "key:secret",
-        "http://127.0.0.1:49433/a%20b/c+d?b=2&a=1&c&d=%2f",
-        "http://127.0.0.1:49433/"
+        "http://127.0.0.1:29433/a%20b/c+d?b=2&a=1&c&d=%2f",
+        "http://127.0.0.1:29433/"
       ],
       "source": "gnu",
       "env": {
@@ -3042,7 +3042,7 @@
         "X-Two: c",
         "-d",
         "a=b",
-        "http://127.0.0.1:49433/q"
+        "http://127.0.0.1:29433/q"
       ],
       "source": "gnu",
       "env": {
@@ -3064,7 +3064,7 @@
         "key:secret",
         "--json",
         "{}",
-        "http://127.0.0.1:49433/q"
+        "http://127.0.0.1:29433/q"
       ],
       "source": "gnu",
       "env": {
@@ -3084,7 +3084,7 @@
         "X-Amz-Date: 20250102T030405Z",
         "-u",
         "key:secret",
-        "http://127.0.0.1:49433/a%20b/c+d",
+        "http://127.0.0.1:29433/a%20b/c+d",
         "-d",
         "a=b"
       ],
@@ -3108,7 +3108,7 @@
         "key:secret",
         "-T",
         "up.txt",
-        "http://127.0.0.1:49433/a%20b/"
+        "http://127.0.0.1:29433/a%20b/"
       ],
       "source": "gnu",
       "env": {
@@ -3129,7 +3129,7 @@
         "-u",
         "key:secret",
         "--connect-to",
-        "::127.0.0.1:49433",
+        "::127.0.0.1:29433",
         "http://svc.reg.example.test:80/a"
       ],
       "source": "gnu",
@@ -3154,7 +3154,7 @@
         "X-Amz-Content-Sha256: UNSIGNED-PAYLOAD",
         "-d",
         "a=b",
-        "http://127.0.0.1:49433/"
+        "http://127.0.0.1:29433/"
       ],
       "source": "gnu",
       "env": {
@@ -3176,7 +3176,7 @@
         "-u",
         "key:secret",
         "-I",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -3198,7 +3198,7 @@
         "key:secret",
         "-H",
         "Authorization: mine",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -3214,7 +3214,7 @@
         "t",
         "--aws-sigv4",
         "aws:amz:r:s",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -3235,7 +3235,7 @@
         "-u",
         "key:secret",
         "-L",
-        "http://127.0.0.1:49433/hop"
+        "http://127.0.0.1:29433/hop"
       ],
       "source": "gnu",
       "env": {
@@ -3256,7 +3256,7 @@
         "-u",
         "key:secret",
         "--ntlm",
-        "http://127.0.0.1:49433/ntlm"
+        "http://127.0.0.1:29433/ntlm"
       ],
       "source": "gnu",
       "env": {
@@ -3277,7 +3277,7 @@
         "-u",
         "key:secret",
         "--connect-to",
-        "::127.0.0.1:49433",
+        "::127.0.0.1:29433",
         "http://svc.test/a"
       ],
       "source": "gnu",
@@ -3299,7 +3299,7 @@
         "-u",
         "key:secret",
         "--connect-to",
-        "::127.0.0.1:49433",
+        "::127.0.0.1:29433",
         "http://svc/a"
       ],
       "source": "gnu",
@@ -3320,7 +3320,7 @@
         "X-Amz-Date: 20250102T030405Z",
         "-u",
         "key:secret",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -3341,7 +3341,7 @@
         "-u",
         "key:secret",
         "--path-as-is",
-        "http://127.0.0.1:49433/a/../b"
+        "http://127.0.0.1:29433/a/../b"
       ],
       "source": "gnu",
       "env": {
@@ -3355,7 +3355,7 @@
         "--no-progress-meter",
         "-A",
         "t",
-        "http://a%3Ab:c@127.0.0.1:49433/a"
+        "http://a%3Ab:c@127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -3370,7 +3370,7 @@
         "-A",
         "t",
         "--connect-to",
-        "::127.0.0.1:49433",
+        "::127.0.0.1:29433",
         "http://h.test:80/a",
         "-k",
         "https://h.test:443/a",
@@ -3390,7 +3390,7 @@
         "t",
         "--local-port",
         "49500-49600",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3406,7 +3406,7 @@
         "t",
         "--local-port",
         "70000",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3427,7 +3427,7 @@
         "--variable",
         "%X_ONE",
         "--expand-url",
-        "http://127.0.0.1:49416/echo/{{x:url}}",
+        "http://127.0.0.1:29416/echo/{{x:url}}",
         "--expand-data",
         "{{v:trim:json}}|{{v:b64}}|{{x:trim:url}}\\{{x}}|{{nope}}|{{X_ONE}}"
       ],
@@ -3446,7 +3446,7 @@
         "t",
         "--variable",
         "1x=2",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3464,7 +3464,7 @@
         "x=1",
         "--expand-data",
         "{{x:nope}}",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3483,7 +3483,7 @@
         "--keepalive-time",
         "5",
         "--no-keepalive",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3499,7 +3499,7 @@
         "t",
         "--max-filesize",
         "5",
-        "http://127.0.0.1:49416/files/abcdef"
+        "http://127.0.0.1:29416/files/abcdef"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3514,7 +3514,7 @@
         "-A",
         "t",
         "--ignore-content-length",
-        "http://127.0.0.1:49416/wrong-length"
+        "http://127.0.0.1:29416/wrong-length"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3531,7 +3531,7 @@
         "--remove-on-error",
         "-o",
         "f",
-        "http://127.0.0.1:49416/short"
+        "http://127.0.0.1:29416/short"
       ],
       "tree": [
         "f"
@@ -3551,7 +3551,7 @@
         "--no-clobber",
         "-o",
         "up.txt",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "tree": [
         "up.txt",
@@ -3573,7 +3573,7 @@
         "1000000",
         "-y",
         "1",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3592,7 +3592,7 @@
         "--retry-delay",
         "1",
         "--retry-connrefused",
-        "http://127.0.0.1:49380/"
+        "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3614,7 +3614,7 @@
         "--retry-max-time",
         "1",
         "-f",
-        "http://127.0.0.1:49416/busy"
+        "http://127.0.0.1:29416/busy"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3630,7 +3630,7 @@
         "t",
         "--etag-save",
         "e",
-        "http://127.0.0.1:49416/tag"
+        "http://127.0.0.1:29416/tag"
       ],
       "tree": [
         "e"
@@ -3653,7 +3653,7 @@
         "tag",
         "-w",
         "%{http_code}\\n",
-        "http://127.0.0.1:49416/tag"
+        "http://127.0.0.1:29416/tag"
       ],
       "tree": [
         "tag"
@@ -3672,8 +3672,8 @@
         "t",
         "--etag-save",
         "e",
-        "http://127.0.0.1:49416/tag",
-        "http://127.0.0.1:49416/tag"
+        "http://127.0.0.1:29416/tag",
+        "http://127.0.0.1:29416/tag"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3689,7 +3689,7 @@
         "t",
         "-T",
         "none",
-        "http://127.0.0.1:49416/echo"
+        "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3708,7 +3708,7 @@
         "--create-dirs",
         "-o",
         "d/f",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "tree": [
         "d/f"
@@ -3727,7 +3727,7 @@
         "t",
         "--create-file-mode",
         "9",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3744,7 +3744,7 @@
         "--xattr",
         "-o",
         "f",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "tree": [
         "f"
@@ -3773,7 +3773,7 @@
       "argv": [
         "-K",
         "-",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3788,7 +3788,7 @@
         "-A",
         "t",
         "-v",
-        "ftp://127.0.0.1:49435/dir/b.txt"
+        "ftp://127.0.0.1:29435/dir/b.txt"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3803,7 +3803,7 @@
         "-A",
         "t",
         "-l",
-        "ftp://127.0.0.1:49435/dir/"
+        "ftp://127.0.0.1:29435/dir/"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3820,8 +3820,8 @@
         "-a",
         "-T",
         "up.txt",
-        "ftp://127.0.0.1:49435/a",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a",
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3838,8 +3838,8 @@
         "--ftp-create-dirs",
         "-T",
         "up.txt",
-        "ftp://127.0.0.1:49435/x/y/z",
-        "ftp://127.0.0.1:49435/x/y/z"
+        "ftp://127.0.0.1:29435/x/y/z",
+        "ftp://127.0.0.1:29435/x/y/z"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3856,7 +3856,7 @@
         "-v",
         "--ftp-method",
         "nocwd",
-        "ftp://127.0.0.1:49435/dir/sub/c"
+        "ftp://127.0.0.1:29435/dir/sub/c"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3873,7 +3873,7 @@
         "-v",
         "--ftp-method",
         "singlecwd",
-        "ftp://127.0.0.1:49435/dir/sub/c"
+        "ftp://127.0.0.1:29435/dir/sub/c"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3894,7 +3894,7 @@
         "*BOGUS x",
         "-Q",
         "-NOOP",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3910,7 +3910,7 @@
         "t",
         "-Q",
         "BOGUS x",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3927,7 +3927,7 @@
         "--disable-eprt",
         "-P",
         "127.0.0.1",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3943,7 +3943,7 @@
         "t",
         "-P",
         "-",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3960,7 +3960,7 @@
         "-v",
         "--disable-epsv",
         "--ftp-skip-pasv-ip",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3977,7 +3977,7 @@
         "-P",
         "-",
         "--ftp-pasv",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -3993,7 +3993,7 @@
         "t",
         "-v",
         "--ftp-pret",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4011,7 +4011,7 @@
         "billed:x",
         "--ftp-account",
         "acct",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4029,7 +4029,7 @@
         "wrong:x",
         "--ftp-alternative-to-user",
         "USER ann",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4045,7 +4045,7 @@
         "t",
         "-u",
         "wrong:x",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4060,7 +4060,7 @@
         "-A",
         "t",
         "-B",
-        "ftp://127.0.0.1:49435/lines"
+        "ftp://127.0.0.1:29435/lines"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4076,7 +4076,7 @@
         "t",
         "-C",
         "4",
-        "ftp://127.0.0.1:49435/lines"
+        "ftp://127.0.0.1:29435/lines"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4091,7 +4091,7 @@
         "-A",
         "t",
         "--ssl-reqd",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4106,7 +4106,7 @@
         "-A",
         "t",
         "--ssl",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4124,7 +4124,7 @@
         "--ftp-ssl-ccc",
         "--ftp-ssl-ccc-mode",
         "active",
-        "ftp://127.0.0.1:49435/a"
+        "ftp://127.0.0.1:29435/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4138,7 +4138,7 @@
         "-sS",
         "-k",
         "--ssl-reqd",
-        "ftp://127.0.0.1:49437/a"
+        "ftp://127.0.0.1:29437/a"
       ],
       "source": "gnu",
       "env": {
@@ -4151,7 +4151,7 @@
         "-s",
         "-k",
         "--ssl",
-        "ftp://127.0.0.1:49437/dir/"
+        "ftp://127.0.0.1:29437/dir/"
       ],
       "source": "gnu",
       "env": {
@@ -4164,7 +4164,7 @@
         "-sS",
         "-k",
         "--ftp-ssl-control",
-        "ftp://127.0.0.1:49437/lines"
+        "ftp://127.0.0.1:29437/lines"
       ],
       "source": "gnu",
       "env": {
@@ -4179,8 +4179,8 @@
         "--ssl-reqd",
         "-T",
         "up.txt",
-        "ftp://127.0.0.1:49437/new",
-        "ftp://127.0.0.1:49437/new"
+        "ftp://127.0.0.1:29437/new",
+        "ftp://127.0.0.1:29437/new"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4195,7 +4195,7 @@
         "-k",
         "--ssl-reqd",
         "--no-sessionid",
-        "ftp://127.0.0.1:49437/a"
+        "ftp://127.0.0.1:29437/a"
       ],
       "source": "gnu",
       "env": {
@@ -4210,7 +4210,7 @@
         "--ssl-reqd",
         "--tls-max",
         "1.2",
-        "ftp://127.0.0.1:49437/a"
+        "ftp://127.0.0.1:29437/a"
       ],
       "source": "gnu",
       "env": {
@@ -4222,7 +4222,7 @@
       "argv": [
         "-sS",
         "-k",
-        "ftps://127.0.0.1:49445/a",
+        "ftps://127.0.0.1:29445/a",
         "-w",
         "%{scheme} %{num_connects} %{http_code}\\n"
       ],
@@ -4238,7 +4238,7 @@
         "-k",
         "-P",
         "-",
-        "ftps://127.0.0.1:49445/dir/b.txt"
+        "ftps://127.0.0.1:29445/dir/b.txt"
       ],
       "source": "gnu",
       "env": {
@@ -4250,8 +4250,8 @@
       "argv": [
         "-sS",
         "-k",
-        "ftps://127.0.0.1:49445/",
-        "ftps://127.0.0.1:49445/a"
+        "ftps://127.0.0.1:29445/",
+        "ftps://127.0.0.1:29445/a"
       ],
       "source": "gnu",
       "env": {
@@ -4264,7 +4264,7 @@
         "-sS",
         "--proto",
         "=ftp",
-        "ftps://127.0.0.1:49445/a"
+        "ftps://127.0.0.1:29445/a"
       ],
       "source": "gnu",
       "env": {
@@ -4278,7 +4278,7 @@
         "-k",
         "--ssl-reqd",
         "--ftp-ssl-ccc",
-        "ftp://127.0.0.1:49437/a"
+        "ftp://127.0.0.1:29437/a"
       ],
       "source": "manual",
       "env": {
@@ -4293,7 +4293,7 @@
         "--ssl-reqd",
         "--ftp-ssl-ccc-mode",
         "active",
-        "ftp://127.0.0.1:49437/a"
+        "ftp://127.0.0.1:29437/a"
       ],
       "source": "manual",
       "env": {
@@ -4312,7 +4312,7 @@
         "active",
         "--krb",
         "x",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4329,7 +4329,7 @@
         "-k",
         "--pinnedpubkey",
         "sha256//AAAA;sha256//XNJS+wzokyQ2+vjM0QQJgbie5K1rn+niorfnGqyyfNM=",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4346,7 +4346,7 @@
         "-k",
         "--pinnedpubkey",
         "sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4363,7 +4363,7 @@
         "-k",
         "--pinnedpubkey",
         "key.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4379,7 +4379,7 @@
         "t",
         "-k",
         "--cert-status",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -4399,7 +4399,7 @@
         "--http1.1",
         "-w",
         "%{errormsg}, %{ssl_verify_result}, %{num_certs}\\n",
-        "https://127.0.0.1:49433/[1-9]"
+        "https://127.0.0.1:29433/[1-9]"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4421,7 +4421,7 @@
         "--http1.1",
         "-w",
         "%{errormsg}, %{ssl_verify_result}, %{num_certs}\\n",
-        "https://127.0.0.1:49433/[1-9]"
+        "https://127.0.0.1:29433/[1-9]"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4443,7 +4443,7 @@
         "--http1.1",
         "-w",
         "%{http_code} %{errormsg}\\n",
-        "https://127.0.0.1:49439/last#[0-9]"
+        "https://127.0.0.1:29439/last#[0-9]"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4461,7 +4461,7 @@
         "ca.pem",
         "--crlfile",
         "none.crl",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4479,7 +4479,7 @@
         "ca.pem",
         "--crlfile",
         "ca.pem",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4498,7 +4498,7 @@
         "--proxy-crlfile",
         "none.crl",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://a.test/a"
       ],
       "fixture": "authorities",
@@ -4518,8 +4518,8 @@
         "-w",
         "%{ssl_verify_result} %{num_certs}\\n",
         "--resolve",
-        "other.test:49433:127.0.0.1",
-        "https://other.test:49433/a"
+        "other.test:29433:127.0.0.1",
+        "https://other.test:29433/a"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4537,7 +4537,7 @@
         "other.pem",
         "-w",
         "%{ssl_verify_result} %{num_certs}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4554,7 +4554,7 @@
         "-k",
         "-w",
         "%{ssl_verify_result} %{num_certs}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "authorities",
       "source": "gnu",
@@ -4572,7 +4572,7 @@
         "P-521",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4581,7 +4581,7 @@
         "X448",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4590,7 +4590,7 @@
         "X25519MLKEM768",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4599,7 +4599,7 @@
         "secp256r1mlkem768",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4608,7 +4608,7 @@
         "brainpoolP512r1tls13",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4617,7 +4617,7 @@
         "ffdhe2048",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4636,7 +4636,7 @@
         "P-521",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4647,7 +4647,7 @@
         "X448:P-256",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4662,7 +4662,7 @@
         "t",
         "--curves",
         "?none:P-256/*x25519:-P-256:DEFAULT",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4677,7 +4677,7 @@
         "t",
         "--curves",
         "secp256k1",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4692,7 +4692,7 @@
         "t",
         "--sigalgs",
         "ed25519:?none:ecdsa_secp256r1_sha256:RSA+SHA224",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4707,7 +4707,7 @@
         "t",
         "--sigalgs",
         "RSA+SHA1:ecdsa_sha1",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4726,7 +4726,7 @@
         "AES128-SHA",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4737,7 +4737,7 @@
         "DHE-RSA-AES256-SHA256",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4748,7 +4748,7 @@
         "ECDHE-ECDSA-AES256-SHA384",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4759,7 +4759,7 @@
         "ECDHE-RSA-AES128-SHA",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4770,7 +4770,7 @@
         "DHE-RSA-CHACHA20-POLY1305",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4781,7 +4781,7 @@
         "AES256-GCM-SHA384",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4800,7 +4800,7 @@
         "kEDH+AES:!SHA256:-AES:TLS_RSA_WITH_AES_128_CBC_SHA@STRENGTH",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4811,7 +4811,7 @@
         "DEFAULT:+ECDHE@SECLEVEL=1",
         "-w",
         "%{http_code} %{num_connects}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4826,7 +4826,7 @@
         "t",
         "--ciphers",
         "AES128-SHA:!kRSA:AES128-SHA",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4841,7 +4841,7 @@
         "t",
         "--ciphers",
         "DEFAULT@SECLEVEL=9",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4864,7 +4864,7 @@
         "1.2",
         "-w",
         "%{ssl_verify_result} %{num_certs}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4887,7 +4887,7 @@
         "1.2",
         "-w",
         "%{ssl_verify_result} %{num_certs}\\n",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4910,7 +4910,7 @@
         "aSRP",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "authority",
       "source": "gnu",
@@ -4928,7 +4928,7 @@
         "other",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4945,7 +4945,7 @@
         "secret",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4962,7 +4962,7 @@
         "secret",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -4981,7 +4981,7 @@
         "secret",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a",
+        "https://127.0.0.1:29433/a",
         "--next",
         "-sSk",
         "-A",
@@ -4992,7 +4992,7 @@
         "other",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5009,7 +5009,7 @@
         "user",
         "--tlspassword",
         "other",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5022,7 +5022,7 @@
         "-sSk",
         "--tlsuser",
         "user",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5039,7 +5039,7 @@
         "--proxy-tlspassword",
         "secret",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://a.example/a"
       ],
       "source": "gnu",
@@ -5059,7 +5059,7 @@
         "--proxy-tlsauthtype",
         "SRP",
         "-x",
-        "https://127.0.0.1:49434",
+        "https://127.0.0.1:29434",
         "http://a.example/a"
       ],
       "source": "gnu",
@@ -5073,7 +5073,7 @@
         "-sS",
         "--tlsauthtype",
         "srp",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu"
     },
@@ -5083,7 +5083,7 @@
         "-sS",
         "--proxy-tlsauthtype",
         "x",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu"
     },
@@ -5093,7 +5093,7 @@
         "-sS",
         "--tlsuser",
         "",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu"
     },
@@ -5105,7 +5105,7 @@
         "SRP",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5122,11 +5122,11 @@
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
         "--http1.1",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last"
       ],
       "source": "gnu",
       "env": {
@@ -5145,8 +5145,8 @@
         "--http1.1",
         "-d",
         "hello",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
         "--next",
         "-sSk",
         "-A",
@@ -5157,8 +5157,8 @@
         "--http1.1",
         "-d",
         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last"
       ],
       "source": "gnu",
       "env": {
@@ -5176,10 +5176,10 @@
         "%{tls_earlydata} %{num_connects}\\n",
         "-d",
         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last"
       ],
       "source": "gnu",
       "env": {
@@ -5196,7 +5196,7 @@
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
         "--http1.1",
-        "https://127.0.0.1:49439/last",
+        "https://127.0.0.1:29439/last",
         "--next",
         "-sSk",
         "-A",
@@ -5204,7 +5204,7 @@
         "--tls-earlydata",
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
-        "https://127.0.0.1:49439/last",
+        "https://127.0.0.1:29439/last",
         "--next",
         "-sSk",
         "-A",
@@ -5213,14 +5213,14 @@
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
         "--no-alpn",
-        "https://127.0.0.1:49439/last",
+        "https://127.0.0.1:29439/last",
         "--next",
         "-sSk",
         "-A",
         "t",
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
-        "https://127.0.0.1:49439/last",
+        "https://127.0.0.1:29439/last",
         "--next",
         "-sSk",
         "-A",
@@ -5230,8 +5230,8 @@
         "%{tls_earlydata} %{num_connects}\\n",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last"
       ],
       "source": "gnu",
       "env": {
@@ -5252,8 +5252,8 @@
         "Expect: 100-continue",
         "-d",
         "hello",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/last"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/last"
       ],
       "source": "gnu",
       "env": {
@@ -5270,9 +5270,9 @@
         "-w",
         "%{tls_earlydata} %{num_connects}\\n",
         "--http1.1",
-        "https://127.0.0.1:49439/last",
-        "https://127.0.0.1:49439/one",
-        "https://127.0.0.1:49439/two"
+        "https://127.0.0.1:29439/last",
+        "https://127.0.0.1:29439/one",
+        "https://127.0.0.1:29439/two"
       ],
       "source": "gnu",
       "env": {
@@ -5290,7 +5290,7 @@
         "/dev/null",
         "-w",
         "%{certs}",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5305,7 +5305,7 @@
         "t",
         "--tls-max",
         "1.1",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5321,7 +5321,7 @@
         "--tlsv1.3",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "source": "gnu",
       "env": {
@@ -5339,7 +5339,7 @@
         "ECDHE-ECDSA-AES128-GCM-SHA256",
         "--tls-max",
         "1.2",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5356,7 +5356,7 @@
         "-k",
         "--ciphers",
         "foo",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5373,7 +5373,7 @@
         "-k",
         "--tls13-ciphers",
         "TLS_CHACHA20_POLY1305_SHA256:foo",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5390,7 +5390,7 @@
         "-k",
         "--tls13-ciphers",
         "foo",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5407,7 +5407,7 @@
         "-k",
         "--curves",
         "X25519:P-384",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5424,7 +5424,7 @@
         "-k",
         "--curves",
         "X25519:foo",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5441,7 +5441,7 @@
         "-k",
         "--sigalgs",
         "foo",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5457,7 +5457,7 @@
         "t",
         "-k",
         "--ssl-reqd",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5475,8 +5475,8 @@
         "--hsts",
         "hsts",
         "--resolve",
-        "strict.test:49433:127.0.0.1",
-        "http://strict.test:49433/a"
+        "strict.test:29433:127.0.0.1",
+        "http://strict.test:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5500,7 +5500,7 @@
         "--ssl-revoke-best-effort",
         "--doh-insecure",
         "--doh-cert-status",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5517,7 +5517,7 @@
         "-k",
         "--pass",
         "x",
-        "https://127.0.0.1:49433/a"
+        "https://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5535,7 +5535,7 @@
         "--suppress-connect-headers",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "options",
@@ -5553,7 +5553,7 @@
         "-k",
         "--proxy-insecure",
         "-x",
-        "https://u:p@127.0.0.1:49433",
+        "https://u:p@127.0.0.1:29433",
         "http://h.test/a",
         "https://h.test/b"
       ],
@@ -5573,7 +5573,7 @@
         "--proxy-insecure",
         "--proxy-http2",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a",
         "https://h.test/b"
       ],
@@ -5591,7 +5591,7 @@
         "--proxy-http2",
         "-p",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://refused.test/a"
       ],
       "fixture": "options",
@@ -5611,9 +5611,9 @@
         "-w",
         "%{http_connect}\\n",
         "-x",
-        "https://h.test:49433",
+        "https://h.test:29433",
         "--resolve",
-        "h.test:49433:127.0.0.1",
+        "h.test:29433:127.0.0.1",
         "http://h.test/a"
       ],
       "fixture": "authorities",
@@ -5631,7 +5631,7 @@
         "--cacert",
         "other.pem",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "https://h.test/a"
       ],
       "fixture": "authorities",
@@ -5648,7 +5648,7 @@
         "--proxy-pinnedpubkey",
         "sha256//x",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "options",
@@ -5671,7 +5671,7 @@
         "--proxy-key-type",
         "PEM",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "identity",
@@ -5692,7 +5692,7 @@
         "--proxy-pass",
         "secret",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "identity",
@@ -5711,7 +5711,7 @@
         "--proxy-cert-type",
         "P12",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "identity",
@@ -5732,7 +5732,7 @@
         "--proxy-tls13-ciphers",
         "TLS_AES_128_GCM_SHA256",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "options",
@@ -5749,7 +5749,7 @@
         "--proxy-ciphers",
         "bogus",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/a"
       ],
       "fixture": "options",
@@ -5842,7 +5842,7 @@
         "s",
         "--delegation",
         "none",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5858,7 +5858,7 @@
         "t",
         "-t",
         "TTYPE=vt100",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5888,7 +5888,7 @@
         "--tftp-blksize",
         "1024",
         "--tftp-no-options",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5909,7 +5909,7 @@
         "--pubkey",
         "k",
         "--compressed-ssh",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5943,7 +5943,7 @@
         "--sasl-authzid",
         "u",
         "--sasl-ir",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -5982,7 +5982,7 @@
         "--proxy-ca-native",
         "--proxy-ssl-allow-beast",
         "--proxy-ssl-auto-client-cert",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -6005,7 +6005,7 @@
         "--metalink",
         "--ntlm-wb",
         "--no-npn",
-        "http://127.0.0.1:49416/files/a"
+        "http://127.0.0.1:29416/files/a"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -6122,7 +6122,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/size.utf8",
+        "smtp://127.0.0.1:29470/size.utf8",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6145,7 +6145,7 @@
       "argv": [
         "--no-progress-meter",
         "--crlf",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6155,7 +6155,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6167,7 +6167,7 @@
       "id": "smtp-stdin",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/size",
+        "smtp://127.0.0.1:29470/size",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6177,7 +6177,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6189,7 +6189,7 @@
       "id": "smtp-form",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/size",
+        "smtp://127.0.0.1:29470/size",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6203,7 +6203,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6216,7 +6216,7 @@
       "id": "smtp-names",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/utf8",
+        "smtp://127.0.0.1:29470/utf8",
         "--mail-from",
         "jörg@a.test",
         "--mail-rcpt",
@@ -6226,7 +6226,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6238,7 +6238,7 @@
       "id": "smtp-no-sender",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "<>",
         "--mail-rcpt",
@@ -6248,7 +6248,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6261,7 +6261,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6281,7 +6281,7 @@
       "id": "smtp-allowfails",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-rcpt",
         "nobody",
         "--mail-from",
@@ -6296,7 +6296,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6308,7 +6308,7 @@
       "id": "smtp-all-refused",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann",
         "--mail-rcpt",
@@ -6329,7 +6329,7 @@
       "id": "smtp-sender-refused",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/nomail",
+        "smtp://127.0.0.1:29470/nomail",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6347,7 +6347,7 @@
       "id": "smtp-data-refused",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/nodata",
+        "smtp://127.0.0.1:29470/nodata",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6365,7 +6365,7 @@
       "id": "smtp-spam",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/spam",
+        "smtp://127.0.0.1:29470/spam",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6383,7 +6383,7 @@
       "id": "smtp-busy",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6402,7 +6402,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/old",
+        "smtp://127.0.0.1:29470/old",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6420,7 +6420,7 @@
       "id": "smtp-verify",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-rcpt",
         "ann",
         "--mail-rcpt",
@@ -6438,7 +6438,7 @@
       "id": "smtp-command",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "-X",
         "NOOP"
       ],
@@ -6452,7 +6452,7 @@
       "id": "smtp-expand",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "-X",
         "EXPN",
         "--mail-rcpt",
@@ -6469,7 +6469,7 @@
       "argv": [
         "--no-progress-meter",
         "-I",
-        "smtp://127.0.0.1:49470/x"
+        "smtp://127.0.0.1:29470/x"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6482,7 +6482,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6491,7 +6491,7 @@
         "m",
         "--next",
         "-s",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6509,7 +6509,7 @@
       "id": "smtp-write",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/size",
+        "smtp://127.0.0.1:29470/size",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6529,7 +6529,7 @@
       "id": "smtp-two-files",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6539,7 +6539,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6552,7 +6552,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN.LOGIN",
+        "smtp://127.0.0.1:29470/PLAIN.LOGIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6573,7 +6573,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN.LOGIN",
+        "smtp://127.0.0.1:29470/PLAIN.LOGIN",
         "-u",
         "ann:pw",
         "--login-options",
@@ -6596,7 +6596,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN.CRAM-MD5",
+        "smtp://127.0.0.1:29470/PLAIN.CRAM-MD5",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6616,7 +6616,7 @@
       "id": "smtp-login-digest",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/PLAIN.CRAM-MD5.DIGEST-MD5",
+        "smtp://127.0.0.1:29470/PLAIN.CRAM-MD5.DIGEST-MD5",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6628,7 +6628,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6641,7 +6641,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--sasl-ir",
@@ -6665,7 +6665,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://ann;AUTH=EXTERNAL@127.0.0.1:49470/PLAIN.EXTERNAL",
+        "smtp://ann;AUTH=EXTERNAL@127.0.0.1:29470/PLAIN.EXTERNAL",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6684,7 +6684,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN.OAUTHBEARER.XOAUTH2",
+        "smtp://127.0.0.1:29470/PLAIN.OAUTHBEARER.XOAUTH2",
         "-u",
         "ann:",
         "--oauth2-bearer",
@@ -6707,7 +6707,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN.XOAUTH2",
+        "smtp://127.0.0.1:29470/PLAIN.XOAUTH2",
         "-u",
         "ann:",
         "--oauth2-bearer",
@@ -6731,7 +6731,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/OAUTHBEARER",
+        "smtp://127.0.0.1:29470/OAUTHBEARER",
         "-u",
         "ann:",
         "--oauth2-bearer",
@@ -6754,7 +6754,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:no",
         "--mail-from",
@@ -6775,7 +6775,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--login-options",
@@ -6798,7 +6798,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/SCRAM-SHA-256",
+        "smtp://127.0.0.1:29470/SCRAM-SHA-256",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6818,7 +6818,7 @@
       "id": "smtp-login-unknown",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--login-options",
@@ -6841,7 +6841,7 @@
       "argv": [
         "--no-progress-meter",
         "-v",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--mail-auth",
@@ -6865,7 +6865,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl-reqd",
-        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "smtp://127.0.0.1:29470/tls.PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6877,7 +6877,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6891,7 +6891,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6901,7 +6901,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -6915,7 +6915,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl-reqd",
-        "smtp://127.0.0.1:49470/x",
+        "smtp://127.0.0.1:29470/x",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6935,7 +6935,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl-reqd",
-        "smtp://127.0.0.1:49470/tls.early",
+        "smtp://127.0.0.1:29470/tls.early",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -6955,7 +6955,7 @@
         "--no-progress-meter",
         "-k",
         "--ftp-ssl-control",
-        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "smtp://127.0.0.1:29470/tls.PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -6967,7 +6967,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "source": "gnu",
       "env": {
@@ -6981,7 +6981,7 @@
         "--no-progress-meter",
         "-k",
         "--ftp-ssl-control",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7004,7 +7004,7 @@
         "-k",
         "--ssl",
         "--ftp-ssl-control",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7016,7 +7016,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "source": "gnu",
       "env": {
@@ -7029,7 +7029,7 @@
       "argv": [
         "--no-progress-meter",
         "-k",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7042,7 +7042,7 @@
         "--no-progress-meter",
         "-k",
         "--ftp-ssl-control",
-        "smtp://127.0.0.1:49470/PLAIN",
+        "smtp://127.0.0.1:29470/PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7054,7 +7054,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "source": "gnu",
       "env": {
@@ -7068,7 +7068,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl-reqd",
-        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "smtp://127.0.0.1:29470/tls.PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7079,7 +7079,7 @@
         "m",
         "--next",
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/tls.PLAIN",
+        "smtp://127.0.0.1:29470/tls.PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7091,7 +7091,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "source": "gnu",
       "env": {
@@ -7104,7 +7104,7 @@
       "argv": [
         "--no-progress-meter",
         "-k",
-        "smtps://127.0.0.1:49471/PLAIN.tls",
+        "smtps://127.0.0.1:29471/PLAIN.tls",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7116,7 +7116,7 @@
         "--next",
         "-s",
         "-k",
-        "smtps://127.0.0.1:49471/log"
+        "smtps://127.0.0.1:29471/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -7135,7 +7135,7 @@
         "u:p",
         "-d",
         "a=b",
-        "http://127.0.0.1:49433/ntlm-free"
+        "http://127.0.0.1:29433/ntlm-free"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7154,7 +7154,7 @@
         "u:p",
         "--max-redirs",
         "0",
-        "http://127.0.0.1:49433/ntlm"
+        "http://127.0.0.1:29433/ntlm"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7177,7 +7177,7 @@
         "--json",
         "{}",
         "-L",
-        "http://127.0.0.1:49433/hop"
+        "http://127.0.0.1:29433/hop"
       ],
       "fixture": "options",
       "source": "manual",
@@ -7194,7 +7194,7 @@
         "--json",
         "{}",
         "-L",
-        "http://127.0.0.1:49433/hop"
+        "http://127.0.0.1:29433/hop"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7212,7 +7212,7 @@
         "--http2",
         "--request-target",
         "http://other.test/a?b=c",
-        "https://127.0.0.1:49433/x"
+        "https://127.0.0.1:29433/x"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7224,7 +7224,7 @@
       "id": "smtp-names-other",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470/utf8",
+        "smtp://127.0.0.1:29470/utf8",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7236,7 +7236,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -7248,7 +7248,7 @@
       "id": "smtp-unnamed",
       "argv": [
         "--no-progress-meter",
-        "smtp://127.0.0.1:49470",
+        "smtp://127.0.0.1:29470",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7258,7 +7258,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -7272,7 +7272,7 @@
         "-s",
         "--connect-timeout",
         "1",
-        "smtp://127.0.0.1:49470/silent",
+        "smtp://127.0.0.1:29470/silent",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7292,20 +7292,20 @@
       "id": "smtp-login-kept",
       "argv": [
         "--no-progress-meter",
-        "smtp://ann;AUTH=PLAIN:pw@127.0.0.1:49470/PLAIN.LOGIN",
+        "smtp://ann;AUTH=PLAIN:pw@127.0.0.1:29470/PLAIN.LOGIN",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
         "bob@b.test",
         "-T",
         "m",
-        "smtp://ann;AUTH=LOGIN:pw@127.0.0.1:49470/PLAIN.LOGIN",
+        "smtp://ann;AUTH=LOGIN:pw@127.0.0.1:29470/PLAIN.LOGIN",
         "-T",
         "lines",
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "gnu",
@@ -7319,7 +7319,7 @@
         "--no-progress-meter",
         "-k",
         "--ssl-reqd",
-        "smtp://127.0.0.1:49470/small.size.tls.PLAIN",
+        "smtp://127.0.0.1:29470/small.size.tls.PLAIN",
         "-u",
         "ann:pw",
         "--mail-from",
@@ -7331,7 +7331,7 @@
         "--next",
         "-s",
         "-k",
-        "smtp://127.0.0.1:49470/log"
+        "smtp://127.0.0.1:29470/log"
       ],
       "fixture": "mail",
       "source": "manual",
@@ -7348,7 +7348,7 @@
         "--proxy-insecure",
         "--proxy-http2",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://h.test/older"
       ],
       "fixture": "options",
@@ -7371,7 +7371,7 @@
         "key:secret",
         "--request-target",
         "/other?b=c",
-        "http://127.0.0.1:49433/x"
+        "http://127.0.0.1:29433/x"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7395,7 +7395,7 @@
         "--http2",
         "--request-target",
         "https://other.test/object",
-        "https://127.0.0.1:49433/x?y=z"
+        "https://127.0.0.1:29433/x?y=z"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7416,7 +7416,7 @@
         "up.txt",
         "-H",
         "If-Match: \"0\"",
-        "http://127.0.0.1:49433/tag"
+        "http://127.0.0.1:29433/tag"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7435,7 +7435,7 @@
         "u:p",
         "-d",
         "",
-        "http://127.0.0.1:49433/ntlm-free"
+        "http://127.0.0.1:29433/ntlm-free"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7450,7 +7450,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:p",
@@ -7471,7 +7471,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:p",
@@ -7481,7 +7481,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-anyauth",
         "-U",
         "u:p",
@@ -7491,7 +7491,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-digest",
         "-U",
         "u:p",
@@ -7511,7 +7511,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-ntlm",
         "-U",
         "u:p",
@@ -7522,7 +7522,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-anyauth",
         "-U",
         "u:p",
@@ -7533,7 +7533,7 @@
         "t",
         "-p",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--proxy-digest",
         "-U",
         "u:p",
@@ -7552,7 +7552,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7570,7 +7570,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7588,7 +7588,7 @@
         "-A",
         "t",
         "-x",
-        "127.0.0.1:49433",
+        "127.0.0.1:29433",
         "--mail-from",
         "ann@a.test",
         "--mail-rcpt",
@@ -7618,7 +7618,7 @@
         "--proxy-http2",
         "-p",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "http://older.test/a"
       ],
       "fixture": "options",
@@ -7639,7 +7639,7 @@
         "9",
         "-d",
         "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "http://127.0.0.1:49433/early"
+        "http://127.0.0.1:29433/early"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7657,7 +7657,7 @@
         "--proxy-http2",
         "-p",
         "-x",
-        "https://127.0.0.1:49433",
+        "https://127.0.0.1:29433",
         "--limit-rate",
         "100",
         "-m",
@@ -7682,14 +7682,14 @@
         "a=@-",
         "-F",
         "b=<-",
-        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:29433/a",
         "--next",
         "--no-progress-meter",
         "-A",
         "t",
         "-F",
         "c=@-",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7706,14 +7706,14 @@
         "t",
         "-F",
         "a=@-",
-        "http://127.0.0.1:49433/a",
+        "http://127.0.0.1:29433/a",
         "--next",
         "--no-progress-meter",
         "-A",
         "t",
         "-d",
         "@-",
-        "http://127.0.0.1:49433/b"
+        "http://127.0.0.1:29433/b"
       ],
       "fixture": "options",
       "source": "gnu",
@@ -7730,7 +7730,7 @@
         "t",
         "-F",
         "a=b;headers=@-",
-        "http://127.0.0.1:49433/a"
+        "http://127.0.0.1:29433/a"
       ],
       "fixture": "options",
       "source": "gnu",

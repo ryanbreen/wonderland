@@ -1,5 +1,5 @@
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/untyped
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/untyped
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 23
 Saving to: ‘untyped’
@@ -8,8 +8,8 @@ Saving to: ‘untyped’
 
 {time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘untyped’ saved [23/23]
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/x
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/x
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 2 [text/plain]
 Saving to: ‘x’

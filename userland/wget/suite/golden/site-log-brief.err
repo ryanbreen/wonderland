@@ -1,5 +1,5 @@
-{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:49417/files/a [2/2] -> "a" [1]
-{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:49417/files/new.txt [8/8] -> "old" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/files/a [2/2] -> "a" [1]
+{time}-{time}-{time} {time}:{time}:{time} URL:http://127.0.0.1:29417/files/new.txt [8/8] -> "old" [1]
 FINISHED --{time}-{time}-{time} {time}:{time}:{time}--
 Total wall clock time: {time}s
 Downloaded: 2 files, 10 in {time}s ({rate})

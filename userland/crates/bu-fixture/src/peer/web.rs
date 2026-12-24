@@ -300,13 +300,13 @@ fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
 }
 
 pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
-    let newest = if port == 49434 {
+    let newest = if port == 29434 {
         Version::Tls12
     } else {
         Version::Tls13
     };
     let keep = fixture::Keep::default();
-    let keep = Some(&keep).filter(|_| port == 49439);
+    let keep = Some(&keep).filter(|_| port == 29439);
     thread::scope(|scope| {
         let mut next = Some(first);
         for connection in 1.. {

@@ -2,8 +2,8 @@ Loaded 1 record from CDX.
 
 Opening WARC file ‘w.warc.gz’.
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/a
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/a
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 2 [text/plain]
 Saving to: ‘a’
@@ -13,8 +13,8 @@ Saving to: ‘a’
 Found exact match in CDX file. Saving revisit record to WARC.
 {time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2/2]
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/b
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/b
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 2 [text/plain]
 Saving to: ‘b’
