@@ -13,8 +13,8 @@ pub use os::posix::{
 pub mod identity;
 #[cfg(target_os = "linux")]
 pub use os::posix::{
-    group_name, identity, interface_addresses, network_interfaces, networks, owner_name,
-    resolve_host, set_hostname, system_fields,
+    find_group, find_owner, group_name, identity, interface_addresses, network_interfaces,
+    networks, owner_name, resolve_host, set_hostname, system_fields,
 };
 pub mod signal;
 pub mod terminal;
@@ -238,7 +238,7 @@ mod directory;
 pub use directory::{directory_names, Directory, Entry};
 
 #[cfg(target_os = "breenix")]
-pub use file_status::{group_name, owner_name};
+pub use file_status::{find_group, find_owner, group_name, owner_name};
 
 #[cfg(target_os = "breenix")]
 fn os_error(Error::Os(errno): Error) -> io::Error {

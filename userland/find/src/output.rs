@@ -72,8 +72,9 @@ impl Output {
     }
     /// A file that cannot be written is named in place of the entry.
     pub fn write(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
-        if self.file.is_some() && !matches!(self.style, Style::Print(_)) {
-            // An error of the entry is none of the file.
+        // An error of the entry is none of the output, and comes before any
+        // part of the record is written.
+        if self.needs_look() {
             e.meta()?;
         }
         let result = self.put(e, s);
@@ -83,6 +84,18 @@ impl Output {
                 Ok(())
             }
             (_, result) => result,
+        }
+    }
+    /// Whether it shows something that neither the path nor the directory says.
+    fn needs_look(&self) -> bool {
+        let is_known = |field: &Field| match field {
+            Field::Value { code, .. } => "dfFhHlpPyYZ".contains(*code),
+            Field::Bytes(_) | Field::Flush => true,
+        };
+        match &self.style {
+            Style::Print(_) => false,
+            Style::List => true,
+            Style::Format(fields) => !fields.iter().all(is_known),
         }
     }
     fn put(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
@@ -280,10 +293,10 @@ fn compile(fmt: &OsStr) -> Result<Vec<Field>> {
     Ok(fields)
 }
 fn owner(m: &Metadata) -> OsString {
-    bu_sys::owner_name(m.uid()).unwrap_or_else(|| m.uid().to_string().into())
+    bu_sys::listed_owner(m.uid()).unwrap_or_else(|| m.uid().to_string().into())
 }
 fn group(m: &Metadata) -> OsString {
-    bu_sys::group_name(m.gid()).unwrap_or_else(|| m.gid().to_string().into())
+    bu_sys::listed_group(m.gid()).unwrap_or_else(|| m.gid().to_string().into())
 }
 fn value(e: &Entry, p: &Plan, k: char, time: Option<char>) -> io::Result<OsString> {
     Ok(match k {

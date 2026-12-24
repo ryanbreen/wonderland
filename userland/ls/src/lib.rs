@@ -108,30 +108,59 @@ fn group_directory_link_without_following_it_for_recursion() {
     assert!(!meta.is_dir());
 }
 
-impl Listing<'_> {
+impl Options {
     /// Whether the listing shows or sorts by something that only a look at a
-    /// file of this kind tells.
-    fn needs_look(&self, mode: u32) -> bool {
-        let o = self.o;
-        let (link, file, dir) = match mode & KIND {
+    /// file of this kind tells. The kind is 0 if it is not known.
+    fn needs_look(&self, kind: u32) -> bool {
+        let (link, file, dir) = match kind {
+            0 => (true, true, true),
             SYMLINK => (true, false, false),
             REGULAR => (false, true, false),
             DIRECTORY => (false, false, true),
             _ => (false, false, false),
         };
-        let followed = o.follow == Some(Follow::Logical);
-        o.format == Format::Long
-            || o.show_blocks
-            || o.inode
-            || o.context
-            || matches!(o.sort, Order::Time | Order::Size)
-            || o.color && (link || file || dir)
-            || o.mark == Indicator::Classify && file
-            || link
-                && (o.group_dirs
-                    || o.hyperlink
-                    || followed && (o.recurse || o.mark != Indicator::None))
+        // The kind of what a link leads to matters as that of a file does.
+        let followed = self.follow == Some(Follow::Logical);
+        self.format == Format::Long
+            || self.show_blocks
+            || self.inode
+            || self.context
+            || matches!(self.sort, Order::Time | Order::Size)
+            || self.color && (link || file || dir)
+            || self.mark == Indicator::Classify && file
+            || link && (self.group_dirs || self.hyperlink)
+            || (kind == 0 || link && followed) && (self.recurse || self.mark != Indicator::None)
     }
+}
+
+#[test]
+fn names_alone_need_no_kinds() {
+    // ls in a directory without search permission, on a file system without
+    // kinds. That of Debian 13 has an error for each file, or none.
+    for (option, expected) in [
+        ("-1", false),
+        ("all", false),
+        ("-X", false),
+        ("dereference", false),
+        ("-p", true),
+        ("-F", true),
+        ("file-type", true),
+        ("recursive", true),
+        ("group-directories-first", true),
+        ("-S", true),
+        ("size", true),
+        ("-l", true),
+    ] {
+        let value = bu_opt::OptionValue {
+            name: option,
+            value: None,
+        };
+        let options = Options::parse("ls", &[value]).unwrap_or_else(|_| panic!());
+        assert_eq!(options.needs_look(0), expected, "{option}");
+    }
+}
+
+impl Listing<'_> {
     /// `kind` is what the directory says about one of its names, or 0 if it
     /// says nothing. An operand that cannot be looked at is an error. A name
     /// in a directory is listed.
@@ -146,7 +175,7 @@ impl Listing<'_> {
         let followed =
             o.follow == Some(Follow::Logical) || operand && o.follow == Some(Follow::Arguments);
         // To look at each file takes longer than to read the directory.
-        let known = kind.filter(|&kind| kind != 0 && !self.needs_look(kind));
+        let known = kind.filter(|&kind| !o.needs_look(kind));
         let meta = if known.is_some() {
             None
         } else if followed {

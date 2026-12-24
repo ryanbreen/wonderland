@@ -395,6 +395,8 @@ impl Listing<'_> {
     ) -> Shown {
         let mark = mode.map_or("", mark);
         let start = line.len();
+        // Where the names are aligned, the quotes around one are no part of it.
+        let outer = usize::from(link.is_some() && is_aligned && *quoted != *name.as_bytes());
         let quoted = masked(self.o, quoted.into());
         let is_colored = self.o.color && {
             let target = || entry?.link.as_deref()?.meta.as_ref();
@@ -413,8 +415,6 @@ impl Listing<'_> {
             };
             self.colors.start(line, color, name.as_bytes())
         };
-        // Where the names are aligned, the quotes around one are no part of it.
-        let outer = usize::from(link.is_some() && is_aligned && quoted[..] != *name.as_bytes());
         let (before, rest) = quoted.split_at(outer);
         let (inner, after) = rest.split_at(rest.len() - outer);
         line.extend_from_slice(before);
@@ -497,9 +497,9 @@ impl Listing<'_> {
                     None => fields.number(id.into()),
                 }
             };
-            account(o.owner, look.owner, bu_sys::owner_name);
-            account(o.group, look.group, bu_sys::group_name);
-            account(o.author, look.owner, bu_sys::owner_name);
+            account(o.owner, look.owner, bu_sys::listed_owner);
+            account(o.group, look.group, bu_sys::listed_group);
+            account(o.author, look.owner, bu_sys::listed_owner);
         }
         if o.context {
             fields.push(b"?");

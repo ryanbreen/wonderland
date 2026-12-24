@@ -74,7 +74,7 @@ pub(crate) mod config_probes;
 mod signal_probes;
 use crate::configuration;
 pub mod identity;
-pub use identity::{group_name, owner_name};
+pub use identity::{find_group, find_owner, group_name, owner_name};
 mod names;
 pub use names::{
     interface_addresses, network_interfaces, networks, resolve_host, set_hostname, system_fields,

@@ -393,10 +393,15 @@ impl Expr {
                 })
             }
             Self::Unknown(user) => {
+                let m = e.meta()?;
+                // What follows may remove the file, so only a new answer says
+                // that there is no account. One that cannot be had is an error.
                 if *user {
-                    bu_sys::owner_name(e.meta()?.uid()).is_none()
+                    bu_sys::listed_owner(m.uid()).is_none()
+                        && bu_sys::find_owner(m.uid())?.is_none()
                 } else {
-                    bu_sys::group_name(e.meta()?.gid()).is_none()
+                    bu_sys::listed_group(m.gid()).is_none()
+                        && bu_sys::find_group(m.gid())?.is_none()
                 }
             }
             Self::Access(mode) => {
@@ -405,8 +410,16 @@ impl Expr {
             Self::Filesystem(name) => {
                 // A device has one file system. A rejected type often comes with others.
                 let device = e.meta()?.dev();
-                let kind = s.kinds.entry(device).or_insert_with(|| e.filesystem());
-                *kind == *name
+                if let Some(kind) = s.kinds.get(&device) {
+                    return Ok(*kind == *name);
+                }
+                let kind = e.filesystem();
+                let is_same = kind == *name;
+                // It is empty if it cannot be had for this file.
+                if !kind.is_empty() {
+                    s.kinds.insert(device, kind);
+                }
+                is_same
             }
             Self::Same(dev, ino) => {
                 let m = e.meta()?;
