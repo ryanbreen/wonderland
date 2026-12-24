@@ -168,7 +168,9 @@ The `id`, `groups`, `whoami`, and `logname` suites can read the pinned image's
 `/etc/passwd` and `/etc/group`. The rules grant neither directory access nor
 write access. The `namei`, `lastcomm`, `sa`, `getfacl`, and `setfacl` suites read
 the same two files to name users and groups. So does the `owners` case of `find`, which
-macOS also allows, to look up the owner and the group of a file.
+macOS also allows, to look up the owner and the group of a file. The `mke2fs`,
+`mkfs-ext2`, `mkfs-ext3`, and `mkfs-ext4` suites can read `/etc/mke2fs.conf`, which has
+the settings of each type, where there is one.
 
 On Linux the `choom` suite can read and write `/proc/self/oom_score_adj`,
 which its `run` cases read back through `cat`, and the `pipesz` suite can
