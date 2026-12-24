@@ -409,7 +409,10 @@ impl Parser<'_> {
         }
         if !self.config.posix
             && matches!(self.peek(), Some(b'+' | b'~'))
-            && self.src.get(self.pos + 1).is_some_and(|c| c.is_ascii_digit())
+            && self
+                .src
+                .get(self.pos + 1)
+                .is_some_and(|c| c.is_ascii_digit())
         {
             self.pos += 1;
             self.number()?;

@@ -110,7 +110,8 @@ impl Editor {
             } else if c == b'%' {
                 self.checked(&self.name)?;
                 // A name that the shell would split or act on is quoted as one word.
-                let plain = |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:=@_".contains(b) || *b >= 128;
+                let plain =
+                    |b: &u8| b.is_ascii_alphanumeric() || b"%+,-./:=@_".contains(b) || *b >= 128;
                 if self.name.iter().all(plain) {
                     text.extend_from_slice(&self.name)
                 } else {

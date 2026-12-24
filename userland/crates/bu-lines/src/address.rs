@@ -34,10 +34,7 @@ fn bracket(s: &mut &[u8]) -> Result<()> {
             b']' => return Ok(()),
             b'[' if matches!(s.first(), Some(b':' | b'.' | b'=')) => {
                 let kind = take(s)?;
-                let end = s
-                    .windows(2)
-                    .position(|w| w == [kind, b']'])
-                    .ok_or(OPEN)?;
+                let end = s.windows(2).position(|w| w == [kind, b']']).ok_or(OPEN)?;
                 *s = &s[end + 2..];
             }
             _ => {}
