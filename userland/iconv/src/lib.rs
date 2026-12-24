@@ -214,7 +214,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let mut p = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return locale::option_error("iconv", &e),
+        Err(e) => return locale::option_error("iconv", &e, 64),
     };
     let has = |key| p.options.iter().any(|o| o.name == key);
     let val = |key| p.options.iter().rfind(|o| o.name == key)?.value;
@@ -239,7 +239,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         );
     }
     let locale = locale::current_codeset();
-    let default = locale.to_str().unwrap_or("\0");
+    let default = &locale[..];
     let code = |key| {
         val(key)
             .filter(|v| !v.is_empty())

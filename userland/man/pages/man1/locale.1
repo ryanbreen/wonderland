@@ -1,6 +1,6 @@
 .TH LOCALE 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-locale \- inspect locale settings and category values
+locale \- show the settings of the locale and the values of its categories
 .SH SYNOPSIS
 .B locale
 [\-ck] [NAME ...]
@@ -10,52 +10,63 @@ locale \- inspect locale settings and category values
 .br
 .B locale \-m
 .SH DESCRIPTION
-Without operands, print the language variables and the effective locale
-of each category. Quotes mark inherited category settings. For each
-category, the first nonempty value among LC_ALL, the category variable,
-and LANG wins. The fallback is C.
+Without operands, print the language variables and the locale of each category.
+Quotes mark a category that has its locale from LC_ALL or LANG. For each category,
+the first of LC_ALL, the variable of the category, and LANG that is not empty names
+the locale, and C is the locale if there is none.
 .PP
-A NAME such as LC_NUMERIC requests a category. A keyword such as
-decimal_point requests only that field. Multiple requests appear in
-argument order.
+A NAME such as LC_TIME stands for all keywords of a category, and one such as day
+for a single keyword. The values appear in the order of the operands. The command
+stops at the first name that it does not know.
+.PP
+The values come from the compiled files of the locale, which
+.BR localedef (1)
+writes and Debian installs. If a locale is missing, a warning names the variable that
+asks for it, and the values are those of the C locale. The locales C, POSIX, and
+C.UTF\-8 are built in.
 .SH OPTIONS
 .TP
 .B \-a, \-\-all\-locales
-List the built\-in C, C.utf8, and POSIX locales together with installed
-Wonderland locales.
+List the locales that are built in, in the archive, and in the directories of
+/usr/lib/locale.
 .TP
 .B \-m, \-\-charmaps
-List the built\-in character maps.
+List the character maps in /usr/share/i18n/charmaps, or the character sets that
+are built in if none are there.
 .TP
 .B \-v, \-\-verbose
-With \-a, include available identification fields.
+With \-a, write where each locale is and what its LC_IDENTIFICATION says.
 .TP
 .B \-c, \-\-category\-name
-Print the category on a line before the requested values.
+Print the category on a line before the values of each operand.
 .TP
 .B \-k, \-\-keyword\-name
-Prefix each value with its field name and an equals sign. String values
-appear in double quotes.
+Put the keyword and an equals sign before each value. Strings are in double quotes.
 .TP
 .B \-?, \-\-help, \-\-usage, \-V, \-\-version
-Show the option summary, synopsis, or release.
+Show the options, the synopsis, or the release.
 .SH ENVIRONMENT
+.TP
+.B LANG, LC_ALL, LC_COLLATE, LC_CTYPE, LC_MESSAGES, LC_TIME, ...
+The locales. A name with a slash is not that of a locale.
+.TP
 .B LOCPATH
-lists directories of compiled locales, separated by colons.
-Without LOCPATH, the command also consults the Wonderland locale archive
-in /usr/lib/locale.
-.SH NOTES
-The command reports common formatting fields. Missing fields inherit
-the C defaults. For compatibility, the empty C.UTF\-8 era table reports
-S for time\-era\-entries and zero for time\-era\-num\-entries.
-.SH LIMITS
-The list of \-m holds the encodings that this system can convert. It is much
-shorter than that of the GNU C library, and has no East Asian encoding.
-.BR iconv (1)
-says what is missing.
+Directories with compiled locales, separated by colons. They take
+the place of /usr/lib/locale, except for the list of \-a.
+.SH FILES
+.TP
+.B /usr/lib/locale/locale\-archive
+The archive of locales.
+.TP
+.B /usr/lib/locale/NAME
+The compiled files of one locale.
+.TP
+.B /usr/share/locale/locale.alias
+Other names of locales.
 .SH EXAMPLE
 .EX
 locale \-ck charmap decimal_point thousands_sep
+LC_ALL=fr_FR.UTF\-8 locale day
 .EE
 .SH SEE ALSO
 .BR iconv (1),

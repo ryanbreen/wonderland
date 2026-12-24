@@ -1,3 +1,9 @@
-archive	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 localedef	libc-bin 2.41-12+deb13u5
-missing	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 localedef	libc-bin 2.41-12+deb13u5
-numeric	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 localedef	libc-bin 2.41-12+deb13u5
+archive	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+whole	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+big-endian	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+errors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+copies	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+copy-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6
+unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 localedef	libc-bin 2.41-12+deb13u6

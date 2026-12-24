@@ -1,0 +1,6 @@
+sundi;mondi;tundi;wendi;thundi;fridé;sadi
+jano;febo;maro;apro;mayo;juno;julo;augo;sepo;octo;novo;deco
+%d/%m/%Y
++:1:2000/01/01:+*:New:%EC %Ey;+:1:1999/12/31:-*:Old:%EC %Ey
+nil;one;two
+2
