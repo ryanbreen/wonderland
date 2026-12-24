@@ -239,6 +239,25 @@
     {"id": "cut-buffer", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "interactive-global", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "scroll", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "c-locale-dot", "argv": ["-s", "f"], "source": "gnu", "fixture": "c-locale-dot", "env": {"LC_ALL": "C"}}
+    {"id": "c-locale-dot", "argv": ["-s", "f"], "source": "gnu", "fixture": "c-locale-dot", "env": {"LC_ALL": "C"}},
+    {"id": "empty-matches", "argv": ["-s", "f"], "source": "gnu", "fixture": "empty-matches"},
+    {"id": "read-command", "argv": ["f"], "source": "gnu", "fixture": "read-command"},
+    {"id": "shell-file-name", "argv": ["-s", "f"], "source": "gnu", "fixture": "shell-file-name"},
+    {"id": "shell-address", "argv": ["-s", "f"], "source": "gnu", "fixture": "shell-address"},
+    {"id": "space-delimiter", "argv": ["-s", "f"], "source": "gnu", "fixture": "space-delimiter"},
+    {"id": "file-address", "argv": ["-s", "f"], "source": "gnu", "fixture": "file-address"},
+    {"id": "from-zero-to-last", "argv": ["-s", "f"], "source": "gnu", "fixture": "from-zero-to-last"},
+    {"id": "mark-suffix", "argv": ["-s", "f"], "source": "gnu", "fixture": "mark-suffix"},
+    {"id": "repeat-suffixes", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "repeat-toggles", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "count-with-g", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "group-that-is-not-there", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "same-place-again", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "percent-as-comma", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "blank-after-sign", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "letters-delimit", "argv": ["-s", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "expression-message", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "open-bracket-message", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"},
+    {"id": "quit-address", "argv": ["-sv", "f"], "fixture": "two-words", "source": "gnu"}
   ]
 }

@@ -22,8 +22,11 @@ pub(crate) const NUMBERED_LIST: u8 = b'L';
 /// ed's print suffix, measured against the reference: any run of l, n, and
 /// p, with no blanks, combining their effects. `first` is a print command's
 /// own letter, which counts as one of the run.
-fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
+pub(crate) fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
     let (mut list, mut numbered) = (false, false);
+    if s.iter().enumerate().any(|(i, c)| s[..i].contains(c)) {
+        return Err("Invalid command suffix");
+    }
     for &c in first.iter().chain(s) {
         match c {
             b'l' => list = true,
@@ -204,7 +207,7 @@ impl Editor {
         }
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
-        let delim = take(&mut s)?;
+        let delim = self.delimiter(&mut s)?;
         let (pattern, _) = self.pattern_field(&mut s, delim)?;
         let re = self.regex(&pattern, false)?;
         let positive = matches!(kind, b'g' | b'G');
@@ -355,6 +358,10 @@ impl Editor {
         }
         if exit_if_clean {
             cmd = if self.buffer.modified() { b'X' } else { b'q' }
+        }
+        // These act on the whole buffer or on none of it.
+        if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {
+            return Err("Unexpected address");
         }
         if self.in_global && matches!(cmd, b'u' | b'R' | b'e' | b'E' | b'@') {
             return Err("Invalid global command");
@@ -530,6 +537,9 @@ impl Editor {
                 if ex {
                     s = s.trim_ascii_start();
                 }
+                if !ex && s.first().is_none_or(u8::is_ascii_whitespace) {
+                    return Err("Invalid command suffix");
+                }
                 let key = take(&mut s)?;
                 if !key.is_ascii_lowercase() {
                     return Err("Invalid mark character");
@@ -573,7 +583,8 @@ impl Editor {
                     self.toggle = true;
                 }
             }
-            b's' | b'&' => print = self.substitute(lo, hi, s, input, out)?,
+            b's' => print = self.substitute(lo, hi, s, input, out)?,
+            b'&' if ex => print = self.substitute(lo, hi, s, input, out)?,
             b'V' | b'O' if ex && !self.options.script && !self.in_global => {
                 if !s.trim_ascii().is_empty() {
                     return Err("Invalid visual command");
@@ -713,6 +724,9 @@ impl Editor {
                 }
             }
             b'z' => {
+                if !ex && s.starts_with(b"0") {
+                    return Err("Invalid command suffix");
+                }
                 let start = if ex && s.starts_with(b"+") {
                     s = &s[1..];
                     hi + 1

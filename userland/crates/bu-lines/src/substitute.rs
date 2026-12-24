@@ -3,6 +3,7 @@
 use super::{
     address::{number, take},
     buffer::Text,
+    commands::ed_suffix,
     read_line, Editor, Result, WRITE,
 };
 use bu_bytes::{ByteString, Charset, Unit::Scalar};
@@ -52,13 +53,71 @@ impl Substitution {
                 _ => out.push_unit(unit),
             };
             if let Some(index) = group {
-                if let Some(Some(span)) = groups.get(index) {
-                    self.charset.units(&data[span.clone()]).for_each(emit)
+                match groups.get(index) {
+                    Some(Some(span)) => self.charset.units(&data[span.clone()]).for_each(emit),
+                    // In ed a group that the pattern does not have is its digit.
+                    None if !self.ex => emit(Scalar((b'0' + index as u8) as char)),
+                    _ => {}
                 }
             } else {
                 emit(literal)
             }
         }
+    }
+    /// Substitute as ed does. An empty match does not move the search on: the next one starts
+    /// at the same place, no longer the start of the line, so a global change never ends.
+    fn apply_ed(&self, re: &Regex, data: &[u8]) -> Result<Option<Vec<u8>>> {
+        const INVALID: &str = "Invalid pattern";
+        let (mut pos, mut copied, mut count) = (0, 0, 0);
+        let (mut stuck, mut changed) = (false, false);
+        let mut out = ByteString::default();
+        let mut next = re.captures_at_bytes(data, 0).map_err(|_| INVALID)?;
+        while let Some(groups) = next {
+            let span = groups[0].clone().ok_or("Missing match")?;
+            count += 1;
+            if stuck && span.is_empty() && span.start == pos {
+                if self.global {
+                    return Err("Infinite substitution loop");
+                }
+                // Each match after this one is the same.
+                count = count.max(self.which);
+            }
+            if self.global || count == self.which {
+                out.extend_from_slice(&data[copied..span.start]);
+                self.expand(data, &groups, &mut out);
+                copied = span.end;
+                changed = true;
+                if !self.global {
+                    break;
+                }
+            }
+            pos = span.end;
+            stuck = span.is_empty();
+            next = if pos == data.len() {
+                None
+            } else if stuck {
+                self.search_on(re, data, pos).map_err(|_| INVALID)?
+            } else {
+                re.captures_at_bytes(data, pos).map_err(|_| INVALID)?
+            };
+        }
+        if !changed {
+            return Ok(None);
+        }
+        out.extend_from_slice(&data[copied..]);
+        Ok(Some(out.0))
+    }
+    /// The next match from POS, where one was empty, as if a blank stood before it.
+    fn search_on(
+        &self,
+        re: &Regex,
+        data: &[u8],
+        pos: usize,
+    ) -> std::result::Result<Option<Captures>, bu_regex::Error> {
+        let rest = [b" ", &data[pos..]].concat();
+        let found = re.captures_at_bytes(&rest, 1)?;
+        let moved = |span: std::ops::Range<usize>| span.start + pos - 1..span.end + pos - 1;
+        Ok(found.map(|groups| groups.into_iter().map(|g| g.map(moved)).collect()))
     }
     fn apply(
         &self,
@@ -156,7 +215,63 @@ impl Confirmation<'_> {
     }
 }
 
+impl Substitution {
+    /// ed's suffixes. Each stands once, in any order, and a count excludes g. Those of a
+    /// repeated substitution turn g and p around, and r takes the last pattern of a search.
+    fn suffixes(&mut self, mut s: &[u8], repeat: bool) -> Result<()> {
+        const INVALID: &str = "Invalid command suffix";
+        let mut seen = Vec::new();
+        while let Some(&b) = s.first() {
+            let kind = match b {
+                b'1'..=b'9' => {
+                    self.which = number(&mut s).map_err(|_| INVALID)?.ok_or(INVALID)?;
+                    self.global = false;
+                    b'g'
+                }
+                b'g' => {
+                    self.which = 1;
+                    self.global = !(repeat && self.global);
+                    b'g'
+                }
+                b'p' if repeat => {
+                    self.print = self.print.is_none().then_some(b'p');
+                    b
+                }
+                b'r' if repeat => {
+                    self.pattern.clear();
+                    b
+                }
+                b'p' | b'l' | b'n' if !repeat => b,
+                b'i' | b'I' if !repeat => {
+                    self.icase = true;
+                    b'I'
+                }
+                _ => return Err(INVALID),
+            };
+            if seen.contains(&kind) {
+                return Err(INVALID);
+            }
+            seen.push(kind);
+            if !b.is_ascii_digit() {
+                s = &s[1..];
+            }
+        }
+        if !repeat {
+            seen.retain(|b| matches!(b, b'p' | b'l' | b'n'));
+            self.print = ed_suffix(None, &seen)?.or(self.print);
+        }
+        Ok(())
+    }
+}
+
 impl Editor {
+    /// The character that delimits a pattern.
+    pub(crate) fn delimiter(&self, s: &mut &[u8]) -> Result<u8> {
+        if !self.options.ex && matches!(s.first(), None | Some(b' ' | b'\n')) {
+            return Err("Invalid pattern delimiter");
+        }
+        take(s)
+    }
     // Normalize to the template consumed by expand, resolving ~ just once
     // so repeated substitutions retain their original replacement.
     fn template(&self, mut raw: &[u8], delim: u8) -> Result<Vec<u8>> {
@@ -203,11 +318,14 @@ impl Editor {
         let ex = self.options.ex;
         let mut s = if ex { args.trim_ascii_start() } else { args };
         let mut continuation;
-        let mut repeat = s.is_empty() || s.first().is_some_and(u8::is_ascii_alphanumeric);
+        let mut repeat = s.first().is_none_or(|b| match ex {
+            true => b.is_ascii_alphanumeric(),
+            false => matches!(b, b'1'..=b'9' | b'g' | b'p' | b'r'),
+        });
         let mut sub = if repeat {
             self.last_sub.clone().ok_or("No previous substitution")?
         } else {
-            let delim = take(&mut s)?;
+            let delim = self.delimiter(&mut s)?;
             let (pattern, closed) = self.pattern_field(&mut s, delim)?;
             if !closed && !ex {
                 return Err("Missing pattern delimiter");
@@ -257,28 +375,28 @@ impl Editor {
             sub.icase = false;
         }
         let (mut lo, mut hi) = (lo, hi);
+        if !ex {
+            sub.suffixes(s, repeat)?;
+            s = b"";
+        }
         while !s.is_empty() {
             match s[0] {
                 b'0'..=b'9' => {
                     let n = number(&mut s)?.ok_or("Invalid suffix")?;
-                    if ex {
-                        lo = hi;
-                        hi = lo
-                            .checked_add(n.checked_sub(1).ok_or("Invalid count")?)
-                            .ok_or("Invalid count")?;
-                        self.buffer.check(lo, hi)?;
-                    } else {
-                        sub.which = n;
-                    }
+                    lo = hi;
+                    hi = lo
+                        .checked_add(n.checked_sub(1).ok_or("Invalid count")?)
+                        .ok_or("Invalid count")?;
+                    self.buffer.check(lo, hi)?;
                     continue;
                 }
-                b' ' | b'\t' if ex => {}
-                b'c' if ex => sub.confirm = !sub.confirm,
+                b' ' | b'\t' => {}
+                b'c' => sub.confirm = !sub.confirm,
                 b'g' => sub.global = !sub.global,
                 b'i' | b'I' => sub.icase = true,
                 b'p' | b'n' | b'l' | b'#' => sub.print = Some(s[0]),
                 b'r' => sub.pattern.clear(),
-                b'e' if self.options.ex => {}
+                b'e' => {}
                 _ => return Err("Invalid command suffix"),
             }
             s = &s[1..];
@@ -305,7 +423,13 @@ impl Editor {
                 prompt.error = Some(error);
                 break;
             }
-            if let Some(text) = sub.apply(&re, &self.buffer.lines[i].text, &mut prompt)? {
+            let data = &self.buffer.lines[i].text;
+            let text = if ex {
+                sub.apply(&re, data, &mut prompt)?
+            } else {
+                sub.apply_ed(&re, data)?
+            };
+            if let Some(text) = text {
                 changes.push((i, text));
             }
             if prompt.error.is_some() {

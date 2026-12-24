@@ -89,9 +89,14 @@ fn history_groups_global_edits_and_preserves_registers() {
 
 #[test]
 fn empty_matches_advance_one_unit_including_malformed_bytes() {
-    let mut e = Editor::new(Options::default());
+    // In ex. In ed they do not advance, and a global change is refused.
+    let mut e = Editor::new(Options {
+        ex: true,
+        script: true,
+        ..Options::default()
+    });
     let mut out = Vec::new();
-    e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nQ\n"[..], &mut out)
+    e.run(&mut &b"a\n\xc3\xa9\xff\n.\ns/x*/_/gp\nq!\n"[..], &mut out)
         .unwrap();
     assert_eq!(out, b"_\xc3\xa9_\xff_\n");
 }
