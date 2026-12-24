@@ -8,8 +8,9 @@ use relay::{data_line, Relay, Reply};
 use std::{
     cell::Cell,
     ffi::OsString,
-    io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    fs::{File, OpenOptions},
+    io::{self, BufWriter, Seek, Write},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     process::ExitCode,
     time::SystemTime,
 };
@@ -107,8 +108,56 @@ fn date() -> io::Result<String> {
         .map_err(failed)
 }
 
-/// The report to the sender. What the relay has not taken from our input yet
-/// follows it whole, and of a message that went out to others, the header.
+/// Seven bits of each byte. One that would then end the line, and so let the text
+/// speak to the relay or add a field, becomes a question mark.
+fn seven(line: &[u8]) -> Vec<u8> {
+    line.iter()
+        .map(|&b| match b & 0x7f {
+            0 | b'\n' | b'\r' if !b.is_ascii() => b'?',
+            low => low,
+        })
+        .collect()
+}
+
+/// A file without a name, for what the relay took and may still refuse.
+fn nameless() -> io::Result<File> {
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path = std::env::temp_dir().join(format!("sendmail.{}.{stamp:x}", std::process::id()));
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)?;
+    std::fs::remove_file(path)?;
+    Ok(file)
+}
+
+/// The way to the relay, with a copy for the report. Without room for the copy the
+/// message still goes out.
+struct Copying<'a> {
+    out: &'a mut dyn Write,
+    copy: &'a mut Option<BufWriter<File>>,
+}
+impl Write for Copying<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.out.write_all(data)?;
+        if let Some(copy) = self.copy {
+            if copy.write_all(data).is_err() {
+                *self.copy = None;
+            }
+        }
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
+/// The report to the sender. The whole message follows it, or the header if the
+/// relay took the rest and no copy could be kept.
 struct Report<'a> {
     host: &'a [u8],
     sender: &'a [u8],
@@ -298,7 +347,12 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<u8> {
         let from = if set.name.is_empty() {
             [b"From: ", &from[..]].concat()
         } else {
-            [b"From: ", &phrase(&set.name)[..], b" <", from, b">"].concat()
+            let name = if set.seven {
+                seven(&set.name)
+            } else {
+                set.name
+            };
+            [b"From: ", &phrase(&name)[..], b" <", from, b">"].concat()
         };
         message.headers.insert(0, from);
     }
@@ -315,7 +369,7 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<u8> {
     }
     let line = |out: &mut dyn Write, line: &[u8]| {
         if set.seven {
-            data_line(out, &line.iter().map(|b| b & 0x7f).collect::<Vec<_>>())
+            data_line(out, &seven(line))
         } else {
             data_line(out, line)
         }
@@ -346,13 +400,21 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<u8> {
         Ok(())
     };
     let mut relay = Relay::open()?;
-    let refused = relay.submit(&sender, &recipients, &mut whole)?;
+    let mut copy = None;
+    let refused = relay.submit(&sender, &recipients, |out| {
+        if set.errors != b'q' && !sender.is_empty() {
+            copy = nameless().ok().map(BufWriter::new);
+        }
+        let copy = &mut copy;
+        whole(&mut Copying { out, copy })
+    })?;
     let Some((_, last)) = refused.last() else {
         relay.quit();
         return Ok(0);
     };
     let status = match last.code {
-        _ if last.later() => 75,
+        // Whichever came last, a later attempt can still reach somebody.
+        _ if refused.iter().any(|(_, reply)| reply.later()) => 75,
         550 | 551 | 553 if !last.text.starts_with("5.7.") => 67,
         _ => 69,
     };
@@ -360,26 +422,31 @@ fn run(args: impl Iterator<Item = OsString>) -> io::Result<u8> {
         relay.quit();
         return Ok(status);
     }
+    let mut copy = copy
+        .and_then(|copy| copy.into_inner().ok())
+        .and_then(|mut file| file.rewind().ok().map(|()| file));
     let report = Report {
         host: &host,
         sender: &sender,
         refused: &refused,
-        whole: !read.get(),
+        whole: copy.is_some() || !read.get(),
     };
     let told = !sender.is_empty()
         && relay.reset().is_ok()
         && relay
             .submit(b"", std::slice::from_ref(&sender), |out| {
-                if report.whole {
-                    report.write(out, &mut whole)
-                } else {
-                    report.write(out, header)
-                }
+                report.write(out, |out| match &mut copy {
+                    Some(copy) => io::copy(copy, out).map(drop),
+                    None if report.whole => whole(out),
+                    None => header(out),
+                })
             })
             .is_ok_and(|left| left.is_empty());
     if told {
         relay.quit();
-        return Ok(if set.errors == b'e' { 0 } else { status });
+        if report.whole {
+            return Ok(if set.errors == b'e' { 0 } else { status });
+        }
     }
     for (address, reply) in &refused {
         eprintln!(

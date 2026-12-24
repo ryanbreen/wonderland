@@ -93,20 +93,36 @@ fn config(file: Option<&OsStr>) -> io::Result<Vec<bu_syslog::Rule>> {
     }))
 }
 /// The rules, and the hosts that they name.
+#[derive(Default)]
 struct Routes {
     rules: Vec<bu_syslog::Rule>,
     hosts: Vec<Forward>,
 }
 impl Routes {
-    fn load(file: Option<&OsStr>) -> io::Result<Self> {
-        let rules = config(file)?;
-        let mut hosts: Vec<Forward> = Vec::new();
-        for name in rules.iter().filter_map(|r| r.action.strip_prefix(b"@")) {
-            if hosts.iter().all(|h| h.name() != name) {
-                hosts.push(Forward::new(name));
+    /// Read the rules, or keep the old ones if that fails. A host that both name keeps
+    /// the messages that wait for it.
+    fn load(&mut self, file: Option<&OsStr>) -> io::Result<()> {
+        self.rules = config(file)?;
+        let mut old = std::mem::take(&mut self.hosts);
+        for name in self
+            .rules
+            .iter()
+            .filter_map(|r| r.action.strip_prefix(b"@"))
+        {
+            if self.hosts.iter().any(|h| h.name() == name) {
+                continue;
             }
+            let host = match old.iter().position(|h| h.name() == name) {
+                Some(i) => {
+                    let host = old.swap_remove(i);
+                    host.renew();
+                    host
+                }
+                None => Forward::new(name),
+            };
+            self.hosts.push(host);
         }
-        Ok(Self { rules, hosts })
+        Ok(())
     }
 }
 fn deliver(action: &[u8], record: &[u8], sync: bool) -> io::Result<()> {
@@ -247,7 +263,8 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         detach(args)?;
         return Ok(0);
     }
-    let mut routes = Routes::load(file)?;
+    let mut routes = Routes::default();
+    routes.load(file)?;
     if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
         let test = UnixDatagram::unbound()?;
         if test
@@ -335,9 +352,8 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         let current = bu_sys::handlers::caught(SIGHUP);
         if generation != current {
             generation = current;
-            match Routes::load(file) {
-                Ok(new) => routes = new,
-                Err(e) => eprintln!("syslogd: {}", bu_diag::file_error(&e)),
+            if let Err(e) = routes.load(file) {
+                eprintln!("syslogd: {}", bu_diag::file_error(&e))
             }
         }
         if let Err(e) = route(&mut routes, &msg, remote, sync) {

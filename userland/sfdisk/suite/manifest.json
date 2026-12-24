@@ -822,6 +822,34 @@
       "source": "gnu"
     },
     {
+      "id": "attrs-mixed",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "60, 61 ,RequiredPartition , 62,"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "attrs-nothing-between",
+      "argv": [
+        "--part-attrs",
+        "disk",
+        "2",
+        "60,,61"
+      ],
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
       "id": "one-grows",
       "argv": [
         "-N",

@@ -245,21 +245,31 @@ fn attributes(s: &str) -> Result<usize> {
         return usize::from_str_radix(hex, 16).map_err(|_| invalid());
     }
     let mut value = 0;
-    // Blanks and commas both part the names and the numbers, and GUID: before a
+    // Blanks, a comma, or both part the names and the numbers, and GUID: before a
     // number says nothing new.
-    for token in s.split_whitespace().flat_map(|part| part.split(',')) {
+    let mut rest = s.trim_start();
+    while !rest.is_empty() {
+        let end = rest.find(|c: char| c == ',' || c.is_whitespace());
+        let (token, after) = rest.split_at(end.unwrap_or(rest.len()));
+        let refuse = || {
+            eprintln!("unsupported GPT attribute bit '{}'", rest.escape_debug());
+            invalid()
+        };
+        let after = after.trim_start();
+        let left = after.strip_prefix(',').unwrap_or(after).trim_start();
         let bit = match FLAGS.iter().position(|&v| v == token) {
             Some(bit) => bit,
             None => {
                 let digits = token.strip_prefix("GUID:").unwrap_or(token);
-                let n = digits.parse().map_err(|_| invalid())?;
+                let n = digits.parse().map_err(|_| refuse())?;
                 if !(48..64).contains(&n) {
-                    return Err(invalid());
+                    return Err(refuse());
                 }
                 n
             }
         };
         value |= 1 << bit;
+        rest = left;
     }
     Ok(value)
 }

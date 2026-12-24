@@ -386,6 +386,20 @@
       "source": "gnu"
     },
     {
+      "id": "directory-there-copy",
+      "argv": [
+        "-d",
+        "-m",
+        "g=u",
+        "old"
+      ],
+      "fixture": "set-id",
+      "tree": [
+        "old"
+      ],
+      "source": "gnu"
+    },
+    {
       "id": "directory-there-plain",
       "argv": [
         "-d",

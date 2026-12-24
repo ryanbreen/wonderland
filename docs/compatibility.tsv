@@ -210,7 +210,7 @@ inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gn
 info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	57	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 8 (unknown); macos 8 (unknown)	7.1.1	info 7.1.1-1+b1	same
 infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	9	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	4	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
-install	GNU Coreutils	9.7	coreutils 9.7-3	27	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
+install	GNU Coreutils	9.7	coreutils 9.7-3	28	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
 ionice	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 iostat	sysstat	12.7.5	sysstat 12.7.5-2+b2	2	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
 ip	iproute2	6.15.0	iproute2 6.15.0-1	110	https://www.kernel.org/pub/linux/utils/net/iproute2/	unknown	0	none	6.15.0	iproute2 6.15.0-1	same
@@ -432,7 +432,7 @@ setpriv	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	25	https://www.kernel.org/
 setsid	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 setterm	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 setvtrgb	kbd	2.7.1	kbd 2.7.1-2	21	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
-sfdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	74	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
+sfdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	76	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 sg	util-linux	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	login 1:4.16.0-2+really2.41.5-0+deb13u1	same
 sha1sum	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 sha224sum	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

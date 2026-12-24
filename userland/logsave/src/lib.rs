@@ -1,13 +1,17 @@
-//! Tee an input stream or a child process into a timestamped regular file.
+//! Tee an input stream or a child process into a timestamped log.
 #![forbid(unsafe_code)]
 use bu_opt::Spec;
-use bu_sys::shell::Fork;
+use bu_sys::{shell::Fork, OpenFlags};
 use bu_time::{Timestamp, Zone};
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{self, Error, Read, Result, Write},
-    os::unix::{ffi::OsStrExt, process::ExitStatusExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::ExitStatusExt},
+    },
+    path::Path,
     process::{Command, ExitCode},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -43,13 +47,26 @@ fn visible(hidden: &mut bool, data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Open the log. A link in its place could lead to any file, which would lose what
+/// it holds, so that is `InvalidInput`. A named pipe that nobody reads is an error
+/// like a missing folder, and not a wait.
 fn open_log(path: &OsStr, append: bool) -> Result<File> {
-    OpenOptions::new()
+    let file = OpenOptions::new()
         .create(true)
         .write(true)
         .append(append)
         .truncate(!append)
+        .custom_flags((OpenFlags::NOFOLLOW | OpenFlags::NONBLOCK) as i32)
         .open(path)
+        .map_err(|e| {
+            if Path::new(path).is_symlink() {
+                let what = "a symbolic link, which is not followed";
+                return Error::new(io::ErrorKind::InvalidInput, what);
+            }
+            e
+        })?;
+    bu_sys::change_status(file.as_fd(), 0, OpenFlags::NONBLOCK as i32)?;
+    Ok(file)
 }
 
 /// The log, or what is to go there once the file can be opened. A failure must not
@@ -201,15 +218,19 @@ fn run(args: &[OsString]) -> Result<u8> {
         show(footer.as_bytes());
     }
     if log.file.is_none() {
-        log.file = open_log(path, has("a")).ok();
         let pending = std::mem::take(&mut log.pending);
-        if log.file.is_some() {
-            log.write(&pending);
-        } else {
-            if has("v") {
-                show(&[b"Backgrounding to save ", path.as_bytes(), b" later\n"].concat());
+        match open_log(path, has("a")) {
+            Ok(file) => {
+                log.file = Some(file);
+                log.write(&pending);
             }
-            wait(path, has("a"), &pending)?;
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => log.failure = Some(e),
+            Err(_) => {
+                if has("v") {
+                    show(&[b"Backgrounding to save ", path.as_bytes(), b" later\n"].concat());
+                }
+                wait(path, has("a"), &pending)?;
+            }
         }
     }
     let failed = |what: &OsStr, e: &Error| {
@@ -240,6 +261,9 @@ fn wait(path: &OsStr, append: bool, pending: &[u8]) -> Result<()> {
             let _ = bu_sys::launch::redirect(&null, stream);
         }
     }
+    // The caller's other files can hold a lock, or a pipe that somebody reads to its
+    // end.
+    let _ = bu_sys::accounts::session::close_from(3);
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if let Ok(mut file) = open_log(path, append) {

@@ -1452,7 +1452,14 @@ impl Runner<'_> {
             f.write_all(&state_bytes(state))?;
             f.sync_all()?;
             if unknown {
-                fs::rename(path, joined(path, b".damaged"))?;
+                // An earlier one that was kept stays too.
+                let mut kept = joined(path, b".damaged");
+                let mut count = 0;
+                while exists(&kept) {
+                    count += 1;
+                    kept = joined(path, format!(".damaged.{count}").as_bytes());
+                }
+                fs::rename(path, kept)?;
             }
             fs::rename(&temporary, path)
         };
@@ -1616,6 +1623,21 @@ mod tests {
     }
     fn stamp(s: &str) -> Stamp {
         Stamp::parse(s.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn every_damaged_state_file_is_kept() {
+        let root = folder("damaged");
+        let (config, state) = (root.join("config"), root.join("state"));
+        fs::write(&config, "").unwrap();
+        for text in ["one", "two", "three"] {
+            fs::write(&state, text).unwrap();
+            assert_eq!(options(&state).execute(&[config.as_os_str()]), 1);
+        }
+        let kept = ["", ".1", ".2"]
+            .map(|tail| fs::read_to_string(root.join(format!("state.damaged{tail}"))).unwrap());
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(kept, ["one", "two", "three"]);
     }
 
     #[test]

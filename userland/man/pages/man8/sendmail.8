@@ -27,7 +27,9 @@ Give the sender's full name for the From field. A message that has the field kee
 .TP
 .B \-B TYPE
 Name the type of the body. With 7BIT the high bit of each byte is cleared. With
-8BITMIME, as by default, bytes are sent as they are.
+8BITMIME, as by default, bytes are sent as they are. A byte that 7BIT would turn into
+a line end or a null is sent as a question mark. The original makes the line end, so
+there text such as a subject can add fields and recipients.
 .TP
 .B \-bm
 Submit one message, which is all that this command does.
@@ -48,11 +50,16 @@ The other modes of \-b, the other letters of \-o, and all other options are refu
 Aliases are not read. Addresses in the message's own fields are sent as written.
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes.
 Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
-The body streams. The report holds the whole message when nobody got it, and otherwise
-its header. No Received or Message-Id field is added. The relay does that.
+The body streams to the relay, and a copy goes to a file without a name in TMPDIR, or
+/tmp, for the report, which holds the whole message. If there is no room for the copy,
+a report on a message that the relay took and then refused holds only the header.
+Standard error then names the refusal too, and \-oee does not make the status zero.
+No Received or Message-Id field is added. The relay does that.
 Without a queue, a message that the relay does not take now is not tried again.
 .SH EXIT STATUS
 Zero means that the relay accepted the message for every recipient. A refusal gives 67
 for an unknown recipient, 69 for another lasting reason, and 75 for one that may pass,
-such as a relay that cannot be reached. A wrong option or address gives 64.
+such as a relay that cannot be reached. If one of several refusals may pass, the status
+is 75. Others can have the message by then, so send it again only to the refused, whom
+the report names. A wrong option or address gives 64.
 Standard error names each refused recipient only when the report could not be sent.

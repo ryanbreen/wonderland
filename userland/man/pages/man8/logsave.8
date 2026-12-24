@@ -15,7 +15,15 @@ adds a line about its status to both.
 The command runs whether LOG can be opened or not. If it cannot, the output
 stays in memory until the command finishes. If LOG still cannot be opened
 then, a process stays in the background, tries every second, and ends when it
-has saved the log. A failure to write to an open LOG is reported at the end.
+has saved the log. That process keeps none of the caller's other open files, such as a
+lock. A failure to write to an open LOG is reported at the end.
+.PP
+A named pipe as LOG waits in the same way while nobody reads it. The original does not
+start the command before there is a reader.
+.PP
+A symbolic link as LOG is not followed, with \-a or without, because the file that it leads to
+could lose its contents. The command still runs, and the end reports that nothing was
+saved. The original follows the link. Links among the folders of LOG are followed.
 .SH OPTIONS
 .TP
 .B \-a
