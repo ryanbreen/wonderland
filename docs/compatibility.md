@@ -55,8 +55,8 @@ the one that these cases were run from.
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 8 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 101 | `file` |
-| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 57 | `tree` |
-| [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 49 | `pv` |
+| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 58 | `tree` |
+| [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 50 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 3 | `ts` |
 | [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 20 | `dos2unix unix2dos` |
 | [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 329 | `tar` |
@@ -77,12 +77,12 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 320 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 101 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,409 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,561 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 31 | `last lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 170 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 181 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 31 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 14 | `lsof` |
@@ -99,7 +99,7 @@ the one that these cases were run from.
 | [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-core 3.14-4, sysvinit-utils 3.14-4 | 29 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
 | [GNU Accounting Utilities](https://ftp.gnu.org/gnu/acct/) | 6.6.4 | same | acct 6.6.4-8 | 156 | `ac accton dump-acct dump-utmp lastcomm sa` |
 | [sysklogd](https://github.com/troglobit/sysklogd/releases) | 1.5.1 | no package | sysklogd 1.5.1-r5 | 2 | `klogd` |
-| [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 7 | `start-stop-daemon` |
+| [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 50 | `start-stop-daemon` |
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 10 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 4 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 2 | `adjtimex` |
@@ -214,6 +214,7 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `install` | macOS | 2 | unknown | No record says. |
 | `kill` | FreeBSD | 2 | FreeBSD 15.2 | The system's own signal list. |
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
+| `lscpu` | x86-64 | 7 | unknown | No record says. |
 | `lsfd` | FreeBSD | 1 | unknown | pipe(2), whose ends can both be read and written there. |
 | `lzcmp` | FreeBSD | 3 | unknown | The original's output with the system's own name for a pipe. |
 | `namei` | FreeBSD | 2 | unknown | The original's output with the system's own group names. |
@@ -253,7 +254,7 @@ written by hand.
 | `killall` | psmisc 23.7 | 9 | `namespace` |
 | `lesskey` | GNU less 668 | 5 | `bad-option missing-output-argument extra-operand` |
 | `loadkeys` | kbd 2.7.1 | 1 | `us uk de fr dvorak default overlay bad-map xkb binary` |
-| `lscpu` | util-linux 2.41.5 | 3 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
+| `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 4 | `segment queue semaphore-set` |
 | `lsirq` | util-linux 2.41.5 | 2 | `order pairs` |
 | `mpstat` | sysstat 12.7.5 | 1 | `usage` |

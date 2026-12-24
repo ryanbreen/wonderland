@@ -457,7 +457,7 @@ const COMMANDS: &[Command] = &[
     ("split", "split", Pipe::Default, split::main),
     ("ss", "ss", Pipe::Ignore, ss::main),
     ("sshd", "sshd", Pipe::Ignore, sshd::main),
-    ("start-stop-daemon", "start-stop-daemon", Pipe::Ignore, start_stop_daemon::main),
+    ("start-stop-daemon", "start-stop-daemon", Pipe::Inherit, start_stop_daemon::main),
     ("stat", "stat", Pipe::Default, stat::main),
     ("stdbuf", "stdbuf", Pipe::Inherit, stdbuf::main),
     ("strings", "strings", Pipe::Ignore, strings::main),

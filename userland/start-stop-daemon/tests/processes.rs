@@ -1,0 +1,56 @@
+//! Start, signal, and stop real processes, and compare what happens with what
+//! Debian's start-stop-daemon did with the same script: tests/processes/ORACLE.
+#![cfg(target_os = "linux")]
+use std::{fs, os::unix::fs::MetadataExt, path::PathBuf, process::Command};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_start-stop-daemon");
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let name = format!("start-stop-daemon-{name}-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+    fn is_roots(&self) -> bool {
+        fs::metadata(&self.0).unwrap().uid() == 0
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn compare(script: &str, golden: &str, scratch: &Scratch) {
+    let output = Command::new("sh")
+        .args(["-c", script, "sh", PROGRAM])
+        .current_dir(&scratch.0)
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(output.stdout).unwrap();
+    for (number, (ours, theirs)) in shown.lines().zip(golden.lines()).enumerate() {
+        assert_eq!(ours, theirs, "line {} of\n{shown}", number + 1);
+    }
+    assert_eq!(shown.lines().count(), golden.lines().count(), "{shown}");
+}
+
+#[test]
+fn processes_of_the_caller() {
+    let scratch = Scratch::new("user");
+    let script = include_str!("processes/user.sh");
+    compare(script, include_str!("processes/user.txt"), &scratch);
+}
+
+/// Other users' processes need root, which a throwaway container gives.
+#[test]
+fn processes_of_other_users() {
+    let scratch = Scratch::new("root");
+    if !scratch.is_roots() {
+        eprintln!("not root, so no process of another user was started");
+        return;
+    }
+    let script = include_str!("processes/root.sh");
+    compare(script, include_str!("processes/root.txt"), &scratch);
+}

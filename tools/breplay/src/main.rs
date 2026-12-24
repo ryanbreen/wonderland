@@ -289,7 +289,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
-            "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),
+            "env" | "xargs" | "start-stop-daemon" => case.argv.iter().any(|a| a == "/bin/sh"),
             "less" => {
                 case.env.contains_key("LESSOPEN")
                     && !case.env.contains_key("LESSSECURE")
