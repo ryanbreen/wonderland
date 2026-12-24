@@ -243,6 +243,8 @@ impl<'a> Route<'a> {
 }
 pub struct Neighbor<'a> {
     pub dev: &'a [u8],
+    /// The hardware type.
+    pub kind: u32,
     pub ip: Ip,
     pub flags: u32,
     pub mac: &'a [u8],
@@ -252,12 +254,13 @@ impl<'a> Neighbor<'a> {
         let mut f = fields(row);
         let mut next = || f.next().ok_or_else(invalid);
         let ip = ipv4(next()?)?;
-        hex(next()?)?;
+        let kind = hex(next()?)?;
         let flags = hex(next()?)?;
         let mac = next()?;
         next()?;
         Ok(Self {
             ip,
+            kind,
             flags,
             mac,
             dev: name(next()?)?,

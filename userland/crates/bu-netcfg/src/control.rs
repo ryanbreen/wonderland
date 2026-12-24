@@ -86,6 +86,22 @@ impl Net {
         let found = bu_inet::endpoints(name, 0).unwrap_or_default();
         found.into_iter().map(|a| a.ip()).collect()
     }
+    /// The first IPv4 address of a host: a number, or a name.
+    pub fn host_v4(&self, word: &[u8]) -> Option<Ip> {
+        bu_inet::inet_aton(word).or_else(|| {
+            // No name is made of digits and dots alone, or has a slash.
+            let number = word.iter().all(|b| b.is_ascii_digit() || *b == b'.');
+            let found = if number || word.contains(&b'/') {
+                vec![]
+            } else {
+                self.host_addresses(word)
+            };
+            found.into_iter().find_map(|ip| match ip {
+                IpAddr::V4(ip) => Some(ip),
+                IpAddr::V6(_) => None,
+            })
+        })
+    }
     /// Empty the kernel's cache of IPv4 routes, as ip-sysctl's route/flush does.
     pub fn flush_route_cache(&self) -> Result<()> {
         const FLUSH: &str = "proc/sys/net/ipv4/route/flush";
@@ -389,16 +405,24 @@ impl Net {
         }
         self.interface(if renew { 0x89f1 } else { 0x89f0 }, &mut ifreq(dev)?)
     }
-    pub fn delete(&mut self, ip: Ip, dev: Option<&[u8]>) -> Result<()> {
-        // arp(7), arpreq with an Ethernet hardware family.
-        let mut buf = [0; 68];
-        buf[..2].copy_from_slice(&2u16.to_ne_bytes());
-        buf[4..8].copy_from_slice(&ip.octets());
-        buf[16..18].copy_from_slice(&1u16.to_ne_bytes());
-        if let Some(d) = dev {
-            buf[52..52 + name(d)?.len()].copy_from_slice(d)
-        }
-        self.send(0x8953, &mut buf, bu_sys::netcfg::delete_neighbor)
+    /// SIOCSARP.
+    pub fn set_neighbor(&mut self, request: &NeighborRequest) -> Result<()> {
+        self.send(0x8955, &mut request.record()?, |r| {
+            bu_sys::netcfg::neighbor(true, r)
+        })
+    }
+    /// SIOCDARP.
+    pub fn delete_neighbor(&mut self, request: &NeighborRequest) -> Result<()> {
+        self.send(0x8953, &mut request.record()?, |r| {
+            bu_sys::netcfg::neighbor(false, r)
+        })
+    }
+    /// SIOCGIFHWADDR: the hardware type of an interface, and its address.
+    pub fn hardware(&self, dev: &[u8]) -> Result<(u16, [u8; 14])> {
+        let mut buf = ifreq(existing(dev)?)?;
+        self.request(0x8927, &mut buf)?;
+        let kind = u16::from_ne_bytes([buf[16], buf[17]]);
+        Ok((kind, buf[18..32].try_into().unwrap()))
     }
     pub fn route(
         &mut self,
@@ -487,6 +511,55 @@ impl Net {
         self.request(0x8933, &mut buf)?;
         Ok(u32::from_ne_bytes([buf[16], buf[17], buf[18], buf[19]]))
     }
+}
+/// What an entry of the neighbor cache is to be: arp(7).
+pub struct NeighborRequest<'a> {
+    pub ip: Ip,
+    /// The hardware type, and the address.
+    pub kind: u16,
+    pub hardware: [u8; 14],
+    pub flags: u32,
+    pub mask: Option<Ip>,
+    pub device: Option<&'a [u8]>,
+}
+impl NeighborRequest<'_> {
+    /// A request about an address, with nothing else said.
+    pub fn new(ip: Ip, kind: u16) -> Self {
+        Self {
+            ip,
+            kind,
+            hardware: [0; 14],
+            flags: 0,
+            mask: None,
+            device: None,
+        }
+    }
+    /// struct arpreq: three socket addresses, the flags after the second, and
+    /// the device.
+    fn record(&self) -> Result<[u8; bu_sys::netcfg::ARPREQ]> {
+        const NETMASK: u32 = 0x20;
+        let mut buf = [0; bu_sys::netcfg::ARPREQ];
+        buf[..2].copy_from_slice(&2u16.to_ne_bytes());
+        buf[4..8].copy_from_slice(&self.ip.octets());
+        buf[16..18].copy_from_slice(&self.kind.to_ne_bytes());
+        buf[18..32].copy_from_slice(&self.hardware);
+        let mut flags = self.flags;
+        // The kernel refuses the flag for a mask that leaves one address.
+        if let Some(mask) = self.mask.filter(|m| *m != Ip::BROADCAST) {
+            flags |= NETMASK;
+            buf[36..38].copy_from_slice(&2u16.to_ne_bytes());
+            buf[40..44].copy_from_slice(&mask.octets())
+        }
+        buf[32..36].copy_from_slice(&flags.to_ne_bytes());
+        if let Some(d) = self.device {
+            buf[52..52 + existing(d)?.len()].copy_from_slice(d)
+        }
+        Ok(buf)
+    }
+}
+/// No device has a name that is not valid.
+fn existing(dev: &[u8]) -> Result<&[u8]> {
+    name(dev).map_err(|_| io::Error::from_raw_os_error(19))
 }
 /// A route to an IPv6 network. No device has the index 0.
 pub struct Route6 {

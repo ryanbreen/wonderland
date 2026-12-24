@@ -386,7 +386,12 @@ impl Ip<'_> {
             // Breenix deletes one through arp(7)'s ioctl, and adds none.
             let four: std::result::Result<[u8; 4], _> = to.bytes[..].try_into();
             return match four {
-                Ok(a) if kind == DELETE && bits == 0 => self.net.delete(a.into(), Some(dev)),
+                Ok(a) if kind == DELETE && bits == 0 => {
+                    self.net.delete_neighbor(&bu_netcfg::NeighborRequest {
+                        device: Some(dev),
+                        ..bu_netcfg::NeighborRequest::new(a.into(), 1)
+                    })
+                }
                 _ => Err(unsupported()),
             };
         }

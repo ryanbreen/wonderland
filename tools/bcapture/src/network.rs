@@ -227,7 +227,7 @@ fn result(at: &Path, label: &str, oracle: &Oracle, id: &str) -> Result<Goldens> 
         }
     }
     // Both commands exit 255 for a word or a number they refuse, after saying so.
-    if !matches!(status.parse(), Ok(0..=123)) && (status != "255" || raw.is_empty()) {
+    if !matches!(status.parse(), Ok(0..=123)) && (status != "255" || raw.is_empty() && out.is_empty()) {
         return Err(format!(
             "{id}: {label} ended with {status}: {}",
             String::from_utf8_lossy(&raw)
