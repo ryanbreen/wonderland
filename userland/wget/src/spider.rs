@@ -48,7 +48,7 @@ impl Walk {
     pub fn next(&mut self, opt: &Options) -> Option<(Url, Option<Rc<Url>>, usize)> {
         while let Some(link) = self.pending.pop_front() {
             // Only references that resolve are queued.
-            if let Ok(url) = web::resolve(&link.base, &link.reference) {
+            if let Ok(url) = web::resolve(&link.base, &link.reference, opt) {
                 let shown = show(&url);
                 opt.trace(format_args!("Dequeuing {shown} at depth {}\n", link.depth));
                 return Some((url, link.page, link.depth));
@@ -175,7 +175,7 @@ impl Walk {
         }
         // The tags that are left would not have a base among them.
         let base = links.base.filter(|_| opt.follow_tags.is_empty());
-        let base = base.and_then(|base| web::resolve(page, &base).ok());
+        let base = base.and_then(|base| web::resolve(page, &base, opt).ok());
         let page = Rc::new(page.clone());
         let base = base.map_or(page.clone(), Rc::new);
         let all = !opt.requisites || self.descend(opt, depth);
@@ -190,7 +190,7 @@ impl Walk {
             if !(all || mark.inline) || !plain {
                 continue;
             }
-            let Ok(url) = web::resolve(&base, link) else {
+            let Ok(url) = web::resolve(&base, link, opt) else {
                 continue;
             };
             let shown = show(&url);

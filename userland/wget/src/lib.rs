@@ -9,6 +9,7 @@ mod ask;
 mod convert;
 mod ftp;
 mod hsts;
+mod letters;
 mod line;
 mod links;
 mod log;
@@ -290,6 +291,7 @@ impl<'a> Job<'a> {
     /// Get what a URL of the user leads to. The error ends the run.
     fn fetch(&mut self, raw: &[u8]) -> Result<()> {
         let opt = self.opt;
+        let raw = &letters::Letters::local(opt).text(raw);
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
@@ -435,7 +437,9 @@ impl<'a> Job<'a> {
         let mut place = shown.to_string();
         let mut html = opt.html;
         let base = opt.base.as_ref();
-        let mut start = base.and_then(|base| web::address(base.as_bytes(), opt).ok());
+        let mut letters = letters::Letters::local(opt);
+        let base = base.map(|base| letters.text(base.as_bytes()));
+        let mut start = base.and_then(|base| web::address(&base, opt).ok());
         let known = [&b"http://"[..], b"https://", b"ftp://", b"ftps://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
         // A server that gives the list does not get to say who hears of a login.
@@ -448,6 +452,7 @@ impl<'a> Job<'a> {
             let got = self.remote(name.as_bytes());
             got.map_or(Ok(Vec::new()), |got| {
                 html |= got.html;
+                letters = got.letters;
                 if opt.base.is_none() {
                     start = Some(got.url.clone());
                 }
@@ -467,30 +472,32 @@ impl<'a> Job<'a> {
         let mut found: Vec<Url> = Vec::new();
         if html {
             let mut links = links::Links::page(opt.strict_comments);
+            links.letters = letters;
             let _ = links.write_all(&text);
             links.finish();
             let own = links.base.as_deref().map(|own| match &start {
-                Some(start) => web::resolve(start, own).ok(),
+                Some(start) => web::resolve(start, own, opt).ok(),
                 None => web::address(own, opt).ok(),
             });
             let start = own.unwrap_or(start);
             // A page can lead to more than files, so what is no URL is no error.
             for link in &links.found {
                 match &start {
-                    Some(start) => found.extend(web::resolve(start, link).ok()),
+                    Some(start) => found.extend(web::resolve(start, link, opt).ok()),
                     None => found.extend(web::address(link, opt).ok()),
                 }
             }
         } else {
             let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
             for line in lines.filter(|line| !line.is_empty()) {
+                let line = letters.text(line);
                 let whole = start
                     .as_ref()
-                    .and_then(|start| web::resolve(start, line).ok());
-                match whole.map_or_else(|| web::address(line, opt), Ok) {
+                    .and_then(|start| web::resolve(start, &line, opt).ok());
+                match whole.map_or_else(|| web::address(&line, opt), Ok) {
                     Ok(url) => found.push(url),
                     Err(text) => {
-                        let url = masked(line);
+                        let url = masked(&line);
                         opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
                         self.note(1);
                     }

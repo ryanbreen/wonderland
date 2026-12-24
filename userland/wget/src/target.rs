@@ -1,7 +1,15 @@
 //! The local file for a URL. Nothing here follows a symbolic link, and
 //! nothing on disk changes before there is something to write.
 use super::*;
-use std::collections::HashMap;
+use std::{collections::HashMap, os::unix::fs::PermissionsExt};
+
+#[cfg(not(target_os = "breenix"))]
+use bu_sys::xattr::set as set_attribute;
+/// bu-sys sets no attributes on Breenix yet.
+#[cfg(target_os = "breenix")]
+fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
 
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
     Entry {
@@ -748,11 +756,47 @@ impl Target {
             None => Box::new(io::sink()),
         }
     }
+    /// The file that has what came, or that of -O.
+    fn filled<'a>(&'a self, job: &'a Job) -> Option<&'a File> {
+        let output = job.output.as_ref().filter(|_| self.single);
+        output.or(self.file.as_ref())
+    }
+    /// Give the file the permissions that it has on the server.
+    pub fn permit(&self, job: &Job, mode: u32) -> Result<()> {
+        match self.filled(job) {
+            Some(file) if file.metadata()?.is_file() => {
+                file.set_permissions(std::fs::Permissions::from_mode(mode))
+            }
+            _ => Ok(()),
+        }
+    }
+    /// --xattr: write where the file came from into its attributes, with the
+    /// URL that led there if it is another one.
+    pub fn describe(&self, job: &Job, url: &Url, start: Option<String>) {
+        let Some(file) = self.filled(job) else {
+            return;
+        };
+        let mut last = url.clone();
+        last.login = None;
+        let facts = [
+            ("user.xdg.origin.url", Some(show(&last))),
+            ("user.xdg.referrer.url", start),
+        ];
+        for (name, value) in facts {
+            let Some(value) = value else { continue };
+            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
+            // Not every file system has them, and that is no news.
+            if set.is_err() && cfg!(target_os = "breenix") {
+                let place = self.shown(job.opt);
+                job.opt
+                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
+            }
+        }
+    }
     /// Give the file the time that the server has for it. Only its owner can, and
     /// the file is complete without it.
     pub fn stamp(&self, job: &Job, time: Option<SystemTime>) {
-        let output = job.output.as_ref().filter(|_| self.single);
-        let file = output.or(self.file.as_ref());
+        let file = self.filled(job);
         let (Some(file), Some(time)) = (file, time.filter(|_| !job.opt.no_times)) else {
             return;
         };

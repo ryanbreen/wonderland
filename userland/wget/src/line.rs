@@ -32,6 +32,8 @@ pub(super) struct Security {
     pub quiet: bool,
     pub authority: Option<OsString>,
     pub directory: Option<OsString>,
+    /// What those two give, once a connection needed it.
+    pub roots: OnceCell<Option<Authorities>>,
     /// The file with a certificate, and whether it is DER.
     pub certificate: (Option<OsString>, bool),
     pub key: (Option<OsString>, bool),
@@ -147,7 +149,11 @@ impl Security {
             let text = std::fs::read(name);
             let code = if text.is_ok() { 0 } else { -64 };
             match text.ok().and_then(|text| Authorities::issuers(&text)) {
-                Some(more) => roots.get_or_insert_default().join(more),
+                Some(more) => {
+                    let name = name.to_string_lossy();
+                    opt.say(format_args!("Loaded CA certificate '{name}'\n"));
+                    roots.get_or_insert_default().join(more)
+                }
                 None => {
                     let name = name.to_string_lossy();
                     opt.note(format_args!(
@@ -191,8 +197,10 @@ impl Security {
             IdentityError::Mismatch => "the private key belongs to another certificate".into(),
         })
     }
-    /// Read --crl-file, before a connection that will need it.
+    /// Read the authorities and --crl-file, before the first connection that
+    /// needs them.
     pub fn ready(&self, opt: &Options) -> Result<()> {
+        self.roots.get_or_init(|| self.authorities(opt));
         let Some(name) = self.revoked.as_ref().filter(|_| self.lists.get().is_none()) else {
             return Ok(());
         };
@@ -252,12 +260,11 @@ impl Security {
         };
         let identity = self.identity().map_err(|text| fail(&text, 5))?;
         let lax = self.insecure && self.quiet;
-        let roots = if lax { None } else { self.authorities(opt) };
         let doubt = Cell::new(None);
-        let trust = match &roots {
+        let trust = match self.roots.get() {
             _ if lax => Trust::Anyone,
-            Some(roots) => Trust::Only(roots),
-            None => Trust::System,
+            Some(Some(roots)) => Trust::Only(roots),
+            _ => Trust::System,
         };
         let settings = Settings {
             // The key of a certificate can be compared after a handshake, and

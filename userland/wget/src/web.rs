@@ -2,6 +2,7 @@
 //! them.
 use super::*;
 use bu_http::{Paced, Request, Response};
+use letters::Letters;
 use line::{reason, send, Body, Reply};
 use links::Links;
 use progress::{speed, Meter};
@@ -46,6 +47,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
             opt.note(format_args!("Prepended http:// to '{shown}'\n"));
         }
     }
+    let full = letters::spelled(&full, opt);
     covered(&full, Url::parse).map_err(|_| {
         let rest = full
             .windows(3)
@@ -67,7 +69,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
 }
 /// Follow a reference. The scheme decides what the error is about. One that
 /// has something else than a scheme before its colon is a path.
-pub(super) fn resolve(base: &Url, reference: &[u8]) -> Result<Url> {
+pub(super) fn resolve(base: &Url, reference: &[u8], opt: &Options) -> Result<Url> {
     let reference = reference.trim_ascii();
     let first = reference.split(|b| b"/?#".contains(b)).next();
     let first = first.unwrap_or_default();
@@ -76,7 +78,7 @@ pub(super) fn resolve(base: &Url, reference: &[u8]) -> Result<Url> {
     if first.contains(&b':') && (name.is_empty() || !name.iter().all(scheme)) {
         return base.resolve(&[b"./", reference].concat());
     }
-    covered(reference, |text| base.resolve(text))
+    covered(&letters::spelled(reference, opt), |text| base.resolve(text))
 }
 
 /// The User-Agent field, unless an empty one was asked for.
@@ -104,6 +106,8 @@ struct Ask<'a> {
     /// None for a request without a body, and Some(None) for a verb that comes
     /// without the body it could have.
     body: Option<&'a [u8]>,
+    /// The user gave the body, which can be empty.
+    given: bool,
     referer: Option<&'a Url>,
 }
 
@@ -194,7 +198,7 @@ fn request(
     }
     let given = |name: &[u8]| given.iter().any(|own| own == name);
     if let Some(body) = ask.body {
-        if !given(b"content-type") && !body.is_empty() {
+        if !given(b"content-type") && ask.given {
             request.set(b"Content-Type", b"application/x-www-form-urlencoded")?;
         }
         request.set(b"Content-Length", body.len().to_string().as_bytes())?;
@@ -268,30 +272,15 @@ pub(super) enum Kind {
     Other,
 }
 impl Kind {
-    fn links(self, opt: &Options, reply: Option<&Response>) -> Option<Links> {
+    fn links(self, opt: &Options, letters: Letters) -> Option<Links> {
         let mut links = match self {
             Self::Html => Links::page(opt.strict_comments),
             Self::Css => Links::css(),
             Self::Other => return None,
         };
-        links.latin = reply.is_some_and(latin);
+        links.letters = letters;
         Some(links)
     }
-}
-/// Whether a reply says that its text is in ISO 8859-1.
-fn latin(reply: &Response) -> bool {
-    let field = reply.header(b"Content-Type").unwrap_or_default();
-    field.split(|b| *b == b';').skip(1).any(|part| {
-        let (key, value) = split(part.trim_ascii(), b'=');
-        let value = value
-            .trim_ascii_start()
-            .strip_prefix(b"\"")
-            .unwrap_or(value);
-        key.trim_ascii().eq_ignore_ascii_case(b"charset")
-            && value
-                .get(..10)
-                .is_some_and(|name| name.eq_ignore_ascii_case(b"iso-8859-1"))
-    })
 }
 /// What the suffix of a name says about a file.
 fn named(name: &OsStr) -> Option<Kind> {
@@ -363,6 +352,7 @@ pub(super) struct Got {
     pub text: Option<Vec<u8>>,
     /// The reply said that the file is HTML.
     pub html: bool,
+    pub letters: Letters,
 }
 
 /// What a request is for.
@@ -403,6 +393,7 @@ struct Fetch<'j, 'w, 'a> {
     links: Option<Links>,
     text: Option<Vec<u8>>,
     html: bool,
+    letters: Letters,
 }
 
 /// What the name of a file ends in that does not stay.
@@ -452,6 +443,7 @@ pub(super) fn get(job: &mut Job<'_>, first: &Url, want: &Want) -> Result<Got> {
         links: None,
         text: None,
         html: false,
+        letters: Letters::remote(opt, None),
     };
     if fetch.keeps() && !opt.given_name {
         fetch.keep(true, None)?;
@@ -474,6 +466,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             links: self.links,
             text: self.text,
             html: self.html,
+            letters: self.letters,
         }
     }
     /// Whether -nc keeps the local file. One that this run began is not one to
@@ -512,6 +505,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             };
             if place.name != "-" {
                 let urls = (&self.first, &self.url);
+                let css = css.map(|css| (css, self.letters));
                 self.job.saved.add(self.opt, urls, place, css);
             }
         }
@@ -586,6 +580,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             },
             since: since.as_deref(),
             body: self.body.as_deref().or(empty).filter(|_| !head),
+            given: self.body.is_some(),
             referer: self.want.referer,
         };
         let (reply, input) = exchange(self.job, &url, &ask)?;
@@ -659,7 +654,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             return Err(told(8));
         }
         self.hops += 1;
-        let next = resolve(&self.url, &place).map_err(|_| {
+        let next = resolve(&self.url, &place, self.opt).map_err(|_| {
             // Tell a scheme apart that this program does not speak.
             let at = place.windows(3).position(|w| w == b"://");
             let error = if at.is_some_and(|at| !spoken(&place[..at])) {
@@ -889,6 +884,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             return self.keep(false, page(&reply)).map(|()| Step::Done);
         }
         let length = reply.length();
+        self.letters = Letters::remote(opt, reply.header(b"Content-Type"));
         let kind = Some(page(&reply).unwrap_or(Kind::Html));
         self.html = kind == Some(Kind::Html);
         let fresh = !self.target.written;
@@ -941,7 +937,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             true => Tee {
                 links: kind
                     .filter(|_| reads)
-                    .and_then(|kind| kind.links(opt, Some(&reply))),
+                    .and_then(|kind| kind.links(opt, self.letters)),
                 text: self.want.rules.then(Vec::new),
                 skip: if partial { 0 } else { self.target.lead },
             },
@@ -1061,27 +1057,11 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     /// --xattr: write where the file came from into its attributes.
     fn describe(&self) {
-        let output = self.job.output.as_ref();
-        let Some(file) = output.or(self.target.file.as_ref()) else {
-            return;
-        };
-        let mut last = self.url.clone();
-        last.login = None;
-        let mut facts = vec![("user.xdg.origin.url", show(&last))];
-        if self.hops > 0 {
+        let start = (self.hops > 0).then(|| {
             let first = &self.first;
-            let start = format!("{}://{}", scheme(first), place(first));
-            facts.push(("user.xdg.referrer.url", start));
-        }
-        for (name, value) in facts {
-            let set = set_attribute(file, name.as_bytes(), value.as_bytes());
-            // Not every file system has them, and that is no news.
-            if set.is_err() && cfg!(target_os = "breenix") {
-                let place = self.target.shown(self.opt);
-                self.opt
-                    .note(format_args!("{place}: cannot set the attribute {name}\n"));
-            }
-        }
+            format!("{}://{}", scheme(first), place(first))
+        });
+        self.target.describe(self.job, &self.url, start);
     }
 
     /// A 304, a 416, or -nc leaves the local file, and its links still count.
@@ -1111,7 +1091,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let kind = kind.or_else(|| copied(opt, &self.target.name).filter(|_| !ours));
         if opt.output.is_some() {
             // With -O the page is somewhere inside the combined file.
-            if kind.is_some() || self.inquire()?.0 != Kind::Other {
+            if kind.is_some() || self.inquire()? != Kind::Other {
                 return Err(io::Error::other(
                     "cannot read links back from a combined output file",
                 ));
@@ -1124,8 +1104,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             return Ok(());
         }
         let mut file = self.target.original(opt).unwrap_or(file);
-        let mut scan = |kind: Kind| -> Result<Option<Links>> {
-            let Some(mut links) = kind.links(opt, None) else {
+        let mut scan = |kind: Kind, letters| -> Result<Option<Links>> {
+            let Some(mut links) = kind.links(opt, letters) else {
                 return Ok(None);
             };
             file.rewind()?;
@@ -1134,46 +1114,55 @@ impl<'a> Fetch<'_, '_, 'a> {
             Ok(Some(links).filter(|links| !links.found.is_empty()))
         };
         self.links = match kind {
-            Some(kind) => scan(kind)?,
+            Some(kind) => scan(kind, self.letters)?,
             // As in GNU wget, -nc asks no one about a file that is here.
             None if opt.no_clobber && !ours => None,
             // Do not ask about a file without links.
-            None if scan(Kind::Html)?.is_none() && scan(Kind::Css)?.is_none() => None,
+            None if scan(Kind::Html, self.letters)?.is_none()
+                && scan(Kind::Css, self.letters)?.is_none() =>
+            {
+                None
+            }
             None => {
-                let (kind, url) = self.inquire()?;
-                self.url = url;
-                scan(kind)?
+                let kind = self.inquire()?;
+                scan(kind, self.letters)?
             }
         };
         Ok(())
     }
-    /// Ask for the type of a file that is complete on disk, and for the URL
-    /// that its links start from, which is the last one after redirects. Some
+    /// Ask for the type of a file that is complete on disk, and note its
+    /// encoding and the URL that its links start from, which is the last one
+    /// after redirects. Some
     /// servers refuse HEAD or leave the type out of its reply (RFC 9110
     /// section 9.3.2), so fall back to the header of a GET and drop the
     /// connection. A GET without a type gives a page, as in a first download.
     /// The log has nothing of it unless it fails.
-    fn inquire(&mut self) -> Result<(Kind, Url)> {
+    fn inquire(&mut self) -> Result<Kind> {
         self.opt.log.mute(true);
         let head = self.header(b"HEAD");
         let known = head.ok().and_then(|(reply, url)| {
             let kind = page(&reply).filter(|_| (200..300).contains(&reply.status));
-            Some((kind?, url))
+            Some((kind?, reply, url))
         });
         let whole = match known {
             Some(_) => None,
             None => Some(self.header(b"GET")),
         };
         self.opt.log.mute(false);
-        if let Some(known) = known {
-            return Ok(known);
-        }
-        let (reply, url) = whole.expect("asked above")?;
-        if !(200..300).contains(&reply.status) {
-            let reason = String::from_utf8_lossy(&reply.reason);
-            return Err(self.refuse(reply.status, &reason, &url));
-        }
-        Ok((page(&reply).unwrap_or(Kind::Html), url))
+        let (kind, reply, url) = match known {
+            Some(known) => known,
+            None => {
+                let (reply, url) = whole.expect("asked above")?;
+                if !(200..300).contains(&reply.status) {
+                    let reason = String::from_utf8_lossy(&reply.reason);
+                    return Err(self.refuse(reply.status, &reason, &url));
+                }
+                (page(&reply).unwrap_or(Kind::Html), reply, url)
+            }
+        };
+        self.letters = Letters::remote(self.opt, reply.header(b"Content-Type"));
+        self.url = url;
+        Ok(kind)
     }
     /// The header of the reply that the URL leads to, and the URL that gave it.
     fn header(&mut self, verb: &[u8]) -> Result<(Response, Url)> {
@@ -1190,19 +1179,11 @@ impl<'a> Fetch<'_, '_, 'a> {
             let Some(place) = place else {
                 return Ok((reply, url));
             };
-            url = resolve(&url, place)?;
+            url = resolve(&url, place, self.opt)?;
             input.skip(reply);
         }
         Err(told(8))
     }
-}
-
-#[cfg(not(target_os = "breenix"))]
-use bu_sys::xattr::set as set_attribute;
-/// bu-sys sets no attributes on Breenix yet.
-#[cfg(target_os = "breenix")]
-fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// The most text that rules for robots can have (RFC 9309 section 2.5).

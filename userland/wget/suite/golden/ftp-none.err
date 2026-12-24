@@ -1,0 +1,4 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftps://127.0.0.1:29435/a
+           => ‘a’
+Connecting to 127.0.0.1:29435... connected.
+==> AUTH TLS ... Server does not support AUTH TLS.

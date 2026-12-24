@@ -1,6 +1,6 @@
 .TH WGET 1 "December 2026" "Wonderland"
 .SH NAME
-wget \- retrieve files over HTTP, HTTPS, and FTP
+wget \- retrieve files over HTTP, HTTPS, FTP, and FTPS
 .SH SYNOPSIS
 .B wget
 [OPTIONS] [URL ...]
@@ -9,14 +9,20 @@ Download each URL to the current directory. A directory URL uses index.html.
 Without continuation, timestamping, or recursion, an existing file receives
 a numbered sibling. HTTP redirects keep the original local file name,
 except when a same-host redirect adds a trailing slash during recursion.
-FTP uses passive binary transfers. Cookies that a reply sets go back to that
+FTP uses passive binary transfers, and FTPS is FTP over TLS. Cookies that a reply sets go back to that
 site in later requests of the same run.
 .PP
 Settings come from /etc/wgetrc, then from the file that WGETRC names or
 ~/.wgetrc, and then from the options. A line of such a file has the form
 .IR "NAME = VALUE" ,
 and a name is that of an option, with or without hyphens and underscores. The
-variables http_proxy, https_proxy, ftp_proxy, and no_proxy name proxies.
+variables http_proxy, https_proxy, ftp_proxy, ftps_proxy, and no_proxy name
+proxies. No setting stands for ftps_proxy.
+.PP
+The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
+that DNS has for it (RFC 5890), so http://b\(:ucher.example/ is
+http://xn\-\-bcher\-kva.example/ in requests, in messages, and in the names of
+directories. The rest of a URL goes out in UTF-8.
 .SH LOGINS
 A login can be part of a URL, as in http://user:password@host/, or come from
 the options below. The URL wins, for the name and the password separately.
@@ -38,7 +44,7 @@ reads its list from a server, only URLs with the scheme, host, and port of the
 list get the login of the options, and an Authorization or Cookie field of
 .BR \-\-header .
 GNU wget sends these to all of them.
-Basic and FTP send the password in clear text unless the URL uses HTTPS.
+Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
 A server without a login here gets that of ~/.netrc, unless
 .B \-\-no\-netrc
 is given.
@@ -89,6 +95,8 @@ Move a file that exists to FILE.1 before writing it again, and FILE.1 to
 FILE.2, up to N. A file that
 .B \-c
 continues stays where it is, where GNU wget moves it and saves only the rest.
+A directory never moves. When one has the name of FILE, the download fails, and
+so it does when one has the name of FILE.1. GNU wget loses the older FILE then.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, as
@@ -114,6 +122,25 @@ Escape what these systems cannot have in names: unix (the default), windows, or
 vms. LIST can add ascii, to escape all other bytes, nocontrol, to leave control
 characters alone, and lowercase or uppercase.
 .TP
+.BI "\-\-local\-encoding=" NAME
+Take the arguments, the lines of a local list, and the URL of
+.B \-\-base
+to be in this encoding, not UTF-8, and give files names in it. A name with a
+character that it lacks stays in UTF-8.
+.TP
+.BI "\-\-remote\-encoding=" NAME
+Take pages, style sheets, and lists from a server to be in this encoding. Without
+it a Content-Type field tells the encoding, and then a meta element that stands
+for such a field. Links become UTF-8 before they are followed, except for what a
+page has percent-encoded.
+.IP
+Both options know UTF-8 and the encodings with one byte for each character, such
+as ISO-8859-1, windows-1252, and KOI8-R. Any other name ends the run with status 2.
+Links of a page in another encoding, such as Shift_JIS, keep their bytes.
+.TP
+.B \-\-no\-iri
+Leave all of this alone. A host outside ASCII is an invalid name then.
+.TP
 .BI "\-\-default\-page=" NAME
 Call the page of a directory NAME, not index.html.
 .TP
@@ -133,8 +160,8 @@ one ended, where GNU wget saves the first part twice.
 Leave new files with the current time.
 .TP
 .B \-\-xattr
-Note the URL, and the page that led there, in the extended attributes of a
-file. On Breenix, this only says that it cannot.
+Note the URL, without a login, and the URL that a redirect came from, in the
+extended attributes of a file. On Breenix, this only says that it cannot.
 .TP
 .B \-\-content\-disposition
 Take the file name that the server gives in Content-Disposition, without any
@@ -203,6 +230,13 @@ Give speeds in bits.
 .BI "\-\-rejected\-log=" FILE
 Write a line of comma-separated values to FILE for each link that a recursive
 run leaves out, with the reason.
+.TP
+.B \-d, \-\-debug
+Also write what goes to an HTTP server and the header that comes back, the
+commands of FTP and their replies, the addresses of names, and for each link of a
+recursive run whether it is followed. The password of FTP shows as "Turtle
+Power!", but an Authorization or Cookie field shows as it is, so give such a log
+to others with care.
 .TP
 .B \-S, \-\-server\-response
 Print response headers or FTP replies on standard error, even in quiet mode.
@@ -324,6 +358,13 @@ Connect only to IPv4 addresses.
 .TP
 .B \-6, \-\-inet6\-only
 Connect only to IPv6 addresses.
+.TP
+.BI "\-\-bind\-address=" ADDRESS
+Connect from this address of the machine, given as a number or as a name. Data
+connections of FTP come from it too. Of a name with addresses of both kinds, each
+connection takes the first that suits the server. If there is no such address, the
+run ends with status 4, where GNU wget goes on from any address when it cannot
+look the name up.
 .TP
 .BI "\-\-prefer\-family=" KIND
 Start with the addresses of this KIND, which is IPv4, IPv6, or none. The
@@ -501,7 +542,8 @@ A later
 sets a limit again.
 .TP
 .B \-\-spider
-Test availability without writing files. HTTP uses HEAD for a single
+Test availability without writing files. An FTP server is asked for the listing
+of the directory. HTTP uses HEAD for a single
 resource and retrieves documents when following links, under names in .tmp that
 do not stay. The file of
 .B \-O
@@ -526,14 +568,37 @@ files of the directory that match.
 Keep the listing of each FTP directory as .listing.
 .TP
 .B \-\-preserve\-permissions
-Give files the permissions that they have on the FTP server.
+Give files the permissions that they have on the FTP server. A single file takes
+a listing of its directory for this, and gets its time from there too.
 .TP
 .B \-\-retr\-symlinks
 Get the files that links on an FTP server lead to. A recursive run otherwise
 makes the same links here.
 .TP
+.B \-\-ftps\-implicit
+For an ftps:// URL, begin with TLS at once, on port 990 unless the URL has
+another. Otherwise the connection goes to port 21 and asks for TLS with AUTH TLS
+(RFC 4217) before the login.
+.TP
+.B \-\-no\-ftps\-resume\-ssl
+Start a new TLS session for each data connection. By default it goes on with that
+of the control connection, which many servers insist on.
+.TP
+.B \-\-ftps\-clear\-data\-connection
+Have TLS for the commands only. Files and listings travel in clear text.
+.TP
+.B \-\-ftps\-fallback\-to\-ftp
+Go on without TLS when the server refuses AUTH TLS. The login travels in clear text
+then, and anyone on the way can bring this about. Without this option the run ends
+with status 1.
+.IP
+Certificates get the checks that HTTPS has, with the same options. In the page that
+a directory becomes, links keep ftps://, where GNU wget writes ftp://. Bytes that
+arrive between the reply to AUTH TLS and the start of TLS end the connection,
+because anyone can have sent them.
+.TP
 .B \-\-https\-only
-In a recursive run, follow only links with HTTPS.
+In a recursive run, follow only links with HTTPS. Those with FTPS do not count.
 .TP
 .BI "\-\-hsts\-file=" FILE
 Keep the hosts that ask for HTTPS (RFC 6797) in FILE, not in ~/.wget\-hsts. A
@@ -558,6 +623,13 @@ Trust those in the files of DIR, and those of
 .BR \-\-ca\-certificate ,
 and no others. If there is none at all, as in an empty or a missing DIR, no server
 passes, and the run ends with status 5.
+.TP
+.BI "\-\-crl\-file=" FILE
+Refuse a certificate that one of the revocation lists in FILE has, in PEM or DER.
+This goes for the certificates of authorities in the chain too. As in GNU wget, an
+old list still counts, a certificate whose issuer has no list there passes, and
+the signature of a list is not checked, so get FILE from a source you trust. A FILE
+without a list ends the run with status 1.
 .TP
 .BI "\-\-certificate=" FILE ", \-\-private\-key=" FILE
 Show the certificate in the first file to a server that asks for one, and prove
@@ -715,44 +787,40 @@ enough too.
 Unsupported critical extensions and unsupported constraints prevent trust.
 There is no online revocation check.
 .PP
-.B \-\-crl\-file
-ends a connection with TLS before it starts, because this program cannot keep
-what it asks for, and
-.B \-\-bind\-address
-ends any connection. A string of
+A string of
 .B \-\-ciphers
 that wants stricter checks of certificates, as SECURE192, SECURE256, and
 SUITEB128 do, ends one with TLS too. It has no words here for ciphers in CCM
 mode, Camellia, SHA\-1 and SHA\-224 signatures, or versions before TLS 1.2.
-.B \-d
-does nothing.
 .B \-\-dns\-servers
 and
 .B \-\-bind\-dns\-address
 are unknown, as in builds of GNU wget without them.
 .PP
-There is no FTP over TLS. An ftps:// URL ends with "Unsupported scheme" and status 1.
-.BR \-\-ftps\-implicit ,
-.BR \-\-ftps\-resume\-ssl ,
-.BR \-\-ftps\-clear\-data\-connection ,
-and
-.B \-\-ftps\-fallback\-to\-ftp
-are only about such URLs. An ftp:// URL goes over plain FTP with them too, the login
-included, as in GNU wget.
+The options for FTP over TLS are only about ftps:// URLs. An ftp:// URL goes over
+plain FTP with them too, the login included, as in GNU wget.
 .PP
-Host names outside ASCII are not converted, so
-.BR \-\-iri ,
-.BR \-\-local\-encoding ,
-and
-.B \-\-remote\-encoding
-change nothing.
+A letter and an accent that is a character of its own make no name of a host here.
+Write them as one character, or give the name as DNS has it. The names for
+.B \-\-domains
+do not become those of DNS either, as in GNU wget.
+.PP
+A file over FTP that ends before the size that the server gave is asked for
+again, and the run ends with status 4 if the rest never comes. GNU wget keeps the
+short file, and calls it a success.
+.PP
+There is no login with NTLM. A server that offers nothing else gets no answer, and
+the run ends with status 6.
+.PP
 .BR \-\-random\-file ,
 .BR \-\-egd\-file ,
 and
 .B \-\-keep\-badhash
 change nothing in Debian's build of GNU wget either.
 .PP
-The log is that of GNU wget 1.25.0, with these differences. It hides the
+The log is that of GNU wget 1.25.0, with these differences. With
+.B \-d
+it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
 password of a URL, and the page that an FTP directory becomes leaves the login
 out. Control characters from a server show as escapes, such as \e033. An address
 that has not answered when the next one starts gets the words "no answer yet." A
@@ -775,6 +843,6 @@ record of the arguments has no other text after them, and with
 .B \-\-no\-warc\-digests
 no record has a field for a digest.
 .SH REFERENCES
-RFC 5246, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, and RFC 9112.
+RFC 3492, RFC 4217, RFC 5246, RFC 5280, RFC 5890, RFC 6265, RFC 6797, RFC 7616, RFC 7617, RFC 8305, RFC 8446, RFC 9110, and RFC 9112.
 .SH SEE ALSO
 .BR ftp (1)

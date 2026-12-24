@@ -8,7 +8,6 @@ use progress::{speed, Meter};
 use std::{
     cell::Cell,
     fmt::Arguments,
-    os::unix::fs::PermissionsExt,
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -446,6 +445,18 @@ impl<'a> Session<'a> {
         }
     }
     fn receive(&mut self) -> Result<Vec<u8>> {
+        self.reply().map_err(|_| broken(self.opt))
+    }
+    /// What the server says of a transfer that ended. `known` is what the line
+    /// about it begins with.
+    fn verdict(&mut self, known: &str) -> Result<Vec<u8>> {
+        self.reply().map_err(|_| {
+            let opt = self.opt;
+            opt.note(format_args!("{known}Control connection closed.\n"));
+            retry(4)
+        })
+    }
+    fn reply(&mut self) -> Result<Vec<u8>> {
         let mut text = Vec::new();
         let reply = bu_ftp::reply(&mut self.input, &mut text);
         let text = String::from_utf8_lossy(&text);
@@ -454,7 +465,7 @@ impl<'a> Session<'a> {
         } else {
             self.opt.trace(format_args!("{text}"));
         }
-        reply.map_err(|_| broken(self.opt))
+        reply
     }
     fn send(&mut self, verb: &str, arg: &[u8]) -> Result<Vec<u8>> {
         self.write(verb, arg)?;
@@ -499,11 +510,11 @@ impl<'a> Session<'a> {
         };
         let fresh = self.here.is_none();
         if self.here.as_ref() == Some(&dir) {
-            self.step(format_args!("==> CWD not required.\n"));
+            self.opt.say(format_args!("==> CWD not required.\n"));
             return Ok(());
         }
         if fresh && dir == self.home {
-            self.step(format_args!("==> CWD not needed.\n"));
+            self.opt.say(format_args!("==> CWD not needed.\n"));
             self.here = Some(dir);
             return Ok(());
         }
@@ -691,7 +702,7 @@ fn visit(job: &mut Job<'_>, url: &Url, deep: bool, own: bool) -> Result<()> {
         return visit.directory(&plain, &mut target);
     }
     let mut target = Target::new(visit.job, &plain, suffix(opt))?;
-    visit.file(&plain, url, &mut target, None)
+    visit.single(&plain, url, &mut target)
 }
 /// Go on from a redirect of an HTTP server, or get a list of URLs, for which
 /// `own` is set.
@@ -711,7 +722,7 @@ pub(super) fn moved(job: &mut Job<'_>, url: &Url, target: &mut Target, own: bool
     if plain.path().ends_with(b"/") || kind == b'd' {
         return visit.directory(&plain, target);
     }
-    visit.file(&plain, url, target, None)
+    visit.single(&plain, url, target)
 }
 
 impl<'a> Visit<'_, 'a> {
@@ -810,7 +821,10 @@ impl<'a> Visit<'_, 'a> {
             ));
             // A server that is silent here has nothing to say there either.
             if !passed(&error) {
-                let answer = session.receive()?;
+                if opt.show {
+                    opt.note(format_args!("\n"));
+                }
+                let answer = session.verdict("")?;
                 if !answer.starts_with(b"2") {
                     opt.note(format_args!("Data transfer aborted.\n"));
                 }
@@ -837,6 +851,9 @@ impl<'a> Visit<'_, 'a> {
                         let mut target = Target::apart(self.job, url, ".listing".into())?;
                         target.open(self.job, url, false)?;
                         target.writer(self.job, false).write_all(&text)?;
+                        if opt.xattr {
+                            target.describe(self.job, &self.place(url), None);
+                        }
                         self.job.received = self.job.received.saturating_add(text.len() as u64);
                         self.job.files += 1;
                     } else {
@@ -1011,6 +1028,18 @@ impl<'a> Visit<'_, 'a> {
         Ok(())
     }
 
+    /// Get the file of a URL that names it. Only a listing has its permissions.
+    fn single(&mut self, url: &Url, shown: &Url, target: &mut Target) -> Result<()> {
+        let mut item = None;
+        if self.opt.keep_mode && !self.opt.checks() {
+            let name = url::decode(&url.path()[url.dir().len()..]);
+            let text = self.list(url, shown)?;
+            let mut items = text.split(|b| *b == b'\n').filter_map(self::item);
+            item = items.find(|item| item.name == name && item.kind != Kind::Directory);
+        }
+        self.file(url, shown, target, item.as_ref())
+    }
+
     /// Get one file. `item` is its line in the listing, if there was one.
     fn file(
         &mut self,
@@ -1070,12 +1099,14 @@ impl<'a> Visit<'_, 'a> {
         if opt.checks() {
             return Ok(());
         }
-        if let (true, Some(item), Some(file)) = (opt.keep_mode, known, &target.file) {
-            let mode = std::fs::Permissions::from_mode(item.mode);
-            if file.set_permissions(mode).is_err() {
+        if let (true, Some(item)) = (opt.keep_mode, known) {
+            if target.permit(self.job, item.mode).is_err() {
                 let name = target.shown(opt);
                 opt.note(format_args!("Failed to set permissions for {name}.\n"));
             }
+        }
+        if opt.xattr {
+            target.describe(self.job, &self.place(url), None);
         }
         if opt.output.is_none() {
             target.stamp(self.job, item.and_then(|item| item.time));
@@ -1154,7 +1185,8 @@ impl<'a> Visit<'_, 'a> {
         let session = self.session.as_mut().expect("opened above");
         let had = target.offset;
         target.same(size, [None, None])?;
-        if had > 0 && !target.written && size.is_some_and(|size| size <= had) {
+        // A file that this run began to write is whole at its very size alone.
+        if had > 0 && size.is_some_and(|size| size == had || size < had && !target.written) {
             opt.say(format_args!("File has already been retrieved.\n"));
             let shown = self.show(shown);
             self.finish(&shown, &target.shown(opt), had, 0, Duration::ZERO, tries);
@@ -1221,14 +1253,16 @@ impl<'a> Visit<'_, 'a> {
         let (count, spent) = result?;
         self.job.received = self.job.received.saturating_add(count);
         let session = self.session.as_mut().expect("the transfer used it");
-        let answer = session.receive()?;
+        let known = format!(
+            "{} ({}) - ",
+            clock(),
+            speed(count, spent, opt.progress.bits)
+        );
+        let answer = session.verdict(&known)?;
         let whole = start + count;
         if !answer.starts_with(b"2") || size.is_some_and(|size| size > whole) {
-            opt.say(format_args!(
-                "{} ({}) - Data transfer aborted. ",
-                clock(),
-                speed(count, spent, opt.progress.bits)
-            ));
+            opt.note(format_args!("{known}Data transfer aborted.\n"));
+            self.steady = true;
             return Err(retry(4));
         }
         self.job.files += 1;

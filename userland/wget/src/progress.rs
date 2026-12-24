@@ -402,7 +402,7 @@ fn rate(there: u64, whole: Option<u64>, row: u64, time: Duration, bits: bool) ->
     // An empty file has no part that is there.
     let percent = whole
         .and_then(|whole| (100 * u128::from(there)).checked_div(u128::from(whole)))
-        .map(|percent| format!("{:3}%", percent.min(100)));
+        .map(|percent| format!("{percent:3}%"));
     let (rate, unit) = if row == 0 {
         (0.0, "")
     } else {

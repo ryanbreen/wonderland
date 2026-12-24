@@ -1,6 +1,7 @@
 //! The command line, and the files with the same settings.
 use super::*;
 use bu_inet::Family;
+use bu_locale::charset::Charset;
 use line::{Protocol, Security};
 use std::cell::{RefCell, RefMut};
 
@@ -274,6 +275,10 @@ pub(super) struct Options {
     pub scheme_directory: bool,
     pub cut: usize,
     pub names: names::Style,
+    /// Host names and text keep their bytes.
+    pub no_iri: bool,
+    /// --remote-encoding.
+    pub remote_letters: Option<Charset>,
     pub asked: names::Asked,
     pub accept: Vec<Vec<u8>>,
     pub reject: Vec<Vec<u8>>,
@@ -525,6 +530,10 @@ impl Options {
             b"DER" | b"ASN1" => Ok(true),
             _ => Err(wrong("value", ".")),
         };
+        let encoding = || match letters::named(raw) {
+            None if !raw.is_empty() => Err(wrong("encoding", ".")),
+            charset => Ok(charset),
+        };
         let given = |value: OsString| Some(value);
         match name {
             "accept" => list(raw, &mut self.accept),
@@ -608,6 +617,9 @@ impl Options {
                 }
             }
             "hsts" => self.no_hsts = !on()?,
+            "iri" => self.no_iri = !on()?,
+            "localencoding" => self.names.letters = encoding()?,
+            "remoteencoding" => self.remote_letters = encoding()?,
             "hstsfile" => self.hsts_file = given(value),
             "htmlify" => self.no_index = !on()?,
             "httpkeepalive" => self.single_use = !on()?,
@@ -985,9 +997,23 @@ impl Options {
                 let whole = String::from_utf8_lossy(word);
                 let (index, off) = long(&String::from_utf8_lossy(name), &whole)?;
                 let (name, _, kind, setting) = TABLE[index];
-                let attached = word
+                let mut attached = word
                     .contains(&b'=')
                     .then(|| OsStr::from_bytes(value).to_owned());
+                let mut kind = kind;
+                if let (Fixed(way), "noclobber" | "noparent", true) =
+                    (kind, setting, attached.is_some())
+                {
+                    // `--parent=off` is another way to write --no-parent.
+                    kind = Flag;
+                    if way == "off" {
+                        attached = match &value.to_ascii_lowercase()[..] {
+                            b"on" | b"yes" | b"1" => Some("off".into()),
+                            b"off" | b"no" | b"0" => Some("on".into()),
+                            _ => attached,
+                        };
+                    }
+                }
                 if attached.is_some() && (off || matches!(kind, Fixed(_))) {
                     let no = if off { "no-" } else { "" };
                     return Err(usage(
@@ -1178,6 +1204,9 @@ impl Options {
                  will be disabled.\n"
             ));
             self.resume = false;
+        }
+        if self.no_iri {
+            self.names.letters = None;
         }
         Ok(())
     }

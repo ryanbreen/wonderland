@@ -172,3 +172,25 @@ lacks-dns-servers	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d
 lacks-dns-address	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --bind-dns-address=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2
 version	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget -V; the version and the text are ours	wget 1.25.0-2
 help	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget -h; the text is ours	wget 1.25.0-2
+ftp-over-log	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-untrusted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-authority	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-revoked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-clear	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-alone	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-over-walk	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-implicit-log	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-fallback	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-modes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+ftp-bound	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+web-bound	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+web-revoked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+web-list-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-host-letters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-host-encoded	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-letters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-empty-post	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-parent-off	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-backups-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+spider-walk-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2

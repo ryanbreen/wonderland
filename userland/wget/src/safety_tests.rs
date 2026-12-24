@@ -263,7 +263,8 @@ fn a_part_is_as_long_as_the_server_said() {
 }
 
 /// An FTP server, which has every file that a client asks for. What the client
-/// said comes when it is gone.
+/// said comes when it is gone. `lost` comes whole, but the server calls it a
+/// failure, and `short` lacks bytes that the server counted.
 fn files() -> (SocketAddr, mpsc::Receiver<String>) {
     let (done, said) = mpsc::channel();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -296,7 +297,13 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
                         let row = "-rw-r--r-- 1 0 0 4 Jan 01 2025";
                         send(&format!("{row} a?b\r\n{row} a%20b\r\n{row} a#b\r\n"))
                     }
+                    "RETR" if seen.ends_with("lost\r\n") => {
+                        send("file");
+                        "150 file\r\n426 lost"
+                    }
                     "RETR" => send("file"),
+                    "SIZE" if seen.ends_with("lost\r\n") => "213 4",
+                    "SIZE" if seen.ends_with("short\r\n") => "213 9",
                     _ => "200 ok",
                 };
                 stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
@@ -304,6 +311,22 @@ fn files() -> (SocketAddr, mpsc::Receiver<String>) {
         }
     });
     (origin, said)
+}
+
+#[test]
+fn the_size_of_a_file_over_ftp_tells_whether_it_is_whole() {
+    let (origin, server) = files();
+    let place = Place::new("sizes");
+    let dir = format!("-P{}", place.path(""));
+    let get = |name: &str| {
+        let url = format!("ftp://{origin}/{name}");
+        let status = wget(&["-qt2", "-T4", "--waitretry=0", &dir, &url]);
+        let said = server.recv_timeout(Duration::from_secs(10)).unwrap();
+        (status, said.matches("RETR").count())
+    };
+    // Every byte came, so the second try has nothing to ask for.
+    assert_eq!(get("lost"), (0, 1));
+    assert_eq!(get("short"), (4, 2));
 }
 
 #[test]

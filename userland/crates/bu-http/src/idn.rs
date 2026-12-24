@@ -3,7 +3,7 @@
 //! nothing composes them: "é" has to be one character.
 
 /// The name for DNS, or None when it is not UTF-8 or too long.
-pub(crate) fn ascii(name: &[u8]) -> Option<Vec<u8>> {
+pub fn ascii(name: &[u8]) -> Option<Vec<u8>> {
     if name.is_ascii() {
         return Some(name.to_vec());
     }
@@ -88,9 +88,14 @@ fn published_names() {
             "porqu\u{e9}nopuedensimplementehablarenespa\u{f1}ol",
             "xn--porqunopuedensimplementehablarenespaol-fmd56a",
         ),
-        ("\u{4ed6}\u{4eec}\u{4e3a}\u{4ec0}\u{4e48}\u{4e0d}\u{8bf4}\u{4e2d}\u{6587}",
-         "xn--ihqwcrb4cv8a8dqg056pqjye"),
-        ("3\u{5e74}b\u{7d44}\u{91d1}\u{516b}\u{5148}\u{751f}", "xn--3b-ww4c5e180e575a65lsy2b"),
+        (
+            "\u{4ed6}\u{4eec}\u{4e3a}\u{4ec0}\u{4e48}\u{4e0d}\u{8bf4}\u{4e2d}\u{6587}",
+            "xn--ihqwcrb4cv8a8dqg056pqjye",
+        ),
+        (
+            "3\u{5e74}b\u{7d44}\u{91d1}\u{516b}\u{5148}\u{751f}",
+            "xn--3b-ww4c5e180e575a65lsy2b",
+        ),
     ] {
         let found = ascii(name.as_bytes()).unwrap();
         assert_eq!(String::from_utf8(found).unwrap(), want);
