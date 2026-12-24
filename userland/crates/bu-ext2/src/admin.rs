@@ -1,13 +1,17 @@
-//! Classic ext2 superblock, descriptor, and bitmap fields from
-//! The Second Extended File System, chapters 3 and 4.
+//! The tools that show and change ext2 settings. Classic ext2 superblock,
+//! descriptor, and bitmap fields come from The Second Extended File System,
+//! chapters 3 and 4. `layout` reads ext3 and ext4 as well, which nothing here
+//! changes.
 use super::*;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_time::{Timestamp, Zone};
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     env,
     ffi::{OsStr, OsString},
-    fs, io,
+    fs,
+    io::{self, IsTerminal},
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::Path,
     process::ExitCode,
@@ -15,7 +19,12 @@ use std::{
 };
 
 const VERSION: &str = "1.47.2 (1-Jan-2025)";
+mod files;
+mod header;
+mod layout;
 mod repair;
+mod report;
+use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut out = io::stdout().lock();
     // The version line names the command as invoked (mklost-found);
@@ -73,38 +82,28 @@ fn reported(text: Vec<u8>, status: u8) -> Error {
     Error::other(Reported { text, status })
 }
 
-/// The superblock does not carry the ext2 signature.
-#[derive(Debug)]
-struct BadMagic;
-impl std::fmt::Display for BadMagic {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Bad magic number in super-block")
-    }
+/// What went wrong, without the place.
+fn reason(e: &Error) -> String {
+    Fault::of(e).map_or_else(|| bu_diag::file_error(e), |fault| fault.to_string())
 }
-impl std::error::Error for BadMagic {}
+fn during(e: &Error, what: &str) -> Error {
+    Error::other(format!("{} while {what}", reason(e)))
+}
 
 /// Report a failure to open an image as the reference does: the reason,
 /// then the image name. dumpe2fs exits with the low byte of the error code
 /// (2 for a missing file, 19 for a bad signature, 36 for a short read), and
-/// says on standard output that it found no superblock. Errors that are not
-/// from the system, a short read, or the signature keep the plain form.
+/// says on standard output that it found no superblock. Errors that are
+/// neither from the system nor a known fault keep the plain form.
 fn open_failure(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
-    let magic = e.get_ref().is_some_and(|r| r.is::<BadMagic>());
-    let (reason, code) = if magic {
-        (bu_diag::file_error(&e), 19)
-    } else if e.kind() == io::ErrorKind::UnexpectedEof {
-        (
-            "Attempt to read block from filesystem resulted in short read".to_owned(),
-            36,
-        )
-    } else if let Some(errno) = e.raw_os_error() {
-        (
-            bu_diag::file_error(&e),
-            u8::try_from(errno).ok().filter(|&n| n != 0).unwrap_or(1),
-        )
-    } else {
-        return e;
+    let fault = Fault::of(&e);
+    let magic = fault.is_some_and(|fault| fault.1 == 19);
+    let code = match (fault, e.raw_os_error()) {
+        (Some(fault), _) => fault.1,
+        (_, Some(errno)) => u8::try_from(errno).ok().filter(|&n| n != 0).unwrap_or(1),
+        _ => return e,
     };
+    let reason = reason(&e);
     let mut text = Vec::new();
     if name == "e2freefrag" {
         text.extend_from_slice(path.as_bytes());
@@ -132,12 +131,12 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-l] [-L NAME] [-c MAX] [-C COUNT] [-m PERCENT | -r BLOCKS] [-i INTERVAL] [-e POLICY] [-u UID] [-g GID] [-M PATH] [-U UUID] [-T TIME] IMAGE\nList or update classic ext2 settings.",
+            "[-l] [-L NAME] [-c MAX] [-C COUNT] [-m PERCENT | -r BLOCKS] [-i INTERVAL] [-e POLICY] [-u UID] [-g GID] [-M PATH] [-U UUID] [-T TIME] IMAGE\nList the settings of ext2, ext3, or ext4, or change those of classic ext2.",
             "l", "LcCmrieugMUT",
         ),
         "dumpe2fs" => (
-            "[-h | -g] [-fx] IMAGE\nShow the header (-h), group table (-g), or both with free ranges. Use -x for hexadecimal addresses.",
-            "hgxfV", "",
+            "[-b | -h | -g] [-fx] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b). Use -x for hexadecimal addresses.",
+            "bhgxfV", "",
         ),
         "e2label" => (
             "IMAGE [LABEL]\nRead or replace the 16-byte volume name.",
@@ -201,15 +200,48 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         bu_probe::image(Path::new(path), true)
     } else {
         File::open(path)
-    }
-    .and_then(|mut f| Disk::signed(&mut f).map(|disk| (f, disk)));
-    let (mut f, mut disk) = match opened {
-        Ok(opened) => opened,
-        Err(e) => return Err(open_failure(name, path, e, out)),
     };
+    let mut f = opened.map_err(|e| open_failure(name, path, e, out))?;
+    let mut how = How {
+        any: name == "e2freefrag" || name == "dumpe2fs" && has("f"),
+        journal: true,
+        ..How::default()
+    };
+    let open = |f: &mut File, how| {
+        let disk = Disk::open(f, how)?;
+        // The volume name is all that e2label wants.
+        if name == "tune2fs" && !modify || name == "e2freefrag" || name == "dumpe2fs" && !has("h") {
+            disk.complete(f)?;
+        }
+        Ok(disk)
+    };
+    let mut opened = open(&mut f, how);
+    let shape = [&"b", &"h", &"g", &"x"].map(|s| has(s));
+    if name == "dumpe2fs" {
+        if let Err(e) = &opened {
+            if let Some(fault) = Fault::of(e).filter(|fault| fault.is_checksum()) {
+                let mut line = format!("{name}: {fault} while trying to open ").into_bytes();
+                line.extend_from_slice(path.as_bytes());
+                line.push(b'\n');
+                io::stderr().write_all(&line)?;
+                how.unchecked = true;
+                opened = open(&mut f, how);
+                if let Ok(disk) = &opened {
+                    describe(disk, &mut f, out, path, shape)?;
+                    writeln!(out, "*** Run e2fsck now!\n")?;
+                    return Err(reported(Vec::new(), fault.1));
+                }
+            }
+        }
+    }
+    let mut disk = opened.map_err(|e| open_failure(name, path, e, out))?;
     match name {
         "tune2fs" | "e2label" => {
+            if disk.incompat() & JOURNAL_DEVICE != 0 {
+                return Err(reported(b"Cannot modify a journal device.\n".to_vec(), 1));
+            }
             if modify {
+                disk = Disk::classic(&mut f)?;
                 let before = disk.sb.clone();
                 if let Some(bytes) = label {
                     if bytes.len() > 16 {
@@ -222,7 +254,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 put32(&mut disk.sb, 48, now()?);
                 disk.commit(&mut f, &before)?;
             } else if name == "e2label" {
-                out.write_all(field(&disk.sb[120..136]))?;
+                out.write_all(&displayed(field(&disk.sb[120..136])))?;
                 writeln!(out)?;
             }
             if has("l") {
@@ -230,18 +262,74 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
             }
             Ok(())
         }
-        "dumpe2fs" => {
-            if !has("g") {
-                disk.header(out)?
-            }
-            writeln!(out)?;
-            if !has("h") {
-                disk.groups(&mut f, out, has("g"), has("x"))?
-            }
-            Ok(())
-        }
+        "dumpe2fs" => describe(&disk, &mut f, out, path, shape),
         _ => disk.fragmentation(&mut f, out, path, value(&p, "c").map(number).transpose()?),
     }
+}
+
+/// What dumpe2fs shows: the header without -g, and the groups without -h, or
+/// the bad blocks alone.
+fn describe(
+    disk: &Disk,
+    f: &mut File,
+    out: &mut impl Write,
+    path: &OsStr,
+    [blocks, short, compact, hex]: [bool; 4],
+) -> Result<()> {
+    let listed = |out: &mut dyn Write, runs: &[files::Run], between: &str| {
+        let blocks = runs.iter().flat_map(|run| run.block..run.block + run.count);
+        for (i, block) in blocks.enumerate() {
+            write!(out, "{}{block}", if i == 0 { "" } else { between })?;
+        }
+        writeln!(out)
+    };
+    let failed = |out: &mut dyn Write, e| {
+        out.flush()?;
+        writeln!(io::stderr(), "ext2fs_read_bb_inode: {} ", reason(&e))
+    };
+    if blocks {
+        return match disk.bad_blocks(f) {
+            Ok(runs) if runs.is_empty() => Ok(()),
+            Ok(runs) => listed(out, &runs, "\n"),
+            Err(e) => {
+                failed(out, e)?;
+                // That a journal has no bad blocks to show is no damage.
+                if disk.incompat() & JOURNAL_DEVICE != 0 {
+                    return Ok(());
+                }
+                Err(reported(Vec::new(), 1))
+            }
+        };
+    }
+    if compact {
+        writeln!(out)?;
+    } else {
+        disk.header(out)?;
+        disk.journal(f, out)?;
+        disk.protection(f, out, path)?;
+        if disk.incompat() & JOURNAL_DEVICE != 0 {
+            return Ok(());
+        }
+        match disk.bad_blocks(f) {
+            Ok(runs) if runs.is_empty() => writeln!(out)?,
+            Ok(runs) => {
+                write!(out, "Bad blocks: ")?;
+                listed(out, &runs, ", ")?;
+            }
+            Err(e) => failed(out, e)?,
+        }
+        if short {
+            return Ok(());
+        }
+    }
+    let Some(e) = disk.groups(f, out, compact, hex)? else {
+        return Ok(());
+    };
+    writeln!(out, "*** Run e2fsck now!\n")?;
+    let mut text = format!("dumpe2fs: {} while trying to read '", reason(&e)).into_bytes();
+    text.extend_from_slice(path.as_bytes());
+    text.extend_from_slice(b"' bitmaps\n\n");
+    Err(reported(text, Fault::of(&e).map_or(1, |fault| fault.1)))
 }
 
 fn lost_found() -> Result<()> {
@@ -271,6 +359,31 @@ fn lost_found() -> Result<()> {
 }
 fn field(data: &[u8]) -> &[u8] {
     data.split(|&v| v == 0).next().unwrap_or_default()
+}
+/// Text from the image with its control characters spelled out, so that whoever
+/// made the image does not control the terminal that shows it.
+fn spelled(text: &[u8]) -> String {
+    let mut shown = String::new();
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() {
+                shown += &crate::visible(c.encode_utf8(&mut [0; 4]).as_bytes());
+            } else {
+                shown.push(c);
+            }
+        }
+        shown += &crate::visible(chunk.invalid());
+    }
+    shown
+}
+/// The same for standard output, and the bytes as they are where that is not a
+/// terminal.
+fn displayed(text: &[u8]) -> Cow<'_, [u8]> {
+    if io::stdout().is_terminal() {
+        spelled(text).into_bytes().into()
+    } else {
+        text.into()
+    }
 }
 fn store(dest: &mut [u8], data: &[u8]) {
     dest.fill(0);
@@ -435,23 +548,31 @@ struct Disk {
     sb: Vec<u8>,
     size: usize,
     blocks: usize,
+    /// How many blocks the image has room for, whatever `blocks` claims.
+    held: usize,
     first: usize,
     per: usize,
     ipg: usize,
     table: usize,
     count: usize,
+    /// How long a descriptor is.
+    desc: usize,
+    /// Blocks in a cluster, which is what a bit of the bitmap stands for.
+    ratio: usize,
+    /// The state that metadata checksums start from.
+    seed: u32,
+    /// Whether to read on when a checksum is wrong.
+    unchecked: bool,
     /// Blocks an edit changed and has not written yet, by number. `block` and
     /// `inode` read them in place of the image.
     staged: BTreeMap<usize, Vec<u8>>,
 }
 impl Disk {
-    /// Check the signature before the layout, so a file that holds no ext2
-    /// filesystem is told apart from a damaged one.
-    fn signed(f: &mut File) -> Result<Self> {
-        if word(&read(f, 1024, 1024)?, 56) != 0xef53 {
-            return Err(Error::other(BadMagic));
-        }
-        Self::load(f)
+    /// Load an image to change it, which only a classic one can be.
+    fn classic(f: &mut File) -> Result<Self> {
+        Self::load(f).map_err(|_| {
+            Error::other("cannot change this file system: only classic ext2 is supported")
+        })
     }
     fn load(f: &mut File) -> Result<Self> {
         let sb = read(f, 1024, 1024)?;
@@ -503,11 +624,16 @@ impl Disk {
             sb,
             size,
             blocks,
+            held: layout::held(f, size, blocks)?,
             first,
             per,
             ipg,
             table,
             count,
+            desc: 32,
+            ratio: 1,
+            seed: 0,
+            unchecked: false,
             staged: BTreeMap::new(),
         })
     }
@@ -515,8 +641,12 @@ impl Disk {
         self.first + g * self.per
     }
     fn backup(&self, g: usize) -> bool {
+        // sparse_super2 names the two groups with copies.
+        if self.compat() & SPARSE_2 != 0 {
+            return g == 0 || [0x24c, 0x250].iter().any(|&at| long(&self.sb, at) == g);
+        }
         g < 2
-            || long(&self.sb, 100) & 1 == 0
+            || self.restrict() & SPARSE == 0
             || [3, 5, 7].iter().any(|p| {
                 let mut v = g;
                 while v % p == 0 {
@@ -568,4 +698,3 @@ impl Disk {
         Ok(d)
     }
 }
-mod report;

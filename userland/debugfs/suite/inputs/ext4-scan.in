@@ -1,0 +1,4 @@
+# Inode 20 is damaged, and the scan goes on behind it. The original stops
+# there without an answer.
+icheck 45 50 400
+ncheck 12 21

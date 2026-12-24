@@ -1,10 +1,11 @@
 .TH TUNE2FS 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-tune2fs \- inspect or change classic ext2 settings
+tune2fs \- show the settings of ext2, ext3, or ext4, and change those of ext2
 .SH SYNOPSIS
 .B tune2fs [OPTIONS] IMAGE
 .SH DESCRIPTION
-Use \-l to print the superblock. Use \-L NAME to set a volume name of up to
+Use \-l to print the superblock. On a terminal, control characters in its
+text are spelled out. Use \-L NAME to set a volume name of up to
 16 bytes and \-M PATH to record the last mount point. Use \-U with a UUID,
 clear, random, or time to replace the filesystem identifier.
 .PP
@@ -20,4 +21,11 @@ Use \-r BLOCKS or \-m PERCENT to reserve up to half the volume.
 The image may be a file or a block device. Changes to one that is mounted or in
 use are refused, where the reference makes them. Settings are written
 to the backup superblocks and then to the primary. Keep a separate copy
-before editing. Journal and feature conversion are unavailable.
+before editing.
+.PP
+\-l reads every filesystem of the family. Every other option changes classic ext2
+only: on a filesystem with a journal, extents, checksums, or any other feature of
+ext3 or ext4, it is refused, and the image stays as it was. Options that
+add or remove features (\-O, \-j, \-J, and \-Q), \-E, \-I, \-f, and \-o are missing and refused.
+.SH SEE ALSO
+dumpe2fs(8), e2label(8)

@@ -1,0 +1,2 @@
+{prog}: Superblock checksum does not match superblock while trying to open disk
+Couldn't find valid filesystem superblock.
