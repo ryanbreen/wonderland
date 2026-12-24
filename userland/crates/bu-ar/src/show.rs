@@ -141,6 +141,9 @@ fn extract(archive: &mut Option<File>, m: &Member, root: &Path, keep_time: bool)
 
 impl Options {
     pub(super) fn show(&self, archive: &mut Option<File>, members: &[Member]) -> Result<()> {
+        if self.op != b'x' {
+            bu_sys::stdout_ready()?;
+        }
         let show = |archive: &mut Option<File>, m: &Member| -> Result<()> {
             let name = match &m.source {
                 Source::File(path) => path.as_os_str().as_bytes(),
