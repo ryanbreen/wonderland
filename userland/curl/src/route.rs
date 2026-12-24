@@ -21,6 +21,8 @@ pub(crate) struct Proxy {
     pub(crate) port: u16,
     /// USER:PASSWORD.
     pub(crate) login: Option<Vec<u8>>,
+    /// It takes TLS first.
+    pub(crate) secure: bool,
     /// It speaks HTTP/1.0.
     pub(crate) old: bool,
     /// The login waits until the proxy asks for it, as Basic would show it.
@@ -138,12 +140,11 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
     let scheme = mark.map(|at| raw[..at].to_ascii_lowercase());
     let way = match scheme.as_deref() {
         None => way,
-        Some(b"http") => Way::Http,
+        Some(b"http" | b"https") => Way::Http,
         Some(b"socks4") => Way::Socks4 { names: false },
         Some(b"socks4a") => Way::Socks4 { names: true },
         Some(b"socks" | b"socks5") => Way::Socks5 { names: false },
         Some(b"socks5h") => Way::Socks5 { names: true },
-        Some(b"https") => return Err((7, "HTTPS proxies are unsupported")),
         Some(_) => {
             let shown = String::from_utf8_lossy(raw);
             return Err(message(
@@ -152,12 +153,15 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
             ));
         }
     };
+    let secure = scheme.as_deref() == Some(b"https");
     let rest = mark.map_or(raw, |at| &raw[at + 3..]);
     let proxy = Url::parse(&[b"http://", rest].concat());
     let proxy = proxy.map_err(|_| (5, "Could not resolve proxy: invalid name"))?;
     let after = proxy.authority.rsplit(|b| *b == b']').next();
     let port = if after.unwrap_or_default().contains(&b':') {
         proxy.port
+    } else if secure {
+        443
     } else {
         1080
     };
@@ -171,6 +175,7 @@ fn proxy(raw: &[u8], way: Way, login: Option<Vec<u8>>) -> Result<Proxy> {
         host: proxy.host,
         port,
         login: login.or(own),
+        secure,
         old: false,
         waits: false,
     })
@@ -341,5 +346,8 @@ fn proxies() {
         assert_eq!(proxy.login.as_deref(), login.map(str::as_bytes));
     }
     assert!(proxy(b"socks9://h", Way::Http, None).is_err());
-    assert!(proxy(b"https://h", Way::Http, None).is_err());
+    for (raw, port) in [("https://h", 443), ("HTTPS://h:1", 1)] {
+        let proxy = proxy(raw.as_bytes(), Way::Http, None).ok().unwrap();
+        assert!(proxy.secure && proxy.way == Way::Http && proxy.port == port);
+    }
 }

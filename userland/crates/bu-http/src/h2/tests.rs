@@ -484,3 +484,52 @@ fn requests_share_a_connection() {
 fn an_upgrade_carries_the_settings() {
     assert_eq!(upgrade_field(), "AAIAAAAAAAQAoAAAAAYAAQAA");
 }
+
+/// The reply of a proxy gives a length that means nothing for a tunnel, and a
+/// write waits for the window that the proxy gives.
+#[test]
+fn a_tunnel_carries_both_ways() {
+    let head = block(&[(":status", "200"), ("content-length", "4")]);
+    let small = [0, 4, 0, 0, 0, 3];
+    let frames = [
+        (SETTINGS, 0, 0, &small[..]),
+        (HEADERS, END_HEADERS, 1, &head),
+        (DATA, 0, 1, b"early"),
+        (WINDOW_UPDATE, 0, 1, &[0, 0, 0, 9]),
+        (DATA, END, 1, b" and late"),
+    ];
+    let mut told = Vec::new();
+    let ask = b"CONNECT h:1 HTTP/1.1\r\nHost: h:1\r\nX-Own: yes\r\n\r\n";
+    let script = Script::new(server(&frames));
+    let (mut tunnel, reply) = Tunnel::open(script, ask, &mut told).unwrap();
+    assert!(reply.status == 200 && told.starts_with(b"HTTP/2 200"));
+    tunnel.write_all(b"hello").unwrap();
+    let mut text = String::new();
+    tunnel.read_to_string(&mut text).unwrap();
+    assert_eq!(text, "early and late");
+    assert!(tunnel.write(b"x").is_err());
+    let sent = &tunnel.0.get_ref().io.get_ref().1;
+    let mut sent = &sent[PREFACE.len()..];
+    let (mut fields, mut data) = (Vec::new(), Vec::new());
+    while let Ok(next) = Frame::read(&mut sent) {
+        match next.kind {
+            HEADERS => fields = Decoder::default().decode(&next.payload).unwrap(),
+            DATA => data.push(next.payload),
+            _ => {}
+        }
+    }
+    let fields: Vec<_> = fields.iter().map(|(name, _)| &name[..]).collect();
+    assert_eq!(fields, [&b":method"[..], b":authority", b"x-own"]);
+    assert_eq!(data, [&b"hel"[..], b"lo"]);
+}
+#[test]
+fn a_target_for_a_proxy() {
+    for (target, want) in [
+        ("http://h/a?b", "/a?b"),
+        ("http://h", "/"),
+        ("/a?u=http://h/", "/a?u=http://h/"),
+        ("*", "*"),
+    ] {
+        assert_eq!(path(target.as_bytes()), want.as_bytes());
+    }
+}

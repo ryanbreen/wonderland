@@ -6,7 +6,7 @@ pub mod hpack;
 #[cfg(test)]
 mod tests;
 
-use crate::Pace;
+use crate::{Pace, Response};
 use hpack::Decoder;
 use std::{
     cell::Cell,
@@ -217,12 +217,27 @@ fn opening() -> Vec<u8> {
     out
 }
 
+/// The part of a request's target after the server, which a target for a proxy
+/// names too.
+pub fn path(target: &[u8]) -> &[u8] {
+    let Some(at) = target.windows(3).position(|part| part == b"://") else {
+        return target;
+    };
+    if target[..at].iter().any(|b| !b.is_ascii_alphanumeric()) {
+        return target;
+    }
+    let rest = &target[at + 3..];
+    let slash = rest.iter().position(|b| *b == b'/');
+    slash.map_or(b"/", |slash| &rest[slash..])
+}
+
 /// The header block for a request with the header of HTTP/1.1. The fields
-/// about one connection stay behind (section 8.2.2).
+/// about one connection stay behind (section 8.2.2), and a request for a tunnel
+/// has only the server's name (section 8.5).
 fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     let mut lines = request.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_end);
     let mut words = lines.next()?.split(|b| *b == b' ');
-    let (verb, path) = (words.next()?, words.next()?);
+    let (verb, target) = (words.next()?, words.next()?);
     let mut fields = Vec::new();
     let mut authority = None;
     for line in lines.take_while(|line| !line.is_empty()) {
@@ -238,12 +253,17 @@ fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     }
     let mut block = Vec::new();
     let scheme: &[u8] = if secure { b"https" } else { b"http" };
+    let tunnel = verb == b"CONNECT";
     hpack::encode(&mut block, b":method", verb);
-    hpack::encode(&mut block, b":scheme", scheme);
-    if let Some(authority) = authority {
+    if !tunnel {
+        hpack::encode(&mut block, b":scheme", scheme);
+    }
+    if let Some(authority) = if tunnel { Some(target) } else { authority } {
         hpack::encode(&mut block, b":authority", authority);
     }
-    hpack::encode(&mut block, b":path", path);
+    if !tunnel {
+        hpack::encode(&mut block, b":path", path(target));
+    }
     for (name, value) in fields {
         hpack::encode(&mut block, &name, value);
     }
@@ -305,6 +325,8 @@ pub struct Exchange<S: Read> {
     rest: Option<Rest>,
     /// The reply has no body, whatever length it gives.
     bare: bool,
+    /// The request is for a tunnel, so success has no length.
+    tunnel: bool,
     /// The bytes that content-length still promises.
     expected: Option<u64>,
     idle: usize,
@@ -347,6 +369,7 @@ impl<S: Read + Write> Exchange<S> {
         self.idle = 0;
         headers(&mut out, self.id, &block, !body);
         self.bare = request.starts_with(b"HEAD ");
+        self.tunnel = request.starts_with(b"CONNECT ");
         self.sent = !body;
         self.push(&out)
     }
@@ -379,6 +402,7 @@ impl<S: Read + Write> Exchange<S> {
             replied: false,
             rest: None,
             bare: head,
+            tunnel: false,
             expected: None,
             idle: 0,
             out: Vec::new(),
@@ -703,7 +727,7 @@ impl<S: Read + Write> Exchange<S> {
         self.idle = 0;
         self.replied = true;
         self.bare |= status == b"304" || status == b"204";
-        if !self.bare {
+        if !(self.bare || self.tunnel && status.starts_with(b"2")) {
             self.expected = length;
         }
         self.end(ended)
@@ -743,5 +767,40 @@ impl<S: Read + Write> Read for Exchange<S> {
         let n = (&self.out[self.at..]).read(buf)?;
         self.at += n;
         Ok(n)
+    }
+}
+
+/// A tunnel through a proxy that speaks HTTP/2: the two sides of one stream
+/// (section 8.5).
+pub struct Tunnel<S: Read>(BufReader<Exchange<S>>);
+impl<S: Read + Write> Tunnel<S> {
+    /// Ask for a tunnel with a CONNECT request of HTTP/1.1. The header of the
+    /// reply goes to `head`, and the tunnel is open if its status is a success.
+    pub fn open(stream: S, request: &[u8], head: &mut Vec<u8>) -> io::Result<(Self, Response)> {
+        let mut exchange = Exchange::new(stream, Rc::default());
+        exchange.ask(request, true, true)?;
+        let mut input = BufReader::new(exchange);
+        let reply = Response::read_two(&mut input, true, head)?;
+        Ok((Self(input), reply))
+    }
+}
+impl<S: Read + Write> Read for Tunnel<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+impl<S: Read + Write> Write for Tunnel<S> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let exchange = self.0.get_mut();
+        while !data.is_empty() && !exchange.ended && exchange.room() == 0 {
+            exchange.step(false)?;
+        }
+        if exchange.ended {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        exchange.part(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

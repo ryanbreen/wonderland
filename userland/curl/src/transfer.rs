@@ -251,7 +251,9 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {
             *error = timed(*error, &info);
-            if error.0 != 0 && !error.1.is_empty() && !info.ended {
+            // The reference tells no reason for this one.
+            let told = !error.1.is_empty() && error.1 != connect::LOST.1;
+            if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);
             }
             if let Some(id) = info.connection.filter(|_| !info.ended) {
@@ -760,8 +762,9 @@ impl Try<'_, '_> {
                     self.info.connection = Some(line.id);
                     let word = address::word(url.scheme);
                     let host = String::from_utf8_lossy(&line.name);
+                    let kind = if self.info.proxied { "proxy" } else { "host" };
                     trace::info(&format!(
-                        "Re-using existing {word}: connection with host {host}"
+                        "Re-using existing {word}: connection with {kind} {host}"
                     ));
                     line
                 }
