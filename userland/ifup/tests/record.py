@@ -152,6 +152,22 @@ class Record(unittest.TestCase):
         (self.work / "state/ifstate").write_text("t0=t0\n")
         self.assertEqual(self.go(IFQUERY, text, "--state"), (1, said))
 
+    def test_a_state_that_cannot_be_read(self):
+        """Only an interface that it may concern stays up."""
+        text = "iface t0 inet manual\niface other inet manual\n"
+        record = self.work / "state"
+        for unread, args, status in (("other", ["t0"], 0), ("other", ["-X", "other", "-a"], 0), ("other", ["-a"], 1),
+                                     ("t0.5", ["-X", "t0.5", "t0"], 0), ("t0.5", ["t0"], 1)):
+            with self.subTest(unread=unread, args=args):
+                (record / "ifstate").write_text(f"t0=t0\n{unread}={unread}\n")
+                (record / "ifstate.t0").write_text("t0\n")
+                (record / f"ifstate.{unread}").mkdir()
+                got, out = self.go(IFDOWN, text, *args)
+                self.assertEqual(got, status, out)
+                self.assertEqual(f"ifstate.{unread}" in out, status == 1, out)
+                self.assertEqual("t0=t0" in self.state(), args == ["t0"] and status == 1)
+                (record / f"ifstate.{unread}").rmdir()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -57,8 +57,8 @@ const ORIGINAL: &str = "original-";
 const REPLACEMENT: &str = "replacement-";
 /// A saved file that is not whole yet.
 const PARTIAL: &str = "saving";
-/// A lock file that is being replaced.
-const STALE: &str = "stale-lock";
+/// A lock file that is being replaced, before its name.
+const STALE: &str = "stale-";
 const PID: &str = "pid";
 const EDITING: &str = "editing";
 const PENDING: &str = "publishing";
@@ -256,21 +256,46 @@ fn take(dir: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), U
 
 /// Put a link to the PID file in the place of a stale lock. Another program can
 /// do the same since `held` looked, and an unlink would then remove its lock. So
-/// this exchanges the two names and looks at what was there. A live lock goes back.
+/// this exchanges the two names and looks at what was there. A live lock goes back,
+/// after the loss of this process too, so the file here has the name of its lock.
 fn supplant(dir: &Path, path: &Path) -> Result<()> {
-    let old = dir.join(STALE);
-    let swap = || bu_sys::storage::exchange(&old, path);
-    fs::hard_link(dir.join(PID), &old).map_err(failure)?;
-    let taken = swap()
+    let old = displaced(dir, path);
+    let marker = dir.join(PID);
+    fs::hard_link(&marker, &old).map_err(failure)?;
+    let taken = bu_sys::storage::exchange(&old, path)
         .map_err(|e| format!("cannot replace lock {}: {}", path.display(), failure(e)))
-        .and_then(|()| {
-            held(&old, path).inspect_err(|_| {
-                // Without a file there, its program has let go of the lock already.
-                let _ = swap();
-            })
-        });
+        .and_then(|()| held(&old, path));
+    if taken.is_err() {
+        let marker = fs::symlink_metadata(marker).map_err(failure)?;
+        give_back(dir, path, &marker, &mut no_hook)?;
+    }
     fs::remove_file(&old).map_err(failure)?;
     taken
+}
+
+/// Where the lock file at `path` is while it is being replaced.
+fn displaced(dir: &Path, path: &Path) -> PathBuf {
+    let mut name = OsString::from(STALE);
+    name.push(path.file_name().unwrap_or_default());
+    dir.join(name)
+}
+
+/// Put a displaced lock back in the place of the PID file, unless its program is
+/// gone. When another file is there, or none, that program has let go of the lock
+/// already. The answer is whether the lock is back.
+fn give_back(dir: &Path, path: &Path, marker: &fs::Metadata, hook: Hook) -> Result<bool> {
+    let old = displaced(dir, path);
+    if lookup(&old, hook)?.is_none()
+        || linked(&old, marker, hook)?
+        || held(&old, path).is_ok()
+        || !linked(path, marker, hook)?
+    {
+        return Ok(false);
+    }
+    hook("rename")
+        .and_then(|()| bu_sys::storage::exchange(&old, path))
+        .map_err(failure)?;
+    Ok(true)
 }
 
 /// Fails unless the lock is that of a process that is gone. A file that names
@@ -339,6 +364,10 @@ pub fn begin(root: &Path, writes: &[(&str, u32, Vec<u8>, Vec<u8>)], hook: Hook) 
     let mut tables = Vec::new();
     for (name, mode) in TABLES {
         let new = writes.iter().find(|w| w.0 == name).map(|w| w.2.clone());
+        // Neither a commit nor a recovery would read it back.
+        if new.as_ref().is_some_and(|new| new.len() as u64 > MAX_DATABASE) {
+            return Err(format!("{name} would exceed 1 MiB"));
+        }
         if RANGES.contains(&name) && new.is_none() {
             continue;
         }
@@ -452,7 +481,10 @@ fn restore(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
 fn unused(root: &Path, dir: &Path, names: &[OsString], hook: Hook) -> Result<()> {
     let locked = holds_locks(root, dir, hook)?;
     // Any other file came after the locks.
-    if !locked && names.iter().any(|name| name != EDITING && name != PID && name != STALE) {
+    let early = |name: &&OsString| {
+        *name == EDITING || *name == PID || name.as_encoded_bytes().starts_with(STALE.as_bytes())
+    };
+    if !locked && !names.iter().all(|name| early(&name)) {
         return Err(UNLOCKED.into());
     }
     let any = |kind: &str| {
@@ -493,7 +525,7 @@ fn discard(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     if let Some(marker) = lookup(&dir.join(PID), hook)? {
         for name in LOCKS {
             let path = etc.join(name);
-            if linked(&path, &marker, hook)? {
+            if !give_back(dir, &path, &marker, hook)? && linked(&path, &marker, hook)? {
                 unlink(&path, hook)?
             }
         }
@@ -638,11 +670,34 @@ mod tests {
         let why = supplant(&dir, &path).unwrap_err();
         assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
         assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
-        assert!(!dir.join(STALE).exists());
+        assert!(!displaced(&dir, &path).exists());
         fs::write(&path, "2147483646").unwrap();
         supplant(&dir, &path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"own");
-        assert!(!dir.join(STALE).exists());
+        assert!(!displaced(&dir, &path).exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The loss of the writer between the two exchanges leaves the live lock of
+    /// another program in the journal.
+    #[test]
+    fn a_displaced_lock_goes_back_after_the_loss_of_the_writer() {
+        let root = std::env::temp_dir().join(format!("bu-accounts-lost-{}", std::process::id()));
+        let (etc, dir) = (root.join("etc"), root.join("etc/.account-edit-2147483646"));
+        for (holder, kept) in [("1", true), ("2147483645", false)] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(EDITING), "").unwrap();
+            fs::write(dir.join(PID), "2147483646").unwrap();
+            // The first lock is taken, and the second was being taken.
+            for name in &LOCKS[..2] {
+                fs::hard_link(dir.join(PID), etc.join(name)).unwrap();
+            }
+            fs::write(displaced(&dir, &etc.join(LOCKS[1])), holder).unwrap();
+            reclaim(&root, &mut no_hook).unwrap();
+            assert!(!dir.exists() && !etc.join(LOCKS[0]).exists());
+            let lock = fs::read(etc.join(LOCKS[1]));
+            assert_eq!(lock.is_ok_and(|text| text == b"1"), kept);
+            fs::remove_dir_all(&root).unwrap();
+        }
     }
 }

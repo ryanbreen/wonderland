@@ -664,19 +664,26 @@ impl Runner<'_> {
         fs::write(&temporary, new)?;
         fs::rename(temporary, path)
     }
-    /// The interfaces in the record, the latest first. None after a message when
-    /// it cannot be read.
-    pub fn configured(&self) -> Option<Vec<Vec<u8>>> {
+    /// The interfaces in the list, the latest first. The file of its own says of
+    /// each whether it is configured. None after a message when the list cannot
+    /// be read.
+    pub fn listed(&self) -> Option<Vec<Vec<u8>>> {
         let data = self.recorded(self.dir.join("ifstate"))?;
         let lines = data.split(|b| *b == b'\n').rev();
         let pairs = lines.filter_map(|l| l.iter().position(|b| *b == b'=').map(|at| &l[..at]));
-        let mut found = Vec::new();
-        for dev in pairs.filter(|dev| plain(dev)) {
-            if first(&self.recorded(self.marker(dev))?).is_some() {
-                found.push(dev.to_vec());
-            }
-        }
-        Some(found)
+        let plain = pairs.filter(|dev| plain(dev));
+        Some(plain.map(<[u8]>::to_vec).collect())
+    }
+    /// Those that are configured. None after a message when that is not known.
+    pub fn configured(&self) -> Option<Vec<Vec<u8>>> {
+        let mut found = self.listed()?;
+        let mut known = true;
+        found.retain(|dev| {
+            let state = self.recorded(self.marker(dev));
+            known &= state.is_some();
+            state.is_some_and(|data| first(&data).is_some())
+        });
+        known.then_some(found)
     }
 
     fn defined(&self, logical: &[u8]) -> bool {
@@ -844,16 +851,21 @@ impl Runner<'_> {
         }
         if !self.up {
             // The VLANs on a device go down before it.
-            let Some(others) = self.configured() else {
+            let Some(others) = self.listed() else {
                 return false;
             };
             for child in others {
                 let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
-                if self.excludes(&child) || stays.any(|p| glob(p, &child)) {
+                if self.excludes(&child)
+                    || stays.any(|p| glob(p, &child))
+                    || vlan(&child, &self.net.root).is_none_or(|v| v.0 != dev)
+                {
                     continue;
                 }
-                let known = self.state(&child).is_some_and(|l| self.defined(&l));
-                if known && vlan(&child, &self.net.root).is_some_and(|v| v.0 == dev) {
+                let Some(state) = self.recorded(self.marker(&child)) else {
+                    return false;
+                };
+                if first(&state).is_some_and(|logical| self.defined(&logical)) {
                     self.interface(&child, None, false);
                 }
             }
