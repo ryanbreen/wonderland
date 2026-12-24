@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "config",
+      "kind": "file",
+      "mode": "0600",
+      "text": "rotate 1\nsize 3\n\"a\" {\n}\n\"b\" {\n}\n\"c\" {\n size 1k\n maxsize 3\n}\n\"d\" {\n size 0\n notifempty\n}\n"
+    },
+    {
+      "path": "a",
+      "kind": "file",
+      "mode": "0600",
+      "text": "ab\n"
+    },
+    {
+      "path": "b",
+      "kind": "file",
+      "mode": "0600",
+      "text": "a\n"
+    },
+    {
+      "path": "c",
+      "kind": "file",
+      "mode": "0600",
+      "text": "abcd\n"
+    },
+    {
+      "path": "d",
+      "kind": "file",
+      "mode": "0600",
+      "text": ""
+    }
+  ]
+}

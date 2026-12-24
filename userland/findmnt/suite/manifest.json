@@ -66,7 +66,619 @@
       "fixture": "disk",
       "source": "gnu"
     },
-    {"id": "unreadable", "argv": ["-F", "missing"], "source": "gnu"},
-    {"id": "unknown-column", "argv": ["-F", "mountinfo", "-o", "TARGET,BOGUS"], "fixture": "disk", "source": "gnu"}
+    {
+      "id": "unreadable",
+      "argv": [
+        "-F",
+        "missing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-column",
+      "argv": [
+        "-F",
+        "mountinfo",
+        "-o",
+        "TARGET,BOGUS"
+      ],
+      "fixture": "disk",
+      "source": "gnu"
+    },
+    {
+      "id": "ordered-tree",
+      "argv": [
+        "-F",
+        "mounts"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "json",
+      "argv": [
+        "-F",
+        "mounts",
+        "-J"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "json-list",
+      "argv": [
+        "-F",
+        "mounts",
+        "-Jl",
+        "-o",
+        "ID,PARENT,MAJ:MIN,TARGET,PROPAGATION,LABEL"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "pairs",
+      "argv": [
+        "-F",
+        "mounts",
+        "-P"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "-F",
+        "mounts",
+        "-r"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "raw-tree",
+      "argv": [
+        "-F",
+        "mounts",
+        "--tree",
+        "-r",
+        "-o",
+        "SOURCE,TARGET"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "shell-names",
+      "argv": [
+        "-F",
+        "mounts",
+        "-Py",
+        "-o",
+        "MAJ:MIN,FS-OPTIONS,VFS-OPTIONS"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "c-locale",
+      "argv": [
+        "-F",
+        "mounts"
+      ],
+      "source": "gnu",
+      "fixture": "tables",
+      "env": {
+        "LC_ALL": "C"
+      }
+    },
+    {
+      "id": "ascii",
+      "argv": [
+        "-F",
+        "mounts",
+        "-a"
+      ],
+      "source": "gnu",
+      "fixture": "tables",
+      "env": {
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
+      "id": "utf8",
+      "argv": [
+        "-F",
+        "mounts"
+      ],
+      "source": "gnu",
+      "fixture": "tables",
+      "env": {
+        "LC_ALL": "C.UTF-8"
+      }
+    },
+    {
+      "id": "numbers",
+      "argv": [
+        "-F",
+        "mounts",
+        "-n",
+        "-o",
+        "MAJ:MIN,ID,PARENT,TARGET"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "added-column",
+      "argv": [
+        "-F",
+        "mounts",
+        "-o",
+        "+ID"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "no-root",
+      "argv": [
+        "-F",
+        "mounts",
+        "-v"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "tree-list",
+      "argv": [
+        "-F",
+        "mounts",
+        "-l",
+        "--tree"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "submounts",
+      "argv": [
+        "-F",
+        "mounts",
+        "-R",
+        "/srv"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "submounts-list",
+      "argv": [
+        "-F",
+        "mounts",
+        "-lR",
+        "-S",
+        "/dev/sda3"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "submounts-types",
+      "argv": [
+        "-F",
+        "mounts",
+        "-R",
+        "-t",
+        "tmpfs"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "invert",
+      "argv": [
+        "-F",
+        "mounts",
+        "-i",
+        "-t",
+        "ext4"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "invert-both",
+      "argv": [
+        "-F",
+        "mounts",
+        "-i",
+        "-t",
+        "ext4",
+        "-O",
+        "ro"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "invert-source",
+      "argv": [
+        "-F",
+        "mounts",
+        "-i",
+        "-S",
+        "over"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "options",
+      "argv": [
+        "-F",
+        "mounts",
+        "-O",
+        "+nosuid,size"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "options-without",
+      "argv": [
+        "-F",
+        "mounts",
+        "-O",
+        "nosize"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "options-value",
+      "argv": [
+        "-F",
+        "mounts",
+        "-O",
+        "size=1024k"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "options-negated-no",
+      "argv": [
+        "-F",
+        "mounts",
+        "-O",
+        "nonosuid"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "options-none",
+      "argv": [
+        "-F",
+        "mounts",
+        "-O",
+        "nothing=1,ro,rw"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "real",
+      "argv": [
+        "-F",
+        "mounts",
+        "--real"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "pseudo",
+      "argv": [
+        "-F",
+        "mounts",
+        "--pseudo"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "shadowed",
+      "argv": [
+        "-F",
+        "mounts",
+        "--shadowed"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "unique",
+      "argv": [
+        "-F",
+        "mounts",
+        "-U"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "id",
+      "argv": [
+        "-F",
+        "mounts",
+        "--id",
+        "26"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "backward-list",
+      "argv": [
+        "-F",
+        "mounts",
+        "-d",
+        "backward",
+        "-l"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "backward-first",
+      "argv": [
+        "-F",
+        "mounts",
+        "-d",
+        "backward",
+        "-f",
+        "/srv"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "direction",
+      "argv": [
+        "-F",
+        "mounts",
+        "-d",
+        "up"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "first",
+      "argv": [
+        "-F",
+        "mounts",
+        "-f",
+        "-t",
+        "tmpfs"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "source",
+      "argv": [
+        "-F",
+        "mounts",
+        "/dev/sda3"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "both",
+      "argv": [
+        "-F",
+        "mounts",
+        "/dev/sda3",
+        "/srv"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "device-number",
+      "argv": [
+        "-F",
+        "mounts",
+        "-S",
+        "8:3"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "both-wrong",
+      "argv": [
+        "-F",
+        "mounts",
+        "/dev/sda3",
+        "/absent"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "label-absent",
+      "argv": [
+        "-F",
+        "mounts",
+        "LABEL=absent"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "mtab",
+      "argv": [
+        "-F",
+        "mounts",
+        "-m"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "list-empty",
+      "argv": [
+        "-F",
+        "mounts",
+        "-l",
+        "-t",
+        "btrfs"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "json-empty",
+      "argv": [
+        "-F",
+        "mounts",
+        "-J",
+        "-t",
+        "btrfs"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "fstab",
+      "argv": [
+        "-F",
+        "fstab"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "fstab-tags",
+      "argv": [
+        "-F",
+        "fstab",
+        "-o",
+        "TARGET,LABEL,UUID,PASSNO,VFS-OPTIONS,FS-OPTIONS"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "fstab-label",
+      "argv": [
+        "-s",
+        "-F",
+        "fstab",
+        "LABEL=home"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "fstab-json",
+      "argv": [
+        "-s",
+        "-F",
+        "fstab",
+        "-J",
+        "-t",
+        "swap,nfs"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "empty-table",
+      "argv": [
+        "-F",
+        "nothing",
+        "-J"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "exclusive",
+      "argv": [
+        "-F",
+        "mounts",
+        "-J",
+        "-P"
+      ],
+      "source": "manual",
+      "fixture": "tables"
+    },
+    {
+      "id": "exclusive-kinds",
+      "argv": [
+        "-F",
+        "mounts",
+        "--real",
+        "--pseudo"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "operand-and-source",
+      "argv": [
+        "-F",
+        "mounts",
+        "-S",
+        "over",
+        "/srv"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "empty-column",
+      "argv": [
+        "-F",
+        "mounts",
+        "-o",
+        ""
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "stacked-target",
+      "argv": [
+        "-F",
+        "mounts",
+        "-T",
+        "/srv",
+        "-n",
+        "-o",
+        "ID,SOURCE,TARGET"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "invert-directory",
+      "argv": [
+        "-F",
+        "mounts",
+        "-i",
+        "/srv/deep dir"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    }
   ]
 }

@@ -1,0 +1,8 @@
+[
+  {"type":"file","name":"below","contents":[
+    {"type":"directory","name":"first","target":"../target"},
+    {"type":"link","name":"last","target":"../target"}
+  ]}
+,
+  {"type":"report","directories":3,"files":0}
+]

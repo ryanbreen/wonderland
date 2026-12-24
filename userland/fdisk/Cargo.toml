@@ -11,6 +11,7 @@ bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-probe = { path = "../crates/bu-probe" }
 bu-part = { path = "../crates/bu-part" }
+bu-uuid = { path = "../crates/bu-uuid" }
 sfdisk = { path = "../sfdisk" }
 
 [lints]

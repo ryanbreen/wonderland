@@ -1,0 +1,7 @@
+MAJ_MIN="8:2" FS_OPTIONS="rw,errors=remount-ro" VFS_OPTIONS="rw,relatime"
+MAJ_MIN="0:20" FS_OPTIONS="rw" VFS_OPTIONS="rw,nosuid,nodev,noexec"
+MAJ_MIN="0:21" FS_OPTIONS="rw,size=1024k" VFS_OPTIONS="rw,nosuid"
+MAJ_MIN="8:3" FS_OPTIONS="rw" VFS_OPTIONS="ro"
+MAJ_MIN="8:3" FS_OPTIONS="rw,data=ordered" VFS_OPTIONS="rw"
+MAJ_MIN="0:30" FS_OPTIONS="rw" VFS_OPTIONS="rw"
+MAJ_MIN="0:31" FS_OPTIONS="rw,vers=4.2" VFS_OPTIONS="rw"
