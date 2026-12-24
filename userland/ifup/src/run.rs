@@ -4,6 +4,7 @@ use crate::{
     methods::{complete, vlan, Action, Client, Job, Native},
 };
 use bu_netcfg::{glob, optional, prefix, Net, Result};
+use bu_sys::process::flock;
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -18,6 +19,9 @@ use std::{
 
 /// The variables that tell a nested call which interfaces are in progress.
 const HELD: &str = "IFUPDOWN_";
+/// LOCK_EX of flock(2), which waits for its turn, and LOCK_NB, which doesn't.
+const EXCLUSIVE: i32 = 2;
+const AT_ONCE: i32 = 4;
 
 pub struct Runner<'a> {
     pub net: &'a mut Net,
@@ -491,13 +495,12 @@ impl Runner<'_> {
                 ])
             })
             .ok()?;
-        use bu_sys::process::{flock, LOCK_EX, LOCK_NB};
-        if flock(file.as_fd(), LOCK_EX | LOCK_NB).is_ok() {
+        if flock(file.as_fd(), EXCLUSIVE | AT_ONCE).is_ok() {
             return Some(file);
         }
         self.say(&[b"waiting for lock on ", name]);
         loop {
-            match flock(file.as_fd(), LOCK_EX) {
+            match flock(file.as_fd(), EXCLUSIVE) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     self.say(&[b"failed to lock ", name, b": ", reason(&e).as_bytes()]);
@@ -515,7 +518,7 @@ impl Runner<'_> {
             .truncate(false)
             .write(true)
             .open(self.dir.join(".ifstate.lock"))?;
-        bu_sys::process::flock(lock.as_fd(), bu_sys::process::LOCK_EX)?;
+        flock(lock.as_fd(), EXCLUSIVE)?;
         let path = self.dir.join("ifstate");
         let old = optional(&path)?;
         let mut new = Vec::new();
