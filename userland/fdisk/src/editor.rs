@@ -674,11 +674,19 @@ impl<'a, W: Write> Editor<'a, W> {
             None,
             change::Plan::Replace(None),
             self.path,
-            io::BufReader::new(file),
-            &mut Vec::new(),
+            &mut io::BufReader::new(file),
+            change::Talk {
+                out: &mut io::sink(),
+                quiet: true,
+                terminal: false,
+            },
         );
-        match done {
-            Ok(table) => self.table = table,
+        match done.map(|done| done.and_then(|d| d.table)) {
+            Ok(Some(table)) => self.table = table,
+            Ok(None) => {
+                let text = format!("Failed to apply script {name}: it makes no partition table");
+                return self.refuse(&text);
+            }
             Err(e) => return self.refuse(&format!("Failed to apply script {name}: {e}")),
         }
         let mut text = change::created(&self.table);
@@ -845,6 +853,9 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     fn write(&mut self) -> Result<u8> {
+        // A table that cannot be written must not cost a file system its
+        // signature.
+        self.table.check(self.file)?;
         if self.tty.0.is_some() {
             for s in &self.stale {
                 bu_probe::erase(self.file, s)?

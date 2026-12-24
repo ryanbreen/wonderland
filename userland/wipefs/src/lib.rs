@@ -103,6 +103,8 @@ fn back_up(
         .create(true)
         .truncate(true)
         .mode(0o600)
+        // The name can be guessed, so somebody may have put a link there.
+        .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
         .open(&path);
     file.and_then(|mut f| f.write_all(&sig.bytes))
         .map_err(|e| (path.into_os_string(), e))

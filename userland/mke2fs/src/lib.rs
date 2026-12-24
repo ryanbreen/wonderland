@@ -285,7 +285,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     };
     let absent = matches!(std::fs::symlink_metadata(image),
         Err(e) if e.kind() == io::ErrorKind::NotFound);
-    if absent && !dry {
+    if absent {
         if asked.is_none() {
             let line = [
                 b"The file ".as_slice(),
@@ -293,6 +293,15 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 b" does not exist and no size was specified.\n",
             ];
             io::stderr().write_all(&line.concat())?;
+            return Ok(1);
+        }
+        if dry {
+            // The reference makes no file for a trial either, and then has
+            // nothing to look at (case dry-absent).
+            writeln!(
+                io::stderr(),
+                "{name}: No such file or directory while trying to determine hardware sector size"
+            )?;
             return Ok(1);
         }
         std::fs::OpenOptions::new()

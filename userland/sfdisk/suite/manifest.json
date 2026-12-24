@@ -354,6 +354,205 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "append-label",
+      "argv": [
+        "-a",
+        "-X",
+        "dos",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-headers",
+      "argv": [
+        "-X",
+        "gpt",
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-none",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-quit",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-write",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-abort",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "append-full",
+      "argv": [
+        "-a",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "quit-table",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "quit-none",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "write-label",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "id-alone",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "label-option-alone",
+      "argv": [
+        "-X",
+        "gpt",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-none",
+      "argv": [
+        "-N",
+        "1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-beyond",
+      "argv": [
+        "-N",
+        "9",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-new",
+      "argv": [
+        "-N",
+        "2",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "one-over-append",
+      "argv": [
+        "-N",
+        "1",
+        "-a",
+        "-q",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

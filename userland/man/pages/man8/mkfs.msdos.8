@@ -5,7 +5,8 @@ mkfs.msdos \- format an image with a FAT filesystem
 .B mkfs.msdos [\-F BITS] [\-n NAME] [\-s SECTORS] [\-i HEX] IMAGE [KIB]
 .SH DESCRIPTION
 This spelling invokes the mkfs.fat formatter. Supply a block device
-or an existing image file. One that is mounted or in use is refused. Formatting replaces filesystem metadata and can destroy access to
+or an existing image file. One that is mounted or in use is refused,
+and so is a disk with partitions unless \-I is given. Formatting replaces filesystem metadata and can destroy access to
 existing files. KIB limits the volume size in units of 1024 bytes.
 .PP
 \-F chooses 12, 16, or 32 bits per FAT entry. \-s sets the number of

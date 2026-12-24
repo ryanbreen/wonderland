@@ -40,6 +40,16 @@ pub fn is_partition(root: &Path, major: u64, minor: u64) -> bool {
     sysfs(root, major, minor).join("partition").exists()
 }
 
+/// Whether the kernel has partitions or mappings (of RAID or LVM) on this
+/// device.
+pub fn is_divided(root: &Path, major: u64, minor: u64) -> bool {
+    let dir = sysfs(root, major, minor);
+    let any = |dir: &Path, wanted: &dyn Fn(&Path) -> bool| {
+        std::fs::read_dir(dir).is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| wanted(&e.path()))))
+    };
+    any(&dir, &|p| p.join("partition").exists()) || any(&dir.join("holders"), &|_| true)
+}
+
 /// The table entry of the partition with this device number, or `None` when
 /// it is not a partition or its table cannot be read.
 pub fn entry(root: &Path, major: u64, minor: u64) -> Option<Entry> {
@@ -135,6 +145,21 @@ fn read(disk: &mut (impl Read + Seek), n: u64, sector: u64) -> io::Result<Option
     Ok(Some(found))
 }
 
+#[test]
+fn disks_with_partitions_or_mappings() {
+    let root = std::env::temp_dir().join(format!("divided-{}", std::process::id()));
+    let dir = |n| sysfs(&root, 8, n);
+    for n in 0..3 {
+        std::fs::create_dir_all(dir(n).join("holders")).unwrap();
+        std::fs::create_dir(dir(n).join("queue")).unwrap();
+    }
+    std::fs::create_dir(dir(0).join("sda1")).unwrap();
+    std::fs::write(dir(0).join("sda1/partition"), "1\n").unwrap();
+    std::fs::create_dir(dir(1).join("holders/dm-0")).unwrap();
+    let found: Vec<_> = (0..4).map(|n| is_divided(&root, 8, n)).collect();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found, [true, true, false, false]);
+}
 #[test]
 fn entries_of_both_tables() {
     let mut disk = vec![0; 40 * 512];

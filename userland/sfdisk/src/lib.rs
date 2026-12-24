@@ -8,7 +8,7 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-const HELP: &str = "Usage: sfdisk [OPTIONS] DISK [[-N] PARTITION]
+const HELP: &str = "Usage: sfdisk [OPTIONS] DISK
        sfdisk COMMAND DISK [PARTITION [VALUE]]
 Read a sector-based partition script from standard input. DISK is a block
 device or an image file.
@@ -38,10 +38,11 @@ Options:
       --no-tell-kernel  Do not have the kernel read the new table
   -o, --output LIST     Show these columns with -l, or +NAME for one more
   -q, --quiet           Omit progress messages
-  -X, --label TYPE      Create a dos or gpt table
+  -X, --label TYPE      Create a dos or gpt table if the script names none
   -h, --help            Show this guide
   -v, --version         Show the package version
-Use label: dos or label: gpt before the partition lines.
+Use label: dos or label: gpt before the partition lines. The end of the script,
+write, or quit ends it, and abort leaves the disk alone.
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("activate", Some('A'), Arg::Flag),
@@ -207,11 +208,15 @@ pub fn whole(t: &Table, start: usize, last: usize) -> usize {
 /// The first and last sector that a new partition gets by default: those of the
 /// first free area, or of the largest one on a GPT disk.
 pub fn space(t: &Table) -> Result<(usize, usize)> {
+    space_for(t, 1)
+}
+/// The same, where the first free area must hold `size` sectors.
+fn space_for(t: &Table, size: usize) -> Result<(usize, usize)> {
     let gaps = gaps(t);
     let best = if t.gpt {
         gaps.iter().rev().max_by_key(|(_, n)| *n)
     } else {
-        gaps.first()
+        gaps.iter().find(|(_, n)| *n >= size)
     };
     let &(start, n) = best.ok_or_else(|| Error::other("no free sectors available"))?;
     Ok((start, start + n - 1))
@@ -346,7 +351,7 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
     p.start = match (start, &was) {
         (Some(n), _) => n,
         (None, Some(was)) => was.start,
-        _ => space(t)?.0,
+        _ => space_for(t, size.unwrap_or(1))?.0,
     };
     let end = t
         .parts()
@@ -355,6 +360,9 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
         .unwrap_or(t.last.saturating_add(1));
     p.size = match size {
         Some(size) => size,
+        // A partition that is there may end off the grain, as one that takes
+        // the last sectors does, and must not shrink.
+        None if fill && was.is_some() => end.saturating_sub(p.start),
         None if fill => whole(t, p.start, end - 1),
         None => p.size,
     };
@@ -777,7 +785,7 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
 }
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut mode = change::Mode::default();
-    let mut plan = change::Plan::Replace(None);
+    let (mut append, mut one, mut label) = (false, None, None);
     let mut action = "";
     let mut view = View::default();
     for o in &p.options {
@@ -789,11 +797,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             "no-tell-kernel" => mode.silent = true,
             "bytes" => view.bytes = true,
             "output" => view.output = o.value,
-            "append" => plan = change::Plan::Append,
+            "append" => append = true,
             "partno" => {
                 let value = o.value.unwrap_or_default();
                 match value.to_str().and_then(|s| s.parse().ok()) {
-                    Some(n) if n > 0 => plan = change::Plan::One(n),
+                    Some(n) if n > 0 => one = Some(n),
                     _ => {
                         let text: &[&[u8]] = &[
                             b"failed to parse partition number: '",
@@ -807,15 +815,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             }
             "label" => {
                 let value = o.value.unwrap_or_default();
-                let gpt = match value.as_bytes() {
-                    b"gpt" => true,
-                    b"dos" | b"mbr" => false,
+                label = match value.as_bytes() {
+                    b"gpt" => Some(true),
+                    b"dos" | b"mbr" => Some(false),
                     _ => {
                         report(name, &[b"unsupported label '", value.as_bytes(), b"'"])?;
                         return Ok(1);
                     }
-                };
-                plan = change::Plan::Replace(Some(gpt))
+                }
             }
             other if action.is_empty() || action == other => action = other,
             _ => return Err(Error::other("only one command may be given")),
@@ -823,9 +830,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     }
     match action {
         "list-types" => {
-            let gpt = matches!(plan, change::Plan::Replace(Some(true)));
             writeln!(out, "Id  Name\n")?;
-            for (code, name) in bu_part::types::table(gpt) {
+            for (code, name) in bu_part::types::table(label == Some(true)) {
                 writeln!(out, "{code:>2}  {name}")?;
             }
             return Ok(0);
@@ -854,6 +860,21 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         return Err(Error::other("unexpected arguments"));
     }
     if action.is_empty() {
+        // A label is for a table that the script makes, so it changes nothing
+        // for one that stays, in whatever order the options come.
+        let plan = match one {
+            Some(n) => change::Plan::One(n),
+            None if append => change::Plan::Append,
+            None => change::Plan::Replace(label),
+        };
+        if let Some(n) = one {
+            let Some(mut f) = open(name, path, false)? else {
+                return Ok(1);
+            };
+            if !change::changeable(name, path, Table::load(&mut f)?.as_ref(), n)? {
+                return Ok(1);
+            }
+        }
         let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
             return Ok(1);
         };

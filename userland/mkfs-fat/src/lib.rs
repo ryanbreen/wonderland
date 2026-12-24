@@ -14,6 +14,7 @@ Format a block device or an image file with two FAT copies and 512-byte sectors.
   -n LABEL    Set the volume name (up to 11 bytes)
   -s SECTORS  Use a power of two from 1 through 128 per cluster
   -i HEX      Supply the 32-bit volume identifier
+  -I          Format a whole disk although it has partitions
   --help      Show this guide
   --version   Show the package version
 ";
@@ -22,6 +23,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("n", Some('n'), Arg::Required),
     Spec::new("s", Some('s'), Arg::Required),
     Spec::new("i", Some('i'), Arg::Required),
+    Spec::new("I", Some('I'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
@@ -62,10 +64,12 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
 
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let (mut bits, mut spc, mut label, mut id) = (None, None, &[][..], None);
+    let mut whole = false;
     for o in &p.options {
-        let arg = o.value.unwrap();
+        let arg = o.value.unwrap_or_default();
         let text = arg.to_str().unwrap_or_default();
         match o.name {
+            "I" => whole = true,
             "F" => {
                 bits = text.parse().ok();
                 if !matches!(bits, Some(12 | 16 | 32)) {
@@ -156,6 +160,16 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         }
         Err(e) => return Err(e),
     };
+    if !whole && bu_probe::is_divided(&file)? {
+        let line = [
+            name.as_bytes(),
+            b": Partitions or virtual mappings on device '",
+            path.as_bytes(),
+            b"', not making filesystem (use -I to override)\n",
+        ];
+        io::stderr().write_all(&line.concat())?;
+        return Ok(1);
+    }
     let total = match rest {
         [] => bu_probe::size(&file)? as usize / 512,
         [n] => n

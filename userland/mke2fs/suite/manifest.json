@@ -158,6 +158,23 @@
       ],
       "source": "gnu",
       "fixture": "image"
+    },
+    {
+      "id": "dry-absent",
+      "argv": [
+        "-n",
+        "absent",
+        "4M"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "dry-absent-no-size",
+      "argv": [
+        "-n",
+        "absent"
+      ],
+      "source": "gnu"
     }
   ]
 }

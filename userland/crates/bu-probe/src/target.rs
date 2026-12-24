@@ -15,6 +15,10 @@ use std::{
 /// refuse one that is mounted, so only image files are.
 const DEVICES: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 
+/// Linux and Breenix give it the same number, and nothing else has loop
+/// devices.
+const EBUSY: i32 = 16;
+
 fn is_device(kind: FileType) -> bool {
     DEVICES && kind.is_block_device()
 }
@@ -22,7 +26,9 @@ fn is_device(kind: FileType) -> bool {
 /// Open an image file or a block device. A device opened for writing is
 /// claimed: open(2) with O_EXCL and without O_CREAT fails with EBUSY while the
 /// device, or a partition on it, is mounted, swapped on, or claimed by
-/// another program, and keeps others from claiming it until it is closed.
+/// another program, and keeps others from claiming it until it is closed. An
+/// image file fails the same way while a loop device over it is in use, which
+/// the kernel itself does not check.
 pub fn image(path: &Path, write: bool) -> io::Result<File> {
     open(path, write, write, is_device)
 }
@@ -34,9 +40,9 @@ pub fn image_shared(path: &Path) -> io::Result<File> {
 }
 
 /// Open an image file, and refuse everything else, for an output that is
-/// truncated or given a length.
+/// truncated or given a length. One behind a loop device in use is busy.
 pub fn image_file(path: &Path, write: bool) -> io::Result<File> {
-    open(path, write, false, |_| false)
+    open(path, write, write, |_| false)
 }
 
 fn open(
@@ -66,6 +72,9 @@ fn open(
     // The flags were chosen for the file that was there a moment ago.
     if !accepted(&after) || after.is_file() != before.is_file() {
         return Err(reject());
+    }
+    if claim && after.is_file() && behind_loop(&after).is_some() {
+        return Err(io::Error::from_raw_os_error(EBUSY));
     }
     Ok(file)
 }
@@ -106,6 +115,14 @@ pub fn reread(file: &File) -> io::Result<Option<io::Result<()>>> {
     Ok(None)
 }
 
+/// Whether this is a block device with partitions or mappings on it, which a
+/// file system over the whole of it would destroy.
+pub fn is_divided(file: &File) -> io::Result<bool> {
+    let meta = file.metadata()?;
+    let (major, minor) = bu_mount::device(meta.rdev());
+    Ok(is_device(meta.file_type()) && crate::entry::is_divided(Path::new("/"), major, minor))
+}
+
 /// How a device, or an image file behind a loop device, is in use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -120,21 +137,25 @@ pub enum Use {
 pub fn in_use(path: &Path) -> io::Result<Option<Use>> {
     let meta = fs::metadata(path)?;
     if meta.is_file() {
-        return Ok(loop_mounted(path, &meta).then_some(Use::Mounted));
+        return Ok(behind_loop(&meta));
     }
     if !is_device(meta.file_type()) {
         return Ok(None);
     }
-    if mounted(meta.rdev()) || swapped(meta.rdev()) {
+    let number = bu_mount::device(meta.rdev());
+    if mounted(number) || swapped(number) {
         return Ok(Some(Use::Mounted));
     }
-    let claim = OpenOptions::new()
+    Ok(claimed(path).then_some(Use::Busy))
+}
+
+/// Whether the kernel refuses a claim on this device.
+fn claimed(path: &Path) -> bool {
+    OpenOptions::new()
         .read(true)
         .custom_flags(bu_sys::OpenFlags::EXCL as i32)
-        .open(path);
-    Ok(claim
+        .open(path)
         .is_err_and(|e| e.kind() == io::ErrorKind::ResourceBusy)
-        .then_some(Use::Busy))
 }
 
 impl Use {
@@ -161,20 +182,23 @@ pub fn refuse_in_use(prog: Option<&str>, path: &Path, refusal: &str) -> io::Resu
     Ok(true)
 }
 
-fn is_same_device(name: &OsStr, dev: u64) -> bool {
+/// A device's major and minor numbers.
+type Number = (u64, u64);
+
+fn is_same_device(name: &OsStr, dev: Number) -> bool {
     name.as_bytes().starts_with(b"/")
-        && fs::metadata(name).is_ok_and(|m| m.file_type().is_block_device() && m.rdev() == dev)
+        && fs::metadata(name)
+            .is_ok_and(|m| m.file_type().is_block_device() && bu_mount::device(m.rdev()) == dev)
 }
 
-fn mounted(dev: u64) -> bool {
-    let number = bu_mount::device(dev);
+fn mounted(dev: Number) -> bool {
     bu_mount::mounts().is_ok_and(|rows| {
         rows.iter()
-            .any(|m| m.device == Some(number) || is_same_device(&m.source, dev))
+            .any(|m| m.device == Some(dev) || is_same_device(&m.source, dev))
     })
 }
 
-fn swapped(dev: u64) -> bool {
+fn swapped(dev: Number) -> bool {
     fs::read("/proc/swaps").is_ok_and(|table| {
         table.split(|&b| b == b'\n').skip(1).any(|row| {
             let name = row
@@ -186,36 +210,53 @@ fn swapped(dev: u64) -> bool {
     })
 }
 
-/// Whether a loop device over this file is mounted. sysfs gives each loop
-/// device's number and its file's name.
-fn loop_mounted(path: &Path, file: &Metadata) -> bool {
+/// How a loop device over this file is in use, or a partition of one. sysfs
+/// names each loop device's file, and lists its partitions below it.
+fn behind_loop(file: &Metadata) -> Option<Use> {
     if !DEVICES {
-        return false;
+        return None;
     }
-    let (Ok(full), Ok(entries)) = (fs::canonicalize(path), fs::read_dir("/sys/block")) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
+    let mut busy = None;
+    for entry in fs::read_dir("/sys/block").ok()?.flatten() {
         let dir = entry.path();
         let Ok(mut backing) = fs::read(dir.join("loop/backing_file")) else {
-            return false;
+            continue;
         };
         if backing.last() == Some(&b'\n') {
             backing.pop();
         }
-        let same = OsStr::from_bytes(&backing) == full
-            && fs::metadata(OsStr::from_bytes(&backing))
-                .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()));
-        same && fs::read_to_string(dir.join("dev"))
-            .ok()
-            .and_then(|text| {
-                let (major, minor) = text.trim().split_once(':')?;
-                Some((major.parse().ok()?, minor.parse().ok()?))
-            })
-            .is_some_and(|number| {
-                bu_mount::mounts().is_ok_and(|rows| rows.iter().any(|m| m.device == Some(number)))
-            })
-    })
+        // The file may have more than one name, so its inode decides.
+        if !fs::metadata(OsStr::from_bytes(&backing))
+            .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
+        {
+            continue;
+        }
+        let parts = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("partition").exists());
+        if std::iter::once(dir.clone())
+            .chain(parts)
+            .filter_map(|p| number(&p))
+            .any(|n| mounted(n) || swapped(n))
+        {
+            return Some(Use::Mounted);
+        }
+        let node = Path::new("/dev").join(entry.file_name());
+        if number(&dir).is_some_and(|n| is_same_device(node.as_os_str(), n)) && claimed(&node) {
+            busy = Some(Use::Busy);
+        }
+    }
+    busy
+}
+
+/// The number that sysfs gives a device.
+fn number(dir: &Path) -> Option<Number> {
+    let text = fs::read_to_string(dir.join("dev")).ok()?;
+    let (major, minor) = text.trim().split_once(':')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
 }
 
 #[test]

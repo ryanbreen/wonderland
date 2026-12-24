@@ -18,7 +18,10 @@ Use a power of two from 1 through 128 per cluster
 .B \-i HEX
 Supply the 32\-bit volume identifier
 .TP
+.B \-I
+Format a whole disk although it has partitions, which are lost
+.TP
 .B \-\-help
 Show this guide
 .SH LIMITS
-The image must be a block device or an existing file with at most 4294967295 sectors. One that is mounted, even through a loop device, or in use is refused. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.
+The image must be a block device or an existing file with at most 4294967295 sectors. One that is mounted, even through a loop device, or in use is refused. So is a disk on which the kernel knows partitions or mappings, unless \-I is given; a table inside an image file is not looked for, as in the reference. An explicit block count is in KiB. Formatting replaces filesystem metadata. A forced FAT32 volume below 65525 clusters may be unreadable on other systems.

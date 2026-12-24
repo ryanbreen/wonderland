@@ -603,14 +603,15 @@ impl Walk<'_> {
     }
 }
 
-/// The rows of a flat list: each device once, in the order it is first met.
-fn flatten(rows: Vec<Row>, seen: &mut HashSet<usize>, flat: &mut Vec<Row>) {
+/// The rows of a flat list, in the order of the tree. `once` keeps the first
+/// row of each device.
+fn flatten(rows: Vec<Row>, once: &mut Option<HashSet<usize>>, flat: &mut Vec<Row>) {
     for mut row in rows {
         let children = std::mem::take(&mut row.children);
-        if seen.insert(row.device) {
+        if once.as_mut().is_none_or(|seen| seen.insert(row.device)) {
             flat.push(row)
         }
-        flatten(children, seen, flat)
+        flatten(children, once, flat)
     }
 }
 
@@ -786,7 +787,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             json,
         },
         inverse,
-        alone: has("nodeps") || by_disk.is_some(),
+        // The reference shows the disks above a partition in spite of --nodeps.
+        alone: has("nodeps") && !inverse || by_disk.is_some(),
         dedup,
         seen: HashSet::new(),
         sort,
@@ -797,14 +799,20 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         rows.extend(walk.visit(i, None)?)
     }
     walk.arrange(&mut rows);
-    if listed || flat {
+    // Without a column to draw the tree in, there is only a list.
+    if stem.is_none() {
+        // As in the reference, only --list shows a device once, and not where
+        // --inverse puts the same disk below each of its partitions.
+        let mut once = (listed && !inverse && !flat).then(HashSet::new);
         let mut all = Vec::new();
-        flatten(rows, &mut HashSet::new(), &mut all);
+        flatten(rows, &mut once, &mut all);
         rows = all;
-        if listed && !flat {
+        if !(flat || listed && inverse) {
             rows.sort_by_key(|r| system.devices[r.device].order());
         }
-        walk.arrange(&mut rows);
+        if !flat && !inverse {
+            walk.arrange(&mut rows);
+        }
     }
     let cols = &walk.report.columns;
     let titles: Vec<String> = cols

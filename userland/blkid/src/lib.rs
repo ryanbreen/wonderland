@@ -563,6 +563,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         if mode == b"list" {
             row(out, path, device, &fields, !found)?;
             found = true;
+            if has("list-one") {
+                break;
+            }
             continue;
         }
         found = true;

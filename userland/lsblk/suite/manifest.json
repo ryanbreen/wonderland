@@ -220,6 +220,43 @@
       ],
       "source": "gnu",
       "fixture": "disk"
+    },
+    {
+      "id": "without-names",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-o",
+        "KNAME,PKNAME,SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "without-names-json",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-J",
+        "-o",
+        "KNAME,PKNAME"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
+    },
+    {
+      "id": "raw-sorted",
+      "argv": [
+        "--sysroot",
+        "root",
+        "-r",
+        "-x",
+        "SIZE",
+        "-o",
+        "NAME,SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "disk"
     }
   ]
 }

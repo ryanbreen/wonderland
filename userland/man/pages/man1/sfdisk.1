@@ -2,7 +2,7 @@
 .SH NAME
 sfdisk \- change partition tables from scripts
 .SH SYNOPSIS
-.B sfdisk [OPTIONS] DISK [[\-N] PARTITION]
+.B sfdisk [OPTIONS] DISK
 .br
 .B sfdisk COMMAND DISK [PARTITION [VALUE]]
 .SH DESCRIPTION
@@ -12,8 +12,33 @@ Use label: dos or label: gpt before the partition lines. Each line gives a start
 a size, a type, and an optional * for a bootable partition, separated by commas,
 or names them, as in size=1G, type=L, name="data", and uuid=UUID. An omitted
 start or size takes the first free area, or the largest one on a GPT disk.
+With a size and no start, a DOS partition takes the first free area that holds it.
+A size is used as given, or refused when it does not fit: the reference may round
+it to its alignment, or take less.
 Sizes are sectors, or end in K, M, G, or T.
 The output of \-\-dump is a script.
+.PP
+These words, each on a line of its own, are commands:
+.TP
+.B print
+Show the partitions
+.TP
+.B write
+Write the table and end
+.TP
+.B quit
+End as the end of the input does. When standard input is a terminal, sfdisk
+shows the table and asks whether to write it. Otherwise nobody can answer, and
+the table is written, as the reference does: use abort to give up
+.TP
+.B abort
+End with status 1, and leave the disk as it was
+.TP
+.B help
+Show a short guide
+.PP
+A script without a partition line and without label: makes no new table. The one
+on the disk stays, and a disk without one is left alone with status 1.
 .PP
 Before a disk is changed, sfdisk checks that nobody is using it or its
 partitions, and refuses otherwise. Afterward it has the kernel read the new
@@ -67,7 +92,9 @@ Print or change the UUID of a GPT partition
 .SH OPTIONS
 .TP
 .B \-a, \-\-append
-Keep the partitions that are there and add those of the script
+Keep the partitions that are there and add those of the script. The table keeps
+its label and its identifier, whatever \-\-label and the script's headers say.
+A disk without a table is refused
 .TP
 .B \-\-bytes
 Show sizes in bytes with \-\-list and \-\-list\-free
@@ -76,7 +103,9 @@ Show sizes in bytes with \-\-list and \-\-list\-free
 Write to a disk that is in use
 .TP
 .B \-N, \-\-partno N
-Change this partition alone, keeping the fields that the script omits
+Change this partition alone, keeping the fields that the script omits. A size of
++ extends it to the next partition or to the end of the disk. It wins over
+\-\-append, and a disk without a table is refused
 .TP
 .B \-n, \-\-no\-act
 Do everything except write
@@ -110,6 +139,8 @@ A script with an unknown type word, a size larger than the disk, or a line that
 is not understood is refused before anything is written, where the reference may
 go on. \-\-activate does not edit the protective DOS table of a GPT disk, and the
 GPT commands refuse a DOS table.
+The reference also takes a partition number after DISK, and changes the partition
+one above it. That is refused here: use \-\-partno.
 \-\-list and \-\-show\-size without a DISK leave out RAM disks.
 .SH SEE ALSO
 fdisk(1), lsblk(1), partx(8)
