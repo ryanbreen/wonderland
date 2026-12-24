@@ -25,10 +25,11 @@
 //! - `--allow-peer ADDR [--lease-done PATH]` serves one peer in the
 //!   foreground and stops after 45 seconds, or once PATH exists.
 
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::io::{PipeWriter, Write as _};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::os::fd::{AsFd, IntoRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -338,7 +339,7 @@ fn confine(dir: &Path) -> Result<(), String> {
     std::env::set_current_dir("/").map_err(|error| format!("chroot: {error}"))
 }
 fn c_name(path: &Path) -> &[u8] {
-    std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str())
+    path.as_os_str().as_bytes()
 }
 
 /// In a session's child process: become the account, within the directory of
@@ -372,7 +373,7 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     let [_, dir, user, order] = args else {
         return ExitCode::FAILURE;
     };
-    let dir = Path::new(std::os::unix::ffi::OsStrExt::from_bytes(&dir[..]));
+    let dir = Path::new(OsStr::from_bytes(dir));
     let user = String::from_utf8_lossy(user);
     let entered = access::check_path(dir, [0, 0], true)
         .and_then(|()| session::validate(Path::new("/"), &user))
