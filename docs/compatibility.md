@@ -65,15 +65,15 @@ the one that these cases were run from.
 | [XZ Utils](https://github.com/tukaani-project/xz/releases) | 5.8.1 | same | xz-utils 5.8.1-1+deb13u2, xzdec 5.8.1-1+deb13u2 | 449 | `lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore` |
 | [Zstandard](https://github.com/meta/zstd/releases) | 1.5.7 | same | zstd 1.5.7+dfsg-1+deb13u1 | 178 | `unzstd zstd zstdcat zstdgrep zstdless zstdmt` |
 | [Zip](https://infozip.sourceforge.net/Zip.html) | 3.0 | same | zip 3.0-15+deb13u1 | 53 | `zip zipnote zipsplit` |
-| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 152 | `funzip unzip zip zipinfo` |
+| [UnZip](https://infozip.sourceforge.net/UnZip.html) | 6.0 | same | unzip 6.0-29+deb13u1 | 153 | `funzip unzip zip zipinfo` |
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 110 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 92 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 110 | `ex vi view xxd` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 113 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 117 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 41 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 5 | `hexedit` |
-| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 118 | `less lessecho lesskey` |
+| [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 121 | `less lessecho lesskey` |
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 321 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 102 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
@@ -276,7 +276,7 @@ written by hand.
 | `syslogd` | GNU Inetutils 2.6 | 1 | `inet` |
 | `top` | procps 4.0.4 | 30 | `help geometry once keys inspect-shell` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 47 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 50 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 4 | `noact foreground` |
 | `zip` | none | 48 | `sealed-ask sealed-differ` |
 

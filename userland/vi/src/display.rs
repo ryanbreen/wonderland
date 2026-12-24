@@ -3,6 +3,7 @@
 use crate::edit::Visual;
 use crate::motion::{next, Pos, Shape};
 use bu_bytes::{ByteSlice, Unit};
+use bu_lines::coded;
 use std::io::Write;
 
 // POSIX.1-2024 ex, tabstop and list. Keep status and prompts independent
@@ -64,12 +65,13 @@ impl Mark {
 impl Columns {
     fn cells(self, unit: Unit, col: usize) -> usize {
         match unit {
-            Unit::Invalid(_) => 1,
+            _ if coded(unit).is_some() => 4,
             Unit::Scalar('\t') if !self.list => self.tabstop - col % self.tabstop,
             Unit::Scalar(c) if self.list && list_escape(c).is_some() => 2,
             Unit::Scalar(c) if self.list && c.is_ascii_control() => 4,
             Unit::Scalar(c) if c.is_ascii_control() => 2,
             Unit::Scalar(c) => bu_locale::wcwidth(c).max(0) as usize,
+            Unit::Invalid(_) => 4,
         }
     }
     /// Each character's offset, column, and cells.
@@ -150,6 +152,11 @@ impl Columns {
                 out.extend_from_slice(shown.off());
                 out.extend_from_slice(wanted.on());
                 shown = wanted;
+            }
+            if let Some(code) = coded(u) {
+                out.extend(code.bytes());
+                col = end;
+                continue;
             }
             match u {
                 Unit::Scalar('\t') if !self.list => out.resize(out.len() + n, b' '),
@@ -350,7 +357,7 @@ impl Visual {
         let status = &mut lines[rows - 1];
         if let Some(c) = self.asking {
             status.clear();
-            let column = self.prompt.column() + 1;
+            let column = PLAIN.width(self.prompt.before_cursor()) + 1;
             let shift = (column + 1).saturating_sub(cols);
             let mut text = vec![c];
             text.extend_from_slice(self.prompt.line());

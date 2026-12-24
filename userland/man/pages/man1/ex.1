@@ -105,7 +105,8 @@ their capitals for all other characters. \ec ignores case, and \eC respects it. 
 Vim's commands beyond these are missing, among them normal, sort, ls, left, earlier, and all that need
 windows or scripts. There is no line editing on a terminal. The LIMITS of
 .BR vi (1)
-apply too.
+apply too. ex shows control characters as codes only on a terminal, where Vim sends U+0080 to U+009F
+as they are. To a file or a pipe it writes them unchanged.
 .SH EXAMPLES
 Capitalize one word, remove the lines with another, and save the file.
 .EX

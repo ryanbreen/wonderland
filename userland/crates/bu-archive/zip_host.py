@@ -2,11 +2,13 @@
 import json
 import os
 from pathlib import Path
+import pty
 from struct import pack
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 BIN = Path(sys.argv.pop(1)).resolve()
 SUITE = Path(__file__).resolve().parents[2] / 'unzip/suite'
@@ -44,6 +46,22 @@ def archive(*members, wide=False, duplicate=False):
     return body + central + end + b'PK\5\6' + pack(
         '<4H2IH', 0, 0, count, count, 0xffffffff if wide else len(central),
         0xffffffff if wide else len(body), 0)
+
+
+def index(members, comment=b''):
+    """An archive of deflated members (name, mode, data, size to claim)."""
+    body, central = bytearray(), bytearray()
+    for name, mode, data, size in members:
+        packer = zlib.compressobj(wbits=-15)
+        packed = packer.compress(data) + packer.flush()
+        fields = pack('<5H3I2H', 20, 0, 8, 0, 0x2821, crc(data) if len(data) < 9 else 0,
+                      len(packed), size, len(name), 0)
+        central += b'PK\1\2\x1e\3' + fields + pack('<3H2I', len(comment), 0, 0, mode << 16,
+                                                   len(body)) + name + comment
+        body += b'PK\3\4' + fields + name + packed
+    count = len(members) & 0xffff
+    return bytes(body + central) + b'PK\5\6' + pack(
+        '<4H2IH', 0, 0, count, count, len(central), len(body), 0)
 
 
 def example(name):
@@ -148,6 +166,33 @@ class Zip(unittest.TestCase):
         self.run_zip(data.replace(b'entry', b'other', 1), '-qo', status=1, reason=b'other')
         self.assertTrue((self.root / 'entry').exists())
         self.assertFalse((self.root / 'other').exists())
+
+    def test_limits(self):
+        text = [(b'%d' % i, 0o100644, b'', 0) for i in range(131073)]
+        self.run_zip(index(text), '-l', reason=b'over 131072 members')
+        self.run_zip(index(text[:300], bytes(60000)), '-l', reason=b'over 16 MiB')
+        # Five sizes of nearly 4 GiB are too much, but four of them are not.
+        bomb = index([(b'%d' % i, 0o100644, b'x', 0xfffffff0) for i in range(5)])
+        self.run_zip(bomb, '-l', status=0)
+        self.run_zip(bomb, '-qo', reason=b'over 16 GiB')
+        self.assertFalse((self.root / '0').exists())
+        self.run_zip(bomb, '-qo', after=['-x', '4'], reason=b'as the archive says')
+        # No system makes links to names this long, so there are only messages.
+        target = b'./' * 2048
+        links = [(b'%d' % i, 0o120777, target, len(target)) for i in range(16385)]
+        self.run_zip(index(links), '-q', reason=b'links have over 64 MiB')
+
+    def test_names_send_no_commands(self):
+        data = archive((b'entry\xc2\x9b2J', b'text', 0o100644))
+        (self.root / 'input.zip').write_bytes(data.replace(b'entry', b'other', 1))
+        ours, theirs = pty.openpty()
+        subprocess.run([BIN, '-p', 'input.zip'], cwd=self.root, stdout=subprocess.DEVNULL,
+                       stderr=theirs, timeout=5)
+        told = os.read(ours, 4096)
+        os.close(theirs)
+        os.close(ours)
+        self.assertIn(b'mismatching', told)
+        self.assertNotIn(b'\xc2\x9b', told)
 
     def test_descriptors_and_bounds(self):
         data = example('zip64')

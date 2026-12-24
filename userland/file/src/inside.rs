@@ -1,4 +1,5 @@
 //! Expand the start of a compressed file, for -z and -Z.
+use bu_zstd::Fault;
 use std::{
     cell::Cell,
     io::{self, Write},
@@ -84,10 +85,18 @@ pub fn unpack(head: &[u8], limit: usize) -> Option<Result<Vec<u8>, String>> {
             // Unlike the others, the reference gives no part of a damaged file,
             // and it reads the later frames too.
             let result = bu_zstd::decode(head, &mut out);
-            // A file longer than the limit arrives here without its end.
+            // A file longer than the limit arrives here without its end. The
+            // cut can fall into the mark of the next frame, too.
+            let marked = (1..4).any(|n| head.ends_with(&head[..n]));
+            let ends = |e| match bu_zstd::fault_of(e) {
+                Some(Fault::Trailing) => marked,
+                fault => fault == Some(Fault::Truncated),
+            };
             let cut = head.len() >= limit && !out.bytes.is_empty();
             return Some(match result {
-                Err(e) if out.bytes.len() < limit && !cut => Err(format!("zstd: {e}")),
+                Err(e) if out.bytes.len() < limit && !(cut && ends(&e)) => {
+                    Err(format!("zstd: {e}"))
+                }
                 _ => Ok(out.bytes),
             });
         }
@@ -136,4 +145,17 @@ fn a_zstandard_file_is_whole_or_an_error() {
     let contents = unpack(start, start.len()).unwrap().unwrap();
     assert!(!contents.is_empty() && noise.starts_with(&contents));
     assert!(unpack(start, 1 << 20).unwrap().is_err());
+    // Damage is not a missing end: here the second block has a type that does
+    // not exist. The first one's header is behind six bytes.
+    let mut damaged = start.to_vec();
+    let first = u32::from_le_bytes([start[6], start[7], start[8], 0]) >> 3;
+    damaged[9 + first as usize] |= 6;
+    assert!(unpack(&damaged, damaged.len()).unwrap().is_err());
+    // A cut can leave a part of the next frame's mark, but not other bytes.
+    packed.clear();
+    bu_zstd::encode(&b"words\n"[..], &mut packed, 3, true).unwrap();
+    for (more, good) in [(&b"\x28\xb5"[..], true), (b"no", false)] {
+        let head = [&packed, more].concat();
+        assert_eq!(unpack(&head, head.len()).unwrap().is_ok(), good);
+    }
 }

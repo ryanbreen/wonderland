@@ -154,10 +154,9 @@ impl Buffer {
             self.pending.place = self.place;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
-            self.clock += 1;
-            self.version = self.clock;
             self.redo.clear();
         }
+        self.alter();
         if at + remove == self.len() && (remove == 0 || insert.is_empty()) {
             self.partial = false
         }
@@ -173,6 +172,14 @@ impl Buffer {
         } else {
             at + count
         };
+    }
+    /// The text is no longer that of the last save, nor that before this change. A touch
+    /// or a save can come before an edit of the same change.
+    fn alter(&mut self) {
+        if self.version == self.pending.version || self.version == self.saved {
+            self.clock += 1;
+            self.version = self.clock;
+        }
     }
     /// Screen edits use zero-based splice offsets just like Vec::splice.
     /// Consecutive replacements of the line being typed need only its
@@ -191,6 +198,7 @@ impl Buffer {
         {
             self.lines[at].text = lines[0].clone();
             self.dot = at + 1;
+            self.alter();
         } else {
             self.replace(at, remove, lines);
         }
@@ -201,11 +209,8 @@ impl Buffer {
         if let Some(text) = line.checked_sub(1).and_then(|at| self.lines.get(at)) {
             let text = text.text.clone();
             let version = self.version;
-            let changed = !self.pending.edits.is_empty();
             let _ = self.edit(line - 1, 1, vec![text]);
-            if !changed {
-                self.version = version;
-            }
+            self.version = version;
         }
     }
     pub fn focus(&mut self, line: usize) {

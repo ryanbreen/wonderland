@@ -3,7 +3,7 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    read_line, Editor, Result, NO_MATCH, WRITE,
+    read_line, seen, Editor, Result, NO_MATCH, WRITE,
 };
 use bu_bytes::{ByteSlice, ByteString, Unit::Scalar};
 use bu_regex::{Captures, Regex};
@@ -138,15 +138,18 @@ impl Confirmation<'_> {
             }
             Ok(col)
         };
+        let (hit, rest) = rest.split_at(matched);
+        let [prefix, hit, rest] = [prefix, hit, rest].map(seen);
         let tail = prefix.rsplit(|&b| b == b'\n').next().unwrap_or_default();
         let start = columns(tail, 0)?;
-        let end = columns(&rest[..matched], start)?;
+        let end = columns(&hit, start)?;
         let mut indicator = Vec::new();
         indicator.try_reserve(end).map_err(|_| WRITE)?;
         indicator.resize(start, b' ');
         indicator.resize(end, b'^');
-        self.out.write_all(prefix).map_err(|_| WRITE)?;
-        self.out.write_all(rest).map_err(|_| WRITE)?;
+        for part in [prefix, hit, rest] {
+            self.out.write_all(&part).map_err(|_| WRITE)?;
+        }
         writeln!(self.out).map_err(|_| WRITE)?;
         self.out.write_all(&indicator).map_err(|_| WRITE)?;
         writeln!(self.out).map_err(|_| WRITE)?;

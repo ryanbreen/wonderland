@@ -1,4 +1,4 @@
-use super::{buffer, diagnostic, file, Editor, Result, FILTER_FAILED, MODIFIED, WRITE};
+use super::{buffer, diagnostic, file, seen, Editor, Result, FILTER_FAILED, MODIFIED, WRITE};
 use std::{
     ffi::OsStr,
     fs,
@@ -125,7 +125,12 @@ impl Editor {
             }
         }
         if expanded {
-            out.write_all(&text)
+            let shown = if self.options.ex {
+                seen(&text)
+            } else {
+                text[..].into()
+            };
+            out.write_all(&shown)
                 .and_then(|_| out.write_all(b"\n"))
                 .map_err(|_| WRITE)?;
         }
@@ -389,11 +394,15 @@ impl Editor {
                 }
                 self.renamed |= self.name != name;
                 self.name = name;
-                for &b in &self.name {
-                    if !self.options.ex && b.is_ascii_control() {
-                        write!(out, "\\{b:03o}").map_err(|_| WRITE)?;
-                    } else {
-                        out.write_all(&[b]).map_err(|_| WRITE)?;
+                if self.options.ex {
+                    out.write_all(&seen(&self.name)).map_err(|_| WRITE)?;
+                } else {
+                    for &b in &self.name {
+                        if b.is_ascii_control() {
+                            write!(out, "\\{b:03o}").map_err(|_| WRITE)?;
+                        } else {
+                            out.write_all(&[b]).map_err(|_| WRITE)?;
+                        }
                     }
                 }
                 writeln!(out).map_err(|_| WRITE)?;

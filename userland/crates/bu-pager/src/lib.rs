@@ -23,6 +23,7 @@ use search::Search;
 use settings::{Dialog, Named, Step};
 use std::collections::BTreeMap;
 use std::{
+    borrow::Cow,
     ffi::{OsStr, OsString},
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
@@ -102,6 +103,15 @@ fn tag_trouble(error: &io::Error) -> &'static str {
     }
 }
 
+/// A message for standard error. A name in it must not send the terminal commands.
+fn told(text: &[u8]) -> Cow<'_, [u8]> {
+    if bu_sys::isatty(io::stderr().as_fd()) {
+        layout::printable(text).into()
+    } else {
+        text.into()
+    }
+}
+
 /// Report a file that cannot be opened and move on. Writing to a pipe or a
 /// file, less reports on stdout in sequence with the text, as the reference
 /// does (suite cases `missing` and `directory`). more names itself on stderr.
@@ -114,10 +124,12 @@ fn report_open(mode: Mode, interactive: bool, name: &OsStr, error: &io::Error) -
         msg.extend_from_slice(b": cannot open ");
     }
     msg.extend(open_trouble(name, error));
-    msg.push(b'\n');
     if more || interactive {
-        io::stderr().lock().write_all(&msg)
+        let mut err = io::stderr().lock();
+        err.write_all(&told(&msg))?;
+        err.write_all(b"\n")
     } else {
+        msg.push(b'\n');
         let mut out = io::stdout().lock();
         out.write_all(&msg)?;
         out.flush()
@@ -184,7 +196,7 @@ struct Repeat {
 fn page_file(
     opt: &mut Options,
     index: usize,
-    src: Source,
+    src: &mut Source,
     visit: &mut Visit,
     tag: Option<&files::Address>,
 ) -> io::Result<Action> {
@@ -228,7 +240,7 @@ fn page_file(
 fn view(
     opt: &mut Options,
     index: usize,
-    mut src: Source,
+    src: &mut Source,
     visit: &mut Visit,
     tag: Option<&files::Address>,
     display: &mut Display,
@@ -298,7 +310,7 @@ fn view(
         let height = full - header_rows;
         let step = opt.step(rows, height);
         if following && opt.follow_name && src.rotated(name) {
-            src = Source::new(InputFile::open(name, opt)?, opt)?;
+            *src = Source::new(InputFile::open(name, opt)?, opt)?;
             // A new descriptor already has its current size. An equal-length
             // rotation needs a redraw even when update sees no growth.
             changed = true;
@@ -343,7 +355,7 @@ fn view(
                 at = end;
             }
             if let Some(address) = tag {
-                initial_target = Some(address.locate(&mut src)?)
+                initial_target = Some(address.locate(src)?)
             }
             if let Some((pos, q)) = visit.found.take() {
                 initial_target = Some(pos);
@@ -371,7 +383,7 @@ fn view(
             }
             if let Some(pattern) = opt.pattern.as_deref().filter(|_| initial_pattern) {
                 let mut query = Search::new(pattern, false, opt, &opt.modifiers)?;
-                if let Some(found) = query.find(&mut src, top.byte, false, display, opt)? {
+                if let Some(found) = query.find(src, top.byte, false, display, opt)? {
                     if !query.keep {
                         initial_target = Some(found)
                     }
@@ -390,7 +402,7 @@ fn view(
             }
         }
         if let (Some(pos), Some(query)) = (initial_target, search.as_ref()) {
-            shift = query.visible_shift(&mut src, pos, opt, width, shift)?;
+            shift = query.visible_shift(src, pos, opt, width, shift)?;
         }
         if opt.file_size && src.eof {
             src.count_lines()?
@@ -409,30 +421,30 @@ fn view(
             highlight: search.as_ref().filter(|_| !opt.more && !hidden),
         };
         if let Some(at) = initial_target.take() {
-            top = layout.place(&mut src, at)?
+            top = layout.place(src, at)?
         }
         if visit.bottom && setup {
             visit.bottom = false;
             let end = src.next(top.byte, false)?;
-            top = layout.back(&mut src, Position::at(end), height)?
+            top = layout.back(src, Position::at(end), height)?
         }
         if waiting_end || (following && arrived) {
-            top = layout.last(&mut src)?;
+            top = layout.last(src)?;
             waiting_end = !src.eof;
         }
         if advance > 0 {
-            let next = layout.page(&mut src, top, advance)?.next;
+            let next = layout.page(src, top, advance)?.next;
             if next.byte < src.len || src.eof {
                 if next.byte < src.len || opt.more {
                     top = next
                 } else {
-                    top = layout.last(&mut src)?
+                    top = layout.last(src)?
                 }
                 advance = 0;
                 changed = true;
             }
         }
-        let mut page = layout.frame(&mut src, top)?;
+        let mut page = layout.frame(src, top)?;
         let pending = (!src.eof
             && (src.len == 0
                 || skip > 0
@@ -483,11 +495,11 @@ fn view(
             } else if !number.is_empty() {
                 [b":", number.as_slice()].concat()
             } else if help {
-                info.label(&mut src, b'h')?
+                info.label(src, b'h')?
             } else if following {
-                info.label(&mut src, b'w')?
+                info.label(src, b'w')?
             } else {
-                info.label(&mut src, opt.style)?
+                info.label(src, opt.style)?
             };
             if label.is_empty() {
                 label.push(b':')
@@ -516,7 +528,7 @@ fn view(
             } else {
                 painted.clone_from(&page.rows)
             }
-            display.show(opt, &src, &page, &label, edit)?;
+            display.show(opt, src, &page, &label, edit)?;
             if opt.more && opt.quit && page.end && !page.pause {
                 return Ok(Action::Next);
             }
@@ -548,9 +560,9 @@ fn view(
         // both ends of the displayed page before using its offsets again.
         if !src.pipe && !following && src.update()? {
             if top.byte >= src.len {
-                top = layout.last(&mut src)?;
+                top = layout.last(src)?;
             }
-            page = layout.frame(&mut src, top)?;
+            page = layout.frame(src, top)?;
             changed = true;
         }
         let layout = Layout {
@@ -818,20 +830,23 @@ fn view(
                     b'n' if index + n.max(1) < files => return Ok(Action::File(index + n.max(1))),
                     b'n' if n > 1 => message = say("No (N-th) next file"),
                     b'n' => message = say("No next file"),
-                    b'p' if index >= n.max(1) => return Ok(Action::File(index - n.max(1))),
+                    // The help follows the file that it was opened from.
+                    b'p' if index + usize::from(help) >= n.max(1) => {
+                        return Ok(Action::File(index + usize::from(help) - n.max(1)))
+                    }
                     b'p' if n > 1 => message = say("No (N-th) previous file"),
                     b'p' => message = say("No previous file"),
                     b'q' | b'Q' => return Ok(Action::Quit),
                     b'e' if !opt.secure => editing = Some(Ask::Examine),
                     b't' if !opt.secure => editing = Some(Ask::Tag),
-                    b'x' if !opt.more && n.max(1) == index + 1 => (),
+                    b'x' if !opt.more && !help && n.max(1) == index + 1 => (),
                     b'x' if !opt.more && n.max(1) <= files => {
                         return Ok(Action::File(n.max(1) - 1))
                     }
                     b'x' if !opt.more => message = say("No such file"),
                     b'd' if !opt.more && !help && files > 1 => return Ok(Action::Remove),
                     b'f' if !opt.more && !help => {
-                        message = say(position(opt, &page, index, shift, full, &mut src)?)
+                        message = say(position(opt, &page, index, shift, full, src)?)
                     }
                     _ => display.bell(opt, false)?,
                 },
@@ -863,7 +878,7 @@ fn view(
                         (b'\'', b'a'..=b'z' | b'A'..=b'Z') => match marks.get(&id) {
                             Some(&(at, true)) => {
                                 let end = src.next(at, false)?;
-                                top = layout.back(&mut src, Position::at(end), height)?
+                                top = layout.back(src, Position::at(end), height)?
                             }
                             Some(&(at, false)) => top = Position::at(at),
                             None => {
@@ -912,7 +927,7 @@ fn view(
                             None
                         }
                         Key::Byte(b'}') => {
-                            shift = layout.widest(&mut src, &page)?.saturating_sub(width);
+                            shift = layout.widest(src, &page)?.saturating_sub(width);
                             None
                         }
                         Key::Byte(b'n' | b'N') => {
@@ -944,7 +959,7 @@ fn view(
                         Key::Byte(b'<') => Some(Key::Byte(b'g')),
                         Key::Byte(b'>') => Some(Key::Byte(b'G')),
                         Key::Byte(b' ') => {
-                            let to = beyond(&layout, &mut src, top, if n == 0 { step } else { n })?;
+                            let to = beyond(&layout, src, top, if n == 0 { step } else { n })?;
                             if to == top {
                                 display.bell(opt, true)?
                             }
@@ -1054,22 +1069,25 @@ fn view(
                         later: true,
                         ..Visit::default()
                     };
-                    let source = Source::text_of(options::HELP.as_bytes(), opt)?;
+                    let help = &mut Source::text_of(options::HELP.as_bytes(), opt)?;
                     let header = std::mem::take(&mut opt.header);
                     let columns = std::mem::take(&mut opt.columns);
                     let action = view(
-                        opt, index, source, &mut inner, None, display, decoder, None, true,
+                        opt, index, help, &mut inner, None, display, decoder, None, true,
                     )?;
                     opt.header = header;
                     opt.columns = columns;
-                    if let Action::Signal(_) | Action::Status(_) = action {
-                        return Ok(action);
+                    match action {
+                        Action::Quit => (),
+                        Action::File(file) if file == index => (),
+                        // Another file or tag. The list of files can be a new one.
+                        action => return Ok(action),
                     }
                     filename = true;
                     adapt = true;
                 }
                 Key::Byte(b'=' | 7) if !opt.more && !help => {
-                    message = say(position(opt, &page, index, shift, full, &mut src)?)
+                    message = say(position(opt, &page, index, shift, full, src)?)
                 }
                 Key::Byte(b'n' | b'N') => {
                     repeat = Some(Repeat {
@@ -1083,7 +1101,7 @@ fn view(
                     if n > 1 && at >= src.len && src.eof && !opt.more {
                         message = say(format!("Cannot seek to line number {n}"));
                     } else {
-                        top = layout.place(&mut src, at)?;
+                        top = layout.place(src, at)?;
                         if top == before && !opt.more {
                             display.bell(opt, true)?
                         }
@@ -1099,7 +1117,7 @@ fn view(
                         share(&typed, src.len)
                     };
                     let at = src.prev((at + 1).min(src.len), false)?;
-                    top = layout.place(&mut src, at)?;
+                    top = layout.place(src, at)?;
                     unread = None;
                     if top == before {
                         display.bell(opt, true)?;
@@ -1128,7 +1146,7 @@ fn view(
                 | Key::PageUp
                 | Key::Backspace
                 | Key::Up => {
-                    top = layout.back(&mut src, top, {
+                    top = layout.back(src, top, {
                         let delta = match key {
                             Key::Byte(b'k' | b'y') | Key::Up => default(1),
                             Key::Byte(b'u' | 21) => {
@@ -1157,7 +1175,7 @@ fn view(
                     } else {
                         default(1)
                     };
-                    top = layout.back(&mut src, top, delta)?;
+                    top = layout.back(src, top, delta)?;
                     if key == Key::Byte(b'w') && n != 0 {
                         opt.window = isize::try_from(n).unwrap_or(isize::MAX)
                     }
@@ -1169,7 +1187,7 @@ fn view(
                     unread = None;
                 }
                 Key::Byte(b'J') if !opt.more => {
-                    top = beyond(&layout, &mut src, top, default(1))?;
+                    top = beyond(&layout, src, top, default(1))?;
                     if top == before {
                         display.bell(opt, true)?;
                         changed |= !opt.more;
@@ -1285,7 +1303,7 @@ fn view(
                 let mut new_search = new_search;
                 for turn in 0..repeat.count {
                     if turn > 0 {
-                        page = layout.frame(&mut src, top)?;
+                        page = layout.frame(src, top)?;
                         new_search = false;
                     }
                     let view = search::View {
@@ -1295,22 +1313,21 @@ fn view(
                         layout: &layout,
                         display: &mut *display,
                     };
-                    found =
-                        query.navigate(&mut src, view, new_search, repeat.reverse, |display| {
-                            // Let the normal key loop handle signals and commands such as q.
-                            match decoder.read(&mut display.tty, Duration::MAX)? {
-                                Input::Key(Key::Enter) => Ok(true),
-                                input => {
-                                    pending_input = Some(input);
-                                    Ok(false)
-                                }
+                    found = query.navigate(src, view, new_search, repeat.reverse, |display| {
+                        // Let the normal key loop handle signals and commands such as q.
+                        match decoder.read(&mut display.tty, Duration::MAX)? {
+                            Input::Key(Key::Enter) => Ok(true),
+                            input => {
+                                pending_input = Some(input);
+                                Ok(false)
                             }
-                        })?;
+                        }
+                    })?;
                     match found {
                         Some((file, pos)) if file == index => {
                             query.hit = Some(pos);
                             if !query.keep || turn + 1 < repeat.count {
-                                top = layout.place(&mut src, pos)?;
+                                top = layout.place(src, pos)?;
                             }
                         }
                         _ => break,
@@ -1324,7 +1341,7 @@ fn view(
                     }
                     Some(_) if query.keep => top = before,
                     Some((_, pos)) => {
-                        shift = query.visible_shift(&mut src, pos, opt, width, shift)?;
+                        shift = query.visible_shift(src, pos, opt, width, shift)?;
                         last = before;
                     }
                     None => {
@@ -1486,74 +1503,87 @@ fn execute(mode: Mode, version: &str, argv: impl Iterator<Item = OsString>) -> i
     let mut status = 0;
     let mut examined = None;
     let mut shown: Option<usize> = None;
+    // Standard input can be read only once, so what came from it stays for a return.
+    let mut standard = None;
     while let Some(name) = opt.files.get(i) {
-        let opened = examined.take().map_or_else(
-            || {
-                if !opt.more {
-                    InputFile::examine(name, &opt)
-                } else {
-                    InputFile::open(name, &opt)
+        let from_standard = name == "-";
+        let held = if from_standard { standard.take() } else { None };
+        let mut src: Source = if let Some(src) = held {
+            examined = None;
+            src
+        } else {
+            let opened = examined.take().map_or_else(
+                || {
+                    if !opt.more {
+                        InputFile::examine(name, &opt)
+                    } else {
+                        InputFile::open(name, &opt)
+                    }
+                },
+                Ok,
+            );
+            let mut input = match opened {
+                Ok(file) => file,
+                Err(e) if interactive && !opt.more => {
+                    // The file leaves the list. The one before it comes back with
+                    // the reason, if there is one.
+                    if let Some(back) = shown {
+                        visit.message = say(open_trouble(name, &e));
+                        visit.onward = Some(i > back);
+                        opt.files.remove(i);
+                        i = back - usize::from(i < back);
+                    } else {
+                        report_open(mode, interactive, name, &e)?;
+                        visit.printed = true;
+                        status = 1;
+                        opt.files.remove(i);
+                    }
+                    if !addresses.is_empty() {
+                        addresses.clear();
+                        opt.tag = None;
+                    }
+                    continue;
                 }
-            },
-            Ok,
-        );
-        let mut input = match opened {
-            Ok(file) => file,
-            Err(e) if interactive && !opt.more => {
-                // The file leaves the list. The one before it comes back with
-                // the reason, if there is one.
-                if let Some(back) = shown {
-                    visit.message = say(open_trouble(name, &e));
-                    visit.onward = Some(i > back);
-                    opt.files.remove(i);
-                    i = back - usize::from(i < back);
-                } else {
+                Err(e) => {
                     report_open(mode, interactive, name, &e)?;
-                    visit.printed = true;
-                    status = 1;
-                    opt.files.remove(i);
+                    if interactive {
+                        status = 1;
+                    }
+                    i += 1;
+                    continue;
                 }
-                if !addresses.is_empty() {
-                    addresses.clear();
-                    opt.tag = None;
+            };
+            if !interactive {
+                let mut out = io::stdout().lock();
+                if opt.more && opt.files.len() > 1 {
+                    writeln!(out, "::::::::::::::")?;
+                    out.write_all(name.as_bytes())?;
+                    writeln!(out, "\n::::::::::::::")?;
                 }
-                continue;
-            }
-            Err(e) => {
-                report_open(mode, interactive, name, &e)?;
-                if interactive {
-                    status = 1;
+                if let Err(e) = input.copy(&mut out) {
+                    // The preprocessor wrote no data and the file itself would not
+                    // open: report it as any other open failure (zstdless `missing`).
+                    let Some(input::Fallback(cause)) = e.get_ref().and_then(|x| x.downcast_ref())
+                    else {
+                        return Err(e);
+                    };
+                    report_open(mode, interactive, name, cause)?;
                 }
+                out.flush()?;
                 i += 1;
                 continue;
             }
+            Source::new(input, &opt)?
         };
-        if !interactive {
-            let mut out = io::stdout().lock();
-            if opt.more && opt.files.len() > 1 {
-                writeln!(out, "::::::::::::::")?;
-                out.write_all(name.as_bytes())?;
-                writeln!(out, "\n::::::::::::::")?;
-            }
-            if let Err(e) = input.copy(&mut out) {
-                // The preprocessor wrote no data and the file itself would not
-                // open: report it as any other open failure (zstdless `missing`).
-                let Some(input::Fallback(cause)) = e.get_ref().and_then(|x| x.downcast_ref())
-                else {
-                    return Err(e);
-                };
-                report_open(mode, interactive, name, cause)?;
-            }
-            out.flush()?;
-            i += 1;
-            continue;
-        }
+        src.adapt(&opt);
         shown = Some(i);
         if !opt.more {
             status = 0;
         }
-        let src = Source::new(input, &opt)?;
-        let action = page_file(&mut opt, i, src, &mut visit, addresses.get(i))?;
+        let action = page_file(&mut opt, i, &mut src, &mut visit, addresses.get(i))?;
+        if from_standard {
+            standard = Some(src);
+        }
         visit.later = true;
         match action {
             Action::Status(code) => return Ok(code),
@@ -1605,7 +1635,7 @@ pub fn run_with_args(mode: Mode, version: &str, argv: impl Iterator<Item = OsStr
                 let name = mode.name();
                 let mut err = io::stderr().lock();
                 let _ = write!(err, "{name}: ")
-                    .and_then(|_| err.write_all(&usage.text))
+                    .and_then(|_| err.write_all(&told(&usage.text)))
                     .and_then(|_| writeln!(err))
                     .and_then(|_| match usage.hint {
                         true => writeln!(err, "Try '{name} --help' for more information."),

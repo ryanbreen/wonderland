@@ -289,6 +289,9 @@ impl Prompt {
     pub fn line(&self) -> &[u8] {
         &self.line
     }
+    pub fn before_cursor(&self) -> &[u8] {
+        &self.line[..self.cursor]
+    }
     /// Drop the line, and keep the history.
     pub fn clear(&mut self) {
         self.line.clear();

@@ -240,7 +240,10 @@ The ex commands :normal, :sort, :ls, :earlier, and :left are among those that ar
 .BR ex (1)
 lists the ones there are, and what a pattern can have.
 .IP \(bu 2
-A count is at most 100000.
+A count is at most 100000, and a command that would make more than 1 GiB of text is refused.
+.IP \(bu 2
+Control characters show as ^[, and U+0080 to U+009F and bytes that are not UTF-8 as <9b>, in the text and in
+messages. Text cannot change the terminal.
 .IP \(bu 2
 When a command that lines pass through fails, the lines stay as they were. Vim replaces them with what
 the command wrote.

@@ -16,11 +16,13 @@ mod substitute;
 #[cfg(test)]
 mod tests;
 
+use bu_bytes::{ByteSlice, Unit};
 pub use bu_regex::Regex;
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape};
 use std::{
+    borrow::Cow,
     io::{self, BufRead, BufReader, IsTerminal, Write},
     rc::Rc,
 };
@@ -32,6 +34,38 @@ pub const FILTER_FAILED: &str = "Filter failed";
 const WRITE: &str = "Write error";
 const UNKNOWN: &str = "Unknown command";
 const NO_MATCH: &str = "No match";
+
+/// Vim shows U+0080 to U+009F, and a byte that is no character, as <9b>. A terminal could
+/// take them for the start of a control sequence.
+pub fn coded(unit: Unit) -> Option<String> {
+    let code = match unit {
+        Unit::Invalid(b) => u32::from(b),
+        Unit::Scalar(c @ '\u{80}'..='\u{9f}') => u32::from(c),
+        Unit::Scalar(_) => return None,
+    };
+    Some(format!("<{code:02x}>"))
+}
+
+/// Text or a name as ex writes it: on a terminal without control characters.
+fn seen(text: &[u8]) -> Cow<'_, [u8]> {
+    if !io::stdout().is_terminal() {
+        return text.into();
+    }
+    without_controls(text).into()
+}
+fn without_controls(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for (i, unit) in text.unit_indices() {
+        match (coded(unit), text[i]) {
+            (Some(code), _) => out.extend(code.bytes()),
+            (_, b) if b.is_ascii_control() && b != b'\t' && b != b'\n' => {
+                out.extend([b'^', b ^ 0x40]);
+            }
+            _ => out.extend_from_slice(&text[i..i + unit.width()]),
+        }
+    }
+    out
+}
 
 #[derive(Default)]
 pub struct Options {
@@ -244,7 +278,7 @@ impl Editor {
                 self.explain(error)
             };
             text.push(b'\n');
-            out.write_all(&text).map_err(|_| WRITE)?;
+            out.write_all(&seen(&text)).map_err(|_| WRITE)?;
         }
         Ok(())
     }

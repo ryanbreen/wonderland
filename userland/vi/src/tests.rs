@@ -126,6 +126,117 @@ fn edit(text: &[u8], keys: &[u8]) -> Visual {
 }
 
 #[test]
+fn a_change_after_an_empty_line_counts_as_one() {
+    // The empty line only gets a step in the undo history.
+    for (text, keys) in [
+        (&b"\ntext"[..], &b">j"[..]),
+        (b"\ntext", b"Vj>"),
+        (b"\ntext", b":1,2>\r"),
+        (b"text\n", b"yyGvp"),
+        (b"text\n", b"ylGvp"),
+        (b"\n\ntext", b":g/^/>\r"),
+    ] {
+        let mut vi = edit(text, b"");
+        let path = std::env::temp_dir().join(format!("vi-touch-{}", std::process::id()));
+        let save = [b":f ", path.as_os_str().as_bytes(), b"\r:w!\r"].concat();
+        let mut press = |keys: &[u8]| {
+            for &b in keys {
+                let key = if b == b'\r' { Key::Enter } else { Key::Byte(b) };
+                vi.key(key, &mut Vec::new());
+            }
+            vi.editor.buffer.modified()
+        };
+        assert!(!press(&save));
+        press(keys);
+        std::fs::remove_file(path).unwrap();
+        assert!(vi.editor.buffer.modified(), "{}", keys.escape_ascii());
+        vi.key(Key::Byte(b'u'), &mut Vec::new());
+        assert!(!vi.editor.buffer.modified(), "{}", keys.escape_ascii());
+    }
+}
+
+#[test]
+fn an_arrow_is_no_character() {
+    // From Vim: the key ends the command, and a selection stays.
+    for (before, key, after, wanted) in [
+        ("r", Key::Left, "", "abcdef"),
+        ("2r", Key::Down, "", "abcdef"),
+        ("r", Key::Backspace, "", "abcdef"),
+        ("r", Key::Function(1), "x", "bcdef"),
+        ("vlr", Key::Left, "", "abcdef"),
+        ("vlr", Key::Left, "x", "cdef"),
+        ("Vr", Key::Up, "", "abcdef"),
+        ("df", Key::Right, "", "abcdef"),
+        ("\"", Key::Up, "yyx", "bcdef"),
+        ("q", Key::Up, "x", "bcdef"),
+    ] {
+        let mut vi = edit(b"abcdef", before.as_bytes());
+        vi.key(key, &mut Vec::new());
+        assert!(vi.recording.is_none());
+        for b in after.bytes() {
+            vi.key(Key::Byte(b), &mut Vec::new());
+        }
+        assert_eq!(
+            vi.editor.buffer.line(1),
+            Some(wanted.as_bytes()),
+            "{before}"
+        );
+    }
+}
+
+#[test]
+fn no_control_sequence_of_a_text_reaches_the_terminal() {
+    let text = "a\u{9b}2Jb\u{85}".as_bytes();
+    for (text, shown) in [(text, "a<9b>2Jb<85>"), (b"a\x9b2J\xff", "a<9b>2J<ff>")] {
+        for keys in [&b""[..], b":set list\r"] {
+            let mut vi = edit(text, keys);
+            let (lines, ..) = vi.frame(5, 40, None);
+            assert_eq!(
+                lines[0].strip_suffix(b"$").unwrap_or(&lines[0]),
+                shown.as_bytes()
+            );
+            vi.message = text.to_vec();
+            assert!(vi.frame(5, 40, None).0[4].starts_with(shown.as_bytes()));
+        }
+    }
+}
+
+#[test]
+fn a_block_to_the_line_ends_needs_no_text_for_short_lines() {
+    // One line of 1 MB, and 20,000 empty lines beside it: 20 GB if each had its blanks.
+    let mut text = vec![b'x'; 1 << 20];
+    text.resize(text.len() + 20_000, b'\n');
+    text.extend_from_slice(b"xy");
+    let mut vi = edit(&text, b"l\x16G$y");
+    let (rows, shape) = vi.editor.buffer.register(b'"').unwrap();
+    let wide = bu_lines::RegisterShape::Block((1 << 20) - 1);
+    assert_eq!((rows.len(), shape), (20_001, wide));
+    assert!(std::rc::Rc::ptr_eq(&rows[1], &rows[19_999]));
+    vi.key(Key::Byte(b'P'), &mut Vec::new());
+    assert_eq!(vi.message, b"Too much text");
+    assert_eq!(vi.editor.buffer.bytes().len(), text.len() + 1);
+}
+
+#[test]
+fn a_recorded_paste_and_a_recorded_character_are_not_keys() {
+    let mut vi = edit(b"", b"qai");
+    let pasted = b"\x80PEone\x80PE\x1bdd\xc3\x80PE";
+    vi.key(Key::Paste(pasted.to_vec()), &mut Vec::new());
+    for &b in b"\xc3\x80ku" {
+        vi.key(Key::Byte(b), &mut Vec::new());
+    }
+    for key in [Key::Escape, Key::Byte(b'q'), Key::Byte(b'o'), Key::Escape] {
+        vi.key(key, &mut Vec::new());
+    }
+    for b in *b"@a" {
+        vi.key(Key::Byte(b), &mut Vec::new());
+    }
+    let line = [&pasted[..], b"\xc3\x80ku"].concat();
+    assert_eq!(vi.editor.buffer.line(1), Some(&line[..]));
+    assert_eq!(vi.editor.buffer.line(2), Some(&line[..]));
+}
+
+#[test]
 fn quit_warning_does_not_authorize_discard_on_edit() {
     let vi = edit(b"keep", b"A changes\x1b:q\r:e another\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep changes\n");

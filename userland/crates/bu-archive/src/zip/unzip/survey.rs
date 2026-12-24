@@ -5,7 +5,8 @@
 //! Field numbers are those of PKWARE APPNOTE 6.3.10. What goes wrong in which
 //! words comes from captures of archives with one field changed.
 use super::*;
-use crate::zip::directory::{at, long, short, take, wide, DESCRIPTOR};
+use crate::zip::directory::{at, long, short, take, wide};
+use crate::zip::directory::{DESCRIPTOR, DIRECTORY_LIMIT, MEMBER_LIMIT};
 use std::io::SeekFrom;
 
 /// The version of the format that a member may ask for, times ten.
@@ -399,6 +400,9 @@ impl Survey {
         o: &Options,
     ) -> Result<()> {
         let size = end - self.start;
+        if size > DIRECTORY_LIMIT {
+            return Err(bad("the directory of the archive is over 16 MiB"));
+        }
         work.charge(size)?;
         r.seek(SeekFrom::Start(self.start))?;
         let mut data = Vec::new();
@@ -406,6 +410,9 @@ impl Survey {
         let mut rest = &data[..];
         while rest.starts_with(b"PK\x01\x02") {
             let number = self.entries.len() + 1;
+            if number as u64 > MEMBER_LIMIT {
+                return Err(bad("the archive has over 131072 members"));
+            }
             let Some(found) = member(&mut rest, number, o) else {
                 break;
             };
@@ -427,12 +434,14 @@ impl Survey {
 
     /// Find the data of each member behind its local header, §4.3.7. False: two
     /// parts of the archive share bytes. That is how a small file unpacks to
-    /// an endless one, and no program writes such an archive.
+    /// an endless one, and no program writes such an archive. `terminal`: the
+    /// notes go to one.
     pub fn locate(
         &mut self,
         r: &mut (impl Read + Seek),
         work: &mut Work,
         o: &Options,
+        terminal: bool,
     ) -> Result<bool> {
         let eof = r.seek(SeekFrom::End(0))?;
         let mut order = Vec::new();
@@ -462,7 +471,7 @@ impl Survey {
                 continue;
             }
             let room = boundary.checked_sub(offset).is_some_and(|n| n >= 30);
-            if !room || !f.open(r, boundary, work, o)? {
+            if !room || !f.open(r, boundary, work, o, terminal)? {
                 return Ok(false);
             }
             boundary = offset;
@@ -497,6 +506,7 @@ impl Found {
         boundary: u64,
         work: &mut Work,
         o: &Options,
+        terminal: bool,
     ) -> Result<bool> {
         let place = self.entry.offset;
         let h = at::<30>(r, place)?;
@@ -514,9 +524,9 @@ impl Found {
         }
         let e = &mut self.entry;
         if name != self.raw {
-            let mut text = shown(&e.name, false);
+            let mut text = shown(&e.name, terminal);
             text.extend_from_slice(b":  mismatching \"local\" filename (");
-            text.extend(shown(&name, false));
+            text.extend(shown(&name, terminal));
             text.extend_from_slice(
                 b"),\n         continuing with \"central\" filename version\n",
             );
@@ -545,7 +555,7 @@ impl Found {
         let head = if e.flags & crypt::ENCRYPTED != 0 { crypt::HEADER } else { 0 };
         let packed = e.compressed.saturating_sub(head);
         if e.method == 0 && e.size != packed && self.unsupported.is_none() {
-            let mut text = shown(&e.name, false);
+            let mut text = shown(&e.name, terminal);
             let sizes = format!(
                 ":  ucsize {} <> csize {packed} for STORED entry\n         continuing with \"compressed\" size value\n",
                 e.size

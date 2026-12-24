@@ -235,7 +235,7 @@ lastb	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	5	https://www.kernel.org/pub
 lastcomm	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	27	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 lastlog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 ldd	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
-less	GNU less	668	less 668-1	109	https://www.greenwoodsoftware.com/less/	668	0	none	668	less 668-1	same
+less	GNU less	668	less 668-1	112	https://www.greenwoodsoftware.com/less/	668	0	none	668	less 668-1	same
 lessecho	GNU less	668	less 668-1	4	https://www.greenwoodsoftware.com/less/	unknown	0	none	668	less 668-1	same
 lesskey	GNU less	668	less 668-1	5	https://www.greenwoodsoftware.com/less/	unknown	3	none	668	less 668-1	same
 lexgrog	man-db	2.13.1	man-db 2.13.1-1	41	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
@@ -521,7 +521,7 @@ unlzma	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	4	https://github.com/tukaani-proj
 unshar	GNU Sharutils	4.15.2	sharutils 1:4.15.2-12	25	https://ftp.gnu.org/gnu/sharutils/	unknown	0	none	4.15.2	sharutils 1:4.15.2-12	same
 unshare	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	36	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 unxz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
-unzip	UnZip	6.0	unzip 6.0-29+deb13u1	97	https://infozip.sourceforge.net/UnZip.html	6.0	0	none	6.0	unzip 6.0-29+deb13u1	same
+unzip	UnZip	6.0	unzip 6.0-29+deb13u1	98	https://infozip.sourceforge.net/UnZip.html	6.0	0	none	6.0	unzip 6.0-29+deb13u1	same
 unzstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	27	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
 updatedb	GNU Findutils	4.10.0	locate 4.10.0-3	6	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
 uptime	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
@@ -535,7 +535,7 @@ uuencode	GNU Sharutils	4.15.2	sharutils 1:4.15.2-12	7	https://ftp.gnu.org/gnu/sh
 uuidgen	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 uuidparse	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 vdir	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	47	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
+vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	50	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared

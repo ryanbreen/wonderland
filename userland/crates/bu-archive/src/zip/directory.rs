@@ -5,9 +5,9 @@ use std::io::SeekFrom;
 
 // Local resource policy. Stream payloads, including large Zip64 members.
 // Limit bookkeeping independently of the size of the input file.
-const DIRECTORY_LIMIT: u64 = 16 << 20;
-const MEMBER_LIMIT: u64 = 131072;
-const OUTPUT_LIMIT: u64 = 16 << 30;
+pub(super) const DIRECTORY_LIMIT: u64 = 16 << 20;
+pub(super) const MEMBER_LIMIT: u64 = 131072;
+pub(super) const OUTPUT_LIMIT: u64 = 16 << 30;
 /// No end-of-central-directory record: not a ZIP file, or a damaged one.
 pub(super) const MISSING_END: &str = "missing ZIP end record";
 

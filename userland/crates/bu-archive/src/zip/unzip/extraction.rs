@@ -12,9 +12,14 @@ struct Link {
     replace: bool,
 }
 
+/// The targets of all links wait in memory, and may take this many bytes.
+const TARGETS_LIMIT: u64 = 64 << 20;
+
 pub(super) struct Extraction {
     dest: Destination,
     links: Vec<Link>,
+    /// What is left of `TARGETS_LIMIT`.
+    room: u64,
     /// Their names, to look up.
     waiting: BTreeSet<Vec<u8>>,
     /// The user knows that the archive has backslashes for slashes.
@@ -100,6 +105,7 @@ impl Extraction {
         Ok(Self {
             dest: Destination::new(o.dir.as_deref().unwrap_or_default())?,
             links: Vec::new(),
+            room: TARGETS_LIMIT,
             waiting: BTreeSet::new(),
             backslashes: false,
         })
@@ -384,8 +390,14 @@ impl Extraction {
         // No system has a longer target, and it stays in memory.
         let result = if e.size > PATH_LIMIT as u64 {
             Err(bad("the target of a symbolic link is too long"))
-        } else {
+        } else if let Some(room) = self.room.checked_sub(e.size) {
+            self.room = room;
             data.copy(r, &mut target)?
+        } else {
+            let start = b"error:  no symbolic link ";
+            let end = b"\n        The targets of the links have over 64 MiB in all\n";
+            let text = [start, &talk.shown(&told)[..], end].concat();
+            return talk.note(&Note(text, 2));
         };
         let mismatch = |err: &io::Error| err.get_ref().is_some_and(|e| e.is::<decode::Mismatch>());
         if open {

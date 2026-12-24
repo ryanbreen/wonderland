@@ -1,7 +1,7 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
-use crate::edit::{word, Result, Text, Visual, ESCAPE};
+use crate::edit::{word, Result, Text, Visual, ESCAPE, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
-use crate::operate::TOO_LONG;
+use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
 use bu_lines::RegisterShape;
 use bu_screen::Key;
@@ -471,7 +471,7 @@ impl Visual {
             Key::Enter => b"\r",
             Key::Backspace => b"\x7f",
             Key::Paste(data) => return self.paste(&data),
-            _ => return self.refuse("This key has no character"),
+            _ => return self.refuse(NO_CHARACTER),
         };
         self.wrap(text)?;
         self.type_plain(text)
@@ -859,7 +859,7 @@ impl Visual {
         }
         let text = self.insertion.typed.clone();
         let copies = std::mem::replace(&mut self.insertion.copies, 1).max(1) - 1;
-        if text.len().saturating_mul(copies) > 1 << 30 {
+        if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
         }
         let indents = self.editor.flag("autoindent") || self.editor.num("softtabstop") > 0;

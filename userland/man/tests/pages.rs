@@ -183,9 +183,17 @@ fn a_page_cannot_take_all_of_the_memory() {
     fs::write(tree.0.join("man1/bomb.1.gz"), packed(&large)).unwrap();
     let half = packed(&large[..40 << 20]);
     fs::write(tree.0.join("man1/half.1.gz"), half).unwrap();
+    // Its own text behind the request counts too.
+    let behind = [&b".TH A 1\n.so man1/half.1\n"[..], &large[..30 << 20]].concat();
+    fs::write(tree.0.join("man1/behind.1"), behind).unwrap();
     for (page, status, reason) in [
         ("bomb", 2, ".1.gz: The text is over 64 MiB\n"),
         ("twice", 3, ".1: its .so requests make a page over 64 MiB\n"),
+        (
+            "behind",
+            3,
+            ".1: its .so requests make a page over 64 MiB\n",
+        ),
     ] {
         let out = tree.man(&[page]);
         assert_eq!(out.status.code(), Some(status), "{page}");

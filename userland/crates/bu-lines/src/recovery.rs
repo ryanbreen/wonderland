@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, Initialization in ex and vi, Preserve, Recover and -r.
-use super::{command_line, Editor, Result, MODIFIED, WRITE};
+use super::{command_line, seen, without_controls, Editor, Result, MODIFIED, WRITE};
 use std::{
     env,
     ffi::OsStr,
@@ -19,6 +19,8 @@ const READ: &str = "Cannot read recovery data";
 // Private format v1: signature, Unix nanoseconds (u128 LE), buffer length
 // (u64 LE), absolute pathname terminated by NUL, then exact buffer bytes.
 const MAGIC: &[u8] = b"Wonderland ex recovery 1\n";
+// Earlier builds wrote the same format under this signature.
+const EARLIER: &[u8] = b"Breenix ex recovery 1\n";
 const PREFIX: &str = ".bu-ex-";
 
 fn same(a: &Metadata, b: &Metadata) -> bool {
@@ -92,9 +94,12 @@ struct Record {
 fn read_record(path: &Path) -> io::Result<Record> {
     let meta = fs::symlink_metadata(path)?;
     let mut reader = BufReader::new(checked_file(path, &meta, true)?);
-    let mut signature = [0; MAGIC.len()];
-    reader.read_exact(&mut signature)?;
-    if signature != MAGIC {
+    let mut signature = Vec::new();
+    let longest = MAGIC.len() as u64;
+    (&mut reader)
+        .take(longest)
+        .read_until(b'\n', &mut signature)?;
+    if signature != MAGIC && signature != EARLIER {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut time = [0; size_of::<u128>()];
@@ -154,6 +159,9 @@ impl Editor {
                 text.extend(format!(": line {at}: ").into_bytes());
                 text.extend(self.explain(error));
                 text.push(b'\n');
+                if io::stderr().is_terminal() {
+                    text = without_controls(&text);
+                }
                 io::stderr().write_all(&text).map_err(|_| WRITE)?;
                 self.failed = true;
             }
@@ -324,7 +332,7 @@ impl Editor {
 
     pub fn list_recovery(&self, out: &mut dyn Write) -> Result<()> {
         for record in self.records()? {
-            out.write_all(&record.name)
+            out.write_all(&seen(&record.name))
                 .and_then(|()| out.write_all(b"\n"))
                 .map_err(|_| WRITE)?;
         }

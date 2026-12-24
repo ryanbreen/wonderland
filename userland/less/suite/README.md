@@ -15,7 +15,8 @@ goes on. The manual cases mouse, reverse-mouse, and wheel record that. The compi
 format observed with lesskey 668 through bcapture.
 
 [less(1)](../../man/pages/man1/less.1) lists what else is missing under LIMITS. Our page for `h` is in our own
-words, so no case shows it.
+words, so no case shows it. The case help-files opens other files from it. After `:e` there, the original
+counts its page as one of the files, and goes back to it with `:p`. Ours does not.
 
 The tables link options to scripted steps in [manifest.json](manifest.json).
 The screen, cursor, terminal attributes and exit results come from
@@ -39,6 +40,7 @@ non-UTF-8 bytes in the initial search, prompt and file name.
 | `=`, `:f`, and `^G` | info |
 | Marks, in other files too | marks |
 | `:n`, `:p`, `:x`, `:d`, and `:e`, with files that do not open | list, list-absent, examine, absent-first, device, device-forced |
+| The same commands after a pipe, and on the page of `h` | pipe-again, pipe-stays, help-files |
 | Shifting long lines, and where a match lands | ruler, ruler-folded |
 | Hiding matches, searches that find nothing, and searches across files | matches, matches-none, matches-files |
 

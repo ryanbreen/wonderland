@@ -124,6 +124,75 @@ class Pager(unittest.TestCase):
         os.write(self.master, b"q")
         self.assertEqual(self.child.wait(timeout=5), 0)
 
+    def quit(self):
+        os.write(self.master, b"q")
+        self.assertEqual(self.child.wait(timeout=5), 0)
+
+    def test_pipe_stays_for_a_return(self):
+        # Standard input has ended by then, and can't be read again.
+        self.launch("-", "nosuch", PAGES, pipe=True)
+        self.child.stdin.write(b"from the pipe\n")
+        self.child.stdin.close()
+        self.until(b"from the pipe")
+        os.write(self.master, b":n")
+        self.assertIn(b"from the pipe", self.until(b"nosuch: No such file or directory  (press RETURN)"))
+        os.write(self.master, b"\r")
+        self.until(b"alpha")
+        os.write(self.master, b":p")
+        self.until(b"from the pipe")
+        self.quit()
+
+    def test_smaller_buffer_for_a_pipe(self):
+        self.launch("-B", pipe=True)
+        self.child.stdin.write(b"start\n" * 9)
+        self.child.stdin.flush()
+        self.until(b"start")
+        os.write(self.master, b"-b1\r")
+        self.until(b"Max buffer space per file: 1K")
+        os.write(self.master, b"\r")
+        for start in range(0, 6000, 600):
+            lines = "".join(f"line {n}\n" for n in range(start, start + 600))
+            self.child.stdin.write(lines.encode())
+            self.child.stdin.flush()
+            time.sleep(0.02)
+        self.child.stdin.close()
+        os.write(self.master, b"G")
+        self.until(b"line 5999")
+        self.quit()
+
+    def test_help_leads_to_another_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            src, other, tags = (Path(root) / name for name in ("src.c", "other", "tags"))
+            src.write_bytes(b"int p;\n" + b"body\n" * 9)
+            other.write_bytes(b"other text\n" * 9)
+            tags.write_text(f"p\t{src}\t1\n")
+            # From the second file, a list with one file takes the place of both.
+            self.launch("-T", tags, PAGES, other)
+            self.until(b"pipe.in")
+            os.write(self.master, b":n")
+            self.until(b"other text")
+            for keys, seen in [(b":tp\r", b"int p;"), (b":e" + os.fsencode(other) + b"\r", b"other text"),
+                               (b":p", b"other text"), (b":x", b"int p;"), (b":n", b"other text")]:
+                os.write(self.master, b"h")
+                self.until(b"HELP")
+                os.write(self.master, keys)
+                self.until(seen)
+            self.quit()
+
+    def test_names_send_no_commands(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name in (b"a\x1b]0;x\x07", b"b\xc2\x9b2J"):
+                os.mkdir(os.fsencode(root) + b"/" + name)
+            self.launch(os.fsencode(root) + b"/a\x1b]0;x\x07", os.fsencode(root) + b"/b\xc2\x9b2J",
+                        b"-\x1b[2J", PAGES)
+            output = self.until(b"Press RETURN to continue ")
+            self.assertIn(b"/aESC]0;x^G is a directory\r\n", output)
+            self.assertIn(b"/b<U+009B>2J is a directory\r\n", output)
+            self.assertNotIn(b"\x1b", output)
+            os.write(self.master, b"\r")
+            self.until(b"pipe.in")
+            self.quit()
+
     def test_counted_G(self):
         self.launch(PAGES)
         self.until(b"pipe.in")

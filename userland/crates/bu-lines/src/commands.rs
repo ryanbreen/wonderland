@@ -1,7 +1,7 @@
 use super::{
     address::{number, take},
     buffer::Text,
-    command_line, read_line, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
+    command_line, read_line, seen, Editor, Result, ADDRESS, MODIFIED, UNKNOWN, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -190,6 +190,8 @@ impl Editor {
                 if !self.options.traditional {
                     out.write_all(b"$").map_err(|_| WRITE)?
                 }
+            } else if self.options.ex {
+                out.write_all(&seen(text)).map_err(|_| WRITE)?
             } else {
                 out.write_all(text).map_err(|_| WRITE)?
             }

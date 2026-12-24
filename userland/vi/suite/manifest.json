@@ -263,6 +263,9 @@
     {"id": "script-in", "argv": ["-s", "keys", "doc"], "fixture": "script", "source": "gnu", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible"}, "steps": [{"wait": "two", "row": 1, "col": 1}, {"send": ":q!"}, {"wait": ":q!", "row": 24, "col": 1}, {"screen": true}, {"send": "\r"}, {"exit": true}]},
     {"id": "window-long", "argv": ["--window=rec"], "fixture": "record", "source": "manual", "tree": ["rec"]},
     {"id": "scriptout-again", "argv": ["-W", "one", "-W", "rec"], "fixture": "record", "source": "gnu", "tree": ["one", "rec"]},
-    {"id": "scriptout-joined", "argv": ["-Wrec"], "fixture": "record", "source": "manual", "tree": ["rec"]}
+    {"id": "scriptout-joined", "argv": ["-Wrec"], "fixture": "record", "source": "manual", "tree": ["rec"]},
+    {"id": "arrow-for-character", "argv": ["doc"], "source": "gnu", "fixture": "stage", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible"}, "steps": [{"wait": "one", "row": 1, "col": 1}, {"send": "r\u001b[Cvlr\u001b[C~jf\u001b[Dx:q!"}, {"wait": ":q!", "row": 24, "col": 1}, {"screen": true}, {"send": "\r"}, {"exit": true}]},
+    {"id": "controls", "argv": ["doc"], "source": "gnu", "fixture": "controls", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible"}, "steps": [{"wait": "plain", "row": 1, "col": 1}, {"send": "j$x0lllrXj$x:q!"}, {"wait": ":q!", "row": 24, "col": 1}, {"screen": true}, {"send": "\r"}, {"exit": true}]},
+    {"id": "controls-list", "argv": ["doc"], "source": "gnu", "fixture": "controls", "env": {"TERM": "xterm", "VIMINIT": "set nocompatible"}, "steps": [{"wait": "plain", "row": 1, "col": 1}, {"send": ":set list\rj$x0lllrXj$x:q!"}, {"wait": ":q!", "row": 24, "col": 1}, {"screen": true}, {"send": "\r"}, {"exit": true}]}
   ]
 }

@@ -8,6 +8,8 @@ use bu_lines::RegisterShape;
 use bu_screen::Key;
 
 pub(crate) const TOO_LONG: &str = "Too much text";
+/// The most bytes that one command puts in.
+pub(crate) const MOST_TEXT: usize = 1 << 30;
 
 /// A selection that has ended, which gv makes again.
 #[derive(Clone, Copy)]
@@ -437,7 +439,7 @@ impl Visual {
         follow: bool,
     ) -> Result<()> {
         let size: usize = data.iter().map(|line| line.len() + 1).sum();
-        if size.saturating_mul(n) > 1 << 30 {
+        if size.saturating_mul(n) > MOST_TEXT {
             return Err(TOO_LONG);
         }
         match shape {
@@ -494,9 +496,16 @@ impl Visual {
         let left = columns.width(&line[..col]);
         let mut changed = Vec::new();
         let mut end = 0;
+        let mut size = 0usize;
         for (i, part) in data.iter().enumerate() {
             let line = self.line(row + i);
             let (at, short) = columns.reach(line, left);
+            // The blanks count too: one long line can give them to every other.
+            let wide = width.max(part.len()).saturating_mul(n);
+            size = size.saturating_add(short).saturating_add(wide);
+            if size > MOST_TEXT {
+                return Err(TOO_LONG);
+            }
             let mut text = line[..at].to_vec();
             text.resize(text.len() + short, b' ');
             for time in 0..n {
@@ -711,15 +720,18 @@ impl Visual {
             return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
         }
         if matches!(op, b'd' | b'c' | b'y') {
-            let mut text = Vec::new();
+            let mut text = Vec::<Text>::new();
+            let width = self.block_width(block);
+            // A line that ends before the block is blank there. All such lines share the
+            // blanks, because one long line can make them many.
+            let mut blanks = None;
             for row in rows.clone() {
                 text.push(match self.part(row, block) {
-                    Some(part) => self.part_text(row, &part),
-                    // A line that ends before the block is blank there.
-                    None if columns.width(self.line(row)) < block.left => {
-                        vec![b' '; self.block_width(block)]
-                    }
-                    None => Vec::new(),
+                    Some(part) => self.part_text(row, &part).into(),
+                    None if columns.width(self.line(row)) < block.left => blanks
+                        .get_or_insert_with(|| Text::from(vec![b' '; width]))
+                        .clone(),
+                    None => Text::default(),
                 });
             }
             if op == b'd' && text.len() == 1 && text[0].is_empty() {
@@ -727,11 +739,7 @@ impl Visual {
                 self.editor.buffer.touch(from.row);
                 return Ok(());
             }
-            let width = match self.block_width(block) {
-                width if block.right == usize::MAX => width - 1,
-                width => width,
-            };
-            let text = text.into_iter().map(Text::from).collect();
+            let width = width - usize::from(block.right == usize::MAX);
             let large = block.top != block.bottom;
             self.store(text, RegisterShape::Block(width), op, large)?;
         }
@@ -885,11 +893,19 @@ impl Visual {
                     let columns = self.columns();
                     let reached =
                         |&row: &usize| op == b'A' || columns.width(self.line(row)) >= block.left;
-                    let rows = (block.top..=block.bottom).filter(reached).collect();
+                    let rows: Vec<_> = (block.top..=block.bottom).filter(reached).collect();
                     let edge = match op {
                         b'I' => Edge::Column(block.left),
                         _ if to_end => Edge::End,
-                        _ => Edge::Padded(block.right + 1),
+                        _ => {
+                            let blanks = |&row: &usize| {
+                                (block.right + 1).saturating_sub(columns.width(self.line(row)))
+                            };
+                            if rows.iter().map(blanks).sum::<usize>() > MOST_TEXT {
+                                return Err(TOO_LONG);
+                            }
+                            Edge::Padded(block.right + 1)
+                        }
                     };
                     self.begin_block(rows, edge, block.left)?;
                     return Ok(true);
@@ -1084,6 +1100,11 @@ impl Visual {
         }
         if shape == Shape::Block {
             let block = self.block_between(from, end, self.selected_to_end);
+            let size: usize = data.iter().map(|line| line.len()).sum();
+            let rows = block.bottom - block.top + 1;
+            if size.saturating_mul(n).saturating_mul(rows) > MOST_TEXT {
+                return Err(TOO_LONG);
+            }
             self.operate_block(b'd', block, 1)?;
             if kind == RegisterShape::Chars && data.len() == 1 {
                 // Text from within a line goes into each line of the block.

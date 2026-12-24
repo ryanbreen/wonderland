@@ -85,6 +85,13 @@ impl Expander<'_> {
             line = 2;
         }
         mark(out, line, &name);
+        // The limit is for text that files put together.
+        let mut joined = depth > 1;
+        let large = |name: &OsStr, line| {
+            let problem = "the page and the files that it includes hold too much text";
+            self.warn(name.as_bytes(), line, problem);
+            Err(Endless::Large)
+        };
         let mut definition = false;
         while let Some(row) = lines.next() {
             if row.is_empty() && lines.peek().is_none() {
@@ -131,10 +138,9 @@ impl Expander<'_> {
                     match self.included(target) {
                         Ok(text) => {
                             if out.len() + text.len() > page::MOST {
-                                let problem = "the files that it includes hold too much text";
-                                self.warn(name.as_bytes(), line - 1, problem);
-                                return Err(Endless::Large);
+                                return large(&name, line - 1);
                             }
+                            joined = true;
                             self.level(target, &text, out, depth + 1)?;
                             mark(out, line, &name);
                         }
@@ -149,6 +155,9 @@ impl Expander<'_> {
                 }
             }
             if keep {
+                if joined && out.len() + row.len() >= page::MOST {
+                    return large(&name, line - 1);
+                }
                 out.extend_from_slice(row);
                 out.push(b'\n');
             }

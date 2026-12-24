@@ -4,6 +4,7 @@
 use crate::insert::Insertion;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
+use bu_bytes::ByteSlice;
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
 use std::{io, rc::Rc};
@@ -26,6 +27,7 @@ pub fn word(b: u8) -> bool {
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
 const TOO_LARGE: &str = "Count too large";
+pub(crate) const NO_CHARACTER: &str = "This key has no character";
 
 /// The keys of the last change, which dot types again.
 #[derive(Clone, Default)]
@@ -178,10 +180,21 @@ impl Visual {
         let all = bytes;
         'expand: for _ in 0..count {
             bytes = all;
-            while let Some(key) = decode(&mut bytes) {
-                self.key(key, out);
-                if self.editor.done() || self.failed {
-                    break 'expand;
+            while let Some(unit) = bytes.units().next() {
+                // The bytes of a character are its own, also where they look like a key.
+                let keys: Vec<_> = match unit.width() {
+                    1 => decode(&mut bytes).into_iter().collect(),
+                    width => {
+                        let (character, rest) = bytes.split_at(width);
+                        bytes = rest;
+                        character.iter().map(|&b| Key::Byte(b)).collect()
+                    }
+                };
+                for key in keys {
+                    self.key(key, out);
+                    if self.editor.done() || self.failed {
+                        break 'expand;
+                    }
                 }
             }
         }
@@ -370,7 +383,8 @@ impl Visual {
             Key::Insert => b'i',
             Key::PageUp => control(b'B'),
             Key::PageDown => control(b'F'),
-            Key::Function(_) | Key::Modified(..) => return Ok(()),
+            Key::Function(_) | Key::Modified(..) if self.prefix.is_none() => return Ok(()),
+            Key::Function(_) | Key::Modified(..) => return Err(NO_CHARACTER),
             Key::Paste(data) => return self.paste(&data),
             Key::Escape => unreachable!(),
         };
@@ -385,6 +399,10 @@ impl Visual {
         }
         if let Some(prefix) = self.prefix.take() {
             let entered = matches!(self.keys.last(), Some(Key::Enter));
+            // An arrow stands for a command, and not for a character or a name.
+            if character.is_empty() && !entered && b"rfFtTm'`\"@q".contains(&prefix) {
+                return Err(NO_CHARACTER);
+            }
             return self.prefixed(prefix, k, character, entered, out);
         }
         let selecting = self.anchor.is_some();
@@ -1028,7 +1046,14 @@ fn encode(key: &Key, bytes: &mut Vec<u8>) {
         Key::Escape => bytes.push(ESCAPE),
         Key::Enter => bytes.push(b'\r'),
         Key::Paste(data) => {
-            bytes.extend([PASTE, data, PASTED].concat());
+            // Text with the end mark in it is two pastes, so that none of it is keys.
+            let mut rest = &data[..];
+            while let Some(at) = rest.windows(PASTED.len()).position(|w| w == PASTED) {
+                let (piece, after) = rest.split_at(at + 1);
+                bytes.extend([PASTE, piece, PASTED].concat());
+                rest = after;
+            }
+            bytes.extend([PASTE, rest, PASTED].concat());
         }
         _ => {
             if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == key) {

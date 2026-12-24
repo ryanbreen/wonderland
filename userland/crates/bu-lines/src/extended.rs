@@ -1,6 +1,6 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
 use super::settings::{INVALID, UNKNOWN_OPTION};
-use super::{Editor, RegisterShape, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE};
+use super::{seen, Editor, RegisterShape, Result, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
@@ -140,7 +140,7 @@ impl Editor {
             } else {
                 name.clone()
             };
-            out.write_all(&data).map_err(|_| WRITE)?;
+            out.write_all(&seen(&data)).map_err(|_| WRITE)?;
         }
         writeln!(out).map_err(|_| WRITE)
     }

@@ -359,8 +359,10 @@ impl Source {
         if self.data.len() > self.pipe_limit {
             // Evict whole blocks. Preserve logical offsets for backward
             // navigation and use the less(1) -B placeholder for lost data.
-            let drop =
-                (self.data.len() - self.pipe_limit).div_ceil(self.block_size) * self.block_size;
+            // The limit can have become smaller than a block, and a block that is not full
+            // yet stays.
+            let over = (self.data.len() - self.pipe_limit).div_ceil(self.block_size);
+            let drop = over.min(self.data.len() / self.block_size) * self.block_size;
             self.data.drain(..drop);
             self.discarded += drop;
             self.index.retain(|&base, _| base >= self.discarded);
