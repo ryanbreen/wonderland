@@ -117,7 +117,7 @@ e2image	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/lin
 e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	7	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2undo	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	3	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 echo	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-ed	GNU ed	1.21.1	ed 1.21.1-1	35	https://ftp.gnu.org/gnu/ed/	unknown	1	none	1.21.1	ed 1.21.1-1	same
+ed	GNU ed	1.21.1	ed 1.21.1-1	38	https://ftp.gnu.org/gnu/ed/	unknown	1	none	1.21.1	ed 1.21.1-1	same
 egrep	GNU Grep	3.11	grep 3.11-4+b1	2	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
 elfedit	GNU Binutils	2.44	binutils 2.44-3	2	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 enosys	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	26	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -141,7 +141,7 @@ fgrep	GNU Grep	3.11	grep 3.11-4+b1	2	https://ftp.gnu.org/gnu/grep/	unknown	0	non
 file	file	5.46	file 1:5.46-5	101	https://astron.com/pub/file/	unknown	0	none	5.46	file 1:5.46-5	same
 filefrag	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 fincore	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-find	GNU Findutils	4.10.0	findutils 4.10.0-3	92	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
+find	GNU Findutils	4.10.0	findutils 4.10.0-3	94	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
 findfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	65	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 flock	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -165,14 +165,14 @@ ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/in
 ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
 funzip	UnZip	6.0	unzip 6.0-29+deb13u1	7	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	159; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
+gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	165; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
 getconf	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 2 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getent	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	5	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getfacl	acl	2.3.2	acl 2.3.2-2+b1	28	https://download.savannah.nongnu.org/releases/acl/	unknown	0	freebsd 1 (unknown); macos 1 (unknown)	2.3.2	acl 2.3.2-2+b1	same
 getfattr	attr	2.5.2	attr 1:2.5.2-3	4	https://download.savannah.nongnu.org/releases/attr/	unknown	0	none	2.5.2	attr 1:2.5.2-3	same
 getino	util-linux	2.42.4	util-linux-extra 2.42.4-1	16	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 getkeycodes	kbd	2.7.1	kbd 2.7.1-2	2	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
-getopt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+getopt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	14	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 getsubids	shadow-utils	4.17.5	uidmap 1:4.17.5-0+deb13u1	15	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	uidmap 1:4.17.5-0+deb13u1	same
 gettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	41	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
 getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -559,7 +559,7 @@ whois	whois	5.6.3	whois 5.6.3	3	https://tracker.debian.org/pkg/whois	unknown	0	n
 wipefs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	16	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 write	util-linux	2.38.1	bsdextrautils 2.38.1-5+deb12u4	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 x86_64	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same
-xargs	GNU Findutils	4.10.0	findutils 4.10.0-3	39	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
+xargs	GNU Findutils	4.10.0	findutils 4.10.0-3	40	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
 xxd	Vim	9.1.1230	xxd 2:9.1.1230-2+deb13u2	38	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	xxd 2:9.1.1230-2+deb13u2	same
 xz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	124	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzcat	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	5	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
