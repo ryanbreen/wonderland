@@ -10,6 +10,7 @@ mod fallback;
 mod link;
 mod names;
 mod neigh;
+mod netns;
 mod out;
 mod route;
 mod rule;
@@ -31,6 +32,7 @@ Show or change network links, addresses, routes, neighbours, and rules.
   route   show|get|add|change|replace|append|del|flush
   neigh   show|get|add|change|replace|del|flush
   rule    show|add|del|flush
+  netns   list|add|attach|set|delete|identify|pids|exec|list-id
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
   -f FAMILY          use inet, inet6, link, or bridge
@@ -42,6 +44,8 @@ Show or change network links, addresses, routes, neighbours, and rules.
   -r, -N             print host names, or numbers in place of names
   -echo              print what the kernel recorded for a change
   -l COUNT           flush in at most COUNT rounds
+  -n NETNS           work in the network namespace of this name
+  -a                 delete or exec in every named network namespace
   -b FILE, -force    run commands from FILE, and go on after a failure
   -V                 print the version
 
@@ -69,11 +73,20 @@ struct Options {
     force: bool,
     loops: Option<u32>,
     batch: Option<Vec<u8>>,
+    /// The named network namespace that this command is in.
+    network: Option<Vec<u8>>,
+    /// Whether it also has the files of that namespace, among mounts of its
+    /// own.
+    dressed: bool,
+    /// Every named namespace, for ip netns.
+    all: bool,
+    /// Whether this is one line of a batch.
+    batched: bool,
 }
 impl Options {
     /// Read the options before the object. Each may be cut short to the
     /// letters ip(8) shows outside brackets, or to any longer prefix.
-    fn read(&mut self, words: &mut Words) -> Result<()> {
+    fn read(&mut self, net: &Net, words: &mut Words) -> Result<()> {
         while let Some(word) = words.peek().filter(|w| w.starts_with(b"-")) {
             words.next();
             let unknown = || {
@@ -138,6 +151,12 @@ impl Options {
                     }
                 }
                 _ if is("loops", 1) => self.loops = Some(words.number("loops value is invalid\n")?),
+                _ if is("netns", 1) => {
+                    let name = words.value()?;
+                    netns::enter(net, name)?;
+                    self.network = Some(name.into())
+                }
+                _ if is("all", 1) => self.all = true,
                 _ => return Err(unknown()),
             }
         }
@@ -154,12 +173,23 @@ struct Ip<'a> {
     names: Names,
     /// The names and flags of the links seen so far, by index.
     links: BTreeMap<u32, (Vec<u8>, u32)>,
+    /// The named network namespaces that have a number, once one is needed.
+    namespaces: Option<Vec<(u32, Vec<u8>)>>,
 }
 
 fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let mut words = Words(argv);
     let mut opt = Options::default();
-    opt.read(&mut words)?;
+    opt.read(net, &mut words)?;
+    opt.batched = opt.batch.is_some();
+    // ip netns names namespaces, which must not happen among other mounts.
+    if let Some(name) = &opt.network {
+        let names = |object: &[u8]| object.len() > 2 && b"netns".starts_with(object);
+        if (opt.batched || !words.peek().is_some_and(names)) && netns::has_files(name) {
+            netns::dress(name)?;
+            opt.dressed = true
+        }
+    }
     match opt.batch.take() {
         Some(file) => batch(net, &opt, &file, w),
         None => command(net, opt, words, w),
@@ -188,6 +218,7 @@ fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> 
         },
         opt,
         links: BTreeMap::new(),
+        namespaces: None,
     };
     if is("help") {
         Err(usage())
@@ -201,6 +232,8 @@ fn command(net: &mut Net, opt: Options, mut words: Words, w: &mut dyn Write) -> 
         ip.rule(words)
     } else if is("neighbor") || is("neighbour") {
         ip.neighbour(words)
+    } else if is("netns") {
+        ip.namespaces(words)
     } else {
         Err(say(
             &[b"Object \"", object, b"\" is unknown, try \"ip help\"."],
@@ -234,12 +267,11 @@ fn batch(net: &mut Net, opt: &Options, file: &[u8], w: &mut dyn Write) -> Result
     let mut failed = false;
     for (number, line) in batch_lines(&data) {
         let argv: Vec<&[u8]> = line.iter().map(Vec::as_slice).collect();
-        let mut words = Words(&argv);
-        let mut own = opt.clone();
-        let result = own
-            .read(&mut words)
-            .and_then(|_| command(net, own, words, w));
-        let Err(e) = result else { continue };
+        // The options before the batch hold for each of its lines, which
+        // have none of their own.
+        let Err(e) = command(net, opt.clone(), Words(&argv), w) else {
+            continue;
+        };
         w.flush()?;
         match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
             Some(r) if r.status == 255 => return Err(e),

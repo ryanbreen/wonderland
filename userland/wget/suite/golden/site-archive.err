@@ -1,7 +1,7 @@
 Opening WARC file ‘w.warc.gz’.
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/a
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/a
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 2 [text/plain]
 Saving to: ‘a’
@@ -10,15 +10,15 @@ Saving to: ‘a’
 
 {time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2/2]
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/old
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/old
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 302 Found
 Location: /files/new.txt [following]
 
      0K                                                       100%{rate}={time}s
 
---{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/files/new.txt
-Connecting to 127.0.0.1:49417... connected.
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:29417/files/new.txt
+Connecting to 127.0.0.1:29417... connected.
 HTTP request sent, awaiting response... 200 OK
 Length: 8 [text/plain]
 Saving to: ‘old’

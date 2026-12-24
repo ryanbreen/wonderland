@@ -1,8 +1,8 @@
-[0-0] *   Trying 127.0.0.1:49416...
-[0-0] * Connected to 127.0.0.1 (127.0.0.1) port 49416
+[0-0] *   Trying 127.0.0.1:29416...
+[0-0] * Connected to 127.0.0.1 (127.0.0.1) port 29416
 [0-0] * using HTTP/1.x
 [0-0] > GET /files/a HTTP/1.1
-[0-0] > Host: 127.0.0.1:49416
+[0-0] > Host: 127.0.0.1:29416
 [0-0] > User-Agent: t
 [0-0] > Accept: */*
 [0-0] > 
@@ -15,11 +15,11 @@
 [0-0] { [2 bytes data]
 [0-0] * shutting down connection #0
 [1-1] * Hostname 127.0.0.1 was found in DNS cache
-[1-1] *   Trying 127.0.0.1:49416...
-[1-1] * Connected to 127.0.0.1 (127.0.0.1) port 49416
+[1-1] *   Trying 127.0.0.1:29416...
+[1-1] * Connected to 127.0.0.1 (127.0.0.1) port 29416
 [1-1] * using HTTP/1.x
 [1-1] > GET /files/b HTTP/1.1
-[1-1] > Host: 127.0.0.1:49416
+[1-1] > Host: 127.0.0.1:29416
 [1-1] > User-Agent: t
 [1-1] > Accept: */*
 [1-1] > 

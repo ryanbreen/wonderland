@@ -62,6 +62,17 @@ directory-twice	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16
 link-twice	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 cp	coreutils 9.7-3
 attributes-of-device	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
 attributes-of-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+attributes-unreadable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp --attributes-only --preserve=mode secret old	coreutils 9.7-3; manual: bcapture cannot copy a fixture that it may not read; run in the image as an ordinary user; the golden is the reference's output
 attributes-of-itself	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
 parents-through-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
-attributes-unreadable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp --attributes-only --preserve=mode secret old	coreutils 9.7-3; manual: bcapture cannot copy a fixture that it may not read; run in the image as an ordinary user; the golden is the reference's output
+own-name-backup-force	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-numbered-force	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-numbered-first	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-into-directory	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-exact	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-backup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+own-name-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+backup-of-source	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+backup-short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+backup-ambiguous	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+preserve-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3

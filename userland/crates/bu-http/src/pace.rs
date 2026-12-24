@@ -14,6 +14,8 @@ pub struct Pace {
     deadline: Option<Instant>,
     start: Instant,
     written: u64,
+    /// How many more bytes go out at once, though they count.
+    lead: usize,
 }
 impl Pace {
     pub fn new(rate: Option<u64>, deadline: Option<Instant>) -> Self {
@@ -22,7 +24,14 @@ impl Pace {
             deadline,
             start: Instant::now(),
             written: 0,
+            lead: 0,
         }
+    }
+    /// Let the bytes of the first second go out at once, if there is a rate, and
+    /// tell how many that is.
+    pub fn ahead(&mut self) -> Option<usize> {
+        self.lead = usize::try_from(self.rate?).unwrap_or(usize::MAX);
+        Some(self.lead)
     }
     fn left(&self) -> Option<Duration> {
         let left = |end: Instant| end.saturating_duration_since(Instant::now());
@@ -40,6 +49,12 @@ impl Pace {
         let Some(rate) = self.rate else {
             return write(data);
         };
+        if self.lead > 0 {
+            let n = write(&data[..data.len().min(self.lead)])?;
+            self.lead -= n;
+            self.written += n as u64;
+            return Ok(n);
+        }
         // Small steps keep the pauses short and the rate even.
         let step = usize::try_from(rate / 4).unwrap_or(usize::MAX).max(1);
         let n = write(&data[..data.len().min(step)])?;
@@ -78,6 +93,14 @@ fn rate_and_deadline() {
     out.write_all(&[7; 300]).unwrap();
     assert!(start.elapsed() >= Duration::from_millis(290));
     assert_eq!(out.out, [7; 300]);
+    let mut pace = Pace::new(Some(1000), None);
+    assert_eq!(pace.ahead(), Some(1000));
+    let start = Instant::now();
+    assert_eq!(pace.write(&[7; 1100], |data| Ok(data.len())).unwrap(), 1000);
+    assert!(start.elapsed() < Duration::from_millis(500));
+    pace.write(&[7; 100], |data| Ok(data.len())).unwrap();
+    assert!(start.elapsed() >= Duration::from_millis(1090));
+    assert_eq!(Pace::new(None, None).ahead(), None);
     let end = Instant::now() + Duration::from_millis(50);
     let mut late = Paced::new(io::sink(), Some(10), Some(end));
     let error = late.write_all(&[0; 1000]).unwrap_err();

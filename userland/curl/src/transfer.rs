@@ -14,6 +14,7 @@ use super::{
     request::{self, Ask},
     route, sign, smtp, split,
     store::{self, Strict},
+    tls::{self, Sessions},
     trace, Error, Payload, Result, BAD,
 };
 use crate::connect::{failure, Again, Line, Load, Place, Pool, Speech, OLDER};
@@ -35,7 +36,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
     time::{Duration, Instant, SystemTime},
 };
@@ -68,6 +69,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
     if let Some(large) = e.get_ref().and_then(|e| e.downcast_ref::<Large>()) {
         return message(LARGE.0, large.to_string());
     }
+    if let Some(broken) = super::shown::broken(&e) {
+        return broken;
+    }
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => TIME,
         io::ErrorKind::UnexpectedEof => (18, "partial file"),
@@ -82,6 +86,9 @@ pub(crate) fn transport(e: io::Error) -> Error {
     }
 }
 pub(crate) fn sending(e: io::Error) -> Error {
+    if let Some(broken) = super::shown::broken(&e) {
+        return broken;
+    }
     if transport(e) == TIME {
         TIME
     } else {
@@ -109,6 +116,7 @@ pub(crate) struct Shared {
     strict: Mutex<Option<Strict>>,
     names: Mutex<Names>,
     connections: AtomicU64,
+    pub(crate) sessions: Arc<Sessions>,
     /// A transfer failed, and --fail-early ends the others.
     pub(crate) stop: AtomicBool,
     /// An upload cannot be read, which ends the command.
@@ -258,8 +266,9 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
         info.total = info.start.elapsed();
         if let Err(error) = &mut result {
             *error = timed(*error, &info);
-            // The reference tells no reason for this one.
-            let told = !error.1.is_empty() && error.1 != connect::LOST.1;
+            // The reference tells no reason for these.
+            let mute = ["", connect::LOST.1, ftp::LEVEL.1, tls::UNKNOWN.1];
+            let told = !mute.contains(&error.1) && *error != super::shown::RESET;
             if error.0 != 0 && told && !info.ended {
                 trace::info(error.1);
             }
@@ -452,7 +461,10 @@ fn timed(error: Error, info: &Report) -> Error {
     }
     let spent = info.start.elapsed().as_millis();
     let connects = !matches!(info.scheme, Some("tftp" | "file"));
-    if connects && info.connects == 0 && info.asked == 0 {
+    // The first connection is not there before its TLS is.
+    let secure = matches!(info.scheme, Some("https" | "ftps" | "smtps")) && !info.proxied;
+    let half = info.connects == 1 && secure && info.secure.is_zero();
+    if connects && (info.connects == 0 || half) && info.asked == 0 {
         return message(
             28,
             format!("Connection timed out after {spent} milliseconds"),
@@ -470,7 +482,7 @@ fn timed(error: Error, info: &Report) -> Error {
 
 /// Why another try could go better, or None when it could not.
 fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
-    let ftp = info.scheme == Some("ftp");
+    let ftp = matches!(info.scheme, Some("ftp" | "ftps"));
     let http = matches!(info.scheme, Some("http" | "https"));
     let code = info.failure.map(|(code, _)| code);
     match (code, info.status) {
@@ -620,7 +632,7 @@ impl Try<'_, '_> {
         connect::announce(opts);
         match known {
             "tftp" => ftp::tftp(self, &url),
-            "ftp" => ftp::ftp(self, &url),
+            "ftp" | "ftps" => ftp::ftp(self, &url),
             "smtp" | "smtps" => smtp::smtp(self, &url, known),
             _ => self.http(&parts, url),
         }

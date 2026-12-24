@@ -1,0 +1,5 @@
+if test -d /sys/class/net/e0/device/infiniband; then         if test `cat /sys/class/net/e0/type` -eq 32; then             echo 0x5 > /sys/class/net/e0/delete_child;         fi     else         ip link del e0.5;     fi
+
+ip -4 addr flush dev e0 2>/dev/null || true
+ip link set dev e0 down 2>/dev/null || true
+

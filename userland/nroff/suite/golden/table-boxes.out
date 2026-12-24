@@ -1,0 +1,159 @@
+_T(1)                                Tables                                _T(1)
+
+ccbbooxx0055
+                                   ┌───────────┐
+                                   │ xxxxx   b │
+                                   └───────────┘
+
+ccbbooxx0066
+                                   ┌────────────┐
+                                   │ xxxxxx   b │
+                                   └────────────┘
+
+ccbbooxx0077
+                                  ┌─────────────┐
+                                  │ xxxxxxx   b │
+                                  └─────────────┘
+
+ccbbooxx0088
+                                  ┌──────────────┐
+                                  │ xxxxxxxx   b │
+                                  └──────────────┘
+
+ccbbooxx0099
+                                 ┌───────────────┐
+                                 │ xxxxxxxxx   b │
+                                 └───────────────┘
+
+ccbbooxx1100
+                                 ┌────────────────┐
+                                 │ xxxxxxxxxx   b │
+                                 └────────────────┘
+
+ccbbooxx1111
+                                ┌─────────────────┐
+                                │ xxxxxxxxxxx   b │
+                                └─────────────────┘
+
+ccbbooxx1122
+                                ┌──────────────────┐
+                                │ xxxxxxxxxxxx   b │
+                                └──────────────────┘
+
+ccbbooxx1133
+                               ┌───────────────────┐
+                               │ xxxxxxxxxxxxx   b │
+                               └───────────────────┘
+
+ccbbooxx1144
+                               ┌────────────────────┐
+                               │ xxxxxxxxxxxxxx   b │
+                               └────────────────────┘
+
+ccbbooxx1155
+                              ┌─────────────────────┐
+                              │ xxxxxxxxxxxxxxx   b │
+                              └─────────────────────┘
+
+ccbbooxx1166
+                              ┌──────────────────────┐
+                              │ xxxxxxxxxxxxxxxx   b │
+                              └──────────────────────┘
+
+ccaallllbbooxx0055
+                                   ┌───────┬───┐
+                                   │ xxxxx │ b │
+                                   └───────┴───┘
+
+ccaallllbbooxx0066
+                                   ┌────────┬───┐
+                                   │ xxxxxx │ b │
+                                   └────────┴───┘
+
+ccaallllbbooxx0077
+                                  ┌─────────┬───┐
+                                  │ xxxxxxx │ b │
+                                  └─────────┴───┘
+
+ccaallllbbooxx0088
+                                  ┌──────────┬───┐
+                                  │ xxxxxxxx │ b │
+                                  └──────────┴───┘
+
+ccaallllbbooxx0099
+                                 ┌───────────┬───┐
+                                 │ xxxxxxxxx │ b │
+                                 └───────────┴───┘
+
+ccaallllbbooxx1100
+                                 ┌────────────┬───┐
+                                 │ xxxxxxxxxx │ b │
+                                 └────────────┴───┘
+
+ccaallllbbooxx1111
+                                ┌─────────────┬───┐
+                                │ xxxxxxxxxxx │ b │
+                                └─────────────┴───┘
+
+ccaallllbbooxx1122
+                                ┌──────────────┬───┐
+                                │ xxxxxxxxxxxx │ b │
+                                └──────────────┴───┘
+
+ccaallllbbooxx1133
+                               ┌───────────────┬───┐
+                               │ xxxxxxxxxxxxx │ b │
+                               └───────────────┴───┘
+
+ccaallllbbooxx1144
+                               ┌────────────────┬───┐
+                               │ xxxxxxxxxxxxxx │ b │
+                               └────────────────┴───┘
+
+ccaallllbbooxx1155
+                              ┌─────────────────┬───┐
+                              │ xxxxxxxxxxxxxxx │ b │
+                              └─────────────────┴───┘
+
+ccaallllbbooxx1166
+                              ┌──────────────────┬───┐
+                              │ xxxxxxxxxxxxxxxx │ b │
+                              └──────────────────┴───┘
+
+ccnn0055
+                                      xxxxx   b
+
+ccnn0066
+                                     xxxxxx   b
+
+ccnn0077
+                                     xxxxxxx   b
+
+ccnn0088
+                                    xxxxxxxx   b
+
+ccnn0099
+                                    xxxxxxxxx   b
+
+ccnn1100
+                                   xxxxxxxxxx   b
+
+ccnn1111
+                                   xxxxxxxxxxx   b
+
+ccnn1122
+                                  xxxxxxxxxxxx   b
+
+ccnn1133
+                                  xxxxxxxxxxxxx   b
+
+ccnn1144
+                                 xxxxxxxxxxxxxx   b
+
+ccnn1155
+                                 xxxxxxxxxxxxxxx   b
+
+ccnn1166
+                                xxxxxxxxxxxxxxxx   b
+
+src                               May 1, 2026                             _T(1)

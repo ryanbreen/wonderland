@@ -1,0 +1,32 @@
+[4mCOLORS[24m(7)                         Lamp Manual                        [4mCOLORS[24m(7)
+
+[1mNAME[0m
+       colors - the colors of lamps
+
+[1mDESCRIPTION[0m
+       The numbers are the ones that charts use.
+
+                           +-------+-------+-----------+
+                           | [1mColor [22m| [1mRange [22m|   [1mSide    [22m|
+                           +-------+-------+-----------+
+                           | white | 12.5  |   both    |
+                           +-------+-------+-----------+
+                           | red   |  9    |   port    |
+                           +-------+-------+-----------+
+                           | green |  7.25 | starboard |
+                           +-------+-------+-----------+
+
+       Longer notes stand in blocks of their own:
+
+       [1mName        Meaning[0m
+       ------------------------------------------------------------------------
+       [4mfixed[24m       The light does not change at all, by day or by night, what-
+                   ever the weather may be.
+       [4mflashing[24m    The  light  is out for longer than it is lit. A chart gives
+                   the period, such as [1mFl 10s , [22min seconds.
+       [4mocculting[24m   The opposite.
+
+[1mSEE ALSO[0m
+       [1mlamp[22m(8)
+
+Lamps 1.2                         2026-12-01                         [4mCOLORS[24m(7)

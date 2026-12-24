@@ -1,0 +1,279 @@
+_F_O_O(3)                      Library Functions Manual                    _F_O_O(3)
+
+DDEESSCCRRIIPPTTIIOONN
+       @-taga_b
+
+       a b       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagLi_a_b
+
+       aa bb       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagPa_a_Ar_b
+
+       _a _b       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagAr_a_b
+
+       _a _b       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagEm_a_No_b
+
+       _a b       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tag"a_b"
+
+       a b       aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagabcdefghi
+
+       abcdefghi
+                 aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagabcdefg
+
+       abcdefg   aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagabcdefgh
+
+       abcdefgh  aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagEv_abcdefghijk
+
+       abcdefghijk
+                 aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagFl_a_Ar_b_,_Fl_c
+
+       --aa _b, --cc  aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagFl_a_Xo/.Ar_b/.Xc
+
+       --aa _b      aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-tagOp_a_b
+
+       [a b]     aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hanga_b
+
+       a    b       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangLi_a_b
+
+       aa    bb       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangPa_a_Ar_b
+
+       _a    _b       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangAr_a_b
+
+       _a    _b       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangEm_a_No_b
+
+       _a    b       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hang"a_b"
+
+       a    b       aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangabcdefghi
+
+       abcdefghi    aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangabcdefg
+
+       abcdefg   aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangabcdefgh
+
+       abcdefgh  aaaaaaaaa     bbbbbbbbbbbb     ccccccccccc     dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangEv_abcdefghijk
+
+       abcdefghijk    aaaaaaaaa    bbbbbbbbbbbb   ccccccccccc   dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangFl_a_Ar_b_,_Fl_c
+
+       --aa    _b,    --cc  aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangFl_a_Xo/.Ar_b/.Xc
+
+       --aa    _b      aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-hangOp_a_b
+
+       [a    b]     aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+                 eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-inseta_b
+
+       a  b  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetLi_a_b
+
+       aa  bb  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetPa_a_Ar_b
+
+       _a  _b  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetAr_a_b
+
+       _a  _b  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetEm_a_No_b
+
+       _a  b  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-inset"a_b"
+
+       a  b  aaaaaaaaa  bbbbbbbbbbbb  ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetabcdefghi
+
+       abcdefghi    aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+       eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetabcdefg
+
+       abcdefg aaaaaaaaa bbbbbbbbbbbb ccccccccccc dddddddddddddd eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetabcdefgh
+
+       abcdefgh    aaaaaaaaa    bbbbbbbbbbbb    ccccccccccc     dddddddddddddd
+       eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetEv_abcdefghijk
+
+       abcdefghijk   aaaaaaaaa   bbbbbbbbbbbb    ccccccccccc    dddddddddddddd
+       eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetFl_a_Ar_b_,_Fl_c
+
+       --aa   _b,   --cc   aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc    dddddddddddddd
+       eeeeeeeeeeeee fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetFl_a_Xo/.Ar_b/.Xc
+
+       --aa _b aaaaaaaaa bbbbbbbbbbbb  ccccccccccc  dddddddddddddd  eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+       @-insetOp_a_b
+
+       [a b] aaaaaaaaa bbbbbbbbbbbb ccccccccccc  dddddddddddddd  eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+       aaaaaaaaa   bbbbbbbbbbbb   ccccccccccc   dddddddddddddd   eeeeeeeeeeeee
+       fffffffffffff gggggggggggg
+
+Debian                          January 1, 2020                         _F_O_O(3)

@@ -1,0 +1,26 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+{prog}: configuring interface e0=e0 (inet)
+run-parts --verbose /etc/network/if-down.d
+echo e
+echo f
+ ip route del default via 192.0.2.1 metric 5 dev e0 2>&1 1>/dev/null || true 
+ip addr del 192.0.2.5/255.255.255.0 broadcast 192.0.2.0 	peer 192.0.2.7 scope link dev e0 label e0
+ip -4 addr flush dev e0
+ip link set dev e0 down
+run-parts --verbose /etc/network/if-post-down.d
+echo g
+{prog}: configuring interface e0=e0 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ ip -6 route del default via fe80::1 metric 9 dev e0 
+ip -6 addr del 2001:db8::5/64 scope site dev e0
+ip -6 addr flush dev e0
+ip link set dev e0 down
+run-parts --verbose /etc/network/if-post-down.d
+

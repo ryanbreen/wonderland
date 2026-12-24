@@ -1,0 +1,13 @@
+_A(3)                        Library Functions Manual                      _A(3)
+
+SSYYNNOOPPSSIISS
+       _i_n_t
+       iinnffoorrmmaattiioonniinntteerrnnaattiioonnaall(_c_o_n_s_t _i_n_t _i_n_f_o_r_m_a_t_i_o_n_i_n_t_e_r_n_a_t_i_o_n_a_l, _i_n_t _a);
+
+       _i_n_t
+       iinnffoorrmmaattiioonniinntteerrnnaattiioonnaall(_c_o_n_s_t _i_n_t _i_n_f_o_r_m_a_t_i_o_n_i_n_t_e_r_n_a_t_i_o_n_a_l, _i_n_t _a);
+
+       _i_n_t _i_n_f_o_r_m_a_t_i_o_n_i_n_t_e_r_n_a_t_i_o_n_a_l _*
+       iinnffoorrmmaattiioonn(_i_n_t _a);
+
+Debian                            May 1, 2006                             _A(3)

@@ -208,6 +208,10 @@ pub fn tabs(b: &[u8]) -> io::Result<Vec<usize>> {
     Ok(stops)
 }
 
+fn digits(text: &[u8]) -> usize {
+    text.iter().take_while(|b| b.is_ascii_digit()).count()
+}
+
 fn short(name: &[u8]) -> Option<u8> {
     Some(match name {
         b"search-skip-screen" => b'a',
@@ -515,8 +519,25 @@ impl Options {
                 b'X' => self.primary = true,
                 b'~' => self.blank = true,
                 b'0'..=b'9' => {
-                    self.window = Amount::parse(&[&[flag][..], flags].concat())?;
-                    return Ok(());
+                    let (rest, after) = flags.split_at(digits(flags));
+                    self.window = Amount::parse(&[&[flag][..], rest].concat())?;
+                    flags = after;
+                }
+                // A number ends where its digits do, and options may follow.
+                b'b' | b'h' | b'j' | b'x' | b'y' | b'z' | b'#'
+                    if value.is_none() && !flags.is_empty() =>
+                {
+                    let mut end = usize::from(flags[0] == b'-');
+                    end += digits(&flags[end..]);
+                    while flags.get(end) == Some(&if flag == b'x' { b',' } else { b'.' }) {
+                        end += 1 + digits(&flags[end + 1..]);
+                    }
+                    let (number, after) = flags.split_at(end);
+                    let number = number.strip_suffix(b",").unwrap_or(number);
+                    flags = after.strip_prefix(b"$").unwrap_or(after);
+                    if flag != b'x' || !number.is_empty() {
+                        self.argument(&[flag], number)?;
+                    }
                 }
                 b'b' | b'D' | b'h' | b'j' | b'k' | b'p' | b'P' | b't' | b'T' | b'x' | b'y'
                 | b'z' | b'"' | b'#' => {

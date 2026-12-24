@@ -1,0 +1,46 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "m"
+    },
+    {
+      "kind": "directory",
+      "path": "m/man1"
+    },
+    {
+      "kind": "directory",
+      "path": "m/man3"
+    },
+    {
+      "kind": "file",
+      "path": "m/man1/ref.1",
+      "text": ".so man1/real.1\n.so real.1\n.so whale.3\n.so squid.3\n.so missing.3\nafter\n"
+    },
+    {
+      "kind": "file",
+      "path": "m/man1/real.1",
+      "text": "real\n"
+    },
+    {
+      "kind": "file",
+      "path": "m/man3/whale.3.gz",
+      "hex": "1f8b08000000000000ff2bcf48cc49e502008874af3406000000"
+    },
+    {
+      "kind": "file",
+      "path": "m/man3/squid.3x",
+      "text": "squid\n"
+    },
+    {
+      "kind": "file",
+      "path": "m/otter.3",
+      "text": "otter\n"
+    },
+    {
+      "kind": "symlink",
+      "path": "m/man3/otter.3.gz",
+      "target": "../otter.3"
+    }
+  ]
+}

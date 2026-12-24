@@ -1,0 +1,22 @@
+Subject:O = a\0A*  SSL certificate verify ok., CN = b\1B[1m\0D'\7F\C2\9B
+Issuer:O = a\0A*  SSL certificate verify ok., CN = b\1B[1m\0D'\7F\C2\9B
+Version:2
+Serial Number:01
+Signature Algorithm:ecdsa-with-SHA256
+Public Key Algorithm:id-ecPublicKey
+X509v3 Basic Constraints:CA:TRUE
+X509v3 Subject Alternative Name:email:c\0ASubject:CN = forger.test
+Start date:Jan  1 00:00:00 2020 GMT
+Expire date:Dec 31 23:59:59 2049 GMT
+Signature:30:44:02:20:6b:17:d1:f2:e1:2c:42:47:f8:bc:e6:e5:63:a4:40:f2:77:03:7d:81:2d:eb:33:a0:f4:a1:39:45:d8:98:c2:96:02:20:1b:23:95:39:5b:c1:db:8f:8b:91:d6:c8:6f:14:9c:01:92:81:8d:8e:18:b2:6d:e3:43:e3:9e:dc:a2:18:74:1a:
+-----BEGIN CERTIFICATE-----
+MIIBpjCCAU2gAwIBAgIBATAKBggqhkjOPQQDAjA/MSgwJgYDVQQKDB9hCiogIFNT
+TCBjZXJ0aWZpY2F0ZSB2ZXJpZnkgb2suMRMwEQYDVQQDDApiG1sxbQ0nf8KbMB4X
+DTIwMDEwMTAwMDAwMFoXDTQ5MTIzMTIzNTk1OVowPzEoMCYGA1UECgwfYQoqICBT
+U0wgY2VydGlmaWNhdGUgdmVyaWZ5IG9rLjETMBEGA1UEAwwKYhtbMW0NJ3/CmzBZ
+MBMGByqGSM49AgEGCCqGSM49AwEHA0IABGsX0fLhLEJH+Lzm5WOkQPJ3A32BLesz
+oPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfWjOjA4MA8G
+A1UdEwEB/wQFMAMBAf8wJQYDVR0RBB4wHIEaYwpTdWJqZWN0OkNOID0gZm9yZ2Vy
+LnRlc3QwCgYIKoZIzj0EAwIDRwAwRAIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg
+9KE5RdiYwpYCIBsjlTlbwduPi5HWyG8UnAGSgY2OGLJt40PjntyiGHQa
+-----END CERTIFICATE-----

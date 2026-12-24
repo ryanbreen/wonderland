@@ -1,59 +1,29 @@
 //! The hello messages, and the key exchange that they start (RFC 8446
 //! sections 4.1 and 4.2). One ClientHello offers both versions.
-use super::client::allows;
+use super::exchange::Secrets;
 use super::*;
-use crate::x25519::{x25519, x25519_basepoint};
 
-pub(super) const X25519: u16 = 29;
-pub(super) const P256: u16 = 23;
-pub(super) const P384: u16 = 24;
-/// The signatures that verify can check, for the certificate chain too.
-pub(super) const SCHEMES: [u8; 16] = [4, 3, 5, 3, 8, 4, 8, 5, 8, 6, 4, 1, 5, 1, 6, 1];
-
-/// The client's half of each key exchange.
-pub(super) struct Secrets {
-    x25519: [u8; 32],
-    p256: ec::P256Secret,
-    p384: ec::P384Secret,
-}
-impl Secrets {
-    pub(super) fn new() -> io::Result<Self> {
-        Ok(Self {
-            x25519: random()?,
-            p256: ec::P256Secret::p256(random()?),
-            p384: ec::P384Secret::p384(random()?),
-        })
-    }
-    #[cfg(test)]
-    pub(super) fn with_p256(seed: [u8; 48]) -> Self {
-        Self {
-            x25519: [7; 32],
-            p256: ec::P256Secret::p256(seed),
-            p384: ec::P384Secret::p384([7; 64]),
-        }
-    }
-    pub(super) fn public(&self, group: u16) -> Vec<u8> {
-        match group {
-            X25519 => x25519_basepoint(&self.x25519).to_vec(),
-            P256 => self.p256.public(),
-            _ => self.p384.public(),
-        }
-    }
-    pub(super) fn shared(&self, group: u16, key: &[u8]) -> io::Result<Vec<u8>> {
-        let bad = || invalid("invalid key share");
-        match group {
-            X25519 => {
-                let shared = x25519(&self.x25519, key.try_into().map_err(|_| bad())?);
-                // RFC 8446 §7.4.2 and RFC 8422 §5.11 require this check. A
-                // validated point of the others yields a fixed-width x.
-                ensure(!ct_eq(&shared, &[0; 32]))?;
-                Ok(shared.to_vec())
-            }
-            P256 => Ok(self.p256.shared(self.p256.peer(key).ok_or_else(bad)?)),
-            P384 => Ok(self.p384.shared(self.p384.peer(key).ok_or_else(bad)?)),
-            _ => Err(invalid("unsupported key share")),
-        }
-    }
+/// The signatures that verify can check, for the certificate chain too, the
+/// preferred ones first.
+pub(super) const SCHEMES: [u16; 19] = [
+    0x403, 0x503, 0x603, 0x807, 0x808, 0x81a, 0x81b, 0x81c, 0x809, 0x80a, 0x80b, 0x804, 0x805,
+    0x806, 0x401, 0x501, 0x601, 0x303, 0x301,
+];
+/// The schemes that the settings leave, without those that no version on offer
+/// has.
+pub(super) fn schemes(settings: &Settings) -> Vec<u16> {
+    let own = match settings.schemes {
+        [] => &SCHEMES,
+        own => own,
+    };
+    let fits = |scheme: &u16| match scheme {
+        0x81a..=0x81c => settings.newest == Version::Tls13,
+        // No signature with SHA-1 is good enough for anything.
+        0x201 | 0x203 => false,
+        0x303 | 0x301 => settings.oldest == Version::Tls12,
+        _ => true,
+    };
+    own.iter().copied().filter(fits).collect()
 }
 
 /// What this client offers.
@@ -64,9 +34,14 @@ pub(super) struct Offer<'a> {
     pub(super) older: bool,
     /// Which lists to keep to.
     pub(super) settings: &'a Settings<'a>,
+    pub(super) groups: &'a [u16],
+    pub(super) schemes: &'a [u16],
     /// Section 4.1.2: an echo of this makes TLS 1.3 look like a resumption
     /// to devices that know only TLS 1.2 (appendix D.4).
-    pub(super) session: [u8; 32],
+    /// The number of a session of TLS 1.2 has to be here instead.
+    pub(super) session: Vec<u8>,
+    /// The ticket to use, and whether data follows at once.
+    pub(super) ticket: Option<(&'a Session, bool)>,
 }
 impl Offer<'_> {
     pub(super) fn message(&self, secrets: &Secrets, random: &[u8; 32]) -> io::Result<Vec<u8>> {
@@ -74,64 +49,90 @@ impl Offer<'_> {
         ensure((1..=253).contains(&host.len()) && host.is_ascii() && !host.contains(&0))?;
         let mut hello = vec![3, 3];
         hello.extend(random);
-        hello.extend(sized(1, if self.modern { &self.session } else { &[] }));
+        hello.extend(sized(1, &self.session));
         let modern = MODERN.iter().filter(|_| self.modern);
-        let older = OLDER.iter().filter(|_| self.older).map(|(suite, _)| suite);
-        let suites: Vec<u8> = modern
-            .chain(older)
-            .filter(|suite| allows(self.settings.suites, suite.id))
-            .flat_map(|suite| suite.id.to_be_bytes())
-            .collect();
+        let older = self.settings.older().filter(|_| self.older);
+        let mut suites: Vec<u16> = modern.chain(older).map(|suite| suite.id).collect();
+        // Those of a list go out in its order.
+        if !self.settings.suites.is_empty() {
+            let own = std::mem::take(&mut suites);
+            suites = self.settings.suites.to_vec();
+            suites.retain(|id| own.contains(id));
+            suites.sort_by_key(|id| MODERN.iter().all(|suite| suite.id != *id));
+        }
+        // Whether any of them has a use for a curve (RFC 8422 section 4).
+        let curves = self.modern || {
+            let mut own = OLDER.iter().filter(|suite| suites.contains(&suite.id));
+            !self.groups.is_empty() && own.any(|suite| matches!(suite.by, By::Ecdsa | By::Curve))
+        };
+        let suites: Vec<u8> = suites.iter().flat_map(|id| id.to_be_bytes()).collect();
         if suites.is_empty() {
-            return Err(invalid("no suite is left to offer"));
+            return Err(Fault::NoSuite.into());
         }
         hello.extend(sized(2, &suites));
         hello.extend([1, 0]);
         let mut ext = Vec::new();
+        let codes = |list: &[u16]| {
+            let list: Vec<u8> = list.iter().flat_map(|code| code.to_be_bytes()).collect();
+            sized(2, &list)
+        };
+        if self.older {
+            // No renegotiation so far (RFC 5746).
+            ext.extend(extension(0xff01, &[0]));
+        }
         if address(host).is_none() {
             // RFC 6066 section 3: a name without its final dot, never an address.
             let mut name = vec![0];
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));
             ext.extend(extension(0, &sized(2, &name)));
         }
-        let group = |code: &u16| allows(self.settings.groups, *code);
-        let groups: Vec<u8> = [X25519, P256, P384]
-            .into_iter()
-            .filter(group)
-            .flat_map(u16::to_be_bytes)
-            .collect();
-        ext.extend(extension(10, &sized(2, &groups)));
-        let schemes: Vec<u8> = SCHEMES
-            .chunks_exact(2)
-            .filter(|s| allows(self.settings.schemes, u16::from_be_bytes([s[0], s[1]])))
-            .flatten()
-            .copied()
-            .collect();
-        ext.extend(extension(13, &sized(2, &schemes)));
+        if let Some((name, _)) = self.settings.login.filter(|_| self.older) {
+            // Section 2.3 of RFC 5054.
+            ensure((1..256).contains(&name.len()))?;
+            ext.extend(extension(12, &sized(1, name)));
+        }
+        if self.older && curves {
+            // Uncompressed points (RFC 8422).
+            ext.extend(extension(11, &[1, 0]));
+        }
+        if curves {
+            ext.extend(extension(10, &codes(self.groups)));
+        }
+        if self.settings.status {
+            // RFC 6066 section 8: OCSP, with no names and no extensions.
+            ext.extend(extension(5, &[1, 0, 0, 0, 0]));
+        }
         if !self.protocols.is_empty() {
             let list: Vec<u8> = self.protocols.iter().flat_map(|p| sized(1, p)).collect();
             ext.extend(extension(16, &sized(2, &list)));
         }
         if self.older {
-            // Uncompressed points (RFC 8422), the extended master secret (RFC
-            // 7627), and no renegotiation so far (RFC 5746).
-            ext.extend(extension(11, &[1, 0]));
+            // The HMAC of CBC over what is encrypted (RFC 7366).
+            ext.extend(extension(22, &[]));
+            // The extended master secret (RFC 7627).
             ext.extend(extension(23, &[]));
-            ext.extend(extension(0xff01, &[0]));
         }
+        ext.extend(extension(13, &codes(self.schemes)));
         if self.modern {
             let versions: &[u8] = if self.older { &[3, 4, 3, 3] } else { &[3, 4] };
             ext.extend(extension(43, &sized(1, versions)));
-            // P-384 alone leaves this empty, and then the server asks.
-            let shares: Vec<u8> = [X25519, P256]
-                .into_iter()
-                .filter(group)
-                .flat_map(|group| extension(group, &secrets.public(group)))
-                .collect();
-            ext.extend(extension(51, &sized(2, &shares)));
+            // A ticket counts only together with a key exchange (section 4.2.9).
+            ext.extend(extension(45, &[1, 1]));
+            ext.extend(extension(51, &sized(2, &secrets.shares())));
+        }
+        let ticket = self.ticket;
+        if ticket.is_some_and(|(_, early)| early) {
+            ext.extend(extension(42, &[]));
+        }
+        if let Some((session, _)) = ticket {
+            ext.extend(session::offer(session));
         }
         hello.extend(sized(2, &ext));
-        Ok(message(1, &hello))
+        let mut hello = message(1, &hello);
+        if let Some((session, _)) = ticket {
+            session::bind(&mut hello, &[], session.suite.bits, &session.secret);
+        }
+        Ok(hello)
     }
 }
 
@@ -144,7 +145,7 @@ pub(super) const RETRY: [u8; 32] = [
 /// A ServerHello or HelloRetryRequest, before its extensions are judged.
 pub(super) struct Reply<'a> {
     pub(super) random: &'a [u8],
-    session: &'a [u8],
+    pub(super) session: &'a [u8],
     pub(super) suite: u16,
     pub(super) extensions: Vec<(u16, &'a [u8])>,
 }
@@ -194,9 +195,9 @@ impl<'a> Reply<'a> {
         let suite = MODERN.into_iter().find(|suite| suite.id == self.suite);
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
-    /// The suite of a TLS 1.2 reply, and whether it needs a key on a curve.
-    pub(super) fn older_suite(&self) -> io::Result<(Suite, bool)> {
-        let suite = OLDER.into_iter().find(|(suite, _)| suite.id == self.suite);
+    /// The suite of a TLS 1.2 reply.
+    pub(super) fn older_suite(&self) -> io::Result<Suite> {
+        let suite = OLDER.into_iter().find(|suite| suite.id == self.suite);
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
 }
@@ -226,10 +227,7 @@ pub(super) fn retry_request<'a>(reply: &Reply<'a>, session: &[u8]) -> io::Result
                 retry.cookie = Some(value);
             }
             51 => {
-                // The other groups have a share already.
-                let group = number(&mut rest, 2)? as u16;
-                ensure(group == P384)?;
-                retry.group = Some(group);
+                retry.group = Some(number(&mut rest, 2)? as u16);
             }
             _ => return Err(invalid("unexpected HelloRetryRequest extension")),
         }
@@ -242,7 +240,14 @@ pub(super) fn retry_request<'a>(reply: &Reply<'a>, session: &[u8]) -> io::Result
 }
 
 /// The first ClientHello again, with what the server asked for (section 4.1.2).
-pub(super) fn hello_again(first: &[u8], retry: &Retry, secrets: &Secrets) -> io::Result<Vec<u8>> {
+/// A ticket stays only if it goes with the suite. `asked` is the request.
+pub(super) fn hello_again(
+    first: &[u8],
+    asked: &[u8],
+    retry: &Retry,
+    secrets: &Secrets,
+    ticket: Option<&Session>,
+) -> io::Result<Vec<u8>> {
     let body = &first[4..];
     let mut rest = body;
     take(&mut rest, 34)?;
@@ -256,19 +261,27 @@ pub(super) fn hello_again(first: &[u8], retry: &Retry, secrets: &Secrets) -> io:
         let kind = number(&mut old, 2)? as u16;
         let value = vector(&mut old, 2)?;
         match retry.group.filter(|_| kind == 51) {
-            Some(group) => {
-                let share = extension(group, &secrets.public(group));
-                ext.extend(extension(kind, &sized(2, &share)));
-            }
+            // The server skips early data then (section 4.2.10).
+            None if matches!(kind, 41 | 42) => {}
+            Some(_) => ext.extend(extension(kind, &sized(2, &secrets.shares()))),
             None => ext.extend(extension(kind, value)),
         }
     }
     if let Some(cookie) = retry.cookie {
         ext.extend(extension(44, cookie));
     }
+    if let Some(session) = ticket {
+        ext.extend(session::offer(session));
+    }
     ensure(rest.is_empty() && ext.len() <= 0xffff)?;
     hello.extend(sized(2, &ext));
-    Ok(message(1, &hello))
+    let mut hello = message(1, &hello);
+    if let Some(session) = ticket {
+        let bits = session.suite.bits;
+        let before = retried(bits, first, asked, &[]);
+        session::bind(&mut hello, &before, bits, &session.secret);
+    }
+    Ok(hello)
 }
 
 /// Section 4.4.1: after a retry, a hash stands for the first ClientHello.
@@ -279,18 +292,25 @@ pub(super) fn retried(bits: usize, first: &[u8], retry: &[u8], second: &[u8]) ->
     log
 }
 
-/// The suite, the group, and the server's half of the key exchange.
+/// The suite, the group, the server's half of the key exchange, and whether it
+/// took the one `ticket`.
 pub(super) fn server_hello<'a>(
     reply: &Reply<'a>,
     session: &[u8],
-) -> io::Result<(Suite, u16, &'a [u8])> {
+    ticket: Option<&Session>,
+) -> io::Result<(Suite, u16, &'a [u8], bool)> {
     // A server gets one retry per connection (RFC 8446 section 4.1.4).
     ensure(!reply.retries())?;
     let suite = reply.modern_suite(session)?;
     let mut share = None;
+    let mut resumed = false;
     for &(kind, mut value) in &reply.extensions {
         match kind {
             43 => {}
+            41 if ticket.is_some_and(|ticket| ticket.suite.bits == suite.bits) => {
+                ensure(value == [0, 0])?;
+                resumed = true;
+            }
             51 => {
                 let group = number(&mut value, 2)? as u16;
                 share = Some((group, vector(&mut value, 2)?));
@@ -300,7 +320,7 @@ pub(super) fn server_hello<'a>(
         }
     }
     let (group, key) = share.ok_or_else(|| invalid("missing key share"))?;
-    Ok((suite, group, key))
+    Ok((suite, group, key, resumed))
 }
 
 /// The protocol of RFC 7301 that the server chose from the offer.

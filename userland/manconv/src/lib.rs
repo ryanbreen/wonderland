@@ -65,7 +65,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let text = match parsed.operands.first() {
         Some(file) => page::read(Path::new(file)).map_err(|e| (file.as_bytes(), e)),
-        None => page::decompress(io::stdin().lock(), None).map_err(|e| (b"-".as_slice(), e)),
+        None => page::standard_input().map_err(|e| (b"-".as_slice(), e)),
     };
     let text = match text {
         Ok(text) => text,

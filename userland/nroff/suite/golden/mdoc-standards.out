@@ -1,0 +1,110 @@
+_V(3)                        Library Functions Manual                      _V(3)
+
+SSTTAANNDDAARRDDSS
+       ANSI X3.159-1989 (“ANSI C89”)
+
+       ANSI X3.159-1989 (“ANSI C89”)
+
+       IEEE Std 754-1985
+
+       IEEE Std 1275-1994 (“Open Firmware”)
+
+       ISO 8601
+
+       ISO/IEC 8802-3:1989
+
+       ISO/IEC 9945-1:1990 (“POSIX.1”)
+
+       ISO/IEC 9945-1:1996 (“POSIX.1”)
+
+       ISO/IEC 9945-2:1993 (“POSIX.2”)
+
+       ISO/IEC 9899:1990 (“ISO C90”)
+
+       ISO/IEC 9899/AMD1:1995 (“ISO C90, Amendment 1”)
+
+       ISO/IEC 9899/TCOR1:1994 (“ISO C90, Technical Corrigendum 1”)
+
+       ISO/IEC 9899/TCOR2:1995 (“ISO C90, Technical Corrigendum 2”)
+
+       ISO/IEC 9899:2011 (“ISO C11”)
+
+       ISO/IEC 9899:1990 (“ISO C90”)
+
+       ISO/IEC 9899:1999 (“ISO C99”)
+
+       IEEE Std 1003.1 (“POSIX.1”)
+
+       IEEE Std 1003.1-2001 (“POSIX.1”)
+
+       IEEE Std 1003.1-2004 (“POSIX.1”)
+
+       IEEE Std 1003.1-2008 (“POSIX.1”)
+
+       IEEE Std 1003.1-1988 (“POSIX.1”)
+
+       ISO/IEC 9945-1:1990 (“POSIX.1”)
+
+       ISO/IEC 9945-1:1996 (“POSIX.1”)
+
+       IEEE Std 1003.1b (“POSIX.1”)
+
+       IEEE Std 1003.1b-1993 (“POSIX.1”)
+
+       IEEE Std 1003.1c-1995 (“POSIX.1”)
+
+       IEEE Std 1003.1g-2000 (“POSIX.1”)
+
+       IEEE Std 1003.1i-1995 (“POSIX.1”)
+
+       IEEE Std 1003.2 (“POSIX.2”)
+
+       IEEE Std 1003.2-1992 (“POSIX.2”)
+
+       IEEE Std 1003.2a-1992 (“POSIX.2”)
+
+       Version 1 of the Single UNIX Specification (“SUSv1”)
+
+       Version 2 of the Single UNIX Specification (“SUSv2”)
+
+       Version 3 of the Single UNIX Specification (“SUSv3”)
+
+       Version 4 of the Single UNIX Specification (“SUSv4”)
+
+       System V Interface Definition, Fourth Edition (“SVID4”)
+
+       X/Open Base Definitions Issue 5 (“XBD5”)
+
+       X/Open Commands and Utilities Issue 5 (“XCU5”)
+
+       X/Open Curses Issue 4, Version 2 (“XCURSES4.2”)
+
+       X/Open Networking Services Issue 5 (“XNS5”)
+
+       X/Open Networking Services Issue 5.2 (“XNS5.2”)
+
+       X/Open Portability Guide Issue 3 (“XPG3”)
+
+       X/Open Portability Guide Issue 4 (“XPG4”)
+
+       X/Open Portability Guide Issue 4, Version 2 (“XPG4.2”)
+
+       X/Open System Interfaces and Headers Issue 5 (“XSH5”)
+
+       AT&T System V UNIX
+
+       AT&T System V Release 1 UNIX
+
+       Version 7 AT&T UNIX
+
+       Version 7 AT&T UNIX/32V
+
+       AT&T System III UNIX
+
+       4.3BSD-Reno
+
+       XX//OOppeenn SSyysstteemm IInntteerrffaacceess
+
+       4.4BSD-Lite2
+
+Debian                            May 1, 2006                             _V(3)

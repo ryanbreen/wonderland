@@ -1,0 +1,18 @@
+whale(3)                Library Functions Manual               whale(3)
+
+NAME
+       whale - a compressed page
+
+OWN
+       This is the page whale.
+
+                                                               whale(3)
+otter(3)                Library Functions Manual               otter(3)
+
+NAME
+       otter - a page that is not compressed
+
+OWN
+       This is the page otter.
+
+                                                               otter(3)

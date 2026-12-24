@@ -177,6 +177,46 @@ fn a_number_too_great_for_its_field_is_refused() {
 }
 
 #[test]
+fn a_fixture_leaves_the_namespaces_of_the_host() {
+    let empty = Root::new("no-names", &[]);
+    let root = Root::new("names", &[("run/netns/one", ""), ("run/netns/two", "")]);
+    let nothing = |out: &str| (out.to_owned(), String::new(), Some(0));
+    for words in ["-all netns delete", "-all netns exec touch ran", "netns"] {
+        let args: Vec<_> = words.split(' ').collect();
+        assert_eq!(ip(&empty.0, &args), nothing(""), "{words}");
+    }
+    assert_eq!(ip(&root.0, &["netns"]), nothing("one\ntwo\n"));
+    let ran = root.0.join("ran");
+    let touch = ran.to_str().unwrap();
+    for args in [
+        &["-all", "netns", "delete"][..],
+        &["netns", "delete", "one"],
+        &["netns", "exec", "one", "touch", touch],
+        &["-all", "netns", "exec", "touch", touch],
+        &["-n", "one", "netns", "identify"],
+        &["netns", "add", "three"],
+        &["netns", "attach", "three", "1"],
+        &["netns", "set", "one", "5"],
+    ] {
+        let (_, err, status) = ip(&root.0, args);
+        assert!(err.contains("not supported"), "{args:?}: {err}");
+        assert_ne!(status, Some(0), "{args:?}");
+    }
+    assert!(!ran.exists());
+    assert_eq!(ip(&root.0, &["netns"]), nothing("one\ntwo\n"));
+}
+
+#[test]
+fn a_line_of_a_batch_has_no_options() {
+    // iproute2 6.15.0 says the same.
+    let root = Root::new("lines", &[("kernel", ""), ("lines", "-4 addr show lo\n")]);
+    let file = root.0.join("lines");
+    let file = file.to_str().unwrap();
+    let want = format!("Object \"-4\" is unknown, try \"ip help\".\nCommand failed {file}:1\n");
+    assert_eq!(ip(&root.0, &["-b", file]), (String::new(), want, Some(1)));
+}
+
+#[test]
 fn a_closed_pipe_ends_it_quietly() {
     use std::os::unix::process::ExitStatusExt;
     let (reader, writer) = std::io::pipe().unwrap();

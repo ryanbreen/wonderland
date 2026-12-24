@@ -119,7 +119,7 @@ fn greet(
             talk.say(b"STARTTLS")?;
             let code = code(this, talk)?;
             if code == 220 {
-                talk.upgrade(this, &url.host)?;
+                talk.upgrade(this, url)?;
                 // Nothing that came before TLS counts (RFC 3207 section 4.2).
                 offered = extend(this, &hello, must, talk)?;
             } else if must {

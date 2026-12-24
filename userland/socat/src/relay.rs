@@ -4,7 +4,10 @@ use super::{
     log::*,
     Context,
 };
-use bu_sys::accounts::session::{wait_ready, Ready};
+use bu_sys::{
+    accounts::session::{wait_ready, Ready},
+    signal::{sigaction, Sigaction, SIGCHLD},
+};
 use std::{
     fs::File,
     io::{self, Write},
@@ -32,6 +35,8 @@ struct Lane {
     /// A program that only takes data and has all of it, and the end of the
     /// time for its work.
     work: Option<(i32, Instant)>,
+    /// The program that only takes data has ended before the data.
+    gone: bool,
     /// Do not read a file again before this.
     rest: Option<Instant>,
     packets: u64,
@@ -116,6 +121,7 @@ pub(super) fn transfer(
             sent: 0,
             ended: false,
             work: None,
+            gone: false,
             rest: None,
             packets: 0,
             bytes: 0,
@@ -133,6 +139,8 @@ pub(super) fn transfer(
         }
     }
     ctx.guard()?;
+    // The end of a program ends the wait for data.
+    sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
     ctx.log.settle();
     let mut result = run(ctx, settings, &mut lanes);
     if settings.statistics {
@@ -191,6 +199,13 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                     lane.work = None;
                 }
                 works |= lane.work.is_some();
+            } else if let Some(id) = lane.writer.program.filter(|_| !lane.ended && !lane.gone) {
+                if ctx.programs.ended(&mut ctx.log, id) {
+                    // Something that it started may still read the data, so
+                    // the lane stays open for as long as -t says.
+                    lane.gone = true;
+                    last = now;
+                }
             }
         }
         let open = |lane: &Lane| !lane.ended || lane.pending();
@@ -198,7 +213,7 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
             return Ok(());
         }
         let held = lanes.iter().flatten().any(Lane::pending);
-        let ended = lanes.iter().flatten().any(|l| l.ended);
+        let ended = lanes.iter().flatten().any(|l| l.ended || l.gone);
         let quiet = now - last;
         let mut wait = Duration::from_secs(1);
         if works {

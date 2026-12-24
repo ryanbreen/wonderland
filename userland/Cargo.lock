@@ -975,10 +975,13 @@ version = "0.1.0"
 name = "bu-copy"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
+ "bu-choice",
  "bu-diag",
  "bu-quote",
  "bu-sys",
  "bu-walk",
+ "bu-xattr",
 ]
 
 [[package]]
@@ -1307,6 +1310,7 @@ dependencies = [
  "bu-locale",
  "bu-lzw",
  "bu-opt",
+ "bu-quote",
  "bu-regex",
  "bu-roff",
  "bu-sys",
@@ -3841,8 +3845,10 @@ dependencies = [
 name = "ifup"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
+ "bu-opt",
  "bu-sys",
  "libbreenix",
 ]
@@ -3917,8 +3923,10 @@ dependencies = [
 name = "ip"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-inet",
  "bu-netcfg",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -4571,8 +4579,11 @@ name = "man"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-locale",
  "bu-man",
  "bu-opt",
+ "bu-quote",
+ "bu-regex",
  "bu-roff",
  "bu-sys",
 ]

@@ -1,299 +1,701 @@
-//! man(1), manpath(5), apropos(1), and whatis(1). Only uncompressed pages are
-//! read; -f and -k use the index that apropos and whatis search.
+//! man(1): find manual pages, format them, and give them to a pager.
 #![forbid(unsafe_code)]
+mod find;
 mod pager;
+mod view;
 
-use bu_diag::{Diagnostics, FAILURE};
-use bu_man::{command, page};
-use bu_opt::{Arg, Spec};
+use bu_diag::{Diagnostics, FAILURE, TROUBLE};
+use bu_man::{
+    command::{self, Command, Values},
+    config::{self, Config},
+    encoding, page, search,
+};
+use bu_opt::{Arg::*, Parsed, Spec};
+use find::{Finder, Page, Wanted};
 use std::{
+    collections::HashSet,
     env,
     ffi::{OsStr, OsString},
-    fs,
-    io::{self, IsTerminal, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    io::{self, IsTerminal, Read, Write},
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::ExitCode,
 };
+use view::{Encoding, Format, Trouble};
 
-const HELP: &str = "Usage: man [OPTION]... [SECTION] PAGE...
-Read a page, for example man 5 passwd. Search directories in MANPATH order.
-  -a, --all       show each matching page
-  -f, --whatis    look up exact names in the index
-  -k, --apropos   search names and descriptions by regular expression
-  -h, --help      show this guide
-  -V, --version   identify this build
-Set PAGER to a command and arguments for terminal output.
-";
-const OPTIONS: &[Spec] = &[
-    Spec::new("all", Some('a'), Arg::Flag),
-    Spec::new("whatis", Some('f'), Arg::Flag),
-    Spec::new("apropos", Some('k'), Arg::Flag),
-    Spec::new("troff", Some('t'), Arg::Flag),
-    Spec::new("html", Some('H'), Arg::Optional),
-    Spec::new("gxditview", Some('X'), Arg::Optional),
-    Spec::new("ditroff", Some('Z'), Arg::Flag),
-    Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", Some('V'), Arg::Flag),
-];
+const NAME: &str = "man";
+const COMMAND: Command = Command {
+    name: NAME,
+    version: env!("CARGO_PKG_VERSION"),
+    synopsis: "man [OPTION...] [SECTION] PAGE...",
+    help: "\
+Read a manual page, for example man 5 passwd.
 
-/// mdoc(7) pages open with .Dd, and man(7) pages with .TH. The macro sets share
-/// no names, so an mdoc page formatted as man(7) loses most of its text.
-fn is_mdoc(page: &[u8]) -> bool {
-    page.split(|&b| b == b'\n')
-        .filter_map(|line| line.strip_prefix(b"."))
-        .find_map(|line| {
-            let mut words = line.split(u8::is_ascii_whitespace);
-            match words.find(|word| !word.is_empty())? {
-                b"TH" | b"SH" => Some(false),
-                b"Dd" | b"Dt" | b"Sh" => Some(true),
-                _ => None,
-            }
-        })
-        .unwrap_or(false)
-}
+Finding pages:
+  -a, --all                every matching page, not only the first
+  -e, --extension=EXT      only pages with this extension, such as 3pm or pm
+  -i, --ignore-case        ignore case in names (the default)
+  -I, --match-case         do not ignore case in names
+  -L, --locale=LOCALE      look for translated pages for LOCALE
+  -m, --systems=LIST       search other systems' pages
+  -M, --manpath=PATH       search these directories
+      --names-only         match names only with --regex and --wildcard
+      --no-subpages        do not read man A B as man A-B
+      --regex              PAGE is a regular expression
+  -s, -S, --sections=LIST  search these sections in this order
+      --wildcard           PAGE is a pattern, as in a shell
 
-/// The rest of a `.so` request. roff(7) also takes `'` for the dot, and blanks
-/// before and after the name.
-fn so_request(line: &[u8]) -> Option<&[u8]> {
-    let line = line.strip_prefix(b".").or(line.strip_prefix(b"'"))?;
-    let rest = line.trim_ascii_start().strip_prefix(b"so")?;
-    (rest.is_empty() || rest[0].is_ascii_whitespace()).then_some(rest)
-}
+Doing something else than showing a page:
+  -f, --whatis             the same as whatis(1)
+  -k, --apropos            the same as apropos(1)
+  -K, --global-apropos     show each page whose source has the text PAGE
+  -l, --local-file         PAGE is a file, or - for standard input
+  -R, --recode=ENCODING    print a page's source in this character set
+  -w, --path, --where      print where a page is, or the search path
 
-/// Put the pages that `.so` names in place of it. A page that is another name
-/// for one, such as umask(1) for builtin(1), holds nothing else.
-fn include(root: &Path, file: &Path, page: Vec<u8>) -> Result<Vec<u8>, &'static str> {
-    let mut found = false;
-    let lines: Vec<_> = page
-        .split(|&b| b == b'\n')
-        .map(|line| match so_request(line) {
-            Some(rest) => {
-                found = true;
-                [b".so", rest].concat()
-            }
-            None => line.to_vec(),
-        })
-        .collect();
-    if !found {
-        return Ok(page);
-    }
-    let expander = bu_man::soelim::Expander {
-        command: "man",
-        root: root.to_owned(),
-    };
-    let mut out = Vec::new();
-    match expander.expand(file.as_os_str(), &lines.join(&b'\n'), &mut out) {
-        Ok(()) => Ok(out),
-        Err(bu_man::soelim::TooDeep) => Err("too many nested .so requests"),
-    }
-}
+Showing pages:
+  -7, --ascii              ignored for compatibility; use -E ascii
+  -E, --encoding=ENCODING  use this character set
+      --nh, --no-hyphenation     do not divide words
+      --nj, --no-justification   leave the right margin ragged
+  -p, --preprocessor=LIST  tables (t) are always set; no other is available
+  -P, --pager=PAGER        use this program and its options to show the text
+  -r, --prompt=STRING      the prompt for less
 
-/// Whether a page that is only another name leads to a page. The reference
-/// passes over one that does not, as if it were missing.
-fn resolves(root: &Path, file: &Path, page: &[u8]) -> io::Result<bool> {
-    if page::alias(page).is_none() {
-        return Ok(true);
-    }
-    let Err(name) = page::resolve(file, root)? else {
-        return Ok(true);
-    };
-    let name = name.as_bytes();
-    let message = if name == file.as_os_str().as_bytes() {
-        [name, b" is self referencing"].concat()
-    } else {
-        [b"can't resolve ", name].concat()
-    };
-    command::report("man", &message);
-    Ok(false)
-}
+Other options:
+  -C, --config-file=FILE   read FILE instead of ~/.manpath
+  -D, --default            forget the options before this one
+  -?, -h, --help           show this help and exit
+      --usage              show the synopsis and exit
+  -V, --version            show the version and exit
+",
+    options: &[
+        Spec::new("all", Some('a'), Flag),
+        Spec::new("extension", Some('e'), Required),
+        Spec::new("ignore-case", Some('i'), Flag),
+        Spec::new("match-case", Some('I'), Flag),
+        Spec::new("locale", Some('L'), Required),
+        Spec::new("systems", Some('m'), Required),
+        Spec::new("manpath", Some('M'), Required),
+        Spec::new("names-only", None, Flag),
+        Spec::new("no-subpages", None, Flag),
+        Spec::new("regex", None, Flag),
+        Spec::new("sections", Some('s'), Required),
+        Spec::short_value("sections", 'S'),
+        Spec::new("wildcard", None, Flag),
+        Spec::new("whatis", Some('f'), Flag),
+        Spec::new("apropos", Some('k'), Flag),
+        Spec::new("global-apropos", Some('K'), Flag),
+        Spec::new("local-file", Some('l'), Flag),
+        Spec::new("recode", Some('R'), Required),
+        Spec::new("path", Some('w'), Flag),
+        Spec::new("where", None, Flag),
+        Spec::new("location", None, Flag),
+        Spec::new("ascii", Some('7'), Flag),
+        Spec::new("encoding", Some('E'), Required),
+        Spec::new("no-hyphenation", None, Flag),
+        Spec::new("nh", None, Flag),
+        Spec::new("no-justification", None, Flag),
+        Spec::new("nj", None, Flag),
+        Spec::new("preprocessor", Some('p'), Required),
+        Spec::new("pager", Some('P'), Required),
+        Spec::new("prompt", Some('r'), Required),
+        Spec::new("config-file", Some('C'), Required),
+        Spec::new("default", Some('D'), Flag),
+        Spec::new("help", Some('?'), Flag),
+        Spec::short_only("help", 'h'),
+        Spec::new("usage", None, Flag),
+        Spec::new("version", Some('V'), Flag),
+        // These are refused by name.
+        Spec::new("catman", Some('c'), Flag),
+        Spec::new("debug", Some('d'), Flag),
+        Spec::new("ditroff", Some('Z'), Flag),
+        Spec::new("gxditview", Some('X'), Optional),
+        Spec::new("html", Some('H'), Optional),
+        Spec::new("troff", Some('t'), Flag),
+        Spec::new("troff-device", Some('T'), Optional),
+        Spec::new("update", Some('u'), Flag),
+        Spec::new("warnings", None, Optional),
+        Spec::new("where-cat", Some('W'), Flag),
+        Spec::new("location-cat", None, Flag),
+    ],
+};
 
-/// The text of a page, or why there is none to show.
-fn format(
-    root: &Path,
-    file: &Path,
-    page: Vec<u8>,
-    width: usize,
-    ascii: bool,
-) -> Result<Vec<u8>, &'static str> {
-    let page = include(root, file, page)?;
-    if is_mdoc(&page) {
-        return Err(
-            "this page uses the mdoc(7) macros, which Wonderland's man cannot \
-             format; the system's own man, such as /usr/bin/man, can",
-        );
-    }
-    let text = bu_roff::render(&page, width, ascii);
-    if text.trim_ascii().is_empty() {
-        return Err("this page has no text to show");
-    }
-    Ok(text)
-}
-
-// man(1) exit status and section search order for the numbered sections.
+/// man(1), "EXIT STATUS": no page matched.
 const NO_MATCH: u8 = 16;
-const SECTIONS: &[&str] = &["1", "8", "2", "3", "5", "4", "9", "6", "7"];
+/// The formatter or the pager failed.
+const CHILD: u8 = 3;
 
-fn paths() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for mut root in env::split_paths(&env::var_os("MANPATH").unwrap_or_default()) {
-        if root.as_os_str().is_empty() {
-            root = PathBuf::from("/usr/share/man");
+/// Why an option that is known is not available.
+fn unavailable(option: &str) -> Option<&'static str> {
+    Some(match option {
+        "troff" => "-t: unsupported output device (terminal output only)",
+        "html" => "-H: unsupported output device (terminal output only)",
+        "gxditview" => "-X: unsupported output device (terminal output only)",
+        "ditroff" => "-Z: unsupported output device (terminal output only)",
+        "troff-device" => "-T: unsupported output device (terminal output only)",
+        "catman" => "-c: not supported; catman(8) formats pages ahead of time",
+        "debug" => "-d: not supported; manpath -d shows the configuration",
+        "update" => "-u: not supported; mandb(8) updates the index",
+        "warnings" => "--warnings: not supported; nroff -man shows a page's problems",
+        "where-cat" => "-W: not supported; pages formatted ahead of time are not used",
+        "location-cat" => {
+            "--location-cat: not supported; pages formatted ahead of time are not used"
         }
-        if !roots.contains(&root) {
-            roots.push(root);
+        _ => return None,
+    })
+}
+
+/// MANOPT's words. A backslash keeps the next character, such as a space, in
+/// its word.
+fn words(text: &OsStr) -> Vec<OsString> {
+    let mut out = Vec::new();
+    let mut word: Option<Vec<u8>> = None;
+    let mut bytes = text.as_bytes().iter();
+    while let Some(&b) = bytes.next() {
+        match b {
+            b'\\' => word.get_or_insert_default().extend(bytes.next()),
+            b if b.is_ascii_whitespace() => out.extend(word.take().map(OsString::from_vec)),
+            b => word.get_or_insert_default().push(b),
         }
     }
-    roots
+    out.extend(word.map(OsString::from_vec));
+    out
 }
 
-/// Look the queries up as whatis(1) or apropos(1) does, in mandb(8)'s index or
-/// the one the image was built with.
-fn search(roots: &[PathBuf], queries: &[&OsStr], keyword: bool) -> io::Result<u8> {
-    let config = match bu_man::config::Config::load(None) {
-        Ok(config) => config,
-        Err(line) => {
-            let line = String::from_utf8_lossy(&line.0).into_owned();
-            return Err(io::Error::other(format!(
-                "bad line in the configuration: {line}"
-            )));
+/// What the display of pages needs from one to the next.
+struct Session {
+    format: Format,
+    terminal: bool,
+    /// Ask before each page after the first.
+    ask: bool,
+    pager: Option<OsString>,
+    prompt: Option<OsString>,
+    recode: Option<String>,
+    path_only: bool,
+    /// The hierarchies in which pages include others.
+    roots: Vec<PathBuf>,
+    shown: bool,
+    status: u8,
+}
+
+/// An answer to the question between pages.
+enum Answer {
+    View,
+    Skip,
+}
+
+fn ask(title: &OsStr) -> io::Result<Answer> {
+    let mut question = b"--Man-- next: ".to_vec();
+    question.extend_from_slice(&command::shown(title.as_bytes()));
+    question.extend_from_slice(b" [ view (return) | skip (Ctrl-D) | quit (Ctrl-C) ]\n");
+    io::stderr().write_all(&question)?;
+    // Only up to the end of the line: the rest is for the pager.
+    let mut byte = [0];
+    let mut answer = Answer::Skip;
+    while io::stdin().lock().read(&mut byte)? == 1 {
+        answer = Answer::View;
+        if byte[0] == b'\n' {
+            break;
         }
-    };
-    let options = bu_man::search::Options {
-        summaries: keyword,
-        ..Default::default()
-    };
-    bu_man::search::run("man", &config, roots, queries, &options)
+    }
+    Ok(answer)
 }
 
-fn pages(roots: &[PathBuf], mut names: &[&OsStr], all: bool) -> io::Result<u8> {
-    let section = if names.len() > 1
-        && names[0].as_bytes().first().is_some_and(u8::is_ascii_digit)
-        && names[0].as_bytes().iter().all(u8::is_ascii_alphanumeric)
-    {
-        let s = names[0].to_str().unwrap();
-        names = &names[1..];
-        Some(s)
+/// `man: NAME: reason`.
+fn complain(name: &OsStr, reason: &str) {
+    let parts = [name.as_bytes(), b": ", reason.as_bytes()];
+    command::report(NAME, &command::message(&parts));
+}
+
+impl Session {
+    fn trouble(&mut self, name: &OsStr, trouble: &Trouble) {
+        match trouble {
+            Trouble::Read(e) => {
+                let reason = match e.kind() {
+                    io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => {
+                        "the compressed data is damaged".to_owned()
+                    }
+                    _ => bu_diag::file_error(e),
+                };
+                complain(name, &reason);
+                self.fail(TROUBLE);
+            }
+            Trouble::Page(reason) => {
+                complain(name, reason);
+                self.fail(CHILD);
+            }
+        }
+    }
+
+    /// A page that is missing counts for less than any other failure.
+    fn fail(&mut self, status: u8) {
+        if self.status == 0 || self.status == NO_MATCH {
+            self.status = status;
+        }
+    }
+
+    /// Show one page, whose file has `text`. The error is one of writing the
+    /// output.
+    fn show(&mut self, found: &Page, text: io::Result<Vec<u8>>) -> io::Result<()> {
+        if self.path_only {
+            let mut line = Vec::new();
+            // A hierarchy may be relative. The name should work anywhere.
+            if !found.extension.is_empty() && found.file.is_relative() {
+                line = env::current_dir()?.into_os_string().into_vec();
+                line.push(b'/');
+            }
+            line.extend_from_slice(found.file.as_os_str().as_bytes());
+            line.push(b'\n');
+            return io::stdout().write_all(&line);
+        }
+        match view::source(found, text, &self.roots) {
+            Ok(source) => self.display(found.file.as_os_str(), &found.title(), &source),
+            Err(e) => {
+                self.trouble(found.file.as_os_str(), &e);
+                Ok(())
+            }
+        }
+    }
+
+    fn display(&mut self, name: &OsStr, title: &OsStr, source: &[u8]) -> io::Result<()> {
+        let text = match &self.recode {
+            Some(set) => {
+                let from = ["UTF-8", "ISO-8859-1"];
+                let missing = encoding::Missing::Approximate;
+                match encoding::convert(source, &from, set, missing, |_| ()) {
+                    Ok(text) => return io::stdout().write_all(&text),
+                    Err(e) => {
+                        command::report(NAME, e.to_string().as_bytes());
+                        self.fail(TROUBLE);
+                        return Ok(());
+                    }
+                }
+            }
+            None => match view::format(source, &self.format) {
+                Ok(text) => {
+                    if let Some(program) = view::preprocessor(source) {
+                        complain(
+                            name,
+                            &format!("needs {program}, which is not available: some of it is shown as its source"),
+                        );
+                    }
+                    text
+                }
+                Err(e) => {
+                    self.trouble(name, &e);
+                    return Ok(());
+                }
+            },
+        };
+        let text = view::squeeze(&text);
+        if !self.terminal {
+            return io::stdout().write_all(&text);
+        }
+        if self.ask && std::mem::replace(&mut self.shown, true) {
+            if let Answer::Skip = ask(title)? {
+                return Ok(());
+            }
+        }
+        let less = pager::less(title, self.prompt.as_deref());
+        let charset = self.format.encoding.less();
+        if let Err(e) = pager::display(&text, self.pager.as_deref(), title, &less, charset) {
+            Diagnostics(NAME).error(e, CHILD);
+            self.fail(CHILD);
+        }
+        Ok(())
+    }
+}
+
+/// How operands are to be read.
+struct Lookup<'a> {
+    finder: Finder<'a>,
+    regex: bool,
+    wildcard: bool,
+    /// Text in the source of pages (-K).
+    everywhere: bool,
+    all: bool,
+    subpages: bool,
+}
+
+/// Whether a page's source has the text, or matches the expression.
+struct Text {
+    regex: Option<bu_regex::Regex>,
+    literal: String,
+    ignore_case: bool,
+}
+
+impl Text {
+    fn is_in(&self, source: &[u8]) -> bool {
+        match &self.regex {
+            Some(regex) => source
+                .split(|&b| b == b'\n')
+                .any(|line| regex.is_match_bytes(line).unwrap_or(false)),
+            None => {
+                let source = bu_man::name::decode(source);
+                if self.ignore_case {
+                    source.to_lowercase().contains(&self.literal)
+                } else {
+                    source.contains(&self.literal)
+                }
+            }
+        }
+    }
+}
+
+impl Lookup<'_> {
+    /// The pages for an operand, or the status of an expression that is wrong.
+    fn matches(&self, word: &OsStr, section: Option<&str>) -> Result<Vec<Page>, u8> {
+        let exact_case = !self.finder.ignore_case;
+        let expression = || search::compile(NAME, word, exact_case).ok_or(TROUBLE);
+        if self.everywhere {
+            let literal = bu_man::name::decode(word.as_bytes());
+            let text = Text {
+                regex: if self.regex {
+                    Some(expression()?)
+                } else {
+                    None
+                },
+                literal: if exact_case {
+                    literal
+                } else {
+                    literal.to_lowercase()
+                },
+                ignore_case: !exact_case,
+            };
+            let mut seen = HashSet::new();
+            let mut pages = self.finder.every(section);
+            pages.retain_mut(|found| {
+                let Ok(source) = page::read(&found.file) else {
+                    return false;
+                };
+                text.is_in(&source)
+                    && seen.insert(found.file.canonicalize().unwrap_or(found.file.clone()))
+            });
+            return Ok(pages);
+        }
+        if self.regex {
+            return Ok(self.finder.find(&Wanted::Regex(expression()?), section));
+        }
+        if self.wildcard {
+            let pattern = bu_man::name::decode(word.as_bytes());
+            return Ok(self.finder.find(&Wanted::Wildcard(pattern), section));
+        }
+        let pages = self.finder.find(&Wanted::Name(word), section);
+        if pages.is_empty() && section.is_none() {
+            if let Some((name, section)) = self.finder.split(word) {
+                return Ok(self.finder.find(&Wanted::Name(name), Some(&section)));
+            }
+        }
+        Ok(pages)
+    }
+
+    /// `man git diff` reads git-diff(1) when there is one.
+    fn subpage(&self, word: &OsStr, next: &OsStr, section: Option<&str>) -> Option<Vec<Page>> {
+        [b"-", b"_"].into_iter().find_map(|dash| {
+            let name = [word.as_bytes(), dash, next.as_bytes()].concat();
+            let pages = self
+                .finder
+                .find(&Wanted::Name(OsStr::from_bytes(&name)), section);
+            (!pages.is_empty()).then_some(pages)
+        })
+    }
+
+    /// Show the pages in turn, or the first that leads somewhere. Returns
+    /// whether there was one.
+    fn show(&self, pages: Vec<Page>, session: &mut Session) -> io::Result<bool> {
+        let every = self.all || self.regex || self.wildcard || self.everywhere;
+        let mut seen = HashSet::new();
+        for mut found in pages {
+            let Some((file, text)) = find::resolve(NAME, &found) else {
+                continue;
+            };
+            if !seen.insert(file.clone()) {
+                continue;
+            }
+            found.file = file;
+            session.show(&found, text)?;
+            if !every {
+                break;
+            }
+        }
+        Ok(!seen.is_empty())
+    }
+
+    fn run(&self, operands: &[&OsStr], session: &mut Session) -> io::Result<()> {
+        let mut section = None;
+        let mut words = operands.iter().copied().peekable();
+        while let Some(word) = words.next() {
+            if let (Some(next), true) = (words.peek(), self.finder.is_section(word)) {
+                let given = word.to_str();
+                // A page with a section's name is meant when the next word is
+                // no page of that section.
+                let page = || self.finder.find(&Wanted::Name(word), section.as_deref());
+                let there = |word| !self.finder.find(&Wanted::Name(word), given).is_empty();
+                let plain = !(self.regex || self.wildcard || self.everywhere);
+                if !plain || there(next) || page().is_empty() {
+                    section = given.map(str::to_owned);
+                    continue;
+                }
+            }
+            if word.as_bytes().contains(&b'/') && !self.everywhere {
+                if !local(Path::new(word), session)? {
+                    missing(word, None)?;
+                    session.fail(NO_MATCH);
+                }
+                continue;
+            }
+            let plain = !(self.regex || self.wildcard || self.everywhere);
+            let next = words.peek().filter(|_| plain && self.subpages);
+            let pages = match next.and_then(|next| self.subpage(word, next, section.as_deref())) {
+                Some(pages) => {
+                    words.next();
+                    pages
+                }
+                None => match self.matches(word, section.as_deref()) {
+                    Ok(pages) => pages,
+                    Err(status) => {
+                        session.fail(status);
+                        continue;
+                    }
+                },
+            };
+            if self.show(pages, session)? {
+                continue;
+            }
+            missing(word, section.as_deref())?;
+            let number = word.as_bytes().first().is_some_and(u8::is_ascii_digit);
+            if section.is_none() && operands.len() == 1 && number && self.finder.is_section(word) {
+                let mut hint =
+                    b"(Alternatively, what manual page do you want from section ".to_vec();
+                hint.extend_from_slice(word.as_bytes());
+                hint.extend_from_slice(b"?)\nFor example, try 'man man'.\n");
+                io::stderr().write_all(&hint)?;
+                session.fail(FAILURE);
+            } else if session.status == 0 {
+                session.status = NO_MATCH;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn missing(word: &OsStr, section: Option<&str>) -> io::Result<()> {
+    let mut line = b"No manual entry for ".to_vec();
+    line.extend_from_slice(&command::shown(word.as_bytes()));
+    if let Some(section) = section {
+        line.extend_from_slice(b" in section ");
+        line.extend_from_slice(section.as_bytes());
+    }
+    line.push(b'\n');
+    io::stderr().write_all(&line)
+}
+
+/// Show a page file, or `-` for standard input. Returns whether it is there.
+fn local(file: &Path, session: &mut Session) -> io::Result<bool> {
+    let name = file.as_os_str();
+    if name == "-" && session.path_only {
+        io::stdout().write_all(b"-\n")?;
+        return Ok(true);
+    }
+    if name == "-" {
+        match page::standard_input() {
+            Ok(text) => {
+                let page = Page {
+                    root: PathBuf::new(),
+                    file: name.into(),
+                    name: "(stdin)".into(),
+                    extension: OsString::new(),
+                };
+                session.show(&page, Ok(text))?;
+            }
+            Err(e) => session.trouble(name, &Trouble::Read(e)),
+        }
+        return Ok(true);
+    }
+    if let Err(e) = view::local(file) {
+        complain(name, &bu_diag::file_error(&e));
+        return Ok(false);
+    }
+    let found = Page {
+        root: page::hierarchy(file),
+        file: file.to_owned(),
+        name: file.file_name().unwrap_or(name).to_owned(),
+        extension: OsString::new(),
+    };
+    let text = match session.path_only {
+        true => Ok(Vec::new()),
+        false => page::read(file),
+    };
+    session.show(&found, text)?;
+    Ok(true)
+}
+
+/// The value of an option as text, which these options' values are.
+fn text(parsed: &Parsed<'_>, name: &str) -> Option<String> {
+    parsed
+        .last(name)
+        .map(|value| value.to_string_lossy().into_owned())
+}
+
+fn run(parsed: &Parsed<'_>) -> Result<u8, ExitCode> {
+    let diag = Diagnostics(NAME);
+    let (exact, keyword) = (parsed.has("whatis"), parsed.has("apropos"));
+    if exact && keyword {
+        return Err(COMMAND.usage("-f -k : incompatible options"));
+    }
+    let config = Config::read(NAME, parsed.last("config-file"))?;
+    let (roots, _) = search::paths(&config, parsed);
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if !unique.contains(&root) {
+            unique.push(root);
+        }
+    }
+    let roots = unique;
+    let sections = parsed
+        .last("sections")
+        .filter(|list| !list.is_empty())
+        .map(search::sections)
+        .unwrap_or_default();
+    let output = |result: io::Result<u8>| match result {
+        Ok(status) => Ok(status),
+        // The reader, such as head(1), has enough.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(ExitCode::from(FAILURE)),
+        Err(e) => Err(diag.error(bu_diag::file_error(&e), TROUBLE)),
+    };
+    if exact || keyword {
+        if parsed.operands.is_empty() {
+            let command = if exact { "whatis" } else { "apropos" };
+            let _ = writeln!(io::stderr(), "{command} what?");
+            return Err(FAILURE.into());
+        }
+        let options = search::Options {
+            summaries: keyword,
+            regex: parsed.has("regex"),
+            wildcard: parsed.has("wildcard"),
+            sections,
+            ..Default::default()
+        };
+        return output(search::run(
+            NAME,
+            &config,
+            &roots,
+            &parsed.operands,
+            &options,
+        ));
+    }
+    let path_only = ["path", "where", "location"].iter().any(|o| parsed.has(o));
+    if parsed.operands.is_empty() {
+        if path_only {
+            let mut line = config::join(&roots);
+            line.push(b'\n');
+            return output(io::stdout().write_all(&line).map(|()| 0));
+        }
+        let _ = writeln!(
+            io::stderr(),
+            "What manual page do you want?\nFor example, try 'man man'."
+        );
+        return Err(FAILURE.into());
+    }
+    let mut session = session(parsed, path_only, &roots)?;
+    let sections = if sections.is_empty() {
+        env::var_os("MANSECT")
+            .map(|list| search::sections(&list))
+            .unwrap_or_default()
+    } else {
+        sections
+    };
+    let mut finder = Finder::new(&config, &roots, sections);
+    finder.extension = text(parsed, "extension").filter(|e| !e.is_empty());
+    finder.names_only = parsed.has("names-only");
+    let case = parsed
+        .options
+        .iter()
+        .rfind(|o| matches!(o.name, "ignore-case" | "match-case"));
+    finder.ignore_case = case.is_none_or(|o| o.name == "ignore-case");
+    let lookup = Lookup {
+        finder,
+        regex: parsed.has("regex"),
+        wildcard: parsed.has("wildcard"),
+        everywhere: parsed.has("global-apropos"),
+        all: parsed.has("all"),
+        subpages: !parsed.has("no-subpages"),
+    };
+    let result = if parsed.has("local-file") {
+        parsed.operands.iter().try_for_each(|file| {
+            // As in the reference, the last file decides.
+            session.status = 0;
+            if !local(Path::new(file), &mut session)? {
+                session.fail(NO_MATCH);
+            }
+            Ok(())
+        })
+    } else {
+        lookup.run(&parsed.operands, &mut session)
+    };
+    output(result.map(|()| session.status))
+}
+
+fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Session, ExitCode> {
+    // man(1): eqn, grap, pic, refer, tbl, and vgrind.
+    let filters = text(parsed, "preprocessor")
+        .or_else(|| env::var("MANROFFSEQ").ok())
+        .unwrap_or_default();
+    if let Some(other) = filters.chars().find(|c| *c != 't') {
+        return Err(COMMAND.usage(format!("-p: preprocessor '{other}' is not available")));
+    }
+    let terminal = io::stdout().is_terminal();
+    let encoding = if let Some(name) = text(parsed, "encoding") {
+        let known = Encoding::named(&name);
+        if known.is_none() {
+            return Err(COMMAND.usage(format!("-E: unknown character set '{name}'")));
+        }
+        known
+    } else if env::var_os("TERM").is_some_and(|v| v == "breenix") {
+        // The console's font.
+        Encoding::named("ascii")
     } else {
         None
     };
-    let tty = io::stdout().is_terminal();
-    // man(1) MANWIDTH, then terminal width. The section capture reserves
-    // the final column to avoid wrapping at the edge of the terminal.
-    let width = env::var("MANWIDTH")
-        .ok()
-        .and_then(|v| v.parse::<u16>().ok())
-        .filter(|&n| n > 0)
-        .or_else(|| {
-            tty.then(|| bu_sys::terminal_columns(io::stdout().as_fd()))
-                .flatten()
-                .filter(|&n| n > 0)
-        })
-        .unwrap_or(80)
-        .saturating_sub(1);
-    let ascii = env::var_os("TERM").is_some_and(|v| v == "breenix");
-    let sections = if section.is_some() {
-        section.as_slice()
-    } else {
-        SECTIONS
-    };
-    let mut result = 0;
-    for name in names {
-        let mut found = false;
-        'lookup: for root in roots {
-            for &s in sections {
-                if name.as_bytes().contains(&b'/') {
-                    break 'lookup;
-                }
-                let mut file = OsString::from(name);
-                file.push(".");
-                file.push(s);
-                let file = root.join(format!("man{s}")).join(file);
-                let page = match fs::read(&file) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    other => other?,
-                };
-                if !resolves(root, &file, &page)? {
-                    continue;
-                }
-                found = true;
-                match format(root, &file, page, width.into(), ascii) {
-                    Err(reason) => {
-                        Diagnostics("man").plain_operand(&file, reason);
-                        result = FAILURE;
-                    }
-                    Ok(data) if tty => pager::display(&data)?,
-                    Ok(data) => io::stdout().write_all(&data)?,
-                }
-                if !all {
-                    break 'lookup;
-                }
-            }
-        }
-        if !found {
-            let mut err = io::stderr().lock();
-            err.write_all(b"No manual entry for ")?;
-            err.write_all(name.as_bytes())?;
-            if let Some(s) = section {
-                write!(err, " in section {s}")?;
-            }
-            writeln!(err)?;
-            // As in the reference, a page that could not be formatted counts
-            // for more than one that is missing.
-            if result != FAILURE {
-                result = NO_MATCH;
-            }
-        }
-    }
-    Ok(result)
+    let kept = |name: &str| env::var_os(name).is_some_and(|v| !v.is_empty());
+    Ok(Session {
+        format: Format {
+            // The last column stays free, so that a full line does not wrap.
+            width: search::width().saturating_sub(1).max(1),
+            encoding: encoding.unwrap_or_else(Encoding::of_locale),
+            hyphenate: !(parsed.has("no-hyphenation") || parsed.has("nh")),
+            justify: !(parsed.has("no-justification") || parsed.has("nj")),
+            plain: !terminal && !kept("MAN_KEEP_FORMATTING"),
+            warnings: !terminal || kept("MAN_KEEP_STDERR"),
+        },
+        terminal,
+        ask: terminal && io::stdin().is_terminal(),
+        pager: parsed.last("pager").map(OsStr::to_owned),
+        prompt: parsed.last("prompt").map(OsStr::to_owned),
+        recode: text(parsed, "recode"),
+        path_only,
+        roots: roots.to_owned(),
+        shown: false,
+        status: 0,
+    })
 }
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    let diag = Diagnostics("man");
-    let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    let mut args = env::var_os("MANOPT").map_or_else(Vec::new, |text| words(&text));
+    args.extend(argv.skip(1));
+    let mut parsed = match COMMAND.parse(&args) {
+        Ok(parsed) => parsed,
+        Err(status) => return status,
     };
-    let mut all = false;
-    let mut index = None;
-    for option in parsed.options {
-        match option.name {
-            "help" => return diag.help(HELP, 0),
-            "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-            "all" => all = true,
-            "whatis" | "apropos" => {
-                let keyword = option.name == "apropos";
-                if index.replace(keyword).is_some_and(|prev| prev != keyword) {
-                    return diag.usage("-f and -k cannot be combined", 1);
-                }
-            }
-            device => {
-                let short = match device {
-                    "troff" => 't',
-                    "html" => 'H',
-                    "gxditview" => 'X',
-                    "ditroff" => 'Z',
-                    _ => unreachable!(),
-                };
-                return diag.error(
-                    format_args!("-{short}: unsupported output device (terminal output only)"),
-                    1,
-                );
-            }
-        }
+    if let Some(last) = parsed.options.iter().rposition(|o| o.name == "default") {
+        parsed.options.drain(..=last);
     }
-    if parsed.operands.is_empty() {
-        return diag.usage("specify a page or search term", 1);
+    if let Some(reason) = parsed.options.iter().find_map(|o| unavailable(o.name)) {
+        return Diagnostics(NAME).error(reason, FAILURE);
     }
-    let result = match index {
-        Some(keyword) => search(&paths(), &parsed.operands, keyword),
-        None => pages(&paths(), &parsed.operands, all),
-    };
-    match result {
-        Ok(code) => code.into(),
-        // The reader, such as head(1), has enough.
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => FAILURE.into(),
-        Err(e) => diag.error(e, 1),
+    match run(&parsed) {
+        Ok(status) => status.into(),
+        Err(status) => status,
     }
 }

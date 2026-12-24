@@ -1,0 +1,36 @@
+_W(4)                        Kernel Interfaces Manual                      _W(4)
+
+NNAAMMEE
+       wtest — x
+
+SSYYNNOOPPSSIISS
+       ##iinncclluuddee <<aa..hh>>
+
+       _i_n_t
+       ffoooo(_i_n_t      _a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a,     _i_n_t     _b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b,
+           _i_n_t _c_c_c_c_c_c_c_c_c_c_c_c);
+       xx
+
+       _i_n_t
+       ffoooo(_i_n_t     _a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a,     _i_n_t      _b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b,
+           _i_n_t _c_c_c_c_c_c_c_c_c_c_c_c);
+       wwtteesstt  --bb  --aaaaaaaaaaaaaa  --bbbbbbbbbbbbbbbbbbbb --cccccccccccccccc --dddddddddddddddddd --eeeeeeeeeeeeee --ffffffffffffff
+           --gggggggggggggg --hhhhhhhhhhhhhh
+
+           _i_n_t
+       ffoooo(_i_n_t     _a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a_a,     _i_n_t      _b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b_b,
+           _i_n_t _c_c_c_c_c_c_c_c_c_c_c_c);
+
+       xxxx and
+
+             yy
+             zz
+
+           Also  aaaaaaa bbbbbbbbbb cccccccc ddddddddd eeeeeee fffffff ggggggg
+           hhhhhhh
+       zz
+
+DDEESSCC
+       x aa b
+
+Debian                            May 1, 2006                             _W(4)
