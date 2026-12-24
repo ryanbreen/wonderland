@@ -486,3 +486,151 @@ fn spared_and_careful() {
     assert_eq!((status, err), (1, want.into_bytes()));
     assert_eq!(check(&f.0, &[b"-bt", b"-p27"]).1, b"27\n");
 }
+
+#[test]
+fn links_into_a_spared_file_system() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new("followed");
+    let mount = f.1.join("tree");
+    let table = format!("none {} tmpfs rw 0 0\n", mount.display());
+    std::fs::write(f.0.procfs().join("mounts"), table).unwrap();
+    let other = f.1.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("file"), b"").unwrap();
+    symlink(mount.join("sub/file"), other.join("direct")).unwrap();
+    symlink("../tree", other.join("dir")).unwrap();
+    symlink("dir/sub", other.join("twice")).unwrap();
+    symlink("..", other.join("above")).unwrap();
+    symlink("file", other.join("near")).unwrap();
+    symlink("loop", other.join("loop")).unwrap();
+    let dir = mount.as_os_str().as_bytes();
+    let refused = "Resource temporarily unavailable";
+    for (name, want) in [
+        ("direct", refused),
+        ("dir", refused),
+        ("dir/sub/../sub/file", refused),
+        ("twice/file", refused),
+        ("above/tree/sub/file", refused),
+        ("near/../file", "Not a directory"),
+        ("loop", "Too many levels of symbolic links"),
+        ("near", ""),
+        ("above/other/file", ""),
+    ] {
+        let path = other.join(name);
+        let (status, out, err) = check(&f.0, &[b"-e", dir, path.as_os_str().as_bytes()]);
+        let want = match want {
+            "" => String::new(),
+            want => format!("lsof: status error on {}: {want}\n", path.display()),
+        };
+        assert_eq!((status, out), (1, vec![]), "{name}");
+        assert_eq!(String::from_utf8(err).unwrap(), want);
+    }
+    // The walk of a directory looks at no link into it, and at no way to it by another name.
+    let above = other.join("above");
+    for (path, spared) in [(&other, "direct"), (&above, "tree")] {
+        let args = [b"-e", dir, b"-x", b"+d", path.as_os_str().as_bytes()];
+        let err = String::from_utf8(check(&f.0, &args).2).unwrap();
+        let want = format!("can't stat({}): {refused}\n", path.join(spared).display());
+        assert!(err.contains(&want), "{err}");
+    }
+}
+
+/// The descriptor of the fixture is on mount 4, which here is one of a file server.
+#[test]
+fn files_of_a_file_server() {
+    let f = Fixture::new("server");
+    let shown = f.1.join("tree").display().to_string();
+    let name = format!("{shown}/sub/file");
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    let write = |file: std::path::PathBuf, kind: &str, target: &str| {
+        let table =
+            format!("1 0 0:1 / / rw - ext4 /dev/a rw\n4 1 0:99 / {target} rw - {kind} srv:/x rw\n");
+        std::fs::write(file.join("mountinfo"), table).unwrap();
+    };
+    let row = [b"-a".as_slice(), b"-p27", b"-d3"];
+    let listed = |more: &[&[u8]]| rows(&f.0, &[more, &row].concat()).join("\n");
+    let spared = |option| format!("worker 27 runner 3 UNKNfd UNKNOWN 0t1 {name} ({option})");
+    for kind in ["nfs4", "fuse.sshfs"] {
+        // The process sees it where it says, and lsof in another place.
+        write(f.0.process(27), kind, &shown);
+        write(f.0.procfs().join("self"), kind, "/elsewhere");
+        assert_eq!(listed(&[b"-b"]), spared("-b"));
+        assert_eq!(listed(&[b"-e", b"/elsewhere"]), spared("-e /elsewhere"));
+        assert!(listed(&[]).contains(" REG "));
+        let found = check(&f.0, &[b"-b", b"-N", b"-t"]).1 == b"27\n";
+        assert_eq!(found, kind == "nfs4");
+    }
+    write(f.0.process(27), "ext4", &shown);
+    write(f.0.procfs().join("self"), "ext4", "/elsewhere");
+    assert!(listed(&[b"-b"]).contains(" REG "));
+    // A mount that no table has any more.
+    std::fs::write(
+        f.0.process(27).join("mountinfo"),
+        "1 0 0:1 / / rw - ext4 a rw\n",
+    )
+    .unwrap();
+    std::fs::copy(
+        f.0.process(27).join("mountinfo"),
+        f.0.procfs().join("self/mountinfo"),
+    )
+    .unwrap();
+    assert_eq!(listed(&[b"-b"]), spared("-b"));
+}
+
+#[test]
+fn an_ipv4_peer_of_an_ipv6_socket() {
+    let f = socket_fixture::sockets("mapped");
+    let mapped = "0000000000000000FFFF00000100007F";
+    std::fs::write(
+        f.0.procfs().join("net/tcp6"),
+        format!("heading\n0: {mapped}:01BB {mapped}:ABCD 01 0:0 0:0 0 13 0 98\n"),
+    )
+    .unwrap();
+    std::fs::write(f.0.procfs().join("net/unix"), b"").unwrap();
+    let ip = std::net::Ipv4Addr::LOCALHOST;
+    assert_eq!(
+        rows(&f.0, &[b"-nP", b"-E", b"-a", b"-i:443"]),
+        [
+            format!("worker 27 runner 7u IPv6 98 0t0 TCP {ip}:443->{ip}:43981 27,worker,8u (ESTABLISHED)"),
+            format!("worker 27 runner 8u IPv4 99 0t0 TCP {ip}:43981->{ip}:443 27,worker,7u (ESTABLISHED)"),
+        ]
+    );
+}
+
+#[test]
+fn pseudoterminals_of_two_instances() {
+    use super::table::{Both, Mounts};
+    let f = Fixture::new("instances");
+    let table = |pid: Option<u32>, text: &str| {
+        let dir = pid.map_or(f.0.procfs().join("self"), |pid| f.0.process(pid));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("mountinfo"), text).unwrap();
+        Mounts::read(&f.0, pid)
+    };
+    let own = "1 0 0:1 / / rw - ext4 a rw\n2 1 0:2 / /dev rw - devtmpfs d rw\n\
+               3 2 0:3 / /dev/pts rw - devpts d rw\n";
+    let own = table(None, own);
+    let theirs = "11 10 0:1 / / rw - ext4 a rw\n12 11 0:2 / /dev rw - devtmpfs d rw\n\
+                  13 12 0:9 / /dev/pts rw - devpts d rw\n";
+    let both = Both {
+        theirs: table(Some(27), theirs),
+        own: &own,
+    };
+    let mut file = bu_holds::files(&f.0, 27).pop().unwrap();
+    let mut device = |rdev, path: &str, mount: u32, system: u64| {
+        file.rdev = Some(rdev);
+        file.path = path.into();
+        file.info = format!("mnt_id:\t{mount}\n").into();
+        file.id = Some(bu_holds::Id {
+            device: (0, system),
+            inode: 3,
+        });
+        both.terminals(&file)
+    };
+    // The same node of devtmpfs opens a terminal of either instance.
+    assert_eq!(device((5, 2), "/dev/ptmx", 2, 2), Some((0, 3)));
+    assert_eq!(device((5, 2), "/dev/ptmx", 12, 2), Some((0, 9)));
+    assert_eq!(device((5, 2), "/dev/pts/ptmx", 13, 9), Some((0, 9)));
+    assert_eq!(device((136, 0), "/dev/pts/0", 3, 3), Some((0, 3)));
+    assert_eq!(device((136, 0), "/dev/pts/0", 13, 9), Some((0, 9)));
+}

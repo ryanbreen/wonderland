@@ -7,23 +7,26 @@ mod network;
 mod options;
 mod output;
 mod spared;
+mod table;
 use bu_holds::{
     files_sparing,
     net::{Protocol, Socket, Sockets},
-    uid, user, File, Id,
+    uid, user, File, Id, Place,
 };
+use bu_mount::Mount;
 use bu_proc::{Proc, Stat};
 use ends::{End, Ends};
 use options::{Options, Repeat, Request};
 use output::{Holder, Item, Table};
 use std::{
     collections::HashSet,
-    fs,
+    fs::Metadata,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use table::{Both, Mounts};
 
 const USAGE: &str = "\
 Usage: lsof [OPTION]... [FILE]...
@@ -32,7 +35,7 @@ Which files (any one is enough, or all of them with -a; ^ leaves an item out):
   -d FD,...   -i [4|6][TCP|UDP][@HOST][:PORT,...]  -sTCP:STATE,...  -U  -N
   +d DIR or +D DIR (-x [fl] crosses file systems and links)  +L COUNT  -K [i]
   -f or +f before FILE: a plain file, or a file system
-  -b asks no file system about a name, and -e or +e DIR none of the files on DIR
+  -b asks no server about a file, and -e or +e DIR nothing about the files on DIR
 What to show:
   -E  +E  the other ends of pipes and sockets, or their files too
   -t  -F [FIELD...]  -l  -n  -P  -R  +L  -o [DIGITS]  -s  -T [qs]  +c WIDTH
@@ -46,21 +49,6 @@ fn threads(p: &Proc, pid: u32) -> Vec<(u32, Vec<u8>)> {
     others
         .filter_map(|tid| Some((tid, p.task_stat(pid, tid).ok()?.comm)))
         .collect()
-}
-/// The devices of the mounts of some types, from proc_pid_mountinfo(5).
-fn devices_of(p: &Proc, types: &[&str]) -> HashSet<(u64, u64)> {
-    let data = fs::read(p.procfs().join("self/mountinfo")).unwrap_or_default();
-    let mut devices = HashSet::new();
-    for line in String::from_utf8_lossy(&data).lines() {
-        let Some((mount, system)) = line.split_once(" - ") else {
-            continue;
-        };
-        if system.split(' ').next().is_some_and(|v| types.contains(&v)) {
-            let device = mount.split(' ').nth(2).and_then(|v| v.split_once(':'));
-            devices.extend(device.and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))));
-        }
-    }
-    devices
 }
 /// What a descriptor of no table is, from the name of its protocol.
 fn unknown(p: &Proc, id: u32, file: &File, skipped: bool) -> Option<Vec<u8>> {
@@ -161,8 +149,28 @@ impl Lister<'_> {
     }
     /// The files of a process or a thread, with what is not to be asked about left alone.
     fn files(&self, o: &Options, id: u32) -> Vec<File> {
-        let mut list = files_sparing(self.p, id, &|path| o.files.spared.by(path).is_some());
+        let spared = &o.files.spared;
+        let theirs = (spared.any() || o.ends.is_some()).then(|| Mounts::read(self.p, Some(id)));
+        let mounts = Both {
+            theirs: theirs.unwrap_or_default(),
+            own: &spared.mounts,
+        };
+        let silent = |mount: &Mount| spared.silent(mount);
+        let spare = |place: &Place| {
+            spared.by(place.path).is_some()
+                || mounts.find(place, &silent).is_some()
+                || spared.careful && mounts.foreign(place)
+        };
+        let mut list = files_sparing(self.p, id, &spare);
         for file in &mut list {
+            file.system = match file.kind {
+                "CHR" => mounts.terminals(file),
+                _ if file.spared => {
+                    let mount = mounts.find(&file.place(), &silent);
+                    mount.and_then(|m| m.device)
+                }
+                _ => None,
+            };
             let device = file.id.map(|id| id.device);
             if file.kind == "REG" && device.is_some_and(|d| self.queues.contains(&d)) {
                 file.kind = "PSXMQ";
@@ -179,9 +187,9 @@ impl Lister<'_> {
         for mut file in files {
             // A mapped pathname can now refer to a replacement file.
             if file.fd == "mem" && !file.spared {
-                let meta = fs::metadata(&file.path).ok();
+                let meta = o.files.spared.stat(&file.path).ok();
                 let same = meta.filter(|m| Some(Id::of(m)) == file.id);
-                file.size = same.as_ref().map(fs::Metadata::len);
+                file.size = same.as_ref().map(Metadata::len);
                 file.links = same.as_ref().map(MetadataExt::nlink);
             }
             let socket = self.sockets.lookup(&file);
@@ -205,7 +213,7 @@ impl Lister<'_> {
                 None => None,
             };
             let hits = o.files.hits(&file, bound);
-            let device = file.id.map(|id| id.device);
+            let device = file.id.map(|id| id.device).or(file.system);
             let fewer = |most| file.kind != "sock" && file.links.is_some_and(|n| n < most);
             let lists = [
                 (!o.internet.is_empty(), !internet.is_empty()),
@@ -249,7 +257,7 @@ impl Lister<'_> {
         };
         let suffix = match file.spared {
             true => o.files.spared.mark(&mut file),
-            false => None,
+            false => Vec::new(),
         };
         Item {
             socket: row,
@@ -257,7 +265,7 @@ impl Lister<'_> {
             file,
             end,
             extra,
-            suffix: suffix.unwrap_or_default(),
+            suffix,
         }
     }
 }
@@ -280,18 +288,15 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         let _ = sockets.load_unix(p);
         sockets.load_others(p, !o.skip_internet);
     }
-    let nfs = if o.nfs {
-        devices_of(p, &["nfs", "nfs4"])
-    } else {
-        HashSet::new()
-    };
+    let mounts = Mounts::read(p, None);
     let mut lister = Lister {
         p,
         sockets,
-        nfs,
-        queues: devices_of(p, &["mqueue"]),
+        nfs: mounts.devices(&["nfs", "nfs4"]),
+        queues: mounts.devices(&["mqueue"]),
         found: std::mem::take(found),
     };
+    o.files.spared.mounts = mounts;
     let (some_process, some_file) = (o.some_process(), o.some_file());
     let everything = !some_process && !some_file;
     let mut table = Vec::new();

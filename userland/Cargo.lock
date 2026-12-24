@@ -4447,6 +4447,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-holds",
+ "bu-mount",
  "bu-netcfg",
  "bu-proc",
  "bu-regex",

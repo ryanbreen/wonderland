@@ -25,11 +25,17 @@ rows, byte names, partial matches and process exclusions.
 
 What `-e`, `+e`, `-E`, and `+E` show holds the numbers of processes and inodes,
 and the reference prints its whole usage after an error of `-e` and `+D`, so the
-unit tests cover them. Two things differ from the reference on purpose:
+unit tests cover them. Some things differ from the reference on purpose:
 
 - `-e DIR` covers the files below DIR. The reference compares the first
   characters, so `-e /mnt/t` also covers `/mnt/two`. It shows the offsets of
   earlier files for later ones, and it ends with a segmentation fault when a FILE
-  is given too.
+  is given too. It waits for a file system that `-e` names when a FILE is on it, or
+  is a link into it, and when the file system is mounted elsewhere too.
+- `-b` leaves files on network and FUSE file systems alone. The reference still asks
+  about each open file, and waits when the server does not answer.
+- `-E` and `+E` match an IPv4 socket with an IPv6 one that holds IPv4 addresses, and
+  a pseudoterminal only within its instance of devpts(5). The reference misses the
+  first, and joins terminals of the same number from different containers.
 - `-b` prints no warning for each mounted file system. The reference looks at all
   of them before it lists anything, and lsof here does not.

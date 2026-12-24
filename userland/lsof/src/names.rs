@@ -1,6 +1,9 @@
 //! The files, file systems, and directories to look for, by identity rather than name: an
 //! object may be open under an alias.
-use crate::{options::refuse, spared::Spared};
+use crate::{
+    options::refuse,
+    spared::{unavailable, Spared},
+};
 use bu_holds::{escaped, File, Id};
 use bu_proc::Proc;
 use std::{
@@ -25,8 +28,6 @@ pub struct Names {
     targets: Vec<Target>,
     objects: HashMap<Id, Vec<usize>>,
     devices: HashMap<(u64, u64), Vec<usize>>,
-    /// -b: ask nothing that a file system could be slow to answer.
-    pub careful: bool,
     pub spared: Spared,
 }
 /// How far to look below a directory.
@@ -51,16 +52,13 @@ pub fn mounts(p: &Proc) -> io::Result<Vec<bu_sys::Mount>> {
     }
     bu_sys::Mount::parse(&fs::read(p.procfs().join("mounts"))?)
 }
-fn unavailable() -> io::Error {
-    io::Error::other("Resource temporarily unavailable")
-}
 impl Names {
-    /// stat(2), unless the file system is not to be asked.
+    /// stat(2), which -b keeps from every name that is given.
     fn stat(&self, path: &Path) -> io::Result<fs::Metadata> {
-        if self.careful || self.spared.by(&std::path::absolute(path)?).is_some() {
+        if self.spared.careful {
             return Err(unavailable());
         }
-        fs::metadata(path)
+        self.spared.stat(path)
     }
     pub fn given(&self) -> bool {
         !self.targets.is_empty()
@@ -173,8 +171,8 @@ impl Names {
                     }
                 };
                 let path = entry.path();
-                if self.spared.by(&std::path::absolute(&path)?).is_some() {
-                    problem(&path, &unavailable())?;
+                if let Err(e) = self.spared.reach(&path) {
+                    problem(&path, &e)?;
                     continue;
                 }
                 let mut meta = entry.metadata();

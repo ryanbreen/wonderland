@@ -341,7 +341,7 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                 (false, b'h' | b'?') => return Ok(Request::Help),
                 (false, b'v') => return Ok(Request::Version),
                 (false, b'a') => o.and = true,
-                (false, b'b') => o.files.careful = true,
+                (false, b'b') => o.files.spared.careful = true,
                 (_, b'e') => {
                     let raw = required(&mut rest, &mut words, "file system")?;
                     o.files.spared.add(p, raw, word[0] as char)?

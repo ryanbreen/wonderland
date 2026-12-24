@@ -18,9 +18,10 @@ pub enum End {
     Event(u64),
     Unix(u64),
     Inet(bool, Endpoint, Endpoint),
-    /// The controlling side of a pseudoterminal, and the terminal.
-    Master(u64),
-    Terminal(u64),
+    /// The controlling side of a pseudoterminal, and the terminal. The number counts within
+    /// a devpts(5) file system, whose device comes with it.
+    Master(Option<(u64, u64)>, u64),
+    Terminal(Option<(u64, u64)>, u64),
 }
 impl End {
     pub fn of(file: &File, socket: Option<&Socket>, native: bool) -> Option<Self> {
@@ -29,7 +30,10 @@ impl End {
         }
         match socket {
             Some(Socket::Inet(s)) => {
-                return Some(Self::Inet(s.protocol == Protocol::Tcp, s.local, s.peer?))
+                // An IPv6 socket shows an IPv4 peer as ::ffff:a.b.c.d.
+                let plain = |(address, port): Endpoint| (address.to_canonical(), port);
+                let (local, peer) = (plain(s.local), plain(s.peer?));
+                return Some(Self::Inet(s.protocol == Protocol::Tcp, local, peer));
             }
             Some(Socket::Unix { .. }) => return Some(Self::Unix(file.inode?)),
             _ => (),
@@ -50,8 +54,10 @@ impl End {
             "a_inode" => number("eventfd-id:").map(Self::Event),
             // Linux: /dev/ptmx is 5,2, and terminals start at major number 136.
             "CHR" if !native => match file.rdev? {
-                (5, 2) => number("tty-index:").map(Self::Master),
-                (major @ 136..=143, minor) => Some(Self::Terminal((major - 136) * 256 + minor)),
+                (5, 2) => number("tty-index:").map(|n| Self::Master(file.system, n)),
+                (major @ 136..=143, minor) => {
+                    Some(Self::Terminal(file.system, (major - 136) * 256 + minor))
+                }
                 _ => None,
             },
             _ => None,
@@ -63,8 +69,8 @@ impl End {
             Self::Pipe(_) | Self::Object(_) | Self::Event(_) => self.clone(),
             Self::Unix(inode) => Self::Unix(*peers.get(inode)?),
             Self::Inet(tcp, local, peer) => Self::Inet(*tcp, *peer, *local),
-            Self::Master(n) => Self::Terminal(*n),
-            Self::Terminal(n) => Self::Master(*n),
+            Self::Master(system, n) => Self::Terminal(*system, *n),
+            Self::Terminal(system, n) => Self::Master(*system, *n),
         })
     }
 }
@@ -114,7 +120,7 @@ impl Ends {
             .collect();
         match &other {
             End::Unix(inode) => text.extend(format!(" ->INO={inode}").bytes()),
-            End::Terminal(n) if !holders.is_empty() => {
+            End::Terminal(_, n) if !holders.is_empty() => {
                 text.extend(format!(" ->/dev/pts/{n}").bytes())
             }
             _ => (),
