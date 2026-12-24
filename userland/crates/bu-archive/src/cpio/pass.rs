@@ -71,8 +71,21 @@ fn copy(
         return Ok(0);
     }
     e.validate()?;
+    // Only the file itself is resolved when it is a link to follow.
+    let real = match (source.parent(), source.file_name()) {
+        (Some(dir), Some(leaf)) if !o.dereference => {
+            let dir = if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            };
+            fs::canonicalize(dir)?.join(leaf)
+        }
+        _ => fs::canonicalize(&source)?,
+    };
+    root.source = Some(real.clone());
     if o.cpio.link && !matches!(e.kind(), DIR | SYM) {
-        match root.link(o, &e, &fs::canonicalize(&source)?)? {
+        match root.link(o, &e, &real)? {
             Some(true) => {
                 if o.verbose {
                     linked(name, &shown);

@@ -549,6 +549,12 @@
     {"id": "bad-directory", "argv": ["-d", "nowhere", "f"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
     {"id": "bad-input", "argv": ["-i", "nowhere", "f"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
     {"id": "bad-option", "argv": ["--re", "f"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
-    {"id": "extra-operand", "argv": ["f", "p", "q"], "source": "gnu", "fixture": "twelve", "tree": ["f"]}
+    {"id": "extra-operand", "argv": ["f", "p", "q"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
+    {"id": "ifdef-delete", "argv": ["-D", "WIDE"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
+    {"id": "ifdef-delete-output", "argv": ["-DWIDE", "-o", "-"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
+    {"id": "posix-delete", "argv": ["--posix"], "source": "gnu", "fixture": "twelve", "tree": ["f"]},
+    {"id": "read-only-ed", "argv": ["-e", "--read-only=fail", "f"], "source": "gnu", "fixture": "locked", "tree": ["f"]},
+    {"id": "read-only-mode", "argv": ["-p1", "--read-only=fail"], "source": "gnu", "fixture": "locked", "tree": ["f"]},
+    {"id": "read-only-output", "argv": ["--read-only=fail", "-o", "out"], "source": "gnu", "fixture": "locked", "tree": ["f", "out.rej"]}
   ]
 }

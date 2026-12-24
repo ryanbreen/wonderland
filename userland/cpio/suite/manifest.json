@@ -1196,6 +1196,42 @@
       "fixture": "archived"
     },
     {
+      "id": "rename-linked",
+      "argv": [
+        "-irI",
+        "a.cpio"
+      ],
+      "source": "manual",
+      "env": {
+        "TERM": "xterm"
+      },
+      "steps": [
+        {
+          "wait": "rename a ->",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "first\n"
+        },
+        {
+          "wait": "rename b ->",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "exit": true
+        }
+      ],
+      "tree": [
+        "first"
+      ],
+      "fixture": "linked"
+    },
+    {
       "id": "modes",
       "argv": [
         "-o",

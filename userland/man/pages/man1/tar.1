@@ -119,6 +119,7 @@ or slash, and reports each prefix once.
 .TP
 .B \-\-strip\-components=N
 Drop N leading path components on extraction. Skip names with no component left.
+A dot counts as a component, and repeated slashes count as one.
 .TP
 .B \-p, \-\-same\-permissions
 Restore permission bits irrespective of umask. Only privileged extraction
@@ -603,7 +604,8 @@ respectively.
 .TP
 .B \-\-acls
 Use pax format to store the access control lists of files and directories,
-including a directory's default list, and restore them on extraction. A list
+including a directory's default list, and restore them on extraction. A member
+named . gives its lists to the extraction directory itself. A list
 is stored with numeric IDs where a name is unknown. With \-tv, a plus sign
 after the mode marks members with a list, and \-tvv prints it. A host without
 these lists stores and restores none.
