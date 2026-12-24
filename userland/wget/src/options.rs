@@ -44,7 +44,7 @@ const TABLE: &[(&str, &str, Kind, &str)] = &[
     ("certificate", "", Value, "certificate"),
     ("certificate-type", "", Value, "certificatetype"),
     ("check-certificate", "", Flag, "checkcertificate"),
-    ("clobber", "", Fixed("off"), "noclobber"),
+    ("clobber", "", Fixed("0"), "noclobber"),
     ("compression", "", Value, "compression"),
     ("config", "", Value, "config"),
     ("connect-timeout", "", Value, "connecttimeout"),
@@ -65,7 +65,7 @@ const TABLE: &[(&str, &str, Kind, &str)] = &[
     ("dns-cache", "", Flag, "dnscache"),
     ("dns-timeout", "", Value, "dnstimeout"),
     ("domains", "D", Value, "domains"),
-    ("dont-remove-listing", "", Fixed("off"), "removelisting"),
+    ("dont-remove-listing", "", Fixed("0"), "removelisting"),
     ("dot-style", "", Value, "dotstyle"),
     ("egd-file", "", Value, "egdfile"),
     ("exclude-directories", "X", Value, "excludedirectories"),
@@ -73,7 +73,7 @@ const TABLE: &[(&str, &str, Kind, &str)] = &[
     ("execute", "e", Value, "execute"),
     ("follow-ftp", "", Flag, "followftp"),
     ("follow-tags", "", Value, "followtags"),
-    ("force-directories", "x", Flag, "forcedirectories"),
+    ("force-directories", "x", Flag, "dirstruct"),
     ("force-html", "F", Flag, "forcehtml"),
     ("ftp-password", "", Value, "ftppassword"),
     ("ftp-user", "", Value, "ftpuser"),
@@ -118,16 +118,16 @@ const TABLE: &[(&str, &str, Kind, &str)] = &[
     ("method", "", Value, "method"),
     ("mirror", "m", Flag, "mirror"),
     ("netrc", "", Flag, "netrc"),
-    ("no-clobber", "nc", Fixed("on"), "noclobber"),
-    ("no-config", "", Fixed("on"), "noconfig"),
-    ("no-directories", "nd", Fixed("off"), "dirstruct"),
-    ("no-host-directories", "nH", Fixed("off"), "addhostdir"),
-    ("no-parent", "np", Fixed("on"), "noparent"),
-    ("no-verbose", "nv", Fixed("off"), "verbose"),
+    ("no-clobber", "nc", Fixed("1"), "noclobber"),
+    ("no-config", "", Fixed("1"), "noconfig"),
+    ("no-directories", "nd", Fixed("0"), "dirstruct"),
+    ("no-host-directories", "nH", Fixed("0"), "addhostdir"),
+    ("no-parent", "np", Fixed("1"), "noparent"),
+    ("no-verbose", "nv", Fixed("0"), "verbose"),
     ("output-document", "O", Value, "outputdocument"),
     ("output-file", "o", Value, "logfile"),
     ("page-requisites", "p", Flag, "pagerequisites"),
-    ("parent", "", Fixed("off"), "noparent"),
+    ("parent", "", Fixed("0"), "noparent"),
     ("passive-ftp", "", Flag, "passiveftp"),
     ("password", "", Value, "password"),
     ("pinnedpubkey", "", Value, "pinnedpubkey"),
@@ -470,9 +470,9 @@ fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
             fits.push((index, false, long.to_string()));
         }
         // The names under "no-" stand where netrc does.
-        if matches!(kind, Flag | Maybe) || matches!(kind, Fixed("on")) {
+        if matches!(kind, Flag | Maybe) || matches!(kind, Fixed("1")) {
             let off = format!("no-{long}");
-            if off == name && *kind != Fixed("on") {
+            if off == name && *kind != Fixed("1") {
                 return Ok((index, true));
             }
             if off.starts_with(name) {
@@ -592,7 +592,6 @@ impl Options {
             "excludedomains" => list(raw, &mut self.other_domains),
             "followftp" => self.follow_ftp = on()?,
             "followtags" => list(raw, &mut self.follow_tags),
-            "forcedirectories" => self.directories = on()?.then_some(true),
             "forcehtml" => self.html = on()?,
             "ftppassword" => self.ftp_password = given(value),
             "ftpproxy" => self.proxies[2] = given(value),
@@ -1006,10 +1005,10 @@ impl Options {
                 {
                     // `--parent=off` is another way to write --no-parent.
                     kind = Flag;
-                    if way == "off" {
+                    if way == "0" {
                         attached = match &value.to_ascii_lowercase()[..] {
-                            b"on" | b"yes" | b"1" => Some("off".into()),
-                            b"off" | b"no" | b"0" => Some("on".into()),
+                            b"on" | b"yes" | b"1" => Some("0".into()),
+                            b"off" | b"no" | b"0" => Some("1".into()),
                             _ => attached,
                         };
                     }
@@ -1022,14 +1021,19 @@ impl Options {
                     ));
                 }
                 let value = match (kind, attached) {
-                    _ if off => "off".into(),
+                    _ if off => "0".into(),
                     (Fixed(value), _) => value.into(),
                     (_, Some(value)) => value,
-                    (Flag, None) => "on".into(),
+                    (Flag, None) => "1".into(),
                     (Maybe, None) => "1".into(),
                     (Value, None) => args.pop_front().ok_or_else(|| {
                         usage(format!("option '--{name}' requires an argument"), 2)
                     })?,
+                };
+                // --no-verbose turns --verbose off, and --no-parent is one of its own.
+                let name = match kind {
+                    Fixed("0") => name.strip_prefix("no-").unwrap_or(name),
+                    _ => name,
                 };
                 words.push((name.to_string(), setting, value));
             } else if raw.len() > 1 && raw.starts_with(b"-") {
@@ -1045,11 +1049,11 @@ impl Options {
                         for letter in std::mem::take(&mut letters) {
                             let own = [b'n', *letter];
                             let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == own);
-                            let Some((name, _, Fixed(value), setting)) = entry else {
+                            let Some((_, _, Fixed(value), setting)) = entry else {
                                 let shown = char::from(*letter);
                                 return Err(usage(format!("illegal option -- `-n{shown}'"), 1));
                             };
-                            words.push((name.to_string(), *setting, value.into()));
+                            words.push(("no".into(), *setting, value.into()));
                         }
                         break;
                     }
@@ -1059,7 +1063,7 @@ impl Options {
                     };
                     let value = match kind {
                         Fixed(value) => value.into(),
-                        Flag | Maybe => "on".into(),
+                        Flag | Maybe => "1".into(),
                         Value if letters.is_empty() => args.pop_front().ok_or_else(|| {
                             usage(format!("option requires an argument -- '{shown}'"), 2)
                         })?,
@@ -1088,6 +1092,7 @@ impl Options {
                 opt.execute(&value)?;
                 continue;
             }
+            opt.told(&format!("--{name}"), setting, &value);
             opt.set(setting, value)
                 .map_err(|error| Stop(format!("wget: --{name}: {error}\n"), 2))?;
         }
@@ -1159,11 +1164,24 @@ impl Options {
             let line = bu_quote::locale(line);
             return Err(Stop(format!("wget: Invalid --execute command {line}\n"), 2));
         };
-        self.set(setting, OsStr::from_bytes(value).to_owned())
-            .map_err(|error| {
-                let name = String::from_utf8_lossy(name);
-                Stop(format!("wget: {name}: {error}\n"), 2)
-            })
+        let (name, value) = (String::from_utf8_lossy(name), OsStr::from_bytes(value));
+        self.told(&name, setting, value);
+        self.set(setting, value.to_owned())
+            .map_err(|error| Stop(format!("wget: {name}: {error}\n"), 2))
+    }
+    /// After -d the options say what they set, and never a password.
+    fn told(&self, name: &str, setting: &str, value: &OsStr) {
+        if self.debug {
+            let value = match value.as_bytes() {
+                _ if setting.ends_with("password") && setting != "askpassword" => {
+                    "*password*".into()
+                }
+                value if value.windows(3).any(|w| w == b"://") => masked(value),
+                value => String::from_utf8_lossy(value).into_owned(),
+            };
+            let value = log::harmless(&value);
+            eprintln!("Setting {name} ({setting}) to {value}");
+        }
     }
     /// Drop what does not go with -O, and say so in the log.
     pub fn settle(&mut self) {

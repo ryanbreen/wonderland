@@ -1,0 +1,7 @@
+Archive:  z.zip
+Zip file size: 390 bytes, number of entries: 4
+-rw-a--     2.0 fat        5 b- defN 24-May-06 07:08 café.txt
+-rw-a--     2.0 hpf        5 b- defN 24-May-06 07:08 Ügel
+-rw-a--     5.0 ntf        5 b- defN 24-May-06 07:08 ntü
+drwx---     2.0 fat        0 b- stor 24-May-06 07:08 dirä/
+4 files, 15 bytes uncompressed, 21 bytes compressed:  -40.0%

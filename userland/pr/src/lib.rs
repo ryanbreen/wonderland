@@ -3,7 +3,7 @@
 use bu_bytes::ByteSlice;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use bu_time::{Timestamp, Zone};
+use bu_time::{Times, Timestamp, Zone};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, BufRead, Write},
@@ -443,15 +443,8 @@ fn date(file: Option<&OsStr>, fmt: &[u8]) -> io::Result<Vec<u8>> {
     }
     .map_err(|_| io::Error::other("time out of range"))?;
     let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
-    let mut out = Vec::new();
-    for chunk in fmt.utf8_chunks() {
-        let text = zone
-            .format(time, chunk.valid())
-            .map_err(|_| io::Error::other("invalid date format"))?;
-        out.extend_from_slice(text.as_bytes());
-        out.extend_from_slice(chunk.invalid());
-    }
-    Ok(out)
+    zone.format_in(time, fmt, &Times::current())
+        .map_err(|_| io::Error::other("invalid date format"))
 }
 
 /// A file, or standard input for one or more dashes.

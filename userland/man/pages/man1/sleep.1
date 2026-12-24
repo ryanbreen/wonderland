@@ -7,6 +7,14 @@ sleep \- pause for the sum of several durations
 Supply one or more nonnegative durations. Fractions are allowed. A bare
 number counts seconds. The suffixes s, m, h and d select seconds, minutes,
 hours and days. An unknown unit fails the command.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. A time can have its
+decimal mark or a point.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH EXAMPLE
 .EX
 sleep 1m 0.5s

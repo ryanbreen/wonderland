@@ -8,7 +8,7 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 // Safe, portable portions of Breenix's FIPS 197 and RFC 8439
 // implementations, kept self-contained for the portable core.
-mod aes;
+pub mod aes;
 mod cbc;
 mod cert;
 mod chacha;
@@ -104,6 +104,22 @@ impl Reason {
             Self::Form => "the server's certificate has an unsupported form or key",
             Self::Path(code) => cert::text(code),
         }
+    }
+}
+/// All that is wrong with the certificate of a server, for `Trust::Noted`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Doubts {
+    /// No good path leads from it to an authority, as in `Reason::Path`. Its own
+    /// dates do not matter here, and those of an authority count as its lack.
+    pub path: Option<u8>,
+    /// Its time is over, which is 10, or has not begun, which is 9.
+    pub date: Option<u8>,
+    /// It is for another name.
+    pub name: bool,
+}
+impl Doubts {
+    pub fn any(self) -> bool {
+        self != Self::default()
     }
 }
 impl Fault {

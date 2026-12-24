@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "links.html", "kind": "file", "text": "<a href=\"next.html\">1</a> <a href=\"http://127.0.0.1:29417/site/notes.txt\">2</a>\n<img src=\"//127.0.0.1:29417/site/pic.png\"> <a href=\"mailto:ann@a.test\">3</a> <a href=\"#top\">4</a>\n<a href=\"127.0.0.1:29417/site/pic.png\">5</a> <a href=\"\">6</a> <a href=\"HTTP://127.0.0.1:29417/site/far.html\">7</a>\n"}
+  ]
+}

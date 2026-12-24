@@ -2,6 +2,7 @@
 use bu_bytes::{Charset, Unit};
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
 use bu_fmt::escape::{self, Mode};
+use bu_nls::Numbers;
 use bu_opt::Info;
 use bu_quote::Style;
 use std::{
@@ -10,6 +11,7 @@ use std::{
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
+    rc::Rc,
 };
 
 const DIAG: Diagnostics<'static> = Diagnostics("printf");
@@ -54,6 +56,7 @@ fn position(input: &mut &[u8]) -> io::Result<Option<usize>> {
 pub struct Shell<'a> {
     /// That of the variables of the shell.
     pub charset: Charset,
+    pub numbers: Rc<Numbers>,
     pub bash: Option<Bash<'a>>,
 }
 
@@ -76,6 +79,7 @@ struct Arguments<'a> {
     shell: bool,
     bash: Option<&'a Bash<'a>>,
     charset: Charset,
+    numbers: &'a Numbers,
 }
 
 impl<'a> Arguments<'a> {
@@ -120,7 +124,18 @@ impl<'a> Arguments<'a> {
         let (value, n) = if "diouxX".contains(kind) {
             integer(text, matches!(kind, 'd' | 'i'))
         } else {
-            floating(text)
+            let local = self.numbers.read(text, floating);
+            if self.shell || local.1 == text.len() {
+                local
+            } else {
+                // The original takes the form of the C locale too.
+                let plain = floating(text);
+                if plain.1 > local.1 {
+                    plain
+                } else {
+                    local
+                }
+            }
         };
         let reason = if n == 0 {
             "expected a numeric value"
@@ -290,7 +305,7 @@ impl<'a> Arguments<'a> {
         };
         let text = "bcqs".contains(kind);
         if !(self.shell && text)
-            && (flags.contains('\'') && !"diufFgG".contains(kind)
+            && (flags.contains('\'') && !self.shell && !"diufFgG".contains(kind)
                 || flags.contains('#') && !"oxXaAeEfFgG".contains(kind)
                 || flags.contains('0') && "cs".contains(kind)
                 || precision.is_some() && kind == 'c')
@@ -354,8 +369,8 @@ impl<'a> Arguments<'a> {
                     width.to_string()
                 };
                 let spec = format!("%{flags}{width}{suffix}{k}");
-                let number = bu_fmt::number(&spec, &value).ok_or_else(bad)?;
-                out.write_all(number.as_bytes())?;
+                let number = bu_fmt::number_in(&spec, &value, self.numbers);
+                out.write_all(&number.ok_or_else(bad)?)?;
             }
             _ => return Err(bad()),
         }
@@ -608,6 +623,7 @@ fn render(
     mut values: &[OsString],
     own: Option<&Shell>,
     charset: Charset,
+    numbers: &Numbers,
 ) -> io::Result<bool> {
     let mut failed = false;
     let shell = own.is_some();
@@ -621,6 +637,7 @@ fn render(
             shell,
             bash,
             charset,
+            numbers,
         };
         let mut input = format;
         while let Some(i) = input.iter().position(|b| matches!(b, b'%' | b'\\')) {
@@ -672,15 +689,16 @@ fn render(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    run(argv, None, Charset::of_locale())
+    run(argv, None, Charset::of_locale(), &Numbers::current())
 }
 
 /// The built-in of a shell. The GNU command refuses flags that a conversion
 /// of text does not use, a width or a precision for `%b`, and a quote alone as
 /// a number, and it warns about text that it leaves out. It also stops at `\c`
-/// in the format, and has another style for `%q`.
+/// in the format, has another style for `%q`, and takes a decimal point only
+/// in a locale that has it.
 pub fn builtin(argv: impl Iterator<Item = OsString>, shell: &Shell) -> ExitCode {
-    run(argv, Some(shell), shell.charset)
+    run(argv, Some(shell), shell.charset, &shell.numbers)
 }
 
 /// The text that the built-in writes for a format and its values, and whether
@@ -693,6 +711,7 @@ pub fn text(format: &OsString, values: &[OsString], shell: &Shell) -> (Vec<u8>, 
         values,
         Some(shell),
         shell.charset,
+        &shell.numbers,
     );
     let failed = result.unwrap_or_else(|error| {
         complain(&error, Some(shell));
@@ -709,7 +728,12 @@ fn complain(error: &io::Error, shell: Option<&Shell>) {
     }
 }
 
-fn run(argv: impl Iterator<Item = OsString>, own: Option<&Shell>, charset: Charset) -> ExitCode {
+fn run(
+    argv: impl Iterator<Item = OsString>,
+    own: Option<&Shell>,
+    charset: Charset,
+    numbers: &Numbers,
+) -> ExitCode {
     if let Err(err) = bu_sys::default_sigpipe() {
         return DIAG.error(err, 1);
     }
@@ -733,7 +757,7 @@ fn run(argv: impl Iterator<Item = OsString>, own: Option<&Shell>, charset: Chars
     };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
-        match render(out, format.as_bytes(), values, own, charset) {
+        match render(out, format.as_bytes(), values, own, charset, numbers) {
             Ok(status) => failed = status,
             Err(err) if err.kind() == io::ErrorKind::InvalidInput => {
                 // A malformed later field does not discard earlier output.

@@ -454,19 +454,23 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     let now = now.map(|now| now.as_secs() as i64).unwrap_or_default();
-    // A short date says no more than it has to: the time of today, no year for
-    // this one, and no time for the others.
+    let times = bu_time::Times::current();
     let written = |zone: &bu_time::Zone, seconds, iso| {
         let part = |fmt| ut::date(zone, seconds, fmt);
         let same = |fmt| part(fmt) == ut::date(zone, now, fmt);
-        part(match format {
-            b"iso" => iso,
-            b"full" => "%a %b %e %H:%M:%S %Y",
-            _ if same("%F") => "%H:%M",
-            _ if same("%Y") => "%b%d/%H:%M",
-            _ => "%Y-%b%d",
-        })
-        .into_bytes()
+        // A short date says no more than it has to: the time of today, no year
+        // for this one, and no time for the others.
+        let short: &[u8] = match format {
+            b"iso" => return part(iso).into_bytes(),
+            b"full" => return part("%a %b %e %H:%M:%S %Y").into_bytes(),
+            _ if same("%F") => b"%H:%M",
+            _ if same("%Y") => b"%b%d/%H:%M",
+            _ => b"%Y-%b%d",
+        };
+        // It alone has the names of the locale.
+        bu_time::Timestamp::new(seconds, 0)
+            .and_then(|t| zone.strftime(t, short, &times))
+            .unwrap_or_else(|_| b"?".into())
     };
     let zone = zone(root);
     let date = |s| written(&zone, s, "%Y-%m-%dT%H:%M:%S%:z");

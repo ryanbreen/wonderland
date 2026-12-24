@@ -62,6 +62,8 @@ impl Style {
         for byte in part {
             let quoted = match byte {
                 0 | b'/' => true,
+                1..32 if self.system == System::Vms => true,
+                b'*' | b'?' if self.system == System::Vms => true,
                 _ if byte.is_ascii_control() => !self.control,
                 b'\\' | b'|' | b':' | b'*' | b'"' | b'<' | b'>' | b'?' => {
                     self.system == System::Windows
@@ -69,6 +71,7 @@ impl Style {
                 _ => self.ascii && !byte.is_ascii(),
             };
             match self.case {
+                Case::Lower if quoted => out.extend(format!("%{byte:02x}").bytes()),
                 _ if quoted => out.extend(format!("%{byte:02X}").bytes()),
                 Case::Kept => out.push(byte),
                 Case::Lower => out.push(byte.to_ascii_lowercase()),
@@ -150,7 +153,12 @@ impl Options {
             out.push(scheme(url).into());
         }
         if !self.no_host {
-            let mut host = self.names.escape(&url.host);
+            // A host is in lowercase already, and stays so with "uppercase" too.
+            let own = Style {
+                case: Case::Kept,
+                ..self.names.clone()
+            };
+            let mut host = own.escape(&url.host);
             if url.port != standard(url.scheme) {
                 let windows = self.names.system == System::Windows;
                 host.push(if windows { b'+' } else { b':' });

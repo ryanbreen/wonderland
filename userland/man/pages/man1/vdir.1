@@ -73,6 +73,22 @@ Set name quoting explicitly or cancel masking of control bytes.
 .B \-\-dereference\-command\-line\-symlink\-to\-dir
 Follow a directory link named as an operand without following links found
 below it.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names of months and days in a long listing. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
+.TP
+.BR LC_ALL ", " LC_NUMERIC ", " LANG
+The first one that is not empty names the locale. A decimal mark in a size
+of \-h is that of the locale. \-\-block\-size=\(aq1 also puts its marks between groups of
+digits.
+.BR locale (1)
+says where the files of a locale are. If they are not installed, numbers are
+those of the C locale.
 .SH LIMITS
 Names are ordered by their bytes in every locale, as GNU vdir orders them in the
 C locale, so capital letters come before small ones and accented letters after

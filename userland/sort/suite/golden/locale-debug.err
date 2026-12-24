@@ -1,0 +1,3 @@
+{prog}: text ordering performed using simple byte comparison
+{prog}: key 1 is numeric and spans multiple fields
+{prog}: field separator '.' is treated as a group separator in numbers

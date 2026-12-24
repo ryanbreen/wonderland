@@ -184,6 +184,8 @@
     {"id": "dangling-followed-long", "argv": ["-LsgG", "--time-style=+%Y", "d"], "fixture": "dangling-followed-long", "source": "gnu"},
     {"id": "dangling-followed-marks", "argv": ["-LF", "d"], "fixture": "dangling-followed-marks", "source": "gnu"},
     {"id": "dangling-colors", "argv": ["--color=always", "d"], "env": {"LS_COLORS": "or=31:ln=36"}, "fixture": "dangling-colors", "source": "gnu"},
-    {"id": "home-apostrophe", "argv": ["-1", "--quoting-style=shell-escape"], "fixture": "home-apostrophe", "source": "gnu"}
+    {"id": "home-apostrophe", "argv": ["-1", "--quoting-style=shell-escape"], "fixture": "home-apostrophe", "source": "gnu"},
+    {"id": "locale-time", "argv": ["-goh", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-time-style", "argv": ["-go", "--time-style=+%A %d %B", "--block-size='1", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY", "LC_NUMERIC": "xx_YY"}}
   ]
 }

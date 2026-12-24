@@ -109,6 +109,10 @@
     {"id": "two-signs", "argv": ["-u", "-d", "2024-01-10 +-1 day", "+%F %T"], "source": "gnu"},
     {"id": "sign-before-zone", "argv": ["-u", "-d", "2024-01-10 10:00 +est", "+%F %T"], "source": "gnu"},
     {"id": "sign-at-end", "argv": ["-u", "-d", "2024-01-10 +", "+%F %T"], "source": "gnu"},
-    {"id": "t-without-time", "argv": ["-u", "-d", "2024-01-10T10", "+%F %T"], "source": "gnu"}
+    {"id": "t-without-time", "argv": ["-u", "-d", "2024-01-10T10", "+%F %T"], "source": "gnu"},
+    {"id": "locale-names", "argv": ["-u", "-d", "@951782400", "+%A %a %B %b|%c|%x|%X|%r|%p %P|%^A %^p %#p|%12A|%-6b|%012B"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "locale-era", "argv": ["-u", "-d", "@951782400", "+%EY|%EC|%Ey|%EX|%Ec"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "locale-default", "argv": ["-u", "-d", "@1000000000"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "locale-missing", "argv": ["-u", "-d", "@1000000000", "+%A %c"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_ZZ"}}
   ]
 }

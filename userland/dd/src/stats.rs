@@ -1,6 +1,7 @@
 //! What went in and out, and the lines that report it.
 use crate::job::Status;
 use bu_human::Scale;
+use bu_nls::Numbers;
 use std::time::Duration;
 
 #[derive(Default)]
@@ -54,6 +55,8 @@ impl Stats {
     pub fn transfer(&self, elapsed: Duration, running: bool) -> String {
         let seconds = elapsed.as_secs_f64();
         let bytes = self.bytes;
+        let numbers = Numbers::current();
+        let units = |bytes, scale| numbers.text(&units(bytes, scale));
         let extra = if bytes >= 1024 {
             format!(
                 " ({}, {})",
@@ -70,7 +73,7 @@ impl Stats {
             "Infinity B".into()
         } else if per_second < 1000.0 {
             // The reference has no unit below this one for a rate.
-            format!("{:.1} kB", per_second / 1000.0)
+            numbers.text(&format!("{:.1} kB", per_second / 1000.0))
         } else {
             units(per_second.round() as u64, Scale::Si)
         };
@@ -78,7 +81,7 @@ impl Stats {
             format!("{seconds:.0}")
         } else {
             let exact = seconds.to_string();
-            bu_fmt::number("%.6g", &exact).unwrap_or(exact)
+            numbers.text(&bu_fmt::number("%.6g", &exact).unwrap_or(exact))
         };
         let noun = if bytes == 1 { "byte" } else { "bytes" };
         format!("{bytes} {noun}{extra} copied, {time} s, {rate}/s")
