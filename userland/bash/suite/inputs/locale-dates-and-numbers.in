@@ -9,6 +9,7 @@ t=$EPOCHREALTIME
 echo "${t//[0-9]}"
 TIMEFORMAT=%0R%1lU
 time :
-times | tr -d 0-9
+t=$(times)
+echo "${t//[0-9]}"
 LC_TIME=C
 printf '%(%A)T\n' 951782400

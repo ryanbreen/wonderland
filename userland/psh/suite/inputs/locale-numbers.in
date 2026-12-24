@@ -1,8 +1,8 @@
 LC_NUMERIC=xx_YY
 printf '%.2f %g|%s\n' 1,5 0,25 1.5
-printf '%.1f\n' 1.5
+printf '%.1f\n' 1.5 2>/dev/null
 echo $?
 LC_NUMERIC=C
 printf '%.2f\n' 1.5
-printf '%.2f\n' 1,5
+printf '%.2f\n' 1,5 2>/dev/null
 echo $?
