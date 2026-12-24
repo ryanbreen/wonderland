@@ -9,6 +9,7 @@ mod tests;
 use crate::{Pace, Response};
 use hpack::Decoder;
 use std::{
+    borrow::Cow,
     cell::Cell,
     fmt,
     io::{self, BufReader, Read, Write},
@@ -217,55 +218,73 @@ fn opening() -> Vec<u8> {
     out
 }
 
-/// The part of a request's target after the server, which a target for a proxy
-/// names too.
-pub fn path(target: &[u8]) -> &[u8] {
-    let Some(at) = target.windows(3).position(|part| part == b"://") else {
-        return target;
+/// The scheme, the server, and the path with the query of a request's target. A
+/// target for a proxy has them all, and other ones are a path alone.
+pub fn parts(target: &[u8]) -> (Option<[&[u8]; 2]>, Cow<'_, [u8]>) {
+    let mark = target.windows(3).position(|part| part == b"://");
+    let whole = mark.filter(|at| target[..*at].iter().all(u8::is_ascii_alphanumeric));
+    let Some(at) = whole else {
+        return (None, target.into());
     };
-    if target[..at].iter().any(|b| !b.is_ascii_alphanumeric()) {
-        return target;
-    }
-    let rest = &target[at + 3..];
-    let slash = rest.iter().position(|b| *b == b'/');
-    slash.map_or(b"/", |slash| &rest[slash..])
+    let rest = crate::url::split(&target[at + 3..], b'#').0;
+    let end = rest.iter().position(|b| b"/?".contains(b));
+    let (server, path) = rest.split_at(end.unwrap_or(rest.len()));
+    // A path is never empty (RFC 9113 section 8.3.1).
+    let path = match path.first() {
+        Some(b'/') => path.into(),
+        _ => [b"/", path].concat().into(),
+    };
+    (Some([&target[..at], server]), path)
 }
 
-/// The header block for a request with the header of HTTP/1.1. The fields
-/// about one connection stay behind (section 8.2.2), and a request for a tunnel
-/// has only the server's name (section 8.5).
-fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
+/// Whether a field is about one connection of HTTP/1.1, so a request over HTTP/2
+/// goes without it (section 8.2.2). The name is in small letters.
+pub fn stays(name: &[u8], value: &[u8]) -> bool {
+    match name {
+        b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding" | b"upgrade"
+        | b"http2-settings" => true,
+        b"te" => value != b"trailers",
+        _ => false,
+    }
+}
+
+/// The fields of HTTP/2 for a request with the header of HTTP/1.1. A request for
+/// a tunnel has only the server's name (section 8.5).
+pub fn fields(request: &[u8], secure: bool) -> Option<Vec<hpack::Field>> {
     let mut lines = request.split(|b| *b == b'\n').map(<[u8]>::trim_ascii_end);
     let mut words = lines.next()?.split(|b| *b == b' ');
     let (verb, target) = (words.next()?, words.next()?);
-    let mut fields = Vec::new();
-    let mut authority = None;
+    let mut others = Vec::new();
+    let mut host = None;
     for line in lines.take_while(|line| !line.is_empty()) {
         let (name, value) = crate::url::split(line, b':');
         let (name, value) = (name.to_ascii_lowercase(), value.trim_ascii());
-        match &name[..] {
-            b"host" => authority = Some(value),
-            b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding"
-            | b"upgrade" | b"http2-settings" => {}
-            b"te" if value != b"trailers" => {}
-            _ => fields.push((name, value)),
+        if name == b"host" {
+            host = Some(value);
+        } else if !stays(&name, value) {
+            others.push((name, value.to_vec()));
         }
     }
+    let own = |name: &str, value: &[u8]| (name.as_bytes().to_vec(), value.to_vec());
+    let mut all = vec![own(":method", verb)];
+    if verb == b"CONNECT" {
+        all.push(own(":authority", target));
+    } else {
+        let (place, path) = parts(target);
+        let scheme: &[u8] = if secure { b"https" } else { b"http" };
+        all.push(own(":scheme", place.map_or(scheme, |[scheme, _]| scheme)));
+        // The server of a target goes before Host (RFC 9112 section 3.2.2).
+        let server = place.map(|[_, server]| server).or(host);
+        all.extend(server.map(|server| own(":authority", server)));
+        all.push(own(":path", &path));
+    }
+    all.extend(others);
+    Some(all)
+}
+fn translate(request: &[u8], secure: bool) -> Option<Vec<u8>> {
     let mut block = Vec::new();
-    let scheme: &[u8] = if secure { b"https" } else { b"http" };
-    let tunnel = verb == b"CONNECT";
-    hpack::encode(&mut block, b":method", verb);
-    if !tunnel {
-        hpack::encode(&mut block, b":scheme", scheme);
-    }
-    if let Some(authority) = if tunnel { Some(target) } else { authority } {
-        hpack::encode(&mut block, b":authority", authority);
-    }
-    if !tunnel {
-        hpack::encode(&mut block, b":path", path(target));
-    }
-    for (name, value) in fields {
-        hpack::encode(&mut block, &name, value);
+    for (name, value) in fields(request, secure)? {
+        hpack::encode(&mut block, &name, &value);
     }
     Some(block)
 }
@@ -772,7 +791,12 @@ impl<S: Read + Write> Read for Exchange<S> {
 
 /// A tunnel through a proxy that speaks HTTP/2: the two sides of one stream
 /// (section 8.5).
-pub struct Tunnel<S: Read>(BufReader<Exchange<S>>);
+pub struct Tunnel<S: Read> {
+    input: BufReader<Exchange<S>>,
+    /// Why no more can go out. A server can reply before it has all, so what
+    /// arrived is still there to read, and the error comes after it.
+    lost: Option<io::Error>,
+}
 impl<S: Read + Write> Tunnel<S> {
     /// Ask for a tunnel with a CONNECT request of HTTP/1.1. The header of the
     /// reply goes to `head`, and the tunnel is open if its status is a success.
@@ -781,24 +805,40 @@ impl<S: Read + Write> Tunnel<S> {
         exchange.ask(request, true, true)?;
         let mut input = BufReader::new(exchange);
         let reply = Response::read_two(&mut input, true, head)?;
-        Ok((Self(input), reply))
+        Ok((Self { input, lost: None }, reply))
     }
-}
-impl<S: Read + Write> Read for Tunnel<S> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-impl<S: Read + Write> Write for Tunnel<S> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let exchange = self.0.get_mut();
+    fn pass(&mut self, data: &[u8]) -> io::Result<usize> {
+        let exchange = self.input.get_mut();
         while !data.is_empty() && !exchange.ended && exchange.room() == 0 {
             exchange.step(false)?;
         }
         if exchange.ended {
-            return Err(io::ErrorKind::BrokenPipe.into());
+            return Ok(data.len());
         }
         exchange.part(data)
+    }
+}
+impl<S: Read + Write> Read for Tunnel<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let exchange = self.input.get_ref();
+        let empty = self.input.buffer().is_empty() && exchange.at == exchange.out.len();
+        match self.lost.take_if(|_| empty) {
+            Some(error) => Err(error),
+            None => self.input.read(buf),
+        }
+    }
+}
+impl<S: Read + Write> Write for Tunnel<S> {
+    /// Bytes that the other side does not take any more go nowhere, and the
+    /// next read tells why.
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.lost.is_some() {
+            return Ok(data.len());
+        }
+        self.pass(data).or_else(|error| {
+            self.lost = Some(error);
+            Ok(data.len())
+        })
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())

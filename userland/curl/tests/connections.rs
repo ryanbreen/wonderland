@@ -171,6 +171,50 @@ fn a_reply_ends_an_upload() {
     peer.join().unwrap();
 }
 
+/// The same over HTTP/1.1. The request after it needs another connection, as
+/// the server still waits for the rest of the body on the first.
+#[test]
+fn an_early_refusal_ends_an_upload() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut held = Vec::new();
+        for interim in ["", "HTTP/1.1 103 Early Hints\r\nA: b\r\n\r\n"] {
+            let mut stream = listener.accept().unwrap().0;
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            let reply = "HTTP/1.1 413 Large\r\nContent-Length: 4\r\n\r\nbig\n";
+            stream.write_all(interim.as_bytes()).unwrap();
+            stream.write_all(reply.as_bytes()).unwrap();
+            held.push(stream);
+        }
+        held
+    });
+    let path = std::env::temp_dir().join(format!("curl-refused-{}", std::process::id()));
+    std::fs::write(&path, vec![b'x'; LARGE]).unwrap();
+    let data = format!("@{}", path.display());
+    let show = "%{http_code} %{num_connects}\\n";
+    let done = curl(&[
+        "-H",
+        "Expect:",
+        "--data-binary",
+        &data,
+        "-w",
+        show,
+        &url,
+        &url,
+    ]);
+    std::fs::remove_file(&path).unwrap();
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert_eq!(done.status.code(), Some(0), "{error}");
+    assert_eq!(done.stdout, b"big\n413 1\nbig\n413 1\n");
+    peer.join().unwrap();
+}
+
 /// A reply without a length can only end with its stream. The reference takes
 /// what came for the whole reply, and has status 0.
 #[test]

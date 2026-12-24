@@ -47,6 +47,8 @@ pub(crate) struct Report {
     pub(crate) header: Vec<u8>,
     /// How many bytes of the header the trace has already.
     pub(crate) told: usize,
+    /// How much of the body went out, if a reply came before the rest.
+    pub(crate) stopped: Option<u64>,
     /// The size of the body, if the server gave it.
     pub(crate) expected: Option<u64>,
     /// Whether the transfer knows the address of a server.
@@ -113,6 +115,7 @@ impl Report {
             asked: 0,
             header: Vec::new(),
             told: 0,
+            stopped: None,
             expected: None,
             reached: false,
             hops: 0,
