@@ -9,13 +9,13 @@ use std::{
 /// Each request as its first line and its header fields.
 type Log = Arc<Mutex<Vec<(String, String)>>>;
 
-struct Site {
-    origin: String,
+pub(super) struct Site {
+    pub origin: String,
     log: Log,
 }
 impl Site {
     /// Serve until the test process ends. The answer gets "GET /path".
-    fn new(answer: impl Fn(&str, &str) -> String + Send + 'static) -> Self {
+    pub fn new(answer: impl Fn(&str, &str) -> String + Send + 'static) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let origin = listener.local_addr().unwrap().to_string();
         let log = Log::default();
@@ -47,19 +47,19 @@ impl Site {
             }
         })
     }
-    fn dir(&self) -> PathBuf {
+    pub fn dir(&self) -> PathBuf {
         PathBuf::from(&self.origin)
     }
-    fn read(&self, name: &str) -> String {
+    pub fn read(&self, name: &str) -> String {
         let path = self.dir().join(name);
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
-    fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<String> {
         let log = self.log.lock().unwrap();
         log.iter().map(|(line, _)| line.clone()).collect()
     }
     /// The Authorization field of each request, or a dash.
-    fn logins(&self) -> Vec<String> {
+    pub fn logins(&self) -> Vec<String> {
         let log = self.log.lock().unwrap();
         log.iter()
             .map(|(_, fields)| {
@@ -70,26 +70,33 @@ impl Site {
             })
             .collect()
     }
+    /// The header fields of all requests.
+    pub fn fields(&self) -> String {
+        let log = self.log.lock().unwrap();
+        log.iter().map(|(_, fields)| &fields[..]).collect()
+    }
 }
 impl Drop for Site {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(self.dir());
     }
 }
-fn status(line: &str, fields: &str) -> String {
+pub(super) fn status(line: &str, fields: &str) -> String {
     format!("HTTP/1.1 {line}\r\nConnection: close\r\nContent-Length: 0\r\n{fields}\r\n")
 }
-fn html(body: &str) -> String {
+pub(super) fn html(body: &str) -> String {
     format!(
         "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
 }
 /// Run a command line, and return its exit status.
-fn wget(args: &[&str]) -> u8 {
-    let (opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+pub(super) fn wget(args: &[&str]) -> u8 {
+    let (mut opt, urls) = Options::parse(args.iter().map(OsString::from)).unwrap();
+    warc::begin(&mut opt).unwrap();
     let mut job = Job::new(&opt);
     job.run(urls).unwrap();
+    assert!(opt.archive.as_ref().is_none_or(|own| own.finish(&opt)));
     job.status
 }
 
@@ -251,12 +258,22 @@ fn login_never_reaches_another_server() {
 
 #[test]
 fn ftp_login_refusal_has_its_own_status() {
-    // The replies to USER, PASS, TYPE, and SIZE.
+    // The replies to USER, PASS, SYST, PWD, TYPE, and CWD.
     for (replies, code) in [
-        (["331 word", "530 no", "", ""], 6),
-        (["530 no", "", "", ""], 6),
-        (["331 word", "332 account", "", ""], 6),
-        (["331 word", "230 in", "200 ok", "550 missing"], 8),
+        (&["331 word", "530 no"][..], 6),
+        (&["530 no"], 6),
+        (&["331 word", "332 account"], 6),
+        (
+            &[
+                "331 word",
+                "230 in",
+                "215 UNIX",
+                "257 \"/\"",
+                "200 ok",
+                "550 missing",
+            ],
+            8,
+        ),
     ] {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let origin = listener.local_addr().unwrap();
@@ -264,31 +281,39 @@ fn ftp_login_refusal_has_its_own_status() {
             let mut stream = listener.accept().unwrap().0;
             let mut input = BufReader::new(stream.try_clone().unwrap());
             stream.write_all(b"220 ready\r\n").unwrap();
-            for reply in replies.iter().filter(|reply| !reply.is_empty()) {
+            for reply in replies {
                 input.read_line(&mut String::new()).unwrap();
                 stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
             }
         });
-        let url = format!("ftp://{origin}/f");
-        let args = ["-q", "--spider", "--user=u", "--password=p", &url];
+        let url = format!("ftp://{origin}/d/f");
+        let args = ["-qt1", "--spider", "--user=u", "--password=p", &url];
         assert_eq!(wget(&args), code, "{replies:?}");
         server.join().unwrap();
     }
 }
 
 #[test]
-fn both_origins_of_a_site_that_moved_to_https() -> Result<()> {
-    let mut walk = spider::Walk::new(Url::parse(b"http://a:8080/")?, None);
+fn every_port_of_the_first_host() -> Result<()> {
+    let mut walk = spider::Walk::new(Url::parse(b"http://a:8080/")?);
     let mut links = links::Links::default();
     links.write_all(
         b"<a href=http://a:8080/old><a href=https://a/new><a href=/here>\
           <a href=http://a/port><a href=https://b/host><a href=https://a:444/port>",
     )?;
     links.finish();
-    walk.follow(&Url::parse(b"https://a/")?, links, 0, &Options::default())?;
+    let free = &mut |_: &Url| false;
+    walk.follow(
+        &Url::parse(b"https://a/")?,
+        links,
+        0,
+        &Options::default(),
+        free,
+    )?;
     let queue = walk.queue();
     let paths: Vec<_> = queue.iter().map(|url| url.path()).collect();
-    assert_eq!(paths, [b"/".as_slice(), b"/old", b"/new", b"/here"]);
+    let want = [&b"/"[..], b"/old", b"/new", b"/here", b"/port", b"/port"];
+    assert_eq!(paths, want);
     Ok(())
 }
 
@@ -329,7 +354,7 @@ fn links_of_a_complete_page_without_a_suffix() {
 #[test]
 fn many_links_are_all_queued() -> Result<()> {
     let root = Url::parse(b"http://a/")?;
-    let mut walk = spider::Walk::new(root.clone(), None);
+    let mut walk = spider::Walk::new(root.clone());
     let mut links = links::Links::default();
     // More than 4096 links, and more than 4 MiB of them.
     let long = "x".repeat(1000);
@@ -337,7 +362,7 @@ fn many_links_are_all_queued() -> Result<()> {
         write!(links, "<a href='{i}{long}'>")?;
     }
     links.finish();
-    walk.follow(&root, links, 0, &Options::default())?;
+    walk.follow(&root, links, 0, &Options::default(), &mut |_| false)?;
     assert_eq!(walk.queue().len(), 6001);
     Ok(())
 }
@@ -363,7 +388,7 @@ fn level_and_quota() {
     let depth = |args: &[&str]| {
         let args = args.iter().chain(&["u"]).map(OsString::from);
         let opt = Options::parse(args).unwrap().0;
-        let walk = spider::Walk::new(Url::parse(b"http://a/").unwrap(), None);
+        let walk = spider::Walk::new(Url::parse(b"http://a/").unwrap());
         (0..100).find(|depth| !walk.descend(&opt, *depth))
     };
     assert_eq!(depth(&["-r"]), Some(5));
@@ -372,7 +397,8 @@ fn level_and_quota() {
     assert_eq!(depth(&["-m"]), None);
     assert_eq!(depth(&["-m", "-l", "3"]), Some(3));
     assert_eq!(depth(&["-l3", "-m"]), None);
-    for bad in ["-lx", "-l-1", "-Q1b"] {
+    // The original takes a level that has no digits for no limit.
+    for bad in ["-l-1", "-Q1b"] {
         assert!(Options::parse([bad, "u"].iter().map(OsString::from)).is_err());
     }
 
@@ -760,8 +786,14 @@ fn another_try_replaces_no_kept_file() {
     // The type lookup fails once, after the reply that names the kept file.
     const PAGE: &str = "<a href=/one>1</a>";
     for option in ["-nH", "-nd", "-c"] {
-        let gets = std::cell::Cell::new(0);
+        // With -c a HEAD request finds the name.
+        let named = std::cell::Cell::new(option != "-c");
+        let gets = std::cell::Cell::new(i32::from(option == "-c"));
         let site = Site::new(move |line, fields| match line {
+            "HEAD /get" if !named.replace(true) => status(
+                "200 OK",
+                "Content-Disposition: attachment; filename=docs\r\n",
+            ),
             "GET /get" => {
                 gets.set(gets.get() + 1);
                 let given = "Content-Disposition: attachment; filename=docs\r\n";
@@ -777,6 +809,7 @@ fn another_try_replaces_no_kept_file() {
                     _ => format!("HTTP/1.1 200 OK\r\n{given}Content-Length: 7\r\n\r\nchanged"),
                 }
             }
+            "HEAD /one" => status("200 OK", ""),
             "GET /one" => html("1"),
             _ => status("404 Not Found", ""),
         });
@@ -794,7 +827,11 @@ fn another_try_replaces_no_kept_file() {
         let code = wget(&args);
         assert_eq!(site.read("docs"), PAGE, "{option}");
         assert_eq!(code, 0, "{option}");
-        let lines = "GET /get, HEAD /get, GET /get, GET /get, GET /robots.txt, GET /one";
+        let lines = "HEAD /get, GET /get, GET /get, GET /robots.txt";
+        let lines = match option {
+            "-c" => format!("HEAD /get, {lines}, HEAD /one, GET /one"),
+            _ => format!("GET /get, {lines}, GET /one"),
+        };
         assert_eq!(site.lines().join(", "), lines, "{option}");
     }
 }
@@ -833,21 +870,103 @@ fn another_try_finishes_its_own_file() {
     let url = format!("http://{}/docs", site.origin);
     let args = ["-qr", "-nc", "-t2", "--waitretry=0", &url];
     assert_eq!(wget(&args), 0);
-    assert_eq!(site.read("docs/index.html"), "complete");
+    assert_eq!(site.read("docs"), "complete");
 }
 
 #[test]
 fn a_file_kept_from_ftp_has_no_links() {
-    let site = Site::pages(&[]);
-    std::fs::create_dir(site.dir()).unwrap();
-    let dir = format!("-P{}", site.origin);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let origin = listener.local_addr().unwrap().to_string();
+    let server = std::thread::spawn(move || {
+        let data = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = data.local_addr().unwrap().port();
+        let port = format!("227 (127,0,0,1,{},{})", port >> 8, port & 255);
+        let mut stream = listener.accept().unwrap().0;
+        let mut input = BufReader::new(stream.try_clone().unwrap());
+        let mut seen = String::new();
+        stream.write_all(b"220 ready\r\n").unwrap();
+        loop {
+            let start = seen.len();
+            if input.read_line(&mut seen).unwrap() == 0 {
+                return seen;
+            }
+            let reply = match &seen[start..start + 4] {
+                "USER" => "331 word",
+                "PASS" => "230 in",
+                "SYST" => "215 UNIX",
+                "PWD\r" => "257 \"/\"",
+                "PASV" => &port,
+                "LIST" => {
+                    let row = "-rw-r--r-- 1 0 0 12 Jan 01 2025";
+                    let rows = format!("{row} about\r\n{row} page.html\r\n");
+                    data.accept().unwrap().0.write_all(rows.as_bytes()).unwrap();
+                    "150 list\r\n226 done"
+                }
+                _ => "200 ok",
+            };
+            stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
+        }
+    });
+    std::fs::create_dir(&origin).unwrap();
+    let dir = format!("-P{origin}");
     for name in ["about", "page.html"] {
-        std::fs::write(site.dir().join(name), "<a href=one>").unwrap();
-        let url = format!("ftp://{}/{name}", site.origin);
-        let args = ["-qr", "-nd", "-nc", "-T2", &dir, &url];
-        assert_eq!(wget(&args), 0, "{name}");
+        std::fs::write(Path::new(&origin).join(name), "<a href=one>").unwrap();
     }
-    assert!(site.lines().is_empty());
+    let args = [
+        "-qr",
+        "-nd",
+        "-nc",
+        "-T2",
+        &dir,
+        &format!("ftp://{origin}/"),
+    ];
+    assert_eq!(wget(&args), 0);
+    std::fs::remove_dir_all(origin).unwrap();
+    assert!(!server.join().unwrap().contains("one"));
+}
+
+#[test]
+fn a_redirect_to_ftp_keeps_the_first_name() {
+    // CVE-2016-4971: the server must not choose the name of a startup file.
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let files = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let data = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = data.local_addr().unwrap().port();
+        let port = format!("227 (127,0,0,1,{},{})", port >> 8, port & 255);
+        let mut stream = listener.accept().unwrap().0;
+        let mut input = BufReader::new(stream.try_clone().unwrap());
+        stream.write_all(b"220 ready\r\n").unwrap();
+        loop {
+            let mut line = String::new();
+            if input.read_line(&mut line).unwrap() == 0 {
+                return;
+            }
+            let reply = match line.trim_end() {
+                "PWD" => "257 \"/\"",
+                "PASV" => &port,
+                "SIZE .profile" => "213 5",
+                "RETR .profile" => {
+                    data.accept().unwrap().0.write_all(b"body\n").unwrap();
+                    "150 file\r\n226 done"
+                }
+                line if line.starts_with("USER") => "331 word",
+                line if line.starts_with("PASS") => "230 in",
+                _ => "200 ok",
+            };
+            stream.write_all(format!("{reply}\r\n").as_bytes()).unwrap();
+        }
+    });
+    let site = Site::new(move |_, _| {
+        let field = format!("Location: ftp://{files}/.profile\r\n");
+        status("302 Found", &field)
+    });
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/note", site.origin);
+    assert_eq!(wget(&["-qt1", "-T4", &dir, &url]), 0);
+    assert_eq!(site.read("note"), "body\n");
+    assert!(!site.dir().join(".profile").exists());
+    server.join().unwrap();
 }
 
 #[test]
@@ -864,7 +983,7 @@ fn a_reply_to_the_head_method_has_no_body() {
     let url = format!("http://{}/old", site.origin);
     for option in ["--compression=none", "--compression=gzip"] {
         assert_eq!(wget(&["-q", "--method=head", option, &dir, &url]), 0);
-        assert_eq!(site.read("old"), "");
+        assert!(!site.dir().join("old").exists());
     }
 }
 
@@ -950,9 +1069,11 @@ fn names_for_accept_and_directories() {
     let queued = |args: &[&str], link: &str| {
         let args = [&["-r"], args, &["u"]].concat();
         let opt = Options::parse(args.iter().map(OsString::from)).unwrap().0;
-        let mut walk = spider::Walk::new(root.clone(), None);
-        let link = link.as_bytes();
-        walk.enqueue(&root.clone().into(), link, 0, &opt).unwrap();
+        let mut walk = spider::Walk::new(root.clone());
+        let mut links = links::Links::default();
+        write!(links, "<a href='{link}'>").unwrap();
+        links.finish();
+        walk.follow(&root, links, 0, &opt, &mut |_| false).unwrap();
         walk.queue().len() == 2
     };
     for (args, link, wanted) in [
@@ -994,4 +1115,108 @@ fn robots_rules_of_another_host() {
     });
     assert_eq!(wget(&["-qrH", &format!("http://{}/", site.origin)]), 0);
     assert_eq!(other.lines(), ["GET /robots.txt", "GET /open"]);
+}
+
+/// The records of an archive without gzip: the header and the block of each.
+fn records(text: &str) -> Vec<(&str, &str)> {
+    let mut rest = text;
+    let mut all = Vec::new();
+    while !rest.is_empty() {
+        let (head, more) = rest.split_once("\r\n\r\n").unwrap();
+        let size = field(head, "Content-Length").parse().unwrap();
+        let (block, more) = more.split_at(size);
+        all.push((head, block));
+        rest = more.strip_prefix("\r\n\r\n").unwrap();
+    }
+    all
+}
+fn field<'a>(head: &'a str, name: &str) -> &'a str {
+    let mut fields = head.lines().filter_map(|line| line.split_once(": "));
+    fields.find(|(own, _)| *own == name).map_or("", |own| own.1)
+}
+
+#[test]
+fn an_archive_has_each_request_and_reply() {
+    let site = Site::pages(&[("/a", "one"), ("/b", "two")]);
+    let start = format!("{}/w", site.origin);
+    let file = format!("--warc-file={start}");
+    let dir = format!("-P{}", site.origin);
+    let page = |name: &str| format!("http://ann:secret@{}/{name}", site.origin);
+    let plain = ["-q", &dir, &file, "--no-warc-compression", "--warc-cdx"];
+    std::fs::create_dir(site.dir()).unwrap();
+    assert_eq!(
+        wget(&[&plain[..], &[&page("a"), &page("gone")]].concat()),
+        8
+    );
+    let text = site.read("w.warc");
+    let all = records(&text);
+    let kinds: Vec<&str> = all.iter().map(|own| field(own.0, "WARC-Type")).collect();
+    assert_eq!(
+        kinds,
+        [
+            "warcinfo", "request", "response", "request", "response", "metadata", "resource",
+            "resource"
+        ]
+    );
+    assert_eq!(all[2].1, html("one"));
+    assert_eq!(
+        field(all[2].0, "WARC-Concurrent-To"),
+        field(all[1].0, "WARC-Record-ID")
+    );
+    // The base 32 of the SHA-1 of "one".
+    assert_eq!(
+        field(all[2].0, "WARC-Payload-Digest"),
+        "sha1:7YC3ZXG4JEUACJ4BUXY2FJ34XNJZRYIG"
+    );
+    assert!(!field(all[4].0, "WARC-Target-URI").contains("secret"));
+
+    // Each line of the index leads to its record, and a second archive
+    // refers to that record instead of having the body again.
+    let index = site.read("w.cdx");
+    let line: Vec<&str> = index.lines().nth(1).unwrap().split(' ').collect();
+    let at: usize = line[8].parse().unwrap();
+    assert!(text[at..].starts_with(&format!("WARC/1.0\r\n{}", &all[2].0[10..])));
+    let known = format!("--warc-dedup={start}.cdx");
+    let file = format!("--warc-file={start}2");
+    let again = ["-q", &dir, &file, "--no-warc-compression", &known];
+    assert_eq!(wget(&[&again[..], &[&page("a"), &page("b")]].concat()), 0);
+    let text = site.read("w2.warc");
+    let all = records(&text);
+    assert_eq!(field(all[2].0, "WARC-Type"), "revisit");
+    assert_eq!(field(all[2].0, "WARC-Refers-To"), line[10]);
+    assert_eq!(all[2].1, html("one").strip_suffix("one").unwrap());
+    assert_eq!(all[4].1, html("two"));
+}
+
+#[test]
+fn a_member_of_an_archive_tells_its_size() {
+    let site = Site::pages(&[("/a", "one")]);
+    std::fs::create_dir(site.dir()).unwrap();
+    let file = format!("--warc-file={}/w", site.origin);
+    let url = format!("http://{}/a", site.origin);
+    assert_eq!(wget(&["-qO/dev/null", &file, &url]), 0);
+    let data = std::fs::read(site.dir().join("w.warc.gz")).unwrap();
+    let number = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    let (mut at, mut count) = (0, 0);
+    while at < data.len() {
+        let mut text = Vec::new();
+        let member = &data[at..at + number(at + 16)];
+        let (gzip, mut work) = (bu_flate::Format::Gzip, bu_flate::Work::default());
+        bu_flate::decode(&mut &member[..], &mut text, gzip, &mut work).unwrap();
+        assert!(text.starts_with(b"WARC/1.0\r\n"));
+        assert_eq!(text.len(), number(at + 20));
+        (at, count) = (at + member.len(), count + 1);
+    }
+    assert_eq!(count, 6);
+}
+
+#[test]
+fn a_program_tells_the_password() {
+    let site = guarded("Basic realm=x");
+    let url = format!("http://ann@{}/", site.origin);
+    // The program writes the question back.
+    assert_eq!(wget(&["-qO/dev/null", "--use-askpass=echo", &url]), 0);
+    let coded = auth::base64(b"ann:Password for 'http://ann@127.0.0.1': ");
+    let coded = String::from_utf8(coded).unwrap();
+    assert_eq!(site.logins(), ["-".to_owned(), format!("Basic {coded}")]);
 }

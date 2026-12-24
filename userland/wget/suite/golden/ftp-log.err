@@ -1,0 +1,14 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  ftp://127.0.0.1:49435/a
+           => ‘a’
+Connecting to 127.0.0.1:49435... connected.
+Logging in as anonymous ... Logged in!
+==> SYST ... done.    ==> PWD ... done.
+==> TYPE I ... done.  ==> CWD not needed.
+==> SIZE a ... 2
+==> PASV ... done.    ==> RETR a ... done.
+Length: 2 (unauthoritative)
+
+     0K                                                       100%{rate}={time}s
+
+{time}-{time}-{time} {time}:{time}:{time} ({rate}) - ‘a’ saved [2]
+

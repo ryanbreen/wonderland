@@ -30,7 +30,7 @@ impl Request {
     pub fn new(method: &[u8], authority: &[u8], target: &[u8]) -> io::Result<Self> {
         if !token(method)
             || authority.is_empty()
-            || !target.starts_with(b"/")
+            || target.is_empty()
             || authority
                 .iter()
                 .chain(target)
@@ -171,6 +171,15 @@ impl Response {
             .iter()
             .filter(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_slice())
+    }
+    /// Read the body to the end of the connection, whatever its length field
+    /// says. A reply that cannot have a body stays as it is.
+    pub fn ignore_length(&mut self) {
+        let sized = matches!(self.framing, Framing::Length(_));
+        if sized && !matches!(self.status, 100..=199 | 204 | 304) {
+            self.framing = Framing::Close;
+            self.lasts = false;
+        }
     }
     pub fn length(&self) -> Option<u64> {
         match self.framing {

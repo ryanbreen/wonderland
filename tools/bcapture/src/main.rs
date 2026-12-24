@@ -1230,6 +1230,10 @@ fn run() -> Result<()> {
         if matches!(&suite.binary[..], "curl" | "wget") && case.env.contains_key("BTEST_TIME") {
             stdout = tokens::transfer(&stdout);
             stderr = tokens::transfer(&stderr);
+            if suite.binary == "wget" {
+                stdout = tokens::log(&stdout);
+                stderr = tokens::log(&stderr);
+            }
         }
         if suite.binary == "ldd" && id == "versions" {
             // Static inspection has no runtime load addresses. Preserve the
