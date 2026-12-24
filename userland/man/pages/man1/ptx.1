@@ -72,4 +72,7 @@ but the mark that ends it, as on a line that holds only a period after another
 such line, and at an empty line under \-r. This program indexes the rest. Under
 \-r it reads every line by itself, while GNU ptx takes the line after one that
 holds only a reference as part of it. GNU ptx may also list equal keywords of
-different files in another order than that of the files.
+different files in another order than that of the files. Letters
+outside ASCII are part of a keyword here in every locale, and widths count the
+columns that UTF\-8 text takes on a terminal. GNU ptx takes each byte of such a
+letter for something between keywords, and counts it as a column.
