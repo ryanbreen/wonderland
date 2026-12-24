@@ -501,6 +501,8 @@ impl<'a> Plan<'a> {
                 } else if done.contains(&key) || known() {
                     "already mounted"
                 } else if request.opts.nofail && is_missing(&row.source)? {
+                    // This counts as a mount that worked.
+                    fine = true;
                     continue;
                 } else if self.has("fork") {
                     done.insert(key);
