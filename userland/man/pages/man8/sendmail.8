@@ -3,11 +3,15 @@
 sendmail \- submit a prepared message to an SMTP relay
 .SH SYNOPSIS
 .B sendmail
-[\-t] [\-f ADDRESS] [\-i | \-oi] [RECIPIENT ...]
+[\-t] [\-f ADDRESS] [\-F NAME] [\-B TYPE] [\-bm] [\-i] [\-oOPTION] [RECIPIENT ...]
 .SH DESCRIPTION
 Read a message from standard input. Deliver it synchronously to SMTPHOST
 on SMTPPORT, defaulting to the local relay on port 25. Use a trusted relay
 that accepts plain SMTP. This command has no queue or daemon mode.
+.PP
+An address without a domain gets the name of this host, in full where /etc/hosts
+gives it. A message without a From or Date field gets one. When the relay refuses
+some recipients, the others still get the message, and the sender gets a report.
 .SH OPTIONS
 .TP
 .B \-t
@@ -15,16 +19,40 @@ Add To, Cc, and Bcc addresses to the envelope. For resent messages, use the
 newest block of Resent-To, Resent-Cc, and Resent-Bcc instead. Blind copy fields and
 their continuations are removed before transmission.
 .TP
-.B \-f ADDRESS
+.B \-f ADDRESS, \-r ADDRESS
 Set the envelope sender. Otherwise use the caller's account name qualified by the host name.
+.TP
+.B \-F NAME
+Give the sender's full name for the From field. A message that has the field keeps it.
+.TP
+.B \-B TYPE
+Name the type of the body. With 7BIT the high bit of each byte is cleared. With
+8BITMIME, as by default, bytes are sent as they are.
+.TP
+.B \-bm
+Submit one message, which is all that this command does.
+.TP
+.B \-oem, \-oep, \-oew, \-oee, \-oeq
+Choose what happens when the relay refuses a recipient. With m, p, and w, as by
+default, a report goes to the sender through the same relay. With e, the exit
+status is then zero. With q, there is no report and only the exit status tells.
+.TP
+.B \-odb, \-odi, \-om
+Deliver the message now. That is always done, so these change nothing.
 .TP
 .B \-i, \-oi
 Read until EOF. Otherwise a single period on a line ends the message.
 Dots at the beginning of transmitted lines are escaped for SMTP.
 .SH LIMITS
+The other modes of \-b, the other letters of \-o, and all other options are refused.
+Aliases are not read. Addresses in the message's own fields are sent as written.
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes.
 Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
-The body streams. Supply all required message headers, including From and Date.
+The body streams. The report holds the whole message when nobody got it, and otherwise
+its header. No Received or Message-Id field is added. The relay does that.
+Without a queue, a message that the relay does not take now is not tried again.
 .SH EXIT STATUS
-Zero means the relay accepted the message. A rejected recipient stops
-submission before message data is sent.
+Zero means that the relay accepted the message for every recipient. A refusal gives 67
+for an unknown recipient, 69 for another lasting reason, and 75 for one that may pass,
+such as a relay that cannot be reached. A wrong option or address gives 64.
+Standard error names each refused recipient only when the report could not be sent.

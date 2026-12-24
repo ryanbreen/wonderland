@@ -1,0 +1,7 @@
+From: root (Cron Daemon)
+To: root
+Subject: Cron
+
+output
+.
+after
