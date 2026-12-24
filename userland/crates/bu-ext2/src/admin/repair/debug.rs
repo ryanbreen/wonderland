@@ -35,7 +35,11 @@ fn words(line: &[u8]) -> Result<Vec<Vec<u8>>> {
 impl Disk {
     fn fast_link<'a>(&self, inode: &'a [u8]) -> Option<&'a [u8]> {
         let len = long(inode, 4);
-        let acl_sectors = if long(inode, 104) == 0 { 0 } else { self.size / 512 };
+        let acl_sectors = if long(inode, 104) == 0 {
+            0
+        } else {
+            self.size / 512
+        };
         (word(inode, 0) >> 12 == 10 && len <= 60 && long(inode, 28) == acl_sectors)
             .then(|| &inode[40..40 + len])
     }
@@ -98,10 +102,7 @@ impl Disk {
         }
         let mut n = if s.starts_with(b"/") { 2 } else { cwd };
         for name in s.split(|&v| v == b'/').filter(|v| !v.is_empty()) {
-            let Some((ino, _, _)) = self
-                .entries(f, n)?
-                .into_iter()
-                .find(|(_, v, _)| v == name)
+            let Some((ino, _, _)) = self.entries(f, n)?.into_iter().find(|(_, v, _)| v == name)
             else {
                 let mut err = io::stderr().lock();
                 err.write_all(s)?;
@@ -156,7 +157,12 @@ impl Disk {
             b[117]
         )?;
         let zone = zone();
-        for (key, at, sub) in [("ctime", 12, 132), ("atime", 8, 140), ("mtime", 16, 136), ("crtime", 144, 148)] {
+        for (key, at, sub) in [
+            ("ctime", 12, 132),
+            ("atime", 8, 140),
+            ("mtime", 16, 136),
+            ("crtime", 144, 148),
+        ] {
             if at + 4 > 128 + extra {
                 continue;
             }
@@ -360,14 +366,12 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
         writable: flag(p, "w") && !flag(p, "c"),
         changes: undo::Changes::new(),
     };
-    let mut execute = |line: &[u8], out: &mut _| {
-        match session.request(d, f, line, out) {
-            Err(e) if e.kind() == io::ErrorKind::Other && e.raw_os_error().is_none() => {
-                writeln!(io::stderr(), "debugfs: {e}")?;
-                Ok(true)
-            }
-            result => result,
+    let mut execute = |line: &[u8], out: &mut _| match session.request(d, f, line, out) {
+        Err(e) if e.kind() == io::ErrorKind::Other && e.raw_os_error().is_none() => {
+            writeln!(io::stderr(), "debugfs: {e}")?;
+            Ok(true)
         }
+        result => result,
     };
     if let Some(request) = value(p, "R") {
         execute(request.as_bytes(), out)?;

@@ -284,6 +284,8 @@ fn shell(program: &str, case: &Case) -> bool {
                 .any(|a| a.as_bytes().starts_with(b"--filter=")),
             "zless" | "zstdless" | "xzless" | "lzless" => true,
             "unshar" => true,
+            // The scripts of a configuration file.
+            "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The fixture editors are shell scripts.
             "vipw" | "vigr" => true,
             "env" | "xargs" => case.argv.iter().any(|a| a == "/bin/sh"),

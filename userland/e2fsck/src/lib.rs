@@ -85,9 +85,34 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, _name: &str) -> Result<u8> {
     let [path] = p.operands.as_slice() else {
         return Ok(16);
     };
+    // The version line comes before a file's failures only when it is in use.
+    let used = bu_probe::in_use(Path::new(path)).ok().flatten();
+    let banner = || -> Result<()> {
+        if mode != Mode::Preen {
+            writeln!(io::stderr(), "e2fsck 1.47.2 (1-Jan-2025)")?
+        }
+        Ok(())
+    };
+    if let Some(how) = used {
+        let how = match how {
+            bu_probe::Use::Mounted => "is mounted",
+            bu_probe::Use::Busy => "is in use",
+        };
+        banner()?;
+        if mode == Mode::Read {
+            out.write_all(b"Warning!  ")?;
+        }
+        out.write_all(path.as_bytes())?;
+        writeln!(out, " {how}.")?;
+        out.flush()?;
+        if mode != Mode::Read {
+            writeln!(io::stderr(), "e2fsck: Cannot continue, aborting.\n\n")?;
+            return Ok(8);
+        }
+    }
     let mut f = bu_probe::image(Path::new(path), mode != Mode::Read)?;
-    if mode != Mode::Preen {
-        writeln!(io::stderr(), "e2fsck 1.47.2 (1-Jan-2025)")?
+    if used.is_none() {
+        banner()?
     }
     if mode == Mode::Ask && !io::stdin().is_terminal() {
         return Err(Error::other("need terminal for interactive repairs"));

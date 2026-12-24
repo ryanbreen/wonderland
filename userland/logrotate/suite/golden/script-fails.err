@@ -1,0 +1,2 @@
+error: error running non-shared prerotate script for a.log of '"a.log" "b.log"'
+error: error running shared postrotate script for '"c.log"'

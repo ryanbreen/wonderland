@@ -1,0 +1,20 @@
+{
+   "blockdevices": [
+      {
+         "name": "vda",
+         "maj:min": "8:0",
+         "ro": true,
+         "type": "disk",
+         "size": "8M",
+         "children": [
+            {
+               "name": "vda1",
+               "maj:min": "8:1",
+               "ro": true,
+               "type": "part",
+               "size": "2M"
+            }
+         ]
+      }
+   ]
+}

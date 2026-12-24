@@ -67,13 +67,21 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     if word(&d.sb, 58) != 1 || long(&d.sb, 92) & 4 != 0 {
         return Err(Error::other("check the offline filesystem first"));
     }
+    let held = bu_probe::size(f)? as usize / d.size;
+    let device = !f.metadata()?.is_file();
     let target = if flag(p, "M") {
         minimum
     } else if let Some(arg) = p.operands.get(1) {
         blocks(arg, d.size)?
     } else {
-        f.metadata()?.len() as usize / d.size
+        held
     };
+    if device && target > held {
+        let k = d.size / 1024;
+        return Err(Error::other(format!(
+            "The containing partition (or device) is only {held} ({k}k) blocks.\nYou requested a new size of {target} blocks.\n"
+        )));
+    }
     if target < minimum && !flag(p, "f") {
         return Err(Error::other(format!(
             "New size smaller than minimum ({minimum})\n"
@@ -161,7 +169,7 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
         }
         undo::save(path, f, d.size, &changes, &d.sb)?
     }
-    if target > old && f.metadata()?.len() < (target * d.size) as u64 {
+    if !device && target > held {
         f.set_len((target * d.size) as u64)?
     }
     let total = changes.len();
@@ -172,7 +180,7 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
         }
     }
     f.sync_all()?;
-    if target < old {
+    if !device && target < old {
         f.set_len((target * d.size) as u64)?;
         f.sync_all()?
     }
