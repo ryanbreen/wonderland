@@ -284,7 +284,7 @@ lzmainfo	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	13	https://github.com/tukaani-p
 lzmore	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	5.8.1	0	none
 lzop	lzop	1.04	lzop 1.04-2+b1	92	https://www.lzop.org/	unknown	0	none
 m4	GNU M4	1.4.19	m4 1.4.19-8	11	https://ftp.gnu.org/gnu/m4/	unknown	0	none
-man	man-db	2.13.1	man-db 2.13.1-1	9	https://download.savannah.nongnu.org/releases/man-db/	unknown	0	none
+man	man-db	2.13.1	man-db 2.13.1-1	13	https://download.savannah.nongnu.org/releases/man-db/	unknown	0	none
 man-recode	man-db	2.13.1	man-db 2.13.1-1	10	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none
 manconv	man-db	2.13.1	man-db 2.13.1-1	24	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none
 mandb	man-db	2.13.1	man-db 2.13.1-1	30	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none
