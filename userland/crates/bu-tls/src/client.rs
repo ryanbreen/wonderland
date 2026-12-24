@@ -134,7 +134,8 @@ pub struct Settings<'a> {
     pub shares: &'a [u16],
     /// Take RSA keys and fields of 1024 bits, which are weak, and not from 2048 on.
     pub short: bool,
-    /// What the authorities revoked. Then each of a chain has to have a list.
+    /// What the authorities revoked. Then each of a chain has to have a list, or,
+    /// with `strict`, may not be in one.
     pub revoked: Option<&'a Revocations>,
     /// Leave it to the caller to refuse a certificate for another name, which
     /// `named` tells, so that it can say more about it.

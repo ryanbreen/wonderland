@@ -124,12 +124,18 @@ pub(super) fn judge(
     let trust = Trust {
         roots: &roots,
         named,
-        whole: lists.is_some(),
+        whole: lists.is_some() && !strict,
     };
     let found = path(&leaf, &certificates, &trust, now);
     let path = found.ok_or_else(|| trouble(&leaf, &certificates, &trust, now))?;
     if let Some(lists) = lists {
         for pair in path.windows(2) {
+            if strict {
+                match lists.has(pair[0]) {
+                    true => return Err(23),
+                    false => continue,
+                }
+            }
             lists.check(pair[0], pair[1], now)?;
         }
     }

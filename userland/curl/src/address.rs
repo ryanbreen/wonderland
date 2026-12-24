@@ -83,7 +83,9 @@ impl Parts {
                     let rest = name.get(guess.len()..).unwrap_or_default();
                     starts(name, guess.as_bytes()) && rest.starts_with(b".")
                 });
-                named.unwrap_or(guess.unwrap_or(&"http").as_bytes()).to_vec()
+                named
+                    .unwrap_or(guess.unwrap_or(&"http").as_bytes())
+                    .to_vec()
             }
         };
         parts
@@ -194,6 +196,7 @@ pub(crate) fn word(scheme: Scheme) -> &'static str {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+        Scheme::Ftps => "ftps",
     }
 }
 

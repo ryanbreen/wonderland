@@ -219,6 +219,8 @@ pub(super) struct Options {
     pub html: bool,
     pub base: Option<OsString>,
     pub quiet: bool,
+    /// -d: the text of requests and replies, and why links are left out.
+    pub debug: bool,
     /// -nv: a line for each file, and nothing more.
     pub terse: bool,
     pub background: bool,
@@ -346,6 +348,7 @@ pub(super) struct Options {
     pub warc: warc::Settings,
     pub archive: Option<warc::Archive>,
     pub no_glob: bool,
+    pub cover: ftp::Cover,
     pub active: bool,
     pub keep_listing: bool,
     /// --no-retr-symlinks.
@@ -585,6 +588,10 @@ impl Options {
             "ftppassword" => self.ftp_password = given(value),
             "ftpproxy" => self.proxies[2] = given(value),
             "ftpuser" => self.ftp_user = given(value),
+            "ftpscleardataconnection" => self.cover.clear_data = on()?,
+            "ftpsfallbacktoftp" => self.cover.fallback = on()?,
+            "ftpsimplicit" => self.cover.implicit = on()?,
+            "ftpsresumessl" => self.cover.anew = !on()?,
             "glob" => self.no_glob = !on()?,
             "header" => {
                 let (key, text) = split(raw, b':');
@@ -773,9 +780,9 @@ impl Options {
             "warcmaxsize" => self.warc.limit = bytes()?,
             "warctempdir" => self.warc.temporary = given(value),
             "xattr" => self.xattr = on()?,
-            // These change nothing here: a debug log, sources of random numbers,
-            // the encodings of names, what to keep of a Metalink download, and
-            // how to get an ftps:// URL, which ends as an unsupported scheme.
+            "debug" => self.debug = on()?,
+            // These change nothing here: sources of random numbers, the encodings
+            // of names, and what to keep of a Metalink download.
             _ => {}
         }
         Ok(())
@@ -858,7 +865,7 @@ impl Options {
     /// Those of the options are for a server that the user named, which `own`
     /// tells.
     pub fn login(&self, url: &Url, own: bool) -> Result<Option<auth::Login>> {
-        let (user, password) = if url.scheme == Scheme::Ftp {
+        let (user, password) = if url.scheme.is_ftp() {
             (&self.ftp_user, &self.ftp_password)
         } else {
             (&self.http_user, &self.http_password)

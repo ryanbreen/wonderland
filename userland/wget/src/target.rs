@@ -9,6 +9,13 @@ pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> 
         name: Path::new(name),
     }
 }
+/// Whether the name is that of a directory or of a link to one.
+fn folder(parent: &Option<File>, name: &OsStr) -> bool {
+    let entry = entry(parent, name);
+    entry.status().is_ok_and(|about| {
+        about.is_dir() || about.is_symlink() && entry.open_component(true).is_ok()
+    })
+}
 fn identity(file: &File) -> Result<(u64, u64)> {
     let meta = file.metadata()?;
     Ok((meta.dev(), meta.ino()))
@@ -308,7 +315,7 @@ impl Target {
         }
         self.parent = parent;
         self.ready = true;
-        if opt.adjust && url.scheme != Scheme::Ftp && !self.exists() {
+        if opt.adjust && !url.scheme.is_ftp() && !self.exists() {
             // An earlier run learned the type of the file.
             for suffix in [".html", ".css"] {
                 let mut name = self.name.clone();
@@ -326,7 +333,7 @@ impl Target {
     /// Find the file that the download continues, compares, or replaces.
     fn locate(&mut self, job: &Job, url: &Url) -> Result<()> {
         let opt = job.opt;
-        let shares = opt.walks() && opt.tree() && url.scheme != Scheme::Ftp;
+        let shares = opt.walks() && opt.tree() && !url.scheme.is_ftp();
         let numbers = !opt.replaces() && !opt.no_clobber && opt.backups == 0;
         if !self.suffix.is_empty() && numbers && self.exists() {
             // The number comes before the suffix.
@@ -422,9 +429,11 @@ impl Target {
         let about = entry(&self.parent, &self.name).status();
         self.ready && about.is_ok_and(|about| about.is_symlink())
     }
-    /// Whether there is a file of this name.
+    /// Whether there is a file of this name. A directory is none.
     pub fn exists(&self) -> bool {
-        self.ready && entry(&self.parent, &self.name).status().is_ok()
+        self.ready
+            && entry(&self.parent, &self.name).status().is_ok()
+            && !folder(&self.parent, &self.name)
     }
     /// The file, to read it.
     pub fn read(&self) -> Result<File> {
@@ -559,7 +568,7 @@ impl Target {
                 }
                 let mut opened = dir.open_component(false);
                 let file = |e: &io::Error| e.kind() == io::ErrorKind::NotADirectory;
-                if opt.walks() && url.scheme != Scheme::Ftp && opened.as_ref().is_err_and(file) {
+                if opt.walks() && !url.scheme.is_ftp() && opened.as_ref().is_err_and(file) {
                     let moved = job.kept.make_room(&parent, name);
                     opened = moved.and_then(|()| dir.open_component(false));
                 }
@@ -607,8 +616,10 @@ impl Target {
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let about = entry(&self.parent, &own).status()?;
-                    if about.st_mode & 0o170_000 == 0o040_000 {
+                    if folder(&self.parent, &own) {
+                        if !temporary {
+                            self.name = own;
+                        }
                         return Err(io::Error::from_raw_os_error(EISDIR));
                     }
                     if (opt.replaces() || self.fixed) && !temporary {
@@ -621,8 +632,11 @@ impl Target {
         Ok(())
     }
     /// Move the file with this name, and those with a number after it, one
-    /// number up.
+    /// number up. A directory in its place stays, and so do they.
     fn rotate(&self, name: &OsStr, count: u64) -> Result<()> {
+        if folder(&self.parent, name) {
+            return Err(io::Error::from_raw_os_error(EISDIR));
+        }
         for index in (0..count).rev() {
             let (old, new) = (numbered(name, index), numbered(name, index + 1));
             match entry(&self.parent, &old).rename(&entry(&self.parent, &new)) {
@@ -635,12 +649,15 @@ impl Target {
     /// Get the file ready, from `offset` on if `append` is set. An error is
     /// told here.
     pub fn open(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
+        let result = self.begin(job, url, append);
+        result.map_err(|e| self.unwritable(job.opt, &e))
+    }
+    /// The same, for a caller that has the last word about an error.
+    pub fn begin(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
-        let result = self.prepare(job, url, append);
-        result.map_err(|e| {
-            let (name, reason) = (self.shown(opt), bu_inet::reason(&e));
+        self.prepare(job, url, append).inspect_err(|e| {
+            let (name, reason) = (self.shown(opt), bu_inet::reason(e));
             opt.note(format_args!("{name}: {reason}\n"));
-            self.unwritable(opt, &e)
         })
     }
     /// Say that a write failed.

@@ -6,6 +6,25 @@ use line::{reason, send, Body, Reply};
 use links::Links;
 use progress::{speed, Meter};
 
+/// The schemes that this program speaks.
+const SCHEMES: [&str; 4] = ["http", "https", "ftp", "ftps"];
+/// Whether what comes before a "://" is one of them.
+fn spoken(scheme: &[u8]) -> bool {
+    let named = |name: &&str| scheme.eq_ignore_ascii_case(name.as_bytes());
+    SCHEMES.iter().any(named)
+}
+/// Read a whole URL with `read`, which knows FTP over TLS as FTP alone.
+fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
+    if !text
+        .get(..7)
+        .is_some_and(|start| start.eq_ignore_ascii_case(b"ftps://"))
+    {
+        return read(text);
+    }
+    let mut url = read(&[b"ftp", &text[4..]].concat())?;
+    url.scheme = Scheme::Ftps;
+    Ok(url)
+}
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
 /// error has no period.
 pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'static str> {
@@ -13,8 +32,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
     let mut full = text.to_vec();
     match text.windows(3).position(|w| w == b"://") {
         Some(at) => {
-            let named = |name: &&str| text[..at].eq_ignore_ascii_case(name.as_bytes());
-            if !["http", "https", "ftp"].iter().any(|name| named(&name)) {
+            if !spoken(&text[..at]) {
                 return Err("Unsupported scheme");
             }
         }
@@ -28,7 +46,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'
             opt.note(format_args!("Prepended http:// to '{shown}'\n"));
         }
     }
-    Url::parse(&full).map_err(|_| {
+    covered(&full, Url::parse).map_err(|_| {
         let rest = full
             .windows(3)
             .position(|w| w == b"://")
@@ -58,7 +76,7 @@ pub(super) fn resolve(base: &Url, reference: &[u8]) -> Result<Url> {
     if first.contains(&b':') && (name.is_empty() || !name.iter().all(scheme)) {
         return base.resolve(&[b"./", reference].concat());
     }
-    base.resolve(reference)
+    covered(reference, |text| base.resolve(text))
 }
 
 /// The User-Agent field, unless an empty one was asked for.
@@ -502,11 +520,12 @@ impl<'a> Fetch<'_, '_, 'a> {
         let opt = self.opt;
         loop {
             self.tries += 1;
-            if self.url.scheme == Scheme::Ftp && opt.proxy(&self.url)?.is_none() {
+            if self.url.scheme.is_ftp() && opt.proxy(&self.url)?.is_none() {
                 if opt.checks() && self.want.list {
                     // Nothing comes, so there is no file for the time being.
                     self.target.suffix.clear();
-                } else if opt.delete && !opt.checks() {
+                } else if !opt.checks() {
+                    // What -A and -R say about the name counts afterwards.
                     self.target.suffix = ftp::suffix(opt).into();
                 }
                 // The first URL is that of a list. Links have their own way.
@@ -603,8 +622,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         if status == 204 && mode != Mode::Check {
             input.skip(reply.head);
-            // The original counts it when there is an archive.
-            self.job.files += u64::from(opt.archive.is_some());
+            self.job.files += 1;
             self.finish(0, None, 0, Duration::ZERO);
             return Ok(Step::Done);
         }
@@ -644,11 +662,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let next = resolve(&self.url, &place).map_err(|_| {
             // Tell a scheme apart that this program does not speak.
             let at = place.windows(3).position(|w| w == b"://");
-            let known = |at: usize| {
-                let own = |name: &&str| place[..at].eq_ignore_ascii_case(name.as_bytes());
-                ["http", "https", "ftp"].iter().any(own)
-            };
-            let error = if at.is_some_and(|at| !known(at)) {
+            let error = if at.is_some_and(|at| !spoken(&place[..at])) {
                 "Unsupported scheme"
             } else {
                 "Invalid host name"
@@ -664,7 +678,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.url = self.job.bare(next);
         self.plain = None;
         self.whole = false;
-        if opt.last_name && self.url.scheme != Scheme::Ftp {
+        if opt.last_name && !self.url.scheme.is_ftp() {
             let suffix = suffix(opt, self.want, &self.url);
             self.target = Target::new(self.job, &self.url, suffix)?;
         }

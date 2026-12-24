@@ -280,7 +280,7 @@ impl<'a> Job<'a> {
     /// neither does FTP on the same host, which would log in with it.
     fn bare(&self, mut url: Url) -> Url {
         let same = |typed: &&Url| {
-            typed.host == url.host && (url.scheme != Scheme::Ftp || typed.allows(&url, false))
+            typed.host == url.host && (!url.scheme.is_ftp() || typed.allows(&url, false))
         };
         if let Some(typed) = self.typed.as_ref().filter(same) {
             url.login.clone_from(&typed.login);
@@ -313,8 +313,8 @@ impl<'a> Job<'a> {
         let opt = self.opt;
         opt.ask(Some(&url).filter(|_| own));
         self.kept = target::Kept::default();
-        let proxied = url.scheme == Scheme::Ftp && opt.proxy(&url).is_ok_and(|p| p.is_some());
-        let result = if url.scheme == Scheme::Ftp && !proxied {
+        let proxied = url.scheme.is_ftp() && opt.proxy(&url).is_ok_and(|p| p.is_some());
+        let result = if url.scheme.is_ftp() && !proxied {
             ftp::fetch(self, &url, own)
         } else {
             self.welcome(&url, own).and_then(|()| {
@@ -333,7 +333,7 @@ impl<'a> Job<'a> {
     }
     fn walk(&mut self, root: Url) {
         let mut walk = spider::Walk::new(root);
-        while let Some((url, page, depth)) = walk.next() {
+        while let Some((url, page, depth)) = walk.next(self.opt) {
             if self.over() {
                 return;
             }
@@ -351,7 +351,7 @@ impl<'a> Job<'a> {
         depth: usize,
     ) -> Result<()> {
         let opt = self.opt;
-        if url.scheme == Scheme::Ftp && opt.proxy(url)?.is_none() {
+        if url.scheme.is_ftp() && opt.proxy(url)?.is_none() {
             return ftp::linked(self, url);
         }
         let want = web::Want {
@@ -436,7 +436,7 @@ impl<'a> Job<'a> {
         let mut html = opt.html;
         let base = opt.base.as_ref();
         let mut start = base.and_then(|base| web::address(base.as_bytes(), opt).ok());
-        let known = [&b"http://"[..], b"https://", b"ftp://"];
+        let known = [&b"http://"[..], b"https://", b"ftp://", b"ftps://"];
         let remote = known.iter().any(|start| name.as_bytes().starts_with(start));
         // A server that gives the list does not get to say who hears of a login.
         let from = remote.then(|| web::address(name.as_bytes(), opt).ok());
@@ -563,17 +563,15 @@ impl<'a> Job<'a> {
                 }
             }
         }
-        if opt.output.is_some() && (opt.walks() || opt.converts()) {
-            use std::os::fd::AsFd;
-            let metadata = match (&self.output, &opt.output) {
-                (Some(file), _) => Some(file.metadata()?),
-                (None, Some(name)) if name != "-" => std::fs::metadata(name).ok(),
-                _ => {
-                    let stdout = io::stdout().as_fd().try_clone_to_owned()?;
-                    Some(File::from(stdout).metadata()?)
-                }
+        let reads = opt.recursive || opt.converts();
+        if let Some(name) = opt.output.as_ref().filter(|_| reads) {
+            // Standard output is no such file, wherever it goes.
+            let regular = match &self.output {
+                _ if name == "-" => false,
+                Some(file) => file.metadata()?.is_file(),
+                None => std::fs::metadata(name).map_or(true, |about| about.is_file()),
             };
-            if metadata.is_some_and(|about| !about.is_file()) {
+            if !regular {
                 eprintln!(
                     "-k or -r can be used together with -O only if outputting to a regular file."
                 );
@@ -681,6 +679,7 @@ fn scheme(url: &Url) -> &'static str {
         Scheme::Http => "http",
         Scheme::Https => "https",
         Scheme::Ftp => "ftp",
+        Scheme::Ftps => "ftps",
     }
 }
 /// The port that a URL of this kind leaves out.
@@ -688,7 +687,7 @@ fn standard(scheme: Scheme) -> u16 {
     match scheme {
         Scheme::Http => 80,
         Scheme::Https => 443,
-        Scheme::Ftp => 21,
+        Scheme::Ftp | Scheme::Ftps => 21,
     }
 }
 /// The host, with a port unless it is the usual one.
@@ -805,6 +804,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if warc::begin(&mut opt).is_err() {
         return ExitCode::FAILURE;
     }
+    opt.trace(format_args!(
+        "DEBUG output created by Wget {} on {}.\n\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    ));
     let mut job = Job::new(&opt);
     if let Err(e) = job.run(urls) {
         job.fail(&e)

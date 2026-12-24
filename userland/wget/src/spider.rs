@@ -45,10 +45,12 @@ impl Walk {
         walk
     }
     /// The next URL, the page that led to it, and how far it is from the root.
-    pub fn next(&mut self) -> Option<(Url, Option<Rc<Url>>, usize)> {
+    pub fn next(&mut self, opt: &Options) -> Option<(Url, Option<Rc<Url>>, usize)> {
         while let Some(link) = self.pending.pop_front() {
             // Only references that resolve are queued.
             if let Ok(url) = web::resolve(&link.base, &link.reference) {
+                let shown = show(&url);
+                opt.trace(format_args!("Dequeuing {shown} at depth {}\n", link.depth));
                 return Some((url, link.page, link.depth));
             }
         }
@@ -94,7 +96,7 @@ impl Walk {
         depth: usize,
         opt: &Options,
     ) -> Option<&'static str> {
-        let ftp = url.scheme == Scheme::Ftp;
+        let ftp = url.scheme.is_ftp();
         let relative = !reference.starts_with(b"/") && !reference.windows(3).any(|w| w == b"://");
         // The list has nothing to say about the page of a directory, and
         // other unwanted pages can still lead to wanted files.
@@ -110,7 +112,7 @@ impl Walk {
             ("NOTHTTPS", opt.https_only && url.scheme != Scheme::Https),
             (
                 "NONHTTP",
-                ftp && !opt.follow_ftp && self.root.scheme != Scheme::Ftp,
+                ftp && !opt.follow_ftp && !self.root.scheme.is_ftp(),
             ),
             ("ABSOLUTE", opt.relative && !relative),
             ("DOMAIN", !resides(opt, url)),
@@ -125,6 +127,38 @@ impl Walk {
         ]
         .into_iter()
         .find_map(|(reason, out)| out.then_some(reason))
+    }
+    /// What -d says about a reason.
+    fn words(&self, reason: &str, url: &Url) -> String {
+        let shown = show(url);
+        let folder = |url: &Url| {
+            let path = url::decode(url.dir());
+            let path = path.strip_prefix(b"/").unwrap_or(&path);
+            log::plain(path.strip_suffix(b"/").unwrap_or(path))
+        };
+        match reason {
+            "BLACKLIST" => "Already on the black list.".into(),
+            "NOTHTTPS" => "Not following non-HTTPS links.".into(),
+            "NONHTTP" => "Not following non-HTTP schemes.".into(),
+            "ABSOLUTE" => "It doesn't really look like a relative link.".into(),
+            "DOMAIN" => "The domain was not accepted.".into(),
+            "PARENT" => format!(
+                "Going to \"{}\" would escape \"{}\" with no_parent on.",
+                folder(url),
+                folder(&self.root)
+            ),
+            "LIST" => format!("{shown} ({}) is excluded/not-included.", folder(url)),
+            "REGEX" => format!("{shown} is excluded/not-included through regex."),
+            "RULES" => {
+                let name = log::plain(&url::decode(last(url)));
+                format!("{shown} ({name}) does not match acc/rej rules.")
+            }
+            "SPANNEDHOST" => {
+                let [host, own] = [url, &self.root].map(|url| line::bracketed(&url.host));
+                format!("This is not the same hostname as the parent's ({host} and {own}).")
+            }
+            _ => format!("Not following {shown} because robots.txt forbids it."),
+        }
     }
     /// Queue the links of a page read from `page`. `barred` asks the rules for
     /// robots of a link that passes the others.
@@ -159,18 +193,29 @@ impl Walk {
             let Ok(url) = web::resolve(&base, link) else {
                 continue;
             };
+            let shown = show(&url);
+            opt.trace(format_args!("Deciding whether to enqueue \"{shown}\".\n"));
             let mut reason = self.judge(&url, link, depth, opt);
             if reason.is_none() {
                 let full = |_| io::Error::other("not enough memory to follow more links");
                 self.seen.try_reserve(1).map_err(full)?;
                 self.pending.try_reserve(1).map_err(full)?;
                 self.visit(&url);
-                if !opt.no_robots && url.scheme != Scheme::Ftp && barred(&url) {
+                if !opt.no_robots && !url.scheme.is_ftp() && barred(&url) {
                     reason = Some("ROBOTS");
+                } else {
+                    opt.trace(format_args!(
+                        "Decided to load it.\nEnqueuing {shown} at depth {}\n",
+                        depth + 1
+                    ));
                 }
             }
             match reason {
-                Some(reason) => reject(opt, reason, &url, link, &page)?,
+                Some(reason) => {
+                    let words = self.words(reason, &url);
+                    opt.trace(format_args!("{words}\nDecided NOT to load it.\n"));
+                    reject(opt, reason, &url, link, &page)?
+                }
                 None => self.pending.push_back(Link {
                     base: base.clone(),
                     page: Some(page.clone()),
@@ -215,6 +260,7 @@ fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Re
             Scheme::Http => "SCHEME_HTTP",
             Scheme::Https => "SCHEME_HTTPS",
             Scheme::Ftp => "SCHEME_FTP",
+            Scheme::Ftps => "SCHEME_FTPS",
         };
         let (path, query) = split(&url.target[1..], b'?');
         row.extend(format!("\t{}\t{name}\t", show(url).replace(':', "%3A")).bytes());
