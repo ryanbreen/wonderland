@@ -4386,7 +4386,9 @@ dependencies = [
  "bu-diag",
  "bu-holds",
  "bu-proc",
+ "bu-regex",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
