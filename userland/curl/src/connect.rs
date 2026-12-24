@@ -556,7 +556,7 @@ fn open(
     let tcp = tcp.map_err(|e| {
         info.refused = e.kind() == io::ErrorKind::ConnectionRefused;
         let (name, spent) = (String::from_utf8_lossy(name), info.spent());
-        if e.raw_os_error() == Some(if cfg!(target_os = "macos") { 48 } else { 98 }) {
+        if e.kind() == io::ErrorKind::AddrInUse {
             return message(45, format!("bind failed: {}", super::reason(&e)));
         }
         if late || transport(e) == TIME {

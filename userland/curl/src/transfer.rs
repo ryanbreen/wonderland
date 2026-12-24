@@ -486,6 +486,13 @@ fn keep_time(opts: &Options, path: &OsStr, info: &Report) {
         }
     }
 }
+#[cfg(not(target_os = "breenix"))]
+use bu_sys::xattr::set as set_attribute;
+/// bu-sys sets no attributes on Breenix yet.
+#[cfg(target_os = "breenix")]
+fn set_attribute(_: &File, _: &[u8], _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
 /// Say in the file where it came from, for --xattr.
 fn attributes(path: &OsStr, info: &Report) {
     let parts = Parts::read(None, &info.effective);
@@ -507,7 +514,7 @@ fn attributes(path: &OsStr, info: &Report) {
             continue;
         };
         let file = File::open(path);
-        let set = file.and_then(|file| bu_sys::xattr::set(&file, name.as_bytes(), &value));
+        let set = file.and_then(|file| set_attribute(&file, name.as_bytes(), &value));
         if let Err(error) = set {
             let why = reason(&error);
             console::warn(&format!("Error setting extended attribute '{name}': {why}"));
