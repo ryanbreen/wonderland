@@ -1,0 +1,21 @@
+DN: cn=one
+	cn: one
+
+
+DN: cn=é
+	odd: plain
+	odd:
+	odd:: IGJsYW5r
+	odd:: YmxhbmsJ
+	odd: a	b
+	odd:: AA==
+	odd:: w6k=
+	odd: :a
+
+	jpeg;binary:: YQ==
+
+	no:
+
+DN:
+
+ldap 000 158 0 1 GET 0 0

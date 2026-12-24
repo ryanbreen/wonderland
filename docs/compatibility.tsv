@@ -23,7 +23,7 @@ base32	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	un
 base64	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basenc	GNU Coreutils	9.7	coreutils 9.7-3	15	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	155	https://ftp.gnu.org/gnu/bash/	5.2.37	0	none	5.2.37	bash 5.2.37-2+b10	same
+bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	156	https://ftp.gnu.org/gnu/bash/	5.2.37	0	none	5.2.37	bash 5.2.37-2+b10	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	49	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	none	none	0	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	not compared
 bits	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -83,7 +83,7 @@ cronnext	cronie	1.7.2	cronie 1.7.2-4	19	https://github.com/cronie-crond/cronie/r
 crontab	cron	3.0pl1	cron 3.0pl1-197	15	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 csplit	GNU Coreutils	9.7	coreutils 9.7-3	15	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-curl	curl	8.14.1	curl 8.14.1-2+deb13u7	815	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
+curl	curl	8.14.1	curl 8.14.1-2+deb13u7	870	https://curl.se/changes.html	unknown	0	none	8.14.1	curl 8.14.1-2+deb13u7	same
 cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	35	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
@@ -164,9 +164,9 @@ fsfreeze	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	28	https://www.kernel.org
 fstrim	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 ftp	GNU Inetutils	2.6	inetutils-ftp 2:2.6-3+deb13u3	6	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftp 2:2.6-3+deb13u3	same
 ftpd	GNU Inetutils	2.6	inetutils-ftpd 2:2.6-3+deb13u3	4	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ftpd 2:2.6-3+deb13u3	same
-funzip	UnZip	6.0	unzip 6.0-29+deb13u1	7	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
+funzip	UnZip	6.0	unzip 6.0-29+deb13u1	26	https://infozip.sourceforge.net/UnZip.html	unknown	1	none	6.0	unzip 6.0-29+deb13u1	same
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	212; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
+gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	214; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
 getconf	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 2 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getent	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	6	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getfacl	acl	2.3.2	acl 2.3.2-2+b1	28	https://download.savannah.nongnu.org/releases/acl/	unknown	0	freebsd 1 (unknown); macos 1 (unknown)	2.3.2	acl 2.3.2-2+b1	same
@@ -527,7 +527,7 @@ unlzma	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	4	https://github.com/tukaani-proj
 unshar	GNU Sharutils	4.15.2	sharutils 1:4.15.2-12	25	https://ftp.gnu.org/gnu/sharutils/	unknown	0	none	4.15.2	sharutils 1:4.15.2-12	same
 unshare	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	36	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 unxz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
-unzip	UnZip	6.0	unzip 6.0-29+deb13u1	98	https://infozip.sourceforge.net/UnZip.html	6.0	0	none	6.0	unzip 6.0-29+deb13u1	same
+unzip	UnZip	6.0	unzip 6.0-29+deb13u1	105	https://infozip.sourceforge.net/UnZip.html	6.0	3	none	6.0	unzip 6.0-29+deb13u1	same
 unzstd	Zstandard	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	27	https://github.com/meta/zstd/releases	unknown	0	none	1.5.7	zstd 1.5.7+dfsg-1+deb13u1	same
 updatedb	GNU Findutils	4.10.0	locate 4.10.0-3	14	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	locate 4.10.0-3	same
 uptime	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
@@ -589,7 +589,7 @@ zforce	GNU Gzip	1.13	gzip 1.13-1+deb13u1	2	https://ftp.gnu.org/gnu/gzip/	unknown
 zgrep	GNU Gzip	1.13	gzip 1.13-1+deb13u1	30	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zic	GNU C Library; GNU C Library	2.41; 2.41	libc-bin 2.41-12+deb13u6; libc-bin 2.41-12+deb13u5	5; 3	https://ftp.gnu.org/gnu/glibc/; https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 zip	Zip; UnZip	3.0; 6.0	zip 3.0-15+deb13u1; unzip 6.0-29+deb13u1	50; 3	https://infozip.sourceforge.net/Zip.html; https://infozip.sourceforge.net/UnZip.html	3.0	2	none	3.0	zip 3.0-15+deb13u1	same
-zipinfo	UnZip	6.0	unzip 6.0-29+deb13u1	45	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
+zipinfo	UnZip	6.0	unzip 6.0-29+deb13u1	46	https://infozip.sourceforge.net/UnZip.html	unknown	0	none	6.0	unzip 6.0-29+deb13u1	same
 zipnote	Zip	3.0	zip 3.0-15+deb13u1	4	https://infozip.sourceforge.net/Zip.html	unknown	0	none	3.0	zip 3.0-15+deb13u1	same
 zipsplit	Zip	3.0	zip 3.0-15+deb13u1	4	https://infozip.sourceforge.net/Zip.html	unknown	0	none	3.0	zip 3.0-15+deb13u1	same
 zless	GNU Gzip	1.13	gzip 1.13-1+deb13u1	24	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same

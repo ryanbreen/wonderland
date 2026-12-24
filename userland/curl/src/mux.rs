@@ -7,6 +7,7 @@
 //! takes over.
 use super::*;
 use crate::ahead::Ahead;
+use crate::body::{Body, Cursor};
 use crate::connect::{Connection, Place, Wire};
 use crate::quic::Probe;
 use crate::transfer::held;
@@ -468,8 +469,7 @@ fn again(error: &io::Error) -> io::Error {
 
 /// What is left of a body when the reply begins.
 struct Rest {
-    body: Vec<u8>,
-    at: usize,
+    body: Cursor,
     pace: Pace,
 }
 /// The place of one transfer on a connection, with one request after another.
@@ -550,12 +550,12 @@ impl Handle {
     /// whether that was all of it. A server can want to send a part of the reply
     /// before it takes more of the body, so the rest goes out as the reply is
     /// read.
-    pub(crate) fn send(&mut self, body: &[u8], mut pace: Pace) -> io::Result<bool> {
+    pub(crate) fn send(&mut self, body: Body, mut pace: Pace) -> io::Result<bool> {
         let Some(id) = self.id else {
             return Ok(false);
         };
-        let mut left = body;
-        while !left.is_empty() {
+        let mut body = Cursor::new(body);
+        while !body.over() {
             let goes = self.hub.until(&self.view, Want::Both(id), |state| {
                 let core = &mut state.core;
                 match core.room(id) {
@@ -569,15 +569,14 @@ impl Handle {
             if !goes {
                 break;
             }
-            let n = pace.write(left, |data| Ok(self.part(id, data)))?;
-            left = &left[n..];
+            let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+            body.consume(count);
         }
-        if left.is_empty() {
+        if body.over() {
             self.hub.now(|state| state.core.finish(id));
             return Ok(true);
         }
-        let body = left.to_vec();
-        self.rest = Some(Rest { body, at: 0, pace });
+        self.rest = Some(Rest { body, pace });
         Ok(false)
     }
     /// Send as much as there is room for now, and see what arrived.
@@ -617,11 +616,12 @@ impl Handle {
             }
             Some(false) => {}
             Some(true) => {
-                let data = &rest.body[rest.at..];
-                rest.at += rest.pace.write(data, |data| Ok(self.part(id, data)))?;
+                let Rest { body, pace } = &mut rest;
+                let count = pace.write(body.next()?, |data| Ok(self.part(id, data)))?;
+                body.consume(count);
             }
         }
-        if rest.at < rest.body.len() {
+        if !rest.body.over() {
             self.rest = Some(rest);
         } else {
             self.hub.now(|state| state.core.finish(id));

@@ -1,0 +1,11 @@
+DN: told
+	said: GET / HTTP/1.1
+	said: Host: {loopback}:29485
+	said: Authorization: Basic YW5uOm5v
+	said: User-Agent: x
+	said: Accept: */*
+	said:
+	said: `\x07\x02\x01\x03\x04\x00\x80\x00
+	said: c$\x04\x04told\n\x01\x00\n\x01\x00\x02\x01\x00\x02\x01\x00\x01\x01\x00\x87\x0bobjectclass0\x00
+
+

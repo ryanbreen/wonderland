@@ -213,8 +213,9 @@ fn fetch(
     let length = question.len().to_string();
     field(&mut request, b"Content-Length", length.as_bytes())?;
     request.extend(b"\r\n");
+    let question = question.to_vec().into();
     let load = Load {
-        bytes: question,
+        bytes: &question,
         chunked: false,
         patience: None,
     };

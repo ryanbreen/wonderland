@@ -1,0 +1,16 @@
+RTSP/1.0 401 Who?
+CSeq: 1
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 1
+X-Got: User-Agent: ask
+WWW-Authenticate: Digest realm="r", nonce="n"
+
+RTSP/1.0 200 OK
+CSeq: 2
+X-Got: OPTIONS * RTSP/1.0
+X-Got: CSeq: 2
+X-Got: User-Agent: ask
+X-Got: Authorization: Digest username=\"ann\", realm=\"r\", nonce=\"n\", uri=\"*\", response=\"b308b17ffc657219105fda62b38d8f1e\"
+Content-Type: application/sdp
+Content-Length: 13
+
