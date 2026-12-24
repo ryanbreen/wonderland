@@ -1,6 +1,9 @@
 {
   "entries": [
     {"path": "issue", "kind": "file", "mode": "0644", "text": "Wonderland console\n"},
-    {"path": "empty", "kind": "file", "mode": "0644"}
+    {"path": "empty", "kind": "file", "mode": "0644"},
+    {"path": "escapes", "kind": "file", "mode": "0644", "text": "[\\z][\\q\\w][\\a][\\e{nope}][\\S{NO_SUCH_ITEM}][\\\\]\n"},
+    {"path": "absent", "kind": "file", "mode": "0644", "text": "[\\4{no_such_link}][\\6{no_such_link}][\\4{}]\n"},
+    {"path": "loopback", "kind": "file", "mode": "0644", "text": "[\\4{lo}]\n"}
   ]
 }

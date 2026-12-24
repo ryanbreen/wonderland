@@ -1,18 +1,18 @@
 //! The text in front of a login prompt: issue(5) files with the escapes
 //! agetty(8) defines, and the prompt itself.
 use super::root;
+use bu_sys::NetworkInterface;
 use bu_utmp::{date, zone};
 use std::{
     fs::{self, File},
     io::Read,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket},
+    net::IpAddr,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
 /// What an untrusted or runaway file can add to the screen.
 const LIMIT: u64 = 64 * 1024;
-const DEFAULT_HOST: &[u8] = b"breenix";
 
 /// A file's bytes, or those of the files in a directory whose names end in
 /// `suffix`, in version order. Missing and unreadable files are empty.
@@ -69,13 +69,14 @@ fn node() -> Vec<u8> {
     fields.map(|f| f[1].as_bytes().to_vec()).unwrap_or_default()
 }
 
-/// `HOST login: `. The system's own name stands in for the default host name.
+/// `HOST login: `.
 pub fn prompt(host: bool, long: bool) -> Vec<u8> {
     let node = node();
     if !host {
         return b"login: ".to_vec();
     }
-    if node.is_empty() || node == DEFAULT_HOST {
+    // A Breenix system without a name of its own shows the system's.
+    if cfg!(target_os = "breenix") && (node.is_empty() || node == b"breenix") {
         return b"Breenix login: ".to_vec();
     }
     let short = node.split(|&b| b == b'.').next().unwrap_or_default();
@@ -104,10 +105,11 @@ pub fn expand(text: &[u8], line: &Line<'_>) -> Vec<u8> {
         rest = after;
         let mut argument = None;
         if matches!(code, b'4' | b'6' | b'e' | b'S') && rest.first() == Some(&b'{') {
-            if let Some(end) = rest.iter().position(|&b| b == b'}') {
-                argument = Some(&rest[1..end]);
-                rest = &rest[end + 1..];
-            }
+            // Without its closing brace a name takes the rest of the text and
+            // counts as none.
+            let end = rest.iter().position(|&b| b == b'}');
+            argument = end.map(|end| &rest[1..end]);
+            rest = end.map_or(&[], |end| &rest[end + 1..]);
         }
         escape(&mut out, code, argument, line);
     }
@@ -124,13 +126,8 @@ fn escape(out: &mut Vec<u8>, code: u8, argument: Option<&[u8]>, line: &Line<'_>)
     let now = bu_utmp::now();
     let text = match code {
         b'4' | b'6' => ip(code == b'6', argument),
-        b'a' | b'A' => {
-            let mut both = [ip(false, None), ip(true, None)].to_vec();
-            both.retain(|ip| !ip.is_empty());
-            both.join(&b' ')
-        }
         b'b' => line.baud.map(|b| b.to_string()).unwrap_or_default().into(),
-        b'd' => date(&zone(), now, "%a %b %e %Y").into(),
+        b'd' => date(&zone(), now, "%a %b %e  %Y").into(),
         b't' => date(&zone(), now, "%H:%M:%S").into(),
         b'e' => argument.map_or_else(|| b"\x1b".to_vec(), colour),
         b's' => system(0),
@@ -142,39 +139,28 @@ fn escape(out: &mut Vec<u8>, code: u8, argument: Option<&[u8]>, line: &Line<'_>)
         b'l' => line.tty.to_vec(),
         b'o' | b'O' => domain(code == b'O'),
         b'u' | b'U' => users(code == b'U'),
-        b'\\' => b"\\".to_vec(),
-        other => vec![b'\\', other],
+        other => vec![other],
     };
     out.extend(text);
 }
 
-/// This host's address on its default route. Connecting a UDP socket picks
-/// the source address without sending anything. The targets are the
-/// documentation addresses of RFC 5737 and RFC 3849. The system has no list
-/// of interfaces, so a name selects only between lo and the rest.
+/// The first address of the interface with this name, whatever its state.
+/// Without a name, the first address of an interface that is up, but for the
+/// loopback interface.
 fn ip(six: bool, interface: Option<&[u8]>) -> Vec<u8> {
-    let (any, target): (IpAddr, IpAddr) = match (six, interface == Some(b"lo")) {
-        (false, true) => return b"127.0.0.1".to_vec(),
-        (true, true) => return b"::1".to_vec(),
-        (false, false) => (
-            Ipv4Addr::UNSPECIFIED.into(),
-            Ipv4Addr::new(192, 0, 2, 1).into(),
-        ),
-        (true, false) => (
-            Ipv6Addr::UNSPECIFIED.into(),
-            Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1).into(),
-        ),
-    };
-    UdpSocket::bind((any, 0))
-        .and_then(|socket| {
-            socket.connect((target, 9))?;
-            socket.local_addr()
-        })
-        .map(|address| address.ip())
-        .ok()
-        .filter(|ip| !ip.is_unspecified())
+    let all = bu_sys::network_interfaces().unwrap_or_default();
+    address(&all, six, interface)
         .map(|ip| ip.to_string().into_bytes())
         .unwrap_or_default()
+}
+fn address(all: &[NetworkInterface], six: bool, name: Option<&[u8]>) -> Option<IpAddr> {
+    all.iter()
+        .filter(|entry| match name {
+            Some(name) => entry.name.as_bytes() == name,
+            None => entry.up && !entry.loopback,
+        })
+        .map(|entry| entry.address)
+        .find(|address| address.is_ipv6() == six)
 }
 
 /// agetty(8) names the ECMA-48 select graphic rendition parameters.
@@ -232,7 +218,9 @@ fn release(variable: Option<&[u8]>) -> Vec<u8> {
             }
             value.to_vec()
         }
-        None if variable.is_none() => b"Breenix".to_vec(),
+        None if variable.is_none() => bu_sys::system_fields()
+            .map(|fields| fields[0].as_bytes().to_vec())
+            .unwrap_or_default(),
         None => Vec::new(),
     }
 }
@@ -255,7 +243,8 @@ fn users(words: bool) -> Vec<u8> {
     let records = bu_utmp::current(None).unwrap_or_default();
     let count = records.iter().filter(|r| r.active()).count();
     let unit = match (words, count) {
-        (false, _) => "",
+        // The reference leaves this space.
+        (false, _) => " ",
         (true, 1) => " user",
         (true, _) => " users",
     };
@@ -273,7 +262,49 @@ mod tests {
             baud: Some(9600),
         };
         let got = expand(b"\xff \\l \\b \\e{red}x\\e{reset}\\e[1m \\\\ \\z\\", &line);
-        assert_eq!(got, b"\xff tty3 9600 \x1b[31mx\x1b[0m\x1b[1m \\ \\z\\");
+        assert_eq!(got, b"\xff tty3 9600 \x1b[31mx\x1b[0m\x1b[1m \\ z\\");
+        assert_eq!(expand(b"[\\e{red]", &line), b"[\x1b");
+    }
+
+    /// The addresses and the answers of agetty 2.41.5 in a container with
+    /// these interfaces.
+    #[test]
+    fn an_address_comes_from_the_interface_named() {
+        let entry = |name: &str, up, address: &str| NetworkInterface {
+            name: name.into(),
+            up,
+            loopback: name == "lo",
+            address: address.parse().unwrap(),
+            mask: address.parse().unwrap(),
+        };
+        let all = [
+            entry("lo", true, "127.0.0.1"),
+            entry("d2", false, "192.0.2.77"),
+            entry("d0", true, "198.51.100.7"),
+            entry("d1", true, "203.0.113.9"),
+            entry("d1", true, "203.0.113.10"),
+            entry("lo", true, "::1"),
+            entry("d0", true, "2001:db8:1::7"),
+            entry("d1", true, "2001:db8:2::9"),
+        ];
+        let shown = |six, name: Option<&str>| {
+            address(&all, six, name.map(str::as_bytes)).map(|ip| ip.to_string())
+        };
+        for (six, name, expected) in [
+            (false, None, Some("198.51.100.7")),
+            (true, None, Some("2001:db8:1::7")),
+            (false, Some("d1"), Some("203.0.113.9")),
+            (true, Some("d1"), Some("2001:db8:2::9")),
+            (false, Some("d2"), Some("192.0.2.77")),
+            (false, Some("lo"), Some("127.0.0.1")),
+            (true, Some("lo"), Some("::1")),
+            (true, Some("d2"), None),
+            (false, Some("nosuch"), None),
+            (false, Some(""), None),
+        ] {
+            assert_eq!(shown(six, name).as_deref(), expected, "{six} {name:?}");
+        }
+        assert_eq!(address(&all[..2], false, None), None);
     }
 
     #[test]
