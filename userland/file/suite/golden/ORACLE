@@ -90,11 +90,3 @@ magic-strings	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f1656
 magic-calls	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
 list	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
 checking-printout	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 file	file 1:5.46-5
-checking-printout-messages	magic(5) and the page of file(1)
-list-formats	magic(5) and the page of file(1)
-compile	magic(5) and the page of file(1)
-compile-none	magic(5) and the page of file(1)
-compiled-elsewhere	magic(5) and the page of file(1)
-debug	magic(5) and the page of file(1)
-magic-file-wrong	magic(5) and the page of file(1)
-magic-file-missing	magic(5) and the page of file(1)
