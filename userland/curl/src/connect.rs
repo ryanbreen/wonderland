@@ -461,6 +461,14 @@ impl Connection {
             .as_ref()
             .is_some_and(|own| !own.writes && !own.queue.is_empty())
     }
+    /// Acknowledge at once what arrives next. A server can hold something short
+    /// back until what came before it is acknowledged, which takes 40 ms when
+    /// nothing else goes out.
+    pub(crate) fn hurry(&self) {
+        if let Socket::Tcp(tcp) = &*self.socket {
+            let _ = socket::set(tcp.as_fd(), Setting::QuickAck, 1);
+        }
+    }
     /// Wait until something arrives, or until there is room if `write` asks for
     /// that, or until `bell` rings, which the result tells.
     pub(crate) fn stir(
@@ -469,11 +477,7 @@ impl Connection {
         bell: Option<BorrowedFd>,
         time: Option<Duration>,
     ) -> io::Result<bool> {
-        if let Socket::Tcp(tcp) = &*self.socket {
-            // A server can hold a short frame back until the one before it is acknowledged,
-            // which takes 40 ms when nothing else goes out.
-            let _ = socket::set(tcp.as_fd(), Setting::QuickAck, 1);
-        }
+        self.hurry();
         let mut all = vec![Ready::new(self.socket.fd(), true, write)];
         all.extend(bell.map(|bell| Ready::new(bell, true, false)));
         match wait_ready(&mut all, time) {
@@ -751,6 +755,14 @@ pub(crate) struct Found {
     addresses: Vec<SocketAddr>,
 }
 impl Found {
+    /// An address that needs no lookup.
+    pub(crate) fn one(address: SocketAddr) -> Self {
+        Self {
+            kinds: (true, true),
+            missed: (false, false),
+            addresses: vec![address],
+        }
+    }
     fn covers(&self, needs: (bool, bool)) -> bool {
         // One kind is enough for a transfer that takes either.
         let missed = match needs {
@@ -2141,6 +2153,7 @@ impl Line {
         headers: &mut Vec<u8>,
         info: &mut Report,
     ) -> std::result::Result<Response, (Again, Error)> {
+        const STATUS: Error = (8, "Invalid status line");
         let silent = |error| (Again::Silent, error);
         let sent = |e: io::Error| silent(sending(e));
         let no = |e: io::Error| (Again::No, failure(e));
@@ -2228,6 +2241,9 @@ impl Line {
                 info.first += info.hop.elapsed();
                 let start = begun.len().min(5);
                 if begun[..start] != b"HTTP/"[..start] {
+                    if headers.len() > first {
+                        return Err((Again::No, STATUS));
+                    }
                     if !ancient {
                         return Err((Again::No, (1, "Received HTTP/0.9 when not allowed")));
                     }
@@ -2240,7 +2256,17 @@ impl Line {
                     return reply.map_err(no);
                 }
                 let reply = Response::read_switch(input, head, headers);
-                let reply = reply.map_err(no)?;
+                let reply = reply.map_err(|e| {
+                    let interim = headers[first..].ends_with(b"\r\n\r\n");
+                    (
+                        Again::No,
+                        match interim && e.kind() == io::ErrorKind::InvalidData {
+                            true if bu_http::Cut::is(&e) => (52, "Empty reply from server"),
+                            true => STATUS,
+                            false => failure(e),
+                        },
+                    )
+                })?;
                 if reply.status != 101 || self.switches {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
@@ -2616,9 +2642,14 @@ impl BufRead for Line {
     }
 }
 
-/// Open connections of HTTP/1.1 that wait for another request, the newest last.
+/// Open connections that wait for another transfer, the newest last: those of
+/// HTTP/1.1, of the protocols that talk in lines, and of FTP.
 #[derive(Default)]
-pub(crate) struct Pool(pub(crate) Vec<Line>, pub(crate) Vec<crate::talk::Talk>);
+pub(crate) struct Pool(
+    pub(crate) Vec<Line>,
+    pub(crate) Vec<crate::talk::Talk>,
+    pub(crate) Vec<crate::ftp::Kept>,
+);
 impl Pool {
     /// A connection to this place that can take a request. One that knows a
     /// user is for the same user alone, and best for that one. One that knows

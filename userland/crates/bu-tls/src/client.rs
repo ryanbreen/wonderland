@@ -382,7 +382,13 @@ impl<S: Read + Write> Client<S> {
         });
         let mut secrets = Secrets::default();
         if modern {
-            secrets = Secrets::new(&exchange::shared(settings, &groups))?;
+            // The server of a ticket has shown which group it takes. A share for
+            // another one can cost a second ClientHello.
+            let known = ticket.map(|ticket| ticket.group);
+            secrets = match known.filter(|group| groups.contains(group)) {
+                Some(group) => Secrets::new(&[group]),
+                None => Secrets::new(&exchange::shared(settings, &groups)),
+            }?;
         }
         let offer = Offer {
             host,
@@ -457,10 +463,15 @@ impl<S: Read + Write> Client<S> {
                 secrets.only(group);
             }
             let again = hello_again(&hs.log, &hello, &retry, &secrets, ticket)?;
+            // Both go out at once: some servers hold their answer back until the
+            // system acknowledges what they said to a first small part.
+            let mut out = Vec::new();
             if early.take().is_none() {
-                hs.change(stream)?;
+                hs.change(&mut out)?;
             }
-            hs.say(stream, 3, &again)?;
+            hs.say(&mut out, 3, &again)?;
+            stream.write_all(&out)?;
+            stream.flush()?;
             hs.log = retried(retry.suite.bits, &hs.log, &hello, &again);
             promised = Some(retry.suite);
             hello = hs.next(stream, None, 2)?;
