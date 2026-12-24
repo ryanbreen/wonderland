@@ -1,0 +1,6 @@
+{prog}: text ordering performed using ‘C.UTF-8’ sorting rules
+{prog}: leading blanks are significant in key 2; consider also specifying 'b'
+{prog}: leading blanks are significant in key 3; consider also specifying 'b'
+{prog}: key 5 is numeric and spans multiple fields
+{prog}: leading blanks are significant in key 6; consider also specifying 'b'
+{prog}: numbers use ‘.’ as a decimal point in this locale
