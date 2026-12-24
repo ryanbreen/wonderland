@@ -421,7 +421,7 @@ mod tests {
             known: &|n| known.set(Some(n)),
         };
         let file: Vec<u8> = (0..1200u32).map(|n| n as u8).collect();
-        let mut read = |script| {
+        let read = |script| {
             let (address, server) = serve(script);
             let mut out = Vec::new();
             known.set(None);
