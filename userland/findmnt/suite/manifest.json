@@ -654,6 +654,42 @@
       ],
       "source": "gnu",
       "fixture": "tables"
+    },
+    {
+      "id": "stacked-target",
+      "argv": [
+        "-F",
+        "mounts",
+        "-T",
+        "/srv",
+        "-n",
+        "-o",
+        "ID,SOURCE,TARGET"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "invert-directory",
+      "argv": [
+        "-F",
+        "mounts",
+        "-i",
+        "/tmp"
+      ],
+      "source": "gnu",
+      "fixture": "tables"
+    },
+    {
+      "id": "standard-input",
+      "argv": [
+        "-F",
+        "/dev/stdin",
+        "-n",
+        "-o",
+        "ID,TARGET"
+      ],
+      "source": "gnu"
     }
   ]
 }

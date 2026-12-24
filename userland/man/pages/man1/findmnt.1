@@ -32,7 +32,7 @@ Read the filesystem configuration, /etc/fstab.
 .TP
 .B \-F, \-\-tab\-file FILE
 Read a table from FILE, laid out like /proc/self/mountinfo or like fstab. Given
-more than once, read each one. With
+more than once, read each one. FILE may be a pipe, such as /dev/stdin. With
 .BR \-s ,
 FILE is laid out like fstab.
 .SH WHICH ONES
@@ -50,7 +50,7 @@ Match the mount source: a device, a device number such as 8:2, a name, or
 LABEL=, UUID=, PARTLABEL=, or PARTUUID= and a value.
 .TP
 .B \-T, \-\-target PATH
-Find the filesystem containing PATH. In a table laid out like fstab, PATH must
+Find the filesystem containing PATH, with those that it covers there. In a table laid out like fstab, PATH must
 be the mount point.
 .TP
 .B \-M, \-\-mountpoint DIR

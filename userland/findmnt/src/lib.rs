@@ -9,7 +9,7 @@ use columns::Show;
 use std::{
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
-    io::{self, Read, Write},
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -376,17 +376,18 @@ fn read(given: &Given) -> Result<Vec<Mount>, Failure> {
     }
     let mut mounts = Vec::new();
     for file in files {
-        let kernel = !fstab && is_kernel_table(file).map_err(|e| cannot(file, e))?;
+        // A pipe gives its data once.
+        let data = bu_mount::load(file).map_err(|e| cannot(file, e))?;
         let mut ignored = |line: usize| {
             let what = format!(": parse error at line {line} -- ignored\n");
             let line = [b"findmnt: ", file.as_bytes(), what.as_bytes()].concat();
             let _ = io::stderr().write_all(&line);
         };
         mounts.extend(
-            if kernel {
-                bu_mount::read(file, true)
+            if !fstab && is_kernel_table(&data) {
+                bu_mount::parse(&data, true)
             } else {
-                bu_mount::read_fstab_with(file, &mut ignored)
+                bu_mount::parse_fstab(&data, &mut ignored)
             }
             .map_err(|e| cannot(file, e))?,
         );
@@ -394,19 +395,15 @@ fn read(given: &Given) -> Result<Vec<Mount>, Failure> {
     Ok(mounts)
 }
 
-/// Whether a file is laid out like /proc/self/mountinfo and not like fstab.
-fn is_kernel_table(file: &OsStr) -> io::Result<bool> {
-    let mut start = Vec::new();
-    std::fs::File::open(file)?
-        .take(65536)
-        .read_to_end(&mut start)?;
-    let line = start
+/// Whether a table is laid out like /proc/self/mountinfo and not like fstab.
+fn is_kernel_table(data: &[u8]) -> bool {
+    let line = data
         .split(|&b| b == b'\n')
         .map(<[u8]>::trim_ascii)
         .find(|line| !line.is_empty() && !line.starts_with(b"#"));
     let mut words = line.unwrap_or_default().split(u8::is_ascii_whitespace);
     let digits = |word: Option<&[u8]>| word.is_some_and(|w| w.iter().all(u8::is_ascii_digit));
-    Ok(digits(words.next()) && digits(words.next()))
+    digits(words.next()) && digits(words.next())
 }
 
 /// A source to compare with, in every form that a table may hold it.

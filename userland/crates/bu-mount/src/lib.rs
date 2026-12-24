@@ -177,14 +177,19 @@ pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
 }
 /// `read_fstab` for a command that reports the lines that do not parse itself.
 pub fn read_fstab_with(path: &OsStr, ignored: &mut dyn FnMut(usize)) -> io::Result<Vec<Mount>> {
+    parse_fstab(&load(path)?, ignored)
+}
+pub fn parse_fstab(data: &[u8], ignored: &mut dyn FnMut(usize)) -> io::Result<Vec<Mount>> {
+    parse_rows(data, false, Some(ignored))
+}
+/// The bytes of a table. A table over the limit does not parse.
+pub fn load(path: &OsStr) -> io::Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
-    parse_rows(&data, false, Some(ignored))
+    Ok(data)
 }
 pub fn read(path: &OsStr, info: bool) -> io::Result<Vec<Mount>> {
-    let mut data = Vec::new();
-    File::open(path)?.take(LIMIT + 1).read_to_end(&mut data)?;
-    parse(&data, info)
+    parse(&load(path)?, info)
 }
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
 pub fn mounts() -> io::Result<Vec<Mount>> {
