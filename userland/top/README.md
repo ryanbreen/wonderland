@@ -9,8 +9,8 @@ output keeps the screen controls and separates rows with newlines so
 
 ## Keyboard controls
 
-The board has six daily and 25 full slots. Section 1 of the manual has
-20 switches. For #3877 the remaining five slots map to these controls.
+Beside the 20 switches of section 1 of the manual, these keys give the monitor
+its largest features.
 
 | Control | Use |
 | --- | --- |
@@ -45,7 +45,7 @@ Secure mode and replay disable these commands.
 Field spelling and the default column widths come from the Linux captures
 recorded in `suite/golden/ORACLE`. The reference image predates -A. As in
 the current manual, -A must stand alone. The 200 ms first sample interval
-comes from the comparison on #3872. CPU ticks use Breenix USER_HZ and memory
+comes from a comparison with the reference. CPU ticks use Breenix USER_HZ and memory
 uses proc_meminfo(5) units. The kernel reports 0 for iowait, irq, softirq
 and steal. DATA uses statm page counts. The optional smaps read supplies RSS, PSS,
 USS, swap and the file, private anonymous and shared anonymous portions
@@ -91,5 +91,5 @@ spelling. `no-tty` supplies TERM without a terminal to reach the tty check.
 `broken-pipe` reads the first five bytes of `top -b -d0 -p0 -o nMin`,
 then closes the pipe. The prefix and empty stderr come from the same
 Linux image as `no-tty`, with -n1 added for capture. A direct pipe
-comparison on #3887 established the reference status of 0. The case
+comparison with the reference established its status of 0. The case
 is manual because bcapture --linux cannot close the reader after a prefix.

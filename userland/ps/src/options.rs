@@ -1,4 +1,4 @@
-use super::{columns::usage, Column, Row};
+use super::{columns::usage, help, Column, Row};
 use std::io::{self, Error};
 
 #[derive(Default)]
@@ -22,7 +22,10 @@ pub struct Options {
     pub comm: bool,
     pub width: Option<usize>,
     pub delimiter: Option<u8>,
-    pub info: Option<&'static str>,
+    /// A text to print in place of a listing.
+    pub text: Option<String>,
+    /// --info: what ps takes from the system.
+    pub info: bool,
     all: bool,
     bsd: bool,
     others: bool,
@@ -35,18 +38,8 @@ pub struct Options {
     filters: Vec<(u8, Vec<u8>)>,
 }
 
-static VERSION: std::sync::LazyLock<String> =
+pub static VERSION: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| bu_diag::version_line("ps", env!("CARGO_PKG_VERSION")));
-
-const HELP: &str = "Usage: ps [aux | -ef | -eo FIELDS] [SELECTION] [--sort KEY,...]
--L or -T list tasks    m or -m include process summaries    H show each task
--q PID,... read only these processes, in order
--F extra columns   -l or l long output   s signals   v memory   X registers
--O fields add columns   e append environment   -D format start dates
--e all processes    -p PID,...     -u effective user    -U real user
--C command names    --ppid parents  -t terminals         -s sessions
--o fields with optional =heading   --no-headers         --forest
-Prefix sort keys with - for descending order. Use --help for this summary.";
 
 fn value<'a>(tail: &'a [u8], words: &mut impl Iterator<Item = &'a [u8]>) -> io::Result<&'a [u8]> {
     if tail.is_empty() {
@@ -273,8 +266,14 @@ impl Options {
             };
             if key.starts_with(b"--") {
                 match key {
-                    b"--help" => opt.info = Some(HELP),
-                    b"--version" => opt.info = Some(VERSION.as_str()),
+                    b"--help" => {
+                        let topic = split.next().or_else(|| words.next());
+                        opt.text = Some(help::section(topic.unwrap_or_default()));
+                        return Ok(opt);
+                    }
+                    b"--info" if alone => opt.info = true,
+                    b"--info" => return Err(usage("the option is exclusive: --info")),
+                    b"--version" => opt.text = Some(VERSION.clone()),
                     b"--quick-pid" => opt.quick_list(take()?)?,
                     b"--date-format" => opt.date = Some(take()?.to_vec()),
                     b"--signames" => opt.signames = true,
@@ -482,7 +481,7 @@ impl Options {
                         opt.filter(kind, list)?;
                         break;
                     }
-                    (_, b'V') => opt.info = Some(VERSION.as_str()),
+                    (_, b'V') => opt.text = Some(VERSION.clone()),
                     (true, b'L' | b'T') => {
                         let other = if flag == b'T' { "lwp" } else { "spid" };
                         if task_column == Some(other) {
@@ -681,27 +680,26 @@ impl Options {
                 }
             }
         }
-        // Keep the fixed fields and the last heading visible on narrow terminals.
-        let required = opt.columns.iter().map(|c| c.width + 1).sum::<usize>();
-        let narrow = opt.columns.last().is_some_and(|last| {
-            opt.width
-                .is_some_and(|w| required - last.width - 1 + last.header.len() > w)
-        });
-        if narrow && !opt.signames {
-            for c in &mut opt.columns {
-                if c.signal().is_some() && c.width == 16 {
-                    c.width = 9.max(c.header.len());
-                }
+        if opt.signames {
+            for c in opt.columns.iter_mut().filter(|c| c.mask > 0) {
+                (c.width, c.mask, c.left) = (27, 0, true);
             }
         }
-        if opt.signames {
-            for c in &mut opt.columns {
-                if c.signal().is_some() {
-                    c.left = true;
-                    if c.width == 16 {
-                        c.width = 27
-                    }
-                }
+        // A line that its columns do not fit runs over onto the next, so its length is the
+        // least multiple of the screen's width that holds them.
+        let own = opt.columns.iter().rev().enumerate();
+        let own = own.map(|(i, c)| if i == 0 { c.least() } else { c.width } + 1);
+        let least = own.sum::<usize>().saturating_sub(1);
+        if let Some(width) = &mut opt.width {
+            *width = width.saturating_mul(least.div_ceil(*width).max(1));
+        }
+        // Where there is room, a mask shows all 64 signals.
+        const MORE: usize = 7;
+        let masks = opt.columns.iter().filter(|c| c.mask > 0).count();
+        if opt.width.is_none_or(|w| least + masks * MORE <= w) {
+            for c in opt.columns.iter_mut().filter(|c| c.mask > 0) {
+                c.width += MORE;
+                c.mask += MORE;
             }
         }
         Ok(opt)

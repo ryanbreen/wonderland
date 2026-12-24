@@ -231,8 +231,8 @@ fn shares_of_several_processors_fit_their_columns() {
 }
 
 #[test]
-fn wave_four() {
-    let root = std::env::temp_dir().join(format!("ps-wave-{}", std::process::id()));
+fn formats_and_details() {
+    let root = std::env::temp_dir().join(format!("ps-formats-{}", std::process::id()));
     let proc = Proc::new(&root);
     let dir = proc.process(5);
     fs::create_dir_all(dir.join("fd")).unwrap();
@@ -538,4 +538,65 @@ fn process_files() {
         );
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn help_and_info() {
+    let root = std::env::temp_dir().join(format!("ps-info-{}", std::process::id()));
+    let proc = Proc::new(&root);
+    fs::create_dir_all(proc.process(5)).unwrap();
+    // 0x8841 is terminal 136,65.
+    fs::write(proc.process(5).join("stat"), "5 (ps) R 1 5 5 34881").unwrap();
+    fs::write(proc.process(5).join("status"), "Uid: 1 2 3 4\n").unwrap();
+    let run = |args: &[&str], width| {
+        let mut out = Vec::new();
+        let args = args.iter().map(|a| a.as_bytes()).collect();
+        let result = execute(&proc, 5, args, width, &mut out);
+        result.map(|_| String::from_utf8(out).unwrap())
+    };
+    let info = run(&["--info"], Some(80)).unwrap();
+    let page = proc.page();
+    assert!(info.ends_with(&format!(
+        "\nscreen_cols=80 screen_rows=24\nEUID=2 TTY=136,65 page_size={page}\n"
+    )));
+    assert!(run(&["--info", "-e"], None).is_err());
+    let part = |name: &str| run(&["--help", name], None).unwrap();
+    for (name, own) in [
+        ("simple", "--deselect"),
+        ("list", "--ppid"),
+        ("output", "--signames"),
+        ("threads", "NLWP"),
+        ("misc", "--sort"),
+    ] {
+        let text = part(name);
+        assert_eq!(text, part(&name[..1]));
+        assert!(text.contains(own) && text.lines().all(|line| line.len() < 80));
+        assert!(part("all").contains(text.lines().nth(4).unwrap()));
+    }
+    assert_eq!(part("sim"), format!("{}\n", help::USAGE));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lines_as_long_as_the_columns_need() {
+    // The rooms that the reference left for the last column of pid,FIELD.
+    for (field, width, room) in [
+        ("user", 9, 10),
+        ("user", 15, 22),
+        ("user", 16, 8),
+        ("args", 10, 12),
+        ("args", 11, 3),
+        ("args:9", 11, 3),
+        ("wchan", 13, 18),
+        ("wchan", 14, 6),
+        ("user:3", 11, 3),
+    ] {
+        let list = format!("-opid,{field}");
+        let opt = Options::parse(vec![list.as_bytes()], Some(width)).unwrap();
+        assert_eq!(opt.width, Some(room + 8), "{field} {width}");
+    }
+    for (width, digits) in [(None, 16), (Some(23), 9), (Some(24), 16)] {
+        let opt = Options::parse(vec![b"-opid,blocked"], width).unwrap();
+        assert_eq!(opt.columns[1].mask, digits);
+    }
 }

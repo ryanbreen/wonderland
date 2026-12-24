@@ -441,7 +441,7 @@ impl Value {
                 }
                 "%MEM" => format!("{:.1}", super::frame::percent(n as u64, total)),
                 // top(1) §5e. Use six cells for bytes and four for counts
-                // to match the procps 4.0.4 examples on #3895.
+                // as procps 4.0.4 does.
                 "ioR" | "ioW" => super::frame::scaled(n as u64, width, 0, "kmgtpe", 1),
                 name if window::counter(name) => {
                     super::frame::scaled(n as u64, width.min(4), 0, "kmgtpe", 0)
