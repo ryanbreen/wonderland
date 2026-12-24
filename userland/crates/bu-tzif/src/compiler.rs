@@ -1,6 +1,7 @@
 //! zic(8) front end. Compile all zone data before publishing any files.
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 #[derive(Default)]
 struct Options {
@@ -19,6 +20,8 @@ struct Options {
     hi: Option<i64>,
     redundant: Option<i64>,
     files: Vec<OsString>,
+    /// Directories that are known to exist, and not to be links.
+    ready: RefCell<HashSet<PathBuf>>,
 }
 fn identity(value: &[u8], source: &str) -> Result<Option<u32>> {
     if value.is_empty() {
@@ -105,7 +108,16 @@ impl Options {
             total += delta;
             z.leaps.push((at, total));
         }
-        if self.lo.is_none() && self.hi.is_none() {
+        // The range counts leap seconds, as the times in the file do. The type
+        // at its start comes from the full expansion.
+        let opening = self.lo.map(|lo| {
+            let n = z.changes.partition_point(|(t, _)| z.corrected(*t) <= lo);
+            let kind = n.checked_sub(1).map_or(&z.initial, |i| &z.changes[i].1);
+            (lo, kind.clone())
+        });
+        // Leap seconds can move a change at the start of the range into it.
+        let explicit = self.redundant.max(self.lo);
+        if self.hi.is_none() {
             if let Some(start) = z.footer_start {
                 let kind = z.at(start).clone();
                 // Explicit times include leap corrections. Footer recurrences
@@ -113,49 +125,46 @@ impl Options {
                 z.changes.retain(|(t, _)| {
                     *t <= start
                         || self.fat && *t < fat_until
-                        || self.redundant.is_some_and(|end| *t < end)
+                        || explicit.is_some_and(|end| *t <= end)
                 });
                 // Even an unchanged type can mark a new era. Dropping
                 // that marker would apply the footer to earlier years.
-                if z.changes.last().is_none_or(|(t, _)| *t < start) {
-                    z.changes.push((start, kind));
+                let at = z.changes.partition_point(|(t, _)| *t < start);
+                let next = z.changes.get(at);
+                if next.is_none_or(|(t, _)| *t > start && !self.fat) {
+                    z.changes.insert(at, (start, kind));
                 }
             }
         }
-        // Compare on the same time scale, including the correction
-        // already in force just before each leap.
-        let mut next = z.leaps.iter().peekable();
-        let mut correction = 0;
-        for (time, _) in &mut z.changes {
-            while let Some(&&(at, count)) = next.peek() {
-                if *time + correction < at {
-                    break;
-                }
-                correction = i64::from(count);
-                next.next();
-            }
-            *time += correction;
+        let mut changes = std::mem::take(&mut z.changes);
+        for (time, _) in &mut changes {
+            *time = z.corrected(*time)
         }
-        if let Some(lo) = self.lo {
-            let kind = z.at(lo).clone();
+        z.changes = changes;
+        // The placeholder leads the list of types.
+        if self.lo.or(self.hi).is_some() {
+            z.order.retain(|kind| *kind != Kind::unknown());
+            z.order.insert(0, Kind::unknown());
+        }
+        if let Some((lo, kind)) = opening {
             z.changes.retain(|(t, _)| *t > lo);
             z.changes.insert(0, (lo, kind));
             z.initial = Kind::unknown();
         }
         if let Some(hi) = self.hi {
             z.changes.retain(|(t, _)| *t < hi);
-            z.change(hi, Kind::unknown());
+            z.changes.push((hi, Kind::unknown()));
             z.tail.clear();
         }
     }
     fn install(&self, path: &Path, content: Content<'_>) -> io::Result<()> {
         let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        if !self.existing {
+        if !self.existing && !self.ready.borrow().contains(parent) {
             fs::create_dir_all(parent)?
         }
         // Do not follow an existing destination, including an old symlink.
         let tmp = parent.join(format!(".zic-{}", std::process::id()));
-        match content {
+        match &content {
             Content::Data(bytes) => {
                 let mut f = fs::OpenOptions::new()
                     .write(true)
@@ -177,10 +186,14 @@ impl Options {
                     return Err(e);
                 }
             }
-            Content::Link(src) => fs::hard_link(src, &tmp)?,
+            Content::Link(src) => match fs::hard_link(src, path) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => fs::hard_link(src, &tmp)?,
+                result => return result,
+            },
         }
         let result = fs::rename(&tmp, path);
-        if result.is_err() || tmp != path {
+        // A rename between two names of one file leaves both.
+        if result.is_err() || matches!(content, Content::Link(_)) && tmp != path {
             let _ = fs::remove_file(&tmp);
         }
         result
@@ -193,8 +206,13 @@ impl Options {
         let mut components = name.split(|&c| c == b'/').peekable();
         while let Some(component) = components.next() {
             path.push(OsStr::from_bytes(component));
-            if components.peek().is_some() && path.is_symlink() {
-                return Err(io::ErrorKind::InvalidInput.into());
+            if components.peek().is_none() || self.ready.borrow().contains(&path) {
+                continue;
+            }
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_symlink() => return Err(io::ErrorKind::InvalidInput.into()),
+                Ok(meta) if meta.is_dir() => drop(self.ready.borrow_mut().insert(path.clone())),
+                _ => {}
             }
         }
         Ok(path)

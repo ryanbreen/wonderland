@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"kind": "directory", "path": "out"},
+    {"kind": "directory", "path": "out/Alias"},
+    {"kind": "file", "path": "out/Same", "text": "an older file\n"},
+    {"kind": "file", "path": "out/Alias/Old", "text": "an older link\n"}
+  ]
+}
