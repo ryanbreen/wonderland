@@ -1,0 +1,16 @@
+00:1f.0 USB controller [0c03]: First Vendor Serial Bus Part [1111:0003] (prog-if 30 [XHCI])
+	Subsystem: Second "Quoted" Vendor [short] Board for Two [2222:0005]
+	Flags: bus master, fast devsel, latency 0, IRQ 11
+00: 11 11 03 00 06 04 00 00 00 30 03 0c 00 00 80 00
+10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 22 22 05 00
+30: 00 00 00 00 00 00 00 00 00 00 00 00 0b 00 00 00
+
+00:1f.3 Serial bus controller [0c99]: First Vendor Device [1111:0009]
+	Subsystem: Second "Quoted" Vendor [short] Device [2222:0005]
+	Flags: fast devsel
+00: 11 11 09 00 00 00 00 00 00 00 99 0c 00 00 80 00
+10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+20: 00 00 00 00 00 00 00 00 00 00 00 00 22 22 05 00
+30: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+
