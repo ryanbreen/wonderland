@@ -153,6 +153,89 @@ pub fn transfer(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Replace what changes in a log of wget: the clock, times, speeds, and the
+/// process ID of a download in the background.
+pub fn log(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|b| matches!(b, b'\n' | b'\r')) {
+        let mut at = 0;
+        while at < line.len() {
+            let (before, rest) = (&line[..at], &line[at..]);
+            let edge = !before.last().is_some_and(u8::is_ascii_digit);
+            let count = rest
+                .iter()
+                .take_while(|c| c.is_ascii_digit() || **c == b'.')
+                .count();
+            let seconds = count > 0 && rest[count..].starts_with(b"s");
+            if edge && follows(rest, b"0000-00-00 00:00:00") {
+                out.extend(b"{time}-{time}-{time} {time}:{time}:{time}");
+                at += 19;
+            } else if let Some((size, spent)) = rate(before, rest) {
+                out.extend(b"{rate}");
+                if spent > 0 {
+                    out.extend(b"={time}s");
+                }
+                at += size + spent;
+            } else if edge && seconds && before.ends_with(b"    in ") {
+                out.extend(b"{spent}");
+                at += count + 1;
+                at += line[at..].iter().take_while(|b| **b == b' ').count();
+            } else if edge
+                && seconds
+                && [&b"time: "[..], b" in "]
+                    .iter()
+                    .any(|w| before.ends_with(w))
+                || edge && before.ends_with(b" in ") && rest[count..].starts_with(b" seconds.")
+                || edge && before.ends_with(b", pid ")
+            {
+                let stop = before.ends_with(b", pid ") && rest[..count].ends_with(b".");
+                out.extend(b"{time}");
+                at += count - usize::from(stop);
+            } else {
+                out.push(line[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+/// Whether text starts with this form, in which a 0 is any digit.
+fn follows(text: &[u8], form: &[u8]) -> bool {
+    text.len() >= form.len()
+        && text.iter().zip(form).all(|(c, form)| match form {
+            b'0' => c.is_ascii_digit(),
+            _ => c == form,
+        })
+}
+/// The length of a speed that starts here, which has parentheses around it or
+/// ends a row of dots, and the length of the time after it there.
+fn rate(before: &[u8], rest: &[u8]) -> Option<(usize, usize)> {
+    let row = before.trim_ascii_start();
+    let row = row.first().is_some_and(u8::is_ascii_digit) && row.contains(&b'K');
+    if !before.ends_with(b"(") && !(row && rest[0] == b' ') {
+        return None;
+    }
+    let run = |text: &[u8], own: &dyn Fn(&u8) -> bool| text.iter().take_while(|c| own(c)).count();
+    let number = |c: &u8| c.is_ascii_digit() || *c == b'.';
+    let mut size = run(rest, &|c| *c == b' ');
+    let count = run(&rest[size..], &number);
+    if count == 0 || !rest[size].is_ascii_digit() {
+        return None;
+    }
+    size += count;
+    size += usize::from(rest.get(size) == Some(&b' '));
+    size += usize::from(matches!(rest.get(size), Some(b'K' | b'M' | b'G' | b'T')));
+    let after = &rest[size..];
+    if row {
+        let time = run(after.strip_prefix(b"=")?, &number);
+        return after[1 + time..]
+            .starts_with(b"s")
+            .then_some((size, time + 2));
+    }
+    let unit = after.starts_with(b"B/s)") || after.starts_with(b"b/s)");
+    unit.then_some((size + 3, 0))
+}
+
 fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
     for (at, _) in text.iter().enumerate().filter(|(_, b)| b.is_ascii_digit()) {
@@ -166,7 +249,7 @@ fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{replace, transfer};
+    use super::{log, replace, transfer};
 
     #[test]
     fn transfers_lose_only_what_changes() {
@@ -190,6 +273,47 @@ mod tests {
         ] {
             let out = String::from_utf8(transfer(raw.as_bytes())).unwrap();
             assert_eq!(out, golden);
+        }
+    }
+
+    #[test]
+    fn logs_lose_only_what_changes() {
+        for (raw, golden) in [
+            (
+                "--2026-12-23 01:02:03--  http://h/2026\n",
+                "--{time}-{time}-{time} {time}:{time}:{time}--  http://h/2026\n",
+            ),
+            (
+                "2026-12-23 01:02:03 (1.23 MB/s) - 'a' saved [2/2]\n",
+                "{time}-{time}-{time} {time}:{time}:{time} ({rate}) - 'a' saved [2/2]\n",
+            ),
+            (
+                "     0K ..  100%  123M=0s\n",
+                "     0K ..  100%{rate}={time}s\n",
+            ),
+            (
+                "     0K ..  100% 6.00 =1.8s\n",
+                "     0K ..  100%{rate}={time}s\n",
+            ),
+            (
+                "\ra  100%[===>]  2  --.-KB/s    in 0.001s  \n",
+                "\ra  100%[===>]  2  --.-KB/s    in {spent}\n",
+            ),
+            (
+                "Total wall clock time: 0.02s\nDownloaded: 5 files, 120 in 0s (980 KB/s)\n",
+                "Total wall clock time: {time}s\nDownloaded: 5 files, 120 in {time}s ({rate})\n",
+            ),
+            (
+                "Converted links in 2 files in 0.001 seconds.\n",
+                "Converted links in 2 files in {time} seconds.\n",
+            ),
+            ("Continuing, pid 123.\n", "Continuing, pid {time}.\n"),
+            (
+                "Length: 11 (1.2K) [text/plain]\n",
+                "Length: 11 (1.2K) [text/plain]\n",
+            ),
+        ] {
+            assert_eq!(String::from_utf8(log(raw.as_bytes())).unwrap(), golden);
         }
     }
 

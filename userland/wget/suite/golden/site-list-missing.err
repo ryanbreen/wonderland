@@ -1,0 +1,6 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  http://127.0.0.1:49417/gone
+Connecting to 127.0.0.1:49417... connected.
+HTTP request sent, awaiting response... 404 Not Found
+{time}-{time}-{time} {time}:{time}:{time} ERROR 404: Not Found.
+
+No URLs found in http://127.0.0.1:49417/gone.

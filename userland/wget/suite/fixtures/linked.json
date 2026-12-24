@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"path": "kept", "kind": "file", "text": "old\n"},
+    {"path": "files", "kind": "directory"},
+    {"path": "files/a", "kind": "symlink", "target": "../kept"}
+  ]
+}
