@@ -3,7 +3,7 @@ use super::*;
 use bu_iolog::Tape;
 use bu_login::{
     job::Outcome,
-    taps::{Taps, Theirs},
+    taps::{Copying, Taps, Theirs},
 };
 use bu_sys::{
     handlers::sender,
@@ -73,7 +73,7 @@ pub fn stand_by(
             // It wakes the wait, which looks at the time itself.
             ring(timeout)?;
         }
-        let mut outcome = supervise(child, counts, late, tape.map(Arc::as_ref), wait)?;
+        let mut outcome = supervise(child, counts, late, (tape.map(Arc::as_ref), &taps), wait)?;
         outcome.lost = taps.finish();
         Ok(outcome)
     });
@@ -111,12 +111,16 @@ fn supervise(
     child: i32,
     mut counts: Vec<(i32, u32)>,
     late: Option<Instant>,
-    tape: Option<&Tape>,
+    (tape, taps): (Option<&Tape>, &Copying),
     wait: impl Fn() -> io::Result<()>,
 ) -> io::Result<Outcome> {
     let own = std::process::id() as i32;
     // The keys of a terminal signal the child too.
     let typed = job::terminal().is_some();
+    // As in the original, a command without a terminal, whose sudo leads no process
+    // group, does not have to write again to find out that nobody reads. So
+    // `sudo sh -c 'echo; sleep 9' | true` in a script ends at once.
+    let told_of_pipes = !typed && shell::own_group() != own;
     let mut told = None;
     let timed = late.is_some() || tape.is_some();
     let mut over = false;
@@ -157,6 +161,9 @@ fn supervise(
         }
         if changed.is_some() {
             continue;
+        }
+        if taps.unread() && told_of_pipes {
+            kill(child, SIGPIPE)?;
         }
         if !over && tape.is_some_and(|tape| !tape.good()) {
             late = Some((Instant::now(), job::LATE));

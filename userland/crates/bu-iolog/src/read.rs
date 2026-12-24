@@ -4,9 +4,15 @@ use bu_flate::{Format, Work};
 use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{FileExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
-    sync::mpsc::{sync_channel, Receiver, SyncSender},
+    sync::{
+        mpsc::{sync_channel, Receiver, SyncSender},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -93,9 +99,9 @@ impl Info {
     }
 }
 
-/// One log, read from the start.
+/// One log, read from the start. All of its files are open from then on, so a new
+/// log in the same place does not get into this one.
 pub struct Reader {
-    dir: PathBuf,
     /// Whether the files are compressed, once that is known.
     packed: Option<bool>,
     timing: Source,
@@ -105,19 +111,18 @@ impl Reader {
     /// `live` is for a log that is still being written: its end is the end of
     /// the command. A stream without a file is empty.
     pub fn open(dir: &Path, live: bool) -> io::Result<Self> {
-        let timing = dir.join("timing");
-        let source = |path: PathBuf| Source::open(path, live.then(|| timing.clone()));
+        let timing = Arc::new(File::open(dir.join("timing"))?);
+        let source = |file| Source::new(file, live.then(|| timing.clone()));
         let mut streams = [const { None }; 5];
         for stream in Stream::ALL {
-            streams[stream as usize] = match source(dir.join(stream.name())) {
+            streams[stream as usize] = match File::open(dir.join(stream.name())) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                opened => Some(opened?),
+                opened => Some(source(Arc::new(opened?))),
             };
         }
-        let mut timing = source(timing.clone())?;
+        let mut timing = source(timing.clone());
         timing.start(None)?;
         Ok(Self {
-            dir: dir.to_owned(),
             packed: None,
             timing,
             streams,
@@ -131,7 +136,7 @@ impl Reader {
             return Ok(packed);
         }
         let mut first = [0];
-        File::open(self.dir.join("timing"))?.read_exact(&mut first)?;
+        self.timing.file.read_exact_at(&mut first, 0)?;
         Ok(*self.packed.insert(first[0] == GZIP[0]))
     }
     /// The next event. The error is a line that is not right, or what went wrong
@@ -177,9 +182,9 @@ impl Reader {
 
 /// A file of a log, compressed or not. A thread reads it.
 struct Source {
-    path: PathBuf,
+    file: Arc<File>,
     /// The `timing` that says when a log is complete.
-    live: Option<PathBuf>,
+    live: Option<Arc<File>>,
     complete: bool,
     /// Whether the log is compressed, if the file itself does not say so.
     packed: Option<bool>,
@@ -191,25 +196,26 @@ struct Source {
     at: usize,
 }
 impl Source {
-    fn open(path: PathBuf, live: Option<PathBuf>) -> io::Result<Self> {
-        let complete = live.as_deref().is_none_or(complete);
-        // Whether it is there, and can be read.
-        File::open(&path)?;
-        Ok(Self {
+    fn new(file: Arc<File>, live: Option<Arc<File>>) -> Self {
+        Self {
             feed: None,
             packed: None,
-            path,
+            file,
+            complete: live.as_deref().is_none_or(complete),
             live,
-            complete,
             used: 0,
             chunk: Vec::new(),
             at: 0,
-        })
+        }
     }
     /// Read it, without what has come out of it already.
     fn start(&mut self, packed: Option<bool>) -> io::Result<()> {
         self.packed = packed;
-        self.feed = Some(start(File::open(&self.path)?, packed, self.used)?);
+        let file = FromStart {
+            file: self.file.clone(),
+            at: 0,
+        };
+        self.feed = Some(start(file, packed, self.used)?);
         Ok(())
     }
     /// What comes next, which is empty at the end.
@@ -261,13 +267,25 @@ impl Source {
     }
 }
 /// The writer takes the write bits away at the end.
-fn complete(timing: &Path) -> bool {
-    fs::metadata(timing).is_ok_and(|meta| meta.permissions().mode() & 0o222 == 0)
+fn complete(timing: &File) -> bool {
+    timing.metadata().is_ok_and(|meta| meta.permissions().mode() & 0o222 == 0)
 }
 
+/// A file from its start, whatever was read of it before.
+struct FromStart {
+    file: Arc<File>,
+    at: u64,
+}
+impl Read for FromStart {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let count = self.file.read_at(bytes, self.at)?;
+        self.at += count as u64;
+        Ok(count)
+    }
+}
 /// Read a file in another thread, without the bytes that are known already.
 fn start(
-    file: File,
+    file: FromStart,
     packed: Option<bool>,
     skip: u64,
 ) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
@@ -280,7 +298,7 @@ fn start(
     })?;
     Ok(feed)
 }
-fn unpack(file: File, packed: Option<bool>, out: &mut Feed) -> io::Result<()> {
+fn unpack(file: FromStart, packed: Option<bool>, out: &mut Feed) -> io::Result<()> {
     let mut input = BufReader::with_capacity(1 << 16, file);
     if packed != Some(false) && input.fill_buf()?.starts_with(&GZIP) {
         bu_flate::decode(&mut input, out, Format::Gzip, &mut Work::default()).map(drop)

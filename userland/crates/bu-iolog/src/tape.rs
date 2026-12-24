@@ -13,7 +13,7 @@ use std::{
 
 /// What is kept back for the compression, unless each event goes out at once.
 const BATCH: usize = 1 << 16;
-/// The length of a line that is looked at for a question for a password.
+/// How much of the lines before is looked at for a question for a password.
 const LINE: usize = 1024;
 
 /// A log that is being written. The threads that copy the streams share it.
@@ -55,9 +55,9 @@ impl Tape {
         };
         let streams = Stream::ALL.map(Stream::name);
         for name in ["log", "log.json", "timing"].iter().chain(&streams) {
-            // A log of the same name was here before.
+            // The log of an old number was here before, or one of the same name.
             let entry = Path {
-                parent: Some(&home.dir),
+                parent: Some(&*home.dir),
                 name: std::path::Path::new(name),
             };
             match entry.remove(false) {
@@ -259,33 +259,36 @@ impl Log {
 /// Input that answers a question for a password.
 struct Hidden {
     prompts: Vec<Regex>,
-    /// The last line that the command wrote, without a line break yet.
+    /// The last whole line that the command wrote, and what came after it.
     line: Vec<u8>,
     on: bool,
 }
 impl Hidden {
     /// A question counts anywhere in what came last, since a line break can
-    /// follow it. One that came in parts counts on the last line.
+    /// follow it. It can come in parts, and more can come after its line break. So
+    /// it counts until the line after it is complete too.
     fn show(&mut self, bytes: &[u8]) -> io::Result<()> {
         if self.on && bytes.iter().all(|b| matches!(b, b'\r' | b'\n')) {
+            // Empty lines are none.
+            if bytes.contains(&b'\n') && !self.line.ends_with(b"\n") {
+                self.line.push(b'\n');
+            }
             return Ok(());
         }
-        let end = bytes.iter().rposition(|b| matches!(b, b'\n'));
-        if let Some(end) = end {
-            self.line.clear();
-            self.line.extend(&bytes[end + 1..]);
-        } else {
-            self.line.extend(bytes);
-        }
-        let more = self.line.len().saturating_sub(LINE);
-        self.line.drain(..more);
-        self.on = false;
-        for prompt in &self.prompts {
-            // A search that gives up says nothing, so the input stays out.
-            for text in [&self.line[..], bytes] {
-                self.on = self.on || prompt.is_match_bytes(text).unwrap_or(true);
-            }
-        }
+        self.line.extend(bytes);
+        // An expression can have an anchor for the start or the end of a line.
+        let lines = self.line.rsplit(|&b| b == b'\n').take(3);
+        let lines = lines.map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+        let texts: Vec<_> = [&self.line[..], bytes].into_iter().chain(lines).collect();
+        // A search that gives up says nothing, so the input stays out.
+        let asks = |prompt: &Regex| {
+            let mut texts = texts.iter();
+            texts.any(|text| prompt.is_match_bytes(text).unwrap_or(true))
+        };
+        self.on = self.prompts.iter().any(asks);
+        let mut ends = (0..self.line.len()).rev().filter(|&at| self.line[at] == b'\n');
+        let start = ends.nth(1).map_or(0, |at| at + 1);
+        self.line.drain(..start.max(self.line.len().saturating_sub(LINE)));
         Ok(())
     }
     /// The input with a star for each character, up to the end of the line.
@@ -306,7 +309,7 @@ impl Hidden {
 #[test]
 fn passwords_get_stars() {
     let mut hidden = Hidden {
-        prompts: ["[Pp]assword[: ]*", "PIN:"]
+        prompts: ["[Pp]assword[: ]*", "PIN:", "^Code$"]
             .map(|text| Regex::new(text, Default::default()).unwrap())
             .into(),
         line: Vec::new(),
@@ -334,4 +337,29 @@ fn passwords_get_stars() {
     assert_eq!(hidden.cover(b"ab\r"), b"**\r");
     hidden.show(b"\r\n").unwrap();
     assert!(!hidden.on);
+    // Each of these is one question, whatever its parts are.
+    for parts in [
+        &["Pass", "word:\r\n"][..],
+        &["x\r\nPa", "ss", "wo", "rd", ":\r\n"],
+        &["Password", ":", "\r", "\n", "\r\n"],
+        &["Pass", "word:\r\n", "> "],
+        &["Password:", "\r\n", "> "],
+        &["Password:\r\n", "\x1b[0m"],
+        &["PIN\r\nP", "IN:\r\n"],
+        &["now\r\nCo", "de\r\n"],
+    ] {
+        for part in parts {
+            hidden.show(part.as_bytes()).unwrap();
+        }
+        assert!(hidden.on, "{parts:?}");
+        hidden.cover(b"ab\r");
+    }
+    // The next line ends it, and the parts of two lines are not one question.
+    for parts in [&["Password:\r\n", "none\r\n", "$ "][..], &["Pass\r\n", "word:"]] {
+        for part in parts {
+            hidden.show(part.as_bytes()).unwrap();
+        }
+        assert!(!hidden.on, "{parts:?}");
+        hidden.line.clear();
+    }
 }

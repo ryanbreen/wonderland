@@ -144,8 +144,31 @@ def test_which_streams_are_logged():
     for word in ("c", "d"):
         (LOGS / "seq").unlink(missing_ok=True)
         run(SUDO, "echo", word)
-    logs = {str(file.parent.relative_to(LOGS)): text(file) for file in LOGS.rglob("stdout")}
-    assert logs == {"root/00/00/01": b"a\n", "ua/00/00/02": b"b\n", "root/00/00/03": b"c\n", "root/00/00/04": b"d\n"}, logs
+    def logs():
+        return {str(file.parent.relative_to(LOGS)): text(file) for file in LOGS.rglob("stdout")}
+
+    assert logs() == {"root/00/00/01": b"a\n", "ua/00/00/02": b"b\n", "root/00/00/02": b"c\n", "root/00/00/03": b"d\n"}, logs()
+    # Also with a date behind the number, and with a user whose logs are elsewhere.
+    policy("log_output, maxseq=1000, iolog_file=%{seq}/%Y/%m")
+    for word in ("a", "b"):
+        run(SUDO, "echo", word)
+        (LOGS / "seq").unlink()
+    assert sorted((name[:8], data) for name, data in logs().items()) == [("00/00/01", b"a\n"), ("00/00/02", b"b\n")], logs()
+    policy("log_output, iolog_file=%{user}/%{seq}")
+    os.makedirs("/srv/io/far")
+    LOGS.mkdir()
+    os.symlink("/srv/io/far", LOGS / "root")
+    for word in ("a", "b"):
+        run(SUDO, "echo", word)
+        (LOGS / "seq").unlink()
+    assert [text(f"/srv/io/far/00/00/0{number}/stdout") for number in (1, 2)] == [b"a\n", b"b\n"]
+    # Debian's goes on from a number of ours that has been around.
+    policy("log_output, maxseq=2")
+    for word in ("a", "b", "c", "d", "e"):
+        run(SUDO, "echo", word)
+    assert (LOGS / "seq").read_bytes() == b"+000001" and log_of("00/00/01")["stdout"] == b"e\n"
+    run(WRITERS[1], "echo", "f")
+    assert (LOGS / "seq").read_bytes() == b"000002\n" and log_of("00/00/02")["stdout"] == b"f\n"
 
 
 def test_the_streams_of_the_caller():
@@ -168,6 +191,24 @@ def test_the_streams_of_the_caller():
                 assert done.stderr == b"sudo: unable to write to standard output: No space left on device\n", done
             t = Terminal("/bin/sh", "-c", f"exec {SUDO} sh -c 'echo example {more}' {1 + (name == 'error')}>/dev/full")
             assert (b"unable to write to standard output: No space" in t.end(1)) == (name == "output"), name
+    # Nobody reads the output any more. The command finds out at its next write, or
+    # at once in a script without a terminal.
+    for settings in ("", ", !use_pty"):
+        for sudo in WRITERS:
+            for script, status, after, leads in (("/bin/echo a; sleep 0.3; exit 7", 7, "", True),
+                                                 ("/bin/echo a; sleep 0.3; /bin/echo b; echo $? > /srv/after", 0, "141\n", True),
+                                                 ("/bin/echo a; sleep 0.3; echo > /srv/after", -signal.SIGPIPE, "", False),
+                                                 ("trap '' PIPE; /bin/echo a; sleep 0.3; exit 7", 7, "", False)):
+                policy("log_output" + settings)
+                put("/srv/after", "")
+                reader, writer = os.pipe()
+                os.close(reader)
+                done = subprocess.run([sudo, "sh", "-c", script], stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE,
+                                      start_new_session=leads)
+                os.close(writer)
+                found = done.returncode, Path("/srv/after").read_text(), log_of()["stdout"]
+                assert found == (status, after, b"a\n") and b"write" not in done.stderr, (sudo, script, found, done.stderr)
+    policy("log_input, log_output")
     directory = os.open("/", os.O_RDONLY)
     status, out, err = run(SUDO, "cat", stdin=directory)
     assert status == 1 and b"Is a directory" in err, (status, out, err)
@@ -228,6 +269,16 @@ def test_passwords():
     t = Terminal(SUDO, "sh", "-c", "stty -echo; echo 'Enter password:'; read x; stty echo; echo name:; read y", uid=2001)
     t.expect(b"password:\r\n").send(b"secret\r").expect(b"name:\r\n").send(b"plain\r").end(0)
     assert log_of()["ttyin"] == b"******\rplain\r", log_of()
+    # It can come in pieces, with or without its line break.
+    for pieces in (("Pass", "word: "), ("Pass", "word:\\n"), ("Pa", "ss", "wo", "rd:", "\\n"), ("Password:\\n", "> ")):
+        policy("log_input, !log_passwords")
+        script = "stty -echo; " + "".join(f"printf '{piece}'; sleep 0.1; " for piece in pieces) + "echo > /srv/ready; read x; echo name:; read y"
+        Path("/srv/ready").unlink(missing_ok=True)
+        t = Terminal(SUDO, "sh", "-c", script, uid=2001)
+        while not Path("/srv/ready").exists():
+            t.pump(0.05)
+        t.send(b"secret\r").expect(b"name:\r\n").send(b"plain\r").end(0)
+        assert log_of()["ttyin"] == b"******\rplain\r", (pieces, log_of())
 
 
 def test_a_log_that_cannot_be_written():
@@ -339,8 +390,8 @@ def test_playing_on_a_terminal():
     assert t.echo()
     # The size goes back at the end, and at a signal.
     hand("t", "4 0.1 3\n5 0.1 30 90\n4 0.1 4\n", "1000000000:al:bo::/dev/tty1:50:100", ttyout="a\r\nbcd\n", stdout="")
-    t = Terminal(REPLAY, "t")
-    size(t, 24, 80)
+    # It has its size before the program looks at it.
+    t = Terminal("/bin/sh", "-c", f"stty rows 24 cols 80; exec {REPLAY} t", env={"PATH": "/usr/bin:/bin"})
     t.expect(b"\x1b[8;50;100t")
     size(t, 50, 100)
     t.expect(b"\r\na\r\n").expect(b"\x1b[8;30;90t").expect(b"bcd\n")
@@ -368,6 +419,18 @@ def test_playing_what_is_still_written():
     assert child.wait(10) == 0
     out = player.communicate(timeout=10)[0]
     assert player.returncode == 0 and out.endswith(b"echo ba\nb\n\r\n"), out
+
+
+def test_a_new_log_in_the_place_of_the_one_that_plays():
+    policy("log_output")
+    for options in ((), ("-F",)):
+        hand("t", "4 0 3\n1 1.5 4\n4 0 3\n", ttyout="oneend", stdout="two\n")
+        os.chmod(LOGS / "t/timing", 0o400)
+        player = subprocess.Popen([REPLAY, *options, "-n", "-s", "1", "t"], stdout=subprocess.PIPE)
+        time.sleep(0.5)
+        hand("t", "4 0 6\n1 0 6\n", "1000000001:al:bo::/dev/tty1:24:80", ttyout="NEWNEW", stdout="OTHER\n")
+        out = player.communicate(timeout=10)[0]
+        assert (player.returncode, out) == (0, b"Replaying sudo session: /bin/aonetwo\nend\r\n"), out
 
 
 def test_a_compressed_file_in_a_log():

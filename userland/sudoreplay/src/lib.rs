@@ -163,13 +163,20 @@ fn play(dir: &Path, options: play::Options) -> u8 {
     if let Err(e) = std::fs::read_dir(dir) {
         return failed("", dir, &e);
     }
-    let info = match Info::read(dir) {
-        Ok(info) => info,
-        Err(why) => return say(&[why.as_bytes()]),
-    };
-    let log = match Reader::open(dir, options.follow) {
-        Ok(log) => log,
-        Err(e) => return failed("unable to open ", &dir.join("timing"), &e),
+    let (info, log) = loop {
+        let info = match Info::read(dir) {
+            Ok(info) => info,
+            Err(why) => return say(&[why.as_bytes()]),
+        };
+        let log = match Reader::open(dir, options.follow) {
+            Ok(log) => log,
+            Err(e) => return failed("unable to open ", &dir.join("timing"), &e),
+        };
+        // Whoever puts a new log here removes the text of the old one first. So
+        // while that is there, all of the open files are the old ones.
+        if Info::read(dir).as_ref() == Ok(&info) {
+            break (info, log);
+        }
     };
     match play::play(&info, log, options) {
         Ok(()) => 0,

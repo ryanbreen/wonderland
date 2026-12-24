@@ -43,6 +43,8 @@ pub struct Theirs {
 /// The threads that copy.
 pub struct Copying {
     over: Arc<AtomicBool>,
+    /// Nobody reads one of the caller's pipes any more.
+    unread: Arc<AtomicBool>,
     /// Its end wakes the thread for standard input, which may wait for as long as
     /// the caller has nothing to say.
     wake: Option<PipeWriter>,
@@ -106,6 +108,7 @@ impl Taps {
     fn copy(self) -> io::Result<Copying> {
         let mut copying = Copying {
             over: Arc::default(),
+            unread: Arc::default(),
             wake: None,
             threads: Vec::new(),
         };
@@ -127,8 +130,8 @@ impl Taps {
             } else {
                 // An open end here would hide the end of the stream.
                 drop(its);
-                let over = copying.over.clone();
-                let copy = move || copy(own, callers, &tape, Stream::ALL[at], &over);
+                let (over, unread) = (copying.over.clone(), copying.unread.clone());
+                let copy = move || copy(own, callers, &tape, Stream::ALL[at], &over, &unread);
                 let name = ["", "write to standard output", "write to standard error"][at];
                 (name, Builder::new().spawn(copy)?)
             };
@@ -175,6 +178,11 @@ impl Theirs {
     }
 }
 impl Copying {
+    /// Whether the reader of the command's output has gone since the last time that
+    /// this was asked. A SIGCHLD says that it can have.
+    pub fn unread(&self) -> bool {
+        self.unread.swap(false, Ordering::SeqCst)
+    }
     /// The command has ended: copy what it wrote, and no more. A program that it
     /// left behind can have the pipe open for as long as it wants. The answer is
     /// what went wrong with a stream of the caller, which the command itself
@@ -193,7 +201,14 @@ impl Copying {
 }
 
 /// Copy until one of the two ends. The other end of the pipe then finds out too.
-fn copy(mut from: File, to: File, tape: &Tape, stream: Stream, over: &AtomicBool) -> io::Result<()> {
+fn copy(
+    mut from: File,
+    to: File,
+    tape: &Tape,
+    stream: Stream,
+    over: &AtomicBool,
+    unread: &AtomicBool,
+) -> io::Result<()> {
     let mut block = vec![0; BLOCK];
     loop {
         let last = over.load(Ordering::SeqCst);
@@ -212,8 +227,14 @@ fn copy(mut from: File, to: File, tape: &Tape, stream: Stream, over: &AtomicBool
         };
         record(tape, stream, &block[..count]);
         match write(&to, &block[..count]) {
-            // The command gets the same error at its next write.
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+            // As in the original, this is no failure of sudo. The command gets the
+            // same error at its next write, or hears of it from the thread that waits.
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                drop(from);
+                unread.store(true, Ordering::SeqCst);
+                wake();
+                return Ok(());
+            }
             done => done?,
         }
     }
@@ -221,9 +242,12 @@ fn copy(mut from: File, to: File, tape: &Tape, stream: Stream, over: &AtomicBool
 fn record(tape: &Tape, stream: Stream, bytes: &[u8]) {
     tape.data(stream, bytes);
     if !tape.good() {
-        // Wake the thread that waits for the command.
-        let _ = kill(std::process::id() as i32, SIGCHLD);
+        wake();
     }
+}
+/// Wake the thread that waits for the command.
+fn wake() {
+    let _ = kill(std::process::id() as i32, SIGCHLD);
 }
 /// Copy the caller's standard input to the command until `over` ends. What the
 /// command has not read then goes back, if the input is a file: a shell can read

@@ -4,7 +4,6 @@
 use bu_sys::{accounts::lock_whole_file, Entry};
 use bu_time::{Timestamp, Zone};
 use std::{
-    collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{File, Permissions},
     io::{self, Read, Write},
@@ -16,11 +15,14 @@ use std::{
         },
     },
     path::{Component, Path, PathBuf},
+    rc::Rc,
 };
 
 /// The highest number of a log, `ZZZZZZ` with 36 digits.
 pub const LAST: u64 = 36u64.pow(6) - 1;
-/// The file with the number of the last log.
+/// The file with the number of the last log. A plus sign in front of it, which
+/// the original reads too, says that the numbers have been around at `maxseq`,
+/// and that none was free. Each log then takes the place of an old one.
 const NUMBER: &str = "seq";
 /// The links that may follow each other, as many as on Linux.
 const LINKS: u32 = 40;
@@ -53,9 +55,10 @@ fn text(e: &io::Error) -> String {
 }
 
 impl Names<'_> {
-    /// Put in the values. `number` is that of the log, once there is one.
-    fn expand(&self, template: &[u8], number: Option<&str>) -> Vec<u8> {
-        let mut out = Vec::new();
+    /// Put in the values. `number` is that of the log, once there is one, and the
+    /// answer has where it ends.
+    fn expand(&self, template: &[u8], number: Option<&str>) -> (Vec<u8>, Option<usize>) {
+        let (mut out, mut end) = (Vec::new(), None);
         let mut rest = template;
         while let Some((&byte, tail)) = rest.split_first() {
             let braced = tail.strip_prefix(b"{").filter(|_| byte == b'%');
@@ -75,8 +78,9 @@ impl Names<'_> {
             });
             if let (Some(value), Some((_, after))) = (value, braced) {
                 // A value is one name, or part of one. The number is a path.
-                let part = |b: &u8| *b != b'/' || Some(value) == number.map(str::as_bytes);
-                out.extend(value.iter().filter(|b| part(b)));
+                let counts = braced.is_some_and(|(name, _)| name == b"seq");
+                out.extend(value.iter().filter(|b| counts || **b != b'/'));
+                end = end.or(counts.then_some(out.len()));
                 rest = after;
                 continue;
             }
@@ -94,13 +98,13 @@ impl Names<'_> {
             }
             out.push(byte);
         }
-        out
+        (out, end)
     }
 }
 
 /// A directory for a new log.
 pub(crate) struct Home {
-    pub dir: File,
+    pub dir: Rc<File>,
     /// The ID for records, which sudoreplay(8) takes.
     pub id: Vec<u8>,
 }
@@ -112,29 +116,26 @@ impl Place<'_> {
             name: Path::new("/"),
         };
         let root = root.open_directory().map_err(|e| format!("/: {}", text(&e)))?;
-        let base = PathBuf::from(OsString::from_vec(names.expand(self.dir, None)));
+        let base = PathBuf::from(OsString::from_vec(names.expand(self.dir, None).0));
         let mut way = Way {
             place: self,
-            steps: vec![root],
+            steps: vec![Rc::new(root)],
             path: PathBuf::from("/"),
         };
         way.walk(&base)?;
-        let numbered = self.file.windows(6).any(|part| part == b"%{seq}");
-        let number = numbered.then(|| self.number(&way)).transpose()?;
-        let mut file = names.expand(self.file, number.as_deref());
-        let random = file.iter().rev().take_while(|&&b| b == b'X').count();
-        if random < 6 {
-            way.walk(relative(&file))?;
+        // Without a number in the path, there is nothing to count.
+        let (mut file, number) = names.expand(self.file, Some(&path(0)));
+        let id = if number.is_some() {
+            let number;
+            (way, file, number) = self.count(names, &way)?;
+            Some(number).filter(|_| self.file == b"%{seq}")
         } else {
-            let start = file.len() - random;
-            if let Some(slash) = file.iter().rposition(|&b| b == b'/') {
-                way.walk(relative(&file[..slash]))?;
-            }
-            way.fresh(&mut file, start)?;
-        }
-        let id = match number {
-            Some(number) if self.file == b"%{seq}" => number.replace('/', "").into_bytes(),
-            _ => relative(&file).as_os_str().as_bytes().to_vec(),
+            way.log(&mut file, None, false)?;
+            None
+        };
+        let id = match id {
+            Some(number) => number.replace('/', "").into_bytes(),
+            None => relative(&file).as_os_str().as_bytes().to_vec(),
         };
         let dir = way.steps.pop().ok_or("no directory")?;
         Ok(Home { dir, id })
@@ -150,8 +151,11 @@ impl Place<'_> {
         self.mode & 0o666 | 0o600
     }
 
-    /// Take the next number, as `00/00/01`.
-    fn number(&self, way: &Way) -> Result<String, String> {
+    /// Take the next number, as `00/00/01`, and make the directory of its log. The
+    /// file with the last number can be lost or wrong, so a number whose folder is
+    /// there is passed over: what is in it can be a log. Only when no number is
+    /// left does a log take the place of another, and from then on each does.
+    fn count<'a>(&self, names: &Names, way: &Way<'a>) -> Result<(Way<'a>, Vec<u8>, String), String> {
         let dir = way.end();
         let entry = || Entry {
             parent: Some(dir),
@@ -183,22 +187,30 @@ impl Place<'_> {
         let mut text = Vec::new();
         let read = entry().open_read_nofollow().map_err(failed)?;
         (&read).take(16).read_to_end(&mut text).map_err(failed)?;
-        let next = match value(&text) {
-            Some(before) if before < last => before + 1,
-            Some(_) => 1,
-            // Without the number, no log is lost while there is room.
-            None => {
-                let used = used(&way.path).map_err(|why| format!("unable to number a log: {why}"))?;
-                let highest = used.range(..=last).next_back().copied().unwrap_or(0);
-                let free = || (1..=last).find(|number| !used.contains(number)).unwrap_or(1);
-                if highest < last { highest + 1 } else { free() }
+        let sign = text.strip_prefix(b"+");
+        let before = value(sign.unwrap_or(&text));
+        let mut around = sign.is_some() && before.is_some();
+        let first = before.filter(|&number| number < last).unwrap_or(0) + 1;
+        let mut next = first;
+        let (made, log, number) = loop {
+            let number = path(next);
+            let (mut log, end) = names.expand(self.file, Some(&number));
+            let mut made = way.clone();
+            if made.log(&mut log, end, around)? {
+                break (made, log, number);
             }
+            next = if next < last { next + 1 } else { 1 };
+            // Every number has its log.
+            around = next == first;
         };
-        let path = path(next);
-        file.set_len(0).map_err(failed)?;
-        file.write_all(format!("{}\n", path.replace('/', "")).as_bytes())
-            .map_err(failed)?;
-        Ok(path)
+        let sign = if around { "+" } else { "" };
+        // With the sign it has no line break, as the original takes 7 bytes at most.
+        let end = if around { "" } else { "\n" };
+        let text = format!("{sign}{}{end}", number.replace('/', ""));
+        // At no time is there less in the file than before.
+        file.write_all(text.as_bytes()).map_err(failed)?;
+        file.set_len(text.len() as u64).map_err(failed)?;
+        Ok((made, log, number))
     }
 
     /// Whether what this user has cannot be changed by others.
@@ -232,37 +244,6 @@ fn path(mut number: u64) -> String {
     let pair = |at: usize| String::from_utf8_lossy(&digits[at..at + 2]).into_owned();
     format!("{}/{}/{}", pair(0), pair(2), pair(4))
 }
-/// The numbers of the logs below a directory, whatever else is in their paths.
-fn used(root: &Path) -> Result<BTreeSet<u64>, String> {
-    let mut out = BTreeSet::new();
-    let mut open = vec![PathBuf::new()];
-    while let Some(dir) = open.pop() {
-        let failed = |e| format!("{}: {}", root.join(&dir).display(), text(&e));
-        let entries = match std::fs::read_dir(root.join(&dir)) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            entries => entries.map_err(failed)?,
-        };
-        let mut log = false;
-        for entry in entries {
-            let entry = entry.map_err(failed)?;
-            if entry.file_type().map_err(failed)?.is_dir() {
-                open.push(dir.join(entry.file_name()));
-            } else {
-                log = true;
-            }
-        }
-        out.extend(numbered(dir.as_os_str().as_bytes()).filter(|_| log));
-    }
-    Ok(out)
-}
-/// The last `00/00/01` in a path.
-fn numbered(path: &[u8]) -> Option<u64> {
-    path.windows(8).rev().find_map(|part| {
-        let digits = [&part[..2], &part[3..5], &part[6..]].concat();
-        let upper = digits.iter().all(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
-        value(&digits).filter(|_| upper && part[2] == b'/' && part[5] == b'/')
-    })
-}
 fn value(text: &[u8]) -> Option<u64> {
     let text = std::str::from_utf8(text.strip_suffix(b"\n").unwrap_or(text)).ok()?;
     let digits = text.len() <= 6 && text.bytes().all(|b| b.is_ascii_alphanumeric());
@@ -272,6 +253,10 @@ fn relative(path: &[u8]) -> &Path {
     let start = path.iter().take_while(|&&b| b == b'/').count();
     let end = path.iter().rev().take_while(|&&b| b == b'/').count();
     Path::new(OsStr::from_bytes(&path[start..path.len().saturating_sub(end).max(start)]))
+}
+/// Where the last name in a path starts.
+fn behind_slash(path: &[u8]) -> usize {
+    path.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1)
 }
 /// The names in a path, the last one first.
 fn names(path: &Path) -> Vec<OsString> {
@@ -283,10 +268,11 @@ fn names(path: &Path) -> Vec<OsString> {
     path.components().rev().filter_map(name).collect()
 }
 
+#[derive(Clone)]
 struct Way<'a> {
     place: &'a Place<'a>,
     /// The root directory, and each one below it.
-    steps: Vec<File>,
+    steps: Vec<Rc<File>>,
     /// Where that is, for messages.
     path: PathBuf,
 }
@@ -296,6 +282,37 @@ impl Way<'_> {
     }
     fn failed(&self, name: &OsStr, what: &str, e: &io::Error) -> String {
         format!("unable to {what} {}: {}", self.path.join(name).display(), text(e))
+    }
+    /// Go to the directory of a log, and make it. `number` is where the number in
+    /// its path ends. If the folder of that number is there, and no old log is to
+    /// make room, the answer is false, and nothing in it has changed.
+    fn log(&mut self, file: &mut [u8], number: Option<usize>, replace: bool) -> Result<bool, String> {
+        let random = file.iter().rev().take_while(|&&b| b == b'X').count();
+        let random = Some(random).filter(|&count| count >= 6);
+        // Where the name that gets the letters starts.
+        let last = random.map_or(file.len(), |_| behind_slash(file));
+        let mut at = 0;
+        if let Some(end) = number {
+            let rest = file[end..].iter().position(|&b| b == b'/');
+            let end = rest.map_or(file.len(), |rest| end + rest);
+            let folder = relative(&file[..end]);
+            if names(relative(&file[end..])).iter().any(|name| name == "..") {
+                return Err("iolog_file leaves the directory of its %{seq}".into());
+            }
+            // A name with letters is a new one anyway.
+            if let (true, Some(name)) = (!replace && end <= last, folder.file_name()) {
+                self.walk(folder.parent().unwrap_or(folder))?;
+                if !self.claim(name)? {
+                    return Ok(false);
+                }
+                at = end;
+            }
+        }
+        self.walk(relative(&file[at..last]))?;
+        if let Some(random) = random {
+            self.fresh(file, file.len() - random)?;
+        }
+        Ok(true)
     }
     /// Go to a directory, and make what is not there.
     fn walk(&mut self, to: &Path) -> Result<(), String> {
@@ -363,19 +380,27 @@ impl Way<'_> {
         if shared || !self.place.trusts(meta.uid()) {
             return Err(self.unsafe_at(name));
         }
-        self.steps.push(dir);
+        self.steps.push(Rc::new(dir));
         self.path.push(name);
         Ok(())
     }
     fn make(&mut self, name: &OsStr) -> Result<(), String> {
+        match self.claim(name)? {
+            true => Ok(()),
+            // Another sudo can have been first.
+            false => self.enter(name),
+        }
+    }
+    /// Make a directory, and go there. The answer is false if there is something of
+    /// this name, whatever it is.
+    fn claim(&mut self, name: &OsStr) -> Result<bool, String> {
         let entry = Entry {
             parent: Some(self.end()),
             name: Path::new(name),
         };
         let failed = |e: io::Error| self.failed(name, "mkdir", &e);
         match entry.create_directory(0o700) {
-            // Another sudo can have been first.
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return self.enter(name),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
             done => done.map_err(failed)?,
         }
         let dir = entry.open_directory().map_err(failed)?;
@@ -383,13 +408,13 @@ impl Way<'_> {
         fchown(&dir, Some(uid), Some(gid)).map_err(failed)?;
         let mode = Permissions::from_mode(self.place.dir_mode());
         dir.set_permissions(mode).map_err(failed)?;
-        self.enter(name)
+        self.enter(name).map(|()| true)
     }
     /// Make a directory of a new name, for which each X behind `start` becomes
     /// a letter or a digit.
     fn fresh(&mut self, file: &mut [u8], start: usize) -> Result<(), String> {
         const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        let slash = file.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
+        let slash = behind_slash(file);
         for _ in 0..100 {
             let mut at = start;
             while at < file.len() {
@@ -402,12 +427,8 @@ impl Way<'_> {
                 }
             }
             let name = OsStr::from_bytes(&file[slash..]);
-            let entry = Entry {
-                parent: Some(self.end()),
-                name: Path::new(name),
-            };
-            if entry.status().is_err() {
-                return self.make(name);
+            if self.claim(name)? {
+                return Ok(());
             }
         }
         Err("no free name for an I/O log".into())
@@ -453,14 +474,11 @@ mod tests {
         assert_eq!(id("%{seq}", 3), "000001");
         assert_eq!(id("a/%{seq}/%{nosuch}%%-%Y", 3), "a/00/00/02/%{nosuch}%-1970");
         assert_eq!(id("%{seq}", 3), "000003");
-        assert_eq!(id("%{seq}", 3), "000001");
+        // The number 2 is free here, and after it none is.
+        assert_eq!([(); 3].map(|()| id("%{seq}", 3)), ["000002", "000003", "000001"]);
+        // The number is lost, and the logs are still there.
         std::fs::write(io.join("seq"), "b-d").unwrap();
-        // Each log counts, whatever its place. With no number above them left, a
-        // free one is next.
         assert_eq!(id("%{seq}", 9), "000004");
-        std::fs::remove_dir_all(io.join("00/00/03")).unwrap();
-        std::fs::remove_file(io.join("seq")).unwrap();
-        assert_eq!(id("b-%{seq}.log", 4), "b-00/00/03.log");
         std::fs::remove_file(io.join("seq")).unwrap();
         std::fs::write(root.join("mine"), "text").unwrap();
         std::fs::hard_link(root.join("mine"), io.join("seq")).unwrap();
@@ -481,9 +499,72 @@ mod tests {
     }
 
     #[test]
+    fn a_log_never_takes_the_place_of_another() {
+        let root = std::env::temp_dir().join(format!("bu-iolog-seq-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, Permissions::from_mode(0o700)).unwrap();
+        let io = root.join("al/io");
+        let seq = io.join("seq");
+        let id = |file, last| String::from_utf8(at(&root, file, last).unwrap()).unwrap();
+        // Each second log finds the first one there, and no number.
+        for (file, ids) in [
+            ("%{seq}/%Y/%m/%d", ["00/00/01/1970/01/01", "00/00/02/1970/01/01"]),
+            ("%{user}/%{seq}", ["al/00/00/01", "al/00/00/02"]),
+            ("%{user}-%{seq}.%{command}/x", ["al-00/00/01.sh/x", "al-00/00/02.sh/x"]),
+            ("a/%{seq}/b/%{seq}", ["a/00/00/01/b/00/00/01", "a/00/00/02/b/00/00/02"]),
+        ] {
+            for expected in ids {
+                assert_eq!(id(file, 99), expected);
+                std::fs::remove_file(&seq).unwrap();
+            }
+        }
+        // The folder of a user can be a link to another place, and so can a log.
+        std::fs::create_dir(root.join("far")).unwrap();
+        std::fs::set_permissions(root.join("far"), Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(root.join("far"), io.join("sh")).unwrap();
+        for expected in ["sh/00/00/01", "sh/00/00/02"] {
+            assert_eq!(id("%{command}/%{seq}", 99), expected);
+            std::fs::remove_file(&seq).unwrap();
+        }
+        assert!(root.join("far/00/00/02/log").exists());
+        std::os::unix::fs::symlink("nowhere", root.join("far/00/00/03")).unwrap();
+        std::fs::write(root.join("far/00/00/04"), "").unwrap();
+        assert_eq!(id("%{command}/%{seq}", 99), "sh/00/00/05");
+        // After the lost number come others that have a log.
+        std::fs::remove_dir_all(root.join("far/00/00/01")).unwrap();
+        std::fs::remove_file(&seq).unwrap();
+        assert_eq!(id("%{command}/%{seq}", 6), "sh/00/00/01");
+        assert_eq!(id("%{command}/%{seq}", 6), "sh/00/00/06");
+        assert_eq!(std::fs::read(&seq).unwrap(), b"000006\n");
+        // From here on they have been around.
+        std::fs::remove_dir_all(root.join("far")).unwrap();
+        std::fs::create_dir(root.join("far")).unwrap();
+        std::fs::set_permissions(root.join("far"), Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&seq, "+000001").unwrap();
+        let some = [2, 3, 1, 2, 3, 1].map(|number| format!("sh/00/00/0{number}"));
+        assert_eq!([(); 6].map(|()| id("%{command}/%{seq}", 3)), some);
+        assert_eq!(std::fs::read(&seq).unwrap(), b"+000001");
+        // The end of the numbers alone is no reason to replace a log.
+        std::fs::remove_dir_all(root.join("far/00/00/02")).unwrap();
+        std::fs::write(&seq, "000003\n").unwrap();
+        assert_eq!(id("%{command}/%{seq}", 3), some[0]);
+        assert_eq!(std::fs::read(&seq).unwrap(), b"000002\n");
+        // Without a free number, a lost one starts at 1, and goes on from there.
+        std::fs::remove_file(&seq).unwrap();
+        assert_eq!([(); 3].map(|()| id("%{command}/%{seq}", 3)), [&some[2], &some[0], &some[1]].map(Clone::clone));
+        // As after a sudo that does not know the sign.
+        std::fs::write(&seq, "000001\n").unwrap();
+        assert_eq!([(); 2].map(|()| id("%{command}/%{seq}", 3)), [&some[0], &some[1]].map(Clone::clone));
+        // These paths do not depend on the number.
+        assert!(at(&root, "%{seq}/../x", 9).unwrap_err().contains("%{seq}"));
+        assert_eq!(id("%%{seq}", 9), "%{seq}");
+        let names = [id("x/%{seq}-XXXXXX", 9), id("%{seq}/XXXXXX", 9)];
+        assert!(names[0].len() == 17 && names[1].len() == 15, "{names:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn numbers_have_36_digits() {
-        assert_eq!(numbered(b"al/26/12/24/00/0A/01"), Some(10 * 36 * 36 + 1));
-        assert_eq!((numbered(b"00/00/0a"), numbered(b"000/00/01"), numbered(b"0/00/01")), (None, Some(1), None));
         assert_eq!((path(1), path(LAST)), ("00/00/01".into(), "ZZ/ZZ/ZZ".into()));
         assert_eq!(value(b"00000Z\n"), Some(35));
         for bad in [&b""[..], b"000001x", b"-1", b"0 1", b"\xff"] {
