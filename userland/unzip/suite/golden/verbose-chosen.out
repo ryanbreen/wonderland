@@ -1,0 +1,10 @@
+ Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
+--------  ------  ------- ---- ---------- ----- --------  ----
+    1892  Defl:N      887  53% 2020-02-03 04:05 e9aabf73  numbers
+       0  Stored        0   0% 2020-02-03 04:05 00000000  d/
+       4  Stored        4   0% 2020-02-03 04:05 91e77cce  d/bin.dat
+      14  Defl:N       13   7% 2020-02-03 04:05 4dd4a823  d/unix.txt
+       0  Stored        0   0% 2020-02-03 04:05 00000000  d/e/
+       5  Stored        5   0% 2020-02-03 04:05 279eb882  d/e/Deep.TXT
+--------          -------  ---                            -------
+    1915              909  53%                            6 files

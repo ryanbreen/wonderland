@@ -699,9 +699,10 @@ step 58
 line 48
 curl -sS -I ftp://$FIXTURE_HOST:18021/readme.txt
 status 0
-stdout 66
+stdout 88
 Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
 Content-Length: 92
+Accept-ranges: bytes
 
 stderr 0
 

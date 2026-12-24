@@ -1,21 +1,41 @@
-//! One normal command, including any following text input, is an undo
-//! group. Dot replays the edit at the new cursor, not its old byte range.
-use crate::motion::{first, next, prev, Pos};
+//! Command mode: counts, registers, operators, and their motions, as Vim's reference manual
+//! describes them. One command, including any text typed after it, is an undo group. Dot
+//! types the command's keys again at the new cursor, so it is not tied to the old range.
+use crate::insert::Insertion;
+use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
+use crate::operate::{Selection, Size};
 use bu_bytes::ByteSlice;
 use bu_lines::Editor;
 use bu_screen::{Key, Prompt};
 use std::{io, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
-type Text = Rc<[u8]>;
-fn word(b: u8) -> bool {
+pub type Text = Rc<[u8]>;
+
+/// ASCII ESC, and the control characters that commands use.
+pub const ESCAPE: u8 = 27;
+const fn control(key: u8) -> u8 {
+    key & 0x1f
+}
+
+/// A word of an abbreviation or a tag.
+pub fn word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii()
 }
 
 // Local resource limit for expansion of a counted command. Reject an
 // excessive count before starting an edit, including multiplied counts.
-const MAX_COUNT: usize = 100_000;
+pub const MAX_COUNT: usize = 100_000;
 const TOO_LARGE: &str = "Count too large";
+pub(crate) const NO_CHARACTER: &str = "This key has no character";
+
+/// The keys of the last change, which dot types again.
+#[derive(Clone, Default)]
+struct Change {
+    keys: Vec<Key>,
+    /// The size of the selection that the keys changed.
+    size: Option<Size>,
+}
 
 #[derive(Default)]
 pub struct Visual {
@@ -23,37 +43,67 @@ pub struct Visual {
     pub pos: Pos,
     pub top: usize,
     pub height: usize,
+    /// The display column that vertical motions keep, or the maximum for a line's end.
     pub goal: Option<usize>,
     pub backward: bool,
     pub line_mode: bool,
     pub message: Vec<u8>,
     pub prompt: Prompt,
     pub asking: Option<u8>,
-    pub anchor: Option<(Pos, bool)>,
+    /// The other end of a selection.
+    pub anchor: Option<(Pos, Shape)>,
     pub inserting: bool,
-    count: usize,
-    op: Option<(u8, usize)>,
-    prefix: Option<u8>,
-    keys: Vec<Key>,
-    last: Vec<Key>,
-    copies: usize,
-    start: usize,
-    open: bool,
-    register: Option<u8>,
-    find: Option<(u8, Vec<u8>)>,
-    filter: Option<(usize, usize)>,
-    map_pending: Vec<u8>,
-    expansion: usize,
-    replace: bool,
-    quoted: bool,
-    original: Option<(u64, Text)>,
-    zsize: usize,
+    pub insertion: Insertion,
+    /// Whether the last key's command failed, which ends a macro and a repeat.
+    pub failed: bool,
+    pub register: Option<u8>,
     pub redraw: bool,
     pub alert: bool,
     pub cols: usize,
     pub show_match: Option<Pos>,
-    insertion: Pos,
-    skip_blank: bool,
+    /// :noh keeps hlsearch quiet until the next search.
+    pub(crate) unlit: bool,
+    /// The first line of the screen before a search was typed.
+    searched_from: usize,
+    /// The register that q records in, and the keys so far.
+    pub recording: Option<(u8, Vec<u8>)>,
+    pub(crate) filter: Option<(usize, usize)>,
+    pub(crate) selected: Option<Selection>,
+    pub(crate) expansion: usize,
+    /// How a v, a V, or a Ctrl-V after an operator changes what it takes.
+    pub(crate) force: Option<Shape>,
+    /// Whether the selection goes up to the ends of its lines, as $ leaves it.
+    pub(crate) selected_to_end: bool,
+    /// The last command was a motion.
+    pub(crate) moved: bool,
+    /// Where the last change was, for the mark that . names.
+    pub(crate) changed: Option<Pos>,
+    /// The last keys named a register for the command that follows.
+    naming: bool,
+    count: usize,
+    op: Option<(u8, usize)>,
+    prefix: Option<u8>,
+    /// The first bytes of a character whose others are to come.
+    partial: Vec<u8>,
+    pub(crate) keys: Vec<Key>,
+    pub(crate) size: Option<Size>,
+    /// The columns of a block whose size is that of an earlier one.
+    pub(crate) sized: Option<(usize, usize)>,
+    /// Whether the motion ends where it says, also at the start of a line.
+    pub(crate) exact: bool,
+    last: Change,
+    repeating: bool,
+    find: Option<(u8, Vec<u8>)>,
+    /// Where from its match a search goes, for n and N too.
+    pub(crate) offset: Offset,
+    map_pending: Vec<u8>,
+    /// The line of the cursor as it was before it was changed, for U.
+    pub(crate) watched: Option<(u64, Text, usize)>,
+    /// How many lines the text had then.
+    watched_lines: usize,
+    /// The last line that was changed before that, as it was.
+    original: Option<(u64, Text, usize)>,
+    zsize: usize,
 }
 
 impl Visual {
@@ -71,22 +121,33 @@ impl Visual {
         self.pos = Pos::new(row, first(self.line(row)));
         self.goal = None;
     }
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.register = None;
-        self.quoted = false;
         self.filter = None;
         self.zsize = 0;
         self.op = None;
+        self.force = None;
+        self.exact = false;
         self.prefix = None;
         self.count = 0;
-        self.anchor = None;
         self.asking = None;
+        self.partial.clear();
         self.keys.clear();
+        self.size = None;
     }
+
+    /// Take a key as it is typed: record it for a macro, and look for a mapping.
     pub fn key(&mut self, key: Key, out: &mut dyn io::Write) {
+        if self.expansion == 0 {
+            if let Some((_, keys)) = &mut self.recording {
+                encode(&key, keys);
+            }
+        }
         if self.asking.is_none()
             && self.prefix.is_none()
-            && !self.quoted
+            && self.partial.is_empty()
+            && !self.insertion.quoting()
+            && !(self.inserting && self.editor.flag("paste"))
             && (self.expansion == 0 || self.editor.flag("remap"))
         {
             if let Key::Byte(b) = key {
@@ -107,163 +168,229 @@ impl Visual {
         }
         self.raw_key(key, out);
     }
-    fn expand(&mut self, bytes: &[u8], count: usize, out: &mut dyn io::Write) {
+
+    /// Type the keys of a mapping or a register, until one of them fails.
+    fn expand(&mut self, mut bytes: &[u8], count: usize, out: &mut dyn io::Write) {
         // Local recursion and work bounds for user-defined mappings.
         if self.expansion >= 32 || bytes.len().saturating_mul(count) > MAX_COUNT {
-            self.reset();
-            self.message = b"Recursive or oversized mapping".to_vec();
+            self.fail("Recursive or oversized mapping");
             return;
         }
         self.expansion += 1;
-        for _ in 0..count {
-            for &b in bytes {
-                let key = match b {
-                    27 => Key::Escape,
-                    10 | 13 => Key::Enter,
-                    _ => Key::Byte(b),
+        let all = bytes;
+        'expand: for _ in 0..count {
+            bytes = all;
+            while let Some(unit) = bytes.units().next() {
+                // The bytes of a character are its own, also where they look like a key.
+                let keys: Vec<_> = match unit.width() {
+                    1 => decode(&mut bytes).into_iter().collect(),
+                    width => {
+                        let (character, rest) = bytes.split_at(width);
+                        bytes = rest;
+                        character.iter().map(|&b| Key::Byte(b)).collect()
+                    }
                 };
-                self.key(key, out);
-                if self.editor.done() || !self.message.is_empty() {
-                    self.expansion -= 1;
-                    return;
+                for key in keys {
+                    self.key(key, out);
+                    if self.editor.done() || self.failed {
+                        break 'expand;
+                    }
                 }
             }
         }
         self.expansion -= 1;
     }
+
+    fn fail(&mut self, error: &str) {
+        self.alert = self.editor.flag("errorbells");
+        let mut explained = self.editor.explain(error);
+        if error == "Unknown command" && explained == error.as_bytes() {
+            let mut keys = Vec::new();
+            for key in &self.keys {
+                encode(key, &mut keys);
+            }
+            explained.extend_from_slice(b": ");
+            for b in keys {
+                match b {
+                    0..32 => explained.extend([b'^', b | 0x40]),
+                    _ => explained.push(b),
+                }
+            }
+        }
+        self.message = if self.editor.flag("terse") {
+            b"?".to_vec()
+        } else if error == "File is read-only" {
+            // view/suite readonly, Vim E45.
+            b"E45: 'readonly' option is set (add ! to override)".to_vec()
+        } else {
+            explained
+        };
+        self.failed = true;
+        self.inserting = false;
+        self.reset();
+    }
+
+    /// The cursor's line at the last key, if it is not what it was.
+    fn changed_line(&self) -> Option<&(u64, Text, usize)> {
+        let saved = self.watched.as_ref()?;
+        let row = match self.editor.buffer.line_id(self.pos.row) {
+            Some(id) if id == saved.0 => self.pos.row,
+            _ => self.editor.buffer.position(saved.0)?,
+        };
+        (self.line(row) != saved.1.as_ref()).then_some(saved)
+    }
+
     fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
+        let lines = self.editor.buffer.len();
+        if std::mem::replace(&mut self.watched_lines, lines) != lines && !self.inserting {
+            // Only changes within one line can be taken back.
+            (self.watched, self.original) = (None, None);
+        }
         let id = self.editor.buffer.line_id(self.pos.row);
-        if self.original.as_ref().map(|(saved, _)| *saved) != id {
+        let changed = self.changed_line().is_some();
+        let known = self
+            .watched
+            .as_ref()
+            .is_some_and(|saved| Some(saved.0) == id);
+        if !known || !changed && !self.inserting {
             // The first typed byte creates line one in an empty buffer.
-            let before = if self.inserting && self.original.is_none() {
+            let before = if self.inserting && self.watched.is_none() {
                 &b""[..]
             } else {
                 self.line(self.pos.row)
             };
-            self.original = id.map(|id| (id, before.into()));
+            let now = id.map(|id| (id, before.into(), self.pos.col));
+            let last = std::mem::replace(&mut self.watched, now);
+            if changed {
+                self.original = last;
+            }
         }
         self.message.clear();
+        self.failed = false;
+        self.moved = false;
+        self.naming = false;
+        let once = self.insertion.once.is_some();
         if self.keys.is_empty() {
-            self.editor.buffer.focus(self.pos.row)
+            self.place();
         }
         self.keys.push(key.clone());
-        let result = self.dispatch(key, out);
+        let result = self.assemble(key, out);
         if let Err(e) = result {
-            self.alert = self.editor.flag("errorbells");
-            self.message = if self.editor.flag("terse") {
-                b"?".to_vec()
-            } else if e == "File is read-only" {
-                // view/suite readonly, Vim E45.
-                b"E45: 'readonly' option is set (add ! to override)".to_vec()
-            } else {
-                e.as_bytes().to_vec()
-            };
-            self.inserting = false;
-            self.reset();
+            self.fail(e);
         }
-        self.pos = self.clamp(self.pos, self.inserting);
-        if self.prefix.is_none()
-            && self.op.is_none()
-            && self.count == 0
-            && !matches!(self.keys.as_slice(), [Key::Byte(b'"'), Key::Byte(_)])
-        {
+        if self.anchor.is_none() && !self.repeating {
+            self.sized = None;
+        }
+        // A selection can reach the end of its line, past the last character.
+        let past = self.inserting || self.anchor.is_some();
+        self.pos = self.clamp(self.pos, past);
+        if self.idle() {
+            self.remember_change();
+            self.keys.clear();
+            self.size = None;
             self.register = None;
+            self.place();
+            if once {
+                self.resume_insertion();
+            }
         }
-        if !self.inserting
+    }
+
+    /// Close the undo group, and keep the keys that made it for dot.
+    pub(crate) fn remember_change(&mut self) {
+        let changed = self.changed.take();
+        let finished = self.editor.buffer.finish();
+        if let Some(p) = changed.filter(|_| finished) {
+            let p = self.clamp(p, false);
+            let _ = self.editor.buffer.mark(b'.', p.row, p.col);
+        }
+        if finished && !self.keys.is_empty() && !self.repeating {
+            self.last = Change {
+                keys: std::mem::take(&mut self.keys),
+                size: self.size.take(),
+            };
+        }
+    }
+
+    /// Whether a command has ended, so that the next key starts another.
+    fn idle(&self) -> bool {
+        !self.inserting
+            && self.partial.is_empty()
             && self.asking.is_none()
             && self.op.is_none()
             && self.prefix.is_none()
-            && self.register.is_none()
             && self.count == 0
-        {
-            if self.editor.buffer.finish() && !self.keys.is_empty() {
-                self.last = std::mem::take(&mut self.keys);
-            }
-            self.keys.clear();
-            self.editor.buffer.focus(self.pos.row);
-        }
+            && self.anchor.is_none()
+            && !self.naming
     }
-    fn dispatch(&mut self, key: Key, out: &mut dyn io::Write) -> Result<()> {
-        // Control bytes from ASCII and POSIX vi command descriptions.
-        if self.inserting {
-            if self.quoted {
-                self.quoted = false;
-                return self.insert(&[match key {
-                    Key::Byte(b) => b,
-                    Key::Escape => 27,
-                    Key::Enter => 13,
-                    Key::Backspace => 8,
-                    _ => return Err("Expected character"),
-                }]);
+
+    /// Tell the buffer where the cursor is, so that undoing the next change returns here.
+    fn place(&mut self) {
+        self.editor.buffer.place(self.pos.row, self.pos.col);
+    }
+
+    /// Put the bytes of a character together before a command sees them.
+    fn assemble(&mut self, key: Key, out: &mut dyn io::Write) -> Result<()> {
+        let Key::Byte(b) = key else {
+            for b in std::mem::take(&mut self.partial) {
+                self.dispatch(Key::Byte(b), &[b], out)?;
             }
-            if matches!(key, Key::Escape | Key::Byte(3)) {
-                self.abbreviate()?;
-                if self.copies > 1 {
-                    let keys = self.keys[self.start..self.keys.len() - 1].to_vec();
-                    for _ in 1..self.copies {
-                        if self.open {
-                            self.open_line(true)?
-                        }
-                        for k in &keys {
-                            self.type_key(k.clone())?
-                        }
-                    }
-                }
-                self.inserting = false;
-                self.pos.col = prev(self.line(self.pos.row), self.pos.col);
-                return Ok(());
+            return self.dispatch(key, &[], out);
+        };
+        // The first byte of a UTF-8 character tells its length.
+        let length = |lead: u8| match lead {
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => 1,
+        };
+        if !self.partial.is_empty() && b & 0xc0 != 0x80 {
+            for b in std::mem::take(&mut self.partial) {
+                self.dispatch(Key::Byte(b), &[b], out)?;
             }
-            return self.type_key(key);
         }
-        if matches!(key, Key::Escape | Key::Byte(3)) {
-            self.prompt = Prompt::default();
-            self.reset();
+        self.partial.push(b);
+        if self.partial.len() < length(self.partial[0]) {
             return Ok(());
         }
-        if let Some(kind) = self.asking {
-            if let Some(line) = self.prompt.edit(key) {
-                self.asking = None;
-                if kind == b'!' {
-                    let (lo, hi) = self.filter.take().ok_or("Missing filter range")?;
-                    self.editor.filter(lo, hi, &line, out)?;
-                    self.sync();
-                } else if kind == b':' {
-                    self.ex(&line, out)?
-                } else {
-                    self.backward = kind == b'?';
-                    let (op, n) = self.take_count()?;
-                    let p = self.search(&line, self.backward, n.max(1))?;
-                    self.context();
-                    self.apply(op, p, false, false)?;
-                }
-            }
+        let character = std::mem::take(&mut self.partial);
+        self.dispatch(Key::Byte(character[0]), &character, out)
+    }
+
+    fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        if self.inserting {
+            return self.input_key(key, character);
+        }
+        if self.asking.is_some() {
+            return self.answer(key, character, out);
+        }
+        if matches!(key, Key::Escape | Key::Byte(3)) {
+            self.reset();
+            self.unselect();
             return Ok(());
         }
         let k = match key {
             Key::Byte(b) => b,
-            Key::Left | Key::Backspace => b'h',
+            Key::Backspace => 8,
+            Key::Left => b'h',
             Key::Right => b'l',
             Key::Up => b'k',
             Key::Down => b'j',
-            Key::Enter => b'+',
+            Key::Enter => 13,
             Key::Home => b'0',
             Key::End => b'$',
             Key::Delete => b'x',
             Key::Insert => b'i',
-            Key::PageUp => 2,
-            Key::PageDown => 6,
-            Key::Function(_) | Key::Modified(..) => return Ok(()),
-            Key::Paste(data) => {
-                self.reset();
-                self.keys.push(Key::Paste(data.clone()));
-                self.pos.col = next(self.line(self.pos.row), self.pos.col);
-                self.insert(&data)?;
-                self.pos.col = prev(self.line(self.pos.row), self.pos.col);
-                return Ok(());
-            }
+            Key::PageUp => control(b'B'),
+            Key::PageDown => control(b'F'),
+            Key::Function(_) | Key::Modified(..) if self.prefix.is_none() => return Ok(()),
+            Key::Function(_) | Key::Modified(..) => return Err(NO_CHARACTER),
+            Key::Paste(data) => return self.paste(&data),
             Key::Escape => unreachable!(),
         };
-        if self.prefix.is_none() && k.is_ascii_digit() && (k != b'0' || self.count != 0) {
+        // Home is a motion even after a count.
+        let digit = k.is_ascii_digit() && matches!(self.keys.last(), Some(Key::Byte(_)));
+        if self.prefix.is_none() && digit && (k != b'0' || self.count != 0) {
             self.count = self.count * 10 + usize::from(k - b'0');
             if self.count > MAX_COUNT {
                 return Err(TOO_LARGE);
@@ -271,339 +398,400 @@ impl Visual {
             return Ok(());
         }
         if let Some(prefix) = self.prefix.take() {
-            match (prefix, k) {
-                (b'g', b'g') | (b'[', b'[') | (b']', b']') => (),
-                (b'"', r) if r.is_ascii_alphanumeric() || r == b'"' => {
-                    self.register = Some(r);
-                    return Ok(());
-                }
-                (b'm', r) if r.is_ascii_lowercase() => {
-                    return self.editor.buffer.mark(r, self.pos.row, self.pos.col)
-                }
-                (b'\'' | 96, r) => {
-                    let (op, _) = self.take_count()?;
-                    let (row, col) = self.editor.buffer.marked(if r == 96 { b'\'' } else { r })?;
-                    self.context();
-                    let whole = prefix == b'\'';
-                    let p = self.clamp(
-                        Pos::new(row, if whole { first(self.line(row)) } else { col }),
-                        false,
-                    );
-                    return self.apply(op, p, whole, false);
-                }
-                (b'f' | b'F' | b't' | b'T', target) => {
-                    let (op, n) = self.take_count()?;
-                    self.find = Some((prefix, vec![target]));
-                    let (p, whole, inc) = self.find_char(prefix, &[target], n)?;
-                    return self.apply(op, p, whole, inc);
-                }
-                (b'z', b'0'..=b'9') => {
-                    self.zsize = self
-                        .zsize
-                        .saturating_mul(10)
-                        .saturating_add(usize::from(k - b'0'));
-                    self.prefix = Some(prefix);
-                    return Ok(());
-                }
-                (b'z', c) => {
-                    let (_, count) = self.take_count()?;
-                    if self.zsize != 0 {
-                        let size = std::mem::take(&mut self.zsize);
-                        self.ex(format!("set window={size}").as_bytes(), out)?;
-                        self.height = size.min(self.height.max(1));
-                    }
-                    return self.reposition(if key == Key::Enter { 13 } else { c }, count);
-                }
-                (b'@', reg) => {
-                    let (_, count) = self.take_count()?;
-                    let bytes = self.editor.macro_bytes(reg)?;
-                    self.keys.clear();
-                    self.expand(&bytes, count.max(1), out);
-                    return Ok(());
-                }
-                (b'r', c) => {
-                    let (_, count) = self.take_count()?;
-                    let mut end = self.pos;
-                    let line = self.line(end.row);
-                    for _ in 0..count.max(1) {
-                        if end.col >= line.len() {
-                            return Err("End of line");
-                        }
-                        end.col = next(line, end.col);
-                    }
-                    self.erase(self.pos, end)?;
-                    if key == Key::Enter {
-                        self.insert(b"\n")?;
-                    } else {
-                        self.insert(&vec![c; count.max(1)])?;
-                    }
-                    self.pos.col = prev(self.line(self.pos.row), self.pos.col);
-                    return Ok(());
-                }
-                (b'Z', b'Z') => return self.ex(b"x", out),
-                (b'Z', b'Q') => return self.ex(b"q!", out),
-                _ => return Err("Unknown command"),
+            let entered = matches!(self.keys.last(), Some(Key::Enter));
+            // An arrow stands for a command, and not for a character or a name.
+            if character.is_empty() && !entered && b"rfFtTm'`\"@q".contains(&prefix) {
+                return Err(NO_CHARACTER);
             }
-        } else if matches!(
-            k,
-            b'g' | b'Z'
-                | b'm'
-                | b'"'
-                | b'\''
-                | 96
-                | b'['
-                | b']'
-                | b'f'
-                | b'F'
-                | b't'
-                | b'T'
-                | b'z'
-                | b'@'
-                | b'r'
-        ) {
+            return self.prefixed(prefix, k, character, entered, out);
+        }
+        let selecting = self.anchor.is_some();
+        let object = matches!(k, b'i' | b'a') && (self.op.is_some() || selecting);
+        let replacing = k == b'r' && !selecting && self.op.is_none();
+        if object
+            || replacing
+            || matches!(k, b'g' | b'Z' | b'm' | b'"' | b'\'' | b'`' | b'[' | b']')
+            || matches!(k, b'f' | b'F' | b't' | b'T' | b'z')
+            || k == b'@' && self.op.is_none()
+            || k == b'r' && selecting
+        {
             self.prefix = Some(k);
             return Ok(());
         }
-        if !matches!(k, b'j' | b'k') {
-            self.goal = None
+        if k == b'q' && self.op.is_none() {
+            return self.record_macro();
         }
-        if matches!(k, b'/' | b'?') || (k == b':' && self.op.is_none()) {
+        let rotating = k == b'?' && matches!(self.op, Some((b'?', _)));
+        if matches!(k, b'/' | b'?') && !rotating || (k == b':' && self.op.is_none()) {
             if k == b':' {
-                self.count = 0;
-                self.anchor = None
+                let count = std::mem::take(&mut self.count);
+                let range = if selecting {
+                    self.unselect();
+                    "'<,'>".to_owned()
+                } else {
+                    match count {
+                        0 => String::new(),
+                        1 => ".".to_owned(),
+                        n => format!(".,.+{}", n - 1),
+                    }
+                };
+                self.prompt.edit(Key::Paste(range.into_bytes()));
             }
             self.asking = Some(k);
+            self.searched_from = self.top;
             return Ok(());
+        }
+        self.command((0, k), out)
+    }
+
+    /// The key after one that needs another.
+    fn prefixed(
+        &mut self,
+        prefix: u8,
+        k: u8,
+        character: &[u8],
+        entered: bool,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        match (prefix, k) {
+            (b'"', r) if r.is_ascii_alphanumeric() || b"\"-_/:.%#".contains(&r) => {
+                self.register = Some(r);
+                self.naming = true;
+                Ok(())
+            }
+            (b'm', r) if r.is_ascii_alphabetic() || matches!(r, b'\'' | b'`') => {
+                self.count = 0;
+                let r = if r == b'`' { b'\'' } else { r };
+                self.editor.buffer.mark(r, self.pos.row, self.pos.col)
+            }
+            (b'\'' | b'`', r) => self.go_to_mark(prefix, r),
+            (b'f' | b'F' | b't' | b'T', _) => {
+                let (op, n) = self.take_count()?;
+                let target = if entered { b"\r" } else { character };
+                self.find = Some((prefix, target.to_vec()));
+                let (p, shape) = self.find_char(prefix, target, n, false)?;
+                self.apply(op, p, shape, false)
+            }
+            (b'i' | b'a', _) => {
+                let (op, n) = self.take_count()?;
+                self.object(prefix == b'a', k, n, op)
+            }
+            (b'z', b'0'..=b'9') => {
+                self.zsize = self
+                    .zsize
+                    .saturating_mul(10)
+                    .saturating_add(usize::from(k - b'0'));
+                self.prefix = Some(prefix);
+                Ok(())
+            }
+            (b'z', _) => {
+                let (_, count) = self.take_count()?;
+                if self.zsize != 0 {
+                    let size = std::mem::take(&mut self.zsize);
+                    self.ex(format!("set window={size}").as_bytes(), out)?;
+                    self.height = size.min(self.height.max(1));
+                }
+                self.reposition(k, count)
+            }
+            (b'@', r) => {
+                let (_, count) = self.take_count()?;
+                let bytes = self.editor.macro_bytes(r)?;
+                self.keys.clear();
+                self.expand(&bytes, count.max(1), out);
+                if self.failed {
+                    // The message of the key that failed stays.
+                    self.keys.clear();
+                }
+                Ok(())
+            }
+            (b'q', r) if r.is_ascii_alphanumeric() || r == b'"' => {
+                self.recording = Some((r, Vec::new()));
+                Ok(())
+            }
+            (b'r', _) => self.replace_characters(character, entered),
+            (b'Z', b'Z') => self.ex(b"x", out),
+            (b'Z', b'Q') => self.ex(b"q!", out),
+            (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
+            _ => Err("Unknown command"),
+        }
+    }
+
+    fn go_to_mark(&mut self, prefix: u8, mark: u8) -> Result<()> {
+        let (op, _) = self.take_count()?;
+        let mark = if mark == b'`' { b'\'' } else { mark };
+        let (row, col) = match self.editor.buffer.marked(mark) {
+            // Without a jump before it, the context mark is the start of the text.
+            Err("Unset mark") if mark == b'\'' => (1, 0),
+            found => found?,
+        };
+        let lines = prefix == b'\'';
+        let col = if lines { first(self.line(row)) } else { col };
+        let p = self.clamp(Pos::new(row, col), false);
+        let shape = if lines {
+            Shape::Lines
+        } else {
+            Shape::Exclusive
+        };
+        let start = self.pos;
+        self.apply(op, p, shape, !lines)?;
+        if op.is_none() {
+            self.context(start);
+        }
+        Ok(())
+    }
+
+    /// q starts recording, and ends it.
+    fn record_macro(&mut self) -> Result<()> {
+        let Some((name, mut keys)) = self.recording.take() else {
+            self.prefix = Some(b'q');
+            return Ok(());
+        };
+        // The q that ends the recording is not a part of it.
+        keys.pop();
+        let lines = keys.split(|&b| b == b'\n').map(Text::from).collect();
+        self.editor
+            .buffer
+            .set_register(name, lines, bu_lines::RegisterShape::Chars);
+        Ok(())
+    }
+
+    fn answer(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        let kind = self.asking.unwrap_or(b':');
+        let empty = self.prompt.line().is_empty();
+        if matches!(key, Key::Escape | Key::Byte(3)) || key == Key::Backspace && empty {
+            self.prompt.clear();
+            self.top = self.searched_from;
+            self.reset();
+            return Ok(());
+        }
+        let mut line = None;
+        if character.len() > 1 {
+            self.prompt.edit(Key::Paste(character.to_vec()));
+        } else {
+            line = self.prompt.edit(key);
+        }
+        let Some(line) = line else {
+            return Ok(());
+        };
+        self.asking = None;
+        if kind == b'!' {
+            let (lo, hi) = self.filter.take().ok_or("Missing filter range")?;
+            self.editor.filter(lo, hi, &line, out)?;
+            self.pos = Pos::new(lo.min(self.end()), 0);
+            self.pos.col = first(self.line(self.pos.row));
+            self.goal = None;
+            return Ok(());
+        }
+        if kind == b':' {
+            return self.ex(&line, out);
+        }
+        let (op, n) = self.take_count()?;
+        let start = self.pos;
+        let (p, shape) = self.search_line(kind, &line, n.max(1))?;
+        self.apply(op, p, shape, true)?;
+        if op.is_none() {
+            self.context(start);
+        }
+        Ok(())
+    }
+
+    /// A command whose keys are all here. The first is 0 for a command of one key.
+    fn command(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
+        let k = keys.1;
+        self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
+        let selects = self.anchor.is_some() && matches!(k, b'v' | b'V' | 22);
+        if !selects && !matches!(k, b'j' | b'k' | 10 | 14 | 16) {
+            self.goal = None
+        }
+        if self.op.is_some() && keys.0 == 0 {
+            // The shape that an operator takes can be named before its motion.
+            self.force = match k {
+                b'v' => Some(Shape::Inclusive),
+                b'V' => Some(Shape::Lines),
+                22 => Some(Shape::Block),
+                _ => None,
+            }
+            .or(self.force);
+            if matches!(k, b'v' | b'V' | 22) {
+                return Ok(());
+            }
         }
         let (op, count) = self.take_count()?;
         let n = count.max(1);
-        if matches!(k, b';' | b',') {
+        if keys.0 == 0 && matches!(k, b';' | b',') {
             let (mut kind, target) = self.find.clone().ok_or("No previous find")?;
             if k == b',' {
                 kind ^= 0x20;
             } // ASCII case bit swaps the search direction
-            let (p, whole, inc) = self.find_char(kind, &target, n)?;
-            return self.apply(op, p, whole, inc);
+            let (p, shape) = self.find_char(kind, &target, n, true)?;
+            return self.apply(op, p, shape, false);
         }
-        if op == Some(k) {
-            return self.apply(
-                op,
-                Pos::new((self.pos.row + n - 1).min(self.end()), 0),
-                true,
-                false,
-            );
+        // An operator typed twice takes lines: dd, and gUU or gUgU.
+        let cased = matches!(k, b'u' | b'U' | b'~' | b'?');
+        if op == Some(k) && (keys.0 == 0 || keys.0 == b'g' && cased) {
+            if n > 1 && self.pos.row == self.end() {
+                return Err("No more lines");
+            }
+            let row = (self.pos.row + n - 1).min(self.end());
+            let col = match k {
+                b'y' => self.pos.col,
+                _ => first(self.line(row)),
+            };
+            return self.apply(op, Pos::new(row, col), Shape::Lines, false);
         }
         if op.is_none() {
-            match k {
-                b'v' | b'V' => {
-                    let whole = k == b'V';
-                    self.anchor = match self.anchor {
-                        Some((_, old)) if old == whole => None,
-                        Some((start, _)) => Some((start, whole)),
-                        None => Some((self.pos, whole)),
-                    };
+            if self.anchor.is_some() {
+                if self.selection_command(keys, count)? {
                     return Ok(());
                 }
-                b'd' | b'y' | b'c' | b'x' | b'p' | b'P' if self.anchor.is_some() => {
-                    let (base, whole) = self.anchor.take().unwrap();
-                    let end = self.pos;
-                    self.pos = base;
-                    let action = if k == b'x' { b'd' } else { k };
-                    // Save the size, independent of the original selection direction.
-                    self.keys.clear();
-                    let (a, b) = (base.min(end), base.max(end));
-                    let putting = matches!(action, b'p' | b'P');
-                    if whole && putting {
-                        self.keys.push(Key::Byte(b'V'));
-                        if b.row > a.row {
-                            self.record(b.row - a.row, b'j')
-                        }
-                        self.keys.push(Key::Byte(action));
-                    } else if whole {
-                        self.record(b.row - a.row + 1, action);
-                        self.keys.push(Key::Byte(action))
-                    } else {
-                        self.keys.push(Key::Byte(b'v'));
-                        if b.row != a.row {
-                            self.record(b.row - a.row, b'j');
-                            self.keys.push(Key::Byte(b'0'))
-                        }
-                        let start = if a.row == b.row { a.col } else { 0 };
-                        let size = self.line(b.row)[start..b.col].units().count();
-                        if size > 0 {
-                            self.record(size, b'l')
-                        }
-                        self.keys.push(Key::Byte(action))
-                    }
-                    if putting {
-                        let (saved, _) = self
-                            .editor
-                            .buffer
-                            .register(self.register.unwrap_or(b'"'))
-                            .ok_or("Nothing to put")?;
-                        let saved = saved.to_vec();
-                        self.apply(Some(b'd'), end, whole, true)?;
-                        if whole {
-                            self.editor.buffer.edit(a.row - 1, 0, saved)?;
-                            self.pos = Pos::new(a.row, first(self.line(a.row)));
-                        } else {
-                            self.insert(&saved.join(&b'\n'))?;
-                            self.pos.col = prev(self.line(self.pos.row), self.pos.col);
-                        }
-                        return Ok(());
-                    }
-                    return self.apply(Some(action), end, whole, true);
-                }
-                b'd' | b'y' | b'c' | b'!' | b'<' | b'>' => {
-                    self.op = Some((k, count));
-                    return Ok(());
-                }
-                b'D' | b'C' | b'Y' | b'S' => {
-                    let line = matches!(k, b'Y' | b'S');
-                    let row = (self.pos.row + n - 1).min(self.end());
-                    let action = match k {
-                        b'Y' => b'y',
-                        b'D' => b'd',
-                        _ => b'c',
-                    };
-                    return self.apply(
-                        Some(action),
-                        Pos::new(row, self.line(row).len()),
-                        line,
-                        false,
-                    );
-                }
-                b'x' | b'X' | b's' => {
-                    let (p, _, _) = self.motion(if k == b'X' { b'h' } else { b'l' }, n, None)?;
-                    return self.apply(Some(if k == b's' { b'c' } else { b'd' }), p, false, false);
-                }
-                b'o' if self.anchor.is_some() => {
-                    let (anchor, _) = self.anchor.as_mut().unwrap();
-                    std::mem::swap(anchor, &mut self.pos);
-                    return Ok(());
-                }
-                b'i' | b'a' | b'A' | b'I' | b'o' | b'O' => {
-                    let line = self.line(self.pos.row);
-                    match k {
-                        b'o' | b'O' => self.open_line(k == b'o')?,
-                        b'a' => self.pos.col = next(line, self.pos.col),
-                        b'A' => self.pos.col = line.len(),
-                        b'I' => self.pos.col = first(line),
-                        _ => (),
-                    }
-                    self.begin(n, matches!(k, b'o' | b'O'));
-                    return Ok(());
-                }
-                b'p' | b'P' => return self.put(k == b'p', n),
-                b'u' | 18 => {
-                    self.anchor = None;
-                    for _ in 0..n {
-                        let result = if k == b'u' {
-                            self.editor.buffer.undo()
-                        } else {
-                            self.editor.buffer.redo()
-                        };
-                        self.sync();
-                        result?;
-                    }
-                    return Ok(());
-                }
-                b'.' => return self.repeat(count, out),
-                b'Q' => {
-                    self.line_mode = true;
-                    return Ok(());
-                }
-                b'&' => return self.ex(b"&", out),
-                b'R' => {
-                    self.begin(n, false);
-                    self.replace = true;
-                    return Ok(());
-                }
-                b'J' => {
-                    let row = self.pos.row;
-                    let col = self.line(row).len();
-                    let hi = (row + n.max(2) - 1).min(self.end());
-                    if hi == row {
-                        return Err("No more lines");
-                    }
-                    self.ex(format!("{row},{hi}join").as_bytes(), out)?;
-                    self.pos = Pos::new(row, col);
-                    return Ok(());
-                }
-                b'U' => {
-                    let (_, text) = self.original.clone().ok_or("No previous line")?;
-                    if self.line(self.pos.row) != text.as_ref() {
-                        self.editor.buffer.edit(self.pos.row - 1, 1, vec![text])?;
-                    }
-                    self.sync();
-                    return Ok(());
-                }
-                b'~' => {
-                    let p = self.pos;
-                    let line = self.line(p.row);
-                    let mut col = p.col;
-                    for _ in 0..n {
-                        col = next(line, col);
-                        if col == line.len() {
-                            break;
-                        }
-                    }
-                    let mut bytes = line.to_vec();
-                    for b in &mut bytes[p.col..col] {
-                        if b.is_ascii_alphabetic() {
-                            *b ^= 0x20;
-                        }
-                    }
-                    self.editor.buffer.edit(p.row - 1, 1, vec![bytes.into()])?;
-                    self.pos.col = col;
-                    return Ok(());
-                }
-                7 => {
-                    self.message = self.editor.current_name().to_vec();
-                    self.message.extend_from_slice(
-                        format!(" line {} of {}", self.pos.row, self.end()).as_bytes(),
-                    );
-                    return Ok(());
-                }
-                12 => {
-                    self.redraw = true;
-                    return Ok(());
-                }
-                30 => return self.ex(b"e #", out),
-                29 => {
-                    let line = self.line(self.pos.row);
-                    let mut start = self.pos.col;
-                    let mut end = start;
-                    while start > 0 && word(line[start - 1]) {
-                        start -= 1;
-                    }
-                    while end < line.len() && word(line[end]) {
-                        end += 1;
-                    }
-                    let tag = line[start..end].to_vec();
-                    self.editor.tag(&tag, false)?;
-                    self.sync();
-                    return Ok(());
-                }
-                _ => (),
+            } else if self.normal_command(keys, count, out)? {
+                return Ok(());
             }
         }
-        let (p, whole, inclusive) = self.motion(k, count, op)?;
-        if matches!(
-            k,
-            b'G' | b'g' | b'[' | b']' | b'{' | b'}' | b'(' | b')' | b'%' | b'n' | b'N'
-        ) {
-            self.context();
+        let start = self.pos;
+        let (p, shape) = self.motion(keys, count, op)?;
+        // Vim's help, quote1: these motions always fill the numbered registers.
+        let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
+        self.apply(op, p, shape, numbered)?;
+        if op.is_none()
+            && (matches!(
+                keys,
+                (0, b'G' | b'n' | b'N' | b'*' | b'#' | b'H' | b'M' | b'L')
+            ) || matches!(keys, (0, b'%' | b'(' | b')' | b'{' | b'}'))
+                || matches!(keys, (b'[' | b']', _) | (b'g', b'g' | b'*' | b'#' | b'o')))
+        {
+            self.context(start);
         }
-        self.apply(op, p, whole, inclusive)
+        Ok(())
     }
-    fn record(&mut self, n: usize, key: u8) {
-        if n > 1 {
-            self.keys.extend(n.to_string().bytes().map(Key::Byte))
+
+    /// The commands of command mode that are not motions. Returns whether this was one.
+    fn normal_command(
+        &mut self,
+        keys: Keys,
+        count: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<bool> {
+        let n = count.max(1);
+        let k = keys.1;
+        match keys {
+            (0, b'v' | b'V' | 22) => {
+                let shape = match k {
+                    b'v' => Shape::Inclusive,
+                    b'V' => Shape::Lines,
+                    _ => Shape::Block,
+                };
+                self.anchor = Some((self.pos, shape));
+            }
+            (b'g', b'v') => self.select_again()?,
+            (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>') | (b'g', b'u' | b'U' | b'~' | b'?') => {
+                self.op = Some((k, count));
+            }
+            (0, b'D' | b'C') => {
+                let op = Some(k.to_ascii_lowercase());
+                if k == b'D' && n == 1 && self.line(self.pos.row).is_empty() {
+                    if !self.repeating {
+                        self.last = Change {
+                            keys: vec![Key::Byte(k)],
+                            size: None,
+                        };
+                    }
+                    return Ok(true);
+                }
+                let (p, shape) = self.motion((0, b'$'), n, op)?;
+                self.apply(op, p, shape, false)?;
+            }
+            (0, b'Y' | b'S') if n > 1 && self.pos.row == self.end() => {
+                return Err("No more lines");
+            }
+            (0, b'Y' | b'S') => {
+                let row = (self.pos.row + n - 1).min(self.end());
+                let op = if k == b'Y' { b'y' } else { b'c' };
+                self.apply(Some(op), Pos::new(row, self.pos.col), Shape::Lines, false)?;
+            }
+            (0, b'x' | b's' | b'X') => {
+                let op = if k == b's' { b'c' } else { b'd' };
+                let back = k == b'X';
+                if back && self.pos.col == 0 {
+                    return Err("No character");
+                }
+                if op == b'd' && self.line(self.pos.row).is_empty() {
+                    self.editor.buffer.touch(self.pos.row);
+                    return Ok(true);
+                }
+                let (p, shape) = self.motion((0, if back { b'h' } else { b'l' }), n, Some(op))?;
+                self.apply(Some(op), p, shape, false)?;
+            }
+            (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R') | (b'g', b'i' | b'I') => {
+                self.insert_command(keys, n)?;
+            }
+            (0 | b'g', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
+            (0, b'u' | 18) => {
+                for _ in 0..n {
+                    self.travel(k == b'u')?;
+                }
+                self.keys.clear();
+            }
+            (0, b'.') => self.repeat(count, out)?,
+            (0, b'Q') => self.line_mode = true,
+            (0, b'&') => self.ex(b"&", out)?,
+            (0 | b'g', b'J') => {
+                let hi = self.pos.row + n.max(2) - 1;
+                self.join(self.pos.row, hi, keys.0 == b'g')?;
+            }
+            (0, b'U') => {
+                // The last line that changed, from wherever the cursor is.
+                let saved = self.changed_line().or(self.original.as_ref()).cloned();
+                let (id, text, col) = saved.ok_or("No line to restore")?;
+                let row = self.editor.buffer.position(id).ok_or("The line is gone")?;
+                let now = Text::from(self.line(row));
+                self.original = None;
+                self.watched = Some((id, now, self.pos.col));
+                self.pos = Pos::new(row, col);
+                self.editor.buffer.edit(row - 1, 1, vec![text])?;
+            }
+            (0, b'~') => {
+                let line = self.line(self.pos.row);
+                if line.is_empty() {
+                    return Err("No character");
+                }
+                let mut end = self.pos;
+                for _ in 0..n.min(line.len()) {
+                    end.col = next(line, end.col);
+                }
+                self.change_case(self.pos, end, b'~')?;
+                self.editor.buffer.touch(self.pos.row);
+                self.pos = end;
+            }
+            (0, 1 | 24) => self.add(n, k == 24)?,
+            (0, 7) => {
+                self.message = self.editor.current_name().to_vec();
+                self.message.extend_from_slice(
+                    format!(" line {} of {}", self.pos.row, self.end()).as_bytes(),
+                );
+            }
+            (0, 12) => self.redraw = true,
+            (0, 30) => self.ex(b"e #", out)?,
+            (0, 29) => {
+                let line = self.line(self.pos.row);
+                let mut start = self.pos.col;
+                let mut end = start;
+                while start > 0 && word(line[start - 1]) {
+                    start -= 1;
+                }
+                while end < line.len() && word(line[end]) {
+                    end += 1;
+                }
+                let tag = line[start..end].to_vec();
+                self.editor.tag(&tag, false)?;
+                self.sync();
+            }
+            _ => return Ok(false),
         }
-        self.keys.push(Key::Byte(key))
+        Ok(true)
     }
-    fn take_count(&mut self) -> Result<(Option<u8>, usize)> {
+
+    pub(crate) fn take_count(&mut self) -> Result<(Option<u8>, usize)> {
         let mut count = std::mem::take(&mut self.count);
         let op = self.op.take();
         if let Some((_, before)) = op {
@@ -616,345 +804,285 @@ impl Visual {
         }
         Ok((op.map(|p| p.0), count))
     }
+
+    /// Remember that the keys so far changed a selection of this size.
+    pub(crate) fn changed_selection(&mut self, size: Size, typed: Vec<Key>) {
+        // The keys that made the selection are not a part of the change.
+        let register = self.register.map(|r| [Key::Byte(b'"'), Key::Byte(r)]);
+        self.keys = register.into_iter().flatten().chain(typed).collect();
+        self.size = Some(size);
+    }
+
     fn repeat(&mut self, n: usize, out: &mut dyn io::Write) -> Result<()> {
-        if self.last.is_empty() {
+        let Change { mut keys, size } = self.last.clone();
+        if keys.is_empty() {
             return Err("No previous change");
         }
-        let mut keys = self.last.clone();
-        self.reset();
-        if n > 0 {
-            let digits = keys
-                .iter()
-                .take_while(|k| matches!(k, Key::Byte(b'0'..=b'9')))
-                .count();
-            // POSIX vi Repeat replaces both counts. Keep the 0 motion.
-            if matches!(keys.get(digits), Some(Key::Byte(b'd' | b'c' | b'y'))) {
-                let start = digits + 1;
-                if matches!(keys.get(start), Some(Key::Byte(b'1'..=b'9'))) {
-                    let len = keys[start..]
-                        .iter()
-                        .take_while(|k| matches!(k, Key::Byte(b'0'..=b'9')))
-                        .count();
-                    keys.drain(start..start + len);
-                }
-            }
-            keys.splice(..digits, n.to_string().bytes().map(Key::Byte));
+        self.keys.clear();
+        if let [Key::Byte(b'"'), Key::Byte(r @ b'1'..=b'8'), ..] = &mut keys[..] {
+            // "1pu.u. puts each older deletion in turn.
+            *r += 1;
+            self.last.keys.clone_from(&keys);
         }
+        if n > 0 && size.is_none() {
+            let digits = |keys: &[Key]| {
+                let digit = |k: &&Key| matches!(k, Key::Byte(b'0'..=b'9'));
+                keys.iter().take_while(digit).count()
+            };
+            let at = if keys[0] == Key::Byte(b'"') { 2 } else { 0 };
+            keys.drain(at..at + digits(&keys[at..]));
+            // POSIX vi Repeat replaces both counts. Keep the 0 motion.
+            let op = match &keys[at..] {
+                [Key::Byte(b'd' | b'c' | b'<' | b'>' | b'!'), ..] => 1,
+                [Key::Byte(b'g'), Key::Byte(b'u' | b'U' | b'~' | b'?'), ..] => 2,
+                _ => 0,
+            };
+            if op > 0 && matches!(keys.get(at + op), Some(Key::Byte(b'1'..=b'9'))) {
+                let start = at + op;
+                keys.drain(start..start + digits(&keys[start..]));
+            }
+            keys.splice(at..at, n.to_string().bytes().map(Key::Byte));
+            self.last.keys.clone_from(&keys);
+        }
+        if let Some(size) = size {
+            self.select_size(size);
+        }
+        self.repeating = true;
         for k in keys {
-            self.key(k, out);
-            if !self.message.is_empty() {
+            self.raw_key(k, out);
+            if self.failed {
                 break;
             }
         }
+        self.repeating = false;
+        self.sized = None;
         Ok(())
     }
-    fn ex(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
+
+    /// Undo a change, or redo it, and go to where it was.
+    fn travel(&mut self, back: bool) -> Result<()> {
+        let (row, col) = if back {
+            self.editor.buffer.undo()?
+        } else {
+            self.editor.buffer.redo()?
+        };
+        let there = row.clamp(1, self.end());
+        let col = col.filter(|_| there == row);
+        self.pos = Pos::new(there, col.unwrap_or_else(|| first(self.line(there))));
+        self.goal = None;
+        Ok(())
+    }
+
+    pub(crate) fn ex(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         self.editor.buffer.focus(self.pos.row);
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
+        let line = line.trim_ascii_start();
+        let line = &line[line.iter().take_while(|&&b| b == b':').count()..];
+        self.editor.remember_command(line);
+        let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
+        let name = &line[line.iter().take_while(|b| range(b)).count()..];
+        let substitute = name.first() == Some(&b'&')
+            || name
+                .strip_prefix(b"s")
+                .is_some_and(|rest| !word(*rest.first().unwrap_or(&b'/')));
+        self.editor.buffer.place_there(substitute);
         match line.trim_ascii() {
-            b"u" | b"un" | b"undo" => {
-                self.editor.buffer.undo()?;
-                self.sync();
-                return Ok(());
-            }
-            b"red" | b"redo" => {
-                self.editor.buffer.redo()?;
-                self.sync();
+            b"u" | b"un" | b"undo" => return self.travel(true),
+            b"red" | b"redo" => return self.travel(false),
+            b"noh" | b"nohl" | b"nohlsearch" => {
+                self.unlit = true;
                 return Ok(());
             }
             _ => (),
         }
-        let old = self.editor.buffer.current();
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let name = self.editor.current_name().to_vec();
         let result = self.editor.command(line, &mut io::empty(), out);
+        let note = self.editor.take_note();
+        if result.is_ok() && !note.is_empty() {
+            self.message = note.into_bytes();
+        }
+        // A command with an address goes to its line, and so does a substitution that only
+        // counts. One that changes something does so in any case.
+        let flags = line.rsplit(|b| !word(*b)).next().unwrap_or_default();
+        let moves = if substitute {
+            flags.contains(&b'n')
+        } else {
+            !line.is_empty() && !line[0].is_ascii_alphabetic()
+        };
         if name != self.editor.current_name() || line.starts_with(b"e") {
             self.original = None;
+            self.watched = None;
             self.top = 1;
             self.sync();
-        } else if old != self.editor.buffer.current() {
+        } else if result.is_ok() && moves
+            || old != (self.editor.buffer.current(), self.editor.buffer.revision())
+        {
             self.sync()
         }
         self.editor.take_visual();
         result
     }
-    fn begin(&mut self, copies: usize, open: bool) {
-        self.anchor = None;
-        self.insertion = self.pos;
-        self.skip_blank = false;
-        self.replace = false;
-        self.inserting = true;
-        self.start = self.keys.len();
-        self.copies = copies;
-        self.open = open;
+
+    /// Remember where a jump came from, for '' and ``.
+    pub(crate) fn context(&mut self, from: Pos) {
+        if from != self.pos {
+            let _ = self.editor.buffer.mark(b'\'', from.row, from.col);
+        }
     }
-    fn open_line(&mut self, below: bool) -> Result<()> {
-        let at = (self.pos.row - usize::from(!below)).min(self.editor.buffer.len());
-        let indent = self.indent();
-        self.pos = Pos::new(at + 1, indent.len());
-        self.editor.buffer.edit(at, 0, vec![indent.into()])?;
+
+    /// Ctrl-A and Ctrl-X add to the number at or after the cursor.
+    fn add(&mut self, n: usize, subtract: bool) -> Result<()> {
+        let row = self.pos.row;
+        let line = self.line(row);
+        let number = Number::find(line, self.pos.col).ok_or("No number")?;
+        let text = number.add(line, n, subtract);
+        let end = number.start + text.len();
+        let bytes = [&line[..number.start], text.as_slice(), &line[number.end..]].concat();
+        self.editor.buffer.edit(row - 1, 1, vec![bytes.into()])?;
+        self.pos.col = prev(self.line(row), end);
         Ok(())
     }
-    fn context(&mut self) {
-        let _ = self.editor.buffer.mark(b'\'', self.pos.row, self.pos.col);
-    }
-    fn indent(&self) -> Vec<u8> {
-        if !self.editor.flag("autoindent") {
-            return vec![];
+}
+
+/// A number in a line: decimal, or hexadecimal or binary after 0x or 0b, as Vim's option
+/// nrformats has it by default.
+struct Number {
+    start: usize,
+    end: usize,
+    radix: u32,
+}
+
+impl Number {
+    fn find(line: &[u8], col: usize) -> Option<Self> {
+        let digits = |from: usize, radix: u32| {
+            from + line[from..]
+                .iter()
+                .take_while(|&&b| char::from(b).is_digit(radix))
+                .count()
+        };
+        let mut at = 0;
+        while at < line.len() {
+            let radix = match &line[at..] {
+                [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => 16,
+                [b'0', b'b' | b'B', b'0' | b'1', ..] => 2,
+                [d, ..] if d.is_ascii_digit() => 10,
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            };
+            let end = digits(at + if radix == 10 { 0 } else { 2 }, radix);
+            if end > col {
+                let minus = radix == 10 && at > 0 && line[at - 1] == b'-';
+                return Some(Self {
+                    start: at - usize::from(minus),
+                    end,
+                    radix,
+                });
+            }
+            at = end;
         }
-        self.line(self.pos.row)
-            .iter()
-            .copied()
-            .take_while(|b| matches!(b, b' ' | b'\t'))
-            .collect()
+        None
     }
-    fn abbreviate(&mut self) -> Result<()> {
-        let p = self.pos;
-        let line = self.line(p.row);
-        let mut start = p.col;
-        while start > 0 && word(line[start - 1]) {
-            start -= 1;
+
+    fn add(&self, line: &[u8], n: usize, subtract: bool) -> Vec<u8> {
+        let text = String::from_utf8_lossy(&line[self.start..self.end]).into_owned();
+        let n = n as u64;
+        if self.radix != 10 {
+            let (mark, digits) = text.split_at(2);
+            let value = u64::from_str_radix(digits, self.radix).unwrap_or(u64::MAX);
+            let value = if subtract {
+                value.wrapping_sub(n)
+            } else {
+                value.wrapping_add(n)
+            };
+            let width = digits.len();
+            let upper = digits.bytes().rev().find(u8::is_ascii_alphabetic);
+            let digits = match (self.radix, upper.is_some_and(|b| b.is_ascii_uppercase())) {
+                (2, _) => format!("{value:0width$b}"),
+                (_, true) => format!("{value:0width$X}"),
+                _ => format!("{value:0width$x}"),
+            };
+            return [mark.as_bytes(), digits.as_bytes()].concat();
         }
-        if let Some(value) = self.editor.abbreviation(&line[start..p.col]) {
-            self.erase(Pos::new(p.row, start), p)?;
-            self.insert(&value)?;
-        }
-        Ok(())
-    }
-    fn input_start(&self) -> usize {
-        if self.pos.row == self.insertion.row {
-            self.insertion.col.min(self.pos.col)
+        let value: i128 = text.parse().unwrap_or(i128::from(i64::MAX));
+        let n = i128::from(n);
+        let value = if subtract { value - n } else { value + n };
+        // Leading zeros stay.
+        let digits = text.trim_start_matches('-');
+        let width = if digits.len() > 1 && digits.starts_with('0') {
+            digits.len()
         } else {
             0
-        }
-    }
-    fn wrap_input(&mut self) -> Result<()> {
-        let wm = self.editor.num("wrapmargin");
-        if wm == 0 || self.cols == 0 {
-            return Ok(());
-        }
-        let p = self.pos;
-        let line = self.line(p.row);
-        if self.columns().column(line, p.col) <= self.cols.saturating_sub(wm) {
-            return Ok(());
-        }
-        let start = self.input_start();
-        let Some(last) = line[start..p.col]
-            .iter()
-            .rposition(|b| matches!(b, b' ' | b'\t'))
-        else {
-            return Ok(());
         };
-        let mut split = start + last;
-        while split > start && matches!(line[split - 1], b' ' | b'\t') {
-            split -= 1;
-        }
-        let word = &line[start + last + 1..p.col];
-        let data = [b"\n", self.indent().as_slice(), word].concat();
-        self.skip_blank = word.is_empty();
-        self.erase(Pos::new(p.row, split), p)?;
-        self.insert(&data)
+        let sign = if value < 0 { "-" } else { "" };
+        format!("{sign}{:0width$}", value.unsigned_abs()).into_bytes()
     }
-    fn type_key(&mut self, key: Key) -> Result<()> {
-        if std::mem::take(&mut self.skip_blank) && key == Key::Byte(b' ') {
-            return Ok(());
+}
+
+/// A special key in a recorded macro: the byte 0x80 and the key's terminfo capability, the
+/// form in which Vim's registers show one.
+const SPECIAL: &[(Key, &[u8; 2])] = &[
+    (Key::Up, b"ku"),
+    (Key::Down, b"kd"),
+    (Key::Left, b"kl"),
+    (Key::Right, b"kr"),
+    (Key::Home, b"kh"),
+    (Key::End, b"@7"),
+    (Key::Delete, b"kD"),
+    (Key::Insert, b"kI"),
+    (Key::PageUp, b"kP"),
+    (Key::PageDown, b"kN"),
+    (Key::Backspace, b"kb"),
+];
+const PASTE: &[u8] = b"\x80PS";
+const PASTED: &[u8] = b"\x80PE";
+
+fn encode(key: &Key, bytes: &mut Vec<u8>) {
+    match key {
+        Key::Byte(b) => bytes.push(*b),
+        Key::Escape => bytes.push(ESCAPE),
+        Key::Enter => bytes.push(b'\r'),
+        Key::Paste(data) => {
+            // Text with the end mark in it is two pastes, so that none of it is keys.
+            let mut rest = &data[..];
+            while let Some(at) = rest.windows(PASTED.len()).position(|w| w == PASTED) {
+                let (piece, after) = rest.split_at(at + 1);
+                bytes.extend([PASTE, piece, PASTED].concat());
+                rest = after;
+            }
+            bytes.extend([PASTE, rest, PASTED].concat());
         }
-        let p = self.pos;
-        let line = self.line(p.row);
-        match key {
-            Key::Byte(22) => self.quoted = true,
-            Key::Byte(21) if p.col > self.input_start() => {
-                self.erase(Pos::new(p.row, self.input_start()), p)?
+        _ => {
+            if let Some((_, name)) = SPECIAL.iter().find(|(special, _)| special == key) {
+                bytes.push(0x80);
+                bytes.extend(*name);
             }
-            Key::Byte(21) => (),
-            Key::Byte(23) if p.col <= self.input_start() => (),
-            Key::Byte(23) => {
-                let mut col = p.col;
-                while col > self.input_start() && line[col - 1].is_ascii_whitespace() {
-                    col -= 1;
-                }
-                while col > self.input_start() && !line[col - 1].is_ascii_whitespace() {
-                    col -= 1;
-                }
-                self.erase(Pos::new(p.row, col), p)?;
-            }
-            Key::Byte(b @ (4 | 20)) => {
-                let old = line.len() - line.trim_ascii_start().len();
-                let indent = self.editor.indentation(line, b == 20);
-                let new = indent.len();
-                let text = [indent.as_slice(), &line[old..]].concat();
-                self.editor.buffer.edit(p.row - 1, 1, vec![text.into()])?;
-                self.pos.col = p.col.saturating_sub(old) + new;
-            }
-            Key::Byte(b) => {
-                if !word(b) {
-                    self.abbreviate()?;
-                }
-                let p = self.pos;
-                if self.replace && p.col < self.line(p.row).len() {
-                    self.erase(p, Pos::new(p.row, next(self.line(p.row), p.col)))?;
-                }
-                if !self.editor.flag("beautify") || !b.is_ascii_control() || b == b'\t' {
-                    self.insert(&[b])?;
-                    self.wrap_input()?;
-                    if matches!(b, b')' | b'}') && self.editor.flag("showmatch") {
-                        let after = self.pos;
-                        self.pos.col = prev(self.line(after.row), after.col);
-                        self.show_match = self.motion(b'%', 0, None).ok().map(|m| m.0);
-                        self.pos = after;
-                    }
-                }
-            }
-            Key::Enter => {
-                self.abbreviate()?;
-                self.insert(&[b"\n", self.indent().as_slice()].concat())?;
-            }
-            Key::Paste(data) => self.insert(&data)?,
-            Key::Backspace if p.col > 0 => self.erase(Pos::new(p.row, prev(line, p.col)), p)?,
-            Key::Backspace if p.row > 1 => {
-                self.erase(Pos::new(p.row - 1, self.line(p.row - 1).len()), p)?
-            }
-            Key::Delete if p.col < line.len() => {
-                self.erase(p, Pos::new(p.row, next(line, p.col)))?
-            }
-            Key::Delete if p.row < self.end() => self.erase(p, Pos::new(p.row + 1, 0))?,
-            Key::Left => self.pos.col = prev(line, p.col),
-            Key::Right => self.pos.col = next(line, p.col),
-            Key::Home => self.pos.col = 0,
-            Key::End => self.pos.col = line.len(),
-            Key::Up => self.pos.row = p.row.saturating_sub(1).max(1),
-            Key::Down => self.pos.row = (p.row + 1).min(self.end()),
-            _ => (),
         }
-        self.pos = self.clamp(self.pos, true);
-        Ok(())
     }
-    fn insert(&mut self, data: &[u8]) -> Result<()> {
-        if data.is_empty() {
-            return Ok(());
+}
+
+fn decode(bytes: &mut &[u8]) -> Option<Key> {
+    if let Some(rest) = bytes.strip_prefix(PASTE) {
+        if let Some(end) = rest.windows(PASTED.len()).position(|w| w == PASTED) {
+            *bytes = &rest[end + PASTED.len()..];
+            return Some(Key::Paste(rest[..end].to_vec()));
         }
-        let Pos { row, col } = self.pos;
-        let line = self.line(row);
-        let mut bytes = line[..col].to_vec();
-        bytes.extend_from_slice(data);
-        let end = bytes.rsplit(|&b| b == b'\n').next().unwrap().len();
-        bytes.extend_from_slice(&line[col..]);
-        let lines: Vec<Text> = bytes.split(|&b| b == b'\n').map(Rc::from).collect();
-        self.pos = Pos::new(row + lines.len() - 1, end);
-        self.editor
-            .buffer
-            .edit(row - 1, usize::from(!self.editor.buffer.is_empty()), lines)
     }
-    fn erase(&mut self, a: Pos, b: Pos) -> Result<()> {
-        let line = [&self.line(a.row)[..a.col], &self.line(b.row)[b.col..]].concat();
-        self.editor
-            .buffer
-            .edit(a.row - 1, b.row - a.row + 1, vec![line.into()])?;
-        self.pos = a;
-        Ok(())
+    if let [0x80, a, b, rest @ ..] = bytes {
+        if let Some((key, _)) = SPECIAL.iter().find(|(_, name)| **name == [*a, *b]) {
+            *bytes = rest;
+            return Some(key.clone());
+        }
     }
-    fn apply(&mut self, op: Option<u8>, dest: Pos, whole: bool, inclusive: bool) -> Result<()> {
-        let Some(action) = op else {
-            self.pos = dest;
-            return Ok(());
-        };
-        if self.editor.buffer.is_empty() {
-            return Err("Empty buffer");
-        }
-        let a = self.pos.min(dest);
-        let mut b = self.pos.max(dest);
-        if action == b'!' {
-            self.filter = Some((a.row, b.row));
-            self.asking = Some(b'!');
-            return Ok(());
-        }
-        if matches!(action, b'<' | b'>') {
-            self.editor.shift(a.row, b.row, action == b'>')?;
-            self.pos = Pos::new(a.row, first(self.line(a.row)));
-            return Ok(());
-        }
-        if !whole && inclusive {
-            b.col = next(self.line(b.row), b.col)
-        }
-        if !whole && a == b {
-            return Err("Empty motion");
-        }
-        let mut text = Vec::new();
-        for r in a.row..=b.row {
-            let line = self.line(r);
-            let lo = if !whole && r == a.row { a.col } else { 0 };
-            let hi = if !whole && r == b.row {
-                b.col
-            } else {
-                line.len()
-            };
-            text.push(Text::from(&line[lo..hi]));
-        }
-        self.editor
-            .buffer
-            .store(self.register.unwrap_or(b'"'), text, !whole, action != b'y');
-        self.anchor = None;
-        self.pos = a;
-        let count = b.row - a.row + 1;
-        if self.expansion == 0
-            && count
-                >= self
-                    .editor
-                    .num("report")
-                    .saturating_add(usize::from(action == b'y'))
-        {
-            self.message = format!(
-                "{count} lines {}",
-                if action == b'y' { "yanked" } else { "changed" }
-            )
-            .into_bytes();
-        }
-        if action == b'y' {
-            return Ok(());
-        }
-        if whole {
-            let lines = if action == b'c' {
-                vec![Rc::from(&b""[..])]
-            } else {
-                vec![]
-            };
-            self.editor
-                .buffer
-                .edit(a.row - 1, b.row - a.row + 1, lines)?;
-            self.sync();
-        } else {
-            self.erase(a, b)?
-        }
-        if action == b'c' {
-            self.begin(1, false)
-        }
-        Ok(())
-    }
-    fn put(&mut self, after: bool, n: usize) -> Result<()> {
-        let (data, chars) = self
-            .editor
-            .buffer
-            .register(self.register.unwrap_or(b'"'))
-            .ok_or("Nothing to put")?;
-        if chars {
-            let bytes = data.join(&b'\n');
-            if after {
-                self.pos.col = next(self.line(self.pos.row), self.pos.col)
-            }
-            let start = self.pos;
-            self.insert(&bytes.repeat(n))?;
-            if self.pos.row != start.row {
-                self.pos = start
-            } else {
-                self.pos.col = prev(self.line(self.pos.row), self.pos.col)
-            }
-        } else {
-            let at = (self.pos.row - usize::from(!after)).min(self.editor.buffer.len());
-            let lines = (0..n).flat_map(|_| data.iter().cloned()).collect();
-            self.editor.buffer.edit(at, 0, lines)?;
-            self.pos = Pos::new(at + 1, first(self.line(at + 1)));
-        }
-        self.anchor = None;
-        Ok(())
-    }
+    let (&b, rest) = bytes.split_first()?;
+    *bytes = rest;
+    Some(match b {
+        ESCAPE => Key::Escape,
+        10 | 13 => Key::Enter,
+        8 | 127 => Key::Backspace,
+        _ => Key::Byte(b),
+    })
 }

@@ -3,6 +3,10 @@
 use super::{layout::Style, Device, Font, Settings};
 use std::{collections::BTreeMap, rc::Rc};
 
+/// The columns of the longest row. Text past them is left out, as grotty(1)
+/// does.
+pub(crate) const COLUMNS: i64 = 32767;
+
 #[derive(Clone, Debug)]
 pub(crate) struct Cell {
     pub row: i64,

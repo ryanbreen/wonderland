@@ -1,0 +1,2 @@
+{prog}: --continue-at and --remote-header-name cannot be combined
+{prog}: try 'curl --help' or 'curl --manual' for more information

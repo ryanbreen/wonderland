@@ -66,7 +66,7 @@ or autogroup to renice with Ctrl-R.
 
 ## Snapshot input
 
-For offline inspection set `BREENIX_TOP_SNAPSHOTS` to a directory containing
+For offline inspection set `TOP_SNAPSHOTS` to a directory containing
 numbered filesystem roots. Each contains proc and optionally etc/passwd and
 etc/group. Root 0 supplies the baseline, root 1 the first frame, and so on.
 Use -n to stop at the last available frame. The clock uses btime plus uptime.

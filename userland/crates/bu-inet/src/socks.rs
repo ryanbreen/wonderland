@@ -95,18 +95,11 @@ pub fn four(stream: &mut (impl Read + Write), to: Place, user: &[u8]) -> io::Res
 }
 
 /// Version 5, with the login of RFC 1929. The proxy hears the login only if
-/// it asks for one, and with `insist` it has to.
-pub fn five(
-    stream: &mut (impl Read + Write),
-    to: Place,
-    login: Option<Login>,
-    insist: bool,
-) -> io::Result<()> {
-    let methods: &[u8] = match (login, insist) {
-        (Some(_), true) => &[2],
-        (Some(_), false) => &[0, 2],
-        (None, true) => return Err(Refusal::Login.into()),
-        (None, false) => &[0],
+/// it asks for one.
+pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -> io::Result<()> {
+    let methods: &[u8] = match login {
+        Some(_) => &[0, 2],
+        None => &[0],
     };
     let mut hello = vec![5];
     short(&mut hello, methods)?;
@@ -224,7 +217,7 @@ mod tests {
         let done = b"\x05\0\0\x01\x7f\0\0\x01\0\x50";
         assert_eq!(
             run(&[b"\x05\0", &done[..]].concat(), |s| {
-                five(s, four_address, None, false)
+                five(s, four_address, None)
             })
             .unwrap(),
             b"\x05\x01\0\x05\x01\0\x01\xc0\0\x02\x01\0\x50"
@@ -233,7 +226,7 @@ mod tests {
         let named = b"\x05\0\0\x03\x02ab\0\x50";
         assert_eq!(
             run(&[b"\x05\x02\x01\0", &named[..]].concat(), |s| {
-                five(s, name, login, false)
+                five(s, name, login)
             })
             .unwrap(),
             b"\x05\x02\0\x02\x01\x02me\x02pw\x05\x01\0\x03\x04host\x01\xbb"
@@ -246,11 +239,11 @@ mod tests {
             (b"\x05\0\x05\x05\0\x01", login, Refusal::Status(5)),
             (b"\x04\0", None, Refusal::Reply),
         ] {
-            assert_eq!(run(reply, |s| five(s, name, login, false)), Err(Some(why)));
+            assert_eq!(run(reply, |s| five(s, name, login)), Err(Some(why)));
         }
         let long = [b'a'; 256];
         assert_eq!(
-            run(b"\x05\0", |s| five(s, Place::Name(&long, 1), None, false)),
+            run(b"\x05\0", |s| five(s, Place::Name(&long, 1), None)),
             Err(Some(Refusal::Unfit))
         );
     }

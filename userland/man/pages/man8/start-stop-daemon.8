@@ -239,7 +239,8 @@ where the program supports it, or ask with
 afterward.
 .SH EXAMPLES
 .nf
-start-stop-daemon \-S \-b \-m \-p /run/food.pid \-c food \-x /usr/sbin/food \-\- \-\-port 7
+start-stop-daemon \-S \-b \-m \-p /run/food.pid \-c food \e
+    \-x /usr/sbin/food \-\- \-\-port 7
 start-stop-daemon \-K \-R TERM/30/KILL/5 \-p /run/food.pid \-x /usr/sbin/food
 .fi
 .SH DIFFERENCES

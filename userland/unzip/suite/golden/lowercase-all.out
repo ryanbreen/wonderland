@@ -1,0 +1,10 @@
+Archive:  z.zip
+  Length      Date    Time    Name ("^" ==> case
+---------  ---------- -----   ----   conversion)
+        5  2020-02-03 04:05  ^dir/name.txt
+        5  2020-02-03 04:05  ^mixed.txt
+        5  2020-02-03 04:05  ^up
+        5  2020-02-03 04:05  ^nt.txt
+        5  2020-02-03 04:05  ^vms.txt;3
+---------                     -------
+       25                     5 files

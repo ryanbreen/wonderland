@@ -1,6 +1,10 @@
 # Cargo build output, in the default target directories and the tests' own.
 target/
 
+# What mandb makes when the manual pages here are on the search path.
+/userland/man/pages/index.db
+/userland/man/pages/cat*/
+
 # Python bytecode.
 __pycache__/
 *.pyc

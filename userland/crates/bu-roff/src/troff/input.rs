@@ -1,6 +1,6 @@
 //! Reading input: a stack of files, macros, and strings, the escape sequences
 //! of groff(7), and copy mode.
-use super::{Env, Fault, Font, Node, Troff, HORIZONTAL};
+use super::{layout::repeated, tty::COLUMNS, Env, Fault, Font, Node, Troff, HORIZONTAL};
 use std::rc::Rc;
 
 /// One element of stored text. A diversion holds finished pieces of lines
@@ -787,6 +787,7 @@ impl Troff<'_> {
         let glyph = glyphs.swap_remove(0);
         Some(if vertical {
             let count = length.abs() / super::VERTICAL;
+            let count = count.min(COLUMNS);
             let wide = glyph.width();
             let mut parts = Vec::new();
             let down = if length < 0 { 1 } else { -1 };
@@ -802,12 +803,11 @@ impl Troff<'_> {
             parts.push(Node::Motion(wide));
             Node::Group(parts)
         } else {
-            let count = (length.abs() / glyph.width().max(1)) as usize;
-            let line = std::iter::repeat_n(glyph, count);
+            let line = repeated(&glyph, length.abs());
             if length < 0 {
-                Node::Group(std::iter::once(Node::Motion(length)).chain(line).collect())
+                Node::Group(vec![Node::Motion(length), line])
             } else {
-                Node::Group(line.collect())
+                line
             }
         })
     }

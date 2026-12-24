@@ -1,0 +1,8 @@
+Archive:  z.zip
+the comment
+second line
+ extracting: hello.txt               
+ extracting: d/bin.dat               
+  inflating: new                     
+   creating: d/e/
+ extracting: d/e/Deep.TXT            

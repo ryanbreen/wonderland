@@ -69,8 +69,14 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let text = match text {
         Ok(text) => text,
-        Err((file, _)) => {
-            command::report(NAME, &command::message(&[b"can't open ", file]));
+        Err((file, error)) => {
+            let mut parts = vec![b"can't open ".as_slice(), file];
+            // The original does not say why it cannot open a file.
+            let reason = format!(": {error}");
+            if error.raw_os_error().is_none() {
+                parts.push(reason.as_bytes());
+            }
+            command::report(NAME, &command::message(&parts));
             return ExitCode::FAILURE;
         }
     };

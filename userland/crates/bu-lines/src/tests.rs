@@ -20,8 +20,8 @@ fn ex_filter_merges_streams_and_reports_completion() {
     )
     .unwrap();
     assert_eq!(e.buffer.bytes(), b"first\nerr\nlast\r.\n");
-    assert_eq!(out, b"!\n");
-    out.clear();
+    assert_eq!(out, b"");
+    assert_eq!(e.take_note(), "");
     assert!(e
         .command(b"%!echo bad >&2; exit 1", &mut io::empty(), &mut out)
         .is_err());
@@ -69,6 +69,71 @@ fn ex_requires_force_after_rename_or_in_readonly_mode() {
     assert!(appended.is_err() && renamed.is_err());
     assert_eq!(data, b"old\n");
     assert_eq!(saved, b"other\n");
+}
+
+#[test]
+fn a_terminal_gets_no_control_sequences_from_a_text() {
+    let text = b"a\x1b[1m\tb\x7f\xc2\x9b2J\x9b\xc3\xa9\n";
+    assert_eq!(without_controls(text), b"a^[[1m\tb^?<9b>2J<9b>\xc3\xa9\n");
+}
+
+#[test]
+fn an_edit_after_a_save_in_the_same_change_is_not_saved() {
+    // A save has a temporary name for each directory and process.
+    let dir = std::env::temp_dir().join(format!("ex-global-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("doc");
+    fs::write(&path, b"a\na\n").unwrap();
+    let mut e = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    let mut out = Vec::new();
+    e.open(path.as_os_str().as_bytes(), &mut out).unwrap();
+    e.command(b"g/a/s/a/b/|w|s/b/c/", &mut io::empty(), &mut out)
+        .unwrap();
+    let saved = fs::read(&path).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(saved, b"c\nb\n");
+    assert_eq!(e.buffer.bytes(), b"c\nc\n");
+    assert!(e.buffer.modified());
+}
+
+#[test]
+fn copies_that_an_earlier_build_preserved_come_back() {
+    let dir = std::env::temp_dir().join(format!("ex-recover-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let name = dir.join("doc");
+    let mut e = Editor::new(Options {
+        ex: true,
+        script: true,
+        ..Default::default()
+    });
+    let mut out = Vec::new();
+    let set = [b"set directory=", dir.as_os_str().as_bytes()].concat();
+    e.command(&set, &mut io::empty(), &mut out).unwrap();
+    for (signature, time) in [("Wonderland", 1u128), ("Breenix", 2), ("Another", 3)] {
+        let text = format!("{signature}\n");
+        let record = [
+            format!("{signature} ex recovery 1\n").as_bytes(),
+            &time.to_le_bytes(),
+            &(text.len() as u64).to_le_bytes(),
+            name.as_os_str().as_bytes(),
+            b"\0",
+            text.as_bytes(),
+        ]
+        .concat();
+        let path = dir.join(format!(".bu-ex-1-{time}"));
+        fs::write(&path, record).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let listed = e.list_recovery(&mut out);
+    let recovered = e.recover(name.as_os_str().as_bytes(), false);
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!((listed, recovered), (Ok(()), Ok(())));
+    assert_eq!(out.split(|&b| b == b'\n').count(), 3);
+    assert_eq!(e.buffer.bytes(), b"Breenix\n");
 }
 
 #[test]

@@ -280,21 +280,24 @@ def expand(name, text, archive, *, argv=("-q", "a.zip", "-d", "dest"), files=PEN
 
 expand("cve-2001-1268-parent", "a member name starts with a parent component",
        Zip().add(b"../outside/victim", BAIT).done(), argv=("-oq", "a.zip", "-d", "dest"),
-     err=b"{prog}: member escapes extraction directory\n")
+       dest={b"dest/outside": D(), b"dest/outside/victim": F(BAIT)}, err=b"", status=0, source="gnu")
 expand("cve-2001-1269-rooted", "a member name starts at the root",
        Zip().add(b"/cve-2001-1269/victim", BAIT).done(),
-     err=b"{prog}: absolute ZIP member name\n")
+       dest={b"dest/cve-2001-1269": D(), b"dest/cve-2001-1269/victim": F(BAIT)},
+       err=b"warning:  stripped absolute path spec from /cve-2001-1269/victim\n", status=1, source="gnu")
 expand("cve-2003-0282-split-dots", "a control byte separates the two dots of a parent component",
        Zip().add(b".\1./outside/victim", BAIT).done(), argv=("-oq", "a.zip", "-d", "dest"),
-       dest={b"dest/.\1.": D(), b"dest/.\1./outside": D(), b"dest/.\1./outside/victim": F(BAIT)},
-       err=b"", status=0)
+       dest={b"dest/outside": D(), b"dest/outside/victim": F(BAIT)}, err=b"", status=0, source="gnu")
+BOMB = b"error: invalid zip file with overlapped components (possible zip bomb)\n"
 expand("cve-2019-13232-shared-data", "two members use the same compressed bytes",
        Zip().add(b"a", b"x" * 100).add(b"a", b"x" * 100, offset=0).done(),
-     err=b"{prog}: overlapping ZIP entries\n")
+       err=BOMB, status=12)
 expand("cve-2025-11001-link-member", "a file member passes through a link member",
        Zip().add(b"link", b"../outside", mode=LINK).add(b"link/victim", BAIT).done(),
        argv=("-oq", "a.zip", "-d", "dest"),
-     err=b"{prog}: symbolic link in ZIP member path\n")
+       dest={b"dest/link": D(), b"dest/link/victim": F(BAIT)},
+       err=b"error:  no symbolic link dest/link -> ../outside\n"
+           b"        The target is outside the extraction directory\n")
 expand("cve-2025-11001-existing-link", "a file member passes through a link that is already there",
        Zip().add(b"link/victim", BAIT).done(), files={**PEN, b"dest/link": L(b"../outside")},
        argv=("-oq", "a.zip", "-d", "dest"), dest={b"dest/link": L(b"../outside")},
@@ -302,56 +305,66 @@ expand("cve-2025-11001-existing-link", "a file member passes through a link that
          b"                 unable to process link/victim.\n")
 expand("cve-2014-8139-short-extra", "an extra field ends inside its own header",
        Zip().add(b"a", b"data\n", extra=b"\1\0\x20").done(),
-     err=b"{prog}: short ZIP field\n")
+       dest={b"dest/a": F(b"data\n")}, err=b"", status=0, source="gnu")
 expand("cve-2014-8140-extra-size", "an extra field block is longer than the extra field",
        Zip().add(b"a", b"data\n", extra=b"EA\xff\xff" + b"\1\0\0\0").done(),
-     err=b"{prog}: short ZIP field\n")
+       dest={b"dest/a": F(b"data\n")}, err=b"", status=0, source="gnu")
 expand("cve-2014-8141-zip64-extra", "the sizes are in a Zip64 field that is too short for them",
        Zip().add(b"a", b"data\n", size=0xFFFFFFFF, packed=0xFFFFFFFF, extra=b"\1\0\4\0abcd").done(),
-     err=b"{prog}: short ZIP field\n")
+       err=BOMB, status=12)
 expand("cve-2014-9636-stored-size", "a stored member has different packed and plain sizes",
        Zip().add(b"a", b"data\n", size=2).done(),
-     err=b"{prog}: inconsistent ZIP sizes\n")
+       dest={b"dest/a": F(b"data\n")},
+       err=b"a:  ucsize 2 <> csize 5 for STORED entry\n"
+           b"         continuing with \"compressed\" size value\n", status=1, source="gnu")
+LOCKED = b"   skipping: a                       unable to get password\n"
 expand("cve-2015-7696-short-encrypted", "an encrypted member is shorter than its encryption header",
        Zip().add(b"a", b"abc", flags=1).done(),
-     err=b"{prog}: inconsistent ZIP sizes\n")
+       err=b"a:  ucsize 3 <> csize 0 for STORED entry\n"
+           b"         continuing with \"compressed\" size value\n" + LOCKED, status=5)
 expand("cve-2018-1000035-encrypted", "an encrypted member asks for a password",
        Zip().add(b"a", b"0" * 20, flags=1, size=8).done(),
-     err=b"{prog}: encrypted ZIP member; give its password with -P\n")
+       err=LOCKED, status=5, source="gnu")
 expand("cve-2015-7697-empty-bzip2", "a bzip2 member has no compressed bytes",
        Zip().add(b"a", raw=b"", method=12, size=5, crc=1).done(),
-     err=b"{prog}: invalid bzip2 data\n")
+       err=b"  error:  invalid compressed data to bunzip dest/a\n")
 expand("cve-2008-0888-crowded-codes", "a deflated member has an impossible code table",
        Zip().add(b"a", raw=deflate_crowded(), method=8, size=5, crc=1).done(),
-     err=b"{prog}: invalid compressed data--format violated\n")
+       err=b"  error:  invalid compressed data to inflate dest/a\n")
 expand("cve-2015-9261-far-match", "a deflated member copies from before its first byte",
        Zip().add(b"a", raw=deflate_far(), method=8, size=5, crc=1).done(),
-     err=b"{prog}: invalid compressed data--format violated\n")
+       err=b"  error:  invalid compressed data to inflate dest/a\n")
+HEAD = (b"Archive:  a.zip\n  Length      Date    Time    Name\n"
+        b"---------  ---------- -----   ----\n")
+FOOT = b"---------                     -------\n"
+A_FILE = FOOT + b"        5                     1 file\n"
 expand("cve-2018-18384-list-sizes", "a member claims four gigabytes packed into nothing",
        Zip().add(b"a", raw=b"", method=8, size=5, packed=0xFFFFFFFE, crc=1).done(),
-       argv=("-l", "a.zip"),
-     err=b"{prog}: overlapping ZIP entries\n")
-expand("cve-2021-4217-unicode-name", "a Unicode name field with the right checksum holds invalid bytes, and the header name stays",
+       argv=("-l", "a.zip"), out=HEAD + b"        5  1980-01-01 00:00   a\n" + A_FILE,
+       err=b"", status=0, source="gnu")
+expand("cve-2021-4217-unicode-name", "a Unicode name field with the right checksum holds invalid bytes",
        Zip().add(b"a", b"data\n", extra=b"up\x08\0\1" + zlib.crc32(b"a").to_bytes(4, "little") + b"\xff\xfe\xfd").done(),
-       dest={b"dest/a": F(b"data\n")}, err=b"", status=0)
+       argv=("-l", "a.zip"), out=HEAD + b"        5  1980-01-01 00:00   \xff\xfe\xfd\n" + A_FILE,
+       err=b"", status=0, source="gnu")
 case("unzip", "cve-2022-0529-odd-name", "a name marked as UTF-8 holds bytes that are not UTF-8",
      ["-lqq", "a.zip"], files={b"a.zip": F(Zip().add(b"a\xff\xc3\x28\xe2\x82", b"", flags=0x800).done())},
-     out=b"        0  1980-01-01 00:00   a\xff\xc3(\xe2\x82\n")
+     out=b"        0  1980-01-01 00:00   a\xff\xc3(\xe2\x82\n", source="gnu")
 case("unzip", "cve-2022-0530-odd-local-name", "the directory and local records disagree on the name",
      ["-p", "a.zip"],
      files={b"a.zip": F(Zip().add(b"abc", b"data\n").done().replace(b"abc", b"\xff\xfe\xfd", 1))},
-     err=b"{prog}: invalid ZIP directory\n", status=2)
+     out=b"data\n", err=b'abc:  mismatching "local" filename (\xff\xfe\xfd),\n'
+                       b'         continuing with "central" filename version\n', status=1, source="gnu")
 case("unzip", "cve-2005-4667-long-argument", "a member argument has 8,000 bytes",
      ["-l", "a.zip", "a" * 8000], files={b"a.zip": F(Zip().add(b"a").done())},
-     err=b"{prog}: no matching ZIP member\n", status=2)
+     out=HEAD + FOOT + b"        0                     0 files\n", status=11, source="gnu")
 case("unzip", "cve-2025-46394-list-name", "a member name erases its own line in a listing",
      ["-lqq", "a.zip"], files={b"a.zip": F(Zip().add(HIDING).done())}, env=visible({}),
      out=b"        0  1980-01-01 00:00   " + CARET + b"\n")
 case("unzip", "cve-2025-46394-extract-name", "a member name and the comment erase lines during extraction",
      ["a.zip", "-d", "dest"], env=visible({}),
      files={**PEN, b"a.zip": F(Zip().add(HIDING).done(comment=b"c\x1b[2K"))},
-     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/" + CARET + b"  \n",
-     tree={**PEN, b"dest/" + HIDING: F()})
+     out=b"Archive:  a.zip\nc^[[2K\n extracting: dest/shown[2K\\302\\2331A  \n",
+     tree={**PEN, b"dest/shown[2K\xc2\x9b1A": F()})
 
 # --- gzip family -----------------------------------------------------------
 
@@ -483,12 +496,12 @@ def page(text, *rows):
 
 case("less", "cve-2022-46663-open-link", "an unfinished hyperlink hides a title change, and a one-character CSI clears the screen",
      ["-R", "page"], **page(b"a\x1b]8;;x\x1b]0;owned\x07b\x1b[2Jc\xc2\x9b2Jd\nend\n",
-                            "", "", "", "a^[]8;;x^[]0;owned^Gb^[[2Jc<U+009B>2Jd", "end", "page (END)"))
+                            "", "", "", "aESC]8;;xESC]0;owned^GbESC[2Jc<U+009B>2Jd", "end", "page (END)"))
 case("less", "cve-2014-9488-odd-bytes", "a line holds cut and overlong UTF-8 sequences",
      ["page"], **page(b"a\xf8\x88\xc0\xafb\xe2\x82\nend\n",
                       "", "", "", "a<F8><88><C0><AF>b<E2><82>", "end", "page (END)"))
 case("less", "cve-2022-46663-struck-escape", "a backspace before ESC hides it from the check for controls",
-     ["page"], **page(b"ax\b\x1b[2Jb\nend\n", "", "", "", "a^[[2Jb", "end", "page (END)"))
+     ["page"], **page(b"ax\b\x1b[2Jb\nend\n", "", "", "", "aESC[2Jb", "end", "page (END)"))
 case("less", "cve-2022-46663-struck-csi", "a one-character CSI is on either side of a backspace",
      ["-R", "page"], **page(b"ax\b\xc2\x9b2Jb\xc2\x9b\b_2Jc\nend\n",
                             "", "", "", "a<U+009B>2Jb<U+009B>^H_2Jc", "end", "page (END)"))

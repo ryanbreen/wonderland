@@ -12,6 +12,8 @@ A pattern restricts the job names.
 .PP
 Assignments apply to subsequent jobs.
 START_HOURS_RANGE, such as 3-22, keeps jobs from starting outside of those hours.
+Debian's anacron does not read it. A value that is not a range from one hour up to
+a later one, 24 at most, is reported, and the job runs at any hour.
 .PP
 A wrong line is reported and left out, and the other jobs run.
 A locked date file keeps concurrent invocations from running the same job.

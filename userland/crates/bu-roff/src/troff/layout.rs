@@ -86,6 +86,19 @@ pub(crate) fn width(nodes: &[Node]) -> i64 {
     nodes.iter().map(Node::width).sum()
 }
 
+/// A glyph repeated over a distance. Those too far to print are only a motion,
+/// so that a line of any length takes little memory.
+pub(crate) fn repeated(glyph: &Node, distance: i64) -> Node {
+    let own = glyph.width().max(1);
+    let count = distance / own;
+    let printed = count.min(super::tty::COLUMNS);
+    let mut row = vec![glyph.clone(); printed as usize];
+    if printed < count {
+        row.push(Node::Motion((count - printed) * own));
+    }
+    Node::Group(row)
+}
+
 /// `n` rounded to a multiple of what the device can move by.
 pub(crate) fn quantum(n: i64, unit: i64) -> i64 {
     (n.abs() + unit / 2 - 1) / unit * unit * n.signum()
@@ -437,8 +450,7 @@ impl Troff<'_> {
             Some(glyph) if glyph.width() > 0 && distance > 0 => {
                 let count = distance / glyph.width();
                 self.append(Node::Motion(distance - count * glyph.width()));
-                let row = std::iter::repeat_n(glyph, count as usize).collect();
-                self.append(Node::Group(row));
+                self.append(repeated(&glyph, distance));
             }
             _ => self.append(Node::Motion(distance)),
         }

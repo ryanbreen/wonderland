@@ -1,0 +1,10 @@
+Archive:  z.zip
+   skipping: method                  `PPMd' method not supported
+    testing: first                    OK
+    testing: sum                      bad CRC e6c1c582  (should be 00000bad)
+    testing: stream                  
+  error:  invalid compressed data to inflate
+   skipping: locked                  unable to get password
+    testing: last                     OK
+At least one error was detected in z.zip.
+1 file skipped because of unsupported compression or encoding.

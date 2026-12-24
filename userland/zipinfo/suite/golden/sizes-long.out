@@ -1,0 +1,9 @@
+Archive:  z.zip
+Zip file size: 569 bytes, number of entries: 6
+-rw-r--r--  3.0 unx 4000000000 b-        5 stor 20200203.040506 large
+-rw-r--r--  3.0 unx     1000 b-      995 stor 20200203.040506 half
+-rw-r--r--  3.0 unx        5 b-        7 stor 20200203.040506 grown
+-rw-r--r--  3.0 unx        5 b-       60 stor 20200203.040506 much
+-rw-r--r--  3.0 unx        9 bX        5 stor 20200203.040506 stream
+-rw-r--r--  3.0 unx        0 b-        0 stor 20200203.040506 empty
+6 files, 4000001019 bytes uncompressed, 1072 bytes compressed:  100.0%

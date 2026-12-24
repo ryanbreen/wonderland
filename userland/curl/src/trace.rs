@@ -50,6 +50,7 @@ thread_local! {
     static SHOWN: Cell<bool> = const { Cell::new(false) };
     /// How many connections with TLS are about to close, one below the other.
     static HUSH: Cell<u32> = const { Cell::new(0) };
+    static MUTE: Cell<bool> = const { Cell::new(false) };
 }
 /// Say which transfer comes next in this thread.
 pub(crate) fn transfer(id: u64) {
@@ -127,9 +128,13 @@ pub(crate) fn more(count: usize) {
 pub(crate) fn shown(on: bool) {
     SHOWN.set(on);
 }
+/// Tell nothing about what this thread does from here on.
+pub(crate) fn mute() {
+    MUTE.set(true);
+}
 /// Whether anyone reads what the functions below tell.
 pub(crate) fn on() -> bool {
-    trace().style != Style::Off
+    !MUTE.get() && trace().style != Style::Off
 }
 
 /// Leave the records of TLS out while a connection closes.
@@ -166,6 +171,9 @@ impl Trace {
         mark
     }
     fn write(&mut self, text: &[u8]) {
+        if MUTE.get() {
+            return;
+        }
         self.data = false;
         let _ = match &mut self.out {
             Some(out) => out.write_all(text).and_then(|()| out.flush()),
@@ -223,7 +231,7 @@ impl Trace {
         match self.style {
             Style::Off => {}
             Style::Lines => {
-                if SHOWN.get() || self.data {
+                if SHOWN.get() || self.data || MUTE.get() {
                     return;
                 }
                 let text = format!("{sign} [{} bytes data]\n", data.len());

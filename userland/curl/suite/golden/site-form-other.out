@@ -1,0 +1,18 @@
+POST /echo HTTP/1.1
+Content-Length: 310
+Content-Type: multipart/related; x=y; boundary=BOUNDARY
+Host: {loopback}:29416
+User-Agent: t
+
+--BOUNDARY
+Content-Disposition: attachment; name="a"
+
+1
+--BOUNDARY
+Content-Disposition: attachment; name="b"; filename="up.txt"
+Content-Type: text/plain
+
+line one
+line two
+
+--BOUNDARY--

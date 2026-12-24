@@ -207,7 +207,8 @@ does.
 chroot's `shell` case runs `$SHELL`, which the runner sets to the staged psh. The
 golden holds the prompts of psh, which is `/bin/sh` on the guest.
 
-The `script` suite sets `SHELL=/bin/sh` for cases that record a command.
+The `script` suite sets `SHELL=/bin/sh` for cases that record a command. In a few,
+SHELL names a missing file, so that the recorder looks for its name in the private PATH.
 Those cases need a second PTY inside the supervisor's sandbox. Linux uses
 the pinned container's private devpts mount. The macOS profile permits
 the PTY allocator and the slaves that the sandboxed process allocated. It

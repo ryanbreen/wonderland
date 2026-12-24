@@ -284,7 +284,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     let mut data = Vec::new();
     source.read_to_end(&mut data)?;
     let result = if cmd == "elfedit" {
-        header::update(&data, args)?
+        header::update(&data, args, input)?
     } else {
         convert(cmd, args, &data, input, dest)?
     };

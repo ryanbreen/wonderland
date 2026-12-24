@@ -53,6 +53,8 @@ Show the synopsis and exit.
 Show the version and exit.
 .SH EXIT STATUS
 0 when every page was converted, and nonzero otherwise.
+.SH LIMITS
+A compressed page that expands to more than 64 MiB cannot be read.
 .SH EXAMPLE
 .EX
 man-recode -t UTF-8 --in-place man1/*.1

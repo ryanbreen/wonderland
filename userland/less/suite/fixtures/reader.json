@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": "lines",
+      "kind": "file",
+      "text": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\n"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "text": "more 1\nmore 2\nmore 3\nmore 4\nmore 5\nmore 6\nmore 7\nmore 8\nmore 9\nmore 10\nmore 11\nmore 12\n"
+    },
+    {
+      "path": "tiny",
+      "kind": "file",
+      "text": "one\ntwo\n"
+    },
+    {
+      "path": "case",
+      "kind": "file",
+      "text": "red one\nRED two\nother\nred three\nrest 1\nrest 2\nrest 3\nrest 4\nrest 5\nrest 6\nrest 7\nrest 8\nrest 9\nrest 10\nrest 11\nrest 12\n"
+    },
+    {
+      "path": "ruler",
+      "kind": "file",
+      "text": "top\n0000000400080012001600200024002800320036004000440048005200560060006400680072007600800084008800920096010001040108011201160120012401280132013601400144014801520156\n000000040008001200160020002400280032003600400044004800520056006000640068\nend 1\nend 2\nend 3\nend 4\nend 5\nend 6\nend 7\nend 8\n"
+    },
+    {
+      "path": "keys",
+      "kind": "file",
+      "text": "Z goto-end\nb zz\nc\n\\kz quit\n#env\nLESS\n#line-edit\nd quit\n"
+    },
+    {
+      "path": "bound",
+      "kind": "file",
+      "text": "p percent\nx index-file\nt toggle-option\ne end-scroll\n0 no-scroll\n"
+    }
+  ]
+}
