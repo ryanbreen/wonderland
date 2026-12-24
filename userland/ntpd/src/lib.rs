@@ -23,7 +23,7 @@ Set the system clock from configured unicast NTPv4 servers.
   -q, --quit          synchronize once and exit
   -g, --panicgate     permit an offset over 1000 seconds on the first update
   -n, --nofork        run in the foreground
-  -c, --configfile    read FILE instead of /etc/ntp.conf
+  -c, --configfile    read FILE instead of /etc/ntpsec/ntp.conf
   -h, --help          show this usage
   -V, --version       show the version
 Use server ADDRESS or pool NAME, optionally followed by iburst or port NUMBER.
@@ -354,8 +354,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+/// Debian's configuration file, and then the one ntpd names elsewhere.
+const FILES: [&str; 2] = ["/etc/ntpsec/ntp.conf", "/etc/ntp.conf"];
+
+fn default_file(exists: impl Fn(&str) -> bool) -> &'static OsStr {
+    let found = FILES.into_iter().find(|file| exists(file));
+    OsStr::new(found.unwrap_or(FILES[0]))
+}
+
 fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
-    let mut path = OsStr::new("/etc/ntp.conf");
+    let mut path = None;
     let mut gate = false;
     let mut quit = false;
     let mut foreground = false;
@@ -363,7 +371,7 @@ fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
         match opt.name {
             "help" => return writeln!(io::stdout(), "{HELP}"),
             "version" => return bu_diag::print_version("ntpd", env!("CARGO_PKG_VERSION")),
-            "configfile" => path = opt.value.unwrap(),
+            "configfile" => path = opt.value,
             "quit" => quit = true,
             "panicgate" => gate = true,
             "nofork" => foreground = true,
@@ -373,6 +381,10 @@ fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
     if !options.operands.is_empty() {
         return Err(io::Error::other("unexpected operand"));
     }
+    let path = path.unwrap_or_else(|| {
+        // A file that is there and cannot be read is an error, not a miss.
+        default_file(|file| std::fs::symlink_metadata(file).is_ok())
+    });
     let config = config::load(path, &mut |warning| {
         let _ = writeln!(io::stderr(), "ntpd: {warning}");
     })?;
