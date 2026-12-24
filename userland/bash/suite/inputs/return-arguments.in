@@ -1,0 +1,16 @@
+f() { return abc; echo in; }; f; echo $?
+f() { return 1 2; echo in; }; f; echo $?
+f() { return 300; }; f; echo $?
+f() { return -1; }; f; echo $?
+return 3; echo $?
+f() { false; return; }; f; echo $?; f() { false; return 2; echo no; }; f; echo $?
+echo 'return 4; echo no' > s; . ./s; echo $?; source ./s; echo $?
+trap 'echo "R $?"' RETURN; set -T; f() { (exit 9); return 2; }; f; echo $?
+f() { trap 'echo "R $?"' RETURN; false; }
+f; echo $?
+f() { trap 'echo "R $?"' RETURN; true; return 5; }
+f; echo $?
+f() { trap 'echo "R $?"' RETURN; false; return; }
+f; echo $?
+echo 'false; return 4' > s; trap 'echo "S $?"' RETURN; . ./s; echo $?
+exit abc

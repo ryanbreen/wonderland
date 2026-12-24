@@ -1,0 +1,13 @@
+eval 'echo a; if'; echo $?
+eval 'echo $((1+))'; echo $?
+eval -x; echo $?
+eval; echo $?
+eval 'f() { return 4; }; f'; echo $?
+. ; echo $?
+. /nonexist; echo $?
+. nonexist; echo $?
+echo 'echo "in $# $1 ${0##*/}"; return 5; echo no' > lib; . ./lib a b; echo $?
+echo 'echo cwd' > only; . only; PATH=/nope; shopt -u sourcepath; . ./only
+source -x; echo $?
+echo 'if' > bad; . ./bad; echo $?
+. /; echo $?

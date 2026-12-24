@@ -1,0 +1,10 @@
+GET /echo HTTP/1.1
+Cookie: user=ann
+Host: {loopback}:29416
+User-Agent: t
+
+GET /echo HTTP/1.1
+Cookie: visit=7; user=ann
+Host: {loopback}:29416
+User-Agent: t
+

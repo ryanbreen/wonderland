@@ -1,0 +1,1 @@
+set -x; a=(1 2 "x y"); declare -a b=(1 "2 3"); a+=(q); a[1]=5; declare -A m=([a b]=1); m[z]="1 2"; ((x=1+2)); for ((i=0;i<1;i++)); do :; done; [[ a == a* && -n x ]]; case x in x) ;; esac; for i in 1; do :; done; x+=5; select q in a; do break; done; local z; declare -i n=1+1; cat <<< hi >/dev/null; let x=1; printf -v y %s 'a b'

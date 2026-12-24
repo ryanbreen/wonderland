@@ -1,0 +1,6 @@
+((1+)); echo $?; let 1+; echo $?; echo $((1+)); echo no
+echo $((1/0)); echo no
+a=(1 2 3); ((a[-9])); echo $?; echo $((a[-9])) x; ((a[5]++)); echo ${a[@]} ; ((a[1]+=5, a[0]--)); echo ${a[@]}; echo $((a[1]))
+declare -A m; k='x y'; ((m[$k]=3)); ((m[$k]++)); echo "${m[$k]}"; ((m['q']=2)); ((m["r"]=2)); declare -p m >/dev/null; echo ${#m[@]}
+let x=5 y=x*2; echo $? $x $y; let 0; echo $?; let; echo $?; let 'z = 3' "w=z+1"; echo $z $w
+x='a[1]'; echo $((x)) $((x+1)); ((x=3)); echo $x; i=2; echo $((i++ + ++i)) $i; echo $((2**10)) $((-7/2)) $((-7%3)) $((1?2:3)) $((0x1f)) $((017)) $((2#101)) $((64#_)); echo $[1+2]

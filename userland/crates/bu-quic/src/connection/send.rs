@@ -261,10 +261,11 @@ impl Connection {
         true
     }
     /// Append the data of streams. Those that go one way come first, as they
-    /// carry little and what the others need.
+    /// carry little and what the others need. The others take turns.
     fn data(&mut self, out: &mut Vec<u8>, end: usize, items: &mut Vec<Item>) {
-        for one_way in [2, 0] {
-            for (&id, stream) in &mut self.streams {
+        let next = self.served + 1;
+        for (one_way, ids) in [(2, 0..u64::MAX), (0, next..u64::MAX), (0, 0..next)] {
+            for (&id, stream) in self.streams.range_mut(ids) {
                 let Some(send) = stream.send.as_mut().filter(|_| id & 2 == one_way) else {
                     continue;
                 };
@@ -286,6 +287,9 @@ impl Connection {
                     put(out, part.1 as u64);
                     send.copy(part, out);
                     items.push(Item::Stream(id, part));
+                    if one_way == 0 {
+                        self.served = id;
+                    }
                 }
             }
         }

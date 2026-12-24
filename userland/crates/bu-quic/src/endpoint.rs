@@ -11,11 +11,6 @@ pub trait Wire {
     fn send(&mut self, datagram: &[u8]) -> io::Result<()>;
     /// Wait this long for a datagram, and return its size.
     fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<Option<usize>>;
-    /// Hear how many bytes of streams went out or to their reader, for a limit
-    /// on the speed.
-    fn moved(&mut self, _bytes: u64) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 pub struct Endpoint<W, S> {
@@ -24,6 +19,8 @@ pub struct Endpoint<W, S> {
     pub connection: Connection,
     input: Vec<u8>,
     output: Vec<u8>,
+    /// The last call of `pump` did not come to an end.
+    busy: bool,
 }
 impl<W: Wire, S: Side> Endpoint<W, S> {
     /// Begin with what the handshake wants first.
@@ -35,6 +32,7 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
             // The largest datagram there is.
             input: vec![0; 65535],
             output: Vec::new(),
+            busy: false,
         };
         let now = Instant::now();
         for event in events {
@@ -63,6 +61,7 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
             connection: self.connection,
             input: self.input,
             output: self.output,
+            busy: self.busy,
         }
     }
     /// Take a datagram that someone else received.
@@ -82,6 +81,7 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
             // other one was not.
             self.gather(Duration::ZERO, ONCE)?;
         }
+        self.busy = false;
         self.connection.tick(now);
         let sent = self.flush(now, ONCE);
         self.check()?;
@@ -91,25 +91,36 @@ impl<W: Wire, S: Side> Endpoint<W, S> {
             Ok(false) => rest.min(wait),
             _ => Duration::ZERO,
         };
-        self.gather(wait, ONCE)?;
+        let more = self.gather(wait, ONCE)?;
         self.check()?;
         // The other side may be gone, but not before what it sent.
         sent?;
-        self.flush(Instant::now(), ONCE)?;
+        self.busy = self.flush(Instant::now(), ONCE)? || more;
         self.check()
     }
+    /// Send what is due, without a look at what arrived.
+    pub fn push(&mut self) -> io::Result<()> {
+        const ONCE: usize = 64;
+        self.busy |= self.flush(Instant::now(), ONCE)?;
+        self.check()
+    }
+    /// Whether `pump` has more to do at once.
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
     /// Take up to `count` datagrams, waiting for up to this long for the first.
-    fn gather(&mut self, mut wait: Duration, count: usize) -> io::Result<()> {
+    /// The result tells whether there may be more.
+    fn gather(&mut self, mut wait: Duration, count: usize) -> io::Result<bool> {
         for _ in 0..count {
             let Some(count) = self.wire.receive(&mut self.input, wait)? else {
-                break;
+                return Ok(false);
             };
             wait = Duration::ZERO;
             self.connection
                 .receive(Instant::now(), &mut self.input[..count]);
             self.shake()?;
         }
-        Ok(())
+        Ok(true)
     }
     /// Send up to `count` datagrams, and return whether there may be more.
     fn flush(&mut self, now: Instant, count: usize) -> io::Result<bool> {

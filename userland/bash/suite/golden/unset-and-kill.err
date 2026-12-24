@@ -1,0 +1,13 @@
+{prog}: line 1: unset: -x: invalid option
+unset: usage: unset [-f] [-v] [-n] [name ...]
+{prog}: line 1: unset: r: cannot unset: readonly variable
+{prog}: line 1: unset: cannot simultaneously unset a function and a variable
+{prog}: line 1: type: f: not found
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+{prog}: line 2: kill: xx: invalid signal specification
+{prog}: line 2: kill: -s: option requires an argument
+kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]
+{prog}: line 2: kill: abc: arguments must be process or job IDs
+{prog}: line 2: kill: xx: invalid signal specification
+{prog}: line 3: umask: 999: octal number out of range
+{prog}: line 3: umask: `q': invalid symbolic mode operator

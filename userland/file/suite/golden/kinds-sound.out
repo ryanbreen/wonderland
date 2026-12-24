@@ -1,0 +1,393 @@
+669:          ASCII text, with no line terminators
+a.aac:        MPEG ADTS, AAC, v4 LC, 44.1 kHz, monaural
+a.ac3:        ATSC A/52 aka AC-3 aka Dolby Digital stream, 44.1 kHz,, complete main (CM) 1 front/0 rear,, 96 kbit/s
+a.aifc:       IFF data, AIFF-C compressed audio
+a.aiff:       IFF data, AIFF audio
+a.au:         Sun/NeXT audio data: 16-bit linear PCM, mono, 44100 Hz
+a.caf:        CoreAudio Format audio file version 1
+a.flac:       FLAC audio bitstream data, 16 bit, mono, 44.1 kHz, 13230 samples
+a.m4a:        ISO Media, Apple iTunes ALAC/AAC-LC (.M4A) Audio
+a.mka:        Matroska data
+a.mp2:        MPEG ADTS, layer II, v1, 384 kbps, 44.1 kHz, Monaural
+a.mp3:        Audio file with ID3 version 2.4.0, contains: MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, Stereo
+a.ogg:        Ogg data, Vorbis audio, stereo, 44100 Hz, ~128000 bps
+a.opus:       Ogg data, Opus audio, version 0.1, mono, 48000 Hz (Input Sample Rate)
+a.ra:         RealMedia file
+a.tta:        True Audio Lossless Audio
+a.voc:        Creative Labs voice data - version 1.20
+a.w64:        Sony Wave64 RIFF data, WAVE 64 audio, mono 44100 Hz
+a.wav:        RIFF (little-endian) data, WAVE audio, Microsoft PCM, 16 bit, stereo 44100 Hz
+a.wma:        Microsoft ASF
+a.wv:         WavPack Lossless Audio
+aac-00:       MPEG ADTS, AAC, v4 Main, 44.1 kHz, stereo
+aac-01:       MPEG ADTS, AAC, v4 LC, 44.1 kHz, stereo
+aac-02:       MPEG ADTS, AAC, v4 SSR, 44.1 kHz, stereo
+aac-03:       MPEG ADTS, AAC, v4 LTP, 44.1 kHz, stereo
+aac-13:       MPEG ADTS, AAC, v2, 44.1 kHz, stereo
+aacc-0:       MPEG ADTS, AAC, v4 LC, 48 kHz
+aacc-1:       MPEG ADTS, AAC, v4 LC, 48 kHz, monaural
+aacc-2:       MPEG ADTS, AAC, v4 LC, 48 kHz, stereo
+aacc-3:       MPEG ADTS, AAC, v4 LC, 48 kHz, stereo + center
+aacc-4:       MPEG ADTS, AAC, v4 LC, 48 kHz, stereo+center+LFE
+aacc-5:       MPEG ADTS, AAC, v4 LC, 48 kHz, surround
+aacc-6:       MPEG ADTS, AAC, v4 LC, 48 kHz, surround + LFE
+aacc-7:       MPEG ADTS, AAC, v4 LC, 48 kHz, surround + side
+aacr-12:      MPEG ADTS, AAC, v4 LC, stereo
+ac3-2lfe:     ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 2 front/0 rear, Dolby Surround not indicated LFE on,, 80 kbit/s
+ac3c-00:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 1+1 front,, 80 kbit/s
+ac3c-03:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 1+1 front, LFE on,, 80 kbit/s
+ac3c-10:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 1 front/0 rear,, 80 kbit/s
+ac3c-13:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 1 front/0 rear, LFE on,, 80 kbit/s
+ac3c-20:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3c-21:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 2 front/0 rear, not Dolby Surround encoded, 80 kbit/s
+ac3c-23:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 2 front/0 rear, reserved Dolby Surround mode, 80 kbit/s
+ac3f-1:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 44.1 kHz,, complete main (CM) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3f-3:       ATSC A/52 aka AC-3 aka Dolby Digital stream, reserved frequency,, complete main (CM) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-1:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, music and effects (ME) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-2:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, visually impaired (VI) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-3:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, hearing impaired (HI) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-4:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, dialogue (D) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-5:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, commentary (C) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-6:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, emergency (E) 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3m-7:       ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, karaoke 2 front/0 rear, Dolby Surround not indicated, 80 kbit/s
+ac3r-38:      ATSC A/52 aka AC-3 aka Dolby Digital stream, 48 kHz,, complete main (CM) 2 front/0 rear, Dolby Surround not indicated
+adif:         MPEG ADIF, AAC, CBR
+amrwb:        Adaptive Multi-Rate Codec (Wideband)
+au-0:         Sun/NeXT audio data: stereo, 8000 Hz
+au-1:         Sun/NeXT audio data: 8-bit ISDN mu-law, stereo, 8000 Hz
+au-10:        Sun/NeXT audio data: DSP program, stereo, 8000 Hz
+au-11:        Sun/NeXT audio data: 8-bit fixed point, stereo, 8000 Hz
+au-18:        Sun/NeXT audio data: 16-bit linear with emphasis, stereo, 8000 Hz
+au-19:        Sun/NeXT audio data: 16-bit linear compressed, stereo, 8000 Hz
+au-2:         Sun/NeXT audio data: 8-bit linear PCM [REF-PCM], stereo, 8000 Hz
+au-20:        Sun/NeXT audio data: 16-bit linear with emphasis and compression, stereo, 8000 Hz
+au-21:        Sun/NeXT audio data: Music kit DSP commands, stereo, 8000 Hz
+au-23:        Sun/NeXT audio data: 8-bit ISDN mu-law compressed (CCITT G.721 ADPCM voice enc.), stereo, 8000 Hz
+au-24:        Sun/NeXT audio data: compressed (8-bit CCITT G.722 ADPCM) stereo, 8000 Hz
+au-25:        Sun/NeXT audio data: compressed (3-bit CCITT G.723.3 ADPCM), stereo, 8000 Hz
+au-27:        Sun/NeXT audio data: 8-bit A-law (CCITT G.711), stereo, 8000 Hz
+au-3:         Sun/NeXT audio data: 16-bit linear PCM, stereo, 8000 Hz
+au-6:         Sun/NeXT audio data: 32-bit IEEE floating point, stereo, 8000 Hz
+au-8:         Sun/NeXT audio data: Fragmented sample data, stereo, 8000 Hz
+auc-3:        Sun/NeXT audio data: 16-bit linear PCM, 8000 Hz
+auc-4:        Sun/NeXT audio data: 16-bit linear PCM, quad, 8000 Hz
+avi-0:        RIFF (little-endian) data, AVI, 320 x 240, >30 fps,
+avi-0000:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: uncompressed
+avi-3IVX:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video:
+avi-CDVC:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Canopus DV
+avi-DIV3:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: DivX 3 Low-Motion
+avi-DIVX:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: DivX 4
+avi-FMP4:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: FFMpeg MPEG-4
+avi-H263:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: H.263
+avi-H264:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: H.264 H.264 X.264 or H.264
+avi-I420:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Intel Indeo 4
+avi-IV32:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Intel Indeo 3.2
+avi-MJPG:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Motion JPEG
+avi-MP42:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Microsoft MPEG-4 v2
+avi-MSVC:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Microsoft Video 1
+avi-WMV3:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Windows Media Video 9
+avi-XVID:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: XviD
+avi-YUY2:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: YUY2 4:2:2 byte ordering packed
+avi-aud:      RIFF (little-endian) data, AVI, 320 x 240, 23.98 fps,
+avi-cvid:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Cinepak
+avi-mrle:     RIFF (little-endian) data, AVI, 320 x 240, 25.00 fps, video: Run Length Encoding
+avia-1-1:     RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: uncompressed PCM (mono, 48000 Hz)
+avia-1-2:     RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: uncompressed PCM (stereo, 48000 Hz)
+avia-1-6:     RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: uncompressed PCM (6 channels, 48000 Hz)
+avia-11-2:    RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: (stereo, 48000 Hz)
+avia-161-2:   RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: DivX (stereo, 48000 Hz)
+avia-2-2:     RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: ADPCM (stereo, 48000 Hz)
+avia-2000-1:  RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: Dolby AC3 (mono, 48000 Hz)
+avia-2000-2:  RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: Dolby AC3 (stereo, 48000 Hz)
+avia-2000-6:  RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: Dolby AC3 (6 channels, 48000 Hz)
+avia-50-2:    RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: MPEG-1 Layer 1 or 2 (stereo, 48000 Hz)
+avia-55-1:    RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: MPEG-1 Layer 3 (mono, 48000 Hz)
+avia-55-2:    RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: MPEG-1 Layer 3 (stereo, 48000 Hz)
+avia-55-6:    RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: MPEG-1 Layer 3 (6 channels, 48000 Hz)
+avia-6-2:     RIFF (little-endian) data, AVI, 320 x 240, 29.97 fps, video: XviD, audio: aLaw (stereo, 48000 Hz)
+b-3g2a:       ISO Media, MPEG v4 system, 3GPP2 C.S0050-0 V1.0
+b-3g2b:       ISO Media, MPEG v4 system, 3GPP2 C.S0050-0-A V1.0.0
+b-3g2c:       ISO Media, MPEG v4 system, 3GPP2 C.S0050-0-B V1.0
+b-3ge6:       ISO Media, MPEG v4 system, 3GPP
+b-ARRI:       ISO Media, MPEG v4 system, ARRI Digital Camera
+b-CAEP:       ISO Media, Canon Digital Camera
+b-CDes:       ISO Media, Convergent Design
+b-F4A_:       ISO Media, Audio for Adobe Flash Player 9+ (.F4A)
+b-F4B_:       ISO Media, Audio Book for Adobe Flash Player 9+ (.F4B)
+b-F4P_:       ISO Media, Protected Video for Adobe Flash Player 9+ (.F4P)
+b-F4V_:       ISO Media, Video for Adobe Flash Player 9+ (.F4V)
+b-JP2_:       ISO Media, JPEG 2000 Image (.JP2) [ISO 15444-1 ?]
+b-KDDI:       ISO Media, 3GPP2 EZmovie for KDDI 3G cellphones
+b-M4B_:       ISO Media, Apple iTunes ALAC/AAC-LC (.M4B) Audio Book
+b-M4P_:       ISO Media, Apple iTunes ALAC/AAC-LC (.M4P) AES Protected Audio
+b-M4VH:       ISO Media, Apple iTunes Video (.M4V) Video, Apple TV (.M4V)
+b-M4VP:       ISO Media, Apple iTunes Video (.M4V) Video, Apple iPhone (.M4V)
+b-M4V_:       ISO Media, Apple iTunes Video (.M4V) Video
+b-MSNV:       ISO Media, MPEG-4 (.MP4) for SonyPSP
+b-NDAS:       ISO Media, MP4 v2 [ISO 14496-14] Nero Digital AAC Audio
+b-NDSC:       ISO Media, MPEG-4 (.MP4) Nero Cinema Profile
+b-NDSH:       ISO Media, MPEG-4 (.MP4) Nero HDTV Profile
+b-NDSM:       ISO Media, MPEG-4 (.MP4) Nero Mobile Profile
+b-NDSP:       ISO Media, MPEG-4 (.MP4) Nero Portable Profile
+b-NDSS:       ISO Media, MPEG-4 (.MP4) Nero Standard Profile
+b-NDXC:       ISO Media, H.264/MPEG-4 AVC (.MP4) Nero Cinema Profile
+b-NDXH:       ISO Media, H.264/MPEG-4 AVC (.MP4) Nero HDTV Profile
+b-NDXM:       ISO Media, H.264/MPEG-4 AVC (.MP4) Nero Mobile Profile
+b-NDXP:       ISO Media, H.264/MPEG-4 AVC (.MP4) Nero Portable Profile
+b-NDXS:       ISO Media, H.264/MPEG-4 AVC (.MP4) Nero Standard Profile
+b-ROSS:       ISO Media, Ross Video
+b-SA3G:       ISO Media
+b-avc1:       ISO Media, MPEG v4 system, 3GPP JVT AVC [ISO 14496-12:2005]
+b-bbxm:       ISO Media, Blinkbox Master File: H.264 video/16-bit LE LPCM audio
+b-cmfc:       ISO Media, CMAF Track Format
+b-dash:       ISO Media, MPEG v4 system, Dynamic Adaptive Streaming over HTTP
+b-dby1:       ISO Media, MP4 files with Dolby content
+b-dmpf:       ISO Media, Digital Media Project
+b-drc1:       ISO Media, Dirac (wavelet compression), encap in ISO base media (MP4)
+b-dvr1:       ISO Media, DVB (.DVB) over RTP
+b-dvt1:       ISO Media, DVB (.DVB) over MPEG-2 Transport Stream
+b-isc2:       ISO Media, ISMACryp 2.0 Encrypted File
+b-iso2:       ISO Media, MP4 Base Media v2 [ISO 14496-12:2005]
+b-iso3:       ISO Media, MP4 Base Media
+b-iso4:       ISO Media, MP4 Base Media v4
+b-iso5:       ISO Media, MP4 Base Media v5 
+b-lmsg:       ISO Media, Last Media Segment indicator for ISO base media file format.
+b-mj2s:       ISO Media, Motion JPEG 2000 [ISO 15444-3] Simple Profile
+b-mjp2:       ISO Media, Motion JPEG 2000 [ISO 15444-3] General Profile
+b-mmp4:       ISO Media, MPEG-4/3GPP Mobile Profile (.MP4 / .3GP) (for NTT), MPEG v4 system, 3GPP Mobile
+b-mp41:       ISO Media, MP4 v1 [ISO 14496-1:ch13]
+b-mp42:       ISO Media, MP4 v2 [ISO 14496-14]
+b-mp71:       ISO Media, MP4 w/ MPEG-7 Metadata [per ISO 14496-12]
+b-mqt_:       ISO Media, Sony / Mobile QuickTime (.MQV) US Pat 7,477,830
+b-msdh:       ISO Media, Media Segment conforming to ISO base media file format.
+b-odcf:       ISO Media, OMA DCF DRM Format 2.0 (OMA-TS-DRM-DCF-V2_0-20060303-A)
+b-opf2:       ISO Media, OMA PDCF DRM Format 2.1 (OMA-TS-DRM-DCF-V2_1-20070724-C)
+b-opx2:       ISO Media, OMA PDCF DRM + XBS ext (OMA-TS-DRM_XBS-V1_0-20070529-C)
+b-pana:       ISO Media, Panasonic Digital Camera
+b-piff:       ISO Media, Protected Interoperable File Format
+b-qt__:       ISO Media, Apple QuickTime movie, Apple QuickTime (.MOV/QT)
+b-risx:       ISO Media, Representation Index Segment for MPEG-2 TS Segments
+b-sdv_:       ISO Media, SD Memory Card Video
+b-ssc1:       ISO Media, Samsung stereo, single stream (patent pending)
+b.au:         Sun/NeXT audio data: 8-bit ISDN mu-law, mono, 8000 Hz
+b.flac:       FLAC audio bitstream data, 24 bit, stereo, 96 kHz, 28800 samples
+b.mp3:        Audio file with ID3 version 2.4.0, contains:\012- MPEG ADTS, layer III, v2,  56 kbps, 22.05 kHz, Monaural
+b.wav:        RIFF (little-endian) data, WAVE audio, Microsoft PCM, 8 bit, mono 8000 Hz
+bink:         Bink Video rev.i, 640x480, 5 frames at rate 1/30, no audio
+c.mp3:        MPEG ADTS, layer III, v1, 64 kbps, 44.1 kHz, Stereo
+c.oga:        Ogg data, FLAC audio
+c.wav:        RIFF (little-endian) data, WAVE audio, mono 48000 Hz
+d.mp3:        Audio file with ID3 version 2.3.0, contains: MPEG ADTS, layer III, v1, 56 kbps, 44.1 kHz, Monaural
+d.spx:        Ogg data, Speex audio
+d.wav:        RIFF (little-endian) data, WAVE audio, IEEE Float, mono 44100 Hz
+dff:          DSDIFF audio bitstream data
+dsf:          DSF audio bitstream data
+dvpal:        DIF (DV) movie file (PAL)
+e.mp3:        MPEG ADTS, layer III, v1, 320 kbps, 48 kHz, JntStereo
+e.wav:        RIFF (little-endian) data, WAVE audio, Microsoft ADPCM, mono 44100 Hz
+es-b0:        MPEG sequence, v4
+es-b3:        MPEG sequence, 320x240, 4:3, 25 fps
+es-ba:        MPEG sequence, v1, system multiplex
+es-bb:        MPEG sequence, v1/2, multiplex (missing pack header)
+esb-27:       MPEG sequence, H.264 video @ L 31
+esb-b0:       MPEG sequence, v4, simple face basic animation @ L2
+esb-b3:       MPEG sequence, 25 fps
+esb-ba:       MPEG sequence, v2, program multiplex
+f.mp3:        MPEG ADTS, layer III,  v2.5,  24 kbps, 8 kHz, Monaural
+f.wav:        RIFF (little-endian) data, WAVE audio, IMA ADPCM, mono 44100 Hz
+flac-11025:   FLAC audio bitstream data, 16 bit, stereo, 11.025 kHz, 1000 samples
+flac-12345:   FLAC audio bitstream data, 16 bit, stereo, 1000 samples
+flac-big:     FLAC audio bitstream data, 16 bit, stereo, 44.1 kHz, >4G samples
+flac-n0:      FLAC audio bitstream data, 16 bit, stereo, 44.1 kHz, length unknown
+flac-odd:     FLAC audio bitstream data, mono, length unknown
+flacb-18:     FLAC audio bitstream data, stereo, 44.1 kHz, 1000 samples
+flacc-3:      FLAC audio bitstream data, 16 bit, 3 channels, 44.1 kHz, 1000 samples
+flc:          FLC animation, 320x200x8, 5 frames, 70ms per frame
+fli:          FLI animation, 320x200x8, 5 frames, 70/70s per frame
+flv-0:        Macromedia Flash Video
+g.wav:        RIFF (little-endian) data, WAVE audio, ITU G.711 A-law, mono 44100 Hz
+h.wav:        RIFF (little-endian) data, WAVE audio, ITU G.711 mu-law, mono 44100 Hz
+h264:         JVT NAL sequence, H.264 video @ L 31
+h264-3:       MPEG sequence, H.264 video, main @ L 41
+h264b:        JVT NAL sequence, H.264 video, baseline @ L 30
+i.wav:        RIFF (little-endian) data, WAVE audio, MPEG Layer 3, mono 44100 Hz
+id3flac:      Audio file with ID3 version 2.4.0, contains:\012- FLAC audio bitstream data, mono, length unknown
+id3none:      Audio file with ID3 version 2.4.0
+id3v23u:      Audio file with ID3 version 2.3.0, unsynchronized frames, contains: MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, Stereo
+id3v24f:      Audio file with ID3 version 2.4.0, extended header, experimental, footer present, contains: MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, Stereo
+iff-16SV:     IFF data, 16SV 16-bit sampled sound voice
+iff-8SVX:     IFF data, 8SVX 8-bit sampled sound voice
+iff-ACBM:     IFF data, ACBM continuous image
+iff-AMFF:     IFF data, AMFF AmigaMetaFile format
+iff-ANIM:     IFF data, ANIM animation
+iff-CTLG:     IFF data, CTLG message catalog
+iff-DTYP:     IFF data, DTYP datatype description
+iff-FAXX:     IFF data, FAXX fax image
+iff-FTXT:     IFF data, FTXT formatted text
+iff-IFRS:     IFF data, Blorb Interactive Fiction
+iff-ILBM:     IFF data, ILBM interleaved image, 320 x 200
+iff-LWLO:     IFF data, LWLO 3-D layered object
+iff-LWO2:     IFF data, LWO2 3-D object, v2
+iff-LWOB:     IFF data, LWOB 3-D object
+iff-MAUD:     IFF data, MAUD MacroSystem audio
+iff-PBM:      IFF data
+iff-PREF:     IFF data, PREF preferences
+iff-RGB8:     IFF data, RGB8 24-bit RGB image
+iff-SMUS:     IFF data, SMUS simple music
+iff-TDDD:     IFF data, TDDD 3-D rendering
+it:           Impulse Tracker module sound data - "my song" compatible w/ITv214 created w/ITv200
+j.wav:        RIFF (little-endian) data, WAVE audio, 6 channels 44100 Hz
+loas:         MPEG-4 LOAS
+m-01-0:       MPEG ADTS, layer III,  v2.5, 11.025 kHz, Stereo
+m-01-1:       MPEG ADTS, layer III,  v2.5,   8 kbps, 11.025 kHz, Stereo
+m-01-10:      MPEG ADTS, layer III,  v2.5,  96 kbps, 11.025 kHz, Stereo
+m-01-11:      MPEG ADTS, layer III,  v2.5, 112 kbps, 11.025 kHz, Stereo
+m-02-0:       ISO-8859 text, with no line terminators
+m-21-0:       MPEG ADTS, layer III, v2, 22.05 kHz, Stereo
+m-21-1:       MPEG ADTS, layer III, v2,   8 kbps, 22.05 kHz, Stereo
+m-21-10:      MPEG ADTS, layer III, v2,  96 kbps, 22.05 kHz, Stereo
+m-22-0:       MPEG ADTS, layer II, v2, 22.05 kHz, Stereo
+m-22-1:       MPEG ADTS, layer II, v2,   8 kbps, 22.05 kHz, Stereo
+m-22-10:      MPEG ADTS, layer II, v2,  96 kbps, 22.05 kHz, Stereo
+m-22-11:      MPEG ADTS, layer II, v2, 112 kbps, 22.05 kHz, Stereo
+m-23-0:       MPEG ADTS, layer I, v2, 22.05 kHz, Stereo
+m-23-1:       MPEG ADTS, layer I, v2,  32 kbps, 22.05 kHz, Stereo
+m-23-10:      MPEG ADTS, layer I, v2, 160 kbps, 22.05 kHz, Stereo
+m1v-1920:     MPEG sequence, HD-TV 1920P, 60 fps
+m1v-32:       MPEG sequence
+m1v-352:      MPEG sequence, CIF PAL, 25 fps
+m1v-640:      MPEG sequence, LD-TV 640P, 30 fps
+m1v-720:      MPEG sequence, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-14-0: MPEG sequence, v2, HP@HL interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-14-2: MPEG sequence, v2, HP@HL interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-14-a: MPEG sequence, v2, HP@HL progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-24-0: MPEG sequence, v2, Spt@HL interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-24-2: MPEG sequence, v2, Spt@HL interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-24-a: MPEG sequence, v2, Spt@HL progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-34-0: MPEG sequence, v2, SNR@HL interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-34-2: MPEG sequence, v2, SNR@HL interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-34-a: MPEG sequence, v2, SNR@HL progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-44-0: MPEG sequence, v2, MP@HL interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-44-2: MPEG sequence, v2, MP@HL interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-44-a: MPEG sequence, v2, MP@HL progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-46-0: MPEG sequence, v2, MP@H-14 interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-46-2: MPEG sequence, v2, MP@H-14 interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-46-a: MPEG sequence, v2, MP@H-14 progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-48-0: MPEG sequence, v2, MP@ML interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-48-2: MPEG sequence, v2, MP@ML interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-48-a: MPEG sequence, v2, MP@ML progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-4a-0: MPEG sequence, v2, MP@LL interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-4a-2: MPEG sequence, v2, MP@LL interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-4a-a: MPEG sequence, v2, MP@LL progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-58-0: MPEG sequence, v2, SP@ML interlaced, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-58-2: MPEG sequence, v2, SP@ML interlaced Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+m2v-720-58-a: MPEG sequence, v2, SP@ML progressive Y'CbCr 4:2:0 video, CCIR/ITU PAL 625, 4:3, 29.97 fps
+mid-0-1-96:   Standard MIDI data (format 0) using 1 track at 1/96
+mid-1-17-480: Standard MIDI data (format 1) using 17 tracks at 1/480
+mpc:          Musepack audio (MP+), SV 7.0, no profile, Buschmann 1.7.0-9, Klemm 0.90-1.05
+mpc8:         Musepack audio (MPCK)
+msr-001:      MPEG ADTS, layer III,  v2.5,  80 kbps, 11.025 kHz, JntStereo
+msr-002:      MPEG ADTS, layer III,  v2.5,  80 kbps, 11.025 kHz, 2x Monaural
+msr-003:      MPEG ADTS, layer III,  v2.5,  80 kbps, 11.025 kHz, Monaural
+msr-010:      MPEG ADTS, layer III,  v2.5,  80 kbps, 12 kHz, Stereo
+msr-011:      MPEG ADTS, layer III,  v2.5,  80 kbps, 12 kHz, JntStereo
+msr-012:      MPEG ADTS, layer III,  v2.5,  80 kbps, 12 kHz, 2x Monaural
+msr-030:      MPEG ADTS, layer III,  v2.5,  80 kbps, Stereo
+msr-031:      MPEG ADTS, layer III,  v2.5,  80 kbps, JntStereo
+msr-032:      MPEG ADTS, layer III,  v2.5,  80 kbps, 2x Monaural
+msr-033:      MPEG ADTS, layer III,  v2.5,  80 kbps, Monaural
+msr-201:      MPEG ADTS, layer III, v2,  80 kbps, 22.05 kHz, JntStereo
+msr-202:      MPEG ADTS, layer III, v2,  80 kbps, 22.05 kHz, 2x Monaural
+msr-203:      MPEG ADTS, layer III, v2,  80 kbps, 22.05 kHz, Monaural
+msr-210:      MPEG ADTS, layer III, v2,  80 kbps, 24 kHz, Stereo
+msr-211:      MPEG ADTS, layer III, v2,  80 kbps, 24 kHz, JntStereo
+msr-212:      MPEG ADTS, layer III, v2,  80 kbps, 24 kHz, 2x Monaural
+msr-213:      MPEG ADTS, layer III, v2,  80 kbps, 24 kHz, Monaural
+msr-230:      MPEG ADTS, layer III, v2,  80 kbps, Stereo
+msr-231:      MPEG ADTS, layer III, v2,  80 kbps, JntStereo
+msr-232:      MPEG ADTS, layer III, v2,  80 kbps, 2x Monaural
+msr-233:      MPEG ADTS, layer III, v2,  80 kbps, Monaural
+msr-301:      MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, JntStereo
+msr-302:      MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, 2x Monaural
+msr-303:      MPEG ADTS, layer III, v1, 128 kbps, 44.1 kHz, Monaural
+msr-310:      MPEG ADTS, layer III, v1, 128 kbps, 48 kHz, Stereo
+msr-312:      MPEG ADTS, layer III, v1, 128 kbps, 48 kHz, 2x Monaural
+msr-313:      MPEG ADTS, layer III, v1, 128 kbps, 48 kHz, Monaural
+msr-330:      MPEG ADTS, layer III, v1, 128 kbps, Stereo
+msr-331:      MPEG ADTS, layer III, v1, 128 kbps, JntStereo
+msr-332:      MPEG ADTS, layer III, v1, 128 kbps, 2x Monaural
+msr-333:      MPEG ADTS, layer III, v1, 128 kbps, Monaural
+mtm:          Multitracker Version 1.00 title: "my song"
+mve:          Interplay MVE Movie
+mxf:          Material exchange container format
+nsf:          NES Sound File ("Name" by Art, copyright Cop), version 1, 5 tracks, NTSC
+nut:          NUT multimedia container
+ogg-celt:     Ogg data
+ogg-kate:     Ogg data, Kate (Karaoke and Text) v0.0, utf8 encoding, no language set, no category set
+ogg-opus2:    Ogg data, Opus audio, version 0.1, stereo, 44100 Hz (Input Sample Rate)
+ogg-opus6:    Ogg data, Opus audio, version 0.1, 5.1 surround
+ogg-skel:     Ogg data, Skeleton v3.0
+ogg-theora:   Ogg data, Theora video
+ogg-vorb1:    Ogg data, Vorbis audio, mono, 44100 Hz, ~64000 bps
+ogg-vorb6:    Ogg data, Vorbis audio, 6 channels, 48000 Hz, <64000 ~128000 >256000 bps
+ogg-vorbeq:   Ogg data, Vorbis audio, stereo, 48000 Hz, <128000 ~128000 >128000 bps
+psid:         PlaySID v2.2+ (AMIGA) sidtune w/ header v2, name: "Name" author: "Auth" copyright: "1987 X"
+q-mdat:       Apple QuickTime movie (unoptimized)
+q-moovcmov:   Apple QuickTime movie (fast start, compressed header)
+q-moovmvhd:   Apple QuickTime movie (fast start)
+ra3:          RealAudio sound file
+rf64:         MBWF/RF64 audio, stereo 48000 Hz
+riff-ACID:    RIFF (little-endian) data
+riff-ACON:    RIFF (little-endian) data, animated cursor
+riff-AMV:     RIFF (little-endian) data, AMV
+riff-AVI:     RIFF (little-endian) data, AVI
+riff-CDR9:    RIFF (little-endian) data, Corel Draw, version '9', 60 bytes
+riff-CDRA:    RIFF (little-endian) data, Corel Draw, version 'A', 60 bytes
+riff-CDXA:    RIFF (little-endian) data, wrapped MPEG-1 (CDXA)
+riff-MIDS:    RIFF (little-endian) data, MIDI Stream
+riff-PAL:     RIFF (little-endian) data, palette, 60 bytes
+riff-RDIB:    RIFF (little-endian) data, device-independent bitmap
+riff-RMID:    RIFF (little-endian) data, MIDI
+riff-RMMP:    RIFF (little-endian) data, multimedia movie
+riff-WAVE:    RIFF (little-endian) data, WAVE audio
+riff-WEBP:    RIFF (little-endian) data, Web/P image
+riff-sfbk:    RIFF (little-endian) data, SoundFont/Bank
+rifx:         RIFF (big-endian) data, WAVE audio, stereo 44100 Hz
+s3m:          ScreamTracker III Module sound data Title: "my song"
+sbk:          Sony Wave64 RIFF data, WAVE 64 audio
+sgi:          Silicon Graphics movie file
+smk:          RAD Game Tools Smacker Multimedia version 2, 640 x 480, 5 frames
+spc:          SNES SPC700 sound file, version 0.30, with ID666 tag
+swf-3:        Macromedia Flash data, version 3
+swfc-3:       Macromedia Flash data (compressed), version 3
+swfz:         Macromedia Flash data (lzma compressed), version 13
+wav-0:        RIFF (little-endian) data, WAVE audio, stereo 22050 Hz
+wav-10:       RIFF (little-endian) data, WAVE audio, OKI ADPCM, stereo 22050 Hz
+wav-11:       RIFF (little-endian) data, WAVE audio, IMA ADPCM, stereo 22050 Hz
+wav-12:       RIFF (little-endian) data, WAVE audio, MediaSpace ADPCM, stereo 22050 Hz
+wav-14:       RIFF (little-endian) data, WAVE audio, ITU G.723 ADPCM (Yamaha), stereo 22050 Hz
+wav-15:       RIFF (little-endian) data, WAVE audio, DSP Solutions DIGISTD, stereo 22050 Hz
+wav-16:       RIFF (little-endian) data, WAVE audio, DSP Solutions DIGIFIX, stereo 22050 Hz
+wav-2:        RIFF (little-endian) data, WAVE audio, Microsoft ADPCM, stereo 22050 Hz
+wav-20:       RIFF (little-endian) data, WAVE audio, Yamaha ADPCM, stereo 22050 Hz
+wav-2000:     RIFF (little-endian) data, WAVE audio, AC3 DVM, stereo 22050 Hz
+wav-2001:     RIFF (little-endian) data, WAVE audio, DTS, stereo 22050 Hz
+wav-3:        RIFF (little-endian) data, WAVE audio, IEEE Float, stereo 22050 Hz
+wav-31:       RIFF (little-endian) data, WAVE audio, GSM 6.10, stereo 22050 Hz
+wav-40:       RIFF (little-endian) data, WAVE audio, ITU G.721 ADPCM, stereo 22050 Hz
+wav-42:       RIFF (little-endian) data, WAVE audio, MSG723, stereo 22050 Hz
+wav-5:        RIFF (little-endian) data, WAVE audio, IBM CVSD, stereo 22050 Hz
+wav-50:       RIFF (little-endian) data, WAVE audio, MPEG, stereo 22050 Hz
+wav-55:       RIFF (little-endian) data, WAVE audio, MPEG Layer 3, stereo 22050 Hz
+wav-6:        RIFF (little-endian) data, WAVE audio, ITU G.711 A-law, stereo 22050 Hz
+wav-61:       RIFF (little-endian) data, WAVE audio, ESPCM, stereo 22050 Hz
+wav-62:       RIFF (little-endian) data, WAVE audio, Voxware, stereo 22050 Hz
+wav-69:       RIFF (little-endian) data, WAVE audio, Voxware Byte Aligned, stereo 22050 Hz
+wav-7:        RIFF (little-endian) data, WAVE audio, ITU G.711 mu-law, stereo 22050 Hz
+wav-70:       RIFF (little-endian) data, WAVE audio, Voxware AC8, stereo 22050 Hz
+wav-75:       RIFF (little-endian) data, WAVE audio, Voxware MetaSound, stereo 22050 Hz
+wav-8:        RIFF (little-endian) data, WAVE audio, Microsoft DTS, stereo 22050 Hz
+wav-92:       RIFF (little-endian) data, WAVE audio, Dolby AC3 S/PDIF, stereo 22050 Hz
+wav-ch:       RIFF (little-endian) data, WAVE audio, Microsoft PCM, 16 bit 22050 Hz
+webm:         WebM
+y4m:          ASCII text

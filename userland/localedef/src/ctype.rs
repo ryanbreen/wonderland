@@ -3,7 +3,7 @@ use crate::charmap::{sequence, Charmap, Encoded};
 use crate::lexer::{Lexer, Names, Range, Token};
 use crate::source::{Context, Fatal, MAX_DEPTH};
 use crate::table::Table;
-use locale::format::{Builder, Category};
+use bu_nls::format::{Builder, Category};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 

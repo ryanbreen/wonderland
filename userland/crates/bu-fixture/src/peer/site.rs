@@ -157,7 +157,28 @@ fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
             "<a href=\"leaf.html\">leaf</a> <a href=\"../pic.png\">pic</a>\n",
         ),
         "/site/sub/leaf.html" => ("text/html", "leaf\n"),
+        // What it needs is above it, and so is a page that it only names.
+        "/site/sub/needs.html" => (
+            "text/html",
+            "<link rel=\"manifest\" href=\"../notes.txt\"><img src=\" ../pic.png \">\n\
+             <a href=\" leaf.html\">leaf</a> <a href=\"../far.html\">far</a>\n",
+        ),
         "/site/far.html" => ("text/html", "far\n"),
+        "/site/closed.html" => (
+            "text/html",
+            "<meta name=robots content=\"noarchive, nofollow\"><a href=notes.txt>notes</a>\n",
+        ),
+        "/site/odd.html" => (
+            "text/html",
+            "<a href=\"/files/q?a=1;b=2\">1</a> <a href=\"/files/50%\">2</a>\n\
+             <a href=\"/files/it's(a)\">3</a>\n",
+        ),
+        "/site/forms.html" => (
+            "text/html",
+            "<base href=/site/><meta http-equiv=refresh content='09;url=notes.txt'>\n\
+             <a href=\"#top\">top</a> <a href=\"\">same</a> <a href=>none</a>\n\
+             <form action=notes.txt></form> <form method=post action=\"far.html?a=1#b\"></form>\n",
+        ),
         "/site/notes.txt" => ("text/plain", "notes\n"),
         "/site/style.css" => ("text/css", "body { background: url(back.png) }\n"),
         "/site/pic.png" => ("image/png", "pic\n"),
@@ -234,6 +255,18 @@ fn reply(request: &Request, port: u16) -> Reply {
                            Set-Cookie: user=ann; Path=/\r\n\
                            Set-Cookie: other=no; Path=/elsewhere\r\n";
             (status, fields + cookies, body)
+        }
+        // Cookies whose order in a request is the client's, and two that are not
+        // for this server to set.
+        "/jar" => {
+            let (status, fields, body) = found("/echo");
+            let names = ["z=1", "a=2", "B=3", "aa=4", "a=5"];
+            let mut cookies = String::new();
+            for name in names {
+                cookies += &format!("Set-Cookie: {name}\r\n");
+            }
+            let alien = "Set-Cookie: c=1; Domain=.Example.com\r\nSet-Cookie: d=1; Domain=1\r\n";
+            (status, fields + &cookies + alien, body)
         }
         "/auth" if request.field("authorization").is_none() => (
             "401 Unauthorized",

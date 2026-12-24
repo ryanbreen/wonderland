@@ -1,0 +1,7 @@
+{prog}: line 1: [: a: integer expression expected
+{prog}: line 2: [: a: unary operator expected
+{prog}: line 3: [: b: binary operator expected
+{prog}: line 4: [: a: unary operator expected
+{prog}: line 6: [: a: unary operator expected
+{prog}: line 7: [: too many arguments
+{prog}: line 8: [: too many arguments

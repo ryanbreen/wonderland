@@ -1,0 +1,4 @@
+--{time}-{time}-{time} {time}:{time}:{time}--  https://127.0.0.1:29435/a
+Connecting to 127.0.0.1:29435... connected.
+GnuTLS: An unexpected TLS packet was received.
+Unable to establish SSL connection.

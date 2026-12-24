@@ -1,0 +1,5 @@
+{prog}: line 1: printf: `1x': not a valid identifier
+printf: usage: printf [-v var] format [arguments]
+printf: usage: printf [-v var] format [arguments]
+{prog}: line 1: printf: x: invalid number
+{prog}: line 1: printf: zz: invalid number

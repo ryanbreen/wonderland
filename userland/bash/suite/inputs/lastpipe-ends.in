@@ -1,0 +1,18 @@
+shopt -s lastpipe
+f() { false; echo continued; }
+(set -e; : | f; echo no); echo $?
+(set -e; : | { false; echo in; }; echo no); echo $?
+(set -e; : | f || echo or; echo on); echo $?
+(set -e; f() { : | false; echo in; }; f; echo no); echo $?
+(: | exit 7; echo no); echo $?
+f() { : | return 5; echo no; }; f; echo $?
+f() { while echo y; do :; done 2> /dev/null | while read x; do return 6; done; }; f; echo $?
+for i in 1 2; do false | break; done; echo "$? $i ${PIPESTATUS[*]}"
+set -o pipefail
+(exit 3) | :; echo "$? ${PIPESTATUS[*]}"
+f() { false | return 0; }; f; echo $?
+(set -e; false | echo last; echo no); echo $?
+trap 'echo err $?' ERR
+: | false; echo after
+f() { return 4; }; : | f; echo after
+: | false || echo or

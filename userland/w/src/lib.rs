@@ -100,6 +100,8 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
     let date = |s, fmt| db::date(&zone, s, fmt);
     if !has("no-header") {
         let (minutes, [a, b, c]) = clock(&proc, now)?;
+        let numbers = bu_nls::Numbers::current();
+        let average = |load: f64| numbers.text(&format!("{load:.2}"));
         write!(out, " {} up ", date(now, "%T"))?;
         if minutes >= 1440 {
             write!(
@@ -116,9 +118,12 @@ fn run(p: Parsed<'_>) -> io::Result<()> {
         }
         writeln!(
             out,
-            ",  {} user{},  load average: {a:.2}, {b:.2}, {c:.2}",
+            ",  {} user{},  load average: {}, {}, {}",
             sessions.len(),
-            if sessions.len() == 1 { "" } else { "s" }
+            if sessions.len() == 1 { "" } else { "s" },
+            average(a),
+            average(b),
+            average(c)
         )?;
         write!(out, "USER     TTY      ")?;
         if from {

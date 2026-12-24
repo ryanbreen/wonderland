@@ -1,0 +1,165 @@
+f () 
+{ 
+    echo a "b c" $x > out 2>&1 < in;
+    if true && false || x; then
+        y;
+    else
+        if z; then
+            w;
+        else
+            q;
+        fi;
+    fi;
+    for i in 1 2;
+    do
+        a;
+        b;
+    done;
+    for i in "$@";
+    do
+        c;
+    done;
+    while x; do
+        y;
+    done;
+    until x; do
+        y;
+    done;
+    case $a in 
+        x | y)
+            echo z
+        ;;
+        q)
+
+        ;;
+        *)
+            echo r
+        ;&
+        s)
+            t
+        ;;&
+    esac;
+    ( sub;
+    shell ) & { 
+        a;
+        b
+    } | c;
+    [[ a == b && ! -f c || ( x < y ) ]];
+    ((x=1 + 2));
+    for ((i=0; i<3; i++))
+    do
+        x;
+    done;
+    x=1 y=(1 2 [5]=3) z+=q cmd a=b;
+    ! foo;
+    time bar;
+    select x in a b;
+    do
+        q;
+    done;
+    coproc foo;
+    coproc N { 
+        a
+    };
+    function g () 
+    { 
+        h
+    };
+    function k () 
+    { 
+        l
+    };
+    echo a | b 2>&1 | c;
+    cat <<E
+hello $x
+E
+
+    cat <<-'F' |
+tab
+F
+  cat
+    echo {fd}> x <<< abc &> both
+}
+f is a function
+f () 
+{ 
+    echo a "b c" $x > out 2>&1 < in;
+    if true && false || x; then
+        y;
+    else
+        if z; then
+            w;
+        else
+            q;
+        fi;
+    fi;
+    for i in 1 2;
+    do
+        a;
+        b;
+    done;
+    for i in "$@";
+    do
+        c;
+    done;
+    while x; do
+        y;
+    done;
+    until x; do
+        y;
+    done;
+    case $a in 
+        x | y)
+            echo z
+        ;;
+        q)
+
+        ;;
+        *)
+            echo r
+        ;&
+        s)
+            t
+        ;;&
+    esac;
+    ( sub;
+    shell ) & { 
+        a;
+        b
+    } | c;
+    [[ a == b && ! -f c || ( x < y ) ]];
+    ((x=1 + 2));
+    for ((i=0; i<3; i++))
+    do
+        x;
+    done;
+    x=1 y=(1 2 [5]=3) z+=q cmd a=b;
+    ! foo;
+    time bar;
+    select x in a b;
+    do
+        q;
+    done;
+    coproc foo;
+    coproc N { 
+        a
+    };
+    function g () 
+    { 
+        h
+    };
+    function k () 
+    { 
+        l
+    };
+    echo a | b 2>&1 | c;
+    cat <<E
+hello $x
+E
+
+    cat <<-'F' |
+tab
+F
+  cat
+    echo {fd}> x <<< abc &> both
+}

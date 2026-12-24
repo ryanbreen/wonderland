@@ -1,0 +1,3 @@
+unset -x; echo $?; unset 1a; echo $?; readonly r=1; unset r; echo $?; unset -f -v x; echo $?; f() { :; }; unset f; type f; unset nope; echo $?
+kill; echo $?; kill -l 9; kill -l TERM; kill -l 137; kill -l xx; echo $?; kill -s; echo $?; kill -9; echo $?; kill abc; echo $?; kill -0 $$; echo $?; kill -xx 1; echo $?
+umask; umask -S; umask -p; umask 022; umask 999; echo $?; umask u=rwx,g=,o=; umask; umask q; echo $?

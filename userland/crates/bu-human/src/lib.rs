@@ -1,9 +1,59 @@
 //! Display units for file utilities. Callers supply the environment and apply
-//! explicit options last. The fixed locale has no thousands separator.
+//! explicit options last.
 #![forbid(unsafe_code)]
+use bu_nls::{numbers, Numbers};
 use std::ffi::OsStr;
 
 pub use bu_fmt::{BlockSize, Scale};
+
+/// The units of a listing, and whether an apostrophe before them asks for
+/// marks between the groups of digits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Units {
+    pub size: BlockSize,
+    is_grouped: bool,
+}
+impl From<BlockSize> for Units {
+    fn from(size: BlockSize) -> Self {
+        Self {
+            size,
+            is_grouped: false,
+        }
+    }
+}
+impl Units {
+    /// The same as `parse`, for a listing.
+    fn parse(spec: &str) -> Option<Self> {
+        let size = parse(spec)?;
+        Some(Self {
+            size,
+            is_grouped: spec.starts_with('\''),
+        })
+    }
+    /// How the locale writes numbers, if that matters here.
+    pub fn numbers(&self) -> Numbers {
+        if self.is_grouped || matches!(self.size, BlockSize::Human(_)) {
+            Numbers::current()
+        } else {
+            numbers::C.clone()
+        }
+    }
+    /// Write a count of files, which has no unit but in the human forms.
+    pub fn count(&self, files: u128, numbers: &Numbers) -> Vec<u8> {
+        match self.size {
+            BlockSize::Human(_) => self.format(files, numbers),
+            _ => numbers
+                .localize(files.to_string().as_bytes(), self.is_grouped)
+                .into_owned(),
+        }
+    }
+    pub fn format(&self, bytes: u128, numbers: &Numbers) -> Vec<u8> {
+        let text = self.size.format(bytes);
+        numbers
+            .localize(text.as_bytes(), self.is_grouped)
+            .into_owned()
+    }
+}
 
 /// Parse a --block-size operand. Preserve a bare unit as a display label.
 /// Convert base-prefixed counts before handing unit arithmetic to bu-fmt.
@@ -63,7 +113,7 @@ pub fn parse(spec: &str) -> Option<BlockSize> {
 
 /// Parse the size that `option` was given. The error is the whole message.
 /// GNU has no blocks of 512 bytes (b), R, or Q here, and no size of 2^64 or more.
-pub fn size(option: &str, value: &OsStr) -> Result<BlockSize, String> {
+pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
     let text = value.to_str().unwrap_or("?");
     let shown = value.to_string_lossy();
     let count = text.trim_start_matches(['\'', ' ', '+']);
@@ -77,9 +127,9 @@ pub fn size(option: &str, value: &OsStr) -> Result<BlockSize, String> {
     let unit = number.trim_start_matches(|c: char| c.is_digit(radix));
     let digits = &number[..number.len() - unit.len()];
     let known = !unit.starts_with(['b', 'R', 'Q']);
-    let parsed = parse(text).filter(|_| known);
+    let parsed = Units::parse(text).filter(|_| known);
     let large =
-        |size: &BlockSize| matches!(size, BlockSize::Fixed(n, _) if n.get() > u64::MAX.into());
+        |units: &Units| matches!(units.size, BlockSize::Fixed(n, _) if n.get() > u64::MAX.into());
     match parsed {
         Some(size) if !large(&size) => return Ok(size),
         Some(_) => return Err(format!("{option} argument '{shown}' too large")),
@@ -112,7 +162,7 @@ pub enum Display {
 impl Display {
     /// The first defined variable wins, even if malformed. A malformed
     /// setting uses the default units instead of consulting lower priorities.
-    pub fn resolve<'a>(self, get: impl Fn(&'static str) -> Option<&'a str>) -> BlockSize {
+    pub fn resolve<'a>(self, get: impl Fn(&'static str) -> Option<&'a str>) -> Units {
         let key = match self {
             Self::Df => "DF_BLOCK_SIZE",
             Self::Du => "DU_BLOCK_SIZE",
@@ -127,15 +177,16 @@ impl Display {
             }
         });
         // Only an absent setting leaves the long listing in bytes.
-        setting.and_then(parse).unwrap_or_else(|| {
-            BlockSize::resolve(
+        setting.and_then(Units::parse).unwrap_or_else(|| {
+            let size = BlockSize::resolve(
                 None,
                 None,
                 None,
                 get("POSIXLY_CORRECT").is_some(),
                 file && setting.is_none(),
             )
-            .expect("built-in block size")
+            .expect("built-in block size");
+            size.into()
         })
     }
 }

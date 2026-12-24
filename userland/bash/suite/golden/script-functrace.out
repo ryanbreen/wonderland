@@ -1,0 +1,9 @@
+debug 6
+debug 2
+debug 3
+debug 4
+f 1 script script
+debug 7
+debug 8
+debug 8
+error 4

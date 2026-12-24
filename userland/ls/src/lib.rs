@@ -3,7 +3,8 @@
 mod options;
 mod render;
 use bu_diag::Diagnostics;
-use bu_time::{TimeStyle, Timestamp, Zone};
+use bu_nls::Numbers;
+use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
 use options::*;
 use std::{
@@ -249,6 +250,10 @@ struct Listing<'a> {
     zone: Zone,
     now: Timestamp,
     style: TimeStyle<'a>,
+    times: Times,
+    /// The same with abbreviated months of one width, if they have several.
+    aligned: Option<Times>,
+    numbers: Numbers,
     colors: bu_color::Stream<'a>,
     status: u8,
     position: usize,
@@ -452,7 +457,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(_) if o.format != Format::Long => None,
         Err(e) => return diag.usage(e.message, e.status),
     };
-    let Ok(style) = TimeStyle::resolve(None, word.as_deref().and_then(OsStr::to_str)) else {
+    let Ok(style) = TimeStyle::resolve(None, word.as_deref().map(OsStr::as_encoded_bytes)) else {
         return diag.error(
             format_args!(
                 "invalid time style format {}",
@@ -487,12 +492,24 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     let Some(now) = instant(SystemTime::now()) else {
         return diag.error("time out of range", 2);
     };
+    let times = if o.format == Format::Long {
+        Times::current()
+    } else {
+        bu_nls::times::C.clone()
+    };
+    let numbers = match o.size.numbers() {
+        numbers if numbers.is_plain() => o.blocks.numbers(),
+        numbers => numbers,
+    };
     let mut listing = Listing {
         o: &o,
         diag,
         zone,
         now,
         style,
+        aligned: render::aligned(&times),
+        numbers,
+        times,
         colors: colors.stream(o.color),
         status: 0,
         position: 0,

@@ -16,6 +16,7 @@ fn answer(text: &str, file: &[u8], bounds: Bounds) -> Result<String, String> {
         head: file,
         size: Some(file.len() as u64),
         read_at: None,
+        executable: false,
     };
     answer_for(text, &input, bounds)
 }
@@ -92,6 +93,7 @@ fn only_the_end_is_read_past_the_limit() {
         head: &file[..64],
         size,
         read_at: Some(&read_at),
+        executable: false,
     };
     let say = |rules: &str, size| answer_for(rules, &input(size), Bounds::default());
     let far =

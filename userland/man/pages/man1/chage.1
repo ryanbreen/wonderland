@@ -36,6 +36,14 @@ Resolve account paths under DIR.
 .TP
 .B \-P, \-\-prefix DIR
 Edit a caller-owned offline database.
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_TIME ", " LANG
+The first one that is not empty names the locale, and its language is that of
+the names of months that \-l writes. Under C, POSIX,
+or a locale that is not installed, they are in English.
+.BR locale (1)
+says where the files of a locale are.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH HOSTS

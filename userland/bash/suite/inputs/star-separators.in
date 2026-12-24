@@ -1,0 +1,10 @@
+count() { echo "$#:$(printf '<%s>' "$@")"; }
+set -- '' a '' b ''
+IFS=:; count $*; count $@; count "$*"; count x$*y
+IFS=' '; count $*; count $@
+IFS=': '; count $*
+IFS=; count $*
+unset IFS; count $*
+a=('' c '' d); IFS=,; count ${a[*]}; count ${a[@]}; count ${a[*]:1}
+set -- ''; count $*; count $*$*
+set --; count $*

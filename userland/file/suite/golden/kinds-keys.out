@@ -1,0 +1,36 @@
+ab.asc:              PGP signature Signature (old)
+all.pub:             OpenPGP Public Key Version 4, Created Thu Dec 24 19:41:04 2026, RSA (Encrypt or Sign, 1024 bits); User ID; Signature; OpenPGP Certificate
+brainpoolP256r1.pub: OpenPGP Public Key Version 4, Created Thu Dec 24 19:41:06 2026, ECDSA; User ID; Signature; OpenPGP Certificate
+brainpoolP256r1.sec: OpenPGP Secret Key Version 4, Created Thu Dec 24 19:41:06 2026, ECDSA; User ID; Signature; OpenPGP Certificate
+c-AES.gpg:           PGP symmetric key encrypted data - AES with 128-bit key salted & iterated - SHA512 .
+c-CAMELLIA128.gpg:   PGP symmetric key encrypted data - salted & iterated - SHA512 .
+c-TWOFISH.gpg:       PGP symmetric key encrypted data - Twofish with 256-bit key salted & iterated - SHA512 .
+cert.der:            Certificate, Version=3
+cert.pem:            PEM certificate
+clear.asc:           PGP signed message
+d-MD5.gpg:           PGP symmetric key encrypted data - AES with 256-bit key salted & iterated - MD5 .
+d-RIPEMD160.gpg:     PGP symmetric key encrypted data - AES with 256-bit key salted & iterated - RIPE-MD/160 .
+d-SHA1.gpg:          GPG symmetrically encrypted data (AES256 cipher)
+dh.pem:              ASCII text
+dsa.pem:             OpenSSH private key (no password)
+dsa1024.pub:         OpenPGP Public Key Version 4, Created Thu Dec 24 19:41:06 2026, DSA (1024 bits); User ID; Signature; OpenPGP Certificate
+dsa1024.sec:         OpenPGP Secret Key Version 4, Created Thu Dec 24 19:41:06 2026, DSA (1024 bits); User ID; Signature; OpenPGP Certificate
+ecc.pub:             OpenPGP Public Key Version 4, Created Thu Dec 24 19:41:07 2026, EdDSA; User ID; Signature; OpenPGP Certificate
+ed25519.sec:         OpenPGP Secret Key Version 4, Created Thu Dec 24 19:41:06 2026, EdDSA; User ID; Signature; OpenPGP Certificate
+enc-elg.gpg:         PGP Elgamal encrypted session key - keyid: C17D6428 E56D3E96 Elgamal Encrypt-Only 2048b.
+enc-rr.gpg:          PGP RSA encrypted session key - keyid: 6E7860C6 332BFF3F RSA (Encrypt or Sign) 2048b
+enc.pem:             OpenSSH private key (with password)
+pgp.asc:             PGP public key block Public-Key (old)
+pub.pem:             OpenSSH public key
+pubring.kbx:         GPG keybox database version 1, created-at Thu Dec 24 19:00:57 2026, last-maintained Thu Dec 24 19:00:57 2026
+req.der:             DER Encoded Certificate request
+req.pem:             PEM certificate request
+rsa1.pem:            PEM RSA private key
+rsa1024.sec:         OpenPGP Secret Key Version 4, Created Thu Dec 24 19:41:04 2026, RSA (Encrypt or Sign, 1024 bits); User ID; Signature; OpenPGP Certificate
+s.asc:               PGP message Compressed Data (old)
+s2k0.gpg:            PGP symmetric key encrypted data - AES with 256-bit key
+ssh_ecdsa:           OpenSSH private key
+ssh_ecdsa.pub:       OpenSSH ECDSA public key
+ssh_ed25519.pub:     OpenSSH ED25519 public key
+ssh_pem.pub:         OpenSSH RSA public key
+trustdb.gpg:         GPG key trust database version 3

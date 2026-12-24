@@ -3,8 +3,9 @@
 use super::*;
 use bu_http::{Paced, Request, Response};
 use letters::Letters;
-use line::{reason, send, Body, Reply};
+use line::{reason, send, Body, Reply, User};
 use links::Links;
+use ntlm::Handshake;
 use progress::{speed, Meter};
 
 /// The schemes that this program speaks.
@@ -116,6 +117,7 @@ fn request(
     proxy: Option<&Url>,
     opt: &Options,
     own: bool,
+    once: bool,
     login: Option<(Vec<u8>, bool)>,
     ask: &Ask,
 ) -> Result<Request> {
@@ -172,11 +174,8 @@ fn request(
     if let Some(login) = &early {
         request.set(b"Authorization", login)?;
     }
-    request.set(
-        b"Connection",
-        if opt.once() { b"Close" } else { b"Keep-Alive" },
-    )?;
-    if proxy.is_some() && !opt.once() {
+    request.set(b"Connection", if once { b"Close" } else { b"Keep-Alive" })?;
+    if proxy.is_some() && !once {
         request.set(b"Proxy-Connection", b"Keep-Alive")?;
     }
     if let Some(proxy) = proxy.filter(|_| url.scheme != Scheme::Https) {
@@ -214,29 +213,69 @@ fn request(
     Ok(request)
 }
 
+/// Whether a server asks for a login in a way that is known here.
+fn known(reply: &Response) -> bool {
+    let offers = |scheme| auth::offered(reply, b"WWW-Authenticate", scheme).is_some();
+    offers(b"Digest") || offers(b"Basic") || offers(b"NTLM")
+}
 /// One request and its reply. A 401 is answered here if there is a login for
 /// the server, so callers see the reply to an authorized request.
 fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<'a>)> {
     let opt = job.opt;
     let proxy = opt.proxy(url)?;
     let account = job.account(url);
+    let who = job.accounts[account].auth.login(url).cloned();
+    let mut ntlm = Handshake::default();
     for answers in 0.. {
         let account = &mut job.accounts[account];
         let body = ask.body.unwrap_or_default();
-        let login = account.auth.request_field(url, ask.verb, body);
+        let user = User {
+            login: who.as_ref(),
+            joins: ntlm.begun(),
+            stays: ntlm.goes_on(),
+        };
+        let login = match &who {
+            Some(who) if ntlm.begun() => ntlm.field(who)?,
+            _ => account.auth.request_field(url, ask.verb, body),
+        };
         let login = login.map(|login| (login, answers == 0));
-        let request = request(url, proxy.as_ref(), opt, account.own, login, ask)?;
+        let once = opt.once() && !user.stays;
+        let request = request(url, proxy.as_ref(), opt, account.own, once, login, ask)?;
         let head = ask.verb == b"HEAD";
         let body = ask.body.filter(|body| !body.is_empty() && !head);
-        let (reply, input) = send(url, proxy.as_ref(), opt, head, &request, body)?;
+        let (reply, input) = send(url, proxy.as_ref(), opt, &user, head, &request, body)?;
         if !opt.no_cookies {
-            opt.cookies.jar().store(url, &reply.head, now());
+            opt.cookies.jar().store(url, &reply.head, now(), |domain| {
+                opt.note(format_args!(
+                    "Cookie coming from {} attempted to set domain to {}\n",
+                    log::plain(&url.host),
+                    log::plain(domain)
+                ));
+            });
         }
         opt.learn(url, &reply.head);
         if reply.head.status != 401 {
             return Ok((reply, input));
         }
-        let answered = account.auth.answer(url, &reply.head, answers);
+        // The original takes NTLM before the others.
+        let token = who.as_ref().and_then(|_| ntlm.refused(&reply.head));
+        if let Some(token) = token {
+            // The connection stands for the login from now on.
+            account.auth.forget();
+            input.pass(reply.head, true);
+            let token = String::from_utf8_lossy(&token).into_owned();
+            let field = format!("NTLM {token}");
+            opt.note(format_args!(
+                "Authentication selected: {}\n",
+                field.trim_end()
+            ));
+            continue;
+        }
+        let unknown = who.is_some() && !known(&reply.head);
+        let answered = match ntlm.begun() {
+            true => Err(auth::denied("the server refused the login")),
+            false => account.auth.answer(url, &reply.head, answers),
+        };
         let fields: Vec<Vec<u8>> = reply
             .head
             .headers(b"WWW-Authenticate")
@@ -244,6 +283,9 @@ fn exchange<'a>(job: &mut Job<'a>, url: &Url, ask: &Ask) -> Result<(Reply, Body<
             .collect();
         input.skip(reply.head);
         if answered.is_err() {
+            if unknown {
+                opt.note(format_args!("Unknown authentication scheme.\n"));
+            }
             opt.say(format_args!("\n"));
             opt.note(format_args!("Username/Password Authentication Failed.\n"));
             return Err(told(6));
@@ -494,7 +536,8 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
-        if self.opt.converts() && !self.target.spare && !self.want.rules {
+        let counts = self.opt.converts() || self.job.shares;
+        if counts && !self.target.spare && !self.want.rules {
             let place = convert::Place {
                 dirs: self.target.dirs.clone(),
                 name: self
@@ -502,6 +545,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                     .output
                     .clone()
                     .unwrap_or_else(|| self.target.name.clone()),
+                added: self.target.added,
             };
             if place.name != "-" {
                 let urls = (&self.first, &self.url);
@@ -522,6 +566,8 @@ impl<'a> Fetch<'_, '_, 'a> {
                     // What -A and -R say about the name counts afterwards. The file
                     // goes then, so it must not take the place of one that is here.
                     self.target.suffix = ftp::suffix(opt).into();
+                } else if !self.target.suffix.is_empty() {
+                    self.target.judged = Some(self.target.name.clone());
                 }
                 // The first URL is that of a list. Links have their own way.
                 let own = self.hops == 0;
@@ -593,6 +639,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.whole = true;
             self.verb = b"GET".to_vec();
             input.skip(reply.head);
+            opt.brief(format_args!("{}:\n", show(&url)));
             return Ok(Step::Whole);
         }
         if status == 304 && since.is_some() {
@@ -675,7 +722,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.url = self.job.bare(next);
         self.plain = None;
         self.whole = false;
-        if opt.last_name && !self.url.scheme.is_ftp() {
+        // Who takes names from a server takes this one too, as in the original.
+        if (opt.last_name || opt.given_name) && !self.url.scheme.is_ftp() {
             let suffix = suffix(opt, self.want, &self.url);
             self.target = Target::new(self.job, &self.url, suffix)?;
         }
@@ -693,7 +741,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "Remote file does not exist -- broken link!!!\n"
             ));
             opt.say(format_args!("\n"));
-            self.job.broken.push(url);
+            self.job.broken.insert(url.into_bytes(), ());
             return told(8);
         }
         if retries {
@@ -826,6 +874,7 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn rename(&mut self, reply: &Response) {
         let opt = self.opt;
         let given = opt.given_name.then(|| opt.named(reply)).flatten();
+        let mut added = given.is_none() && self.target.added;
         let mut name = given.unwrap_or_else(|| self.target.name.clone());
         let kind = page(reply).unwrap_or(Kind::Html);
         if opt.adjust && opt.output.is_none() && Some(kind) != named(&name) {
@@ -834,8 +883,10 @@ impl<'a> Fetch<'_, '_, 'a> {
                 Kind::Css => name.push(".css"),
                 Kind::Other => {}
             }
+            added = kind != Kind::Other;
         }
         if !self.target.written {
+            self.target.added = added;
             self.target.rename(self.job, &self.first, name);
         }
     }
@@ -955,7 +1006,11 @@ impl<'a> Fetch<'_, '_, 'a> {
         let stdout = opt.output.as_deref() == Some(OsStr::new("-"));
         opt.say(format_args!(
             "Saving to: {}\n",
-            bu_quote::locale(if stdout { "STDOUT" } else { &name })
+            bu_quote::locale(if stdout {
+                OsStr::new("STDOUT")
+            } else {
+                name.as_ref()
+            })
         ));
         let total = whole.filter(|_| !opt.ignore_length);
         let mut sent = Ok(());
@@ -1028,6 +1083,11 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.finish(start + size, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
+        if self.job.shares {
+            let path = opt.path(&self.target.dirs, &self.target.name);
+            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
+            self.job.saved.came(path, urls);
+        }
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);
         }
@@ -1045,9 +1105,9 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "{time} ({speed}) - written to stdout [{size}{total}]\n\n"
             ));
         } else {
-            let name = bu_quote::locale(&name);
+            let quoted = bu_quote::locale(&name);
             opt.say(format_args!(
-                "{time} ({speed}) - {name} saved [{size}{total}]\n\n"
+                "{time} ({speed}) - {quoted} saved [{size}{total}]\n\n"
             ));
         }
         let url = self.plain.as_ref().unwrap_or(&self.url);

@@ -1,0 +1,8 @@
+f() { x=$(cat "$1"); echo "[$x]"; }; f <(echo one)
+f() { echo "$(cat "$1")$(cat "$2")"; }; f <(echo a) <(echo b)
+f() { cat <(cat "$1") <(cat "$2"); }; f <(echo a) <(echo b)
+f() { echo "$(g "$1")"; }; g() { echo "$(cat "$1")"; }; f <(echo deep)
+f() { (cat "$1"); }; f <(echo subshell)
+f() { cat "$1" | cat; }; f <(echo pipe)
+. <(echo 'echo "sourced $(echo in)"')
+if cat <(echo condition); then echo "$(cat <(echo body))"; fi

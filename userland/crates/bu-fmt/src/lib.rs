@@ -1,6 +1,7 @@
 //! Coreutils block counts, human sizes and individual numeric printf fields.
-//! The fixed locale has no grouping separator.
 #![forbid(unsafe_code)]
+use bu_nls::{numbers, Numbers};
+
 pub mod escape;
 pub mod tabs;
 
@@ -277,6 +278,14 @@ fn integer(input: &str, signed: bool) -> Option<(bool, u64)> {
 /// Accepts decimal floats and decimal, hex or octal integers. Dynamic widths are resolved by the caller.
 /// Bound allocation for untrusted field sizes.
 pub fn number(spec: &str, input: &str) -> Option<String> {
+    String::from_utf8(number_in(spec, input, &numbers::C)?).ok()
+}
+
+/// The same, with the marks of a locale. The input has the form of the C
+/// locale. The flag ' puts marks between the groups of the digits. The width
+/// counts the bytes of an integer and the characters of another number, as
+/// Debian's C library does.
+pub fn number_in(spec: &str, input: &str, numbers: &Numbers) -> Option<Vec<u8>> {
     let rest = spec.strip_prefix('%')?;
     let body = rest.trim_start_matches(['#', '0', '-', '+', ' ', '\'']);
     let flags = &rest[..rest.len() - body.len()];
@@ -303,7 +312,8 @@ pub fn number(spec: &str, input: &str) -> Option<String> {
     let signed = matches!(kind, 'd' | 'i');
     let floating = matches!(kind, 'f' | 'F' | 'g' | 'G' | 'e' | 'E' | 'a' | 'A');
     let mut zero = flags.contains('0') && !flags.contains('-');
-    let mut digits = if floating {
+    let mut zeros = 0;
+    let digits = if floating {
         let value = input.parse::<f64>().ok()?;
         negative = value.is_sign_negative();
         zero &= value.is_finite();
@@ -350,11 +360,8 @@ pub fn number(spec: &str, input: &str) -> Option<String> {
         if n == 0 && precision == Some(0) {
             raw.clear();
         }
-        let min = precision.unwrap_or(0);
-        if raw.len() < min {
-            raw = format!("{raw:0>min$}");
-        }
-        if kind == 'o' && alt && !raw.starts_with('0') {
+        zeros = precision.unwrap_or(0).saturating_sub(raw.len());
+        if kind == 'o' && alt && zeros == 0 && !raw.starts_with('0') {
             prefix = "0";
         }
         raw
@@ -372,21 +379,32 @@ pub fn number(spec: &str, input: &str) -> Option<String> {
     } else {
         ""
     };
-    let pad = width.saturating_sub(sign.len() + prefix.len() + digits.len());
+    let grouped = flags.contains('\'');
+    let digits = if grouped && matches!(kind, 'x' | 'X' | 'o') {
+        numbers.group(digits.as_bytes()).into()
+    } else {
+        numbers.localize(digits.as_bytes(), grouped)
+    };
+    let columns = if floating {
+        String::from_utf8_lossy(&digits).chars().count()
+    } else {
+        digits.len()
+    };
+    let length = sign.len() + prefix.len() + zeros + columns;
+    let mut pad = width.saturating_sub(length);
+    let mut out = Vec::with_capacity(length + pad);
     if zero {
-        digits.insert_str(0, &"0".repeat(pad));
+        zeros += std::mem::take(&mut pad);
+    } else if !flags.contains('-') {
+        out.resize(std::mem::take(&mut pad), b' ');
     }
-    digits.insert_str(0, prefix);
-    digits.insert_str(0, sign);
+    let start = out.len();
+    out.extend([sign, prefix].concat().bytes());
+    out.extend(std::iter::repeat_n(b'0', zeros));
+    out.extend(&digits[..]);
     if kind.is_ascii_uppercase() {
-        digits.make_ascii_uppercase();
+        out[start..].make_ascii_uppercase();
     }
-    if !zero {
-        if flags.contains('-') {
-            digits.push_str(&" ".repeat(pad));
-        } else {
-            digits.insert_str(0, &" ".repeat(pad));
-        }
-    }
-    Some(digits)
+    out.resize(out.len() + pad, b' ');
+    Some(out)
 }

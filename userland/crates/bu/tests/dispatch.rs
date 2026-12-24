@@ -42,8 +42,17 @@ fn subcommand_becomes_argv_zero_and_keeps_bytes() {
 
 /// login(1) starts a shell under its name after a dash, and psh is sh and ash too.
 #[test]
-fn shell_names_start_psh() {
-    for name in ["psh", "-psh", "sh", "-sh", "ash", "/bin/sh"] {
+fn shell_names_start_shells() {
+    for name in [
+        "psh",
+        "-psh",
+        "sh",
+        "-sh",
+        "ash",
+        "/bin/sh",
+        "bash",
+        "/bin/bash",
+    ] {
         let out = bu()
             .arg0(name)
             .args(["-c", "echo \"$0\""])
@@ -53,7 +62,7 @@ fn shell_names_start_psh() {
         assert_eq!(out.stdout, format!("{name}\n").as_bytes(), "{name}");
     }
     // The same names work as the first operand, and $0 is still the name given.
-    for name in ["psh", "sh", "ash"] {
+    for name in ["psh", "sh", "ash", "bash"] {
         let out = bu().args([name, "-c", "echo \"$0\""]).output().unwrap();
         assert_eq!(out.status.code(), Some(0), "bu {name}: {out:?}");
         assert_eq!(out.stdout, format!("{name}\n").as_bytes(), "bu {name}");

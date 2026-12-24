@@ -1,0 +1,2 @@
+cd /usr; cd /; cd nonexist; echo $?; cd a b; echo $?; unset HOME; cd; echo $?; cd -; cd -L /; pwd; cd -P /usr; pwd
+CDPATH=/; cd usr; cd /; shopt -s autocd cdable_vars; u=/usr; cd u; pwd

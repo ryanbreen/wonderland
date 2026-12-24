@@ -1,0 +1,4 @@
+echo -e 'a\tb\0101\x41\u41\cz' x
+echo -E 'a\tb' ; echo -n x; echo -ne 'y\n'; echo - ; echo -- a; echo -x
+shopt -s xpg_echo; echo 'a\tb'; echo -E 'a\tb'; echo -n 'a\n'
+set -o posix; echo -n x; echo

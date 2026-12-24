@@ -1,0 +1,15 @@
+{prog}: line 1: export: `1a=2': not a valid identifier
+{prog}: line 1: readonly: `1a=3': not a valid identifier
+{prog}: line 1: export: -Z: invalid option
+export: usage: export [-fn] [name[=value] ...] or export -p
+{prog}: line 1: r: readonly variable
+{prog}: line 1: unset: r: cannot unset: readonly variable
+{prog}: line 1: r: readonly variable
+{prog}: line 1: r: readonly variable
+{prog}: line 1: r: readonly variable
+{prog}: line 1: shift: 9: shift count out of range
+{prog}: line 1: set: nope: invalid option name
+{prog}: line 1: /nope/x: No such file or directory
+{prog}: line 1: `1a': not a valid identifier
+{prog}: eval: line 2: syntax error: unexpected end of file
+{prog}: line 1: exec: nope: not found

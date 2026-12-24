@@ -12,7 +12,7 @@ mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use crate::Reason;
+use crate::{Doubts, Reason};
 pub(crate) use der::Der;
 pub use describe::{printable, Sheet};
 pub use name::Naming;
@@ -58,7 +58,7 @@ pub(crate) enum Judge<'a> {
     System(Option<&'a Revocations>),
     Anyone,
     /// This one, whose doubts go here instead of ending the connection.
-    Noted(&'a Judge<'a>, &'a Cell<Option<Reason>>),
+    Noted(&'a Judge<'a>, &'a Cell<Doubts>),
 }
 
 fn untrusted(reason: Reason) -> io::Error {
@@ -168,88 +168,74 @@ pub(crate) fn trusted(
     signs: bool,
     judge: Judge,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let Judge::Noted(judge, doubt) = judge else {
-        return vouched(chain, host, settings, signs, judge);
-    };
-    vouched(chain, host, settings, signs, *judge).or_else(|error| match crate::Fault::of(&error) {
-        Some(crate::Fault::Untrusted(reason)) => {
-            doubt.set(Some(reason));
-            Ok(path::line(chain))
-        }
-        _ => Err(error),
-    })
-}
-fn vouched(
-    chain: &[Vec<u8>],
-    host: &[u8],
-    settings: &crate::Settings,
-    signs: bool,
-    judge: Judge,
-) -> io::Result<Vec<Vec<u8>>> {
     let leaf = leaf(chain)?;
-    if !matches!(judge, Judge::Anyone) {
-        let now = now()?;
-        let strict = settings.strict;
-        if strict {
-            // What the certificate says of itself comes before who vouches for it.
-            if !settings.unnamed && !leaf.matches(host) {
-                return Err(untrusted(Reason::Name));
-            }
-            let own = match now {
-                _ if now > leaf.end => 10,
-                _ if now < leaf.start => 9,
-                _ if leaf.key.weak() && !settings.short => 66,
-                _ => path::FINE,
+    let (judge, doubts) = match judge {
+        Judge::Anyone => return Ok(path::line(chain)),
+        Judge::Noted(Judge::Anyone, _) => return Ok(path::line(chain)),
+        Judge::Noted(judge, doubts) => (*judge, Some(doubts)),
+        judge => (judge, None),
+    };
+    let now = now()?;
+    let strict = doubts.is_some();
+    let named = settings.unnamed || leaf.matches(host);
+    let date = match now {
+        _ if now > leaf.end => Some(10),
+        _ if now < leaf.start => Some(9),
+        _ => None,
+    };
+    let found = match judge {
+        Judge::Roots(own, lists) => own.judge(|anchors| {
+            path::judge(chain, anchors, lists, now, settings.short, strict, signs)
+        }),
+        // The system says no more than that the date is wrong.
+        #[cfg(target_os = "macos")]
+        Judge::System(_) if strict && date.is_some() => Ok(Vec::new()),
+        #[cfg(target_os = "macos")]
+        // The system tells no path, and so no one to answer for a list.
+        Judge::System(Some(_)) if !strict => Err(3),
+        #[cfg(target_os = "macos")]
+        Judge::System(lists) => {
+            let name = match crate::address(host) {
+                Some(ip) => ip.to_string(),
+                None => String::from_utf8_lossy(host).into_owned(),
             };
-            if own != path::FINE {
-                return Err(untrusted(Reason::Path(own)));
+            // A name that does not fit in any way is refused later, by
+            // the caller or below, which tells more than the system does.
+            let trusted = !leaf.naming(host).fits()
+                || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
+            let revoked = |lists: &Revocations| {
+                let mut all = chain.iter().filter_map(|raw| Certificate::parse(raw));
+                all.any(|own| lists.has(&own))
+            };
+            match trusted {
+                true if lists.is_some_and(revoked) => Err(23),
+                true => Ok(path::line(chain)),
+                false => Err(date.unwrap_or_else(|| verdict(chain, now, settings.short))),
             }
         }
-        let found = match judge {
-            Judge::Roots(own, lists) => own.judge(|anchors| {
-                path::judge(chain, anchors, lists, now, settings.short, strict, signs)
-            }),
-            #[cfg(target_os = "macos")]
-            // The system tells no path, and so no one to answer for a list.
-            Judge::System(Some(_)) if !strict => Err(3),
-            #[cfg(target_os = "macos")]
-            Judge::System(lists) => {
-                let name = match crate::address(host) {
-                    Some(ip) => ip.to_string(),
-                    None => String::from_utf8_lossy(host).into_owned(),
-                };
-                // A name that does not fit in any way is refused later, by
-                // the caller or below, which tells more than the system does.
-                let trusted = !leaf.naming(host).fits()
-                    || bu_sys::system_trusts(chain, name.strip_suffix('.').unwrap_or(&name))?;
-                let trouble = || match verdict(chain, now, settings.short) {
-                    _ if now < leaf.start => 9,
-                    _ if now > leaf.end => 10,
-                    code => code,
-                };
-                let revoked = |lists: &Revocations| {
-                    let mut all = chain.iter().filter_map(|raw| Certificate::parse(raw));
-                    all.any(|own| lists.has(&own))
-                };
-                match trusted {
-                    true if lists.is_some_and(revoked) => Err(23),
-                    true => Ok(path::line(chain)),
-                    false => Err(trouble()),
-                }
-            }
-            Judge::Anyone | Judge::Noted(..) => Ok(Vec::new()),
+        Judge::Anyone | Judge::Noted(..) => Ok(Vec::new()),
+    };
+    let Some(doubts) = doubts else {
+        let path = found.map_err(|code| untrusted(Reason::Path(code)))?;
+        return match named {
+            true => Ok(path),
+            false => Err(untrusted(Reason::Name)),
         };
-        let path = found.map_err(|code| match code {
+    };
+    let all = Doubts {
+        path: found.as_ref().err().map(|code| match code {
             // The date of an issuer, which leaves no one to vouch.
-            9 | 10 if strict => untrusted(Reason::Path(20)),
-            code => untrusted(Reason::Path(code)),
-        })?;
-        if !settings.unnamed && !leaf.matches(host) {
-            return Err(untrusted(Reason::Name));
-        }
-        return Ok(path);
-    }
-    Ok(path::line(chain))
+            9 | 10 => 20,
+            code => *code,
+        }),
+        date,
+        name: !named,
+    };
+    doubts.set(all);
+    Ok(match found {
+        Ok(path) if !all.any() => path,
+        _ => path::line(chain),
+    })
 }
 pub(crate) fn now() -> io::Result<i64> {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);

@@ -1,0 +1,4 @@
+f() { [[ x ]]; [[ ! x ]]; [[ x && $y ]]; [[ ( x ) ]]; [[ -n x ]]; }
+declare -f f
+set -x; [[ x ]]; [[ ! x ]]; [[ ( x ) ]]
+f() { declare -a b=(1 2); }; declare -f f; f() { local b=(1 2); }; declare -f f;  f() { local b=(1 2) c=3 d; echo x; export q=(1); }; declare -f f

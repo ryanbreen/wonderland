@@ -1,0 +1,1 @@
+f() { echo $1; }; export -f f; bash -c 'f a; declare -F f; unset -f f; f b'; echo $?; export -nf f; bash -c 'f c'; echo $?; export -f nope; echo $?

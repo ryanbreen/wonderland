@@ -1,0 +1,13 @@
+real/deep real/deep/f real/deep/in
+real/deep/
+real/deep/f x/f
+real/ real/deep real/deep/f real/deep/in
+real/deep real/deep/f real/deep/in
+x x/f x/y
+real/deep/in
+x/f/**
+none/**
+**/none/**
+real/deep/ real/deep/in/
+./x/ ./x/f ./x/y
+**/f/**

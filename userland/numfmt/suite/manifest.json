@@ -73,6 +73,11 @@
         "9M"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "locale-scale", "argv": ["--to=iec", "1536", "1234567"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-from", "argv": ["--from=iec", "1,5K"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-from-point", "argv": ["--from=iec", "1.5K"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-grouping", "argv": ["--grouping", "--", "1234567", "-1234", "0,5"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "locale-format", "argv": ["--format=%'14.2f|", "1234567,891"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}}
   ]
 }
