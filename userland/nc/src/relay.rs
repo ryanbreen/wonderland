@@ -1,5 +1,6 @@
 //! Copy between standard input and output and a connection.
 use super::{name, options::Options, report};
+use bu_sys::accounts::session::{wait_ready, Ready};
 use std::{
     fs::File,
     io::{self, Read, Write},
@@ -15,15 +16,22 @@ use std::{
 /// A connection with an end in each direction.
 pub trait Stream: AsFd + Read + Write {
     fn finish(&self) -> io::Result<()>;
+    fn set_nonblocking(&self) -> io::Result<()>;
 }
 impl Stream for TcpStream {
     fn finish(&self) -> io::Result<()> {
         self.shutdown(Shutdown::Write)
     }
+    fn set_nonblocking(&self) -> io::Result<()> {
+        TcpStream::set_nonblocking(self, true)
+    }
 }
 impl Stream for UnixStream {
     fn finish(&self) -> io::Result<()> {
         self.shutdown(Shutdown::Write)
+    }
+    fn set_nonblocking(&self) -> io::Result<()> {
+        UnixStream::set_nonblocking(self, true)
     }
 }
 
@@ -137,7 +145,7 @@ impl Telnet {
     }
 }
 
-/// Whether the peer has gone, which ends a transfer without a message.
+/// Whether the peer has gone.
 fn gone(e: &io::Error) -> bool {
     matches!(
         e.kind(),
@@ -149,78 +157,166 @@ fn gone(e: &io::Error) -> bool {
     )
 }
 
+/// Bytes on their way out.
+#[derive(Default)]
+struct Queue {
+    bytes: Vec<u8>,
+    sent: usize,
+}
+impl Queue {
+    fn rest(&self) -> &[u8] {
+        &self.bytes[self.sent..]
+    }
+    fn is_empty(&self) -> bool {
+        self.rest().is_empty()
+    }
+    fn add(&mut self, bytes: &[u8]) {
+        if self.is_empty() {
+            self.bytes.clear();
+            self.sent = 0;
+        }
+        self.bytes.extend(bytes);
+    }
+}
+
+/// How much one write to FILE takes without a wait, once poll(2) has said that
+/// there is room.
+fn chunk(file: &File) -> usize {
+    match file.metadata() {
+        Ok(m) if m.is_file() => usize::MAX,
+        // PIPE_BUF.
+        _ if cfg!(any(target_os = "linux", target_os = "breenix")) => 4096,
+        _ => 512,
+    }
+}
+
+/// Copy both ways. Neither waits for the other, for a peer can want its answers
+/// read before it reads on.
 pub fn stream(
     mut socket: impl Stream,
     o: &Options,
     input: Option<File>,
-    mut out: impl Write,
+    mut out: File,
 ) -> io::Result<()> {
     let mut input = Input::new(input, o);
     let mut buf = [0; 16384];
     let mut telnet = Telnet::default();
+    let (mut sending, mut showing) = (Queue::default(), Queue::default());
+    let most = chunk(&out);
     let mut reads = 0;
     let mut answers = true;
+    // Why some of the input did not arrive.
+    let mut lost = None;
+    let mut last = Instant::now();
+    socket.set_nonblocking()?;
     loop {
+        if showing.is_empty() && o.packets == Some(reads) {
+            return Ok(());
+        }
         // A listener is done when its client is. A client goes on sending.
-        if !answers && (o.listen || !input.open()) {
-            return Ok(());
+        let wants = input.open() && (answers || !o.listen);
+        if showing.is_empty() && sending.is_empty() && !answers && !wants {
+            return lost.map_or(Ok(()), Err);
         }
-        let pause = input.pause();
-        let (net, keys) = if pause.is_none() && !input.lines.is_empty() {
-            (false, true)
-        } else if answers {
-            bu_inet::ready_either(&socket, input.wanted(), sooner(o.timeout, pause))?
-        } else {
-            // The peer said its last word, but it may still listen.
-            let ready = match &input.file {
-                Some(file) if pause.is_none() => bu_inet::ready(file, false, o.timeout)?.0,
-                _ => {
-                    std::thread::sleep(pause.unwrap_or_default());
-                    continue;
-                }
-            };
-            (false, ready)
-        };
-        if !net && !keys {
-            if pause.is_some() && o.timeout.is_none_or(|t| pause < Some(t)) {
-                continue;
+        let pause = input.pause().filter(|_| sending.is_empty());
+        let next = wants && sending.is_empty() && pause.is_none();
+        if next && !input.lines.is_empty() {
+            sending.add(&input.next(buf.len())?);
+            continue;
+        }
+        let idle = o.timeout.map(|t| t.saturating_sub(last.elapsed()));
+        if idle == Some(Duration::ZERO) {
+            if sending.is_empty() && input.lines.is_empty() {
+                return Ok(());
             }
-            return Ok(());
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Connection timed out",
+            ));
         }
-        if net {
+        let hears = answers && showing.is_empty();
+        let mut fds = Vec::with_capacity(3);
+        let mut place = |wanted: bool, fd| {
+            wanted.then(|| {
+                fds.push(fd);
+                fds.len() - 1
+            })
+        };
+        let talks = !sending.is_empty();
+        let net = place(hears || talks, Ready::new(socket.as_fd(), hears, talks));
+        let shows = place(!showing.is_empty(), Ready::new(out.as_fd(), false, true));
+        let keys = match input.wanted().filter(|_| next) {
+            Some(file) => place(true, Ready::new(file, true, false)),
+            None => None,
+        };
+        match wait_ready(&mut fds, sooner(idle, pause)) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        let [net, shows, keys] =
+            [net, shows, keys].map(|place| place.is_some_and(|at| fds[at].ready));
+        drop(fds);
+        if net && hears {
             match socket.read(&mut buf) {
                 Ok(0) => answers = false,
                 Ok(n) => {
                     if o.telnet {
-                        socket.write_all(&telnet.answer(&buf[..n]))?;
+                        sending.add(&telnet.answer(&buf[..n]));
                     }
-                    out.write_all(&buf[..n])?;
-                    out.flush()?;
+                    showing.add(&buf[..n]);
                     reads += 1;
-                    if o.packets == Some(reads) {
-                        return Ok(());
-                    }
+                    last = Instant::now();
                 }
-                Err(e) if gone(&e) => return Ok(()),
+                Err(e) if waits(&e) => {}
+                // What came can be incomplete, so this is a failure.
+                Err(e) => return Err(e),
+            }
+        }
+        if net && talks {
+            match socket.write(sending.rest()) {
+                Ok(n) => {
+                    sending.sent += n;
+                    last = Instant::now();
+                }
+                Err(e) if waits(&e) => {}
+                Err(e) if gone(&e) => {
+                    // The last answers can still be read.
+                    lost = Some(io::Error::other("the peer did not take all of the input"));
+                    sending = Queue::default();
+                    input = Input::new(None, o);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        if shows {
+            let rest = showing.rest();
+            match out.write(&rest[..rest.len().min(most)]) {
+                Ok(n) => {
+                    showing.sent += n;
+                    last = Instant::now();
+                }
+                Err(e) if waits(&e) => {}
                 Err(e) => return Err(e),
             }
         }
         if keys {
-            let bytes = input.next(16384)?;
-            let sent = if input.open() {
-                socket.write_all(&bytes)
-            } else if o.shutdown {
-                socket.finish()
-            } else {
-                Ok(())
-            };
-            match sent {
-                Err(e) if gone(&e) && answers => input = Input::new(None, o),
-                Err(e) if gone(&e) => return Ok(()),
-                other => other?,
+            sending.add(&input.next(buf.len())?);
+            last = Instant::now();
+            if !input.open() && o.shutdown {
+                match socket.finish() {
+                    Err(e) if !gone(&e) => return Err(e),
+                    _ => {}
+                }
             }
         }
     }
+}
+/// Whether an error only says to try again.
+fn waits(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
 }
 
 /// A socket that sends and receives whole packets.
@@ -265,10 +361,10 @@ impl Packets {
     fn send(&self, bytes: &[u8], to: Option<&Peer>) -> io::Result<()> {
         match (self, to) {
             (Self::Udp(s), Some(Peer::Udp(to))) => s.send_to(bytes, to),
-            (Self::Unix(s, _), Some(Peer::Unix(to))) => match to.as_pathname() {
-                Some(path) => s.send_to(bytes, path),
-                None => Err(io::ErrorKind::NotConnected.into()),
-            },
+            (Self::Unix(_, _), Some(Peer::Unix(to))) if to.is_unnamed() => {
+                Err(io::ErrorKind::NotConnected.into())
+            }
+            (Self::Unix(s, _), Some(Peer::Unix(to))) => s.send_to_addr(bytes, to),
             (Self::Udp(s), _) => s.send(bytes),
             (Self::Unix(s, _), _) => s.send(bytes),
         }
@@ -279,7 +375,8 @@ impl Packets {
         match (self, peer) {
             (Self::Udp(s), Peer::Udp(to)) => s.connect(to),
             // A peer without a name gets no answers.
-            (Self::Unix(s, _), Peer::Unix(to)) => to.as_pathname().map_or(Ok(()), |p| s.connect(p)),
+            (Self::Unix(_, _), Peer::Unix(to)) if to.is_unnamed() => Ok(()),
+            (Self::Unix(s, _), Peer::Unix(to)) => s.connect_addr(to),
             _ => Ok(()),
         }
     }
@@ -371,14 +468,24 @@ pub fn received(from: SocketAddr, o: &Options) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::{
+        io::Seek,
+        net::{Ipv4Addr, TcpListener},
+    };
 
     fn file(name: &str, bytes: &[u8]) -> File {
         let path = std::env::temp_dir().join(format!("nc-{name}-{}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
-        let file = File::open(&path).unwrap();
+        let file = File::options().read(true).write(true).open(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         file
+    }
+    /// All that the relay has written.
+    fn text(file: &mut File) -> Vec<u8> {
+        let mut got = Vec::new();
+        file.rewind().unwrap();
+        file.read_to_end(&mut got).unwrap();
+        got
     }
 
     // -N closes the sending side at the end of the input, so a server that
@@ -394,14 +501,20 @@ mod tests {
             s.write_all(b"received\n").unwrap();
             got
         });
-        let mut out = Vec::new();
+        let mut out = file("half-out", b"");
         let o = Options {
             shutdown: true,
             crlf: true,
             ..Options::default()
         };
-        stream(socket, &o, Some(file("half", b"a\nb\r\nc")), &mut out).unwrap();
-        assert_eq!(out, b"received\n");
+        stream(
+            socket,
+            &o,
+            Some(file("half", b"a\nb\r\nc")),
+            out.try_clone().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(text(&mut out), b"received\n");
         assert_eq!(server.join().unwrap(), b"a\r\nb\r\nc");
     }
 
@@ -417,8 +530,48 @@ mod tests {
             theirs.read_to_end(&mut got).unwrap();
             got
         });
-        stream(ours, &Options::default(), Some(sent), io::sink()).unwrap();
+        stream(ours, &Options::default(), Some(sent), file("late-out", b"")).unwrap();
         assert!(reader.join().unwrap() == input);
+    }
+
+    // A peer that writes back before it has read everything (PR #129).
+    #[test]
+    fn a_large_echo_does_not_stop() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let input: Vec<u8> = (0..4_000_000u32).map(|n| n as u8).collect();
+        let sent = file("echo", &input);
+        std::thread::spawn(move || {
+            let mut other = theirs.try_clone().unwrap();
+            let _ = io::copy(&mut other, &mut theirs);
+            let _ = theirs.shutdown(Shutdown::Write);
+        });
+        let o = Options {
+            shutdown: true,
+            timeout: Some(Duration::from_secs(5)),
+            ..Options::default()
+        };
+        let mut out = file("echo-out", b"");
+        stream(ours, &o, Some(sent), out.try_clone().unwrap()).unwrap();
+        assert!(text(&mut out) == input);
+    }
+
+    // A peer that goes without having read everything, or that never reads.
+    #[test]
+    fn input_that_does_not_arrive_is_a_failure() {
+        for (stays, kind) in [
+            (false, io::ErrorKind::Other),
+            (true, io::ErrorKind::TimedOut),
+        ] {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let _peer = stays.then_some(theirs);
+            let sent = file("lost", &vec![b'x'; 4_000_000]);
+            let o = Options {
+                timeout: Some(Duration::from_millis(300)),
+                ..Options::default()
+            };
+            let result = stream(ours, &o, Some(sent), file("lost-out", b""));
+            assert_eq!(result.unwrap_err().kind(), kind);
+        }
     }
 
     #[test]

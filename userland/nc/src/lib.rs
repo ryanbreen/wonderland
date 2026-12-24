@@ -4,6 +4,7 @@ mod options;
 mod relay;
 
 use bu_inet::socks::{self, Place, Refusal};
+use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Kind, Setting};
 use options::{limited, usage, Options, Proxy, Request};
 use relay::Packets;
@@ -73,6 +74,8 @@ impl From<io::Error> for Failure {
         fail(format!("nc: {}", bu_inet::reason(&e)))
     }
 }
+const NO_SOURCE: &str = "nc: getaddrinfo: Address family for hostname not supported";
+
 type Result<T> = std::result::Result<T, Failure>;
 
 fn report(line: &[u8]) {
@@ -80,6 +83,9 @@ fn report(line: &[u8]) {
 }
 fn stdin() -> io::Result<File> {
     Ok(File::from(io::stdin().as_fd().try_clone_to_owned()?))
+}
+fn stdout() -> io::Result<File> {
+    Ok(File::from(io::stdout().as_fd().try_clone_to_owned()?))
 }
 
 /// The port a services file gives NAME for PROTO.
@@ -230,6 +236,17 @@ fn prepare(fd: BorrowedFd<'_>, four: bool, o: &Options) -> Result<()> {
     Ok(())
 }
 
+/// The address of -s for a connection to TO. None when it has none of the same
+/// version of IP, so that another address of the host can still fit.
+fn source(host: &[u8], own: u16, to: SocketAddr, o: &Options) -> Result<Option<SocketAddr>> {
+    let any = Options {
+        numeric: o.numeric,
+        ..Options::default()
+    };
+    let list = resolve(host, own, &any).map_err(|e| fail(format!("nc: getaddrinfo: {e}")))?;
+    Ok(list.into_iter().find(|a| a.is_ipv4() == to.is_ipv4()))
+}
+
 /// Connect to one address. The outer error ends the program, and the inner one
 /// only this attempt.
 fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>> {
@@ -240,15 +257,7 @@ fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>>
         let local = match &o.source {
             None if to.is_ipv4() => SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), own),
             None => SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), own),
-            Some(host) => {
-                let same = Options {
-                    four: to.is_ipv4(),
-                    six: to.is_ipv6(),
-                    numeric: o.numeric,
-                    ..Options::default()
-                };
-                resolve(host, own, &same).map_err(|e| fail(format!("nc: getaddrinfo: {e}")))?[0]
-            }
+            Some(host) => source(host, own, to, o)?.ok_or_else(|| fail(NO_SOURCE))?,
         };
         socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         socket::set_local(fd.as_fd(), local)
@@ -257,8 +266,51 @@ fn connect(to: SocketAddr, own: u16, o: &Options) -> Result<io::Result<OwnedFd>>
     Ok(socket::set_remote(fd.as_fd(), to, o.timeout).map(|()| fd))
 }
 
+/// The connection to a proxy that has yet to answer, with the time that -w
+/// leaves for all of its answer.
+struct Talk {
+    stream: TcpStream,
+    end: Option<Instant>,
+}
+impl Talk {
+    fn wait(&self, writing: bool) -> io::Result<()> {
+        loop {
+            let left = self
+                .end
+                .map(|end| end.saturating_duration_since(Instant::now()));
+            let mut fds = [Ready::new(self.stream.as_fd(), !writing, writing)];
+            match wait_ready(&mut fds, left) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "Connection timed out",
+                    ))
+                }
+                result => return result.map(drop),
+            }
+        }
+    }
+}
+impl Read for Talk {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.wait(false)?;
+        self.stream.read(buf)
+    }
+}
+impl Write for Talk {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.wait(true)?;
+        self.stream.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Connect to HOST through the proxy of -x.
 fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<TcpStream> {
+    let end = o.timeout.map(|limit| Instant::now() + limit);
     let default = if o.protocol == Proxy::Connect {
         3128
     } else {
@@ -290,19 +342,20 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
             Err(e) => last = failed(server, address, &e, o),
         }
     }
-    let Some(mut stream) = found else {
+    let Some(stream) = found else {
         return Err(last);
     };
+    let mut talk = Talk { stream, end };
     let place = match bu_inet::parse_ip(host) {
         Some(ip) => Place::Address(SocketAddr::new(ip, port)),
         None => Place::Name(host, port),
     };
     let (version, result) = match o.protocol {
         Proxy::Connect => {
-            http(&mut stream, host, port)?;
-            return Ok(stream);
+            http(&mut talk, host, port)?;
+            return Ok(talk.stream);
         }
-        Proxy::Five => (5, socks::five(&mut stream, place, None, false)),
+        Proxy::Five => (5, socks::five(&mut talk, place, None, false)),
         // Version 4 has numeric addresses only.
         Proxy::Four => {
             let four = Options {
@@ -311,10 +364,12 @@ fn through_proxy(proxy: &[u8], host: &[u8], port: u16, o: &Options) -> Result<Tc
                 ..Options::default()
             };
             let to = Place::Address(addresses(host, port, &four)?[0]);
-            (4, socks::four(&mut stream, to, b""))
+            (4, socks::four(&mut talk, to, b""))
         }
     };
-    let Err(e) = result else { return Ok(stream) };
+    let Err(e) = result else {
+        return Ok(talk.stream);
+    };
     let refusal = e.get_ref().and_then(|e| e.downcast_ref::<Refusal>());
     Err(fail(match refusal {
         Some(Refusal::Login) => "nc: authentication method negotiation failed".into(),
@@ -341,7 +396,7 @@ fn refused(version: u8, code: u8) -> &'static str {
     }
 }
 /// Ask an HTTP proxy for a tunnel (RFC 9110, section 9.3.6).
-fn http(stream: &mut TcpStream, host: &[u8], port: u16) -> Result<()> {
+fn http(stream: &mut (impl Read + Write), host: &[u8], port: u16) -> Result<()> {
     let (open, close): (&[u8], &[u8]) = if host.contains(&b':') {
         (b"[", b"]")
     } else {
@@ -442,7 +497,20 @@ fn client(o: &Options) -> Result<()> {
         if let Some(proxy) = &o.proxy {
             found = Some((through_proxy(proxy, host, port, o)?.into(), host.clone()));
         } else {
-            for address in addresses(host, port, o)? {
+            let mut list = addresses(host, port, o)?;
+            if let Some(from) = &o.source {
+                let mut fits = Vec::new();
+                for to in list {
+                    if source(from, own, to, o)?.is_some() {
+                        fits.push(to);
+                    }
+                }
+                if fits.is_empty() {
+                    return Err(fail(NO_SOURCE));
+                }
+                list = fits;
+            }
+            for address in list {
                 match connect(address, own, o)? {
                     Ok(fd) => {
                         found = Some((fd, peer_label(host, address.ip())));
@@ -484,7 +552,7 @@ fn client(o: &Options) -> Result<()> {
         if o.udp {
             relay::packets(&Packets::Udp(fd.into()), o, stdin()?, b"")?;
         } else {
-            relay::stream(TcpStream::from(fd), o, Some(stdin()?), io::stdout().lock())?;
+            relay::stream(TcpStream::from(fd), o, Some(stdin()?), stdout()?)?;
         }
     }
     if good {
@@ -497,7 +565,7 @@ fn client(o: &Options) -> Result<()> {
 /// Serve one client, or with -k each in turn. A failure of one is not the end.
 fn serve<S: relay::Stream>(o: &Options, mut accept: impl FnMut() -> io::Result<S>) -> Result<()> {
     loop {
-        let result = relay::stream(accept()?, o, Some(stdin()?), io::stdout().lock());
+        let result = relay::stream(accept()?, o, Some(stdin()?), stdout()?);
         if !o.keep {
             return Ok(result?);
         }
@@ -536,8 +604,9 @@ fn listen(o: &Options) -> Result<()> {
         if !o.udp {
             socket::set(fd.as_fd(), Setting::ReuseAddress, 1)?;
         }
-        if host.is_none() && address.is_ipv6() {
-            socket::set(fd.as_fd(), Setting::OnlySix, 0)?;
+        if o.six && address.is_ipv6() {
+            // Not even IPv4 peers under a mapped address.
+            socket::set(fd.as_fd(), Setting::OnlySix, 1)?;
         }
         prepare(fd.as_fd(), address.is_ipv4(), o)?;
         match socket::set_local(fd.as_fd(), address) {
@@ -682,12 +751,7 @@ fn unix(o: &Options) -> Result<()> {
     if o.zero {
         return Ok(());
     }
-    Ok(relay::stream(
-        stream,
-        o,
-        Some(stdin()?),
-        io::stdout().lock(),
-    )?)
+    Ok(relay::stream(stream, o, Some(stdin()?), stdout()?)?)
 }
 
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {

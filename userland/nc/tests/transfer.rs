@@ -3,7 +3,7 @@
 use std::{
     fs,
     io::{Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
     os::unix::net::UnixDatagram,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
@@ -196,4 +196,96 @@ fn a_proxy_opens_the_way_or_refuses() {
             "CONNECT example.test:99 HTTP/1.0\r\n\r\n"
         );
     }
+}
+
+#[test]
+fn a_silent_proxy_runs_out_of_time() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    for protocol in ["4", "5", "connect"] {
+        let args = ["-w1", "-X", protocol, "-x", &address, "192.0.2.1", "99"];
+        let out = run(&args, b"");
+        assert_eq!(out.status.code(), Some(1));
+        assert!(text(&out.stderr).ends_with(": Connection timed out\n"));
+    }
+}
+
+// The hosts file gives localhost an IPv6 address, which comes first.
+#[test]
+fn a_source_address_chooses_the_version() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let host = Ipv4Addr::LOCALHOST.to_string();
+    assert!(run(&["-z", "-s", &host, "localhost", &port], b"")
+        .status
+        .success());
+    let out = run(&["-z", "-s", "::1", &host, &port], b"");
+    let line = "nc: getaddrinfo: Address family for hostname not supported\n";
+    assert_eq!((text(&out.stderr), out.status.code()), (line, Some(1)));
+}
+
+#[test]
+fn a_reset_is_a_failure() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.write_all(b"part").unwrap();
+        // Input that nobody has read makes the close a reset.
+        peer.peek(&mut [0]).unwrap();
+    });
+    let (host, port) = (address.ip().to_string(), address.port().to_string());
+    let out = run(&[&host, &port], b"ask");
+    server.join().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stderr), "nc: Connection reset by peer\n");
+}
+
+#[test]
+fn an_ipv6_listener_has_no_ipv4_clients() {
+    let mut child = command(&["-6lv", "0"]).spawn().unwrap();
+    let mut line = Vec::new();
+    let err = child.stderr.as_mut().unwrap();
+    while !line.ends_with(b"\n") {
+        let mut byte = [0];
+        err.read_exact(&mut byte).unwrap();
+        line.push(byte[0]);
+    }
+    let _server = Server(child);
+    let port: u16 = text(&line)
+        .trim_end()
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+    assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, port)).is_ok());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_client_without_a_file_gets_an_answer() {
+    use std::os::{linux::net::SocketAddrExt, unix::net::SocketAddr};
+    let dir = Directory::new("abstract");
+    let path = dir.file("socket");
+    let mut server = Server::new(&["-luU", &path]);
+    appears(&path);
+    let name = format!("nct-{}", std::process::id());
+    let own = SocketAddr::from_abstract_name(name).unwrap();
+    let client = UnixDatagram::bind_addr(&own).unwrap();
+    client.send_to(b"ask", &path).unwrap();
+    assert_eq!(server.read(3), b"ask");
+    server
+        .0
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"answer")
+        .unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut buf = [0; 9];
+    assert_eq!(client.recv(&mut buf).unwrap(), 6);
 }
